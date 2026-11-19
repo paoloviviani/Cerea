@@ -820,8 +820,12 @@ test.describe("owned machine agent: parity", () => {
 		await expect(
 			page.locator('[data-message-role="assistant"]').getByText("Child done.").first()
 		).toBeVisible({ timeout: 60_000 });
+		// The child runs in the background, so its file lands a moment after the parent's view
+		// shows text (as in the test above): poll for it, then check no ask was left standing.
+		await expect
+			.poll(() => existsSync(join(m.workspace, "child.txt")), { timeout: 30_000 })
+			.toBe(true);
 		await expect(page.getByTestId("approval-title")).toHaveCount(0);
-		expect(existsSync(join(m.workspace, "child.txt"))).toBe(true);
 	});
 
 	test("subagents: a task call renders as a subagent card in the parent transcript", async ({
