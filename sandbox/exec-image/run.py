@@ -96,6 +96,10 @@ def main() -> int:
                 "timeout": {"seconds": int(timeout), "mountedFiles": []},
             }))
             return 0
+        except OSError as e:
+            # A reset or broken connection: a reply the caller can read, never an empty stdout
+            print(json.dumps({"ok": False, "error": f"the exec daemon dropped the connection ({e})"}))
+            return 0
     line = buf.split(b"\n")[0]
     sys.stdout.write((line or json.dumps({"ok": False, "error": "no reply"}).encode()).decode() + "\n")
     return 0

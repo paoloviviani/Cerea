@@ -145,7 +145,6 @@ class Client(unittest.TestCase):
         self.call("import json\njson.marker = 1\nkept = 1")
         stopped = self.call("while True:\n    pass", timeout=1)
         self.assertEqual(stopped["timeout"]["seconds"], 1)
-        time.sleep(0.5)  # the daemon re-executes itself after answering
         # A new process: neither the namespace nor a change made to a module survives.
         self.assertEqual(self.call("('kept' in globals(), hasattr(__import__('json'), 'marker'))")["result"], "(False, False)")
 

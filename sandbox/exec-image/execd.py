@@ -21,7 +21,7 @@ request, so there is one copy of that code. A DataFrame prints and returns as te
 Pyodide.
 
 One request at a time. A run past its time limit is stopped and the INTERPRETER IS REPLACED
-(`os.execv`, so modules, threads, the working directory and the environment do not survive either):
+(the daemon exits and the next call starts a new one, so modules, threads, the working directory and the environment do not survive either):
 the same "the sandbox restarted" contract as Pyodide, which the model is told. SIGALRM stops
 Python-level code, a watchdog thread catches what SIGALRM could not, and for a C call that holds the
 GIL (`sum(range(10**13))`) neither can run: the client, run.py, then kills the daemon's process
@@ -235,9 +235,23 @@ class Interpreter:
         return reply
 
 
+def retire() -> None:
+    """Take the socket file away, before the reply that says this daemon is done.
+
+    The old way (re-executing in place after the reply) left the file for a moment with nobody
+    listening, or reset a client that had just connected: the next call, arriving right after the
+    reply, found a refused or reset connection and printed nothing. With the file gone first, that
+    call starts a fresh daemon and waits for it, as on the first call of a lease.
+    """
+    try:
+        os.unlink(SOCKET)
+    except OSError:
+        pass
+
+
 def restart() -> None:
-    """Replace this process with a fresh daemon: nothing of the old interpreter survives."""
-    os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "serve"])
+    """End this daemon: nothing of the old interpreter survives; the next call starts a new one."""
+    os._exit(0)
 
 
 def serve(path: str = SOCKET) -> None:
@@ -298,6 +312,7 @@ def handle(conn: socket.socket, interpreter: Interpreter) -> None:
             "error": "The run was stopped by the time limit.", "files": [],
             "timeout": {"seconds": int(timeout), "mountedFiles": mounted_files()},
         }
+        retire()
         try:
             conn.sendall(json.dumps(reply).encode() + b"\n")
         finally:
@@ -306,6 +321,8 @@ def handle(conn: socket.socket, interpreter: Interpreter) -> None:
     threading.Thread(target=watchdog, daemon=True).start()
     reply = interpreter.run(code, timeout, figures_source)
     done.set()
+    if reply.get("timeout"):
+        retire()
     conn.sendall(json.dumps(reply).encode() + b"\n")
     if reply.get("timeout"):
         restart()
