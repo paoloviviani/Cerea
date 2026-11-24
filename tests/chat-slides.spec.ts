@@ -89,15 +89,24 @@ test("a slides artifact renders, steps, presents and downloads a PDF", async ({
 	await expect(
 		frame.getByRole("heading", { name: "Fewer escalations, faster onboarding", level: 1 })
 	).toBeVisible();
-	// Leave: the browser's own full screen, or the overlay's exit button. The browser may grant the
-	// full screen late (the overlay shows first, then hands over to it), so look again until neither is up
-	const exit = page.getByRole("button", { name: "Exit presentation" });
-	await expect(async () => {
-		await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : undefined));
-		if (await exit.isVisible()) await exit.click();
-		expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
-		await expect(exit).toBeHidden({ timeout: 500 });
-	}).toPass({ timeout: 15_000 });
+	// Leave: the browser's own full screen, or the overlay's exit button. Wait for the browser to
+	// answer its full screen request first (the overlay shows meanwhile): leaving while it is still
+	// deciding is the one thing the browser does not always honour, and the app hands a late grant
+	// back on its own. Then leave by whichever way is up, and wait for both to be gone.
+	const stage = panel.getByTestId("slides-stage");
+	await expect(stage).toHaveAttribute("data-present-state", /^(fullscreen|overlay)$/);
+	if ((await stage.getAttribute("data-present-state")) === "fullscreen") {
+		await page.evaluate(() => {
+			document.exitFullscreen().catch(() => {});
+		});
+	} else {
+		await page.getByRole("button", { name: "Exit presentation" }).click();
+	}
+	await expect(stage).toHaveAttribute("data-present-state", "off");
+	await expect(page.getByRole("button", { name: "Exit presentation" })).toBeHidden();
+	await expect
+		.poll(() => page.evaluate(() => document.fullscreenElement === null), { timeout: 15_000 })
+		.toBe(true);
 
 	// The stack has a renderer, so the PDF button makes the vector PDF on the server:
 	// a page per slide, with text that can be selected

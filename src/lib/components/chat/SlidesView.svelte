@@ -41,6 +41,12 @@
 	let presenting = $state(false);
 	/** True when the browser took the iframe full screen; false means the in-page overlay */
 	let fullscreenNative = $state(false);
+	/** False from the click on Present until the browser has answered its full screen request */
+	let presentSettled = $state(true);
+	/** For tests and assistive tooling: where presenting stands, so nothing has to guess at a transition */
+	const presentState = $derived(
+		!presenting ? "off" : !presentSettled ? "starting" : fullscreenNative ? "fullscreen" : "overlay"
+	);
 	let pdfProgress = $state<{ done: number; total: number } | null>(null);
 	let pdfFailed = $state<"failed" | "large" | "server" | null>(null);
 	/** The server can make a vector PDF (the kit's fetch profile): found out on mount; null while the question is still out */
@@ -118,8 +124,19 @@
 
 	onMount(() => {
 		window.addEventListener("message", onMessage);
+		// The browser's full screen and the `presenting` flag are two clocks, and a change event can
+		// land on either side of the request's own promise. So this handler decides from the
+		// document's state alone: our frame in full screen is "presenting natively", and our frame
+		// left in full screen after the user has left (a late grant) is taken out again.
 		const onFullscreen = () => {
-			if (!document.fullscreenElement && presenting && fullscreenNative) presenting = false;
+			const ours = !!iframeEl && document.fullscreenElement === iframeEl;
+			if (ours && !presenting) {
+				void document.exitFullscreen().catch(() => {});
+			} else if (ours) {
+				fullscreenNative = true;
+			} else if (!document.fullscreenElement && presenting && fullscreenNative) {
+				presenting = false;
+			}
 		};
 		document.addEventListener("fullscreenchange", onFullscreen);
 		return () => document.removeEventListener("fullscreenchange", onFullscreen);
@@ -133,19 +150,29 @@
 	async function present() {
 		presenting = true;
 		fullscreenNative = false;
+		presentSettled = false;
 		try {
 			if (iframeEl?.requestFullscreen) {
 				await iframeEl.requestFullscreen();
 				// Left while the browser was still deciding: the full screen arrives late, so hand it back
 				if (!presenting) {
 					if (document.fullscreenElement) void document.exitFullscreen();
+					presentSettled = true;
 					return;
 				}
-				fullscreenNative = true;
+				if (document.fullscreenElement === iframeEl) {
+					fullscreenNative = true;
+				} else {
+					// The full screen was granted and already left (before this line ran): nothing to present
+					presenting = false;
+					presentSettled = true;
+					return;
+				}
 			}
 		} catch {
 			// Fall back to the in-page overlay below
 		}
+		presentSettled = true;
 		iframeEl?.focus();
 	}
 
@@ -312,7 +339,11 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div class="flex h-full min-h-0 flex-col" data-testid="slides-view">
-	<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
+	<div
+		class="relative min-h-0 flex-1 bg-white dark:bg-gray-900"
+		data-testid="slides-stage"
+		data-present-state={presentState}
+	>
 		{#if srcdoc}
 			<iframe
 				bind:this={iframeEl}
