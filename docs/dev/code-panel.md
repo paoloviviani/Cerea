@@ -262,12 +262,13 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
 - **Going out.** `SecretValueLeak` (C73) keeps its value search and gains `outboundFileLeak` for a bash line that
   `outbound()` finds: any word (also the half after `=` or `:`, so `f=@.env`, `-d @.env`), symlink-resolved path or glob
   that is `.env`-ish (URL words excluded: a URL's path is not a local file), or a word the analysis could not follow
-  that shows no text (`$f`, `"$(…)"`, `a.blind`) or whose literal starts with `@` or `<`, is a `SecretLeak` with key
+  whose literal has a part that starts with `@` or `<` (a computed word is blind only there, below, or after the rules in
+  `envblind.go`), is a `SecretLeak` with key
   "the file itself" (or "a word galopin cannot read") and the file's base name, never a value. Every word is also
   tried as its parts after each `=` or `:`, with a leading short option (`-d@x`), `@` or `<` removed and cut at `;`
   (`outVariants`: curl's `f=@.env;type=text/plain`, `-d@$F`, `--data-binary=@$F`), and an unfollowable word whose known text
   has a part starting with `@` or `<` is blind (`blindFileRef`). A dotfile glob that can match `.env` (`.e*`, `.*`) counts.
-  On a line with `-exec`/`xargs`, `{}` is blind. A line with a tool that sends folders (`dirTools`: rsync, scp, tar, zip,
+  On a line with `-exec`/`xargs`, `{}` is blind. `envblind.go` is the rest of the blind rule: a computed word counts only (b) as a redirect source (`< $F`, a here-string that reads one), (c) as an operand of a tool that sends files (scp, rsync, tar, rclone, aws s3 cp, gh gist/release, ...; a `host:path` or URL word is a destination, and the value of a non-file option such as `scp -P $PORT` is skipped) or as the value of a file option (curl -T, wget --post-file, gh --body-file, mail -a), and (d) on the left of a pipe into an outbound command when the left command is a reader (`readerCmds`). `git push origin $BRANCH`, `gh pr view $n`, `--body "$(…)"` are not blind. A line with a tool that sends folders (`dirTools`: rsync, scp, tar, zip,
   aws, gsutil, rclone, kubectl...) also searches every folder it names with `workspaceEnvFiles` (the folder and one level
   down, placeholders skipped; `dirLeakKey`); git is deliberately not a dir tool. The outbound list (`outboundRe`) covers
   every `gh`/`glab` command and the mail, sync and deploy tools; `python -c`/`node -e` text is not scanned (a documented limit). `Decide` makes any leak

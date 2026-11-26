@@ -53,7 +53,6 @@ type bashAnalysis struct {
 	unknown  []string // literal text of words with an expansion that could not be followed
 	globs    []string // absolute glob patterns (word x cwd)
 	paths    []string // absolute paths the words can name, and their symlink-resolved forms
-	blind    bool     // a word it could not follow shows no text at all (`$f`, `"$(…)"`)
 	cdpath   bool     // the line sets CDPATH: cd targets are unknown
 	overflow bool     // the line is too large to check
 }
@@ -159,8 +158,6 @@ func (pr Protected) analyze(r Request) *bashAnalysis {
 				case !ex.ok():
 					if lit := ex.lit; lit != "" {
 						unknown[lit] = true
-					} else {
-						a.blind = true
 					}
 				case ex.glob:
 					globWords = append(globWords, s)

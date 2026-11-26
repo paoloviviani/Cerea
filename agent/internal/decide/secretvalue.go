@@ -144,7 +144,9 @@ func (pr Protected) outboundFileLeak(r Request) *SecretLeak {
 			return &SecretLeak{Key: blindLeakKey, File: ""}
 		}
 	}
-	if a.blind { // a word it cannot read at all (`"$f"`, `"$(…)"`) could be a file
+	// a word it cannot read, where a file goes out by name (envblind.go); a computed
+	// word anywhere else (`git push origin $BRANCH`, `gh pr view $n`) is not a file
+	if pr.blindFileOperand(r) {
 		return &SecretLeak{Key: blindLeakKey, File: ""}
 	}
 	// find -exec and xargs hand each file to the command as `{}`
