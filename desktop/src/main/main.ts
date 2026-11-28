@@ -31,7 +31,7 @@ import { startBridgeServer, type BridgeServer } from "./bridgeServer.ts";
 import { BrowserPanel } from "./browserPanel.ts";
 import { Control } from "./control.ts";
 import { ensureNode } from "./nodeRuntime.ts";
-import { findRuntime, fromCereaPage, WindowBrowser } from "./windowBrowser.ts";
+import { findRuntime, fromCereaPage, openPageOf, WindowBrowser } from "./windowBrowser.ts";
 import { linuxLogin, linuxLoginEnabled } from "./login.ts";
 import { findGalopin, Galopin, galopinEnv } from "./galopin.ts";
 import {
@@ -204,7 +204,15 @@ function setLogin(enabled: boolean): void {
 	if (process.platform === "darwin") app.setLoginItemSettings({ openAtLogin: enabled });
 	else linuxLogin(enabled, { execPath: process.execPath });
 }
-const pushState = () => push("state", appState());
+const pushState = () => {
+	syncOpenPage();
+	push("state", appState());
+};
+
+/** What the browser panel shows, told to the server for the model (`openPageOf`): only while open. */
+function syncOpenPage(tabs = panel?.state().tabs ?? []): void {
+	windowBrowser?.panel(openPageOf(panelUi.open && panelUi.pane === "browser" && !!cur(), tabs));
+}
 
 // ---- the Cerea window -----------------------------------------------------------------------
 
@@ -413,7 +421,7 @@ function loadActive(): void {
 		panel = new BrowserPanel(
 			win,
 			control,
-			(st) => push("state", { ...appState(), browser: st }),
+			(st) => (syncOpenPage(st.tabs), push("state", { ...appState(), browser: st })),
 			() => bridgeConnected,
 			panelPartition(p.id),
 			() => ceraeView?.webContents.focus()
@@ -456,6 +464,7 @@ function startWindowBrowser(p: Profile): void {
 		dir: join(app.getPath("userData"), "winbrowser", p.id),
 		// Its own endpoint (a second secret on the same bridge): a refusal of this runtime is its own.
 		endpointFile: () => bridgeServer?.windowEndpointFile(p.id),
+		onLinked: () => syncOpenPage(),
 		runtime: findRuntime({
 			resources: process.resourcesPath,
 			devRoot: join(__dirname, "..", ".."),

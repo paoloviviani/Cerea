@@ -14,6 +14,7 @@ import {
 	RUNTIME_TOOLS,
 	WindowBrowser,
 	isServerSessionCookie,
+	openPageOf,
 	windowGrantKey,
 	type SessionCookie,
 	type SpawnFn,
@@ -737,5 +738,97 @@ describe("WindowBrowser", () => {
 		expect(errors.length).toBe(6);
 		expect(spawns).toBeLessThanOrEqual(3);
 		expect(errors.at(-1).error.message).toMatch(/keeps stopping/);
+	});
+});
+
+describe("openPageOf", () => {
+	const tab = (over: Partial<{ active: boolean; url: string; title: string }> = {}) => ({
+		active: true,
+		url: "https://forms.example.org/apply?token=1#step",
+		title: "Apply",
+		...over,
+	});
+
+	it("is null while the panel is closed, whatever the tabs", () => {
+		expect(openPageOf(false, [tab()])).toBeNull();
+	});
+
+	it("is null when no tab is active", () => {
+		expect(openPageOf(true, [])).toBeNull();
+		expect(openPageOf(true, [tab({ active: false })])).toBeNull();
+	});
+
+	it("gives the active tab's title and its address without query or fragment", () => {
+		expect(openPageOf(true, [tab({ active: false, title: "Other" }), tab()])).toEqual({
+			title: "Apply",
+			url: "https://forms.example.org/apply",
+		});
+		// credentials are not part of the address either
+		expect(openPageOf(true, [tab({ url: "https://u:p@host.example/a?x=1" })])).toEqual({
+			title: "Apply",
+			url: "https://host.example/a",
+		});
+	});
+
+	it("is null for an address that is not http or https, or not an address", () => {
+		expect(openPageOf(true, [tab({ url: "file:///home/u/secret.pdf" })])).toBeNull();
+		expect(openPageOf(true, [tab({ url: "about:blank" })])).toBeNull();
+		expect(openPageOf(true, [tab({ url: "not a url" })])).toBeNull();
+	});
+
+	it("caps the title at 300 characters", () => {
+		const page = openPageOf(true, [tab({ title: "t".repeat(400) })]);
+		expect(page?.title).toBe("t".repeat(300));
+	});
+});
+
+describe("WindowBrowser: the page the panel shows", () => {
+	const page = { title: "Apply", url: "https://forms.example.org/apply" };
+	const panelMsg = (p: unknown) =>
+		JSON.stringify({ jsonrpc: "2.0", method: "cerea/panel", params: { page: p } });
+
+	it("posts nothing before the page has announced its window", async () => {
+		const { wb, sent } = make();
+		wb.panel(page);
+		await new Promise((r) => setTimeout(r, 10));
+		expect(sent).toEqual([]);
+		await wb.dispose();
+	});
+
+	it("posts the panel's page once the window is announced, and nothing for the announcement itself", async () => {
+		const { wb, sent } = make();
+		wb.handleFromPage(announce());
+		await new Promise((r) => setTimeout(r, 10));
+		expect(sent).toEqual([]);
+		wb.panel(page);
+		expect(sent).toEqual([panelMsg(page)]);
+		await wb.dispose();
+	});
+
+	it("does not repost an unchanged value, but posts a change, and null for a closed panel", async () => {
+		const { wb, sent } = make();
+		wb.handleFromPage(announce());
+		wb.panel(page);
+		wb.panel({ ...page });
+		expect(sent).toHaveLength(1);
+		wb.panel({ title: "Other", url: "https://forms.example.org/other" });
+		wb.panel(null);
+		expect(sent).toEqual([
+			panelMsg(page),
+			panelMsg({ title: "Other", url: "https://forms.example.org/other" }),
+			panelMsg(null),
+		]);
+		await wb.dispose();
+	});
+
+	it("posts the current value again after a new window announcement, even if unchanged", async () => {
+		const { wb, sent } = make();
+		wb.handleFromPage(announce("1".repeat(32)));
+		wb.panel(page);
+		expect(sent).toHaveLength(1);
+		wb.handleFromPage(announce("2".repeat(32)));
+		wb.panel(page);
+		expect(sent).toEqual([panelMsg(page), panelMsg(page)]);
+		await wb.dispose();
 	});
 });

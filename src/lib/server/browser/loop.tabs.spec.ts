@@ -1133,3 +1133,63 @@ describe("plain stop reasons", () => {
 		expect(stopDetailOf(new BrowserRuntimeError("shape", "protocol"))).toBe("incompatible");
 	});
 });
+
+describe("the page the user has open in the app's panel", () => {
+	const openPage = { title: "Flights to Oslo", url: "https://flights.example.com/search" };
+
+	it("starts by using that very tab, which the user approves", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		const model = scriptedModel([answerTurn("The cheapest is 89.")]);
+		const asks: ApprovalAsk[] = [];
+		const result = await runBrowseLoop(
+			{ goal: "what is on this page", openPage },
+			{
+				...base(runtime, model),
+				approve: async (ask) => {
+					asks.push(ask);
+					return { verdict: "approved", id: "p1" };
+				},
+			}
+		);
+		expect(result.stopped_reason).toBeUndefined();
+		expect(runtime.performed.map((a) => a.type)).toEqual(["use_tab"]);
+		expect(runtime.performed[0]).toMatchObject({ tab: "flights" });
+		expect(asks.map((a) => a.reason)).toEqual(["user-tab"]);
+		expect(runtime.url).toBe("https://flights.example.com/search#results");
+	});
+
+	it("with no matching tab, navigates nowhere and tells the model the page is not among the tabs", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		const model = scriptedModel([answerTurn("That page is gone.")]);
+		await runBrowseLoop(
+			{
+				goal: "what is on this page",
+				openPage: { title: "Gone", url: "https://gone.example.org/x" },
+			},
+			base(runtime, model)
+		);
+		expect(runtime.performed).toEqual([]);
+		expect(JSON.stringify(model.requests[0].messages)).toContain("is not among the browser's tabs");
+	});
+
+	it("with both an open page and a start address, never navigates to the start address", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		const model = scriptedModel([answerTurn("Done.")]);
+		const result = await runBrowseLoop(
+			{ goal: "fill the form", openPage, startUrl: "https://shop.example.com/cart" },
+			base(runtime, model)
+		);
+		expect(result.stopped_reason).toBeUndefined();
+		expect(runtime.performed.map((a) => a.type)).toEqual(["use_tab"]);
+		expect(JSON.stringify(model.requests[0].messages)).not.toContain("Start at");
+	});
+
+	it("names the page in the goal's first message, with its address", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		const model = scriptedModel([answerTurn("Done.")]);
+		await runBrowseLoop({ goal: "what is on this page", openPage }, base(runtime, model));
+		const first = JSON.stringify(model.requests[0].messages);
+		expect(first).toContain("Flights to Oslo");
+		expect(first).toContain("https://flights.example.com/search");
+	});
+});
