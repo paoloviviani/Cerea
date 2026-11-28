@@ -15,14 +15,26 @@ export function homeUrl(address: string): string {
  * signing in on another origin, not on a blank view, and never for a Cerea at the server's root
  * (every page of it is "the chat").
  */
-export function awayFromChat(viewUrl: string | undefined, address: string | undefined): boolean {
+export function awayFromChat(
+	viewUrl: string | undefined,
+	address: string | undefined,
+	/** The sign-in provider's issuer: its pages are a sign-in in progress, never "away" (Authelia at /authelia). */
+	issuer?: string
+): boolean {
 	if (!viewUrl || !address) return false;
 	try {
 		const a = new URL(address);
 		const v = new URL(viewUrl);
 		const base = a.pathname.replace(/\/+$/, "");
 		if (!base || v.origin !== a.origin) return false;
-		return v.pathname !== base && !v.pathname.startsWith(`${base}/`);
+		if (v.pathname === base || v.pathname.startsWith(`${base}/`)) return false;
+		if (issuer) {
+			const i = new URL(issuer);
+			const ip = i.pathname.replace(/\/+$/, "");
+			if (i.origin === v.origin && (!ip || v.pathname === ip || v.pathname.startsWith(`${ip}/`)))
+				return false;
+		}
+		return true;
 	} catch {
 		return false;
 	}

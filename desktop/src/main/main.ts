@@ -191,7 +191,7 @@ function appState(): AppState {
 		},
 		version: app.getVersion(),
 		packaged: app.isPackaged,
-		cereaAway: awayFromChat(ceraeView?.webContents.getURL(), cur()?.server.address),
+		cereaAway: cereaAwayNow(),
 		fullScreen: !!win && !win.isDestroyed() && win.isFullScreen(),
 	};
 }
@@ -349,9 +349,15 @@ function makeCereaView(profile: Profile): WebContentsView {
 		else if (r.decision === "external" && mayOpenExternally(url)) void shell.openExternal(url);
 		return { action: "deny" };
 	});
-	// The header's "Back to chat" follows the page: shown away from the chat, hidden on it.
-	wc.on("did-navigate", () => pushState());
-	wc.on("did-navigate-in-page", () => pushState());
+	// The header's "Back to chat" follows the page: shown away from the chat, hidden on it. Only a
+	// change is pushed (a single-page app navigates in-page often).
+	let wasAway = false;
+	const followAway = () => {
+		const now = cereaAwayNow();
+		if (now !== wasAway) ((wasAway = now), pushState());
+	};
+	wc.on("did-navigate", followAway);
+	wc.on("did-navigate-in-page", followAway);
 	const ses = session.fromPartition(ceraePartition(profile.id));
 	// What Cerea may ask the OS for: the clipboard (copy buttons) and notifications.
 	// Only the chosen server itself (not the identity provider, not a frame of another origin) is asked.
@@ -525,9 +531,23 @@ function cereaHome(): void {
 	const p = cur();
 	const wc = ceraeView?.webContents;
 	if (!p || !wc) return;
-	if (awayFromChat(wc.getURL(), p.server.address))
-		void wc.loadURL(p.server.address + "/").catch(() => {});
+	if (cereaAwayNow())
+		void wc
+			.loadURL(p.server.address + "/")
+			.catch((err: unknown) =>
+				line(`Could not load the chat again: ${err instanceof Error ? err.message : String(err)}`)
+			);
 	wc.focus();
+}
+
+/** Whether the Cerea view is on another page of the server, outside the chat and its sign-in. */
+function cereaAwayNow(): boolean {
+	const p = cur();
+	return awayFromChat(
+		ceraeView?.webContents.getURL(),
+		p?.server.address,
+		p?.server.issuer ?? p?.server.idp
+	);
 }
 
 function ceraeOrigin(url: string): string {

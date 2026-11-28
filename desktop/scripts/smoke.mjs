@@ -694,6 +694,24 @@ try {
 	assert.equal(uiHome.homeHidden, true, "the Home button is hidden at home");
 	step("the Home button navigates the panel back to the profile's home page");
 
+	// each tab has a visible cross that closes it
+	const beforeClose = await hook("tabs", "TABS");
+	const crosses = await hook(
+		"uieval return document.querySelectorAll('#tabs .tab .tab-close').length",
+		"UIEVAL"
+	);
+	assert.equal(crosses, beforeClose.length, "every tab shows a close cross");
+	const closing = beforeClose.find((t) => t.active);
+	await hook(
+		"uieval document.querySelector('#tabs .tab.active .tab-close').click(); return 1",
+		"UIEVAL"
+	);
+	await new Promise((r) => setTimeout(r, 1000));
+	const afterClose = await hook("tabs", "TABS");
+	assert.equal(afterClose.length, beforeClose.length - 1, "the cross closed one tab");
+	assert.ok(!afterClose.some((t) => t.id === closing.id), "the closed tab is gone");
+	step("each browser tab has a close cross, and it closes that tab");
+
 	await call("end_task", {});
 	// The raw clients below stand in for other runtimes, and the bridge refuses a second runtime while
 	// the first has a task: this one is done, so it goes (its connection ends).

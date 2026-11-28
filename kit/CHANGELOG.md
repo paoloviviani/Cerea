@@ -13,6 +13,7 @@ Pins: Cerea `0.67.5` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cere
 
 - **Desktop app: "Back to chat" from the Pystino console.** The console opens in the app's main view, where nothing led back (v0.67.2's Home button was in the browser panel, not there). When the main view is on another page of your server outside the chat, the app's header now shows "← Back to chat"; "Return to Cerea" in the Window menu (Ctrl/⌘+Shift+H) does the same.
 - **Desktop app on macOS: the header is the title bar.** The server's name, "Back to chat" and the Browser, galopin and Profiles buttons sit beside the window's traffic lights instead of under a separate title bar, and the header drags the window. Windows and Linux keep their own title bar.
+- **Desktop app: a close cross on every browser tab.** Tabs in the browser panel show ×; a middle click closes a tab too (a right click still does).
 
 ## v0.67.4 — 2026-11-28
 
