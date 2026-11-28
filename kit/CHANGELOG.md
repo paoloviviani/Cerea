@@ -5,6 +5,15 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.5 — 2026-11-28
+
+Pins: Cerea `0.67.5` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.5` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. Nothing to do on computers.
+
+- **Desktop app: "Back to chat" from the Pystino console.** The console opens in the app's main view, where nothing led back (v0.67.2's Home button was in the browser panel, not there). When the main view is on another page of your server outside the chat, the app's header now shows "← Back to chat"; "Return to Cerea" in the Window menu (Ctrl/⌘+Shift+H) does the same.
+- **Desktop app on macOS: the header is the title bar.** The server's name, "Back to chat" and the Browser, galopin and Profiles buttons sit beside the window's traffic lights instead of under a separate title bar, and the header drags the window. Windows and Linux keep their own title bar.
+
 ## v0.67.4 — 2026-11-28
 
 Pins: Cerea `0.67.4` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
