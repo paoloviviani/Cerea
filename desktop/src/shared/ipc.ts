@@ -43,6 +43,7 @@ export interface Calls {
 	"browser:nav": { action: "back" | "forward" | "reload" | "home" };
 	"browser:control": { mode: "agent" | "user" };
 	"app:open-cerea": undefined;
+	"app:cerea-home": undefined;
 	"app:state": undefined;
 	"galopin:info": undefined;
 	"galopin:signin": undefined;
@@ -132,6 +133,7 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 		case "galopin:edit-connectors":
 		case "galopin:logs":
 		case "app:open-cerea":
+		case "app:cerea-home":
 		case "galopin:info":
 		case "galopin:signin":
 		case "app:state":
@@ -317,6 +319,7 @@ export const CHANNELS: Channel[] = [
 	"browser:nav",
 	"browser:control",
 	"app:open-cerea",
+	"app:cerea-home",
 	"app:state",
 	"app:login",
 ];
@@ -381,4 +384,8 @@ export interface AppState {
 	panel: { open: boolean; pane: Pane; width: number; working: boolean };
 	version: string;
 	packaged: boolean;
+	/** The Cerea view is on another page of the server, outside the chat (the console): "Back to chat" shows. */
+	cereaAway: boolean;
+	/** The window is full screen (macOS then hides the traffic lights the header leaves room for). */
+	fullScreen: boolean;
 }

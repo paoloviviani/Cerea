@@ -57,3 +57,18 @@ export function computeLayout(i: LayoutInput): Layout {
 		panelWidth,
 	};
 }
+
+/**
+ * The window's title bar. On macOS the app's own header is the title bar (C177): the system bar is
+ * hidden, the traffic lights sit inside the header, and the header is the window's drag area, so
+ * the server's name, "Back to chat" and the tabs take no extra row. Windows and Linux keep their
+ * own title bar.
+ */
+export function titleBarOptions(platform: string): {
+	titleBarStyle?: "hiddenInset";
+	trafficLightPosition?: { x: number; y: number };
+} {
+	return platform === "darwin"
+		? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: (HEADER - 16) / 2 } }
+		: {};
+}

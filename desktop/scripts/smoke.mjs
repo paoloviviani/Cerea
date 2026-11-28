@@ -226,7 +226,7 @@ const fakeChat = http.createServer((req, res) => {
 				`<!doctype html><title>Chat-path Cerea</title><script>
 const b = window.cereaDesktop && window.cereaDesktop.browser;
 fetch('/chat/smoke/state', { method: 'POST', body: JSON.stringify({ path: location.pathname, exposed: !!b, available: !!(b && b.available) }) })
-  .then(() => { if (location.pathname !== '/outside') location.href = '/outside'; });
+  .then(() => { if (location.pathname !== '/outside' && !sessionStorage.went) { sessionStorage.went = '1'; location.href = '/outside'; } });
 </script>`
 			));
 	else ((res.statusCode = 404), res.end("not here"));
@@ -971,6 +971,53 @@ try {
 		await hook("switchprofile 0", "PROFILES");
 		await new Promise((r) => setTimeout(r, 1500));
 		step("a Cerea under /chat, added by its bare site, gets the app's own browser");
+		// 3d. Back to chat: the view left the chat for another page of the server (as the console
+		// does); the header offers "Back to chat", and it brings the chat back
+		await hook("switchprofile 3", "PROFILES");
+		const away = async () => {
+			for (let i = 0; i < 60; i++) {
+				const c = await hook("cerea", "CEREA");
+				if (String(c.url ?? "").endsWith("/outside")) return c;
+				await new Promise((r) => setTimeout(r, 250));
+			}
+			return hook("cerea", "CEREA");
+		};
+		const out = await away();
+		assert.match(
+			String(out.url),
+			/\/outside$/,
+			`the view is away from the chat: ${JSON.stringify(out)}`
+		);
+		assert.equal(
+			(await hook("state", "STATE")).cereaAway,
+			true,
+			"the app knows the view left the chat"
+		);
+		assert.equal(
+			await hook(`uieval return document.getElementById('cerea-home').hidden`, "UIEVAL"),
+			false,
+			"the header shows Back to chat"
+		);
+		await hook("uiclick cerea-home");
+		let backAt;
+		for (let i = 0; i < 60; i++) {
+			backAt = await hook("cerea", "CEREA");
+			if (backAt.url === `${address4}/chat/`) break;
+			await new Promise((r) => setTimeout(r, 250));
+		}
+		assert.equal(backAt.url, `${address4}/chat/`, "Back to chat loads the chat");
+		await new Promise((r) => setTimeout(r, 500));
+		assert.equal((await hook("state", "STATE")).cereaAway, false);
+		assert.equal(
+			await hook(`uieval return document.getElementById('cerea-home').hidden`, "UIEVAL"),
+			true,
+			"the header hides Back to chat on the chat"
+		);
+		await hook("switchprofile 0", "PROFILES");
+		await new Promise((r) => setTimeout(r, 1500));
+		step(
+			"Back to chat: shown when the view leaves the chat for another page of the server, and it brings the chat back"
+		);
 	}
 
 	// 4. idle energy: the runtime goes away, then CPU is measured visible and hidden

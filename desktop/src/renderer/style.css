@@ -330,3 +330,21 @@ button.primary {
 	justify-content: space-between;
 	margin: 6px 0;
 }
+
+/* macOS: the header is the title bar (C177). It drags the window, its controls do not, and its left
+   edge leaves room for the traffic lights (not in full screen, where macOS hides them). */
+html[data-platform="darwin"] #bar {
+	-webkit-app-region: drag;
+	padding-left: 80px;
+}
+html[data-platform="darwin"][data-fullscreen] #bar {
+	padding-left: 12px;
+}
+html[data-platform="darwin"] #bar button,
+html[data-platform="darwin"] #bar select,
+html[data-platform="darwin"] #bar a {
+	-webkit-app-region: no-drag;
+}
+#cerea-home {
+	font-weight: 600;
+}
