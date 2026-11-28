@@ -5,6 +5,15 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.6 — 2026-11-28
+
+Pins: Cerea `0.67.6` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.6` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. Nothing to do on computers.
+
+- **Desktop app: the model knows the page you have open.** While the browser panel is open, the chat is told which page it shows (its title and address, without the query or fragment, and with long token-like parts of the address replaced by "…"), so "fill this form" or "this page" means that page, and the browsing task starts in that very tab (you approve using it, as before). Nothing is sent while the panel is closed.
+- **Desktop app: a stopped browsing task frees the browser at once.** A new task started right after a stopped one was refused with "Another task is using this browser" for about 30 seconds.
+
 ## v0.67.5 — 2026-11-28
 
 Pins: Cerea `0.67.5` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
