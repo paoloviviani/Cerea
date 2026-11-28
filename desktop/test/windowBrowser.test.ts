@@ -780,6 +780,29 @@ describe("openPageOf", () => {
 		const page = openPageOf(true, [tab({ title: "t".repeat(400) })]);
 		expect(page?.title).toBe("t".repeat(300));
 	});
+
+	it("replaces a secret-looking path segment with an ellipsis", () => {
+		// a token: 20+ characters of letters, digits, _ and -, with both a letter and a digit
+		expect(
+			openPageOf(true, [tab({ url: "https://app.example.org/reset/AbC123xyz_-Token9876/done" })])
+		).toEqual({ title: "Apply", url: "https://app.example.org/reset/…/done" });
+		// 32 hex characters
+		expect(
+			openPageOf(true, [tab({ url: "https://x.example/a/0123456789abcdef0123456789abcdef" })])?.url
+		).toBe("https://x.example/a/…");
+		// 20 characters, with a letter and a digit: a secret; 19 characters: not
+		expect(openPageOf(true, [tab({ url: "https://x.example/abcdefghijklmnopq123" })])?.url).toBe(
+			"https://x.example/…"
+		);
+		expect(openPageOf(true, [tab({ url: "https://x.example/abcdefghijklmnopq12" })])?.url).toBe(
+			"https://x.example/abcdefghijklmnopq12"
+		);
+	});
+
+	it("keeps ordinary slugs, including long ones without a digit", () => {
+		const url = "https://www.example.it/rimborsi/Anagrafica.aspx/watch/abcdefghijklmnopqrstuvwxyz";
+		expect(openPageOf(true, [tab({ url })])?.url).toBe(url);
+	});
 });
 
 describe("WindowBrowser: the page the panel shows", () => {
@@ -806,19 +829,101 @@ describe("WindowBrowser: the page the panel shows", () => {
 	});
 
 	it("does not repost an unchanged value, but posts a change, and null for a closed panel", async () => {
-		const { wb, sent } = make();
-		wb.handleFromPage(announce());
-		wb.panel(page);
-		wb.panel({ ...page });
-		expect(sent).toHaveLength(1);
-		wb.panel({ title: "Other", url: "https://forms.example.org/other" });
-		wb.panel(null);
-		expect(sent).toEqual([
-			panelMsg(page),
-			panelMsg({ title: "Other", url: "https://forms.example.org/other" }),
-			panelMsg(null),
-		]);
-		await wb.dispose();
+		vi.useFakeTimers();
+		try {
+			const { wb, sent } = make();
+			wb.handleFromPage(announce());
+			wb.panel(page);
+			wb.panel({ ...page });
+			expect(sent).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1000);
+			wb.panel({ title: "Other", url: "https://forms.example.org/other" });
+			await vi.advanceTimersByTimeAsync(1000);
+			wb.panel(null);
+			expect(sent).toEqual([
+				panelMsg(page),
+				panelMsg({ title: "Other", url: "https://forms.example.org/other" }),
+				panelMsg(null),
+			]);
+			await wb.dispose();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe("the throttle", () => {
+		const titled = (title: string) => ({ title, url: "https://forms.example.org/apply" });
+		const titleOf = (msg: string) => JSON.parse(msg).params.page.title;
+
+		it("sends a title that changes fast at most once a second: the first at once, then the latest", async () => {
+			vi.useFakeTimers();
+			try {
+				const { wb, sent } = make();
+				wb.handleFromPage(announce());
+				for (let i = 1; i <= 5; i++) wb.panel(titled(`T${i}`));
+				expect(sent.map(titleOf)).toEqual(["T1"]);
+				await vi.advanceTimersByTimeAsync(999);
+				expect(sent).toHaveLength(1);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(sent.map(titleOf)).toEqual(["T1", "T5"]);
+				// and nothing more once the latest is sent
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(sent).toHaveLength(2);
+				await wb.dispose();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("sends a title rewritten every 100 ms: about one notice a second, and the last value at the end", async () => {
+			vi.useFakeTimers();
+			try {
+				const { wb, sent } = make();
+				wb.handleFromPage(announce());
+				for (let i = 1; i <= 50; i++) {
+					wb.panel(titled(`T${i}`));
+					await vi.advanceTimersByTimeAsync(100);
+				}
+				await vi.advanceTimersByTimeAsync(2000);
+				expect(sent.length).toBeLessThanOrEqual(7);
+				expect(titleOf(sent[sent.length - 1])).toBe("T50");
+				await wb.dispose();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("sends a closed panel (null) at once, and drops a pending title", async () => {
+			vi.useFakeTimers();
+			try {
+				const { wb, sent } = make();
+				wb.handleFromPage(announce());
+				wb.panel(titled("T1"));
+				wb.panel(titled("T2"));
+				wb.panel(null);
+				expect(sent).toEqual([panelMsg(titled("T1")), panelMsg(null)]);
+				await vi.advanceTimersByTimeAsync(2000);
+				expect(sent).toHaveLength(2);
+				await wb.dispose();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("sends nothing after dispose, even with a title pending", async () => {
+			vi.useFakeTimers();
+			try {
+				const { wb, sent } = make();
+				wb.handleFromPage(announce());
+				wb.panel(titled("T1"));
+				wb.panel(titled("T2"));
+				await wb.dispose();
+				await vi.advanceTimersByTimeAsync(5000);
+				expect(sent.map(titleOf)).toEqual(["T1"]);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	it("posts the current value again after a new window announcement, even if unchanged", async () => {

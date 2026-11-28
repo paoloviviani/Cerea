@@ -117,12 +117,30 @@ export const panelNoticeSchema = z
 	})
 	.strict();
 
-/** The address as it may be shown to the model: http(s) only, no query, no fragment, no credentials. */
+/**
+ * A path segment that looks like a secret (a reset or magic-link token, an API key): at least 20
+ * characters of [A-Za-z0-9_-] with a letter and a digit, or at least 32 hex characters.
+ * COPY: desktop/src/main/windowBrowser.ts has the same rule (`redactSecretSegments`); keep them equal.
+ */
+function looksLikeSecret(segment: string): boolean {
+	if (/^[0-9a-fA-F]{32,}$/.test(segment)) return true;
+	return /^[A-Za-z0-9_-]{20,}$/.test(segment) && /[A-Za-z]/.test(segment) && /[0-9]/.test(segment);
+}
+
+/** A URL path with each secret-looking segment replaced by `…`. COPY: see `looksLikeSecret`. */
+export function redactSecretSegments(pathname: string): string {
+	return pathname
+		.split("/")
+		.map((segment) => (looksLikeSecret(segment) ? "…" : segment))
+		.join("/");
+}
+
+/** The address as it may be shown to the model: http(s) only, no query, no fragment, no credentials, no secret path segment. */
 export function openPageAddress(raw: string): string | undefined {
 	try {
 		const u = new URL(raw);
 		if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
-		return `${u.origin}${u.pathname}`.slice(0, 2048);
+		return `${u.origin}${redactSecretSegments(u.pathname)}`.slice(0, 2048);
 	} catch {
 		return undefined;
 	}

@@ -40,6 +40,7 @@ import {
 import { scopeKey, scopeOrigin } from "./siteScope";
 import { sanitizeText, stripFence } from "./sanitize";
 import { makeGrant } from "./grants";
+import { redactSecretSegments } from "./windowRegistry";
 import { decide, type Ceiling } from "./policy";
 import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
 import { safeScreenshot, type Approver } from "./approvals";
@@ -894,12 +895,23 @@ async function runInner(
 		}
 	};
 	/** A tab of the user's (not the task's) already on this address: same origin and path. */
-	const findUserTabAt = async (raw: string): Promise<Tab | undefined> => {
+	/**
+	 * The user's own tab at an address (origin and path). With `openPage` (the page the user has open
+	 * in the panel: its address has its secret segments redacted), both sides are redacted the same
+	 * way, and when several tabs match, the one with the open page's title wins; otherwise the first.
+	 */
+	const findUserTabAt = async (
+		raw: string,
+		openPage?: { title: string }
+	): Promise<Tab | undefined> => {
 		const key = (u: string): string | undefined => {
 			try {
 				const url = new URL(u, finalUrl || undefined);
 				if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-				return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+				const path = openPage
+					? new URL(redactSecretSegments(url.pathname), url.origin).pathname
+					: url.pathname;
+				return `${url.origin}${path.replace(/\/+$/, "")}`;
 			} catch {
 				return undefined;
 			}
@@ -910,7 +922,12 @@ async function runInner(
 			if (err instanceof Stop) throw err;
 			return [] as Tab[];
 		});
-		return listed.find((t) => !t.mine && key(t.url) === wanted);
+		const twins = listed.filter((t) => !t.mine && key(t.url) === wanted);
+		if (openPage && twins.length > 1) {
+			const title = openPage.title.trim();
+			return twins.find((t) => t.title.trim() === title) ?? twins[0];
+		}
+		return twins[0];
 	};
 	const doTabs = async (callId: string) => {
 		const list = await relistTabs();
@@ -1626,7 +1643,7 @@ async function runInner(
 		// The page the user has open: the task's first action is to use that very tab (the user
 		// approves it, as for any of their tabs), unless this chat already holds it.
 		if (request.openPage && !(lentBack && plainAt(request.openPage.url) === plainAt(first.url))) {
-			const tab = await findUserTabAt(request.openPage.url);
+			const tab = await findUserTabAt(request.openPage.url, request.openPage);
 			if (tab) {
 				messages.push({
 					role: "assistant",
