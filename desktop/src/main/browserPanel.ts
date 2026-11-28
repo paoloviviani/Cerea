@@ -222,8 +222,16 @@ export class BrowserPanel implements TargetHost {
 	}
 
 	refresh(): void {
+		// The window is going (or the panel is): its views are being destroyed one by one, and laying
+		// out what is left would touch views that no longer exist (an uncaught error on quit).
+		if (this.gone()) return;
 		this.layout();
 		this.emit(this.state());
+	}
+
+	/** Disposed, or the window it lives in is destroyed: nothing is laid out or reported any more. */
+	private gone(): boolean {
+		return this.disposed || this.win.isDestroyed();
 	}
 
 	/** Test aids: which pages hold keyboard focus, focus the first one, run a script in it. */
@@ -263,18 +271,25 @@ export class BrowserPanel implements TargetHost {
 
 	setLayout(r: { x: number; y: number; width: number; height: number; visible: boolean }): void {
 		this.rect = r;
-		this.layout();
+		if (!this.gone()) this.layout();
 	}
 
 	private layout(): void {
 		for (const t of this.tabs.values()) {
+			// A page already destroyed (the window closing tears them down one by one) is skipped.
+			if (t.page.wc.isDestroyed()) continue;
 			const show = this.rect.visible && t.page.id === this.activeId;
-			// A page that is hidden must not keep the keyboard: what the user types goes to the chat.
-			if (!show && !t.page.wc.isDestroyed() && t.page.wc.isFocused()) this.focusChat();
-			t.view.setVisible(show);
-			// A native view is above the page's own HTML: when the side area shows another tab it must
-			// be neither visible nor take any room, whatever it was last asked to cover.
-			t.view.setBounds(show ? this.rect : { x: 0, y: 0, width: 0, height: 0 });
+			try {
+				// A page that is hidden must not keep the keyboard: what the user types goes to the chat.
+				if (!show && t.page.wc.isFocused()) this.focusChat();
+				t.view.setVisible(show);
+				// A native view is above the page's own HTML: when the side area shows another tab it
+				// must be neither visible nor take any room, whatever it was last asked to cover.
+				t.view.setBounds(show ? this.rect : { x: 0, y: 0, width: 0, height: 0 });
+			} catch {
+				// The view itself is already destroyed (macOS tears a closing window down in its own
+				// order): nothing to lay out for it.
+			}
 		}
 		const shield = this.rect.visible && this.control.mode === "agent" && this.control.agentBusy;
 		if (shield) {

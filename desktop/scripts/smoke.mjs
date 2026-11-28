@@ -1060,6 +1060,29 @@ try {
 	const hidden = await measure("hidden  ");
 	assert.ok(hidden < BUDGET, `hidden idle CPU ${hidden.toFixed(2)}% exceeds ${BUDGET}%`);
 	step(`hidden idle CPU ${hidden.toFixed(2)}% < ${BUDGET}% (visible ${visible.toFixed(2)}%)`);
+
+	// 5. closing the window with browser tabs open quits cleanly (it used to throw "Object has been
+	// destroyed" from the panel's layout while Electron tore the views down: an error dialog)
+	await hook("show");
+	await hook(`usernav ${fx.base}/form`);
+	await hook(`usernav ${fx.base}/staff`);
+	await new Promise((r) => setTimeout(r, 1500));
+	assert.ok((await hook("tabs", "TABS")).length >= 2, "two tabs are open before closing");
+	const exited = new Promise((resolve) =>
+		app.once("exit", (code, signal) => resolve({ code, signal }))
+	);
+	await hook("closewindow");
+	const how = await Promise.race([
+		exited,
+		new Promise((resolve) => setTimeout(() => resolve("timeout"), 20_000)),
+	]);
+	assert.notEqual(how, "timeout", "closing the window quits the app");
+	assert.ok(
+		!/Object has been destroyed|Uncaught Exception/.test(errOut + out),
+		`closing the window threw: ${(errOut + out).match(/.*(Object has been destroyed|Uncaught Exception).*/)?.[0]}`
+	);
+	assert.equal(how.code, 0, `the app exited cleanly: ${JSON.stringify(how)}`);
+	step("closing the window with browser tabs open quits cleanly");
 	console.log("SMOKE OK");
 } catch (e) {
 	failed = e;
