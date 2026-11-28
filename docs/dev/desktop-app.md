@@ -629,3 +629,17 @@ path stays unchanged for agents and other computers.
 - Re-measure idle CPU on a real Mac (and on battery); the figures here are Xvfb.
 - After a take-over the task's page is the user's tab and asks for approval to use: acceptable, or
   should hand-back re-adopt it without asking?
+
+## Header, title bar and "Back to chat"
+
+The local UI's header (40 px, `HEADER`) sits above the Cerea view. On macOS it is the window's
+title bar (`titleBarOptions`: `hiddenInset`, traffic lights centred in it; the header is a drag
+region, its controls are not; full screen gives the traffic lights' room back). Windows and Linux
+keep the system title bar.
+
+The Pystino console is on the server's origin outside the base path (`/console`), so it opens in
+the Cerea view itself, where no page leads back. `awayFromChat` (shared/home.ts) tells when the
+view is on the server's origin outside the profile's base path; the header then shows "Back to
+chat" (`app:cerea-home`), which loads the profile's address again. "Return to Cerea" in the Window
+menu (Ctrl/Cmd+Shift+H) does the same, and only focuses the chat when it is already there. Not for
+a Cerea at the server's root, and not during a sign-in on another origin.

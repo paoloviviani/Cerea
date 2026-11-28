@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clampPanelWidth, computeLayout, HEADER, PANEL_MIN } from "../src/main/layout.ts";
+import {
+	clampPanelWidth,
+	computeLayout,
+	HEADER,
+	PANEL_MIN,
+	titleBarOptions,
+} from "../src/main/layout.ts";
 
 const base = { width: 1360, height: 860, hasServer: true, open: false, panelWidth: 440 };
 
@@ -57,5 +63,17 @@ describe("window layout", () => {
 		const l = computeLayout({ ...base, width: 200, height: 20, open: true });
 		expect(l.cerea!.width).toBeGreaterThanOrEqual(0);
 		expect(l.cerea!.height).toBe(0);
+	});
+});
+
+describe("the title bar (C177)", () => {
+	it("on macOS is the app's header: the system bar hidden, the traffic lights centred in it", () => {
+		const o = titleBarOptions("darwin");
+		expect(o.titleBarStyle).toBe("hiddenInset");
+		expect(o.trafficLightPosition?.y).toBe((HEADER - 16) / 2);
+	});
+	it("stays the system's own on Windows and Linux", () => {
+		expect(titleBarOptions("win32")).toEqual({});
+		expect(titleBarOptions("linux")).toEqual({});
 	});
 });

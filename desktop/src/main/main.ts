@@ -19,7 +19,13 @@ import {
 	type WebContents,
 } from "electron";
 import { Mutex, serialize } from "./mutex.ts";
-import { clampPanelWidth, computeLayout, PANEL_DEFAULT, type Layout } from "./layout.ts";
+import {
+	clampPanelWidth,
+	computeLayout,
+	PANEL_DEFAULT,
+	type Layout,
+	titleBarOptions,
+} from "./layout.ts";
 import { BridgeRouter, CdpBridge } from "./cdpBridge.ts";
 import { startBridgeServer, type BridgeServer } from "./bridgeServer.ts";
 import { BrowserPanel } from "./browserPanel.ts";
@@ -44,7 +50,7 @@ import { readCreds } from "./pairing.ts";
 import { notPairedMessage, refreshProfile, setupRefusal, type GuardDeps } from "./profileGuard.ts";
 import { guardCerea, mayOpenExternally, NavChain, UI_CSP, type GuardState } from "./navGuard.ts";
 import { resolveUiFile, UI_ORIGIN } from "./uiProtocol.ts";
-import { homeUrl } from "../shared/home.ts";
+import { awayFromChat, homeUrl } from "../shared/home.ts";
 import { cappedFetch, iconFetcher } from "./probeFetch.ts";
 import {
 	activeProfile,
@@ -185,6 +191,8 @@ function appState(): AppState {
 		},
 		version: app.getVersion(),
 		packaged: app.isPackaged,
+		cereaAway: awayFromChat(ceraeView?.webContents.getURL(), cur()?.server.address),
+		fullScreen: !!win && !win.isDestroyed() && win.isFullScreen(),
 	};
 }
 function loginEnabled(): boolean {
@@ -341,6 +349,9 @@ function makeCereaView(profile: Profile): WebContentsView {
 		else if (r.decision === "external" && mayOpenExternally(url)) void shell.openExternal(url);
 		return { action: "deny" };
 	});
+	// The header's "Back to chat" follows the page: shown away from the chat, hidden on it.
+	wc.on("did-navigate", () => pushState());
+	wc.on("did-navigate-in-page", () => pushState());
 	const ses = session.fromPartition(ceraePartition(profile.id));
 	// What Cerea may ask the OS for: the clipboard (copy buttons) and notifications.
 	// Only the chosen server itself (not the identity provider, not a frame of another origin) is asked.
@@ -503,6 +514,20 @@ function basePathOf(p: Profile): string {
 	} catch {
 		return "";
 	}
+}
+
+/**
+ * Back to the chat in the Cerea view (the header's "Back to chat", the Window menu's "Return to
+ * Cerea"): from another page of the server (the console) the chat is loaded again; on the chat,
+ * it only takes the keyboard focus.
+ */
+function cereaHome(): void {
+	const p = cur();
+	const wc = ceraeView?.webContents;
+	if (!p || !wc) return;
+	if (awayFromChat(wc.getURL(), p.server.address))
+		void wc.loadURL(p.server.address + "/").catch(() => {});
+	wc.focus();
 }
 
 function ceraeOrigin(url: string): string {
@@ -793,6 +818,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		pushState();
 		return enabled;
 	},
+	"app:cerea-home": () => cereaHome(),
 	"app:open-cerea": () => {
 		const a = cur()?.server.address;
 		if (a && mayOpenExternally(a)) void shell.openExternal(a);
@@ -928,7 +954,7 @@ function setMenu(): void {
 				label: "Return to Cerea",
 				accelerator: "CmdOrCtrl+Shift+H",
 				enabled: !!cur() && !!ceraeView,
-				click: () => ceraeView?.webContents.focus(),
+				click: () => cereaHome(),
 			},
 			{ type: "separator" },
 			{ role: "minimize" },
@@ -1312,6 +1338,7 @@ async function createWindow(): Promise<void> {
 		minHeight: 560,
 		show: !TEST || process.env.CEREA_DESKTOP_SHOW === "1",
 		title: "Cerea",
+		...titleBarOptions(process.platform),
 		webPreferences: {
 			preload: join(__dirname, "..", "preload", "ui.js"),
 			sandbox: true,
@@ -1330,6 +1357,9 @@ async function createWindow(): Promise<void> {
 		placeCerea();
 		pushState();
 	});
+	// Full screen on macOS hides the traffic lights: the header gives their room back.
+	win.on("enter-full-screen", pushState);
+	win.on("leave-full-screen", pushState);
 
 	try {
 		bridgeServer = await startBridgeServer(router, {

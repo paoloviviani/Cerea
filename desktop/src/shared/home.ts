@@ -8,6 +8,26 @@ export function homeUrl(address: string): string {
 	return base.endsWith("/chat") ? base : `${base}/chat`;
 }
 
+/**
+ * Whether the Cerea view has left the chat for another page of the same server (the Pystino
+ * console at `/console`, say): the page is on the server's origin but outside the profile's base
+ * path. Then nothing in the page leads back, and the app's header offers "Back to chat". Not while
+ * signing in on another origin, not on a blank view, and never for a Cerea at the server's root
+ * (every page of it is "the chat").
+ */
+export function awayFromChat(viewUrl: string | undefined, address: string | undefined): boolean {
+	if (!viewUrl || !address) return false;
+	try {
+		const a = new URL(address);
+		const v = new URL(viewUrl);
+		const base = a.pathname.replace(/\/+$/, "");
+		if (!base || v.origin !== a.origin) return false;
+		return v.pathname !== base && !v.pathname.startsWith(`${base}/`);
+	} catch {
+		return false;
+	}
+}
+
 /** origin + path of a web URL, without its query, hash or a trailing slash; blank on a bad URL. */
 function originPath(url: string): string {
 	try {

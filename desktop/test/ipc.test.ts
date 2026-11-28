@@ -12,6 +12,8 @@ describe("IPC validation", () => {
 	it("takes no argument where none is expected", () => {
 		expect(validate("galopin:status", undefined)).toBeUndefined();
 		expect(() => validate("galopin:status", { x: 1 })).toThrow(IpcError);
+		expect(validate("app:cerea-home", undefined)).toBeUndefined();
+		expect(() => validate("app:cerea-home", { url: "https://evil.example" })).toThrow(IpcError);
 	});
 
 	it("only allows the known tools and refuses flags smuggled in as values", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeUrl, isAtHome, homeButtonVisible } from "../src/shared/home.ts";
+import { awayFromChat, homeUrl, isAtHome, homeButtonVisible } from "../src/shared/home.ts";
 
 const addr = "https://cerea.example.org";
 
@@ -51,5 +51,31 @@ describe("homeButtonVisible", () => {
 	it("hides when the panel has no page, and when the profile has no home", () => {
 		expect(homeButtonVisible(undefined, addr)).toBe(false);
 		expect(homeButtonVisible("https://other.example.org/page", undefined)).toBe(false);
+	});
+});
+
+describe("the Cerea view away from the chat (Back to chat)", () => {
+	const chat = "https://cerea.example.org/chat";
+	it("is away on another page of the same server outside the base path (the console)", () => {
+		expect(awayFromChat("https://cerea.example.org/console", chat)).toBe(true);
+		expect(awayFromChat("https://cerea.example.org/console/keys?x=1", chat)).toBe(true);
+		expect(awayFromChat("https://cerea.example.org/", chat)).toBe(true);
+		expect(awayFromChat("https://cerea.example.org/chatty", chat)).toBe(true);
+	});
+	it("is not away on the chat itself", () => {
+		expect(awayFromChat("https://cerea.example.org/chat", chat)).toBe(false);
+		expect(awayFromChat("https://cerea.example.org/chat/", chat)).toBe(false);
+		expect(awayFromChat("https://cerea.example.org/chat/conversation/1", chat)).toBe(false);
+		expect(awayFromChat(`https://cerea.example.org/chat/settings`, `${chat}/`)).toBe(false);
+	});
+	it("is not away while signing in elsewhere, on a blank view, or for a Cerea at the root", () => {
+		expect(awayFromChat("https://idp.example.org/authorize", chat)).toBe(false);
+		expect(awayFromChat("", chat)).toBe(false);
+		expect(awayFromChat(undefined, chat)).toBe(false);
+		expect(awayFromChat("about:blank", chat)).toBe(false);
+		expect(awayFromChat("https://cerea.example.org/console", "https://cerea.example.org")).toBe(
+			false
+		);
+		expect(awayFromChat("https://cerea.example.org/console", undefined)).toBe(false);
 	});
 });

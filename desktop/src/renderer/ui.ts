@@ -39,6 +39,9 @@ function render() {
 			if (logShown) renderLog();
 		});
 	}
+	// macOS: the header is the title bar (C177); its left edge leaves room for the traffic lights.
+	document.documentElement.dataset.platform = s.platform;
+	document.documentElement.toggleAttribute("data-fullscreen", s.fullScreen);
 	const first = !s.server;
 	const open = !first && s.panel.open;
 	const pane = s.panel.pane;
@@ -53,6 +56,7 @@ function render() {
 	$("tab-browser").classList.toggle("working", working);
 	$("tab-browser-label").textContent = working ? "Browser working\u2026" : "Browser";
 	$("open-cerea").hidden = first;
+	$("cerea-home").hidden = first || !s.cereaAway;
 	$("server-name").textContent = s.server?.name ?? "Cerea";
 	const logo = $<HTMLImageElement>("logo");
 	logo.hidden = !s.server?.icon;
@@ -367,6 +371,7 @@ function wire() {
 	$<HTMLInputElement>("s-login").onchange = (e) =>
 		void call("app:login", { enabled: (e.target as HTMLInputElement).checked });
 	$("open-cerea").onclick = () => void call("app:open-cerea");
+	$("cerea-home").onclick = () => void call("app:cerea-home");
 	$("setup-form").onsubmit = async (e) => {
 		e.preventDefault();
 		$("setup-error").textContent = "";
