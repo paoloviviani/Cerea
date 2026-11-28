@@ -367,6 +367,20 @@ describe("the page the app's panel shows", () => {
 		expect(win.openPage).toEqual({ title: "Checkout", url: "https://shop.example/cart/step" });
 	});
 
+	it("replaces a secret-looking path segment with an ellipsis, as the app does", () => {
+		const { win } = register();
+		handleWindowMessage(
+			win,
+			panel({ title: "Reset", url: "https://shop.example/reset/AbC123xyz_-Token9876" })
+		);
+		expect(win.openPage).toEqual({ title: "Reset", url: "https://shop.example/reset/…" });
+		handleWindowMessage(
+			win,
+			panel({ title: "Docs", url: "https://shop.example/rimborsi/Anagrafica.aspx/watch" })
+		);
+		expect(win.openPage?.url).toBe("https://shop.example/rimborsi/Anagrafica.aspx/watch");
+	});
+
 	it("a null page clears it, and is not an offence", () => {
 		const { t, win } = register();
 		handleWindowMessage(win, panel({ title: "Form", url: "https://shop.example/form" }));

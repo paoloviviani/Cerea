@@ -1184,6 +1184,47 @@ describe("the page the user has open in the app's panel", () => {
 		expect(JSON.stringify(model.requests[0].messages)).not.toContain("Start at");
 	});
 
+	it("with several tabs at that address, uses the one whose title is the open page's", async () => {
+		const twin = (id: string, title: string): FakePage => ({
+			id,
+			url: "https://flights.example.com/search",
+			title,
+			userTab: true,
+			elements: [{ ref: "e1", role: "heading", name: title }],
+		});
+		const runtime = new FakeBrowserRuntime(
+			[
+				...pages().filter((p) => p.id !== "flights"),
+				twin("search", "Search results"),
+				twin("oslo", "Flights to Oslo"),
+			],
+			"home"
+		);
+		const model = scriptedModel([answerTurn("Done.")]);
+		await runBrowseLoop({ goal: "what is on this page", openPage }, base(runtime, model));
+		expect(runtime.performed[0]).toMatchObject({ type: "use_tab", tab: "oslo" });
+	});
+
+	it("matches a tab whose address has a secret path segment with the redacted open page address", async () => {
+		const tokenTab: FakePage = {
+			id: "reset",
+			url: "https://shop.example.com/reset/AbC123xyz_-Token9876",
+			title: "Reset password",
+			userTab: true,
+			elements: [{ ref: "e1", role: "heading", name: "Reset password" }],
+		};
+		const runtime = new FakeBrowserRuntime([...pages(), tokenTab], "home");
+		const model = scriptedModel([answerTurn("Done.")]);
+		await runBrowseLoop(
+			{
+				goal: "set the new password",
+				openPage: { title: "Reset password", url: "https://shop.example.com/reset/…" },
+			},
+			base(runtime, model)
+		);
+		expect(runtime.performed[0]).toMatchObject({ type: "use_tab", tab: "reset" });
+	});
+
 	it("names the page in the goal's first message, with its address", async () => {
 		const runtime = new FakeBrowserRuntime(pages(), "home");
 		const model = scriptedModel([answerTurn("Done.")]);

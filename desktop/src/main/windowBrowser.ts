@@ -48,6 +48,8 @@ const STDERR_LINES_PER_WINDOW = 50;
 const STDERR_WINDOW_MS = 10_000;
 const CALLS_PER_WINDOW = 40;
 const RATE_WINDOW_MS = 10_000;
+/** The least time between two panel notices: a page that changes fast does not flood the server. */
+const PANEL_INTERVAL_MS = 1000;
 const CALL_TIMEOUT_MS = 200_000;
 const WINDOW_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -376,9 +378,28 @@ export function isServerSessionCookie(c: SessionCookie, host: string, https: boo
 }
 
 /**
+ * A path segment that looks like a secret (a reset or magic-link token, an API key): at least 20
+ * characters of [A-Za-z0-9_-] with a letter and a digit, or at least 32 hex characters.
+ * COPY: src/lib/server/browser/windowRegistry.ts has the same rule (`redactSecretSegments`); keep them equal.
+ */
+function looksLikeSecret(segment: string): boolean {
+	if (/^[0-9a-fA-F]{32,}$/.test(segment)) return true;
+	return /^[A-Za-z0-9_-]{20,}$/.test(segment) && /[A-Za-z]/.test(segment) && /[0-9]/.test(segment);
+}
+
+/** A URL path with each secret-looking segment replaced by `…`. COPY: see `looksLikeSecret`. */
+export function redactSecretSegments(pathname: string): string {
+	return pathname
+		.split("/")
+		.map((segment) => (looksLikeSecret(segment) ? "…" : segment))
+		.join("/");
+}
+
+/**
  * What the app tells the server its browser panel shows (`cerea/panel`), so "this page" is never a
  * guess: the active tab's title and address, but only while the panel is open, and the address
- * without query or fragment (the owner's choice: no tokens or searches leave). Null otherwise.
+ * without query or fragment, nor any secret-looking path segment (the owner's choice: no tokens or
+ * searches leave). Null otherwise.
  */
 export function openPageOf(
 	panelOpen: boolean,
@@ -390,7 +411,7 @@ export function openPageOf(
 	try {
 		const u = new URL(t.url);
 		if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-		return { title: t.title.slice(0, 300), url: `${u.origin}${u.pathname}` };
+		return { title: t.title.slice(0, 300), url: `${u.origin}${redactSecretSegments(u.pathname)}` };
 	} catch {
 		return null;
 	}
@@ -473,14 +494,39 @@ export class WindowBrowser {
 	}
 
 	private linked = false;
+	/** The latest value asked for (its repeats are not sent again), and the value last sent. */
 	private lastPanel?: string;
+	private sentPanel?: string;
+	/** When a panel notice was last sent: the server closes a link that sends too many messages. */
+	private sentPanelAt = Number.NEGATIVE_INFINITY;
+	private panelTimer?: ReturnType<typeof setTimeout>;
 
-	/** Tells the server what the panel shows now (`openPageOf`), once per change, while linked. */
+	/**
+	 * Tells the server what the panel shows now (`openPageOf`), once per change, while linked. A
+	 * page that changes fast (a title rewritten every 100 ms) is sent at most once a second: the
+	 * latest value goes out when the second is over, so the server always ends with it. A closed
+	 * panel (null) is sent at once.
+	 */
 	panel(page: { title: string; url: string } | null): void {
 		if (this.disposed || !this.linked) return;
 		const json = JSON.stringify({ jsonrpc: "2.0", method: "cerea/panel", params: { page } });
 		if (json === this.lastPanel) return;
 		this.lastPanel = json;
+		if (page === null) return this.sendPanel(json);
+		if (this.panelTimer) return; // the trailing notice carries this value
+		const wait = this.sentPanelAt + PANEL_INTERVAL_MS - (this.deps.now ?? Date.now)();
+		if (wait <= 0) return this.sendPanel(json);
+		this.panelTimer = setTimeout(() => {
+			this.panelTimer = undefined;
+			if (this.lastPanel !== this.sentPanel) this.sendPanel(this.lastPanel as string);
+		}, wait);
+	}
+
+	private sendPanel(json: string): void {
+		clearTimeout(this.panelTimer);
+		this.panelTimer = undefined;
+		this.sentPanelAt = (this.deps.now ?? Date.now)();
+		this.sentPanel = json;
 		this.deps.postToPage(json);
 	}
 
@@ -570,7 +616,12 @@ export class WindowBrowser {
 			if (!this.windowRate.take()) return;
 			this.keyReady = this.storeKey(msg.windowId, ++this.keyGeneration);
 			this.linked = true;
+			// A new link starts afresh: what the panel shows is told again, at once.
+			clearTimeout(this.panelTimer);
+			this.panelTimer = undefined;
 			this.lastPanel = undefined;
+			this.sentPanel = undefined;
+			this.sentPanelAt = Number.NEGATIVE_INFINITY;
 			this.deps.onLinked?.();
 			return;
 		}
@@ -688,6 +739,8 @@ export class WindowBrowser {
 	async dispose(): Promise<void> {
 		if (this.disposed) return;
 		this.disposed = true;
+		clearTimeout(this.panelTimer);
+		this.panelTimer = undefined;
 		// A key being written finishes (or sees `disposed` and does not), and only then is the file removed.
 		await this.keyReady.catch(() => undefined);
 		try {
