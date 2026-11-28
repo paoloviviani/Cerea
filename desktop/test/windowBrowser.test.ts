@@ -335,6 +335,26 @@ describe("WindowBrowser", () => {
 		expect(onTask).toHaveBeenCalledTimes(1);
 		await wb.dispose();
 	});
+	it("tells the app the task ended when the page's end_task call comes back, and not on other calls", async () => {
+		const taskEnded = vi.fn();
+		const { wb, next } = make({ taskEnded });
+		wb.start();
+		wb.handleFromPage(call("c1", "snapshot"));
+		await next();
+		expect(taskEnded).not.toHaveBeenCalled();
+		wb.handleFromPage(call("c2", "end_task", { reason: "done" }));
+		await next();
+		expect(taskEnded).toHaveBeenCalledTimes(1);
+		await wb.dispose();
+	});
+	it("tells the app the task ended also when end_task fails, since the task is over either way", async () => {
+		const taskEnded = vi.fn();
+		const { wb, next } = make({ taskEnded, runtime: undefined });
+		wb.handleFromPage(call("c1", "end_task"));
+		expect((await next()).error).toBeDefined();
+		expect(taskEnded).toHaveBeenCalledTimes(1);
+		await wb.dispose();
+	});
 	it("says another task is using the browser when its runtime was refused the panel", async () => {
 		const failing = {
 			onCall: () => ({
