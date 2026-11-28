@@ -316,6 +316,12 @@ export interface LoopRequest {
 	language?: string;
 	/** Server-side only: the token of the page the conversation's last task left open. */
 	resumeToken?: string;
+	/**
+	 * The page the user has open in the app's browser panel, when the request is about it: the task
+	 * starts by using that tab (`use_tab`, which the user approves), never a new one. Its address
+	 * has no query or fragment. `startUrl` is then ignored.
+	 */
+	openPage?: { title: string; url: string };
 }
 
 /**
@@ -1599,7 +1605,9 @@ async function runInner(
 		if (request.outputSchema) {
 			intro += `\n\nWhen you are done, the data is built from what you read, matching this JSON Schema (read it with extract; do not write it yourself):\n${JSON.stringify(request.outputSchema)}`;
 		}
-		if (request.startUrl) intro += `\n\nStart at ${request.startUrl}.`;
+		if (request.openPage) {
+			intro += `\n\nThe goal is about the page the user has open in front of them: ${fenceInline(request.openPage.title || "(untitled)")} at ${fenceInline(request.openPage.url)}. Work in that tab; do not open another page for it.`;
+		} else if (request.startUrl) intro += `\n\nStart at ${request.startUrl}.`;
 		messages.push({
 			role: "user",
 			content: `${intro}\n\nThe browser's current page:\n${showPage(first.url, first.title, first.text, first.note)}`,
@@ -1615,9 +1623,38 @@ async function runInner(
 				return "";
 			}
 		};
+		// The page the user has open: the task's first action is to use that very tab (the user
+		// approves it, as for any of their tabs), unless this chat already holds it.
+		if (request.openPage && !(lentBack && plainAt(request.openPage.url) === plainAt(first.url))) {
+			const tab = await findUserTabAt(request.openPage.url);
+			if (tab) {
+				messages.push({
+					role: "assistant",
+					content: null,
+					tool_calls: [
+						{
+							id: "open-page",
+							type: "function",
+							function: {
+								name: "act",
+								arguments: JSON.stringify({ actions: [{ type: "use_tab", tab: tab.id }] }),
+							},
+						},
+					],
+				});
+				await doAct("open-page", [{ type: "use_tab", tab: tab.id }]);
+				if (denied) throw new Stop("denied", deniedDetail);
+			} else {
+				messages.push({
+					role: "user",
+					content:
+						"That page is not among the browser's tabs any more (the user may have closed it or moved on). Call tabs to see what is open; if the page is gone, stop and say so.",
+				});
+			}
+		}
 		const alreadyThere =
 			lentBack && request.startUrl && plainAt(request.startUrl) === plainAt(first.url);
-		if (request.startUrl && !alreadyThere) {
+		if (request.startUrl && !request.openPage && !alreadyThere) {
 			// The chat's own request to start here: classified like any navigation, once.
 			messages.push({
 				role: "assistant",

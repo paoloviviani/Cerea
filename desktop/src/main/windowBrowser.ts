@@ -375,11 +375,34 @@ export function isServerSessionCookie(c: SessionCookie, host: string, https: boo
 	return cookieCheckFailures(c, host, https).length === 0;
 }
 
+/**
+ * What the app tells the server its browser panel shows (`cerea/panel`), so "this page" is never a
+ * guess: the active tab's title and address, but only while the panel is open, and the address
+ * without query or fragment (the owner's choice: no tokens or searches leave). Null otherwise.
+ */
+export function openPageOf(
+	panelOpen: boolean,
+	tabs: ReadonlyArray<{ active: boolean; url: string; title: string }>
+): { title: string; url: string } | null {
+	if (!panelOpen) return null;
+	const t = tabs.find((x) => x.active);
+	if (!t) return null;
+	try {
+		const u = new URL(t.url);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+		return { title: t.title.slice(0, 300), url: `${u.origin}${u.pathname}` };
+	} catch {
+		return null;
+	}
+}
+
 export interface WindowBrowserDeps {
 	/** Where this profile's key and spent approvals are kept (private, outside galopin's directory). */
 	dir: string;
 	/** This profile's CDP endpoint file (`bridgeServer.endpointFile`), when its bridge is up. */
 	endpointFile: () => string | undefined;
+	/** The page linked this window to the server (again): what the panel shows is told anew. */
+	onLinked?: () => void;
 	runtime: RuntimeLocation | undefined;
 	/** The NAME of the profile's session cookie, from the server's own enroll.json (never from the page). */
 	cookieName: () => string | undefined | Promise<string | undefined>;
@@ -447,6 +470,18 @@ export class WindowBrowser {
 		if (!this.deps.endpointFile())
 			return "the panel's endpoint file does not exist for this profile";
 		return "";
+	}
+
+	private linked = false;
+	private lastPanel?: string;
+
+	/** Tells the server what the panel shows now (`openPageOf`), once per change, while linked. */
+	panel(page: { title: string; url: string } | null): void {
+		if (this.disposed || !this.linked) return;
+		const json = JSON.stringify({ jsonrpc: "2.0", method: "cerea/panel", params: { page } });
+		if (json === this.lastPanel) return;
+		this.lastPanel = json;
+		this.deps.postToPage(json);
 	}
 
 	/** Starts the runtime (with no approval key: nothing commit-class runs until the server sends one). */
@@ -534,6 +569,9 @@ export class WindowBrowser {
 		if (msg.kind === "window") {
 			if (!this.windowRate.take()) return;
 			this.keyReady = this.storeKey(msg.windowId, ++this.keyGeneration);
+			this.linked = true;
+			this.lastPanel = undefined;
+			this.deps.onLinked?.();
 			return;
 		}
 		if (!this.rate.take()) return this.reply(msg.id, undefined, "Too many requests; slow down.");

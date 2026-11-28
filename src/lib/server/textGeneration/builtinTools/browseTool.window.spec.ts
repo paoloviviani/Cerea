@@ -427,3 +427,86 @@ describe("browse: this window", () => {
 		expect(t.computerRuntime.calls).toEqual([]);
 	});
 });
+
+describe("browse: the page open in the app's panel", () => {
+	const form = (): FakePage[] => [
+		{
+			id: "apply",
+			url: "https://forms.example.org/apply",
+			title: "Apply",
+			userTab: true,
+			elements: [{ ref: "e1", role: "heading", name: "Application" }],
+		},
+	];
+	/** The app tells the server what its panel shows (a `cerea/panel` notice, as the app sends it). */
+	const showInPanel = (win: BrowserWindow, page: { title: string; url: string } | null) =>
+		handleWindowMessage(
+			win,
+			JSON.stringify({ jsonrpc: "2.0", method: "cerea/panel", params: { page } })
+		);
+	const properties = (tool: { definition: unknown }) =>
+		(tool.definition as { function: { parameters: { properties: Record<string, unknown> } } })
+			.function.parameters.properties;
+
+	it("tells the model the open page and offers on_open_page, when the panel shows one", () => {
+		const userId = new ObjectId();
+		const { win } = linkedWindow(userId);
+		showInPanel(win, { title: "Apply", url: "https://forms.example.org/apply" });
+		const t = build({ script: [], userId, window: win });
+		expect(t.tool.preprompt).toContain("OPEN PAGE:");
+		expect(t.tool.preprompt).toContain("Apply");
+		expect(t.tool.preprompt).toContain("https://forms.example.org/apply");
+		expect(properties(t.tool)).toHaveProperty("on_open_page");
+	});
+
+	it("says nothing of an open page, and offers no on_open_page, without one", () => {
+		const userId = new ObjectId();
+		const { win } = linkedWindow(userId);
+		const t = build({ script: [], userId, window: win });
+		expect(t.tool.preprompt).not.toContain("OPEN PAGE");
+		expect(properties(t.tool)).not.toHaveProperty("on_open_page");
+		const noWindow = build({ script: [], userId, machines: [laptop] });
+		expect(noWindow.tool.preprompt).not.toContain("OPEN PAGE");
+		expect(properties(noWindow.tool)).not.toHaveProperty("on_open_page");
+	});
+
+	it("an unattended run never hears of the open page", () => {
+		const userId = new ObjectId();
+		const { win } = linkedWindow(userId);
+		showInPanel(win, { title: "Apply", url: "https://forms.example.org/apply" });
+		const t = build({ script: [], userId, window: win, unattended: true });
+		expect(t.tool.preprompt).not.toContain("OPEN PAGE");
+		expect(properties(t.tool)).not.toHaveProperty("on_open_page");
+	});
+
+	it("on_open_page with no open page is an error, and nothing runs", async () => {
+		const userId = new ObjectId();
+		const { win, fake } = linkedWindow(userId);
+		const t = build({ script: [answerTurn("never")], userId, window: win });
+		const out = await t.tool.execute({ goal: "fill this form", on_open_page: true }, t.ctx);
+		expect(out).toEqual({ error: expect.stringContaining("shows no page") });
+		expect(fake.calls).toEqual([]);
+		expect(t.computerRuntime.calls).toEqual([]);
+	});
+
+	it("on_open_page works in the user's open page, in the window, after the user approves it", async () => {
+		const userId = new ObjectId();
+		const { win, fake } = linkedWindow(userId, { pages: form() });
+		showInPanel(win, { title: "Apply", url: "https://forms.example.org/apply" });
+		const t = build({
+			script: [answerTurn("It is the application form.")],
+			userId,
+			window: win,
+		});
+		const out = await t.tool.execute(
+			{ goal: "what does this form ask", on_open_page: true },
+			t.ctx
+		);
+		expect(JSON.parse((out as { resultText: string }).resultText)).toMatchObject({
+			result: "It is the application form.",
+		});
+		expect(t.asks).toEqual(['Let Cerea use your tab "Apply" (forms.example.org)?']);
+		expect(fake.calls.some((c) => c.tool === "act")).toBe(true);
+		expect(cards(t.updates).at(-1)?.status).toBe("done");
+	});
+});

@@ -352,6 +352,77 @@ describe("the window registry", () => {
 	});
 });
 
+describe("the page the app's panel shows", () => {
+	const panel = (page: unknown, extra: Record<string, unknown> = {}) =>
+		JSON.stringify({ jsonrpc: "2.0", method: "cerea/panel", params: { page }, ...extra });
+
+	it("is kept on the window, with its query and fragment stripped", () => {
+		const { win } = register();
+		expect(
+			handleWindowMessage(
+				win,
+				panel({ title: "Checkout", url: "https://shop.example/cart/step?token=abc#top" })
+			)
+		).toBe(true);
+		expect(win.openPage).toEqual({ title: "Checkout", url: "https://shop.example/cart/step" });
+	});
+
+	it("a null page clears it, and is not an offence", () => {
+		const { t, win } = register();
+		handleWindowMessage(win, panel({ title: "Form", url: "https://shop.example/form" }));
+		expect(handleWindowMessage(win, panel(null))).toBe(true);
+		expect(win.openPage).toBeUndefined();
+		expect(t.closes).toEqual([]);
+	});
+
+	it("an address that is not http or https gives no page", () => {
+		const { win } = register();
+		handleWindowMessage(win, panel({ title: "Form", url: "https://shop.example/form" }));
+		expect(handleWindowMessage(win, panel({ title: "Local", url: "file:///etc/passwd" }))).toBe(
+			true
+		);
+		expect(win.openPage).toBeUndefined();
+		handleWindowMessage(win, panel({ title: "Blank", url: "about:blank" }));
+		expect(win.openPage).toBeUndefined();
+	});
+
+	it("drops credentials and caps the title, and strips control characters from it", () => {
+		const { win } = register();
+		handleWindowMessage(
+			win,
+			panel({ title: `Line\u0007one\ntwo${"x".repeat(400)}`, url: "https://u:p@host.example/a" })
+		);
+		expect(win.openPage?.url).toBe("https://host.example/a");
+		expect(win.openPage?.title.length).toBeLessThanOrEqual(300);
+		expect(win.openPage?.title.startsWith("Line one two")).toBe(true);
+	});
+
+	it("a malformed notice (an extra key) is refused and counts as an offence", () => {
+		const { t, win } = register();
+		const extraTop = panel({ title: "Form", url: "https://shop.example/form" }, { extra: 1 });
+		const extraPage = panel({ title: "Form", url: "https://shop.example/form", cookie: "x" });
+		expect(handleWindowMessage(win, extraTop)).toBe(false);
+		expect(handleWindowMessage(win, extraPage)).toBe(false);
+		expect(win.openPage).toBeUndefined();
+		// the offences add up like any other: five close the window
+		for (let i = 0; i < 3; i++) handleWindowMessage(win, extraTop);
+		expect(t.closes.at(-1)?.[0]).toBe(4400);
+		expect(windowFor(user, session, WID)).toBeUndefined();
+	});
+
+	it("does not disturb a pending call: the answer still resolves it, and the page is kept", async () => {
+		const { t, win } = register();
+		const p = windowCall(win)("snapshot", {});
+		expect(
+			handleWindowMessage(win, panel({ title: "Form", url: "https://shop.example/form" }))
+		).toBe(true);
+		expect(win.openPage).toEqual({ title: "Form", url: "https://shop.example/form" });
+		handleWindowMessage(win, answer(lastCall(t).id, { content: [{ type: "text", text: "ok" }] }));
+		await expect(p).resolves.toMatchObject({ text: "ok", isError: false });
+		expect(win.openPage).toEqual({ title: "Form", url: "https://shop.example/form" });
+	});
+});
+
 describe("the window lease", () => {
 	const owner = { toString: () => user } as unknown as ObjectId;
 	const stranger = { toString: () => "someone-else" } as unknown as ObjectId;

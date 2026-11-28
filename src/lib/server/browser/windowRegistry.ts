@@ -92,6 +92,49 @@ export const windowResponseSchema = z
 	});
 export type WindowResponse = z.infer<typeof windowResponseSchema>;
 
+/**
+ * The page the user has open in the app's browser panel, as the app reports it while the panel is
+ * open (`cerea/panel`): its title and its address without query or fragment (the owner's choice:
+ * no tokens or searches). Null when the panel is closed or shows no web page.
+ */
+export interface OpenPage {
+	title: string;
+	url: string;
+}
+
+export const panelNoticeSchema = z
+	.object({
+		jsonrpc: z.literal("2.0"),
+		method: z.literal("cerea/panel"),
+		params: z
+			.object({
+				page: z
+					.object({ title: z.string().max(500), url: z.string().min(1).max(4096) })
+					.strict()
+					.nullable(),
+			})
+			.strict(),
+	})
+	.strict();
+
+/** The address as it may be shown to the model: http(s) only, no query, no fragment, no credentials. */
+export function openPageAddress(raw: string): string | undefined {
+	try {
+		const u = new URL(raw);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
+		return `${u.origin}${u.pathname}`.slice(0, 2048);
+	} catch {
+		return undefined;
+	}
+}
+
+/** The panel's title as the model may see it: control characters become spaces, at most 300 characters. */
+// eslint-disable-next-line no-control-regex -- the control characters are exactly what is replaced
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+function panelTitle(raw: string): string {
+	return raw.replace(CONTROL_CHARS, " ").trim().slice(0, 300);
+}
+
 /** What a window offers to the registry: the way to write to it and to close it. */
 export interface WindowTransport {
 	send(text: string): void;
@@ -116,10 +159,13 @@ export interface BrowserWindow {
 	/** The page this window's last task left open: in memory, like the window. */
 	readonly kept: KeptStore;
 	readonly open: boolean;
+	/** The page the user has open in the app's browser panel right now (`cerea/panel`), if any. */
+	readonly openPage?: OpenPage;
 }
 
 interface Entry extends BrowserWindow {
 	open: boolean;
+	openPage?: OpenPage;
 	transport: WindowTransport;
 	pending: Map<string, Pending>;
 	offences: number;
@@ -295,6 +341,14 @@ export function handleWindowMessage(window: BrowserWindow, raw: string): boolean
 		json = JSON.parse(raw);
 	} catch {
 		return offend();
+	}
+	// The app saying what its browser panel shows (a notice, not an answer): kept on the window.
+	const notice = panelNoticeSchema.safeParse(json);
+	if (notice.success) {
+		const page = notice.data.params.page;
+		const url = page ? openPageAddress(page.url) : undefined;
+		entry.openPage = page && url ? { title: panelTitle(page.title), url } : undefined;
+		return true;
 	}
 	const parsed = windowResponseSchema.safeParse(json);
 	if (!parsed.success) return offend();
