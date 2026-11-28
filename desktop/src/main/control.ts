@@ -106,6 +106,15 @@ export class Control implements Gate {
 		this.signal();
 	}
 
+	/**
+	 * The runtime ended its task (`end_task`): the browser is free for a newcomer at once, not 30 s
+	 * later. `working` keeps its quiet timer, as before.
+	 */
+	taskEnded(): void {
+		this.lastCommand = Number.NEGATIVE_INFINITY;
+		this.emit();
+	}
+
 	private signal(): void {
 		const was = this.agentBusy;
 		const wasWorking = this.working;
