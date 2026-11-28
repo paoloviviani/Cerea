@@ -83,15 +83,29 @@ function render() {
 	const tabs = $("tabs");
 	tabs.replaceChildren(
 		...b.tabs.map((t) => {
-			const el = document.createElement("button");
-			el.textContent = t.title || t.url || "New tab";
-			el.title = t.url;
-			el.setAttribute("aria-pressed", String(t.active));
-			el.onclick = () => void call("browser:tab", { action: "activate", id: t.id });
-			el.oncontextmenu = (ev) => {
-				ev.preventDefault();
-				void call("browser:tab", { action: "close", id: t.id });
+			// A tab: its title activates it; the cross, a middle click or a right click closes it.
+			const name = t.title || t.url || "New tab";
+			const close = () => void call("browser:tab", { action: "close", id: t.id });
+			const el = document.createElement("span");
+			el.className = "tab";
+			el.classList.toggle("active", t.active);
+			const label = document.createElement("button");
+			label.className = "tab-label";
+			label.textContent = name;
+			label.title = t.url;
+			label.setAttribute("aria-pressed", String(t.active));
+			label.onclick = () => void call("browser:tab", { action: "activate", id: t.id });
+			const x = document.createElement("button");
+			x.className = "tab-close";
+			x.textContent = "\u00d7";
+			x.title = "Close tab";
+			x.setAttribute("aria-label", `Close ${name}`);
+			x.onclick = close;
+			el.onauxclick = (ev) => {
+				if (ev.button === 1) (ev.preventDefault(), close());
 			};
+			el.oncontextmenu = (ev) => (ev.preventDefault(), close());
+			el.append(label, x);
 			return el;
 		})
 	);

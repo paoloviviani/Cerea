@@ -68,6 +68,19 @@ describe("the Cerea view away from the chat (Back to chat)", () => {
 		expect(awayFromChat("https://cerea.example.org/chat/conversation/1", chat)).toBe(false);
 		expect(awayFromChat(`https://cerea.example.org/chat/settings`, `${chat}/`)).toBe(false);
 	});
+	it("is not away on the server's own sign-in pages (Authelia under /authelia)", () => {
+		const issuer = "https://cerea.example.org/authelia";
+		expect(awayFromChat("https://cerea.example.org/authelia/", chat, issuer)).toBe(false);
+		expect(
+			awayFromChat("https://cerea.example.org/authelia/2fa/one-time-password", chat, issuer)
+		).toBe(false);
+		expect(awayFromChat("https://cerea.example.org/console", chat, issuer)).toBe(true);
+		expect(awayFromChat("https://cerea.example.org/autheliax", chat, issuer)).toBe(true);
+		// a provider on another host changes nothing on this one
+		expect(
+			awayFromChat("https://cerea.example.org/console", chat, "https://gitlab.example.org")
+		).toBe(true);
+	});
 	it("is not away while signing in elsewhere, on a blank view, or for a Cerea at the root", () => {
 		expect(awayFromChat("https://idp.example.org/authorize", chat)).toBe(false);
 		expect(awayFromChat("", chat)).toBe(false);
