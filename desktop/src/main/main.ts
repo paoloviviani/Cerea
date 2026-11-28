@@ -1149,6 +1149,7 @@ function testHooks(): void {
 					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
 				process.stdout.write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
 			} else if (cmd === "hide") win?.hide();
+			else if (cmd === "closewindow") win?.close();
 			else if (cmd === "show") win?.show();
 			else if (cmd === "state") process.stdout.write(`STATE ${JSON.stringify(appState())}\n`);
 			else if (cmd === "httponly") {
@@ -1376,6 +1377,14 @@ async function createWindow(): Promise<void> {
 	win.on("resize", () => {
 		placeCerea();
 		pushState();
+	});
+	// Closing the window: the panel and the window browser let go first, before Electron destroys
+	// their views (the panel used to lay out views that were already destroyed: an error dialog).
+	win.on("close", () => {
+		disposeWindowBrowser();
+		panel?.dispose();
+		panel = undefined;
+		router.set(undefined);
 	});
 	// Full screen on macOS hides the traffic lights: the header gives their room back.
 	win.on("enter-full-screen", pushState);
