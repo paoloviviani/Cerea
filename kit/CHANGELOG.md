@@ -44,6 +44,7 @@ Pins: Cerea `0.67.2` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cere
 - **Desktop app: a Home button in the browser panel.** The panel's toolbar gains Home: it goes back to the chat of that profile from anywhere (the Pystino console included), and hides itself at home. The Window menu has "Return to Cerea" (Ctrl/⌘+Shift+H).
 ## Unreleased
 
+- **galopin: `--engine vibe` installs from Docker deployments.** The chat image did not ship the Mistral Vibe lock (`galopin/vibe-requirements.txt` answered 404), so the install line stopped with "could not download the Mistral Vibe lock". The image now carries it, listed in `SHA256SUMS`, and `GALOPIN_VERSION`.
 - **Desktop app: a one-line installer for Macs.** Every release now carries `Cerea-Desktop-PREVIEW-install-macos.sh`: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` downloads the build for the Mac's chip, checks its checksum, installs it in Applications (profiles and pairings kept) and clears the quarantine flag, so macOS does not ask before the first start. Run it again to update.
 
 ## v0.67.1 — 2026-11-27

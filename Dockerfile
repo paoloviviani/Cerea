@@ -101,8 +101,10 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
         os=${target%/*}; arch=${target#*/}; \
         CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.agentVersion=${ver:-0.1.0}" -o /out/galopin-$os-$arch .; \
     done; \
+    cp packaging/vibe-requirements.txt /out/; \
     echo "built from Cerea ${PUBLIC_COMMIT_SHA:-unknown}" > /out/REVISION; \
-    cd /out && sha256sum galopin-* > SHA256SUMS
+    echo "${ver:-0.1.0}" > /out/GALOPIN_VERSION; \
+    cd /out && sha256sum galopin-* vibe-requirements.txt > SHA256SUMS
 
 # mongo image
 FROM mongo:7 AS mongo

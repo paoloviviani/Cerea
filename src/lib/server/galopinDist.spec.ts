@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -12,8 +12,15 @@ const { GOOSE_SHA256, GOOSE_VERSION } = await import("$lib/gooseVersion");
 const { VIBE_LOCK_SHA256, VIBE_VERSION } = await import("$lib/vibeVersion");
 const { OPENCODE_SHA256 } = await import("$lib/opencodeVersion");
 const { OPENCODE_VERSION } = await import("$lib/codeEnrollCommand");
-const { serveGalopinFile, renderInstallScript, galopinOrigin, parseSha256Sums, GALOPIN_BINARIES } =
-	await import("./galopinDist");
+const {
+	serveGalopinFile,
+	renderInstallScript,
+	galopinOrigin,
+	parseSha256Sums,
+	GALOPIN_BINARIES,
+	GALOPIN_PUBLIC_NAMES,
+	GALOPIN_TARGETS,
+} = await import("./galopinDist");
 
 let dir: string;
 const sums: Record<string, string> = {};
@@ -331,5 +338,41 @@ describe("enroll.json and the session cookie's name", () => {
 			sessionCookie: "bad name; x",
 		});
 		expect(JSON.parse(String(odd.body))).not.toHaveProperty("sessionCookie");
+	});
+});
+
+/** The galopin stage of the Dockerfile: the text from its `FROM ... AS galopin` line to the next stage. */
+function galopinStage(): string {
+	const lines = readFileSync(join(import.meta.dirname, "../../../Dockerfile"), "utf8").split("\n");
+	const start = lines.findIndex((line) => /^FROM \S+ AS galopin$/.test(line));
+	if (start < 0) throw new Error("the Dockerfile has no galopin stage");
+	const next = lines.findIndex((line, i) => i > start && line.startsWith("FROM "));
+	return lines.slice(start, next < 0 ? undefined : next).join("\n");
+}
+
+describe("the Dockerfile's galopin stage", () => {
+	it("ships the Mistral Vibe lock, GALOPIN_VERSION and the lock's checksum, as build-dist.sh does", () => {
+		const stage = galopinStage();
+		expect(stage).toMatch(/\bcp\s+packaging\/vibe-requirements\.txt\s+\/out\//);
+		expect(stage).toMatch(/\becho\s+"\$\{ver:-[^}]*\}"\s*>\s*\/out\/GALOPIN_VERSION\b/);
+		expect(stage).toMatch(/\bsha256sum\s+galopin-\*\s+vibe-requirements\.txt\s*>\s*SHA256SUMS\b/);
+	});
+
+	it("produces every file the server serves from the dist, so the image and the allowlist cannot drift", () => {
+		// install.sh and enroll.json are rendered by the server; version is served from REVISION, which the stage writes too.
+		const generated = new Set(["install.sh", "enroll.json", "version"]);
+		const stage = galopinStage();
+		for (const name of GALOPIN_PUBLIC_NAMES) {
+			if (generated.has(name)) continue;
+			const binary = /^galopin-(linux|darwin)-(amd64|arm64)$/.exec(name);
+			if (binary) {
+				expect(stage, name).toContain("-o /out/galopin-$os-$arch");
+				expect(stage, name).toContain(`${binary[1]}/${binary[2]}`);
+				continue;
+			}
+			const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			expect(stage, name).toMatch(new RegExp(`(^|[\\s/>])${escaped}(\\s|$)`, "m"));
+		}
+		expect(GALOPIN_TARGETS.length).toBe(4);
 	});
 });
