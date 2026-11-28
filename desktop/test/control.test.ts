@@ -70,6 +70,24 @@ describe("a second runtime on the panel", () => {
 		expect(c.taskActive()).toBe(false);
 	});
 
+	it("frees the browser at once when the runtime ends its task, not 30 s later", () => {
+		let t = 1_000_000;
+		const c = new Control(() => t);
+		let changes = 0;
+		c.onChange(() => changes++);
+		c.activity();
+		expect(c.taskActive()).toBe(true);
+		t += 1_000;
+		const before = changes;
+		c.taskEnded();
+		expect(c.taskActive()).toBe(false);
+		expect(changes).toBe(before + 1);
+		// a new command makes it a task again
+		t += 1_000;
+		c.activity();
+		expect(c.taskActive()).toBe(true);
+	});
+
 	it("remembers a refusal for a moment, for the window browser's wording", () => {
 		let t = 1_000_000;
 		const c = new Control(() => t);

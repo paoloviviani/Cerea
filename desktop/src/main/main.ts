@@ -476,6 +476,8 @@ function startWindowBrowser(p: Profile): void {
 		// Same as a galopin runtime task (#377): a sign of life opens the panel on the Browser tab and
 		// drives "Browser working" (`control.onTaskStart`).
 		onTask: () => control.touch(),
+		// The task is over (`end_task`): a second runtime may take the browser now, not after 30 s.
+		taskEnded: () => control.taskEnded(),
 		busyRefused: () => control.recentlyRefused(20_000),
 		log: line,
 	});

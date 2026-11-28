@@ -398,6 +398,8 @@ export interface WindowBrowserDeps {
 	postToPage: (json: string) => void;
 	/** A task is using the browser: the app shows the panel (`control.touch()`). */
 	onTask: () => void;
+	/** The page's task ended (its `end_task` call came back): a newcomer may use the browser at once. */
+	taskEnded?: () => void;
 	log: (line: string) => void;
 	spawnFn?: SpawnFn;
 	uid?: number;
@@ -541,13 +543,20 @@ export class WindowBrowser {
 			return this.reply(msg.id, undefined, "Too many requests at once.");
 		this.inFlight += 1;
 		this.pushTask();
+		// `end_task` ends the task, whether the runtime answered or not: the browser is free after it.
+		const ended = msg.name === "end_task";
 		void this.keyReady
 			.then(() => this.ensure())
 			.then((mcp) => mcp.request("tools/call", { name: msg.name, arguments: msg.args }))
 			.then(
-				(result) => this.replyResult(msg.id, result),
-				(err: unknown) =>
-					this.reply(msg.id, undefined, err instanceof Error ? err.message : String(err))
+				(result) => {
+					if (ended) this.deps.taskEnded?.();
+					this.replyResult(msg.id, result);
+				},
+				(err: unknown) => {
+					if (ended) this.deps.taskEnded?.();
+					this.reply(msg.id, undefined, err instanceof Error ? err.message : String(err));
+				}
 			)
 			.finally(() => {
 				this.inFlight -= 1;
