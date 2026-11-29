@@ -252,11 +252,14 @@ type sessionConfig struct {
 }
 
 // parseSessionConfig reads a session's modes, models and config options. Every model it
-// returns carries providerID (Config.ModelProviderID; empty when the engine has none).
-func parseSessionConfig(m map[string]any, providerID string) sessionConfig {
+// returns carries the provider Config.ModelProvider stamps for its id ("" when the
+// engine stamps none, or the model is not one of galopin's proxy's).
+func parseSessionConfig(m map[string]any, provider func(modelID string) string) sessionConfig {
 	c := parseSessionConfigOptions(m)
 	for i := range c.models {
-		c.models[i].ProviderID = providerID
+		if provider != nil {
+			c.models[i].ProviderID = provider(c.models[i].ID)
+		}
 	}
 	return c
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"galopin/internal/policy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -114,6 +115,36 @@ func TestGooseEngineConfigIsGaloppinsOwn(t *testing.T) {
 	// Idempotent.
 	if err := writeGooseEngineConfig(root, creds, []gatewayModel{{ID: "alpha"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Only the models of galopin's custom provider are gateway models: the provider func
+// galopin wires into the ACP backend stamps them, and a model of any other provider
+// (one a session reports that galopin's provider file does not list) is left alone, so
+// the free-model gate refuses it.
+func TestGooseModelProviderStampsOnlyCustomProviderModels(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("GOOSE_PATH_ROOT", "")
+	root := filepath.Join(t.TempDir(), "goose")
+	creds := &credentials{ShimPort: 41871, ShimSecret: "s3cret"}
+	if err := writeGooseEngineConfig(root, creds, []gatewayModel{{ID: "my/paolo-code", ContextWindow: 1000}, {ID: "zeta"}}); err != nil {
+		t.Fatal(err)
+	}
+	prov := gooseModelProvider(root)
+	for _, id := range []string{"my/paolo-code", "zeta"} {
+		if got := prov(id); got != policy.GatewayProviderID {
+			t.Errorf("provider of %q = %q, want %q", id, got, policy.GatewayProviderID)
+		}
+	}
+	if got := prov("local-model"); got != "" {
+		t.Errorf("provider of a model the custom provider does not list = %q, want none", got)
+	}
+	// No provider file (a home galopin did not write): nothing is stamped.
+	if got := gooseModelProvider(filepath.Join(t.TempDir(), "goose"))("my/paolo-code"); got != "" {
+		t.Errorf("provider with no provider file = %q, want none", got)
 	}
 }
 

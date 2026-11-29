@@ -141,6 +141,40 @@ func gooseDefaultModel(models []gooseModel) string {
 	return models[0].ID
 }
 
+// gooseCustomProviderModel says whether id is one of the models of galopin's custom
+// provider in the supervised goose's config (config/custom_providers/galopin.json,
+// whose base URL is galopin's proxy). An absent or unreadable file is no model.
+func gooseCustomProviderModel(root, id string) bool {
+	body, err := os.ReadFile(filepath.Join(root, "config", "custom_providers", gooseProviderID+".json"))
+	if err != nil {
+		return false
+	}
+	var spec gooseProviderSpec
+	if err := json.Unmarshal(body, &spec); err != nil {
+		return false
+	}
+	for _, m := range spec.Models {
+		if m.Name == id {
+			return true
+		}
+	}
+	return false
+}
+
+// gooseModelProvider is the ACP backend's ModelProvider for goose: the gateway
+// provider id for a model of galopin's custom provider, "" for any other — a model of
+// another provider is local, not a gateway model, and the free-model gate refuses it.
+// The provider file is read on every call, so a `models refresh` that rewrote it
+// counts without a restart.
+func gooseModelProvider(root string) func(modelID string) string {
+	return func(modelID string) string {
+		if gooseCustomProviderModel(root, modelID) {
+			return policy.GatewayProviderID
+		}
+		return ""
+	}
+}
+
 // gooseEngineConfigYAML is the supervised goose's config.yaml. GOOSE_MODE is
 // also set in the environment (goose_engine.go gooseEnv): both say approve.
 func gooseEngineConfigYAML(defaultModel string) string {
@@ -363,12 +397,13 @@ func startGooseBackend(ctx context.Context, opts *runOptions, credsPath, stateDi
 		SessionMeta:    map[string]any{"client": "galopin"},
 		Usage:          true,
 		CompactCommand: "/compact",
-		// goose's only provider is galopin's custom one (config.yaml GOOSE_PROVIDER, the file's
-		// base URL is galopin's proxy): every goose model is a gateway model.
-		ModelProviderID: policy.GatewayProviderID,
-		HiddenModes:     gooseHiddenModes,
-		ForceMode:       gooseModeApprove,
-		Logf:            func(format string, args ...any) { logf(format, args...) },
+		// Only a model of galopin's custom provider (config.yaml GOOSE_PROVIDER, whose
+		// file's base URL is galopin's proxy) is a gateway model; one of any other
+		// provider is local, and the free-model gate refuses it.
+		ModelProvider: gooseModelProvider(root),
+		HiddenModes:   gooseHiddenModes,
+		ForceMode:     gooseModeApprove,
+		Logf:          func(format string, args ...any) { logf(format, args...) },
 	})
 	if err := acpBackend.Start(ctx); err != nil {
 		return nil, fmt.Errorf("starting goose: %w", err)

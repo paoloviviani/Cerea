@@ -305,25 +305,29 @@ func readVibeModels(path string) (map[string]int, error) {
 	return out, nil
 }
 
-// vibeConfiguredModels is the model list galopin wrote into the Vibe home's config.toml
-// ([[models]] blocks, as writeVibeEngineConfig writes them): the id is the alias Vibe
-// selects a model by, the label its display name (the id when there is none). The
-// active model is the one the config names first. Read back from the file, so it is
-// what Vibe itself was given. An absent or unreadable file is no models.
-func vibeConfiguredModels(home string) []backend.Model {
+// vibeConfigEntry is one [[models]] block of the Vibe home's config.toml, as
+// writeVibeEngineConfig writes them.
+type vibeConfigEntry struct {
+	alias    string // the id Vibe selects the model by
+	provider string // the provider the model is reached through
+	label    string // display_name, empty when there is none
+	context  int
+	images   bool
+}
+
+// vibeConfigEntries parses the [[models]] blocks of the Vibe home's config.toml, and
+// the active_model line that names the active one (read outside the blocks, where the
+// writer puts it). Read back from the file, so it is what Vibe itself was given. An
+// absent or unreadable file is no entries.
+func vibeConfigEntries(home string) (entries []vibeConfigEntry, active string) {
 	body, err := os.ReadFile(filepath.Join(home, "config.toml"))
 	if err != nil {
-		return nil
+		return nil, ""
 	}
-	var out []backend.Model
-	var cur *backend.Model
-	active := ""
+	var cur *vibeConfigEntry
 	flush := func() {
-		if cur != nil && cur.ID != "" {
-			if cur.Label == "" {
-				cur.Label = cur.ID
-			}
-			out = append(out, *cur)
+		if cur != nil && cur.alias != "" {
+			entries = append(entries, *cur)
 		}
 		cur = nil
 	}
@@ -331,7 +335,7 @@ func vibeConfiguredModels(home string) []backend.Model {
 		line = strings.TrimSpace(line)
 		if line == "[[models]]" {
 			flush()
-			cur = &backend.Model{}
+			cur = &vibeConfigEntry{}
 			continue
 		}
 		if strings.HasPrefix(line, "active_model = ") && cur == nil {
@@ -343,20 +347,61 @@ func vibeConfiguredModels(home string) []backend.Model {
 		}
 		switch {
 		case strings.HasPrefix(line, "alias = "):
-			cur.ID, _ = strconv.Unquote(strings.TrimPrefix(line, "alias = "))
+			cur.alias, _ = strconv.Unquote(strings.TrimPrefix(line, "alias = "))
+		case strings.HasPrefix(line, "provider = "):
+			cur.provider, _ = strconv.Unquote(strings.TrimPrefix(line, "provider = "))
 		case strings.HasPrefix(line, "display_name = "):
-			cur.Label, _ = strconv.Unquote(strings.TrimPrefix(line, "display_name = "))
+			cur.label, _ = strconv.Unquote(strings.TrimPrefix(line, "display_name = "))
 		case strings.HasPrefix(line, "max_context_length = "):
-			cur.ContextWindow, _ = strconv.Atoi(strings.TrimPrefix(line, "max_context_length = "))
+			cur.context, _ = strconv.Atoi(strings.TrimPrefix(line, "max_context_length = "))
 		case line == "supports_images = true":
-			cur.Images = true
+			cur.images = true
 		}
 	}
 	flush()
-	for i := range out {
-		out[i].IsDefault = out[i].ID == active
+	return entries, active
+}
+
+// vibeConfiguredModels is the model list galopin wrote into the Vibe home's config.toml
+// ([[models]] blocks, as writeVibeEngineConfig writes them): the id is the alias Vibe
+// selects a model by, the label its display name (the id when there is none). The
+// active model is the one the config names first. An absent or unreadable file is no
+// models. The provider line is not used here: which of these are gateway models is
+// vibeModelProvider's call, per model.
+func vibeConfiguredModels(home string) []backend.Model {
+	entries, active := vibeConfigEntries(home)
+	out := make([]backend.Model, 0, len(entries))
+	for _, e := range entries {
+		label := e.label
+		if label == "" {
+			label = e.alias
+		}
+		out = append(out, backend.Model{
+			ID:            e.alias,
+			Label:         label,
+			ContextWindow: e.context,
+			Images:        e.images,
+			IsDefault:     e.alias == active,
+		})
 	}
 	return out
+}
+
+// vibeModelProvider is the ACP backend's ModelProvider for Vibe: the gateway provider
+// id for a model whose [[models]] entry in galopin's config.toml names galopin's proxy
+// as its provider, "" for any other — a model under another provider is local, not a
+// gateway model, and the free-model gate refuses it. The file is read on every call,
+// so a `models refresh` that rewrote it counts without a restart.
+func vibeModelProvider(home string) func(modelID string) string {
+	return func(modelID string) string {
+		entries, _ := vibeConfigEntries(home)
+		for _, e := range entries {
+			if e.alias == modelID && e.provider == vibeProviderName {
+				return policy.GatewayProviderID
+			}
+		}
+		return ""
+	}
 }
 
 // vibeStripPrefixes are the inherited environment variables that would hand Vibe
@@ -484,11 +529,12 @@ func startVibeBackend(ctx context.Context, opts *runOptions, credsPath, stateDir
 		Rewind: true, Fork: true, Subagents: true,
 		ModelEfforts: func() map[string][]string { return efforts },
 		Models:       func() []backend.Model { return vibeConfiguredModels(home) },
-		// Vibe's models all go through galopin's own proxy to the gateway (config.toml's
-		// provider "galopin"): they are gateway models, whatever their aliases are.
-		ModelProviderID: policy.GatewayProviderID,
-		BeforeSession:   vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf),
-		AfterSession:    func() { removeVibeInstructions(home, logf) },
+		// Only a model whose config.toml entry names galopin's proxy as its provider
+		// is a gateway model; one under any other provider is local, and the
+		// free-model gate refuses it (engine list and session-reported models alike).
+		ModelProvider: vibeModelProvider(home),
+		BeforeSession: vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf),
+		AfterSession:  func() { removeVibeInstructions(home, logf) },
 		// /reload re-reads the instructions file, which only holds a workspace\'s text while
 		// that workspace\'s session opens.
 		HiddenCommands: []string{"reload"},

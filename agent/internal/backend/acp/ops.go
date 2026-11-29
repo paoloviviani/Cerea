@@ -139,7 +139,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		}
 		return backend.Session{}, fmt.Errorf("acp: session/new: response carried no sessionId")
 	}
-	cfg := parseSessionConfig(m, b.cfg.ModelProviderID)
+	cfg := parseSessionConfig(m, b.cfg.ModelProvider)
 	curMode, curModel := cfg.modeID, cfg.modelID
 	curMode = b.assertMode(ctx, id, curMode)
 	b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
@@ -580,7 +580,7 @@ func (b *Backend) applyConfigResult(workspaceDir string, st *sessionState, raw j
 	if json.Unmarshal(raw, &m) != nil {
 		return
 	}
-	b.applyConfig(workspaceDir, st, parseSessionConfig(m, b.cfg.ModelProviderID))
+	b.applyConfig(workspaceDir, st, parseSessionConfig(m, b.cfg.ModelProvider))
 }
 
 // applyConfig records a session's selectors from a configOptions list (an
@@ -675,10 +675,13 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 	models := append([]backend.Model(nil), b.reg.getCaps(workspaceDir).models...)
 	if len(models) == 0 && b.cfg.Models != nil {
 		// No session has reported models yet (the composer asks before one exists): the
-		// engine's own list, when it has one (Vibe: the models galopin wrote for it).
+		// engine's own list, when it has one (Vibe: the models galopin wrote for it),
+		// stamped per model (only galopin-proxy entries are gateway models).
 		models = append([]backend.Model(nil), b.cfg.Models()...)
-		for i := range models {
-			models[i].ProviderID = b.cfg.ModelProviderID
+		if b.cfg.ModelProvider != nil {
+			for i := range models {
+				models[i].ProviderID = b.cfg.ModelProvider(models[i].ID)
+			}
 		}
 	}
 	var efforts map[string][]string
@@ -810,7 +813,7 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	}
 	var m map[string]any
 	if json.Unmarshal(raw, &m) == nil {
-		cfg := parseSessionConfig(m, b.cfg.ModelProviderID)
+		cfg := parseSessionConfig(m, b.cfg.ModelProvider)
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
 		b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
 		st.mu.Lock()
