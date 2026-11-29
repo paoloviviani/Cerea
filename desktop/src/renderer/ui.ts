@@ -331,10 +331,19 @@ function renderGalopin() {
 		i.connectors === 0
 			? "No connectors yet. They give Cerea your own tools and files."
 			: `${i.connectors} connector${i.connectors === 1 ? "" : "s"}.`;
-	$<HTMLInputElement>("g-service").checked = i.service.installed;
-	$("g-service-status").textContent = i.service.installed
-		? "galopin starts when you log in and keeps running after the app is closed."
-		: "galopin runs only while the app is open.";
+	// Another galopin on this computer (a terminal or a service): the warning, and a stop when its command is known.
+	const other = i.otherGalopins[0];
+	show($("g-other"), !!other);
+	if (other) {
+		$("g-other-text").textContent =
+			`Another galopin is running on this computer (PID ${other.pid}${other.command ? `: ${other.command}` : ""}). ` +
+			"Cerea may be answering from that copy, galopin here cannot start with this pairing while it runs, " +
+			"and two copies can confuse which one Cerea talks to. Stop it in its terminal (Ctrl-C), " +
+			"or stop it here, then galopin starts.";
+		const stop = $<HTMLButtonElement>("g-other-stop");
+		show(stop, !!other.command);
+		stop.dataset.pid = String(other.pid);
+	}
 	$("g-version").textContent = `galopin updates with the app (${i.version || "version unknown"}).`;
 }
 
@@ -453,13 +462,12 @@ function wire() {
 		input.value = "";
 	};
 	$("g-browser").onclick = () => void run("browser", call("galopin:browser-setup"));
-	$("g-connectors").onclick = () => void run("connectors", call("galopin:edit-connectors"));
-	const service = $<HTMLInputElement>("g-service");
-	service.onchange = () =>
+	$("g-other-stop").onclick = () =>
 		void run(
-			"service",
-			call("galopin:service", { action: service.checked ? "install" : "uninstall" })
+			"stop-other",
+			call("galopin:stop-other", { pid: Number($("g-other-stop").dataset.pid) })
 		).then(() => scheduleInfo());
+	$("g-connectors").onclick = () => void run("connectors", call("galopin:edit-connectors"));
 	const agent = $<HTMLInputElement>("p-agent");
 	agent.onchange = () => show($("p-agent-opts"), agent.checked);
 	$("g-showlog").onclick = () => {

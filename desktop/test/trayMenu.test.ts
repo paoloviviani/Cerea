@@ -30,6 +30,18 @@ describe("the tray menu's words", () => {
 		);
 	});
 
+	it("warns that another galopin runs, with its PID, ahead of the rest", () => {
+		expect(
+			trayLabels({
+				profile: "Work",
+				server: "Cerea Main",
+				running: false,
+				paired: true,
+				other: 4242,
+			}).status
+		).toBe("Another galopin is running (PID 4242, started from a terminal or a service)");
+	});
+
 	it("uses the same item names as the Connector's menu", () => {
 		expect(TRAY_OPEN).toBe("Open Cerea");
 		expect(TRAY_QUIT).toBe("Quit Cerea");

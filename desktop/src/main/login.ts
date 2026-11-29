@@ -47,13 +47,14 @@ export function loginCommand(env: NodeJS.ProcessEnv, execPath: string): string[]
 
 export function linuxLogin(
 	enabled: boolean,
-	opts: { env?: NodeJS.ProcessEnv; execPath: string; home?: string }
+	opts: { env?: NodeJS.ProcessEnv; execPath: string; home?: string; args?: string[] }
 ): void {
 	const env = opts.env ?? process.env;
 	const file = autostartPath(env, opts.home);
 	if (!enabled) return rmSync(file, { force: true });
 	mkdirSync(join(file, ".."), { recursive: true });
-	writeFileSync(file, autostartEntry(loginCommand(env, opts.execPath)), { mode: 0o644 });
+	const exec = [...loginCommand(env, opts.execPath), ...(opts.args ?? [])];
+	writeFileSync(file, autostartEntry(exec), { mode: 0o644 });
 }
 
 export function linuxLoginEnabled(env: NodeJS.ProcessEnv = process.env, home?: string): boolean {

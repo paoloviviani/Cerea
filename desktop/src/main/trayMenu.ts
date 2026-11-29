@@ -15,6 +15,8 @@ export interface TrayInput {
 	running: boolean;
 	/** This computer is paired with the active profile's server. */
 	paired: boolean;
+	/** The PID of another galopin running on this computer (a terminal or a service), if any. */
+	other?: number;
 }
 
 export interface TrayLabels {
@@ -26,6 +28,10 @@ export interface TrayLabels {
 export function trayLabels(t: TrayInput): TrayLabels {
 	if (!t.profile) return { tooltip: "Cerea", status: "No server yet" };
 	const status =
-		t.running && t.paired ? `Connected to ${t.server || t.profile}` : "galopin is not running";
+		t.other !== undefined
+			? `Another galopin is running (PID ${t.other}, started from a terminal or a service)`
+			: t.running && t.paired
+				? `Connected to ${t.server || t.profile}`
+				: "galopin is not running";
 	return { tooltip: `Cerea: ${t.profile}`, status };
 }
