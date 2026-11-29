@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 3e17d411a36fdbeca5b2f3271b4cadef11d0eea42993201f37c8c2e4015614ed
+// cerea-browser runtime 0.1.0; source-hash: 61ebb3bc78e7feaae81da91beea32a3a113c12c99f8f5511e448ea6ef514b67f
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -23600,8 +23600,21 @@ function fillOutcome(intended, shown, before) {
   if (before !== void 0 && b === plain(before)) return "dropped";
   const ba = bare(intended);
   if (ba !== "" && ba === bare(shown)) return "committed";
-  if (a !== "" && b.includes(a)) return "committed";
+  if (a !== "" && alnumCount(a) >= 3 && containsAsWords(a, b)) return "committed";
   return "changed";
+}
+function alnumCount(s) {
+  return (s.match(/[\p{L}\p{N}]/gu) ?? []).length;
+}
+function containsAsWords(needle, hay) {
+  const isWordChar = (c) => c !== void 0 && /[\p{L}\p{N}]/u.test(c);
+  let at = hay.indexOf(needle);
+  while (at !== -1) {
+    const end = at + needle.length;
+    if (!isWordChar(hay[at - 1]) && !isWordChar(hay[end])) return true;
+    at = hay.indexOf(needle, at + 1);
+  }
+  return false;
 }
 async function readField(locator) {
   return locator.evaluate(
@@ -23621,18 +23634,21 @@ async function readField(locator) {
 }
 async function fieldCheck(locator, intended, before) {
   const now = await readField(locator);
-  if (now === null) return "; the field is no longer on the page: check the page before you go on";
+  if (now === null) return "\u26A0 the field is no longer on the page: check the page before you go on";
   const outcome = fillOutcome(intended, now.value, before?.value);
   if (outcome === "committed") return "";
   if (outcome === "dropped") {
     const shownEmpty = now.value.trim() === "";
     const status = shownEmpty ? "the field is empty after typing" : "the field still shows its old value after typing";
-    return `; ${status}: this field did not accept the text. Try clicking it and typing again, or pick from a list it offers.`;
+    return `\u26A0 the field did not accept the text (${status}). Try clicking it and typing again, or pick from a list it offers.`;
   }
   if (now.password) {
-    return "; the field now shows a different value (password fields are not shown): check that it is what you meant.";
+    return "\u26A0 the field now shows a different value (password fields are not shown): check that it is what you meant.";
   }
-  return `; the field now shows "${clean(now.value, 80)}" (it reformatted or replaced what was typed): check that it is what you meant.`;
+  return `\u26A0 the field now shows "${clean(now.value, 80)}" (it reformatted or replaced what was typed): check that it is what you meant.`;
+}
+function leadWith(warning, rest) {
+  return warning === "" ? rest : `${warning}; ${rest}`;
 }
 async function optionCombobox(locator) {
   const handle = await locator.evaluateHandle(
@@ -25195,6 +25211,9 @@ url: about:blank
    */
   async typeAutocomplete(page, locator, action) {
     await locator.click({ timeout: ACTION_TIMEOUT_MS });
+    const focused = await locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)).catch(() => false);
+    if (!focused)
+      return "\u26A0 focus moved to another element after the click, so nothing was typed. Click the field and fill it again.";
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.type(action.text, { delay: 30 });
@@ -25210,8 +25229,14 @@ url: about:blank
     const typed = `typed ${action.text.length} characters into an autocomplete field`;
     const submit = action.submit ? " Enter was not pressed: choose a suggestion first, then submit." : "";
     if (count === 0)
-      return `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${check2}${submit}`;
-    return `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${check2}${submit}`;
+      return leadWith(
+        check2,
+        `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${submit}`
+      );
+    return leadWith(
+      check2,
+      `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${submit}`
+    );
   }
   async perform(page, action) {
     switch (action.type) {
@@ -25224,9 +25249,15 @@ url: about:blank
         await sleep(150);
         await this.settle(page);
         if (!combo) return "clicked";
-        const shown = await combo.evaluate((el) => el.value).catch(() => null);
+        const shown = await combo.evaluate((el) => {
+          const control = el;
+          return { value: control.value, password: control.type === "password" };
+        }).catch(() => null);
         await combo.dispose();
-        return shown === null ? "clicked" : `clicked; the field now shows "${clean(shown, 80)}"`;
+        if (shown === null) return "clicked";
+        if (shown.password)
+          return "clicked; an option was chosen (password field: its value is not shown)";
+        return `clicked; the field now shows "${clean(shown.value, 80)}"`;
       }
       case "fill": {
         const locator = this.target(page, action.ref);
@@ -25238,10 +25269,10 @@ url: about:blank
         if (action.submit) {
           await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
           await this.settle(page);
-          return `typed ${action.text.length} characters and pressed Enter${check2}`;
+          return leadWith(check2, `typed ${action.text.length} characters and pressed Enter`);
         }
         await this.settle(page);
-        return `typed ${action.text.length} characters${check2}`;
+        return leadWith(check2, `typed ${action.text.length} characters`);
       }
       case "select": {
         const chosen = await this.target(page, action.ref).selectOption(action.value, {
