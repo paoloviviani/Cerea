@@ -139,6 +139,18 @@ func (e *serviceEnv) ctl(name string, args ...string) (string, error) {
 func (e *serviceEnv) unitPath() string {
 	return filepath.Join(e.home, ".config", "systemd", "user", unitName)
 }
+
+// connectorPlist is the LaunchAgent the retired Cerea connector app installed.
+func connectorPlist(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", "org.cerea.connector.plist")
+}
+
+// connectorLeftover reports whether that connector LaunchAgent is still on this Mac.
+func connectorLeftover(home string) bool {
+	_, err := os.Stat(connectorPlist(home))
+	return err == nil
+}
+
 func (e *serviceEnv) plistPath() string {
 	return filepath.Join(e.home, "Library", "LaunchAgents", launchdLabel+".plist")
 }
@@ -150,6 +162,11 @@ func (e *serviceEnv) launchTarget() string {
 func (e *serviceEnv) install(runArgs []string) error {
 	if err := e.guard(); err != nil {
 		return err
+	}
+	// The retired Cerea connector app runs its own galopin under this LaunchAgent label: two copies
+	// on one pairing would fight over it, so the service is refused until the connector is removed.
+	if e.goos == "darwin" && connectorLeftover(e.home) {
+		return fmt.Errorf("the Cerea connector app is retired and its LaunchAgent is still installed (%s): remove the connector first (the Cerea desktop app offers to), then install the service again", connectorPlist(e.home))
 	}
 	if e.goos == "darwin" {
 		return e.installLaunchd(runArgs)
