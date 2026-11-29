@@ -33,7 +33,11 @@ function settingsContext(directPaste = false) {
 	};
 }
 
-function mount(running: boolean, steer = true, options: { modelIsMultimodal?: boolean } = {}) {
+function mount(
+	running: boolean,
+	steer = true,
+	options: { modelIsMultimodal?: boolean; modelsFailure?: string } = {}
+) {
 	return renderWithApp(
 		AgentComposer,
 		{
@@ -48,6 +52,7 @@ function mount(running: boolean, steer = true, options: { modelIsMultimodal?: bo
 			...(options.modelIsMultimodal !== undefined
 				? { modelIsMultimodal: options.modelIsMultimodal, mimeTypes: ["image/png", "text/plain"] }
 				: {}),
+			...(options.modelsFailure !== undefined ? { modelsFailure: options.modelsFailure } : {}),
 		},
 		settingsContext()
 	);
@@ -262,5 +267,29 @@ describe("AgentComposer file drag and drop", () => {
 		target.dispatchEvent(new DragEvent("dragenter", { bubbles: true }));
 		expect(document.body.querySelector("#dropzone")).toBeNull();
 		expect(screen.getByPlaceholder("Follow up with the agent…").elements()).toHaveLength(1);
+	});
+});
+
+describe("AgentComposer models failure reason", () => {
+	it("shows the reason when the failure text is clicked", async () => {
+		await browserPage.viewport(1200, 800);
+		const reason = "Mistral Vibe returned 401: invalid API key";
+		const screen = mount(false, true, { modelsFailure: reason });
+		const failure = screen.getByRole("button", { name: "Could not load models" });
+		await expect.element(failure).toBeVisible();
+		expect(screen.getByRole("note").elements()).toHaveLength(0);
+
+		await failure.click();
+		await expect.element(screen.getByRole("note")).toHaveTextContent(reason);
+	});
+
+	it("caps a long reason at 300 characters", async () => {
+		await browserPage.viewport(1200, 800);
+		const screen = mount(false, true, { modelsFailure: "x".repeat(500) });
+		await screen.getByRole("button", { name: "Could not load models" }).click();
+		await expect.element(screen.getByRole("note")).toBeVisible();
+		const shown = document.querySelector('[role="note"] p')?.textContent ?? "";
+		expect(shown.length).toBeLessThanOrEqual(300);
+		expect(shown.endsWith("…")).toBe(true);
 	});
 });

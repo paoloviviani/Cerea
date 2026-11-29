@@ -78,6 +78,7 @@
 	"code.composer.model_prefix": "Modello:",
 	"code.composer.model_refused": "Il daemon ha rifiutato il modello.",
 	"code.composer.models_failed": "Impossibile caricare i modelli",
+	"code.composer.models_failed_copy": "Copia",
 	"code.composer.models_hidden": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

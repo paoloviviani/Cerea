@@ -14,6 +14,7 @@ Pins: Cerea `0.67.8` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cere
 - **Browsing: autocomplete fields and date pickers are filled the way a person does.** Typing into a field that offers suggestions (airports on Google Flights, cities, addresses) now types key by key and shows the suggestions, so the agent picks one. Before, the text was set without choosing anything and searches ran with empty fields. The agent is told to confirm date pickers and not to search until every field shows its value.
 - **Browsing: every entry is checked.** After each fill the agent is told when a field dropped, shortened or reformatted what was typed (password fields are never echoed), so a silently lost entry is noticed on any site.
 - **Desktop app on macOS: closing the window leaves the app running.** Cmd+W closes the window; the Dock icon opens it again; Cmd+Q quits.
+- **Agents: a failed model list says why.** Click "Could not load models" in the composer to see the reason (it was only in a tooltip the desktop app does not show).
 
 ## v0.67.7 — 2026-11-29
 
