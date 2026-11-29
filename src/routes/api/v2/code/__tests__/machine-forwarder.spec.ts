@@ -725,6 +725,51 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	it("drives a Vibe alias the machine offers under the gateway provider, and refuses an unoffered or free id", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(machine, deviceId);
+		const { agent } = await createSession(machine, deviceId, workspace.id);
+		machine.onOp("backend.models", () => ({
+			models: [
+				{ id: "Inkling-2-Mini", label: "Inkling-2-Mini", providerId: "pystino" },
+				{ id: "free/x", label: "Free", providerId: "opencode" },
+			],
+		}));
+		const setModelCalls: unknown[] = [];
+		machine.onOp("session.setModel", (args: unknown) => {
+			setModelCalls.push(args);
+			return { session: {} };
+		});
+		const createWith = (modelId: string) =>
+			forwarder(forwarderPOST, `/api/v2/code/v1/agents?device=${deviceId}`, {
+				method: "POST",
+				body: JSON.stringify({
+					workspaceId: workspace.id,
+					provider: "opencode",
+					posture: "plan",
+					modelId,
+				}),
+				locals: user.locals,
+			});
+		const switchTo = (modelId: string) =>
+			forwarder(forwarderPOST, `/api/v2/code/v1/agents/${agent.id}/model?device=${deviceId}`, {
+				method: "POST",
+				body: JSON.stringify({ modelId }),
+				locals: user.locals,
+			});
+
+		expect((await createWith("Inkling-2-Mini")).status).toBe(200);
+		expect((await createWith("free/x")).status).toBe(403);
+		expect((await createWith("never-offered")).status).toBe(403);
+
+		expect((await switchTo("Inkling-2-Mini")).status).toBe(200);
+		expect((await switchTo("free/x")).status).toBe(403);
+		expect((await switchTo("never-offered")).status).toBe(403);
+		expect(setModelCalls).toEqual([{ sessionId: agent.id, modelId: "Inkling-2-Mini" }]);
+		machine.close();
+	});
+
 	// The composer asks for an engine's lists with the id percent-encoded in the
 	// URL; SvelteKit hands the `[...path]` rest param over decoded, so the
 	// handler sees `acp:@mistralai/mistral-vibe` with its `@` and `/` in place.

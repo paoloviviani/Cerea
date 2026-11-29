@@ -13,8 +13,9 @@ import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
-import type { MachineLink } from "$lib/server/code/machines";
-import { allowsModel } from "$lib/server/code/modelPolicy";
+import { MachineLink } from "$lib/server/code/machines";
+import { allowsModel, GATEWAY_PROVIDER } from "$lib/server/code/modelPolicy";
+import { isCustomModelId } from "$lib/utils/customModelId";
 import {
 	OpError,
 	stepToWire,
@@ -47,10 +48,46 @@ export async function checkOwnedTarget(
 	const device = await ownedDevice(userId, input.deviceId);
 	if (!device) return { ok: false, error: "That computer is not one of yours." };
 	if (device.status !== "paired") return { ok: false, error: "That machine is not paired." };
-	if (input.modelId && !allowsModel(device, { id: input.modelId })) {
+	if (
+		input.modelId &&
+		!(await modelDrivable(new MachineLink(device._id.toString()), device, input.modelId))
+	) {
 		return { ok: false, error: "This computer was enrolled without --allow-free-models." };
 	}
 	return { ok: true, device };
+}
+
+/**
+ * Whether this machine may drive a model named by its id. The id must be one the machine
+ * itself offers under the gateway provider (galopin stamps it on engines that reach their
+ * models only through its proxy: Vibe's bare aliases), or a gateway id, or the machine
+ * allows free models. A custom model is never driven. The offer is asked from the machine
+ * (with the workspace when one is named, else without, as the model lists do), so an id the
+ * machine did not offer is refused. An unreachable machine refuses.
+ */
+export async function modelDrivable(
+	link: MachineLink,
+	device: Pick<CodeDevice, "policy">,
+	modelId: string,
+	workspaceId?: string
+): Promise<boolean> {
+	if (isCustomModelId(modelId)) return false;
+	if (allowsModel(device, { id: modelId })) return true;
+	const offer = async (workspaceArgs: { workspaceId?: string }) =>
+		(await link.backendModels(workspaceArgs)).models;
+	try {
+		let models;
+		try {
+			models = await offer(workspaceId ? { workspaceId } : {});
+		} catch (err) {
+			// An unknown workspace is asked once more without it, as the model lists are.
+			if (!workspaceId || !(err instanceof OpError) || err.code !== "not_found") throw err;
+			models = await offer({});
+		}
+		return models.some((m) => m.id === modelId && m.providerId === GATEWAY_PROVIDER);
+	} catch {
+		return false;
+	}
 }
 
 /** The name of a workspace on a live machine, or `null` when the machine has no such workspace. */

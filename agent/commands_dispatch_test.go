@@ -13,6 +13,12 @@ import (
 
 // commandingBackend is fakeBackend plus the commands capability: a fixed
 // list it answers ListCommands with, and a run recorder.
+// Models answers an empty offer: the free-model gate asks the machine's list for an id that
+// is not a gateway id, and this backend lists nothing.
+func (b *commandingBackend) Models(context.Context, string) ([]backend.Model, error) {
+	return nil, nil
+}
+
 type commandingBackend struct {
 	fakeBackend
 	commands []backend.Command

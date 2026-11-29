@@ -582,6 +582,9 @@ func (mc *machine) opSessionCreate(ctx context.Context, args json.RawMessage) (a
 	if !ok {
 		return nil, notFound("workspace")
 	}
+	if a.ModelID != "" && !mc.modelAllowed(ctx, w.Path, a.ModelID) {
+		return nil, opErrf("forbidden", "model %q is not a gateway model, and this machine does not allow free models", a.ModelID)
+	}
 	s, err := mc.back.CreateSession(ctx, w.Path, backend.CreateSessionOptions{Title: a.Title, ModeID: a.ModeID, ModelID: a.ModelID})
 	if err != nil {
 		return nil, backendErr(err)
@@ -766,11 +769,8 @@ func (mc *machine) opSessionSetModel(ctx context.Context, args json.RawMessage) 
 	if operr != nil {
 		return nil, operr
 	}
-	if !mc.pol.AllowFreeModels {
-		filtered := mc.pol.FilterModelIDs([]string{a.ModelID})
-		if len(filtered) == 0 {
-			return nil, opErrf("forbidden", "model %q is not a gateway model, and this machine does not allow free models", a.ModelID)
-		}
+	if !mc.modelAllowed(ctx, dir, a.ModelID) {
+		return nil, opErrf("forbidden", "model %q is not a gateway model, and this machine does not allow free models", a.ModelID)
 	}
 	s, err := mc.back.SetModel(ctx, dir, a.SessionID, a.ModelID)
 	if err != nil {
@@ -1659,8 +1659,8 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 	// A command's own model: frontmatter can name a non-gateway provider,
 	// which spends outside the enrolled account — the same gate setModel
 	// applies, and the same answer.
-	if command.Model != "" && !mc.pol.AllowFreeModels {
-		if filtered := mc.pol.FilterModelIDs([]string{command.Model}); len(filtered) == 0 {
+	if command.Model != "" {
+		if !mc.modelAllowed(ctx, dir, command.Model) {
 			return refuse("forbidden", "this command pins model %q, which is not a gateway model, and this machine does not allow free models", command.Model)
 		}
 	}
@@ -1678,8 +1678,8 @@ func (mc *machine) opSessionCommand(ctx context.Context, args json.RawMessage) (
 		if !listed {
 			return refuse("forbidden", "this command names agent %q, which this backend does not list", command.Agent)
 		}
-		if agentModel != "" && !mc.pol.AllowFreeModels {
-			if filtered := mc.pol.FilterModelIDs([]string{agentModel}); len(filtered) == 0 {
+		if agentModel != "" {
+			if !mc.modelAllowed(ctx, dir, agentModel) {
 				return refuse("forbidden", "this command runs in agent %q, whose model %q is not a gateway model, and this machine does not allow free models", command.Agent, agentModel)
 			}
 		}

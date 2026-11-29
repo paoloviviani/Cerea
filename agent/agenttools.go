@@ -597,7 +597,7 @@ func (at *agentTools) spawnCore(ctx context.Context, tc *toolCaller, call backen
 		}
 		childModel = prof.Model
 	}
-	if childModel != "" && !at.mc.pol.AllowFreeModels && len(at.mc.pol.FilterModelIDs([]string{childModel})) == 0 {
+	if childModel != "" && !at.mc.modelAllowed(ctx, tc.dir, childModel) {
 		return "", "", refuse("model %q is not a gateway model, and this machine does not allow free models", childModel)
 	}
 
