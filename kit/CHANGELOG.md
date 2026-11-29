@@ -5,6 +5,14 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.7 — 2026-11-29
+
+Pins: Cerea `0.67.7` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.7` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. Nothing to do on computers.
+
+- **Browser: "fill this form" no longer loops.** With a page open in the desktop app's panel, the chat could call the browser without saying what to do and retry the same call over and over ("browse needs a goal"). Your own message is now the task, and the tool tells the model plainly what it must send. The desktop app is unchanged: no reinstall needed.
+
 ## v0.67.6 — 2026-11-28
 
 Pins: Cerea `0.67.6` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
