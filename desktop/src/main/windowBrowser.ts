@@ -705,7 +705,7 @@ export class WindowBrowser {
 		// Our runtime could not get the panel because another task has it: the runtime's own message
 		// ("not reachable, open the app") would mislead, so the chat is told what is true.
 		if (r.isError === true && this.deps.busyRefused?.())
-			return this.reply(id, undefined, BUSY_MESSAGE);
+			return this.reply(id, undefined, BUSY_MESSAGE, "busy");
 		// Only these fields cross, whatever else the runtime put in the message.
 		const body = {
 			jsonrpc: "2.0",
@@ -720,13 +720,26 @@ export class WindowBrowser {
 		};
 		const text = JSON.stringify(body);
 		if (text.length > MAX_RESPONSE_CHARS) {
-			return this.reply(id, undefined, "The result was too large to send to the chat.");
+			return this.reply(
+				id,
+				undefined,
+				"The result was too large to send to the chat.",
+				"too_large"
+			);
 		}
 		this.deps.postToPage(text);
 	}
 
-	private reply(id: string, _result: undefined, message: string): void {
-		this.deps.postToPage(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message } }));
+	private reply(id: string, _result: undefined, message: string, code?: string): void {
+		this.deps.postToPage(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id,
+				// `data.code` is the machine-readable half (ADR 0116 contract); an older client ignores
+				// it, and the message stays the sentence a person reads.
+				error: { code: -32000, message, ...(code ? { data: { code } } : {}) },
+			})
+		);
 	}
 
 	/** Stops the runtime and forgets the key: the page is gone or another profile is active. */

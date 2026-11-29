@@ -100,7 +100,8 @@ export function callFailure(tool: RuntimeToolName, err: unknown): BrowserRuntime
 	if (/message too large for the link/i.test(detail)) {
 		return new BrowserRuntimeError(
 			`The result of ${tool} was too large to cross the link to that computer. Scroll to the part you need, use extract for tables and lists, or ask for less.`,
-			"tool"
+			"tool",
+			"too_large"
 		);
 	}
 	return new BrowserRuntimeError(

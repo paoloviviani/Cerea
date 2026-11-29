@@ -75,6 +75,22 @@
 	);
 
 	const open = $derived(userOpen ?? (phase === "working" || phase === "waiting"));
+	/** What a precise runtime detail adds to its plain reason. `where` is never consulted. */
+	const stopDetailNotes: Record<string, string> = {
+		window_gone: m["chat.browse.stopped.window_gone"](),
+	};
+	const stopReasonNotes: Record<string, string> = {
+		max_steps: m["chat.browse.stopped.max_steps"](),
+		max_tokens: m["chat.browse.stopped.max_tokens"](),
+		max_time: m["chat.browse.stopped.max_time"](),
+		aborted: m["chat.browse.stopped.aborted"](),
+		runtime_error: m["chat.browse.stopped.runtime_error"](),
+		model_error: m["chat.browse.stopped.model_error"](),
+		denied: m["chat.browse.stopped.denied"](),
+		lease_lost: m["chat.browse.stopped.lease_lost"](),
+		busy: m["chat.browse.stopped.busy"](),
+		verification: m["chat.browse.stopped.verification"](),
+	};
 	const stopNote = $derived.by(() => {
 		const reason = update.stoppedReason;
 		if (!reason) return undefined;
@@ -85,22 +101,10 @@
 			const ours = m["chat.browse.stopped.approval_refused"]();
 			return update.stopNote ? `${ours} ${update.stopNote}` : ours;
 		}
-		const notes: Record<string, string> = {
-			max_steps: m["chat.browse.stopped.max_steps"](),
-			max_tokens: m["chat.browse.stopped.max_tokens"](),
-			max_time: m["chat.browse.stopped.max_time"](),
-			aborted: m["chat.browse.stopped.aborted"](),
-			runtime_error:
-				update.where?.kind === "window"
-					? m["chat.browse.stopped.window_gone"]()
-					: m["chat.browse.stopped.runtime_error"](),
-			model_error: m["chat.browse.stopped.model_error"](),
-			denied: m["chat.browse.stopped.denied"](),
-			lease_lost: m["chat.browse.stopped.lease_lost"](),
-			busy: m["chat.browse.stopped.busy"](),
-			verification: m["chat.browse.stopped.verification"](),
-		};
-		return notes[reason];
+		// The exact detail the runtime gave (window gone, too large, unreachable) wins over the
+		// plain reason. This is the one stop-note table: it never guesses from the target's kind.
+		const detail = update.stopDetail ? stopDetailNotes[update.stopDetail] : undefined;
+		return detail ?? stopReasonNotes[reason];
 	});
 
 	const plain = (text: string): string =>

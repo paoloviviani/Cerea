@@ -375,7 +375,12 @@ describe("WindowBrowser", () => {
 		expect(await next()).toEqual({
 			jsonrpc: "2.0",
 			id: "c2",
-			error: { code: -32000, message: "Another task is using this browser." },
+			// `data.code` carries the machine-readable class beside the sentence.
+			error: {
+				code: -32000,
+				message: "Another task is using this browser.",
+				data: { code: "busy" },
+			},
 		});
 		await wb.dispose();
 	});

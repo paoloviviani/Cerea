@@ -218,11 +218,12 @@ describe("the browse card", () => {
 		expect(q(unknown.container as HTMLElement, "browse-where")).toBeNull();
 	});
 
-	it("a window that went away ends with its own plain note", async () => {
+	it("a window that went away ends with its own plain note, from the stop detail", async () => {
 		const { baseElement } = render(BrowseCard, {
 			update: state({
 				status: "failed",
 				stoppedReason: "runtime_error",
+				stopDetail: "window_gone",
 				where: { kind: "window" },
 			}),
 			loading: false,
@@ -268,6 +269,40 @@ describe("the browse card", () => {
 		expect(q(baseElement, "browse-stop-note")?.textContent).toContain(
 			"Another task is using this browser."
 		);
+	});
+
+	it("chooses the stop sentence from the stop detail, never from where the browser is", async () => {
+		// The detail says the window's browser went away, even though the target is a computer.
+		const gone = render(BrowseCard, {
+			update: state({
+				status: "stopped",
+				stoppedReason: "runtime_error",
+				stopDetail: "window_gone",
+				where: { kind: "computer", name: "Study Mac" },
+			}),
+			loading: false,
+		});
+		click(gone.baseElement.querySelector("button[aria-expanded]"));
+		await new Promise((r) => setTimeout(r, 30));
+		expect(q(gone.baseElement, "browse-stop-note")?.textContent).toContain(
+			"The browser in this app could not be used."
+		);
+		cleanup();
+		// A window target whose runtime merely went unreachable is not a closed window.
+		const unreachable = render(BrowseCard, {
+			update: state({
+				status: "stopped",
+				stoppedReason: "runtime_error",
+				stopDetail: "unreachable",
+				where: { kind: "window" },
+			}),
+			loading: false,
+		});
+		click(unreachable.baseElement.querySelector("button[aria-expanded]"));
+		await new Promise((r) => setTimeout(r, 30));
+		const note = q(unreachable.baseElement, "browse-stop-note")?.textContent ?? "";
+		expect(note).toContain("The browser on your machine could not be used.");
+		expect(note).not.toContain("window may have been closed");
 	});
 
 	it("does not overflow a phone-width column", async () => {

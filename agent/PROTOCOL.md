@@ -521,6 +521,17 @@ without its fragment, the element's accessible name), recomputes
 checks `exp` (epoch ms) against its clock. A runtime also refuses every non-http(s) address
 except `about:blank`.
 
+**Machine-readable results (optional, additive).** An `act` result may carry `code` and `reason`
+beside the human `error`: `code` is `refused`, `refused_stale` (a lapsed approval, or a page that
+moved under it: Cerea asks once more) or `refused_user` (no key, a bad signature, an id already
+spent, a clock too far off: never asked again); `reason` is one of `approval_required`,
+`approval_expired`, `approval_mismatch`, `no_key`, `bad_signature`, `approval_spent`,
+`clock_skew`, `scheme`, `challenge`. A failure that ends the task rather than the model's step
+carries `code` `busy`, `window_gone`, `too_large`, `unreachable`, `incompatible` or
+`runtime_error`; the window socket's JSON-RPC error puts it in `error.data.code` (an app that
+predates it sends none). Every field is optional: an older runtime or app is read by its exact
+sentences, which are the fallback in one place in Cerea's loop.
+
 **The key (machine call family `browser`).** The key is 32 random bytes per device, made by
 Cerea the first time it is asked, kept sealed on the device row, and never shown anywhere
 else. The machine fetches it over the authenticated link (a `call` frame, §5), when

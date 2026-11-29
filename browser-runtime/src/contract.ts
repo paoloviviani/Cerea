@@ -238,6 +238,53 @@ export const approvalGrantSchema = z.object({
 });
 export type ApprovalGrant = z.infer<typeof approvalGrantSchema>;
 
+/**
+ * Machine-readable classes for a runtime failure or refusal. Optional everywhere: an older
+ * runtime sends none, and Cerea then falls back to the sentences it used to match (one function,
+ * never control flow spread over prose). A new value is a contract change: the runtime and Cerea
+ * ship it together.
+ *
+ * - `busy`: another task holds the desktop app's browser panel.
+ * - `window_gone`: the app's window, or its link, went away mid-task.
+ * - `too_large`: a result did not fit the link.
+ * - `unreachable` / `incompatible` / `runtime_error`: the runtime did not answer, or answered
+ *   something this version cannot read.
+ * - `refused`: a refusal that never becomes a fresh approval ask (a scheme, a bot check).
+ * - `refused_stale`: the approval lapsed, or the page moved since it was given: ONE fresh ask
+ *   may succeed.
+ * - `refused_user`: the approval cannot be applied at all (no key, bad signature, an id already
+ *   spent, a clock too far off): asking again would not help.
+ */
+export const runtimeCodeSchema = z.enum([
+	"busy",
+	"window_gone",
+	"too_large",
+	"unreachable",
+	"incompatible",
+	"runtime_error",
+	"refused",
+	"refused_stale",
+	"refused_user",
+]);
+export type RuntimeCode = z.infer<typeof runtimeCodeSchema>;
+
+/**
+ * The stable reason a runtime refused an action. `refused` already says the approval class; this
+ * says exactly why, so a reader never has to parse the sentence beside it.
+ */
+export const refusalReasonSchema = z.enum([
+	"approval_required",
+	"approval_expired",
+	"approval_mismatch",
+	"no_key",
+	"bad_signature",
+	"approval_spent",
+	"clock_skew",
+	"scheme",
+	"challenge",
+]);
+export type RefusalReason = z.infer<typeof refusalReasonSchema>;
+
 export const actionResultSchema = z.object({
 	ok: z.boolean(),
 	/** What happened, in a few words ("clicked", "typed 12 characters", "navigated"). */
@@ -253,6 +300,13 @@ export const actionResultSchema = z.object({
 			"challenge",
 		])
 		.optional(),
+	/**
+	 * Machine-readable class of a refusal, so Cerea's control flow never reads the sentence in
+	 * `error`. Optional: an older runtime sends none and Cerea falls back to `error` (legacy).
+	 */
+	code: runtimeCodeSchema.optional(),
+	/** The exact, stable reason for a refusal. Present with `code` on newer runtimes. */
+	reason: refusalReasonSchema.optional(),
 });
 export type ActionResult = z.infer<typeof actionResultSchema>;
 

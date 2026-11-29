@@ -14,6 +14,15 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   vectors in `classifier.spec.ts`) and `sig` an HMAC under a per-device key (`grants.ts`, sealed on
   the device row, fetched by the runtime with the machine call `browser.key`, PROTOCOL.md 10.7).
   Change the digest, the signature or the key call and the runtime package together.
+- **Control flow reads codes, never sentences.** A refusal result carries an optional `code`
+  (`refused`, `refused_stale`, `refused_user`) and a stable `reason`; a runtime error carries an
+  optional `code` (`busy`, `window_gone`, `too_large`, `unreachable`, `incompatible`,
+  `runtime_error`) and, through the window socket's error `data`, the same shape. `loop.ts` maps
+  a code to its decision in one table (`RUNTIME_CODE_RULES`); the English sentences are read only
+  by `legacyFailureCode`/`legacyRefusalCode`, for a runtime that sends no code. `BrowseCard` picks
+  its stop sentence from `MessageBrowseUpdate.stopDetail`, never from `where.kind`. Grants and
+  approvals go through one function, `createAskAndAct`, shared by the first ask and the one fresh
+  ask after a stale approval, so the post-answer page re-check exists on both.
 - **One task per machine** is a lease on the device row (`lease.ts`), renewed while running.
   Browse asks also list in the Needs-you inbox (`/api/v2/browse/approvals`) and push on the
   `permission` event. Downloads are kept only when the grant that produced them is one the task

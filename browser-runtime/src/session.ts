@@ -1900,6 +1900,8 @@ export class BrowserSession {
 					return {
 						ok: false,
 						refused: "challenge",
+						code: "refused",
+						reason: "challenge",
 						error:
 							"Focus is in a human-verification step (a CAPTCHA or bot check). The user has to solve it; keys are not sent there.",
 					};
@@ -1916,6 +1918,8 @@ export class BrowserSession {
 					return {
 						ok: false,
 						refused: "challenge",
+						code: "refused",
+						reason: "challenge",
 						error:
 							"That is a human-verification step (a CAPTCHA or bot check). The user has to solve it; it is never clicked or filled by the agent.",
 					};
@@ -1947,6 +1951,8 @@ export class BrowserSession {
 					return {
 						ok: false,
 						refused: "scheme_refused",
+						code: "refused",
+						reason: "scheme",
 						error:
 							"Only http and https addresses can be opened (about:blank too), whatever the approval.",
 					};
@@ -1971,6 +1977,8 @@ export class BrowserSession {
 					return {
 						ok: false,
 						refused: "scheme_refused",
+						code: "refused",
+						reason: "scheme",
 						error: "That link does not lead to a web address, and is never opened.",
 					};
 				}
@@ -2101,6 +2109,8 @@ export class BrowserSession {
 			return {
 				ok: false,
 				refused: "approval_required",
+				code: "refused_user",
+				reason: "approval_required",
 				error:
 					"This action needs the user's approval first (it submits, spends, sends, deletes or leaves the site).",
 			};
@@ -2125,6 +2135,8 @@ export class BrowserSession {
 			return {
 				ok: false,
 				refused: "approval_required",
+				code: "refused_user",
+				reason: "no_key",
 				error:
 					this.options.connect || this.options.connectFile
 						? "The app could not set up approvals for its browser; see the app's log."
@@ -2135,6 +2147,8 @@ export class BrowserSession {
 			return {
 				ok: false,
 				refused: "approval_mismatch",
+				code: "refused_user",
+				reason: "clock_skew",
 				error:
 					"The approval's expiry is too far ahead for this computer's clock: the clocks of Cerea and this computer disagree.",
 			};
@@ -2143,21 +2157,33 @@ export class BrowserSession {
 			return {
 				ok: false,
 				refused: "approval_expired",
+				code: "refused_stale",
+				reason: "approval_expired",
 				error: "The approval has expired. Ask again.",
 			};
 		}
 		if (verdict !== "ok") {
-			const why =
-				verdict === "bad_signature"
-					? "The approval's signature is not valid."
-					: "The approval does not match this action as the page is now (the page or the control changed).";
-			return { ok: false, refused: "approval_mismatch", error: why };
+			const badSignature = verdict === "bad_signature";
+			const why = badSignature
+				? "The approval's signature is not valid."
+				: "The approval does not match this action as the page is now (the page or the control changed).";
+			return {
+				ok: false,
+				refused: "approval_mismatch",
+				// A bad signature can never be cured by asking again; a digest mismatch may be a
+				// page that moved under the approval, which one fresh ask can recover.
+				code: badSignature ? "refused_user" : "refused_stale",
+				reason: badSignature ? "bad_signature" : "approval_mismatch",
+				error: why,
+			};
 		}
 		// A user's approval is for one action. A site rule (`site:` ids) is a standing grant.
 		if (!grant.id.startsWith("site:") && this.used.has(grant.id)) {
 			return {
 				ok: false,
 				refused: "approval_mismatch",
+				code: "refused_user",
+				reason: "approval_spent",
 				error: "This approval was already used for an earlier action.",
 			};
 		}

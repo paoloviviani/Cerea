@@ -22,10 +22,12 @@ import { UNTRUSTED_SYSTEM_LINE } from "$lib/server/textGeneration/untrusted";
 import {
 	BrowserRuntimeError,
 	browserActionSchema,
+	type ActResult,
 	type ApprovalGrant,
 	type BrowserAction,
 	type BrowserRuntime,
 	type DownloadResult,
+	type RuntimeCode,
 	type SnapshotElement,
 	type Tab,
 } from "./contract";
@@ -36,12 +38,13 @@ import {
 	describeAction,
 	urlWithoutFragment,
 	type Classification,
+	type ClassifyContext,
 } from "./classifier";
 import { scopeKey, scopeOrigin } from "./siteScope";
 import { sanitizeText, stripFence } from "./sanitize";
 import { makeGrant } from "./grants";
 import { redactSecretSegments } from "./windowRegistry";
-import { decide, type Ceiling } from "./policy";
+import { decide, type Ceiling, type Decision } from "./policy";
 import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
 import { safeScreenshot, type Approver } from "./approvals";
 import type { BrowserBudgets } from "./settings";
@@ -135,48 +138,100 @@ export function plainStopReason(reason: StoppedReason, detail?: StopDetail): str
 	return (detail && PLAIN_STOP_DETAILS[detail]) || PLAIN_STOP_REASONS[reason];
 }
 
-/** The runtime could not use the app's browser because another task has it (the window's own wording). */
-const isBusy = (err: BrowserRuntimeError): boolean =>
-	/another task is using this browser/i.test(err.message);
-
 /**
- * What a refused commit means, from the runtime's own words. A lapsed approval or a page that moved
- * since the approval was given is recoverable by ONE fresh ask; everything else (no key, a bad
- * signature, an id already spent, an expiry that is out of this computer's clock) is not: the task
- * stops at once. Anything that is not an approval refusal is not this function's business.
+ * The one table that turns a runtime's machine-readable code into what the loop does. Control
+ * flow reads this table only; the English sentences are read solely by the two `legacy*`
+ * functions below, for a runtime that predates the codes. A copy edit in browser-runtime or the
+ * desktop bridge can therefore never change behaviour on a runtime that sends a code.
  */
-function approvalRefusal(
-	r: { refused?: string; error?: string } | undefined
-): "fresh_ask" | "stop" | null {
-	if (!r || !r.refused) return null;
+type CodeRule =
+	| { kind: "failure"; reason: StoppedReason; detail?: StopDetail }
+	| { kind: "refusal"; decision: "fresh_ask" | "stop" | null };
+
+const RUNTIME_CODE_RULES: Record<RuntimeCode, CodeRule> = {
+	busy: { kind: "failure", reason: "busy" },
+	window_gone: { kind: "failure", reason: "runtime_error", detail: "window_gone" },
+	too_large: { kind: "failure", reason: "runtime_error", detail: "too_large" },
+	unreachable: { kind: "failure", reason: "runtime_error", detail: "unreachable" },
+	incompatible: { kind: "failure", reason: "runtime_error", detail: "incompatible" },
+	runtime_error: { kind: "failure", reason: "runtime_error", detail: "unreachable" },
+	// Not an approval refusal: the loop shows the runtime's words to the model and goes on.
+	refused: { kind: "refusal", decision: null },
+	// A lapsed approval, or a page that moved under it: ONE fresh ask may succeed.
+	refused_stale: { kind: "refusal", decision: "fresh_ask" },
+	// No key, a bad signature, an id already spent, a clock out of step: asking again cannot help.
+	refused_user: { kind: "refusal", decision: "stop" },
+};
+
+/** The legacy sentence matching, kept in one place: only used when a source sends no code. */
+function legacyFailureCode(err: BrowserRuntimeError): RuntimeCode {
+	if (/another task is using this browser/i.test(err.message)) return "busy";
+	if (/too large|too big|too long|exceeds|size limit/i.test(err.message)) return "too_large";
+	// The window browser's own wording (`windowRegistry.ts`): the link ended mid-task (ADR 0122).
+	if (/browser in this app is (gone|not connected)/i.test(err.message)) return "window_gone";
+	return err.kind === "protocol" ? "incompatible" : "unreachable";
+}
+
+/** The legacy sentence matching for a refusal. Only used when a result carries no `code`. */
+export function legacyRefusalCode(r: {
+	refused?: string;
+	error?: string;
+}): RuntimeCode | undefined {
+	if (!r.refused) return undefined;
+	if (r.refused === "scheme_refused" || r.refused === "challenge") return "refused";
 	if (
 		r.refused !== "approval_required" &&
 		r.refused !== "approval_mismatch" &&
 		r.refused !== "approval_expired"
 	)
-		return null;
+		return undefined;
 	const text = r.error ?? "";
-	if (/no approval key|could not set up approvals/i.test(text)) return "stop";
-	if (/signature is not valid/i.test(text)) return "stop";
-	if (/already used/i.test(text)) return "stop";
-	if (/expiry is too far/i.test(text)) return "stop";
-	if (r.refused === "approval_expired") return "fresh_ask";
-	if (/does not match this action as the page is now/i.test(text)) return "fresh_ask";
+	if (/no approval key|could not set up approvals/i.test(text)) return "refused_user";
+	if (/signature is not valid/i.test(text)) return "refused_user";
+	if (/already used/i.test(text)) return "refused_user";
+	if (/expiry is too far/i.test(text)) return "refused_user";
+	if (r.refused === "approval_expired") return "refused_stale";
+	if (/does not match this action as the page is now/i.test(text)) return "refused_stale";
 	// A commit the runtime refused for any other approval reason: do not ask again either.
-	return "stop";
+	return "refused_user";
 }
 
-/** How a runtime failure ends the task: `busy` when another task holds the panel, else `runtime_error`. */
+function codeOfFailure(err: BrowserRuntimeError): RuntimeCode {
+	return err.code ?? legacyFailureCode(err);
+}
+
+/**
+ * What a refused commit means. A code wins; an older runtime's sentence is the fallback. A lapsed
+ * approval or a page that moved since it was given is recoverable by ONE fresh ask; everything
+ * else (no key, a bad signature, an id already spent, an expiry/clock disagreement) stops the task
+ * at once. Anything that is not an approval refusal is not this function's business.
+ */
+export function approvalRefusal(
+	r: { refused?: string; error?: string; code?: RuntimeCode } | undefined
+): "fresh_ask" | "stop" | null {
+	if (!r) return null;
+	const code = r.code ?? legacyRefusalCode(r);
+	if (!code) return null;
+	const rule = RUNTIME_CODE_RULES[code];
+	return rule.kind === "refusal" ? rule.decision : null;
+}
+
+/** How a runtime failure ends the task. */
 function runtimeStop(err: BrowserRuntimeError): Stop {
-	return isBusy(err) ? new Stop("busy") : new Stop("runtime_error", stopDetailOf(err));
+	const rule = RUNTIME_CODE_RULES[codeOfFailure(err)];
+	return rule.kind === "failure"
+		? new Stop(rule.reason, rule.detail)
+		: new Stop("runtime_error", "unreachable");
 }
 
-/** The plain-words detail of a runtime failure, from what the error says. */
+/** The plain-words detail of a runtime failure; a code wins, the old sentence is the fallback. */
 export function stopDetailOf(err: BrowserRuntimeError): StopDetail {
-	if (/too large|too big|too long|exceeds|size limit/i.test(err.message)) return "too_large";
-	// The window browser's own wording (`windowRegistry.ts`): the link ended mid-task (ADR 0122).
-	if (/browser in this app is (gone|not connected)/i.test(err.message)) return "window_gone";
-	return err.kind === "protocol" ? "incompatible" : "unreachable";
+	const rule = RUNTIME_CODE_RULES[codeOfFailure(err)];
+	return rule.kind === "failure"
+		? (rule.detail ?? "unreachable")
+		: err.kind === "protocol"
+			? "incompatible"
+			: "unreachable";
 }
 
 /** The goal points at a page the user already has open ("the booking.com tab I opened", "my tab"). */
@@ -588,6 +643,208 @@ function scopeAllowanceKey(
 	const kind = scopeKey(action, classification, element);
 	const origin = scopeOrigin(url);
 	return kind && origin ? `${origin}|${kind}` : undefined;
+}
+
+/** One action evaluated against the page as it is now, without the sentence shown to the user. */
+export interface EvaluatedState {
+	ctx: ClassifyContext;
+	classification: Classification;
+	decision: Decision;
+}
+
+/** An evaluated action with the sentence the user is asked about. */
+export interface EvaluatedAction extends EvaluatedState {
+	/** "Click 'Search'", the sentence the user is asked about. */
+	sentence: string;
+}
+
+export interface AskAndActResult {
+	outcome: ActResult;
+	approvedBy?: string;
+}
+
+/** A step the loop refused without running it: the caller records it and stops the batch. */
+export class StepRefused extends Error {
+	constructor(
+		/** The step's own note ("no answer", "page changed"). */
+		readonly stepNote: string,
+		/** Why the task stopped, for the card. */
+		readonly detail: StopDetail,
+		/** The rest of the line the model reads, after the action's sentence. */
+		readonly rest: string
+	) {
+		super(rest);
+		this.name = "StepRefused";
+	}
+}
+
+/** Everything the shared approval-and-act path needs from the running loop. */
+export interface AskAndActHost {
+	runtime: BrowserRuntime;
+	approve: Approver;
+	grantKey: Buffer;
+	scopes?: LoopDeps["scopes"];
+	singleUseGrants?: boolean;
+	signal?: AbortSignal;
+	observer?: LoopObserver;
+	now: () => number;
+	/** The elements of the page as it is now; a refresh updates this map. */
+	elements: ReadonlyMap<string, SnapshotElement>;
+	/** The page's address as it is now. */
+	currentUrl: () => string;
+	/** Classify and decide the action against the page as it is now. */
+	evaluate: (action: BrowserAction) => EvaluatedState;
+	/** Look at the page again; the caller keeps the text for its tool result. */
+	refresh: () => Promise<string>;
+	relistTabs: () => Promise<unknown>;
+	assertLease: () => Promise<void>;
+	/** The cheap lease check done immediately before every act (no control call). */
+	leaseHeld?: () => Promise<boolean>;
+	/** Add the user's answer time to the loop's excluded clock. */
+	addWaited: (ms: number) => void;
+	/** Grants this task issued (for download provenance). */
+	issued: Set<string>;
+	/** Run one action under the loop's error guard. */
+	act: (action: BrowserAction, grants: ApprovalGrant[]) => Promise<ActResult>;
+}
+
+/**
+ * The one approval-and-act path (ADR 0116 §4). It takes an action already classified against the
+ * page, asks when the decision is `ask`, re-checks the page after the answer, makes the grant and
+ * runs exactly that action. The loop's main path and its "one fresh ask after a stale approval"
+ * path both call this function, so there is no second copy of the security-sensitive bookkeeping.
+ *
+ * `freshAsk` is the second ask: it never takes an existing site allowance (the user is asked
+ * again), but it may remember one from the new answer.
+ */
+export function createAskAndAct(host: AskAndActHost) {
+	return async function askAndAct(
+		action: BrowserAction,
+		evaluated: EvaluatedAction,
+		options: { freshAsk?: boolean } = {}
+	): Promise<AskAndActResult> {
+		let { ctx, classification, decision } = evaluated;
+		const sentence = evaluated.sentence;
+		const currentUrl = host.currentUrl();
+		const first = evaluated.ctx.firstNavigation === true;
+
+		if (decision.verdict === "deny") {
+			throw new StepRefused(
+				"not allowed",
+				"blocked",
+				`REFUSED. ${decision.reason} Do not retry it; choose another path or stop.`
+			);
+		}
+
+		let approvedBy: string | undefined;
+		const allowance =
+			decision.verdict === "ask" && host.scopes
+				? scopeAllowanceKey(action, classification, currentUrl, ctx.element)
+				: undefined;
+		const allowed =
+			!options.freshAsk &&
+			allowance !== undefined &&
+			(await host.scopes?.has(allowance).catch(() => false));
+
+		if (decision.verdict === "ask" && allowed) {
+			// The user already allowed this kind of action for this site in this chat.
+			approvedBy = `scope:${randomUUID()}`;
+		} else if (decision.verdict === "ask") {
+			// The digest the user is being asked about: the answer is only usable for this exact
+			// action as the page was when it was shown.
+			const approvedDigest = actionDigest(action, ctx);
+			// A picture of the element helps the user decide; it is optional.
+			const ref = "ref" in action ? action.ref : undefined;
+			const screenshot = ref
+				? await host.runtime.screenshot(ref, host.signal).catch(() => undefined)
+				: undefined;
+			const askedAt = host.now();
+			host.observer?.waiting?.(sentence);
+			const answer = await host.approve(
+				{
+					sentence,
+					site: classification.targetHost ?? hostOf(currentUrl) ?? currentUrl,
+					url: urlWithoutFragment(
+						action.type === "use_tab" ? (ctx.tab?.url ?? currentUrl) : currentUrl
+					),
+					reason: classification.reason,
+					action,
+					...(allowance ? { siteScope: true } : {}),
+					...(screenshot ? { screenshot } : {}),
+				},
+				host.signal
+			);
+			host.addWaited(host.now() - askedAt);
+			host.observer?.waiting?.(null);
+			if (answer.verdict === "aborted") throw new Stop("aborted");
+			if (answer.verdict !== "approved") {
+				const why =
+					answer.verdict === "expired" ? "nobody answered in time" : "the user refused it";
+				throw new StepRefused(
+					answer.verdict === "expired" ? "no answer" : "refused by you",
+					answer.verdict === "expired" ? "no_answer" : "declined",
+					`REFUSED (${why}). The action did not happen. Do not retry it or get the same result another way; choose a different path, or stop and explain.`
+				);
+			}
+			// The world may have moved while the user decided: look again first, then decide on
+			// what is there now (and the rules as they are now). A deny wins, and so does any
+			// change to what was approved: the page is shown again and nothing is run.
+			await host.assertLease();
+			if (action.type === "use_tab") await host.relistTabs();
+			else await host.refresh();
+			const stale = ref !== undefined && !host.elements.has(ref);
+			if (!stale) ({ ctx, classification, decision } = host.evaluate(action));
+			if (stale || decision.verdict === "deny" || actionDigest(action, ctx) !== approvedDigest) {
+				const why = stale
+					? "the page changed while you decided and the element is gone"
+					: decision.verdict === "deny"
+						? decision.reason
+						: "the page changed while you decided";
+				throw new StepRefused(
+					stale || decision.verdict !== "deny" ? "page changed" : "not allowed",
+					stale || decision.verdict !== "deny" ? "page_changed" : "blocked",
+					`REFUSED (${why}). Nothing was run; the page is shown below. Look again and choose, or stop.`
+				);
+			}
+			approvedBy = answer.id;
+			if (answer.scope === "site" && allowance) {
+				await host.scopes?.add(allowance).catch(() => undefined);
+			}
+		} else if (decision.viaSiteRule && classification.class === "commit") {
+			const ruleHost = classification.targetHost ?? hostOf(currentUrl) ?? "rule";
+			approvedBy = host.singleUseGrants
+				? `siteonce:${ruleHost}:${randomUUID()}`
+				: `site:${ruleHost}`;
+		}
+
+		// The task's own first move: the runtime cannot know it is the first, so it gets a grant,
+		// bound to the action as the runtime classifies it (a new site). The id is a fresh one per
+		// use: the runtime spends every non-`site:` id, so an id that is the same for every task
+		// would be refused on the second one.
+		if (!approvedBy && first && action.type === "navigate") {
+			approvedBy = `start:${classification.targetHost ?? "start"}:${randomUUID()}`;
+		}
+
+		let grants: ApprovalGrant[] = [];
+		if (approvedBy) {
+			host.issued.add(approvedBy);
+			grants = [
+				makeGrant(
+					host.grantKey,
+					{
+						index: 0,
+						id: approvedBy,
+						digest: actionDigest(action, { ...ctx, firstNavigation: false }),
+					},
+					host.now()
+				),
+			];
+		}
+		// Still the holder of this machine's browser? Otherwise another task may be driving it.
+		if (host.leaseHeld && !(await host.leaseHeld())) throw new Stop("lease_lost");
+		const outcome = await host.act(action, grants);
+		return { outcome, approvedBy };
+	};
 }
 
 export async function runBrowseLoop(request: LoopRequest, deps: LoopDeps): Promise<BrowseResult> {
@@ -1006,6 +1263,34 @@ async function runInner(
 		const note = (n: number, sentence: string, rest: string) =>
 			lines.push(`${n}. ${fenceInline(sentence)}: ${rest}`);
 
+		/** The one path both the first ask and the fresh ask go through. */
+		const askAndAct = createAskAndAct({
+			runtime,
+			approve: deps.approve,
+			grantKey: deps.grantKey,
+			scopes: deps.unattended ? undefined : deps.scopes,
+			singleUseGrants: deps.singleUseGrants,
+			signal: deps.signal,
+			observer,
+			now,
+			elements,
+			currentUrl: () => finalUrl,
+			evaluate: (a) => evaluate(a),
+			refresh: async () => {
+				const text = await refresh();
+				pendingPage = text;
+				return text;
+			},
+			relistTabs,
+			assertLease,
+			leaseHeld: deps.leaseHeld,
+			addWaited: (ms) => {
+				waitedMs += ms;
+			},
+			issued,
+			act: (a, grants) => guarded(() => runtime.act([a], grants, deps.signal)),
+		});
+
 		let index = 0;
 		let halted = false;
 		while (index < parsed.length && !halted) {
@@ -1080,7 +1365,9 @@ async function runInner(
 			// Only the task's own first move, to its start address, may leave a blank start page.
 			const first = allowFirstNavigation;
 			allowFirstNavigation = false;
-			let { ctx, classification, decision } = evaluate(action, first);
+			const evaluatedNow = evaluate(action, first);
+			const { ctx, classification } = evaluatedNow;
+			let { decision } = evaluatedNow;
 			// While the task works in a tab of the user's, it stays on that tab's site: going to
 			// another one is refused unless the goal itself names it (it then still asks).
 			const leaving =
@@ -1105,144 +1392,31 @@ async function runInner(
 			const skippedLine = () =>
 				skipped > 0 ? lines.push(`(${skipped} later action(s) were not run.)`) : undefined;
 
-			let grants: ApprovalGrant[] = [];
-			let approvedBy: string | undefined;
+			const evaluated: EvaluatedAction = { ctx, classification, decision, sentence };
 
-			// An ask the user already allowed for this site, in this chat: no new question, and a grant
-			// of its own for this one action as ever. Never in an unattended run.
-			const scopes = deps.unattended ? undefined : deps.scopes;
-			const allowance =
-				decision.verdict === "ask" && scopes
-					? scopeAllowanceKey(action, classification, finalUrl, ctx.element)
-					: undefined;
-			const allowed = allowance !== undefined && (await scopes?.has(allowance).catch(() => false));
-
-			if (decision.verdict === "ask" && allowed) {
-				approvedBy = `scope:${randomUUID()}`;
-			} else if (decision.verdict === "ask") {
-				// A picture of the element helps the user decide; it is optional.
-				const ref = "ref" in action ? action.ref : undefined;
-				const screenshot = ref
-					? await runtime.screenshot(ref, deps.signal).catch(() => undefined)
-					: undefined;
-				const askedAt = now();
-				observer?.waiting?.(sentence);
-				const answer = await deps.approve(
-					{
-						sentence,
-						site: classification.targetHost ?? hostOf(finalUrl) ?? finalUrl,
-						url: urlWithoutFragment(
-							action.type === "use_tab" ? (ctx.tab?.url ?? finalUrl) : finalUrl
-						),
-						reason: classification.reason,
-						action,
-						...(allowance ? { siteScope: true } : {}),
-						...(screenshot ? { screenshot } : {}),
-					},
-					deps.signal
-				);
-				waitedMs += now() - askedAt;
-				observer?.waiting?.(null);
-				if (answer.verdict === "aborted") throw new Stop("aborted");
-				if (answer.verdict !== "approved") {
-					const why =
-						answer.verdict === "expired" ? "nobody answered in time" : "the user refused it";
-					fail("denied", answer.verdict === "expired" ? "no answer" : "refused by you");
-					note(
-						lines.length + 1,
-						sentence,
-						`REFUSED (${why}). The action did not happen. Do not retry it or get the same result another way; choose a different path, or stop and explain.`
-					);
-					skippedLine();
-					denied = true;
-					deniedDetail = answer.verdict === "expired" ? "no_answer" : "declined";
-					halted = true;
-					break;
-				}
-				// The world may have moved while the user decided: look again first, then decide on
-				// what is there now (and the rules as they are now). A deny wins, and so does any
-				// change to what was approved: the page is shown again and nothing is run.
-				const approvedDigest = actionDigest(action, ctx);
-				// A tab is re-listed: one that navigated or was retitled while the user decided no
-				// longer matches what they approved.
-				// The user may have been away a long while: still this task's browser?
-				await assertLease();
-				if (action.type === "use_tab") await relistTabs();
-				else pendingPage = await refresh();
-				const stale = wantedRef !== undefined && !elements.has(wantedRef);
-				if (!stale) ({ ctx, classification, decision } = evaluate(action));
-				if (stale || decision.verdict === "deny" || actionDigest(action, ctx) !== approvedDigest) {
-					const why = stale
-						? "the page changed while you decided and the element is gone"
-						: decision.verdict === "deny"
-							? decision.reason
-							: "the page changed while you decided";
-					fail("denied", stale || decision.verdict !== "deny" ? "page changed" : "not allowed");
-					note(
-						lines.length + 1,
-						sentence,
-						`REFUSED (${why}). Nothing was run; the page is shown below. Look again and choose, or stop.`
-					);
-					skippedLine();
-					denied = true;
-					deniedDetail = stale || decision.verdict !== "deny" ? "page_changed" : "blocked";
-					halted = true;
-					break;
-				}
-				approvedBy = answer.id;
-				if (answer.scope === "site" && allowance) {
-					await deps.scopes?.add(allowance).catch(() => undefined);
-				}
-			} else if (decision.verdict === "deny") {
-				fail("denied", "not allowed");
-				note(
-					lines.length + 1,
-					sentence,
-					`REFUSED. ${decision.reason} Do not retry it; choose another path or stop.`
-				);
+			/** Records a refused step and stops the batch; shared by both ask paths. */
+			const refusedStep = (askedSentence: string, err: StepRefused) => {
+				fail("denied", err.stepNote);
+				note(lines.length + 1, askedSentence, err.rest);
 				skippedLine();
 				denied = true;
-				deniedDetail = "blocked";
+				deniedDetail = err.detail;
 				halted = true;
-				break;
-			} else if (decision.viaSiteRule && classification.class === "commit") {
-				const host = classification.targetHost ?? hostOf(finalUrl) ?? "rule";
-				approvedBy = deps.singleUseGrants ? `siteonce:${host}:${randomUUID()}` : `site:${host}`;
-			}
+			};
 
-			// The task's own first move: the runtime cannot know it is the first, so it gets a
-			// grant, bound to the action as the runtime classifies it (a new site). The id is a
-			// fresh one per use: the runtime spends every non-`site:` id, so an id that is
-			// the same for every task would be refused on the second one.
-			if (!approvedBy && first && action.type === "navigate") {
-				approvedBy = `start:${classification.targetHost ?? "start"}:${randomUUID()}`;
-			}
-			if (approvedBy) {
-				issued.add(approvedBy);
-				grants = [
-					makeGrant(
-						deps.grantKey,
-						{
-							index: 0,
-							id: approvedBy,
-							digest: actionDigest(action, { ...ctx, firstNavigation: false }),
-						},
-						now()
-					),
-				];
-			}
-
-			// Still the holder of this machine's browser? Otherwise another task may be driving it.
-			if (deps.leaseHeld && !(await deps.leaseHeld())) throw new Stop("lease_lost");
-			const outcome = await guarded(() => runtime.act([action], grants, deps.signal));
-			finalUrl = outcome.url;
-			currentTitle = outcome.title;
-			assertSite();
-			const r = outcome.results[0];
-			if (r?.ok) {
+			/** The bookkeeping of an action that ran: the step, the note and a moved lent tab. */
+			const settledStep = (
+				outcome: ActResult,
+				runCtx: ClassifyContext,
+				runClassification: Classification,
+				approvedByNow: string | undefined,
+				askedSentence: string,
+				approvedWords: string
+			) => {
+				const stepResult = outcome.results[0];
 				if (action.type === "use_tab") {
 					shared.adopted.add(action.tab);
-					const tabHost = ctx.tab ? hostOf(ctx.tab.url) : undefined;
+					const tabHost = runCtx.tab ? hostOf(runCtx.tab.url) : undefined;
 					if (tabHost) adoptedSites.add(siteOf(tabHost));
 				}
 				// Cerea itself took the user's lent tab to another site, with its own approval: the tab
@@ -1251,36 +1425,61 @@ async function runInner(
 				if (
 					(action.type === "navigate" || action.type === "click") &&
 					shared.adopted.size > 0 &&
-					approvedBy &&
-					classification.reason === "new-domain" &&
-					classification.targetHost
+					approvedByNow &&
+					runClassification.reason === "new-domain" &&
+					runClassification.targetHost
 				) {
 					const movedTo = hostOf(finalUrl);
-					if (movedTo && movedTo === classification.targetHost.toLowerCase()) {
+					if (movedTo && movedTo === runClassification.targetHost.toLowerCase()) {
 						adoptedSites.add(siteOf(movedTo));
 					}
 				}
-				fail("ok", short(sanitizeText(r.outcome ?? "done"), 80));
+				fail("ok", short(sanitizeText(stepResult?.outcome ?? "done"), 80));
+				const approved = approvedByNow
+					? approvedByNow.startsWith("scope:")
+						? " (allowed by the user for this site)"
+						: approvedByNow.startsWith("site:") || approvedByNow.startsWith("siteonce:")
+							? ""
+							: approvedWords
+					: "";
 				note(
 					lines.length + 1,
-					sentence,
-					`${fenceInline(r.outcome ?? "ok")}${approvedBy && approvedBy.startsWith("scope:") ? " (allowed by the user for this site)" : approvedBy && !approvedBy.startsWith("site:") && !approvedBy.startsWith("siteonce:") ? " (approved by the user)" : ""}`
+					askedSentence,
+					`${fenceInline(stepResult?.outcome ?? "ok")}${approved}`
 				);
 				if (outcome.downloads?.length) {
 					lines.push(
 						`The page offered ${outcome.downloads.map((d) => fenceInline(d.name)).join(", ")} for download; call download to collect it.`
 					);
 				}
+			};
+
+			let firstOutcome: AskAndActResult;
+			try {
+				firstOutcome = await askAndAct(action, evaluated);
+			} catch (err) {
+				if (err instanceof StepRefused) {
+					refusedStep(sentence, err);
+					break;
+				}
+				throw err;
+			}
+
+			let { outcome } = firstOutcome;
+			let approvedBy = firstOutcome.approvedBy;
+			finalUrl = outcome.url;
+			currentTitle = outcome.title;
+			assertSite();
+			let r = outcome.results[0];
+			if (r?.ok) {
+				settledStep(outcome, ctx, classification, approvedBy, sentence, " (approved by the user)");
 				index += 1;
 				pendingPage = await refresh();
 			} else {
-				// A commit that was approved but refused by the runtime is never asked again by
-				// mistake: the runtime said what is wrong, and the right move is decided by that,
-				// not by the model.
-				const approvalRefusalNow = approvalRefusal(r);
-				if (approvalRefusalNow !== null) {
+				const refusalNow = approvalRefusal(r);
+				if (refusalNow !== null) {
 					const text = short(sanitizeText(r?.error ?? "failed"), 200);
-					if (approvalRefusalNow === "stop") {
+					if (refusalNow === "stop") {
 						// No key, a bad signature, an id already spent, an expiry out of this computer's
 						// clock: nothing the user can do by approving again, so the task stops.
 						fail("refused", short(text, 80));
@@ -1289,7 +1488,7 @@ async function runInner(
 					}
 					// At most one fresh ask: the approval may have lapsed, or the page may have moved
 					// since it was given (the runtime's digest no longer matches). Look again, then ask
-					// once, on what is there now.
+					// once, on what is there now, through the same askAndAct.
 					await assertLease();
 					if (action.type === "use_tab") await relistTabs();
 					else pendingPage = await refresh();
@@ -1313,102 +1512,44 @@ async function runInner(
 						break;
 					}
 					const freshSentence = short(describeAction(action, fresh.ctx), 120);
-					const allowanceFresh =
-						fresh.decision.verdict === "ask" && scopes
-							? scopeAllowanceKey(action, fresh.classification, finalUrl, fresh.ctx.element)
-							: undefined;
-					const refNow = "ref" in action ? action.ref : undefined;
-					const screenshot = refNow
-						? await runtime.screenshot(refNow, deps.signal).catch(() => undefined)
-						: undefined;
-					const askedAt = now();
-					observer?.waiting?.(freshSentence);
-					const answer = await deps.approve(
-						{
-							sentence: freshSentence,
-							site: fresh.classification.targetHost ?? hostOf(finalUrl) ?? finalUrl,
-							url: urlWithoutFragment(
-								action.type === "use_tab" ? (fresh.ctx.tab?.url ?? finalUrl) : finalUrl
-							),
-							reason: fresh.classification.reason,
+					let secondOutcome: AskAndActResult;
+					try {
+						secondOutcome = await askAndAct(
 							action,
-							...(allowanceFresh ? { siteScope: true } : {}),
-							...(screenshot ? { screenshot } : {}),
-						},
-						deps.signal
-					);
-					waitedMs += now() - askedAt;
-					observer?.waiting?.(null);
-					if (answer.verdict === "aborted") throw new Stop("aborted");
-					if (answer.verdict !== "approved") {
-						const why =
-							answer.verdict === "expired" ? "nobody answered in time" : "the user refused it";
-						fail("denied", answer.verdict === "expired" ? "no answer" : "refused by you");
-						note(
-							lines.length + 1,
-							freshSentence,
-							`REFUSED (${why}). The action did not happen. Do not retry it or get the same result another way; choose a different path, or stop and explain.`
+							{ ...fresh, sentence: freshSentence },
+							{ freshAsk: true }
 						);
-						skippedLine();
-						denied = true;
-						deniedDetail = answer.verdict === "expired" ? "no_answer" : "declined";
-						halted = true;
-						break;
+					} catch (err) {
+						if (err instanceof StepRefused) {
+							refusedStep(freshSentence, err);
+							break;
+						}
+						throw err;
 					}
-					if (answer.scope === "site" && allowanceFresh) {
-						await deps.scopes?.add(allowanceFresh).catch(() => undefined);
-					}
-					// A fresh grant for the fresh approval, bound to the action as the page is now.
-					const freshId = answer.id;
-					issued.add(freshId);
-					const outcome2 = await guarded(() =>
-						runtime.act(
-							[action],
-							[
-								makeGrant(
-									deps.grantKey,
-									{
-										index: 0,
-										id: freshId,
-										digest: actionDigest(action, { ...fresh.ctx, firstNavigation: false }),
-									},
-									now()
-								),
-							],
-							deps.signal
-						)
-					);
-					finalUrl = outcome2.url;
-					currentTitle = outcome2.title;
+					outcome = secondOutcome.outcome;
+					approvedBy = secondOutcome.approvedBy;
+					finalUrl = outcome.url;
+					currentTitle = outcome.title;
 					assertSite();
-					const r2 = outcome2.results[0];
-					if (r2?.ok) {
-						if (action.type === "use_tab") {
-							shared.adopted.add(action.tab);
-							const tabHost = fresh.ctx.tab ? hostOf(fresh.ctx.tab.url) : undefined;
-							if (tabHost) adoptedSites.add(siteOf(tabHost));
-						}
-						fail("ok", short(sanitizeText(r2.outcome ?? "done"), 80));
-						note(
-							lines.length + 1,
+					r = outcome.results[0];
+					if (r?.ok) {
+						settledStep(
+							outcome,
+							fresh.ctx,
+							fresh.classification,
+							approvedBy,
 							freshSentence,
-							`${fenceInline(r2.outcome ?? "ok")} (approved by the user once more)`
+							" (approved by the user once more)"
 						);
-						if (outcome2.downloads?.length) {
-							lines.push(
-								`The page offered ${outcome2.downloads.map((d) => fenceInline(d.name)).join(", ")} for download; call download to collect it.`
-							);
-						}
 						index += 1;
 						pendingPage = await refresh();
-					} else {
-						// Refused again: the approval is not retried further, the task stops.
-						const text2 = short(sanitizeText(r2?.error ?? "failed"), 200);
-						fail("refused", short(text2, 80));
-						note(lines.length + 1, freshSentence, `FAILED (${fenceInline(text2)})`);
-						throw new Stop("approval_refused", undefined, text2);
+						continue;
 					}
-					continue;
+					// Refused again: the approval is not retried further, the task stops.
+					const text2 = short(sanitizeText(r?.error ?? "failed"), 200);
+					fail("refused", short(text2, 80));
+					note(lines.length + 1, freshSentence, `FAILED (${fenceInline(text2)})`);
+					throw new Stop("approval_refused", undefined, text2);
 				}
 				fail(r?.refused ? "refused" : "error", short(sanitizeText(r?.error ?? "failed"), 80));
 				note(lines.length + 1, sentence, `FAILED (${fenceInline(r?.error ?? "failed")})`);

@@ -51,6 +51,8 @@ describe("human-verification steps", () => {
 			const res = await r.act([click], [r.grant(snap, click)]);
 			assert.equal(res.results[0].ok, false, kind);
 			assert.equal(res.results[0].refused, "challenge", kind);
+			assert.equal(res.results[0].code, "refused", kind);
+			assert.equal(res.results[0].reason, "challenge", kind);
 			assert.match(res.results[0].error ?? "", /user has to solve it/);
 			const fill = await r.act([{ type: "press", key: "Tab", ref: click.ref }]);
 			assert.equal(fill.results[0].refused, "challenge", kind);

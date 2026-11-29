@@ -156,7 +156,52 @@ describe("the window registry", () => {
 		await expect(p).rejects.toMatchObject({
 			message: "Another task is using this browser.",
 			kind: "unavailable",
+			code: "busy",
 		});
+	});
+
+	it("reads the app's optional machine-readable code, so a changed sentence still means busy", async () => {
+		const { t, win } = register();
+		const p = windowCall(win)("act", {});
+		handleWindowMessage(
+			win,
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: lastCall(t).id,
+				error: {
+					code: -32000,
+					message: "The panel is already in use.",
+					data: { code: "busy" },
+				},
+			})
+		);
+		await expect(p).rejects.toMatchObject({
+			// The app's own wording is still what a person reads.
+			message: "Another task is using this browser.",
+			kind: "unavailable",
+			code: "busy",
+		});
+	});
+
+	it("relays a too-large result's code, and marks a lost window's own errors", async () => {
+		const { t, win } = register();
+		const p = windowCall(win)("act", {});
+		handleWindowMessage(
+			win,
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: lastCall(t).id,
+				error: {
+					code: -32000,
+					message: "A different sentence for the same failure.",
+					data: { code: "too_large" },
+				},
+			})
+		);
+		await expect(p).rejects.toMatchObject({ code: "too_large" });
+		const gone = windowCall(win)("snapshot", {});
+		unregisterWindow(win, "the window was closed");
+		await expect(gone).rejects.toMatchObject({ code: "window_gone" });
 	});
 
 	it("refuses a window's malformed messages, and closes a window that keeps sending them", () => {

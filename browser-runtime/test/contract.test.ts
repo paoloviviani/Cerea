@@ -26,21 +26,31 @@ describe("signed grants", () => {
 		});
 		const a = await r.act([action], [wrongKey]);
 		assert.equal(a.results[0].refused, "approval_mismatch");
+		assert.equal(a.results[0].code, "refused_user");
+		assert.equal(a.results[0].reason, "bad_signature");
 		assert.match(a.results[0].error ?? "", /signature/);
 		const expired = r.grant(snap, action, 0, undefined, { exp: Date.now() - 1000 });
 		const b = await r.act([action], [expired]);
 		assert.equal(b.results[0].refused, "approval_expired");
+		assert.equal(b.results[0].code, "refused_stale");
+		assert.equal(b.results[0].reason, "approval_expired");
 		// A forged digest with a signature that matches it (a signer that signed another action).
 		const other = { ...r.grant(snap, { type: "click", ref: "e999" }) };
 		const c = await r.act([action], [other]);
 		assert.equal(c.results[0].refused, "approval_mismatch");
+		assert.equal(c.results[0].code, "refused_stale");
+		assert.equal(c.results[0].reason, "approval_mismatch");
 		// The digest edited after signing breaks the signature.
 		const good = r.grant(snap, action);
 		const d = await r.act([action], [{ ...good, digest: "f".repeat(32) }]);
 		assert.equal(d.results[0].refused, "approval_mismatch");
+		assert.equal(d.results[0].code, "refused_user");
+		assert.equal(d.results[0].reason, "bad_signature");
 		// A signature over a different id.
 		const e = await r.act([action], [{ ...good, id: "another-id" }]);
 		assert.equal(e.results[0].refused, "approval_mismatch");
+		assert.equal(e.results[0].code, "refused_user");
+		assert.equal(e.results[0].reason, "bad_signature");
 		assert.equal(r.fx.hits.posts.length, posts);
 		assert.equal(good.sig, signGrant(TEST_KEY, good.id, good.digest, good.exp));
 		assert.match(good.sig, /^[0-9a-f]{64}$/);
@@ -61,6 +71,8 @@ describe("signed grants", () => {
 			const act2 = { type: "click" as const, ref: keyless.ref(snap2, "button", "Save") };
 			const res = await keyless.act([act2], [keyless.grant(snap2, act2)]);
 			assert.equal(res.results[0].refused, "approval_required");
+			assert.equal(res.results[0].code, "refused_user");
+			assert.equal(res.results[0].reason, "no_key");
 			assert.match(res.results[0].error ?? "", /no approval key/);
 		} finally {
 			await keyless.close();
@@ -83,6 +95,8 @@ describe("signed grants", () => {
 			const act = { type: "click" as const, ref: app.ref(snap, "button", "Save") };
 			const res = await app.act([act], [app.grant(snap, act)]);
 			assert.equal(res.results[0].refused, "approval_required");
+			assert.equal(res.results[0].code, "refused_user");
+			assert.equal(res.results[0].reason, "no_key");
 			assert.match(res.results[0].error ?? "", /The app could not set up approvals/);
 			assert.doesNotMatch(res.results[0].error ?? "", /galopin browser enable/);
 		} finally {
@@ -101,6 +115,8 @@ describe("signed grants", () => {
 			const act = { type: "click" as const, ref: computer.ref(snap, "button", "Save") };
 			const res = await computer.act([act], [computer.grant(snap, act)]);
 			assert.equal(res.results[0].refused, "approval_required");
+			assert.equal(res.results[0].code, "refused_user");
+			assert.equal(res.results[0].reason, "no_key");
 			assert.match(res.results[0].error ?? "", /no approval key yet/);
 			assert.doesNotMatch(res.results[0].error ?? "", /The app could not set up approvals/);
 		} finally {
@@ -207,6 +223,8 @@ describe("keys, navigation and downloads", () => {
 		const res = await r.act([nav], [r.grant(snap, nav)]);
 		assert.equal(res.results[0].ok, false);
 		assert.equal(res.results[0].refused, "scheme_refused");
+		assert.equal(res.results[0].code, "refused");
+		assert.equal(res.results[0].reason, "scheme");
 		assert.match(res.url, /^http:/);
 	});
 

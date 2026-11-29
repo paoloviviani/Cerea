@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 61ebb3bc78e7feaae81da91beea32a3a113c12c99f8f5511e448ea6ef514b67f
+// cerea-browser runtime 0.1.0; source-hash: 0f998ad09bd548b1be1c41c529bad5760db1a23d3c633660ffa78e34e156e05e
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -21728,6 +21728,28 @@ var approvalGrantSchema = external_exports.object({
   exp: external_exports.number().int().positive(),
   sig: external_exports.string().regex(/^[0-9a-f]{64}$/)
 });
+var runtimeCodeSchema = external_exports.enum([
+  "busy",
+  "window_gone",
+  "too_large",
+  "unreachable",
+  "incompatible",
+  "runtime_error",
+  "refused",
+  "refused_stale",
+  "refused_user"
+]);
+var refusalReasonSchema = external_exports.enum([
+  "approval_required",
+  "approval_expired",
+  "approval_mismatch",
+  "no_key",
+  "bad_signature",
+  "approval_spent",
+  "clock_skew",
+  "scheme",
+  "challenge"
+]);
 var actionResultSchema = external_exports.object({
   ok: external_exports.boolean(),
   /** What happened, in a few words ("clicked", "typed 12 characters", "navigated"). */
@@ -21740,7 +21762,14 @@ var actionResultSchema = external_exports.object({
     "approval_expired",
     "scheme_refused",
     "challenge"
-  ]).optional()
+  ]).optional(),
+  /**
+   * Machine-readable class of a refusal, so Cerea's control flow never reads the sentence in
+   * `error`. Optional: an older runtime sends none and Cerea falls back to `error` (legacy).
+   */
+  code: runtimeCodeSchema.optional(),
+  /** The exact, stable reason for a refusal. Present with `code` on newer runtimes. */
+  reason: refusalReasonSchema.optional()
 });
 var actResultSchema = external_exports.object({
   /** One entry per action that was attempted, in order; the batch stops at the first failure. */
@@ -24955,6 +24984,8 @@ url: about:blank
           return {
             ok: false,
             refused: "challenge",
+            code: "refused",
+            reason: "challenge",
             error: "Focus is in a human-verification step (a CAPTCHA or bot check). The user has to solve it; keys are not sent there."
           };
         }
@@ -24968,6 +24999,8 @@ url: about:blank
           return {
             ok: false,
             refused: "challenge",
+            code: "refused",
+            reason: "challenge",
             error: "That is a human-verification step (a CAPTCHA or bot check). The user has to solve it; it is never clicked or filled by the agent."
           };
         }
@@ -24993,6 +25026,8 @@ url: about:blank
           return {
             ok: false,
             refused: "scheme_refused",
+            code: "refused",
+            reason: "scheme",
             error: "Only http and https addresses can be opened (about:blank too), whatever the approval."
           };
         }
@@ -25009,6 +25044,8 @@ url: about:blank
           return {
             ok: false,
             refused: "scheme_refused",
+            code: "refused",
+            reason: "scheme",
             error: "That link does not lead to a web address, and is never opened."
           };
         }
@@ -25109,6 +25146,8 @@ url: about:blank
       return {
         ok: false,
         refused: "approval_required",
+        code: "refused_user",
+        reason: "approval_required",
         error: "This action needs the user's approval first (it submits, spends, sends, deletes or leaves the site)."
       };
     }
@@ -25128,6 +25167,8 @@ url: about:blank
       return {
         ok: false,
         refused: "approval_required",
+        code: "refused_user",
+        reason: "no_key",
         error: this.options.connect || this.options.connectFile ? "The app could not set up approvals for its browser; see the app's log." : "This computer's browser has no approval key yet; Cerea hands it over the first time the browser is used; if this keeps happening, restart galopin."
       };
     }
@@ -25135,6 +25176,8 @@ url: about:blank
       return {
         ok: false,
         refused: "approval_mismatch",
+        code: "refused_user",
+        reason: "clock_skew",
         error: "The approval's expiry is too far ahead for this computer's clock: the clocks of Cerea and this computer disagree."
       };
     }
@@ -25142,17 +25185,30 @@ url: about:blank
       return {
         ok: false,
         refused: "approval_expired",
+        code: "refused_stale",
+        reason: "approval_expired",
         error: "The approval has expired. Ask again."
       };
     }
     if (verdict !== "ok") {
-      const why = verdict === "bad_signature" ? "The approval's signature is not valid." : "The approval does not match this action as the page is now (the page or the control changed).";
-      return { ok: false, refused: "approval_mismatch", error: why };
+      const badSignature = verdict === "bad_signature";
+      const why = badSignature ? "The approval's signature is not valid." : "The approval does not match this action as the page is now (the page or the control changed).";
+      return {
+        ok: false,
+        refused: "approval_mismatch",
+        // A bad signature can never be cured by asking again; a digest mismatch may be a
+        // page that moved under the approval, which one fresh ask can recover.
+        code: badSignature ? "refused_user" : "refused_stale",
+        reason: badSignature ? "bad_signature" : "approval_mismatch",
+        error: why
+      };
     }
     if (!grant.id.startsWith("site:") && this.used.has(grant.id)) {
       return {
         ok: false,
         refused: "approval_mismatch",
+        code: "refused_user",
+        reason: "approval_spent",
         error: "This approval was already used for an earlier action."
       };
     }

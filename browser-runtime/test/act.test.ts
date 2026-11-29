@@ -118,6 +118,8 @@ describe("act", () => {
 		const action2 = { type: "click" as const, ref: r.ref(again, "button", "Save") };
 		const replay = await r.act([action2], [r.grant(again, action2, 0, "elicitation-1")]);
 		assert.equal(replay.results[0].refused, "approval_mismatch");
+		assert.equal(replay.results[0].code, "refused_user");
+		assert.equal(replay.results[0].reason, "approval_spent");
 		assert.match(replay.results[0].error ?? "", /already used/);
 		const site = await r.goto("/form");
 		const action3 = { type: "click" as const, ref: r.ref(site, "button", "Save") };

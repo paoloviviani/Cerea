@@ -458,6 +458,11 @@ export interface MessageBrowseUpdate {
 	finalUrl?: string;
 	stoppedReason?: string;
 	/**
+	 * What the runtime said went wrong (`StopDetail`: `window_gone`, `too_large`, `unreachable`,
+	 * `incompatible`, ...). The card chooses its plain sentence from this, never from `where`.
+	 */
+	stopDetail?: string;
+	/**
 	 * The runtime's own words for why an approval was refused, verbatim: the card shows it instead
 	 * of the plain reason, because it is the one thing that can say what went wrong so a user can
 	 * act on it.

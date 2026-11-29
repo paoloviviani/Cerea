@@ -11,8 +11,10 @@ import { answerTurn, callTurn, scriptedModel, toolTexts, type ScriptedTurn } fro
 import {
 	PAGE_CLOSE,
 	PAGE_OPEN,
+	approvalRefusal,
 	plainStopReason,
 	runBrowseLoop,
+	stopDetailOf,
 	systemPrompt,
 	type BrowseFile,
 	type LoopDeps,
@@ -2078,5 +2080,186 @@ describe("a refused approval stops the task", () => {
 		});
 		await runBrowseLoop({ goal: "pay the cart" }, deps);
 		expect(ap.asks).toHaveLength(1);
+	});
+});
+
+describe("runtime codes decide before their sentences", () => {
+	const runWith = async (err: BrowserRuntimeError) => {
+		const { deps, runtime } = setup({ script: [answerTurn("never")] });
+		runtime.failNext.snapshot = err;
+		return runBrowseLoop({ goal: "look" }, deps);
+	};
+
+	it("maps each failure code to the same stop as its sentence", async () => {
+		const cases = [
+			{
+				code: "busy",
+				codeMessage: "the panel is taken",
+				sentence: "Another task is using this browser.",
+			},
+			{
+				code: "window_gone",
+				codeMessage: "the link ended",
+				sentence: "The browser in this app is gone (the window was closed).",
+			},
+			{
+				code: "too_large",
+				codeMessage: "it was huge",
+				sentence: "The result was too large to send to the chat.",
+			},
+		] as const;
+		for (const c of cases) {
+			const byCode = await runWith(new BrowserRuntimeError(c.codeMessage, "unavailable", c.code));
+			const bySentence = await runWith(new BrowserRuntimeError(c.sentence, "unavailable"));
+			expect(byCode.stopped_reason).toBe(bySentence.stopped_reason);
+			expect(byCode.stop_detail).toBe(bySentence.stop_detail);
+		}
+	});
+
+	it("stopDetailOf reads the code before the message", () => {
+		expect(
+			stopDetailOf(new BrowserRuntimeError("nothing to see", "unavailable", "window_gone"))
+		).toBe("window_gone");
+		expect(
+			stopDetailOf(new BrowserRuntimeError("The browser in this app is gone (x).", "unavailable"))
+		).toBe("window_gone");
+		expect(stopDetailOf(new BrowserRuntimeError("anything", "unavailable", "too_large"))).toBe(
+			"too_large"
+		);
+	});
+
+	it("maps every refusal code to the decision its sentence gave, and the sentence is only the fallback", () => {
+		const cases = [
+			{
+				code: "refused_stale",
+				refused: "approval_expired",
+				sentence: "The approval has expired. Ask again.",
+				decision: "fresh_ask",
+			},
+			{
+				code: "refused_stale",
+				refused: "approval_mismatch",
+				sentence:
+					"The approval does not match this action as the page is now (the page or the control changed).",
+				decision: "fresh_ask",
+			},
+			{
+				code: "refused_user",
+				refused: "approval_mismatch",
+				sentence: "The approval's signature is not valid.",
+				decision: "stop",
+			},
+			{
+				code: "refused_user",
+				refused: "approval_mismatch",
+				sentence: "This approval was already used for an earlier action.",
+				decision: "stop",
+			},
+			{
+				code: "refused_user",
+				refused: "approval_mismatch",
+				sentence: "The approval's expiry is too far ahead for this computer's clock.",
+				decision: "stop",
+			},
+			{
+				code: "refused_user",
+				refused: "approval_required",
+				sentence:
+					"This computer's browser has no approval key yet; Cerea hands it over the first time the browser is used.",
+				decision: "stop",
+			},
+			{
+				code: "refused",
+				refused: "challenge",
+				sentence: "That is a human-verification step.",
+				decision: null,
+			},
+			{
+				code: "refused",
+				refused: "scheme_refused",
+				sentence: "Only http and https addresses can be opened.",
+				decision: null,
+			},
+		] as const;
+		for (const c of cases) {
+			expect(approvalRefusal({ refused: c.refused, error: c.sentence, code: c.code })).toBe(
+				c.decision
+			);
+			// An older runtime sends no code: its exact sentences still decide as they always did.
+			expect(approvalRefusal({ refused: c.refused, error: c.sentence })).toBe(c.decision);
+		}
+	});
+
+	it("a prose copy-edit cannot change control flow once the runtime sends a code", () => {
+		const edited = "The runtime now says something else entirely.";
+		expect(
+			approvalRefusal({ refused: "approval_mismatch", error: edited, code: "refused_stale" })
+		).toBe("fresh_ask");
+		// Without the code the old sentence matching cannot know this was merely stale.
+		expect(approvalRefusal({ refused: "approval_mismatch", error: edited })).toBe("stop");
+	});
+});
+
+describe("the fresh ask shares the main ask path", () => {
+	it("re-checks the page after the second answer, so a page that moved is never acted on", async () => {
+		let asks = 0;
+		let secondAnswered = false;
+		const ap = {
+			approve: async () => {
+				asks += 1;
+				if (asks === 2) secondAnswered = true;
+				return { verdict: "approved" as const, id: `a${asks}` };
+			},
+			askFor: () => [] as never[],
+		};
+		const { deps, runtime, model } = setup({
+			start: "cart",
+			script: [
+				callTurn("act", { actions: [{ type: "click", ref: "e1" }] }),
+				answerTurn("I could not pay."),
+			],
+			approver: ap.approve,
+		});
+		// The first attempt is refused as stale, so the loop asks exactly once more.
+		let acts = 0;
+		const realAct = runtime.act.bind(runtime);
+		runtime.act = async (actions, grants) => {
+			acts += 1;
+			if (acts === 1) {
+				return {
+					results: [
+						{
+							ok: false,
+							refused: "approval_mismatch",
+							code: "refused_stale",
+							reason: "approval_mismatch",
+							error: "The approval does not match this action as the page is now.",
+						} as never,
+					],
+					url: "https://shop.example.com/cart",
+					title: "Your cart",
+				};
+			}
+			return realAct(actions, grants);
+		};
+		// The page moves while the user answers the second ask: the element is gone by the time
+		// the shared askAndAct re-reads the page, so it must not act with the new approval.
+		const realDiff = runtime.diff.bind(runtime);
+		let removed = false;
+		runtime.diff = async () => {
+			const diff = await realDiff();
+			if (secondAnswered && !removed) {
+				removed = true;
+				return { ...diff, removed: [...diff.removed, "e1"] };
+			}
+			return diff;
+		};
+		const result = await runBrowseLoop({ goal: "pay the cart" }, deps);
+		expect(asks).toBe(2);
+		expect(acts).toBe(1);
+		expect(toolTexts(model.requests[1].messages).join("\n")).toContain(
+			"the page changed while you decided"
+		);
+		expect(result.stopped_reason).toBeUndefined();
 	});
 });

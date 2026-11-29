@@ -503,6 +503,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			const ending: {
 				finalUrl?: string;
 				stoppedReason?: string;
+				stopDetail?: string;
 				stopNote?: string;
 				leftOpen?: string;
 				pageChanged?: boolean;
@@ -521,6 +522,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 					steps: [...steps.values()].slice(-MAX_STEPS_SHOWN),
 					...(ending.finalUrl ? { finalUrl: ending.finalUrl } : {}),
 					...(ending.stoppedReason ? { stoppedReason: ending.stoppedReason } : {}),
+					...(ending.stopDetail ? { stopDetail: ending.stopDetail } : {}),
 					...(ending.stopNote ? { stopNote: ending.stopNote } : {}),
 					...(ending.leftOpen !== undefined ? { leftOpen: ending.leftOpen } : {}),
 					...(ending.pageChanged ? { pageChanged: true } : {}),
@@ -640,6 +642,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			waitingOn = undefined;
 			ending.finalUrl = result.final_url || undefined;
 			ending.stoppedReason = result.stopped_reason;
+			ending.stopDetail = result.stop_detail;
 			ending.stopNote = result.stop_note;
 			emit();
 			logger.info(

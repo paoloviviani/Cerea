@@ -24,7 +24,14 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { redactSecretSegments } from "../../../../desktop/src/shared/redactSecretSegments";
 import { z } from "zod";
-import { BrowserRuntimeError, RUNTIME_TOOLS, type RuntimeToolName } from "./contract";
+import {
+	BrowserRuntimeError,
+	RUNTIME_TOOLS,
+	refusalReasonSchema,
+	runtimeCodeSchema,
+	type RuntimeCode,
+	type RuntimeToolName,
+} from "./contract";
 import { memoryKeptStore, type KeptStore } from "./kept";
 import type { LeaseStore } from "./lease";
 import type { RuntimeCall } from "./runtimeClient";
@@ -86,7 +93,22 @@ export const windowResponseSchema = z
 		jsonrpc: z.literal("2.0"),
 		id: z.string().min(1).max(64),
 		result: toolResult.optional(),
-		error: z.object({ code: z.number().int(), message: z.string().max(2000) }).optional(),
+		error: z
+			.object({
+				code: z.number().int(),
+				message: z.string().max(2000),
+				/**
+				 * Optional machine-readable class of the failure (ADR 0116 contract): `busy`,
+				 * `too_large`, ... An older app sends none, and the exact message remains the fallback.
+				 */
+				data: z
+					.object({
+						code: runtimeCodeSchema.optional(),
+						reason: refusalReasonSchema.optional(),
+					})
+					.optional(),
+			})
+			.optional(),
 	})
 	.refine((r) => (r.result === undefined) !== (r.error === undefined), {
 		message: "exactly one of result and error",
@@ -194,6 +216,17 @@ export function windowCapacityFor(userId: string, windowId: string): boolean {
 /** What the app answers when a second driver was refused its panel (`desktop/src/main/cdpBridge.ts`). */
 export const WINDOW_BUSY_MESSAGE = "Another task is using this browser.";
 
+/**
+ * The code an app's error carries, or the one an older app only implies by its exact sentence.
+ * This is the only place the window's prose is read: everything newer sends `data.code`.
+ */
+function codeOfWindowError(err: {
+	message: string;
+	data?: { code?: RuntimeCode };
+}): RuntimeCode | undefined {
+	return err.data?.code ?? (err.message === WINDOW_BUSY_MESSAGE ? "busy" : undefined);
+}
+
 export class WindowLimitError extends Error {}
 
 /**
@@ -250,7 +283,8 @@ function dropEntry(entry: Entry, why: string): void {
 		pending.reject(
 			new BrowserRuntimeError(
 				`The browser in this app is gone (${why}). Nothing was lost; start the task again from the app's window.`,
-				"unavailable"
+				"unavailable",
+				"window_gone"
 			)
 		);
 		entry.pending.delete(id);
@@ -371,14 +405,18 @@ export function handleWindowMessage(window: BrowserWindow, raw: string): boolean
 		pending.signal.removeEventListener("abort", pending.onAbort);
 	if (parsed.data.error) {
 		// The app says another task holds its panel: that ends this task (the loop stops with
-		// `busy`), it is not a tool failure for the model to retry.
-		const busy = parsed.data.error.message === WINDOW_BUSY_MESSAGE;
+		// `busy`), it is not a tool failure for the model to retry. The message is the fallback for
+		// an older app; the optional `data.code` is the machine-readable answer.
+		const code = codeOfWindowError(parsed.data.error);
+		const busy = code === "busy";
 		pending.reject(
 			new BrowserRuntimeError(
 				busy
 					? WINDOW_BUSY_MESSAGE
 					: `The browser in this app reported an error in ${pending.tool}: ${parsed.data.error.message}`,
-				busy ? "unavailable" : "tool"
+				busy ? "unavailable" : "tool",
+				code,
+				parsed.data.error.data?.reason
 			)
 		);
 		return true;
@@ -415,7 +453,11 @@ export function windowCall(window: BrowserWindow): RuntimeCall {
 			}
 			if (!entry.open) {
 				return reject(
-					new BrowserRuntimeError("The browser in this app is not connected.", "unavailable")
+					new BrowserRuntimeError(
+						"The browser in this app is not connected.",
+						"unavailable",
+						"window_gone"
+					)
 				);
 			}
 			if (signal?.aborted) return reject(new Error("Aborted"));
