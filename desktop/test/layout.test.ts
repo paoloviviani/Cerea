@@ -67,6 +67,21 @@ describe("window layout", () => {
 	});
 });
 
+describe("quitting when the last window closes", () => {
+	it("never quits while a tray exists, on any platform", () => {
+		for (const platform of ["darwin", "win32", "linux"]) {
+			expect(quitWhenAllWindowsClosed(platform, true)).toBe(false);
+		}
+	});
+	it("without a tray, quits on Windows and Linux", () => {
+		expect(quitWhenAllWindowsClosed("win32", false)).toBe(true);
+		expect(quitWhenAllWindowsClosed("linux", false)).toBe(true);
+	});
+	it("without a tray on a Mac, stays in the Dock as before", () => {
+		expect(quitWhenAllWindowsClosed("darwin", false)).toBe(false);
+	});
+});
+
 describe("the title bar (C177)", () => {
 	it("on macOS is the app's header: the system bar hidden, the traffic lights centred in it", () => {
 		const o = titleBarOptions("darwin");
@@ -76,15 +91,5 @@ describe("the title bar (C177)", () => {
 	it("stays the system's own on Windows and Linux", () => {
 		expect(titleBarOptions("win32")).toEqual({});
 		expect(titleBarOptions("linux")).toEqual({});
-	});
-});
-
-describe("quitting when the last window closes", () => {
-	it("does not quit on macOS: the app stays, and the Dock icon opens a window again", () => {
-		expect(quitWhenAllWindowsClosed("darwin")).toBe(false);
-	});
-	it("quits on Linux and Windows", () => {
-		expect(quitWhenAllWindowsClosed("linux")).toBe(true);
-		expect(quitWhenAllWindowsClosed("win32")).toBe(true);
 	});
 });

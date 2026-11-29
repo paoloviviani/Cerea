@@ -59,11 +59,13 @@ export function computeLayout(i: LayoutInput): Layout {
 }
 
 /**
- * Whether the app quits when its last window closes. macOS does not: the app stays in the Dock
- * (its galopin keeps the computer paired, as the Mac connector app does) and a click on the Dock
- * icon opens a window again. Elsewhere, closing the last window is quitting.
+ * Whether the app quits when its last window closes. With a tray (menu-bar or system-tray icon)
+ * it never does, on any platform: the app keeps running as the icon, and only the tray's Quit
+ * item, the app menu's Quit or the OS quits it. Without a tray (a Linux desktop with no tray host)
+ * closing the window is quitting, as it always was; on a Mac the app stays in the Dock instead.
  */
-export function quitWhenAllWindowsClosed(platform: string): boolean {
+export function quitWhenAllWindowsClosed(platform: string, hasTray: boolean): boolean {
+	if (hasTray) return false;
 	return platform !== "darwin";
 }
 

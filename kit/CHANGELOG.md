@@ -10,8 +10,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **The Cerea connector app is retired.** On a Mac, use the Cerea desktop app (it runs galopin and stays in the menu bar when its window is closed). Releases no longer carry the connector. galopin on servers is unchanged. If you installed the connector, quit it from the menu bar, then delete "Cerea connector.app" from Applications and ~/Library/LaunchAgents/org.cerea.connector.plist.
 
 - **Desktop app: a one-line installer for Macs.** Every release now carries `Cerea-Desktop-PREVIEW-install-macos.sh`: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` downloads the build for the Mac's chip, checks its checksum, installs it in Applications (profiles and pairings kept) and clears the quarantine flag, so macOS does not ask before the first start. Run it again to update.
-
-- **Desktop app: a menu-bar icon while Cerea runs.** With the window closed on a Mac, the Cerea Connector's icon stays in the menu bar: it shows whether galopin is connected, opens Cerea again, or quits it.
+- **Desktop app: the app is the only thing running on a desktop.** Closing its window leaves Cerea in the menu bar or system tray, with galopin inside it and almost no energy use; quit it from the icon. The "Keep galopin running in the background" option is gone, and a background galopin service left by it is removed when the app starts.
+- **Desktop app: another galopin on this computer is shown.** A galopin started in a terminal or as a service is listed in the galopin tab with a warning, and in the tray's status line; "Stop it" stops that copy after a confirmation, then the app's galopin starts.
+- Once a computer is paired, Cerea starts at login in the menu bar or system tray, so it stays reachable; turn it off in the app's settings.
 
 ## v0.67.8 — 2026-11-29
 

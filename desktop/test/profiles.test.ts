@@ -405,7 +405,6 @@ describe("galopin actions go through the same queue as switches", () => {
 		const handlers: Record<string, (arg: never) => unknown> = {
 			"galopin:start": async () => void log.push(`start on ${current}`),
 			"galopin:pair": async () => void log.push(`pair on ${current}`),
-			"galopin:service": async () => void log.push(`service on ${current}`),
 			"galopin:browser-setup": async () => void log.push(`browser-setup on ${current}`),
 			"galopin:stop": async () => void log.push(`stop on ${current}`),
 			"galopin:status": async () => void log.push(`status on ${current}`),
@@ -413,7 +412,6 @@ describe("galopin actions go through the same queue as switches", () => {
 		serialize(ops, handlers, [
 			"galopin:start",
 			"galopin:pair",
-			"galopin:service",
 			"galopin:browser-setup",
 			"galopin:stop",
 		] as const);
@@ -427,20 +425,13 @@ describe("galopin actions go through the same queue as switches", () => {
 		const results = [
 			handlers["galopin:start"](undefined as never),
 			handlers["galopin:pair"](undefined as never),
-			handlers["galopin:service"](undefined as never),
 			handlers["galopin:browser-setup"](undefined as never),
 			handlers["galopin:stop"](undefined as never),
 			handlers["galopin:status"](undefined as never), // not serialised: a read
 		];
 		await Promise.all([sw, ...results]);
 		const afterSwitch = log.slice(log.indexOf("switch done") + 1);
-		expect(afterSwitch).toEqual([
-			"start on b",
-			"pair on b",
-			"service on b",
-			"browser-setup on b",
-			"stop on b",
-		]);
+		expect(afterSwitch).toEqual(["start on b", "pair on b", "browser-setup on b", "stop on b"]);
 		expect(log).not.toContain("start on a");
 		expect(log).toContain("status on a");
 	});

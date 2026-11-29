@@ -116,6 +116,12 @@
 			</section>
 
 			<section id="pane-galopin" hidden>
+				<div id="g-other" class="status-card warn" hidden>
+					<p id="g-other-text"></p>
+					<div class="row">
+						<button id="g-other-stop" class="primary" hidden>Stop it</button>
+					</div>
+				</div>
 				<div id="g-card" class="status-card">
 					<p id="g-headline" class="headline"></p>
 					<p id="g-detail" class="muted"></p>
@@ -172,14 +178,6 @@
 					<span id="g-conn-status" class="muted"></span>
 					<button id="g-connectors">Connectors...</button>
 				</div>
-
-				<h3>Keep running when the app is closed</h3>
-				<div class="line">
-					<label
-						><input type="checkbox" id="g-service" /> Keep galopin running in the background</label
-					>
-				</div>
-				<p id="g-service-status" class="muted"></p>
 
 				<details id="g-advanced">
 					<summary>Advanced</summary>
