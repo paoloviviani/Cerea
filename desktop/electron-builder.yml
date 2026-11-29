@@ -8,6 +8,8 @@ icon: build/icon.png
 files:
   - dist/**
   - package.json
+  # The menu-bar (tray) icon, loaded from the app's own files (main.ts, trayIcon).
+  - build/trayTemplate@2x.png
 # galopin (one binary per platform, built from agent/ at the same commit) and the browser runtime.
 extraResources:
   - from: resources/galopin

@@ -359,6 +359,16 @@ try {
 	await shot("panel-closed.png");
 	step("panel closed at start; the Cerea view spans the window (screenshot panel-closed.png)");
 
+	// 1c. the menu-bar (tray) icon: made at start, with Open Cerea and Quit Cerea. Where the system has
+	// no tray (Xvfb has no StatusNotifier host), it is not made and the check is skipped.
+	const tr = await hook("tray", "TRAY");
+	if (tr.exists) {
+		assert.ok(tr.items.includes("Open Cerea"), "the tray menu has Open Cerea");
+		assert.ok(tr.items.includes("Quit Cerea"), "the tray menu has Quit Cerea");
+		assert.match(tr.tooltip, /^Cerea/);
+		step(`tray icon made: ${JSON.stringify(tr.items)} (tooltip ${JSON.stringify(tr.tooltip)})`);
+	} else console.log("skip tray icon: the system made no tray here (no tray host under Xvfb)");
+
 	// 2. galopin panel: the real binary, a temp HOME
 	const g = await hook("galopin", "GALOPIN");
 	if (g.available) {
