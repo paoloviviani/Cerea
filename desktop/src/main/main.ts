@@ -29,6 +29,7 @@ import {
 } from "./layout.ts";
 import { BridgeRouter, CdpBridge } from "./cdpBridge.ts";
 import { startBridgeServer, type BridgeServer } from "./bridgeServer.ts";
+import { startOnce } from "./startOnce.ts";
 import { BrowserPanel } from "./browserPanel.ts";
 import { Control } from "./control.ts";
 import { ensureNode } from "./nodeRuntime.ts";
@@ -96,6 +97,21 @@ let ceraeView: WebContentsView | undefined;
 let panel: BrowserPanel | undefined;
 let galopin: Galopin;
 let bridgeServer: BridgeServer | undefined;
+/**
+ * The one bridge start. createWindow can run again while the first start is still pending (macOS
+ * reopening the app): both calls share this start, so the socket is bound once. A failed start
+ * leaves the panel off and is logged once.
+ */
+const startBridge = startOnce(
+	() =>
+		startBridgeServer(router, {
+			runDir: join(app.getPath("userData"), "run"),
+			uid: process.getuid?.() ?? 0,
+			control,
+			active: () => store.active,
+		}),
+	(err) => line(`The browser panel is off: ${err instanceof Error ? err.message : String(err)}`)
+);
 /** The chat's own link to this profile's browser panel (ADR 0122); none while no profile is shown. */
 let windowBrowser: WindowBrowser | undefined;
 let store: Store = { active: null, profiles: [] };
@@ -1421,18 +1437,11 @@ async function createWindow(): Promise<void> {
 	// again on macOS keeps the server already listening on its socket; a second start would try to
 	// bind that socket again.
 	if (!bridgeServer) {
-		try {
-			bridgeServer = await startBridgeServer(router, {
-				runDir: join(app.getPath("userData"), "run"),
-				uid: process.getuid?.() ?? 0,
-				control,
-				active: () => store.active,
-			});
+		// A bridge that cannot start switches the browser panel off, not the app.
+		const started = await startBridge();
+		if (started) {
+			bridgeServer = started;
 			for (const p of store.profiles) registerEndpoint(p);
-		} catch (err) {
-			// A bridge that cannot start switches the browser panel off, not the app.
-			bridgeServer = undefined;
-			line(`The browser panel is off: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
 	const w = win;

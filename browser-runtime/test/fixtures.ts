@@ -224,6 +224,39 @@ document.getElementById("pin").addEventListener("input", (e) => { e.target.value
 				)
 			);
 		}
+		if (p === "/handoff") {
+			// A combobox that hands focus to another field when it is clicked: keys typed after the
+			// click go to the other field, so a fill must notice that and type nothing.
+			return send(
+				200,
+				page(
+					"Handoff",
+					`<h1>Handoff</h1><label>Pick city <input id="city" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" autocomplete="off"></label>
+<label>Other field <input id="other" name="other" type="text"></label>
+<script>
+document.getElementById("city").addEventListener("click", () => document.getElementById("other").focus());
+</script>`
+				)
+			);
+		}
+		if (p === "/vaultlist") {
+			// A password field with a combobox listbox: a chosen option must not be echoed back.
+			return send(
+				200,
+				page(
+					"Vault list",
+					`<h1>Vault list</h1><label>Vault combo <input id="vcombo" type="password" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="vault-list" autocomplete="off"></label>
+<ul id="vault-list" role="listbox" aria-label="Vault entries"><li role="option" aria-selected="false">hunter2-XYZ-42</li><li role="option" aria-selected="false">spare-entry</li></ul>
+<script>
+const box = document.getElementById("vcombo"), list = document.getElementById("vault-list");
+list.addEventListener("click", (e) => {
+  const li = e.target.closest("[role=option]");
+  if (li) box.value = li.textContent;
+});
+</script>`
+				)
+			);
+		}
 		if (p === "/login") {
 			return send(
 				200,

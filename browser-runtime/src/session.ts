@@ -194,8 +194,10 @@ const MIME_BY_EXTENSION: Record<string, string> = {
  * - "committed": the shown text equals the intended text after normalization (trimmed, whitespace
  *   collapsed, case ignored); or the two are equal once reduced to letters and digits, so a mask
  *   that only adds separators ("30-11-2026" for "30/11/2026", "+39 333 1234567" for
- *   "393331234567") still counts; or the shown text contains the intended text (a longer value,
- *   such as an autocomplete's "Torino (TRN)" for "Torino").
+ *   "393331234567") still counts; or the shown text contains the intended text as whole words (a
+ *   longer value, such as an autocomplete's "Torino (TRN)" for "Torino"). Containment needs the
+ *   intended text to hold at least 3 letters or digits, and each match to stand at word boundaries
+ *   in the shown text: "2" in "12" and "Roma" in "Romania" are not committed.
  * - "dropped": the field is empty, or it still shows the text it had before the fill.
  * - "changed": anything else, including a shorter value (characters lost to a maxlength or a
  *   mask) and a reformatted date. The field reformatted or replaced what was typed.
@@ -212,8 +214,25 @@ export function fillOutcome(intended: string, shown: string, before?: string): F
 	if (before !== undefined && b === plain(before)) return "dropped";
 	const ba = bare(intended);
 	if (ba !== "" && ba === bare(shown)) return "committed";
-	if (a !== "" && b.includes(a)) return "committed";
+	if (a !== "" && alnumCount(a) >= 3 && containsAsWords(a, b)) return "committed";
 	return "changed";
+}
+
+/** How many letters and digits a text holds. */
+function alnumCount(s: string): number {
+	return (s.match(/[\p{L}\p{N}]/gu) ?? []).length;
+}
+
+/** Whether `needle` occurs in `hay` with no letter or digit right before or right after it. */
+function containsAsWords(needle: string, hay: string): boolean {
+	const isWordChar = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+	let at = hay.indexOf(needle);
+	while (at !== -1) {
+		const end = at + needle.length;
+		if (!isWordChar(hay[at - 1]) && !isWordChar(hay[end])) return true;
+		at = hay.indexOf(needle, at + 1);
+	}
+	return false;
 }
 
 /** What the field holds now, read in the page: a password is flagged so its value is never echoed. */
@@ -239,8 +258,9 @@ async function readField(locator: Locator): Promise<FieldRead | null> {
 }
 
 /**
- * The outcome text added after a fill, read back from the field. Nothing is added for a
- * committed fill. A password value is never put in the text.
+ * The warning about a fill, read back from the field, or "" for a committed fill. The warning
+ * starts with "⚠ " and is put first in the outcome, so the step label the chat shows (cut to 80
+ * characters) carries it. A password value is never put in the text.
  */
 async function fieldCheck(
 	locator: Locator,
@@ -248,7 +268,7 @@ async function fieldCheck(
 	before: FieldRead | null | undefined
 ): Promise<string> {
 	const now = await readField(locator);
-	if (now === null) return "; the field is no longer on the page: check the page before you go on";
+	if (now === null) return "⚠ the field is no longer on the page: check the page before you go on";
 	const outcome = fillOutcome(intended, now.value, before?.value);
 	if (outcome === "committed") return "";
 	if (outcome === "dropped") {
@@ -256,12 +276,17 @@ async function fieldCheck(
 		const status = shownEmpty
 			? "the field is empty after typing"
 			: "the field still shows its old value after typing";
-		return `; ${status}: this field did not accept the text. Try clicking it and typing again, or pick from a list it offers.`;
+		return `⚠ the field did not accept the text (${status}). Try clicking it and typing again, or pick from a list it offers.`;
 	}
 	if (now.password) {
-		return "; the field now shows a different value (password fields are not shown): check that it is what you meant.";
+		return "⚠ the field now shows a different value (password fields are not shown): check that it is what you meant.";
 	}
-	return `; the field now shows "${clean(now.value, 80)}" (it reformatted or replaced what was typed): check that it is what you meant.`;
+	return `⚠ the field now shows "${clean(now.value, 80)}" (it reformatted or replaced what was typed): check that it is what you meant.`;
+}
+
+/** The outcome with a warning (if any) first: "<warning>; <rest>". */
+function leadWith(warning: string, rest: string): string {
+	return warning === "" ? rest : `${warning}; ${rest}`;
 }
 
 /** The combobox (an input or textarea) that the listbox holding this option belongs to, if any. */
@@ -2201,6 +2226,13 @@ export class BrowserSession {
 		action: { text: string; submit?: boolean }
 	): Promise<string> {
 		await locator.click({ timeout: ACTION_TIMEOUT_MS });
+		// A click can move focus elsewhere (a field that hands focus on): keys then go to that
+		// other element, so nothing is typed here.
+		const focused = await locator
+			.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))
+			.catch(() => false);
+		if (!focused)
+			return "⚠ focus moved to another element after the click, so nothing was typed. Click the field and fill it again.";
 		await page.keyboard.press("ControlOrMeta+a");
 		await page.keyboard.press("Backspace");
 		await page.keyboard.type(action.text, { delay: 30 });
@@ -2221,8 +2253,14 @@ export class BrowserSession {
 			? " Enter was not pressed: choose a suggestion first, then submit."
 			: "";
 		if (count === 0)
-			return `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${check}${submit}`;
-		return `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${check}${submit}`;
+			return leadWith(
+				check,
+				`${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${submit}`
+			);
+		return leadWith(
+			check,
+			`${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${submit}`
+		);
 	}
 
 	private async perform(page: Page, action: BrowserAction): Promise<string> {
@@ -2238,11 +2276,18 @@ export class BrowserSession {
 				await sleep(150);
 				await this.settle(page);
 				if (!combo) return "clicked";
+				// A password's value is never put in the outcome: only that an option was chosen.
 				const shown = await combo
-					.evaluate((el) => (el as HTMLInputElement).value)
+					.evaluate((el) => {
+						const control = el as HTMLInputElement;
+						return { value: control.value, password: control.type === "password" };
+					})
 					.catch(() => null);
 				await combo.dispose();
-				return shown === null ? "clicked" : `clicked; the field now shows "${clean(shown, 80)}"`;
+				if (shown === null) return "clicked";
+				if (shown.password)
+					return "clicked; an option was chosen (password field: its value is not shown)";
+				return `clicked; the field now shows "${clean(shown.value, 80)}"`;
 			}
 			case "fill": {
 				const locator = this.target(page, action.ref);
@@ -2255,10 +2300,10 @@ export class BrowserSession {
 				if (action.submit) {
 					await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
 					await this.settle(page);
-					return `typed ${action.text.length} characters and pressed Enter${check}`;
+					return leadWith(check, `typed ${action.text.length} characters and pressed Enter`);
 				}
 				await this.settle(page);
-				return `typed ${action.text.length} characters${check}`;
+				return leadWith(check, `typed ${action.text.length} characters`);
 			}
 			case "select": {
 				const chosen = await this.target(page, action.ref).selectOption(action.value, {
