@@ -24,7 +24,7 @@ func twoGroupServer(t *testing.T, defaultName string) string {
 	return srv.URL + "/v1"
 }
 
-// With no terminal (the Mac app has none), several groups and a default pick
+// With no terminal (a desktop app has none), several groups and a default pick
 // the default instead of reading stdin.
 func TestPickGroupNonInteractivePicksDefault(t *testing.T) {
 	gw := twoGroupServer(t, "alpha")

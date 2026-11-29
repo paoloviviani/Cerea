@@ -1951,7 +1951,7 @@ galopin status               # how galopin is kept running here, and how to stop
 ```
 
 `galopin status` says whether galopin runs as the service, in a terminal
-(`galopin run` left open), under the Mac app or in a container, with how to stop or
+(`galopin run` left open), as a LaunchAgent on a Mac, or in a container, with how to stop or
 remove it. galopin reports the same word to Cerea (`hello.agent.runMode`) and the
 Agents panel shows it under the computer's name ("Runs as a service", "Runs in a
 terminal", …); opening it shows what that means and how to stop or remove it.
@@ -1969,8 +1969,8 @@ Running `install` again updates the service and restarts it.
   command to run (`loginctl enable-linger "$USER"`, which may need sudo; galopin
   never runs sudo). Log: `journalctl --user -u galopin -f`.
 - **macOS**: a LaunchAgent, `~/Library/LaunchAgents/org.cerea.galopin.plist`, loaded
-  with `launchctl`. Log: `~/Library/Logs/galopin.log`. Not for a Mac with the Cerea
-  connector app, which already keeps galopin running.
+  with `launchctl`. Log: `~/Library/Logs/galopin.log`. On a Mac that runs the Cerea
+  desktop app, the app keeps galopin running; do not install the LaunchAgent too.
 - **Windows**: there is no Windows build of galopin; use WSL and run this there.
 - **Containers**: no service. Run the container detached,
   `docker run -d --restart unless-stopped …` (the dialog prints it).
@@ -2082,15 +2082,16 @@ again. The agent reports this at once instead of hanging; the
 3. Delete `<config-dir>/galopin/`. Re-enrolling later mints a new computer
    id, which is paired afresh.
 
-### Removing the macOS app
+### Removing the retired macOS app
 
-The [menu-bar app](agent-machines.md#macos-app-menu-bar) ("Cerea connector") is removed like any computer, with its own files:
+The menu-bar app **Cerea connector** is retired: releases no longer carry it. A Mac that still has it removes it with its own files:
 
 1. Revoke the Mac in the `/code` panel, as above.
-2. Run the installer with `--uninstall`: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/install-cerea-connector.sh | sh -s -- --uninstall`. It stops the services (`launchctl bootout gui/$(id -u)/org.cerea.galopin` and `.../org.cerea.connector`), deletes the two LaunchAgent files (`~/Library/LaunchAgents/org.cerea.connector.plist`, the login item, and `~/Library/Application Support/galopin/org.cerea.galopin.plist`, the service) and `~/Applications/Cerea connector.app`. Without a connection, do the same by hand.
-3. It keeps the pairing, so installing again needs no new sign-in. To delete it too, add `--purge`, or delete `~/Library/Application Support/galopin/` and `~/Library/Logs/galopin.log`. Re-enrolling later mints a new computer id.
+2. Quit **Cerea connector** from the menu bar, then delete `Cerea connector.app` from Applications (or `~/Applications`) and `~/Library/LaunchAgents/org.cerea.connector.plist` (its login item).
+3. If `~/Library/LaunchAgents/org.cerea.galopin.plist` or `~/Library/Application Support/galopin/org.cerea.galopin.plist` exists, stop and delete it (`launchctl bootout gui/$(id -u)/org.cerea.galopin`, then delete the files).
+4. The pairing stays in `~/Library/Application Support/galopin/`. Delete that folder and `~/Library/Logs/galopin.log` to remove it too. Re-enrolling later mints a new computer id.
 
-The app starts galopin from its own copy of the LaunchAgent in `~/Library/Application Support/galopin/`, not from `~/Library/LaunchAgents/org.cerea.galopin.plist` as in the manual install above. If that file exists from an earlier manual install, the installer removes it.
+To use the Mac with Cerea now, install the [Cerea desktop app](agent-machines.md#on-a-mac).
 
 ### Removing galopin from a computer
 
@@ -2298,7 +2299,7 @@ same way (up to a minute between polls) and keeps the code alive. Only one
 galopin can run per pairing: a second one stops with "another galopin is
 already running with this pairing (PID n)". See what runs
 it with `galopin service status` (or `galopin status`); stop it with Ctrl-C (a terminal),
-`galopin service uninstall` (a service) or by quitting the Mac app, before
+`galopin service uninstall` (a service) or by quitting the desktop app, before
 running another or before `galopin enroll`. A service restart (`galopin
 service install` again, `systemctl --user restart galopin`) is fine: the new
 process waits a few seconds for the old one to exit.

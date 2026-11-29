@@ -1,7 +1,7 @@
 # Desktop app (Electron)
 
 Code: `desktop/`. Status: design plus MVP (draft). The owner's request: an Electron desktop app with
-the embedded browser driven by the chat, the same features as the Cerea connector Mac app, and galopin
+the embedded browser driven by the chat, the features of the Cerea connector Mac app it replaces, and galopin
 commands from the GUI (`galopin launch` and the rest). Assumptions the owner confirmed: the Cerea
 window is the deployment's own web app with its normal sign-in; the app can replace the Cerea
 connector; macOS and Linux first.
@@ -27,13 +27,11 @@ editor, changes are picked up by galopin), browser ready, galopin kept running w
 open, start and stop, and **Start at login** (Settings, off by default; a macOS login item, a Linux
 XDG autostart entry). Not in v1: the embedded terminal (see "Not in v1") and a tray icon.
 
-**The Mac connector (`galopin-tray`) is kept for one release alongside the desktop app, then
-retired** (owner, 2026-11-25). The desktop app is the replacement: pairing, browser, connectors,
-keep-running and start-at-login are all in it. During the release both can be installed, and the
-docs say the desktop app is the one to use; pairing and the browser connector entry are shared
-(galopin's own state), so a Mac moving from one to the other keeps its pairing and runs `galopin
-browser setup --connect-file ...` once. The release after, the tray, its workflow and its docs are
-removed.
+**The Mac connector (`galopin-tray`) is retired** (owner, 2026-11-29). Its code, packaging and
+release workflow are removed. The desktop app is the only desktop runtime: pairing, browser,
+connectors, keep-running and start-at-login are all in it. Pairing and the browser connector entry
+are galopin's own state, so a Mac that had the connector keeps its pairing; run `galopin browser
+setup --connect-file ...` once if the browser was set up through the connector.
 
 ### First run: choose the server
 
@@ -428,7 +426,7 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
   and x64. Electron is pinned to an exact version (45.3.0, 15 days old when chosen, per the
   two-week rule). Fuses: `runAsNode` off, node options and inspect arguments off, asar integrity
   on, `onlyLoadAppFromAsar`.
-- **Signing**: macOS **unsigned and not notarised for now, like the connector app** (no Apple
+- **Signing**: macOS **unsigned and not notarised for now** (no Apple
   developer account yet, owner 2026-11-25), and **no macOS auto-update** (an unsigned app cannot
   take one). The app's **About** (Server tab) says both, and that a new version is a new download. The same first-open steps apply (docs/agent-machines.md), or
   `desktop/scripts/install-macos.sh`, attached to every release as

@@ -193,7 +193,7 @@ installs a `TOOL-galopin` command, and with `--default` a shim named `TOOL` in a
 galopin-owned directory you put first on `PATH` yourself; `galopin setup TOOL
 --desktop` writes the provider into a desktop app's own config (goose) and needs the
 proxy running. `galopin status` says whether galopin runs as the service, in a
-terminal, under the Mac app or in a container.
+terminal, as a LaunchAgent on a Mac, or in a container.
 
 ### Models
 
@@ -223,7 +223,7 @@ Several billing groups and no `--group`: at a terminal `enroll` asks you to
 pick. With `--yes`, or when stdin is not a terminal (a script, a container, an
 app), it never prompts: it takes your Pystino default group, or fails listing
 the group names and saying to pass `--group NAME` or set a default in the
-console. A program that signs in for a user (the Mac app) can pass
+console. A program that signs in for a user (a desktop app) can pass
 `--group-choice-cmd ARG` (repeat it to build a command line): after sign-in,
 `enroll` runs that command with the default group's name (empty for none) and
 every group name appended as arguments, reads the chosen name from its stdout,
@@ -290,7 +290,7 @@ machine is revoked.
   expires. The kit's Authelia raises the token endpoint's limits; see
   `docs/agent-machines-reference.md`, "Too many requests".
 - **One galopin per pairing.** `run` and `serve` (and so the systemd unit, the
-  LaunchAgent, the Mac app and the container's `start`) take an exclusive lock
+  LaunchAgent, a desktop app's galopin and the container's `start`) take an exclusive lock
   on `credentials.json.running`, next to the credentials; the kernel releases
   it however the process ends. `enroll` takes it too, so it does not re-pair
   under a running agent: stop the agent first. `auth status`, `auth login` and
@@ -302,7 +302,7 @@ To keep `run` up (start at login, restart if it stops), let galopin install it:
 galopin service install      # systemd user unit (Linux) or LaunchAgent (macOS)
 galopin service status
 galopin service uninstall
-galopin status               # service, terminal, Mac app or container; how to stop it
+galopin status               # service, terminal, LaunchAgent or container; how to stop it
 ```
 
 The service is optional. It runs this binary as `galopin run`; flags after `--` go to `run`

@@ -23,8 +23,8 @@ func (e *alreadyRunningError) Error() string {
 }
 
 // instanceLockGrace is how long run and serve wait for a previous galopin to
-// let go: a service restart (systemctl restart, launchctl kickstart -k, the
-// Mac app) starts the new process right behind the old one's exit, and a
+// let go: a service restart (systemctl restart, launchctl kickstart -k, a
+// desktop app) starts the new process right behind the old one's exit, and a
 // shutdown that is still closing connections must not make the new start fail.
 // enroll does not wait: it refuses at once.
 const instanceLockGrace = 5 * time.Second

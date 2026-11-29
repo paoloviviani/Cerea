@@ -26,7 +26,7 @@ describe("DeviceRunMode", () => {
 		["service", "Runs as a service", "galopin service uninstall"],
 		["system_service", "Runs as a system service", "sudo systemctl stop galopin"],
 		["terminal", "Runs in a terminal", "galopin service install"],
-		["mac_app", "Runs under the Mac app", "Quit the app"],
+		["mac_app", "Runs under the retired Cerea connector", "Install the Cerea desktop app"],
 		["docker", "Runs in a container", "docker stop"],
 	])("shows %s with how to stop it in an accessible disclosure", async (mode, label, hint) => {
 		renderWithApp(DeviceRunMode, { device: device({ agentRunMode: mode }) });

@@ -244,10 +244,9 @@ Browser use needs only [local connectors](local-connectors.md), not coding agent
 A user whose groups may use local connectors but not agents can set up a
 browser on their own computer.
 
-**On a Mac**, the [Cerea connector app](agent-machines.md#macos-app-menu-bar)
-does it without a terminal: pair the Mac, then choose **Set up browser**. The
-app bundles Node.js and keeps galopin running. Its zips are attached to each
-release.
+**On a Mac**, the [Cerea desktop app](agent-machines.md#on-a-mac)
+does it without a terminal: it bundles Node.js, runs galopin, and sets up the
+browser from its window.
 
 **With the command line** (on a Mac, or on Linux, including a computer with no
 screen: `galopin browser enable --headless`):
@@ -281,7 +280,7 @@ browser. The per-computer approval key is handed over on the same link
 The browser needs **Node.js 22.18 or newer** on that computer (not needed for connectors
 alone). Get it from [nodejs.org/en/download](https://nodejs.org/en/download) (pick the LTS),
 or on macOS with `brew install node`. Check it with `node --version`. The macOS
-[Cerea connector app](agent-machines.md#macos-app-menu-bar) bundles Node, so app users do not need this.
+[Cerea desktop app](agent-machines.md#on-a-mac) bundles Node, so app users do not need this.
 
 ## Settings (operators)
 
