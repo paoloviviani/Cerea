@@ -19,6 +19,7 @@ import {
 	type Browser,
 	type BrowserContext,
 	type Download,
+	type ElementHandle,
 	type Locator,
 	type Page,
 } from "playwright-core";
@@ -186,6 +187,109 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 	xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
+
+/**
+ * What a fill came to, from the text the field shows after it (`shown`) and the text it showed
+ * before (`before`, when known). Rules, in order:
+ * - "committed": the shown text equals the intended text after normalization (trimmed, whitespace
+ *   collapsed, case ignored); or the two are equal once reduced to letters and digits, so a mask
+ *   that only adds separators ("30-11-2026" for "30/11/2026", "+39 333 1234567" for
+ *   "393331234567") still counts; or the shown text contains the intended text (a longer value,
+ *   such as an autocomplete's "Torino (TRN)" for "Torino").
+ * - "dropped": the field is empty, or it still shows the text it had before the fill.
+ * - "changed": anything else, including a shorter value (characters lost to a maxlength or a
+ *   mask) and a reformatted date. The field reformatted or replaced what was typed.
+ */
+export type FillOutcome = "committed" | "changed" | "dropped";
+
+export function fillOutcome(intended: string, shown: string, before?: string): FillOutcome {
+	const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+	const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+	const a = plain(intended);
+	const b = plain(shown);
+	if (a === b) return "committed";
+	if (b === "") return "dropped";
+	if (before !== undefined && b === plain(before)) return "dropped";
+	const ba = bare(intended);
+	if (ba !== "" && ba === bare(shown)) return "committed";
+	if (a !== "" && b.includes(a)) return "committed";
+	return "changed";
+}
+
+/** What the field holds now, read in the page: a password is flagged so its value is never echoed. */
+type FieldRead = { value: string; password: boolean };
+
+async function readField(locator: Locator): Promise<FieldRead | null> {
+	return locator
+		.evaluate(
+			(el) => {
+				if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+					const control = el as HTMLInputElement;
+					return {
+						value: control.value,
+						password: el.tagName === "INPUT" && control.type === "password",
+					};
+				}
+				return { value: (el as HTMLElement).innerText ?? el.textContent ?? "", password: false };
+			},
+			undefined,
+			{ timeout: 2_000 }
+		)
+		.catch(() => null);
+}
+
+/**
+ * The outcome text added after a fill, read back from the field. Nothing is added for a
+ * committed fill. A password value is never put in the text.
+ */
+async function fieldCheck(
+	locator: Locator,
+	intended: string,
+	before: FieldRead | null | undefined
+): Promise<string> {
+	const now = await readField(locator);
+	if (now === null) return "; the field is no longer on the page: check the page before you go on";
+	const outcome = fillOutcome(intended, now.value, before?.value);
+	if (outcome === "committed") return "";
+	if (outcome === "dropped") {
+		const shownEmpty = now.value.trim() === "";
+		const status = shownEmpty
+			? "the field is empty after typing"
+			: "the field still shows its old value after typing";
+		return `; ${status}: this field did not accept the text. Try clicking it and typing again, or pick from a list it offers.`;
+	}
+	if (now.password) {
+		return "; the field now shows a different value (password fields are not shown): check that it is what you meant.";
+	}
+	return `; the field now shows "${clean(now.value, 80)}" (it reformatted or replaced what was typed): check that it is what you meant.`;
+}
+
+/** The combobox (an input or textarea) that the listbox holding this option belongs to, if any. */
+async function optionCombobox(locator: Locator): Promise<ElementHandle<Element> | null> {
+	const handle = await locator
+		.evaluateHandle(
+			(el) => {
+				const option = el.closest("[role=option]");
+				const list = option?.closest("[role=listbox]");
+				if (!list) return null;
+				const ids = list.id ? [list.id] : [];
+				const owner = Array.from(document.querySelectorAll("[aria-controls], [aria-owns]")).find(
+					(c) =>
+						`${c.getAttribute("aria-controls") ?? ""} ${c.getAttribute("aria-owns") ?? ""}`
+							.split(/\s+/)
+							.some((t) => t !== "" && ids.includes(t))
+				);
+				const combo = owner ?? list.closest("[role=combobox]");
+				return combo && (combo.tagName === "INPUT" || combo.tagName === "TEXTAREA") ? combo : null;
+			},
+			undefined,
+			{ timeout: 2_000 }
+		)
+		.catch(() => null);
+	const element = handle?.asElement() ?? null;
+	if (!element && handle) await handle.dispose();
+	return element;
+}
 
 /**
  * Runs inside the page: the facts about an element that only the DOM has. It runs in the page's
@@ -2101,6 +2205,7 @@ export class BrowserSession {
 		await page.keyboard.press("Backspace");
 		await page.keyboard.type(action.text, { delay: 30 });
 		await sleep(100);
+		const check = await fieldCheck(locator, action.text, undefined);
 		const options = page.locator("[role=listbox] [role=option]");
 		const listed = await options
 			.first()
@@ -2116,8 +2221,8 @@ export class BrowserSession {
 			? " Enter was not pressed: choose a suggestion first, then submit."
 			: "";
 		if (count === 0)
-			return `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${submit}`;
-		return `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${submit}`;
+			return `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${check}${submit}`;
+		return `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${check}${submit}`;
 	}
 
 	private async perform(page: Page, action: BrowserAction): Promise<string> {
@@ -2126,24 +2231,34 @@ export class BrowserSession {
 				// Handled before anything else in runOne: it needs its own grant check.
 				throw new ToolError("use_tab is not an action on a page.");
 			case "click": {
-				await this.target(page, action.ref).click({ timeout: ACTION_TIMEOUT_MS });
+				const target = this.target(page, action.ref);
+				// An option's combobox is found before the click, while the listbox is still open.
+				const combo = await optionCombobox(target);
+				await target.click({ timeout: ACTION_TIMEOUT_MS });
 				await sleep(150);
 				await this.settle(page);
-				return "clicked";
+				if (!combo) return "clicked";
+				const shown = await combo
+					.evaluate((el) => (el as HTMLInputElement).value)
+					.catch(() => null);
+				await combo.dispose();
+				return shown === null ? "clicked" : `clicked; the field now shows "${clean(shown, 80)}"`;
 			}
 			case "fill": {
 				const locator = this.target(page, action.ref);
 				if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
+				const before = await readField(locator);
 				await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
 				// A field can run script on input; the page may have moved on.
 				await sleep(100);
+				const check = await fieldCheck(locator, action.text, before);
 				if (action.submit) {
 					await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
 					await this.settle(page);
-					return `typed ${action.text.length} characters and pressed Enter`;
+					return `typed ${action.text.length} characters and pressed Enter${check}`;
 				}
 				await this.settle(page);
-				return `typed ${action.text.length} characters`;
+				return `typed ${action.text.length} characters${check}`;
 			}
 			case "select": {
 				const chosen = await this.target(page, action.ref).selectOption(action.value, {
