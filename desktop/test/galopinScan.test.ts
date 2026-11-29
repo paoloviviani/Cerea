@@ -3,6 +3,7 @@ import {
 	isGalopinServe,
 	lockHolderPid,
 	otherGalopins,
+	parseEnv,
 	parsePs,
 	restartedAfterStop,
 	startedByConnector,
@@ -151,5 +152,70 @@ describe("galopin's lock refusal", () => {
 		expect(
 			lockHolderPid("another galopin is already running with this pairing. Stop it first")
 		).toBeUndefined();
+	});
+});
+
+describe("the start time read in any locale", () => {
+	it("still yields a galopin whose lstart is localised (an Italian Mac's dom nov 29)", () => {
+		const rows = parsePs(" 77 1 1000 dom nov 29 10:12:01 2026 /usr/local/bin/galopin run");
+		expect(rows).toEqual([
+			{
+				pid: 77,
+				ppid: 1,
+				uid: 1000,
+				started: "dom nov 29 10:12:01 2026",
+				command: "/usr/local/bin/galopin run",
+			},
+		]);
+		expect(otherGalopins(rows, { excluded: [], uid: 1000 }).map((g) => g.pid)).toEqual([77]);
+	});
+	it("keeps a row whose start time has an unknown shape, with no start time", () => {
+		const rows = parsePs(" 78 1 1000 jeu 29 nov 10h12 2026 /usr/local/bin/galopin run");
+		expect(rows.map((r) => [r.pid, r.started, r.command])).toEqual([
+			[78, null, "/usr/local/bin/galopin run"],
+		]);
+	});
+	it("still drops a row with no command", () => {
+		expect(parsePs(` 79 1 1000 ${T}   `)).toEqual([]);
+	});
+	it("re-checks a process without a start time by PID, owner and exact command", () => {
+		const rows = parsePs(` 80 1 1000 ${T} /usr/local/bin/galopin run`);
+		const unknownStart = {
+			pid: 80,
+			command: "/usr/local/bin/galopin run",
+			started: null,
+			fromConnector: false,
+		};
+		expect(stillTheSameProcess(rows, unknownStart, 1000)).toBe(true);
+		expect(stillTheSameProcess(rows, { ...unknownStart, pid: 81 }, 1000)).toBe(false);
+		expect(stillTheSameProcess(rows, unknownStart, 1001)).toBe(false);
+		expect(
+			stillTheSameProcess(rows, { ...unknownStart, command: "/usr/local/bin/galopin serve" }, 1000)
+		).toBe(false);
+	});
+	it("asks ps and launchctl for the C locale", () => {
+		expect(parseEnv()).toMatchObject({ LC_ALL: "C", LANG: "C" });
+	});
+});
+
+describe("the restart check ignores the app's own galopin", () => {
+	const own = { pid: 500, command: "/usr/local/bin/galopin run", started: T, fromConnector: false };
+	it("is not a restart when only the app's own child, or what it started, has the command", () => {
+		const rows = parsePs(
+			[
+				` 500 1 1000 ${T} /usr/local/bin/galopin run`,
+				` 501 500 1000 ${T} /usr/local/bin/galopin run`,
+			].join("\n")
+		);
+		expect(restartedAfterStop(rows, own, 1000, [500])).toBe(false);
+	});
+	it("is a restart when another galopin with the same command runs, beside the app's own", () => {
+		const rows = parsePs(
+			[
+				` 500 1 1000 ${T} /usr/local/bin/galopin run`,
+				` 999 1 1000 ${T} /usr/local/bin/galopin run`,
+			].join("\n")
+		);
+		expect(restartedAfterStop(rows, own, 1000, [500])).toBe(true);
 	});
 });
