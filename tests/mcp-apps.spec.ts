@@ -398,9 +398,17 @@ test.describe("MCP Apps: rendering @needs-apps-render", () => {
 		await page.getByPlaceholder("Ask anything").fill("run both");
 		await page.getByRole("button", { name: "Send message" }).click();
 		await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
-		for (let i = 0; i < 2; i += 1) {
-			await page.getByRole("button", { name: "Allow once" }).first().click({ timeout: 45_000 });
-		}
+		// Each call is answered before the next one is looked for: the answered card keeps its
+		// "Allow once" button until its answer lands, so a second click straight after the first can
+		// land on that card and approve nothing. The card's own settled header is the signal.
+		const allowed = (n: number) =>
+			expect(
+				page.getByRole("button", { name: "Expand" }).filter({ hasText: "Allowed" })
+			).toHaveCount(n);
+		await page.getByRole("button", { name: "Allow once" }).first().click({ timeout: 45_000 });
+		await allowed(1);
+		await page.getByRole("button", { name: "Allow once" }).first().click({ timeout: 45_000 });
+		await allowed(2);
 		// No click on any row: the view is there.
 		await expect(APP.frame(page)).toBeVisible({ timeout: 45_000 });
 		const inside = APP.inside(page);
