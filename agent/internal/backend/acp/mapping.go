@@ -251,7 +251,17 @@ type sessionConfig struct {
 	effortValues             []string
 }
 
-func parseSessionConfig(m map[string]any) sessionConfig {
+// parseSessionConfig reads a session's modes, models and config options. Every model it
+// returns carries providerID (Config.ModelProviderID; empty when the engine has none).
+func parseSessionConfig(m map[string]any, providerID string) sessionConfig {
+	c := parseSessionConfigOptions(m)
+	for i := range c.models {
+		c.models[i].ProviderID = providerID
+	}
+	return c
+}
+
+func parseSessionConfigOptions(m map[string]any) sessionConfig {
 	var c sessionConfig
 	if modesObj := getMap(m, "modes"); modesObj != nil {
 		c.modeID = getStr(modesObj, "currentModeId")

@@ -363,9 +363,12 @@ func startGooseBackend(ctx context.Context, opts *runOptions, credsPath, stateDi
 		SessionMeta:    map[string]any{"client": "galopin"},
 		Usage:          true,
 		CompactCommand: "/compact",
-		HiddenModes:    gooseHiddenModes,
-		ForceMode:      gooseModeApprove,
-		Logf:           func(format string, args ...any) { logf(format, args...) },
+		// goose's only provider is galopin's custom one (config.yaml GOOSE_PROVIDER, the file's
+		// base URL is galopin's proxy): every goose model is a gateway model.
+		ModelProviderID: policy.GatewayProviderID,
+		HiddenModes:     gooseHiddenModes,
+		ForceMode:       gooseModeApprove,
+		Logf:            func(format string, args ...any) { logf(format, args...) },
 	})
 	if err := acpBackend.Start(ctx); err != nil {
 		return nil, fmt.Errorf("starting goose: %w", err)

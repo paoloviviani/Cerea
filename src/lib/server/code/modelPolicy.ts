@@ -13,22 +13,31 @@ import { isCustomModelId } from "$lib/utils/customModelId";
  */
 export const GATEWAY_PROVIDER = "pystino";
 
-export function isGatewayModel(modelId: string): boolean {
-	return modelId.startsWith(`${GATEWAY_PROVIDER}/`);
+/** The fields of a machine's model the policy reads: its id and, when the machine
+ * says, the provider it bills through. Pystino models carry `pystino`; galopin stamps
+ * that on every model that goes through its own gateway proxy (Mistral Vibe, goose),
+ * whose ids are bare aliases. */
+export interface ModelRef {
+	id: string;
+	providerId?: string | null;
 }
 
-export function allowsModel(device: Pick<CodeDevice, "policy">, modelId: string): boolean {
+export function isGatewayModel(model: ModelRef): boolean {
+	return model.providerId === GATEWAY_PROVIDER || model.id.startsWith(`${GATEWAY_PROVIDER}/`);
+}
+
+export function allowsModel(device: Pick<CodeDevice, "policy">, model: ModelRef): boolean {
 	// Custom models are chat-only: a person's own prompt-plus-base variant has no
 	// meaning on a machine, and "free models allowed" must not read as "any id".
-	if (isCustomModelId(modelId)) return false;
-	return device.policy?.allowFreeModels === true || isGatewayModel(modelId);
+	if (isCustomModelId(model.id)) return false;
+	return device.policy?.allowFreeModels === true || isGatewayModel(model);
 }
 
 /** Splits a machine's model list into what the panel may show and how many it hid. */
-export function filterModels<T extends { id: string }>(
+export function filterModels<T extends ModelRef>(
 	device: Pick<CodeDevice, "policy">,
 	models: T[]
 ): { models: T[]; hidden: number } {
-	const shown = models.filter((model) => allowsModel(device, model.id));
+	const shown = models.filter((model) => allowsModel(device, model));
 	return { models: shown, hidden: models.length - shown.length };
 }
