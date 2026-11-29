@@ -59,6 +59,15 @@ export function computeLayout(i: LayoutInput): Layout {
 }
 
 /**
+ * Whether the app quits when its last window closes. macOS does not: the app stays in the Dock
+ * (its galopin keeps the computer paired, as the Mac connector app does) and a click on the Dock
+ * icon opens a window again. Elsewhere, closing the last window is quitting.
+ */
+export function quitWhenAllWindowsClosed(platform: string): boolean {
+	return platform !== "darwin";
+}
+
+/**
  * The window's title bar. On macOS the app's own header is the title bar (C177): the system bar is
  * hidden, the traffic lights sit inside the header, and the header is the window's drag area, so
  * the server's name, "Back to chat" and the tabs take no extra row. Windows and Linux keep their
