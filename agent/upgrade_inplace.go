@@ -25,7 +25,6 @@ var osExecutable = os.Executable
 
 const (
 	upgradeSystemd    = "systemd"
-	upgradeMacApp     = "mac_app"
 	upgradeDocker     = "docker"
 	upgradeLaunchd    = "launchd"
 	upgradeForeground = "foreground"
@@ -101,7 +100,7 @@ func upgradeCapability(pol policy.Policy) *link.UpgradeInfo {
 }
 
 // detectUpgrade decides, in this order: a container (the image is pulled instead), the Cerea
-// desktop app (a new app build carries its galopin), the Cerea connector app on macOS (its own installer), the owner's opt-out, not running under the
+// desktop app (a new app build carries its galopin), the owner's opt-out, not running under the
 // galopin systemd user unit (the installer's own "inside galopin" test: the unit's cgroup), no
 // systemd-run (the installer cannot detach), else in place.
 func detectUpgrade(env upgradeCapEnv, pol policy.Policy) link.UpgradeInfo {
@@ -110,8 +109,6 @@ func detectUpgrade(env upgradeCapEnv, pol policy.Policy) link.UpgradeInfo {
 		return link.UpgradeInfo{Reason: upgradeDocker}
 	case env.desktopApp:
 		return link.UpgradeInfo{Reason: upgradeDesktopApp}
-	case env.goos == "darwin" && connectorAppInstalled(env.home):
-		return link.UpgradeInfo{Reason: upgradeMacApp}
 	case env.goos == "darwin" && launchdServiceInstalled(env.home):
 		return link.UpgradeInfo{Reason: upgradeLaunchd}
 	case !pol.RemoteUpgradeAllowed():
@@ -144,8 +141,7 @@ func underGalopinUserUnit(cgroupFile string) bool {
 	return false
 }
 
-// launchdServiceInstalled: `galopin service install` wrote org.cerea.galopin's LaunchAgent (the
-// connector app's own plist is tested first).
+// launchdServiceInstalled: `galopin service install` wrote org.cerea.galopin's LaunchAgent.
 func launchdServiceInstalled(home string) bool {
 	_, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist"))
 	return err == nil
@@ -250,8 +246,6 @@ func upgradeReasonText(reason string) string {
 	switch reason {
 	case upgradeDocker:
 		return "it runs in a container: pull the new image"
-	case upgradeMacApp:
-		return "the Cerea connector app upgrades it"
 	case upgradeLaunchd:
 		return "it runs under launchd: galopin service uninstall, upgrade, galopin service install"
 	case upgradeDisabled:

@@ -32,8 +32,7 @@ install   Linux: writes the systemd user unit ~/.config/systemd/user/galopin.ser
 uninstall Stops the service and removes its file.
 status    Whether it is installed and running, and where its log is.
 
-Not for containers (restart them with 'docker run -d --restart unless-stopped')
-and not for the Cerea connector app on macOS, which already keeps galopin running.
+Not for containers (restart them with 'docker run -d --restart unless-stopped').
 There is no Windows build of galopin; use WSL.
 `
 
@@ -122,9 +121,7 @@ func (e *serviceEnv) guard() error {
 			return fmt.Errorf("this is a container: no service here. Run it detached instead: docker run -d --restart unless-stopped … (see the Pair a computer dialog)")
 		}
 	case "darwin":
-		if connectorAppInstalled(e.home) {
-			return fmt.Errorf("the Cerea connector app is installed here and already keeps galopin running; nothing to install")
-		}
+		// A LaunchAgent is what the service is on a Mac.
 	default:
 		return fmt.Errorf("no service for %s: galopin is built for Linux and macOS only (on Windows, use WSL and run this there)", e.goos)
 	}
@@ -412,11 +409,4 @@ func renderLaunchdPlist(tmpl, home, exe, logPath string, runArgs []string) strin
 		tmpl = strings.Replace(tmpl, "<key>PATH</key><string>", "<key>PATH</key><string>"+xmlEscape(exeDir)+":", 1)
 	}
 	return strings.Replace(tmpl, "/Users/USER", xmlEscape(home), -1)
-}
-
-// connectorAppInstalled reports whether the Cerea connector app (macOS) is installed for this
-// user: it keeps galopin running itself and upgrades through its own installer.
-func connectorAppInstalled(home string) bool {
-	_, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", "org.cerea.connector.plist"))
-	return err == nil
 }

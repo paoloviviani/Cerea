@@ -218,12 +218,6 @@ func TestServiceRefusals(t *testing.T) {
 	if err := env.dispatch([]string{"install"}); err == nil || !strings.Contains(err.Error(), "WSL") {
 		t.Errorf("windows: %v", err)
 	}
-	mac, _ := testServiceEnv(t, "darwin")
-	_ = os.MkdirAll(filepath.Join(mac.home, "Library", "LaunchAgents"), 0o755)
-	_ = os.WriteFile(filepath.Join(mac.home, "Library", "LaunchAgents", "org.cerea.connector.plist"), nil, 0o644)
-	if err := mac.dispatch([]string{"install"}); err == nil || !strings.Contains(err.Error(), "connector app") {
-		t.Errorf("connector app: %v", err)
-	}
 	if err := env.dispatch([]string{"install", "stray"}); err == nil {
 		t.Error("a stray argument must be refused")
 	}

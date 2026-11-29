@@ -179,7 +179,7 @@ Usage:
                 a rule says allow, the session was granted it, or its own word is
                 Allow with the ceiling leaving the tool alone).
    --group-choice-cmd ARG
-                For a program that signs in on the user's behalf (the Mac app).
+                For a program that signs in on the user's behalf (a desktop app).
                 Repeat it to build a command line (first ARG is the program).
                 When several billing groups exist and none is chosen, galopin
                 runs that command with the default group's name (empty when none

@@ -3,8 +3,7 @@ productName: Cerea
 directories:
   output: release
   buildResources: build
-# The Cerea mark on a light tile, the same artwork as the Cerea connector's Mac app
-# (agent/packaging/macos/app-icon-1024.png); electron-builder makes the .icns from it.
+# The Cerea mark on a light tile; electron-builder makes the .icns from it.
 icon: build/icon.png
 files:
   - dist/**
@@ -28,7 +27,7 @@ asar: true
 mac:
   category: public.app-category.productivity
   target: [zip]
-  # Unsigned for now, as the Cerea connector app is; see docs/dev/desktop-app.md.
+  # Unsigned for now; see docs/dev/desktop-app.md.
   identity: null
 linux:
   category: Utility

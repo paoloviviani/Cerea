@@ -43,23 +43,16 @@ func TestDetectUpgradePerCase(t *testing.T) {
 			p.RemoteUpgrade = policy.TerminalDenied
 		}, link.UpgradeInfo{Reason: "docker"}},
 		{"desktop app", func(e *upgradeCapEnv, _ *policy.Policy) { e.desktopApp = true }, link.UpgradeInfo{Reason: "desktop_app"}},
-		{"desktop app on a Mac with the connector app and a LaunchAgent", func(e *upgradeCapEnv, _ *policy.Policy) {
+		{"desktop app on a Mac with a LaunchAgent", func(e *upgradeCapEnv, _ *policy.Policy) {
 			e.goos, e.desktopApp = "darwin", true
 			dir := filepath.Join(e.home, "Library", "LaunchAgents")
 			_ = os.MkdirAll(dir, 0o755)
-			_ = os.WriteFile(filepath.Join(dir, "org.cerea.connector.plist"), nil, 0o600)
 			_ = os.WriteFile(filepath.Join(dir, "org.cerea.galopin.plist"), nil, 0o600)
 		}, link.UpgradeInfo{Reason: "desktop_app"}},
 		{"desktop app wins over the opt-out", func(e *upgradeCapEnv, p *policy.Policy) {
 			e.desktopApp = true
 			p.RemoteUpgrade = policy.TerminalDenied
 		}, link.UpgradeInfo{Reason: "desktop_app"}},
-		{"mac connector app", func(e *upgradeCapEnv, _ *policy.Policy) {
-			e.goos = "darwin"
-			dir := filepath.Join(e.home, "Library", "LaunchAgents")
-			_ = os.MkdirAll(dir, 0o755)
-			_ = os.WriteFile(filepath.Join(dir, "org.cerea.connector.plist"), nil, 0o600)
-		}, link.UpgradeInfo{Reason: "mac_app"}},
 		{"mac without the app", func(e *upgradeCapEnv, _ *policy.Policy) { e.goos = "darwin" }, link.UpgradeInfo{Reason: "foreground"}},
 		{"opted out", func(_ *upgradeCapEnv, p *policy.Policy) { p.RemoteUpgrade = policy.TerminalDenied }, link.UpgradeInfo{Reason: "disabled"}},
 		{"foreground run (not the unit's cgroup)", func(e *upgradeCapEnv, _ *policy.Policy) {
@@ -258,7 +251,7 @@ func TestMachineUpgradeStartsWhenInPlace(t *testing.T) {
 }
 
 func TestMachineUpgradeRefusedWhenNotInPlace(t *testing.T) {
-	for _, reason := range []string{"docker", "desktop_app", "mac_app", "foreground", "disabled"} {
+	for _, reason := range []string{"docker", "desktop_app", "foreground", "disabled"} {
 		calls := 0
 		mc := upgradeMachine(t, link.UpgradeInfo{Reason: reason}, func(context.Context) error { calls++; return nil })
 		_, oerr := mc.Handle(context.Background(), "machine.upgrade", json.RawMessage(`{}`))
