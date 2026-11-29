@@ -73,15 +73,17 @@ type scheduleFacts struct {
 
 // decideSchedule is the whole decision table. Its order matters, and the
 // tests pin it: the ceiling's deny and the machine's own deny refuse, a
-// ceiling of ask always shows the card, a run stopping its own schedule goes
+// ceiling of ask raises the card on Ask and Auto (on Allow it is answered once
+// and runs, because Allow never asks), a run stopping its own schedule goes
 // through (even under the session's Deny: stopping only reduces activity),
 // the session's Deny refuses the rest, and only then do the tool's own rules
 // apply.
 //
 //   - schedule_list: never a card; refused only when the ceiling denies.
 //   - schedule_create: like an ordinary tool (Allow covers it, Ask cards, Deny
-//     refuses) — except from a scheduled run, which always cards (the runaway
-//     guard), whatever the rule says.
+//     refuses) — except from a scheduled run, where it raises a card on Ask and
+//     Auto (the runaway guard); on Allow the ask is auto-answered once and the
+//     create runs, as every Allow call does.
 //   - schedule_update / schedule_delete: no card when the call only pauses or
 //     deletes a schedule the caller is a run of; a card for anything else,
 //     whatever the rule says.

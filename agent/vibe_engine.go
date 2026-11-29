@@ -390,8 +390,10 @@ func vibeConfiguredModels(home string) []backend.Model {
 // vibeModelProvider is the ACP backend's ModelProvider for Vibe: the gateway provider
 // id for a model whose [[models]] entry in galopin's config.toml names galopin's proxy
 // as its provider, "" for any other — a model under another provider is local, not a
-// gateway model, and the free-model gate refuses it. The file is read on every call,
-// so a `models refresh` that rewrote it counts without a restart.
+// gateway model, and the free-model gate refuses it. This asks which provider to stamp,
+// not whether an id is already a gateway model (policy.IsGatewayModel); keep it reading
+// the config file. The file is read on every call, so a `models refresh` that rewrote it
+// counts without a restart.
 func vibeModelProvider(home string) func(modelID string) string {
 	return func(modelID string) string {
 		entries, _ := vibeConfigEntries(home)

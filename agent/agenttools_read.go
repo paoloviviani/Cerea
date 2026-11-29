@@ -125,10 +125,11 @@ func (at *agentTools) read(ctx context.Context, tc *toolCaller, call backend.Too
 	at.sendLog[key] = append(at.sendLog[key], now)
 	at.mu.Unlock()
 
-	// A transcript can hold secrets, so an allow does not cover a session in
-	// another workspace: that is always a card, like a send.
+	// A transcript can hold secrets, so on Ask and Auto an allow does not cover
+	// a session in another workspace: that raises the card, like a send. On an
+	// Allow root nothing asks: the read runs without a card.
 	sameWS := target.ws.ID == tc.workspaceID
-	auto := grant == permrules.Allow && sameWS
+	auto := grant == permrules.Allow && (sameWS || at.rootOnAllow(tc))
 	// A spawner reads its own delegate with no card (ADR 0099): that is part
 	// of the grant above, under the machine's ceiling and own rules.
 	decision, message, err := at.approve(ctx, tc, call, auto, targetID, reasonAllowedByRules, backend.PermissionRequest{

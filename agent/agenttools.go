@@ -803,6 +803,14 @@ func (at *agentTools) grantFor(_ context.Context, tc *toolCaller, tool, target s
 	return act, nil
 }
 
+// rootOnAllow reports whether the caller's root session's own word is Allow.
+// On that word galopin answers every gp_ ask once, so a guard that would card
+// on Ask or Auto runs instead: Allow never asks.
+func (at *agentTools) rootOnAllow(tc *toolCaller) bool {
+	rh, ok := at.mc.back.(backend.RuleHost)
+	return ok && at.mc.rootState(rh, tc.session.ID).Mode == permrules.Allow
+}
+
 // approve is the decision before the ask: when allowed is true the machine's
 // rules said allow, the call is approved here — audited as decision "allow"
 // with reason "rule", no gp_ ask raised, so no card — and otherwise galopin's
@@ -882,20 +890,23 @@ func (at *agentTools) send(ctx context.Context, tc *toolCaller, call backend.Too
 	at.mu.Unlock()
 
 	// An allow from the machine's rules skips the card, but a send borrows the
-	// target's powers, so the hard limits stand over it: a target in another
-	// workspace, or a chain past the hop limit, always shows the card. (The
-	// rate limit above is the one hard refusal.) A task subagent — the caller
+	// target's powers, so on Ask and Auto the hard limits stand over it: a
+	// target in another workspace, a chain past the hop limit or a subagent's
+	// send raises the card, which names the case. (The rate limit above is the
+	// one hard refusal.) On an Allow root none of those guards asks: Allow
+	// never asks, so the send runs without a card. A task subagent — the caller
 	// has a parent in the materializer's tree, or its own session record says
-	// so (the tree can lag a restart's replay; fail closed on either) — never
-	// auto-sends: its final message is its report to that parent, so a send
-	// from it reaches a conversation it was not started for. The card names
-	// the case and a person decides, whatever the grant, the word or a
-	// schedule's coordination grant says.
+	// so (the tree can lag a restart's replay; fail closed on either) — is
+	// still named for what it protects: its final message is its report to
+	// that parent, so a send from it reaches a conversation it was not started
+	// for.
 	fromSubagent := tc.session.ParentID != "" || at.mc.mat.RootOf(tc.session.ID) != tc.session.ID
-	auto := grant == permrules.Allow && !hopFallback && target.ws.ID == tc.workspaceID && !fromSubagent
+	auto := grant == permrules.Allow &&
+		(at.rootOnAllow(tc) || (!hopFallback && target.ws.ID == tc.workspaceID && !fromSubagent))
 	// The delegate relationship (ADR 0099) is part of the grant above (the
-	// decision function's delegate rule); the hop limit, the workspace and the
-	// subagent rule stand over it, and so do the machine's own ask and deny.
+	// decision function's delegate rule); on Ask and Auto the hop limit, the
+	// workspace and the subagent rule stand over it, while on Allow it runs
+	// without a card; the machine's own ask and deny still apply.
 	meta := map[string]any{
 		"target": map[string]any{"sessionId": targetID, "title": target.s.Title, "workspaceId": target.ws.ID},
 		"text":   text, "hop": hop,

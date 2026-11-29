@@ -164,8 +164,9 @@ func gooseCustomProviderModel(root, id string) bool {
 // gooseModelProvider is the ACP backend's ModelProvider for goose: the gateway
 // provider id for a model of galopin's custom provider, "" for any other — a model of
 // another provider is local, not a gateway model, and the free-model gate refuses it.
-// The provider file is read on every call, so a `models refresh` that rewrote it
-// counts without a restart.
+// This asks which provider to stamp, not whether an id is already a gateway model
+// (policy.IsGatewayModel); keep it reading the provider file. The provider file is
+// read on every call, so a `models refresh` that rewrote it counts without a restart.
 func gooseModelProvider(root string) func(modelID string) string {
 	return func(modelID string) string {
 		if gooseCustomProviderModel(root, modelID) {

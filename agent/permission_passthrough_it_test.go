@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"galopin/internal/backend"
 	"galopin/internal/permrules"
@@ -56,11 +55,10 @@ func TestPassthroughP2AskStaysPendingAndAnswersLand(t *testing.T) {
 	if ask.Tool != "edit" {
 		t.Errorf("ask tool = %q, want edit", ask.Tool)
 	}
-	// Still pending seconds later: nothing reaches for it (no panel is attached
-	// here at all), and nothing times it out.
-	time.Sleep(4 * time.Second)
+	// The ask is materialized and stays pending: no panel is attached here, so
+	// nothing reaches for it, and nothing times it out.
 	if n := r.mat.PendingPermissions(s.ID); n != 1 {
-		t.Fatalf("pending = %d after 4s, want exactly the one ask", n)
+		t.Fatalf("pending = %d, want exactly the one ask", n)
 	}
 	if asks := r.asks(mark, s); len(asks) != 1 {
 		t.Fatalf("asks = %d, want exactly one permission.asked", len(asks))

@@ -32,11 +32,16 @@ type treeBackend struct {
 	records   map[string]backend.Session
 	gets      map[string]int
 	failFirst int
-	// gate, when set, holds every GetSession until it is closed
-	gate chan struct{}
+	// gate, when set, holds every GetSession until it is closed; attempts
+	// counts the calls that reached it, so a test can wait for the hold.
+	gate     chan struct{}
+	attempts int
 }
 
 func (b *treeBackend) GetSession(_ context.Context, _, id string) (backend.Session, error) {
+	b.tmu.Lock()
+	b.attempts++
+	b.tmu.Unlock()
 	if b.gate != nil {
 		<-b.gate
 	}
@@ -116,8 +121,34 @@ func waitPending(t *testing.T, mc *machine, sess string, n int) {
 	}
 }
 
-// settle gives a decision that should NOT come the time it would need.
-func settle() { time.Sleep(300 * time.Millisecond) }
+// waitForHold waits until a held ask has reached GetSession and is blocked on
+// tb.gate: the positive gate for "the ask is held", with no fixed sleep.
+func waitForHold(t *testing.T, tb *treeBackend) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		tb.tmu.Lock()
+		n := tb.attempts
+		tb.tmu.Unlock()
+		if n > 0 {
+			return
+		}
+	}
+	t.Fatal("the held ask never reached GetSession")
+}
+
+// waitPendingRequest waits for one named card, so a test can assert another
+// ask is not among the pending ones at a known decision point.
+func waitPendingRequest(t *testing.T, mc *machine, sess, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		for _, r := range mc.mat.PendingPermissionRequests(sess) {
+			if r.ID == id {
+				return
+			}
+		}
+	}
+	t.Fatalf("the card %s never appeared for %s", id, sess)
+}
 
 func TestSubagentFirstAskBeforeItsParentEdgeRunsUnderAnAllowRoot(t *testing.T) {
 	mc, tb := treeMachine(t, permrules.Allow, policy.Default())
@@ -138,7 +169,6 @@ func TestSubagentFirstAskUnderAnAskRootStillAsks(t *testing.T) {
 	mc, tb := treeMachine(t, permrules.Ask, policy.Default())
 	askFrom(mc, "per_k1", "kid")
 	waitPending(t, mc, "kid", 1)
-	settle()
 	if d, _ := tb.answers(); len(d) != 0 {
 		t.Errorf("replies = %v, want none: the card is the person's", d)
 	}
@@ -247,15 +277,14 @@ func TestAHeldAskAnsweredMeanwhileShowsNoCard(t *testing.T) {
 	mc, tb := treeMachine(t, permrules.Ask, policy.Default())
 	tb.gate = make(chan struct{})
 	askFrom(mc, "per_h1", "kid")
-	settle()
+	waitForHold(t, tb)
 	mc.mat.ApplyBackendEvent(context.Background(), repliedEvent("kid", "per_h1"))
 	close(tb.gate)
 	// the hold ends (the tree is learned), and a later ask still shows its card
 	for deadline := time.Now().Add(5 * time.Second); mc.mat.RootOf("kid") != "s1" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 	}
 	askFrom(mc, "per_h2", "kid")
-	waitPending(t, mc, "kid", 1)
-	settle()
+	waitPendingRequest(t, mc, "kid", "per_h2")
 	for _, r := range mc.mat.PendingPermissionRequests("kid") {
 		if r.ID == "per_h1" {
 			t.Errorf("the ask answered while held came back as a card")
@@ -268,12 +297,11 @@ func TestAHeldAskWithdrawnMeanwhileShowsNoCard(t *testing.T) {
 	mc, tb := treeMachine(t, permrules.Ask, policy.Default())
 	tb.gate = make(chan struct{})
 	askFrom(mc, "per_h1", "kid")
-	settle()
+	waitForHold(t, tb)
 	mc.mat.WithdrawPending()
 	close(tb.gate)
 	for deadline := time.Now().Add(5 * time.Second); mc.mat.RootOf("kid") != "s1" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 	}
-	settle()
 	if n := mc.mat.PendingPermissions("kid"); n != 0 {
 		t.Errorf("pending = %d, want the withdrawn ask to stay gone", n)
 	}
@@ -284,7 +312,7 @@ func TestAHeldAskNobodyAnsweredShowsItsCard(t *testing.T) {
 	mc, tb := treeMachine(t, permrules.Ask, policy.Default())
 	tb.gate = make(chan struct{})
 	askFrom(mc, "per_h1", "kid")
-	settle()
+	waitForHold(t, tb)
 	close(tb.gate)
 	waitPending(t, mc, "kid", 1)
 }
@@ -352,7 +380,6 @@ func TestANeverTrackedTopLevelSessionIsDecidedByItsOwnMode(t *testing.T) {
 			switch tc.want {
 			case "card":
 				waitPending(t, mc, "top", 1)
-				settle()
 				if d, _ := tb.answers(); len(d) != 0 {
 					t.Errorf("replies = %v, want none", d)
 				}

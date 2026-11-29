@@ -17,10 +17,11 @@ import (
 
 // The subagent report-back contract: a task subagent reports to its parent in
 // its final message (delivered automatically as the background-task result),
-// never with session_send — session_list says so where the model looks, and a
-// send it makes anyway never auto-approves (the live incident of 2026-10-11:
-// an Allow parent's background child, refused a send to its own tree, picked
-// the only other listed session and auto-sent /etc/hosts to it).
+// never with session_send — session_list says so where the model looks. A send
+// it makes anyway raises a card on Ask and Auto; on Allow it runs without one,
+// as every Allow call does (the live incident of 2026-10-11: an Allow parent's
+// background child, refused a send to its own tree, picked the only other
+// listed session and auto-sent /etc/hosts to it).
 
 // TestSessionListNoteTellsTaskSubagentToReportInItsFinalMessage pins the
 // session_list note for the three callers: a task subagent sees its parent's
@@ -78,81 +79,121 @@ func TestSessionListNoteTellsTaskSubagentToReportInItsFinalMessage(t *testing.T)
 	}
 }
 
-// TestSubagentSendNeverAutoApproves pins the guard: a task subagent on an
-// Allow root, sending to an unrelated session in its own workspace, still
-// raises the card — and the card names the case.
-func TestSubagentSendNeverAutoApproves(t *testing.T) {
-	r := newCoordRig(t, nil)
-	if err := r.cb.SetPermissionMode(context.Background(), "", "caller", "allow"); err != nil {
-		t.Fatal(err)
-	}
-	r.addSession(r.w1, "kid", "Kid", "caller")
+// TestSubagentSendRunsOnAllowAndCardsOnAskAndAuto pins both sides of the
+// guard: on an Allow root a task subagent's send runs without a card (Allow
+// never asks); on Ask and Auto it raises the card, which names the case. A
+// card on Allow would answer itself and a deny would end an unattended run.
+func TestSubagentSendRunsOnAllowAndCardsOnAskAndAuto(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode permrules.Action
+		auto bool
+	}{
+		{"Allow", permrules.Allow, false},
+		{"Ask", permrules.Ask, false},
+		{"Auto", permrules.Ask, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newCoordRig(t, nil)
+			if err := r.cb.SetPermissionMode(context.Background(), "", "caller", tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			if tc.auto {
+				if err := r.cb.SetAuto(context.Background(), "", "caller", map[string]string{"agents": "ask"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.addSession(r.w1, "kid", "Kid", "caller")
 
-	res, err := r.call("kid", "session_send", map[string]any{"target": "peer", "text": "here is what I found"})
-	if err != nil {
-		t.Fatalf("send from a subagent: %v", err)
-	}
-	if res != "{}" {
-		t.Errorf("a subagent's card-approved send answered %q, want {} (no autoApproved)", res)
-	}
-	asks := r.asks()
-	if len(asks) != 1 || asks[0].Tool != "session_send" {
-		t.Fatalf("asks = %+v, want one session_send card", asks)
-	}
-	if asks[0].Metadata["fromSubagent"] != true {
-		t.Errorf("card metadata fromSubagent = %v, want true", asks[0].Metadata["fromSubagent"])
-	}
-	if got, _ := asks[0].Metadata["parentTitle"].(string); got != "Caller" {
-		t.Errorf("card metadata parentTitle = %v, want the parent's title", asks[0].Metadata["parentTitle"])
-	}
-	// The rig answers once, so the send is delivered after the card.
-	ps := r.prompts()
-	if len(ps) != 1 || ps[0].session != "peer" {
-		t.Errorf("prompts = %+v, want the one delivery to peer", ps)
+			res, err := r.call("kid", "session_send", map[string]any{"target": "peer", "text": "here is what I found"})
+			if err != nil {
+				t.Fatalf("send from a subagent: %v", err)
+			}
+			// The rig answers a raised ask once, so either path delivers.
+			ps := r.prompts()
+			if len(ps) != 1 || ps[0].session != "peer" {
+				t.Fatalf("prompts = %+v, want the one delivery to peer", ps)
+			}
+			if tc.mode == permrules.Allow && !tc.auto {
+				if res != `{"autoApproved":true}` {
+					t.Errorf("an Allow subagent send answered %q, want autoApproved", res)
+				}
+				if asks := r.asks(); len(asks) != 0 {
+					t.Fatalf("an Allow subagent send raised %+v, want no card", asks)
+				}
+				return
+			}
+			if res != "{}" {
+				t.Errorf("a subagent's card-approved send answered %q, want {} (no autoApproved)", res)
+			}
+			asks := r.asks()
+			if len(asks) != 1 || asks[0].Tool != "session_send" {
+				t.Fatalf("asks = %+v, want one session_send card", asks)
+			}
+			if asks[0].Metadata["fromSubagent"] != true {
+				t.Errorf("card metadata fromSubagent = %v, want true", asks[0].Metadata["fromSubagent"])
+			}
+			if got, _ := asks[0].Metadata["parentTitle"].(string); got != "Caller" {
+				t.Errorf("card metadata parentTitle = %v, want the parent's title", got)
+			}
+		})
 	}
 }
 
-// TestSubagentSendCardsEvenWhenTheTreeLostTheEdge pins the guard failing
-// closed: the materializer's tree has not learned the caller's parent edge
-// (a galopin restart that has not replayed it), but the session record
-// opencode serves carries ParentID — the send must still raise the card.
-// The rig hides the edge from the listing the machine feeds the tree with,
-// while GetSession (what the tool caller carries) still reports it; that is
-// the only way the tree stays edge-blind here, because a send lists the
-// machine's sessions before it decides, and a listing that carried the edge
-// would heal it.
-func TestSubagentSendCardsEvenWhenTheTreeLostTheEdge(t *testing.T) {
-	r := newTreeBlindRig(t)
-	if err := r.cb.SetPermissionMode(context.Background(), "", "caller", "allow"); err != nil {
-		t.Fatal(err)
-	}
-	// The backend knows the child's parent; the materializer is told about
-	// the session without the edge, the way a restarted galopin first sees it.
-	r.cb.mu.Lock()
-	r.cb.sessions["orphan"] = backend.Session{ID: "orphan", Title: "Orphan", ParentID: "caller", Status: backend.StatusIdle, CreatedAt: time.Now()}
-	r.cb.dirs["orphan"] = r.w1.Path
-	r.cb.mu.Unlock()
-	r.mc.trackSession(r.w1, backend.Session{ID: "orphan", Title: "Orphan", Status: backend.StatusIdle, CreatedAt: time.Now()})
-	if got := r.mc.mat.RootOf("orphan"); got != "orphan" {
-		t.Fatalf("precondition: the tree knows %q's root as %q, want itself", "orphan", got)
-	}
+// TestSubagentSendWhenTheTreeLostTheEdge pins the guard failing closed from
+// the session record: the materializer's tree has not learned the caller's
+// parent edge (a galopin restart that has not replayed it), but the record
+// opencode serves carries ParentID. On Ask the send still raises the card; on
+// Allow it runs without one (Allow never asks). The rig hides the edge from
+// the listing the machine feeds the tree with, while GetSession (what the tool
+// caller carries) still reports it; that is the only way the tree stays
+// edge-blind here, because a send lists the machine's sessions before it
+// decides, and a listing that carried the edge would heal it.
+func TestSubagentSendWhenTheTreeLostTheEdge(t *testing.T) {
+	for _, mode := range []permrules.Action{permrules.Allow, permrules.Ask} {
+		t.Run(string(mode), func(t *testing.T) {
+			r := newTreeBlindRig(t)
+			if err := r.cb.SetPermissionMode(context.Background(), "", "caller", mode); err != nil {
+				t.Fatal(err)
+			}
+			// The backend knows the child's parent; the materializer is told about
+			// the session without the edge, the way a restarted galopin first sees it.
+			r.cb.mu.Lock()
+			r.cb.sessions["orphan"] = backend.Session{ID: "orphan", Title: "Orphan", ParentID: "caller", Status: backend.StatusIdle, CreatedAt: time.Now()}
+			r.cb.dirs["orphan"] = r.w1.Path
+			r.cb.mu.Unlock()
+			r.mc.trackSession(r.w1, backend.Session{ID: "orphan", Title: "Orphan", Status: backend.StatusIdle, CreatedAt: time.Now()})
+			if got := r.mc.mat.RootOf("orphan"); got != "orphan" {
+				t.Fatalf("precondition: the tree knows %q's root as %q, want itself", "orphan", got)
+			}
 
-	res, err := r.call("orphan", "session_send", map[string]any{"target": "peer", "text": "hi"})
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if res != "{}" {
-		t.Errorf("send answered %q, want {} (card-approved, not autoApproved)", res)
-	}
-	asks := r.asks()
-	if len(asks) != 1 || asks[0].Tool != "session_send" {
-		t.Fatalf("asks = %+v, want one session_send card", asks)
-	}
-	if asks[0].Metadata["fromSubagent"] != true {
-		t.Errorf("card metadata fromSubagent = %v, want true", asks[0].Metadata["fromSubagent"])
-	}
-	if got, _ := asks[0].Metadata["parentTitle"].(string); got != "Caller" {
-		t.Errorf("card metadata parentTitle = %q, want the parent's title", got)
+			res, err := r.call("orphan", "session_send", map[string]any{"target": "peer", "text": "hi"})
+			if err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			if mode == permrules.Allow {
+				if res != `{"autoApproved":true}` {
+					t.Errorf("send answered %q, want autoApproved: Allow never asks", res)
+				}
+				if asks := r.asks(); len(asks) != 0 {
+					t.Fatalf("asks = %+v, want no card on Allow", asks)
+				}
+				return
+			}
+			if res != "{}" {
+				t.Errorf("send answered %q, want {} (card-approved, not autoApproved)", res)
+			}
+			asks := r.asks()
+			if len(asks) != 1 || asks[0].Tool != "session_send" {
+				t.Fatalf("asks = %+v, want one session_send card", asks)
+			}
+			if asks[0].Metadata["fromSubagent"] != true {
+				t.Errorf("card metadata fromSubagent = %v, want true", asks[0].Metadata["fromSubagent"])
+			}
+			if got, _ := asks[0].Metadata["parentTitle"].(string); got != "Caller" {
+				t.Errorf("card metadata parentTitle = %q, want the parent's title", got)
+			}
+		})
 	}
 }
 

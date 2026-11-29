@@ -218,17 +218,18 @@ func TestSessionReadRuleAllowDenyAndCrossWorkspace(t *testing.T) {
 	if n := len(r.asks()); n != 0 {
 		t.Fatalf("a rule allow raised %d cards in the same workspace, want none", n)
 	}
-	// Another workspace still asks, whatever the rule says.
-	if _, err := r.call("caller", "session_read", map[string]any{"target": "other"}); err != nil {
-		t.Fatal(err)
+	// On Allow another workspace runs without a card: Allow never asks.
+	out, err := r.call("caller", "session_read", map[string]any{"target": "other"})
+	if err != nil || !strings.Contains(out, "other workspace") {
+		t.Fatalf("an Allow cross-workspace read: %v %q", err, out)
 	}
-	if asks := r.asks(); len(asks) != 1 || asks[0].Tool != "session_read" {
-		t.Fatalf("cross-workspace asks = %+v, want one card", asks)
+	if asks := r.asks(); len(asks) != 0 {
+		t.Fatalf("cross-workspace asks = %+v, want no card on Allow", asks)
 	}
 
 	d := newCoordRig(t, withRule("session_read", "deny"))
 	d.say("peer", "user", "x", t0)
-	_, err := d.call("caller", "session_read", map[string]any{"target": "peer"})
+	_, err = d.call("caller", "session_read", map[string]any{"target": "peer"})
 	refusedWith(t, err, "refused")
 	if len(d.asks()) != 0 {
 		t.Error("a deny must not raise a card")

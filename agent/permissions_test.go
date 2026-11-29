@@ -678,6 +678,48 @@ func TestPromptOpCarriesNoToolsField(t *testing.T) {
 	}
 }
 
+// Allow answers every galopin gp_ ask "once" and never leaves a card: a card
+// on Allow would stall a run nobody is watching. Ask and Auto keep the card;
+// Plan still refuses.
+func TestAllowAnswersEveryGalopinAskWithoutACard(t *testing.T) {
+	mc, rb, _ := newRuleMachine(t, policy.Default())
+	rh, _ := mc.ruleHost()
+	ctx := context.Background()
+	if err := rb.SetPermissionMode(ctx, "", "s1", permrules.Allow); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"session_read", "session_send", "session_spawn", "schedule_create", "connector_call"} {
+		req := backend.PermissionRequest{ID: "gp_1", SessionID: "s1", Tool: tool, Metadata: map[string]any{"galopin": true}}
+		res := mc.decideAsk(rh, "/x", req)
+		if res.Verdict != decide.Once || res.Step != "allow" {
+			t.Errorf("%s on Allow = %+v, want once (step allow)", tool, res)
+		}
+	}
+	if err := rb.SetPermissionMode(ctx, "", "s1", permrules.Ask); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"session_read", "session_send", "schedule_create"} {
+		req := backend.PermissionRequest{ID: "gp_2", SessionID: "s1", Tool: tool, Metadata: map[string]any{"galopin": true}}
+		if res := mc.decideAsk(rh, "/x", req); res.Verdict != decide.Card {
+			t.Errorf("%s on Ask = %+v, want a card", tool, res)
+		}
+	}
+	if err := rb.SetAuto(ctx, "", "s1", map[string]string{"agents": "run"}); err != nil {
+		t.Fatal(err)
+	}
+	req := backend.PermissionRequest{ID: "gp_3", SessionID: "s1", Tool: "session_send", Metadata: map[string]any{"galopin": true}}
+	if res := mc.decideAsk(rh, "/x", req); res.Verdict != decide.Card {
+		t.Errorf("session_send on Auto = %+v, want a card", res)
+	}
+	if err := rb.SetPermissionMode(ctx, "", "s1", permrules.Deny); err != nil {
+		t.Fatal(err)
+	}
+	req = backend.PermissionRequest{ID: "gp_4", SessionID: "s1", Tool: "session_send", Metadata: map[string]any{"galopin": true}}
+	if res := mc.decideAsk(rh, "/x", req); res.Verdict != decide.Reject {
+		t.Errorf("a gp_ ask on Plan = %+v, want a refusal", res)
+	}
+}
+
 // The decision behind session_spawn / session_send, from the root's word:
 // Plan refuses, Allow allows, Ask asks; a backend with no permission state asks.
 func TestGrantIsTheDecisionFunctionsAnswer(t *testing.T) {

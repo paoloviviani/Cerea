@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"galopin/internal/backend"
 	"galopin/internal/permrules"
+	"galopin/internal/policy"
 )
 
 const (
@@ -75,7 +77,7 @@ func TestScheduleDecisionTable(t *testing.T) {
 		{"Allow covers create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA}, scheduleAuto},
 		{"Ask cards create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pK}, scheduleAsk},
 		{"Deny refuses create", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pD}, scheduleRefuse},
-		{"a scheduled run's create asks even under Allow", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA, scheduledRun: true}, scheduleAsk},
+		{"a scheduled run's create is scheduleAsk (Allow auto-answers the ask)", scheduleFacts{tool: "schedule_create", ceiling: pA, grant: pA, scheduledRun: true}, scheduleAsk},
 		{"self pause under Ask: no card", scheduleFacts{tool: "schedule_update", ceiling: pA, grant: pK, selfStop: true}, scheduleAuto},
 		{"self delete under Ask: no card", scheduleFacts{tool: "schedule_delete", ceiling: pA, grant: pK, selfStop: true}, scheduleAuto},
 		{"other update under Allow asks", scheduleFacts{tool: "schedule_update", ceiling: pA, grant: pA}, scheduleAsk},
@@ -99,6 +101,47 @@ func TestScheduleDecisionTable(t *testing.T) {
 	}
 	if n != 4*3*3*2*2*2 {
 		t.Fatalf("covered %d rows", n)
+	}
+}
+
+// A scheduled run's schedule_create is still scheduleAsk, and the Allow grant
+// then answers that ask once: it runs with no card. Ask and Auto keep the card.
+func TestScheduledRunScheduleCreateRunsOnAllowAndCardsOnAskAndAuto(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode permrules.Action
+		auto bool
+	}{
+		{"Allow", permrules.Allow, false},
+		{"Ask", permrules.Ask, false},
+		{"Auto", permrules.Ask, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mc, tb := treeMachine(t, tc.mode, policy.Default())
+			if tc.auto {
+				if err := tb.SetAuto(context.Background(), "", "s1", map[string]string{"agents": "ask"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			req := &backend.PermissionRequest{ID: "gp_sched", SessionID: "s1", Tool: "schedule_create",
+				Metadata: map[string]any{"galopin": true, "scheduledRun": true, "reason": "scheduled run"}}
+			mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/x", SessionID: "s1",
+				Event: backend.Event{Kind: backend.EventPermissionAsked, Request: req}})
+			if tc.mode == permrules.Allow {
+				waitReplies(t, tb.ruleBackend, 1)
+				if d, _ := tb.answers(); d[0] != backend.DecisionOnce {
+					t.Errorf("reply = %s, want once: Allow never asks", d[0])
+				}
+				if n := mc.mat.PendingPermissions("s1"); n != 0 {
+					t.Errorf("pending = %d, want no card on Allow", n)
+				}
+				return
+			}
+			waitPending(t, mc, "s1", 1)
+			if d, _ := tb.answers(); len(d) != 0 {
+				t.Errorf("replies = %v, want none: the card is the person's", d)
+			}
+		})
 	}
 }
 

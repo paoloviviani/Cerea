@@ -84,7 +84,6 @@ func TestAskStillAsksAndPlanStillRefusesAnEnvFile(t *testing.T) {
 	bashNamed(mc, ws, "cat .env")
 	askNamed(mc, ws, "q", "read", "", "", "./sub/.env")
 	waitPending(t, mc, "s1", 2)
-	settle()
 	if d, _ := tb.answers(); len(d) != 0 {
 		t.Errorf("Ask: replies = %v, want none: the cards are the person's", d)
 	}
@@ -161,6 +160,12 @@ func TestAllowNeverAsksThroughTheRealFilter(t *testing.T) {
 		"a galopin tool (gp_ ask)": func(mc *machine, ws, home string) {
 			askNamed(mc, ws, "gp_1", "session_send", "", "", "x")
 		},
+		"a galopin connector ask (gp_ ask)": func(mc *machine, ws, home string) {
+			mc.mat.ApplyBackendEvent(envCtx, backend.BackendEvent{WorkspaceDir: ws, SessionID: "s1",
+				Event: backend.Event{Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{
+					ID: "gp_conn", SessionID: "s1", Tool: "connector_call",
+					Metadata: map[string]any{"galopin": true, "connector": map[string]any{"id": "cerea:x"}, "tool": "find"}}}})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mc, tb, ws, home := envAllowMachine(t, permrules.Allow)
@@ -206,7 +211,6 @@ func TestARelayedCallKeepsItsCardOnAllow(t *testing.T) {
 		Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: "gp_r1", SessionID: "s1", Tool: "session_send",
 			Patterns: []string{"x"}, Metadata: map[string]any{"relay": map[string]any{"op": "send"}}}}})
 	waitPending(t, mc, "s1", 1)
-	settle()
 	if d, _ := tb.answers(); len(d) != 0 {
 		t.Errorf("replies = %v, want none", d)
 	}
@@ -233,7 +237,6 @@ func TestAskAndAutoStillAskForWhatLeaves(t *testing.T) {
 				}
 				bashNamed(mc, ws, cmd)
 				waitPending(t, mc, "s1", 1)
-				settle()
 				if d, _ := tb.answers(); len(d) != 0 {
 					t.Errorf("replies = %v, want none: it is a card", d)
 				}

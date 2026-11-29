@@ -423,6 +423,14 @@ func (p Policy) EffectiveFileDeny() []string {
 // FilterModelIDs.
 const GatewayProviderID = "pystino"
 
+// IsGatewayModel reports whether a model is a gateway model: its provider is
+// the gateway, or its id carries the gateway's "<provider>/" prefix. providerID
+// may be empty when the caller only has an id. A bare alias is a gateway model
+// only when the machine's offer stamps the gateway provider on it.
+func IsGatewayModel(id, providerID string) bool {
+	return providerID == GatewayProviderID || strings.HasPrefix(id, GatewayProviderID+"/")
+}
+
 // Default is what a machine with no policy.json at all gets: everything
 // closed. `enroll`'s flags are what opens any of it.
 func Default() Policy {
@@ -547,7 +555,9 @@ func ResolvePath(path string) (string, error) {
 // FilterModelIDs applies AllowFreeModels to a list of "<providerId>/<model>"
 // ids: unrestricted when true, else only ids under GatewayProviderID.
 // Kept provider-agnostic (ids, not backend.Model) so this package never
-// needs to import internal/backend.
+// needs to import internal/backend. This is a whitelist over ids alone and
+// deliberately does not call IsGatewayModel: it has no provider to read, and a
+// bare alias must stay out until the machine's offer stamps it.
 func (p Policy) FilterModelIDs(ids []string) []string {
 	if p.AllowFreeModels {
 		return ids

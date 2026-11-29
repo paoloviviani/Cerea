@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"galopin/internal/policy"
 )
 
 // Model pins outside Pystino (Part A2): opencode merges its global config
@@ -170,13 +172,14 @@ func frontmatterModel(path string) (string, error) {
 // pinProviderAllowed reports whether a pinned model stays inside the gateway:
 // provider/model with a pystino provider (or the opencode provider's own
 // models when free models are allowed). A bare name counts as its own
-// provider (a bare "pystino" is the gateway's default model, not a bypass).
+// provider (a bare "pystino" is the gateway's default model, not a bypass), so
+// IsGatewayModel sees the provider, not just the id's prefix.
 func pinProviderAllowed(model string, allowFreeModels bool) bool {
 	prov := model
 	if i := strings.Index(model, "/"); i >= 0 {
 		prov = model[:i]
 	}
-	if prov == "pystino" {
+	if policy.IsGatewayModel(model, prov) {
 		return true
 	}
 	return allowFreeModels && prov == "opencode"

@@ -209,7 +209,7 @@ func (mc *machine) offeredModels(ctx context.Context, dir string) (models []back
 		return nil, 0, err
 	}
 	for _, m := range all {
-		if !mc.pol.AllowFreeModels && m.ProviderID != policy.GatewayProviderID {
+		if !mc.pol.AllowFreeModels && !policy.IsGatewayModel(m.ID, m.ProviderID) {
 			hidden++
 			continue
 		}

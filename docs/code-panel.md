@@ -359,7 +359,7 @@ To see what reaches you, tap the **shield** beside the control (its name carries
 
 **Never auto review requests** is in each computer's ⋯ menu in the sidebar. It is stored per computer for you, and the reviewer never sees that computer's asks.
 
-**Pairing sets no limits.** The Pair-a-machine dialog has no limits table and prints no `--limit`; a computer that still sends limits (an older galopin) is read as if it sent none. Repeating agents still stop at the floor: a loop is always a card, and the transcript says _Stopped: the agent was repeating the same action_ as a plain line, not as an error, when the agent is cut off.
+**Pairing sets no limits.** The Pair-a-machine dialog has no limits table and prints no `--limit`; a computer that still sends limits (an older galopin) is read as if it sent none. On Ask and Auto repeating agents still stop at the floor: a loop is always a card there (on Allow it runs, since Allow never asks), and the transcript says _Stopped: the agent was repeating the same action_ as a plain line, not as an error, when the agent is cut off.
 
 Scheduled actions offer Plan, Ask and Auto. A schedule's Auto runs under your own rows, like a session on Auto. A project's agent profile (Project → Coding agent) can set the default step for sessions started from its chats to Plan, Ask, Auto or Allow, so "this project is hands off" is a project setting and leaves your reviewer settings alone.
 

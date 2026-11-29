@@ -79,10 +79,11 @@ func TestSecretValueCardOnAutoNamesKeyAndFileNotValue(t *testing.T) {
 	}
 }
 
-// A connector call whose arguments carry the value is raised as an ask, even on Allow, naming
-// the key and file.
-func TestConnectorCallWithASecretValueIsRaisedAsAnAsk(t *testing.T) {
-	r, _ := connectorRig(t, permrules.Allow, nil)
+// A connector call whose arguments carry the value is a card on Ask, naming
+// the key and file. On Allow the same ask is auto-answered once and runs
+// (Allow never asks; env_allow_test pins that side).
+func TestConnectorCallWithASecretValueCardsOnAsk(t *testing.T) {
+	r, _ := connectorRig(t, permrules.Ask, nil)
 	dir, _, _ := r.mc.resolveSession("caller")
 	home := t.TempDir()
 	r.mc.protected = decide.NewProtected(home, filepath.Join(home, "state"))
@@ -95,13 +96,5 @@ func TestConnectorCallWithASecretValueIsRaisedAsAnAsk(t *testing.T) {
 	asks := r.asks()
 	if len(asks) != 1 || asks[0].SecretKey != "API_KEY" || asks[0].SecretFile != ".env" {
 		t.Fatalf("asks = %+v", asks)
-	}
-	// without it, Allow runs the call with no card
-	before := len(r.asks())
-	if _, err := r.call("caller", "connector_call", map[string]any{"connector": "cerea:connector:abc", "tool": "find", "arguments": map[string]any{"q": "x"}}); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.asks()) != before {
-		t.Fatal("a call with no secret raised a card on Allow")
 	}
 }

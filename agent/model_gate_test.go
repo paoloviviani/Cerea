@@ -47,3 +47,45 @@ func TestModelAllowedGatewayIdsAndOffer(t *testing.T) {
 		t.Error("a machine that allows free models refused a free model")
 	}
 }
+
+// TestGatewayModelDriveGateAndOfferAgree pins one table against both halves of
+// the same question: policy.IsGatewayModel, whether the offer keeps the model,
+// and whether the drive gate lets it through. A bare alias is a gateway model
+// only when the offer stamps the provider on it.
+func TestGatewayModelDriveGateAndOfferAgree(t *testing.T) {
+	cases := []struct {
+		name     string
+		id       string
+		provider string
+		want     bool
+	}{
+		{"gateway prefix", "pystino/coder", "", true},
+		{"gateway provider", "alias", policy.GatewayProviderID, true},
+		{"bare alias with provider", "Inkling-2-Mini", policy.GatewayProviderID, true},
+		{"bare alias without provider", "Inkling-2-Mini", "", false},
+		{"free model", "free/x", "opencode", false},
+		{"literal pystino as its own provider", "pystino", policy.GatewayProviderID, true},
+		{"literal pystino with no provider", "pystino", "", false},
+		{"pystino/ alone", "pystino/", "", true},
+	}
+	ctx := context.Background()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := policy.IsGatewayModel(c.id, c.provider); got != c.want {
+				t.Errorf("IsGatewayModel(%q, %q) = %v, want %v", c.id, c.provider, got, c.want)
+			}
+			mc := &machine{back: offerBack{models: []backend.Model{{ID: c.id, ProviderID: c.provider}}}, pol: policy.Default()}
+			models, hidden, err := mc.offeredModels(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			offered := len(models) == 1 && models[0].ID == c.id
+			if offered != c.want {
+				t.Errorf("offeredModels kept %q = %v, want %v (hidden %d)", c.id, offered, c.want, hidden)
+			}
+			if got := mc.modelAllowed(ctx, "", c.id); got != c.want {
+				t.Errorf("modelAllowed(%q) = %v, want %v", c.id, got, c.want)
+			}
+		})
+	}
+}

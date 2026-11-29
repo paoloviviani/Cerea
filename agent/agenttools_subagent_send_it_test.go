@@ -13,10 +13,11 @@ import (
 // The live incident of 2026-10-11, proven live: an Allow parent issued a
 // background task, and its subagent — refused a session_send into its own
 // tree — listed the machine's sessions, picked the only other top-level row
-// and auto-sent /etc/hosts to it, because its root was on Allow. The fix
-// makes every send from a task subagent a card, whatever the word or a grant
-// says; session_list tells the subagent where its report goes; and the
-// background child's result still wakes the parent.
+// and auto-sent /etc/hosts to it, because its root was on Allow. The guard
+// makes a send from a task subagent a card on Ask and Auto; on Allow it runs
+// without a card, as every Allow call does. session_list tells the subagent
+// where its report goes; and the background child's result still wakes the
+// parent.
 //
 // The mock scripts one tool call per user message, so the child gets two
 // prompts: the task's own prompt makes it list the machine's sessions (what
@@ -128,9 +129,8 @@ func TestSubagentSendToAnotherSessionRunsUnderAllowIntegration(t *testing.T) {
 		t.Fatalf("prompting the child: %v", err)
 	}
 
-	// Allow never asks: the child's session_send raises galopin's own ask, which the
-	// machine answers once for a root on Allow, so no card reaches anyone and the
-	// message is delivered.
+	// Allow never asks: the child's session_send runs without raising galopin's
+	// own ask, so no card reaches anyone and the message is delivered.
 	r.hub.wait(t, mark, 60*time.Second, "the message to reach the bystander", func(e sessions.Envelope) bool {
 		m := e.Event.Message
 		return e.SessionID == bystander.ID && e.Event.Kind == backend.EventMessage &&
@@ -142,7 +142,7 @@ func TestSubagentSendToAnotherSessionRunsUnderAllowIntegration(t *testing.T) {
 		}
 	}
 	part := r.hub.toolDone(t, mark, childID, "session_send")
-	if out := strings.TrimSpace(part.Output); out != "{}" {
-		t.Errorf("the subagent's session_send output = %q, want {}", out)
+	if out := strings.TrimSpace(part.Output); out != `{"autoApproved":true}` {
+		t.Errorf("the subagent's session_send output = %q, want autoApproved", out)
 	}
 }

@@ -1517,7 +1517,7 @@ func TestAgentToolsIntegration(t *testing.T) {
 			t.Fatalf("child sessions = %d, want 1", len(kids))
 		}
 		settle(t, kids[0].ID)
-		time.Sleep(4 * time.Second)
+		hub.waitIdle(t, mark, caller2.ID) // a report would have started its turn before this idle
 		if strings.Contains(mockPrompts(), "Report from it-child-q") {
 			t.Errorf("report:false still reported")
 		}

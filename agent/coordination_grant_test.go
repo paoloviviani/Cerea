@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"galopin/internal/backend"
@@ -88,8 +89,9 @@ func TestPermissionRulesAndHelloShowNoGrant(t *testing.T) {
 	}
 }
 
-// The limits that stood over a grant stand over Allow: a local deny of agents,
-// another workspace, the hop limit and the rate limit.
+// On Allow the agents deny and the rate limit still refuse; the guards that
+// raise a card on Ask and Auto — another workspace, the hop limit — run without
+// one, because Allow never asks.
 func TestCoordinationLimitsStandOnAllow(t *testing.T) {
 	r := newCoordRig(t, withDeny("agents"))
 	setWord(r, permrules.Allow, nil)
@@ -99,15 +101,19 @@ func TestCoordinationLimitsStandOnAllow(t *testing.T) {
 
 	r = newCoordRig(t, nil)
 	setWord(r, permrules.Allow, nil)
-	r.say("other", "user", "x", t0)
-	if _, err := r.call("caller", "session_read", map[string]any{"target": "other"}); err != nil {
-		t.Fatal(err)
+	r.say("other", "user", "other text", t0)
+	out, err := r.call("caller", "session_read", map[string]any{"target": "other"})
+	if err != nil || !strings.Contains(out, "other text") {
+		t.Fatalf("an Allow cross-workspace read: %v %q", err, out)
 	}
 	if _, err := r.call("caller", "session_send", map[string]any{"target": "other", "text": "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if asks := r.asks(); len(asks) != 2 || asks[0].Tool != "session_read" || asks[1].Tool != "session_send" {
-		t.Fatalf("cross-workspace asks = %+v, want a card each", asks)
+	if asks := r.asks(); len(asks) != 0 {
+		t.Fatalf("cross-workspace asks on Allow = %+v, want no card", asks)
+	}
+	if ps := r.prompts(); len(ps) != 1 || ps[0].session != "other" {
+		t.Fatalf("prompts = %+v, want the one cross-workspace delivery", ps)
 	}
 
 	r = newCoordRig(t, nil)
@@ -118,8 +124,23 @@ func TestCoordinationLimitsStandOnAllow(t *testing.T) {
 	if _, err := r.call("caller", "session_send", map[string]any{"target": "peer", "text": "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if asks := r.asks(); len(asks) != 1 || asks[0].Tool != "session_send" {
-		t.Fatalf("a send at hop 4 asks; asks = %+v", asks)
+	if asks := r.asks(); len(asks) != 0 {
+		t.Fatalf("a send at hop 4 on Allow asked; asks = %+v, want no card", asks)
+	}
+	if ps := r.prompts(); len(ps) != 1 || ps[0].session != "peer" {
+		t.Fatalf("prompts = %+v, want the hop-4 send delivered on Allow", ps)
+	}
+
+	// Ask keeps the card for the same hop-4 send.
+	a := newCoordRig(t, nil)
+	a.mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: a.w1.Path, SessionID: "caller", Event: backend.Event{
+		Kind: backend.EventMessage, Message: &backend.Message{ID: "m1", Role: "user", SentBy: &backend.MessageSender{SessionID: "peer", Hop: 3}},
+	}})
+	if _, err := a.call("caller", "session_send", map[string]any{"target": "peer", "text": "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if asks := a.asks(); len(asks) != 1 || asks[0].Tool != "session_send" {
+		t.Fatalf("a send at hop 4 on Ask raised %+v, want one card", asks)
 	}
 
 	r = newCoordRig(t, nil)

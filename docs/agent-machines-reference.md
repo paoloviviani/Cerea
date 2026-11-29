@@ -784,8 +784,11 @@ computer"), and a **Coordination** section: two switches, _Can find, read and
 message other sessions without asking_ and _Can start new sessions without
 asking_. Without a switch those agents actions come to you or the reviewer like
 any other ask; a switch is the standing answer, from the session's next turn.
-Still asks, grant or not: another workspace, and the rate
-limits apply. A session it spawns starts with the same grant. The sheet reads
+On Ask and Auto another workspace still comes to you, and the rate
+limits apply in every mode. On Allow a read or a send into another workspace, a
+send past the hop limit and a send from a subagent run without a card, because
+Allow never asks (a card there would answer itself). A session it spawns starts
+with the same grant. The sheet reads
 `permission.rules` for the exceptions and the grant only. While the sign-in is
 [stale](#the-7-day-sign-in) the shield button and Remove are hidden, and the
 server refuses them anyway. The shield button carries the session's exceptions
@@ -1105,7 +1108,9 @@ own rules, what you set for it, and any local `--deny` last), looked up under th
   **Allow** word it grants a **spawn or a send**, like any other tool; a blanket
   `"*": deny` refuses them. A transcript can hold secrets, which is why a read
   stays as hard to get as a send.
-- A send or a read into another workspace always asks.
+- On Ask and Auto a send or a read into another workspace asks, as does a send
+  past the hop limit or from a subagent. On Allow those calls run without a
+  card: Allow never asks, so a card there would answer itself.
 - A session can also be **granted** them without a rule: see below. Prompts and messages over 8 KiB
   are refused before any card is raised, so a card never shows a truncated text.
 - A chain longer than three messages, sent back and forth, asks at every step
@@ -1159,8 +1164,9 @@ refuses all three tools):
 - `schedule_list` never asks.
 - `schedule_create` follows the session's word like any tool: **Allow covers
   it**, Ask raises a card, Deny refuses. Except in a scheduled run (a session a
-  schedule started or used, or one of its subagents): there it always asks, even
-  under Allow or a computer allow rule, so a schedule cannot multiply itself.
+  schedule started or used, or one of its subagents): there it raises a card on
+  Ask and Auto, the guard against a schedule multiplying itself; on Allow the
+  ask is auto-answered once and the create runs, as every Allow call does.
 - `schedule_update` that only pauses, or `schedule_delete`, of the schedule the
   session is a run of: no card ("stop when you are done").
 - Any other update or delete asks on Ask and Auto (a schedule's Allow runs as Auto); on Allow nothing asks.

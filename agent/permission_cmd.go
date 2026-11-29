@@ -57,7 +57,7 @@ func retiredFlagNotices(limits, permMax, permRules []string) []string {
 func permissionPolicySummary(pol policy.Policy) string {
 	p := pol.Permission
 	var b strings.Builder
-	b.WriteString("Permissions — this machine has no limits of its own (ADR 0109): the session's word decides (Plan refuses, Ask is a card, Allow runs, Auto runs the classes the user chose). Fixed, whatever the word: galopin's own state and config are never allowed; credential paths, writes into .git and CI config, and a repeating agent are always a card.")
+	b.WriteString("Permissions — this machine has no limits of its own (ADR 0109): the session's word decides (Plan refuses, Ask is a card, Allow runs, Auto runs the classes the user chose). Fixed, whatever the word: galopin's own state and config are never allowed; on Ask and Auto credential paths, writes into .git and CI config, and a repeating agent are always a card; on Allow they run, as every Allow call does.")
 	b.WriteString("\n  " + p.DenyLine())
 	b.WriteString("\n  Limits in policy.json and --limit, --permission-max and --permission-rule are ignored.")
 	if dirs := p.EffectiveSafeDirs(); len(dirs) > 0 {

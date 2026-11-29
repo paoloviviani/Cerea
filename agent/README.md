@@ -392,7 +392,7 @@ PATH` may only remove from it.
   `session_read`, `session_send` and `session_spawn`, so a session's model can
   find, **read** (the other session's user and assistant text only, never its
   tool output, truncated at 4 KB a message and 32 KB an answer), message and
-  start other sessions on this machine. What happens is the **agents** class (above): on Plan every call is refused, on Ask each is a card, on Allow they run, and on Auto they follow the owner's **Agents** row (Workspace, Agents: Runs runs, Reviewer or You is a card); `session_list` never asks, a spawner and the session it spawned talk freely, and with `--deny agents` none works. A spawned session
+  start other sessions on this machine. What happens is the **agents** class (above): on Plan every call is refused, on Ask each is a card, on Allow they run, and on Auto they follow the owner's **Agents** row (Workspace, Agents: Runs runs, Reviewer or You is a card); `session_list` never asks, a spawner and the session it spawned talk freely, and with `--deny agents` none works. A target in another workspace, a send past the hop limit and a send from a task subagent raise their card on Ask and Auto; on Allow they run without a card (Allow never asks), because a card there would answer itself and a deny would end an unattended run. A spawned session
   inherits its spawner's exceptions, and its word only as Allow (an
   Allow spawner starts an Allow child, any other starts on Ask), never more. There is no
   per-session coordination grant any more: `session.grantCoordination` is a
@@ -403,8 +403,10 @@ PATH` may only remove from it.
   model manage its owner's scheduled actions on this machine, through Cerea
   (a machine call over the link; a Cerea too old for it is named in the
   refusal). Creating one follows the session's Deny / Ask / Allow — the
-  blanket Allow covers it — except from a scheduled run, which always asks;
-  a run pausing or deleting its own schedule needs no card, even on Deny; any other change
+  blanket Allow covers it — except from a scheduled run, where it raises a card
+  on Ask and Auto (the guard against a schedule multiplying itself); on Allow
+  the ask is auto-answered once and the create runs, as every Allow call does.
+  A run pausing or deleting its own schedule needs no card, even on Deny; any other change
   or delete asks on Ask and Auto (on Allow it runs, as every Allow call does). A local `--deny agents` refuses
   all of it. Audited by schedule
   id or name, never the prompt. See [PROTOCOL.md](PROTOCOL.md) §5 "Machine

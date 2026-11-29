@@ -122,7 +122,7 @@ func TestAskRootsGetACardAndAllowRootsGetOnce(t *testing.T) {
 	// Ask: a bash ask is a card, nothing answered.
 	mc, rb, _ := denyMachine(t, permrules.Ask)
 	askFor(mc, "per_1", "bash")
-	time.Sleep(200 * time.Millisecond)
+	waitPending(t, mc, "s1", 1)
 	rb.mu.Lock()
 	n := len(rb.replies)
 	rb.mu.Unlock()

@@ -69,9 +69,9 @@ func TestSelectorS1Allow(t *testing.T) {
 }
 
 // The shell tool's workdir reaches galopin through the tool input (opencode does not
-// put it on the ask): `cat id_rsa` run in a credential folder is a card on Allow,
-// and the same line run in the workspace is not. A line that sends a .env off the
-// machine is a card on Allow too. Against the real opencode.
+// put it on the ask): `cat id_rsa` run in a credential folder runs on Allow, and the
+// same line run in the workspace does too. A line that sends a .env off the machine
+// runs on Allow as well (Allow never asks). Against the real opencode.
 func TestSelectorAllowNeverAsksAndAskReadsTheShellWorkdir(t *testing.T) {
 	r := newPermRig(t, permRigOpts{})
 	home := filepath.Join(r.root, "home")
