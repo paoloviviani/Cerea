@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Desktop app: a menu-bar icon while Cerea runs.** With the window closed on a Mac, the Cerea Connector's icon stays in the menu bar: it shows whether galopin is connected, opens Cerea again, or quits it.
+
 ## v0.67.8 — 2026-11-29
 
 Pins: Cerea `0.67.8` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.

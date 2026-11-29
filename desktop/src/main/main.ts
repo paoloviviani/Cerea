@@ -9,11 +9,13 @@ import {
 	dialog,
 	ipcMain,
 	Menu,
+	nativeImage,
 	protocol,
 	powerMonitor,
 	net,
 	session,
 	shell,
+	Tray,
 	WebContentsView,
 	type IpcMainInvokeEvent,
 	type WebContents,
@@ -74,6 +76,7 @@ import {
 	type Store,
 } from "./profiles.ts";
 import { discoverServer, ServerError } from "./server.ts";
+import { trayLabels, TRAY_OPEN, TRAY_QUIT } from "./trayMenu.ts";
 import {
 	CHANNELS,
 	IpcError,
@@ -224,7 +227,84 @@ function setLogin(enabled: boolean): void {
 const pushState = () => {
 	syncOpenPage();
 	push("state", appState());
+	refreshTray();
 };
+
+// ---- the tray icon (the menu bar on a Mac) --------------------------------------------------
+
+/**
+ * The tray is created once, after the app is ready, and lives as long as the app: on a Mac it stays
+ * when the window is closed, which is how the user sees that Cerea and galopin still run.
+ */
+let tray: Tray | undefined;
+/** The menu as last built, and the text it shows: the menu is rebuilt only when that text changes. */
+let trayMenu: Electron.Menu | undefined;
+let trayShown = "";
+/** The tooltip as set (a Tray has no getter for it). */
+let trayTip = "";
+
+function trayIcon(): Electron.NativeImage {
+	// The Cerea Connector's mark, a 36 px image named @2x (18 pt, the menu bar's size).
+	const img = nativeImage.createFromPath(
+		join(__dirname, "..", "..", "build", "trayTemplate@2x.png")
+	);
+	if (process.platform === "darwin") {
+		// macOS tints a template image for a light or dark menu bar.
+		img.setTemplateImage(true);
+		return img;
+	}
+	return img.resize({ height: 16 });
+}
+
+/** Shows the window, or opens it again when it was closed (the app keeps running on a Mac). */
+function openWindow(): void {
+	if (!app.isReady()) return;
+	if (win && !win.isDestroyed()) {
+		if (win.isMinimized()) win.restore();
+		win.show();
+		win.focus();
+		return;
+	}
+	createWindow().catch((err: unknown) => line(`Could not open the window: ${String(err)}`));
+}
+
+/** Keeps the tray's tooltip and menu to the active profile and galopin's state. */
+function refreshTray(): void {
+	if (!tray || tray.isDestroyed()) return;
+	const p = cur();
+	const l = trayLabels({
+		profile: p?.name,
+		server: p?.server.name,
+		running: galopin?.running ?? false,
+		paired: !!galopin && galopin.paired(),
+	});
+	const shown = `${l.tooltip}\n${l.status}`;
+	if (shown === trayShown) return;
+	trayShown = shown;
+	trayTip = l.tooltip;
+	tray.setToolTip(l.tooltip);
+	trayMenu = Menu.buildFromTemplate([
+		{ label: l.status, enabled: false },
+		{ label: TRAY_OPEN, click: openWindow },
+		{ type: "separator" },
+		{ label: TRAY_QUIT, click: () => app.quit() },
+	]);
+	tray.setContextMenu(trayMenu);
+}
+
+/** Creates the tray once. If the system has no tray (some Linux desktops), the app runs without it. */
+function makeTray(): void {
+	if (tray) return;
+	try {
+		tray = new Tray(trayIcon());
+		// On Windows and Linux a click opens the window; on a Mac a click shows the menu.
+		if (process.platform !== "darwin") tray.on("click", openWindow);
+		refreshTray();
+	} catch (err) {
+		tray = undefined;
+		line(`The menu-bar icon is off: ${err instanceof Error ? err.message : String(err)}`);
+	}
+}
 
 /** What the browser panel shows, told to the server for the model (`openPageOf`): only while open. */
 function syncOpenPage(tabs = panel?.state().tabs ?? []): void {
@@ -1186,6 +1266,14 @@ function testHooks(): void {
 			else if (cmd === "closewindow") win?.close();
 			else if (cmd === "show") win?.show();
 			else if (cmd === "state") process.stdout.write(`STATE ${JSON.stringify(appState())}\n`);
+			else if (cmd === "tray")
+				process.stdout.write(
+					`TRAY ${JSON.stringify({
+						exists: !!tray && !tray.isDestroyed(),
+						tooltip: tray && !tray.isDestroyed() ? trayTip : null,
+						items: trayMenu?.items.filter((i) => i.type !== "separator").map((i) => i.label) ?? [],
+					})}\n`
+				);
 			else if (cmd === "httponly") {
 				// An HttpOnly cookie set in the active Cerea partition, read back the way the window
 				// browser reads the session secret (ADR 0122), and what a page's document.cookie sees.
@@ -1485,6 +1573,7 @@ else {
 		);
 		registerIpc();
 		registerWindowBrowserIpc();
+		makeTray();
 		await createWindow();
 		// A paired computer keeps galopin going while the app is open (the Mac connector app's job).
 		if (galopin.paired() && !TEST) galopin.start();
@@ -1504,10 +1593,7 @@ else {
 	});
 	// macOS: a click on the Dock icon with no window open makes one. createWindow runs again; the IPC
 	// handlers and the app-wide setup were done once in whenReady and are not repeated.
-	app.on("activate", () => {
-		if (!app.isReady() || win) return;
-		createWindow().catch((err: unknown) => line(`Could not open the window: ${String(err)}`));
-	});
+	app.on("activate", openWindow);
 	let quitting = false;
 	app.on("before-quit", (e) => {
 		if (quitting) return;
@@ -1515,6 +1601,8 @@ else {
 		e.preventDefault();
 		quitting = true;
 		flushWidth();
+		tray?.destroy();
+		tray = undefined;
 		void Promise.allSettled([
 			galopin?.stop(),
 			windowBrowser?.dispose(),
