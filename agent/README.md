@@ -405,7 +405,7 @@ PATH` may only remove from it.
   refusal). Creating one follows the session's Deny / Ask / Allow — the
   blanket Allow covers it — except from a scheduled run, which always asks;
   a run pausing or deleting its own schedule needs no card, even on Deny; any other change
-  or delete always asks. A local `--deny agents` refuses
+  or delete asks on Ask and Auto (on Allow it runs, as every Allow call does). A local `--deny agents` refuses
   all of it. Audited by schedule
   id or name, never the prompt. See [PROTOCOL.md](PROTOCOL.md) §5 "Machine
   calls" and §6 "Schedule tools".
