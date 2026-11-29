@@ -5,6 +5,20 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.12 — 2026-11-30
+
+Pins: Cerea `0.67.12` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.12` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. **On computers:** update galopin (the Upgrade button, or the usual command).
+
+- **Agents: a session on Allow never asks.** Cross-workspace `session_read`/`session_send`, a send past the hop limit or from a subagent, and `schedule_create` inside a scheduled run run on Allow, as they did in practice; Ask and Auto keep their cards, and the docs and tests no longer claim a card on Allow.
+- **Agents: one gateway-model rule.** `policy.IsGatewayModel` is the single predicate behind the drive gate, pins and the offer, so a model reached through galopin's proxy is recognised the same way everywhere.
+- **Agents: model choice uses the session's workspace.** Setting a model, saving a schedule or a project profile asks the machine with the folder it belongs to; a refusal now says whether the machine was unreachable, did not offer the model, or policy refused it. An offline machine can still be saved and is checked when it runs.
+- **Browse: refusals and stops are machine codes.** Cerea decides busy / ask-once / stop-for-good on stable codes from the runtime and keeps the sentences for display. One shared ask-and-act path replaces the copied fresh-approval branch, and a stale approval asks once on the page as it is now.
+- **Desktop: dead weight removed.** The unreachable Upgrade IPC path, 224 lines of test-only interpreter out of `main.ts`, three rate limiters folded onto one helper, one redaction implementation, a padded and size-checked tray icon, `.env` ownership preserved (with a warning when it cannot be), and a reproducible runtime bundle.
+- **C192 fixed at the cause:** the proxy test retries when another process takes its port instead of failing the build. C173 (McpAppFrame timing) remains open; it is the only known flake.
+- **ADRs 0123–0125 drafted:** Allow/egress, the desktop app as the only desktop runtime, and gateway model identity.
+
 ## v0.67.11 — 2026-11-29
 
 Pins: Cerea `0.67.11` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
