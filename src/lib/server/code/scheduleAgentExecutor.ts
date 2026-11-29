@@ -140,14 +140,17 @@ registerExecutor({
 					"Choose a machine and workspace, a session (or a new one each run) and a permission mode.",
 			};
 		}
-		const checked = await checkOwnedTarget(userId, target);
+		// An offline machine can be chosen: it cannot be asked, so its names are
+		// taken as given and a model it cannot confirm now is kept (the run checks
+		// it again when it drives it); the run is recorded missed-offline if it is
+		// still away. A machine that answers still refuses policy or an unoffered id.
+		const online = isMachineOnline(target.deviceId);
+		const checked = await checkOwnedTarget(userId, target, { allowUnreachable: true });
 		if (!checked.ok) return checked;
 		const { device } = checked;
 		target.labels.machine = device.name;
 
-		// An offline machine can be chosen: it cannot be asked, so its names are
-		// taken as given and the run is recorded missed-offline if it is still away.
-		if (isMachineOnline(target.deviceId)) {
+		if (online) {
 			const link = new MachineLink(target.deviceId);
 			try {
 				const workspaceName = await workspaceNameOn(link, target.workspaceId);

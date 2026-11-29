@@ -14,7 +14,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import { MachineLink } from "$lib/server/code/machines";
-import { allowsModel, GATEWAY_PROVIDER } from "$lib/server/code/modelPolicy";
+import { allowsModel, isGatewayModel } from "$lib/server/code/modelPolicy";
 import { isCustomModelId } from "$lib/utils/customModelId";
 import {
 	OpError,
@@ -37,22 +37,51 @@ export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<C
 }
 
 /**
+ * Why a check refused a target or a model: the machine's own policy ("policy"), a model it
+ * does not offer ("not-offered"), or a machine that could not be asked ("unreachable").
+ */
+export type ModelRefusal = "policy" | "not-offered" | "unreachable";
+
+/** The user-facing sentence for a refusal. API routes and save paths share it, and say
+ * whose computer it is about. */
+export function modelRefusalMessage(reason: ModelRefusal, subject = "This computer"): string {
+	switch (reason) {
+		case "policy":
+			return `${subject} was enrolled without --allow-free-models.`;
+		case "not-offered":
+			return `${subject} does not offer that model.`;
+		case "unreachable":
+			return `${subject} could not be asked about its models right now; try again when it is online.`;
+	}
+}
+
+/**
  * The checks a target machine passes before anything is stored or sent: it is the caller's own,
  * it is paired, and (when a model is named) the machine may drive that model. The refusals are
  * the same words the schedules API has always used.
+ *
+ * `allowUnreachable` is for save paths (a schedule or a project profile): an offline machine
+ * can still be chosen because it cannot be asked, so a model that cannot be confirmed now is
+ * kept and checked again when it is driven. A policy or not-offered refusal still fails.
  */
 export async function checkOwnedTarget(
 	userId: ObjectId,
-	input: { deviceId: string; modelId?: string }
+	input: { deviceId: string; modelId?: string; workspaceId?: string },
+	options: { allowUnreachable?: boolean } = {}
 ): Promise<{ ok: true; device: CodeDevice } | { ok: false; error: string }> {
 	const device = await ownedDevice(userId, input.deviceId);
 	if (!device) return { ok: false, error: "That computer is not one of yours." };
 	if (device.status !== "paired") return { ok: false, error: "That machine is not paired." };
-	if (
-		input.modelId &&
-		!(await modelDrivable(new MachineLink(device._id.toString()), device, input.modelId))
-	) {
-		return { ok: false, error: "This computer was enrolled without --allow-free-models." };
+	if (input.modelId) {
+		const check = await modelDrivable(
+			new MachineLink(device._id.toString()),
+			device,
+			input.modelId,
+			input.workspaceId
+		);
+		if (!check.ok && !(options.allowUnreachable && check.reason === "unreachable")) {
+			return { ok: false, error: modelRefusalMessage(check.reason) };
+		}
 	}
 	return { ok: true, device };
 }
@@ -63,20 +92,20 @@ export async function checkOwnedTarget(
  * models only through its proxy: Vibe's bare aliases), or a gateway id, or the machine
  * allows free models. A custom model is never driven. The offer is asked from the machine
  * (with the workspace when one is named, else without, as the model lists do), so an id the
- * machine did not offer is refused. An unreachable machine refuses.
+ * machine did not offer is refused. An unreachable machine is refused, and says so.
  */
 export async function modelDrivable(
 	link: MachineLink,
 	device: Pick<CodeDevice, "policy">,
 	modelId: string,
 	workspaceId?: string
-): Promise<boolean> {
-	if (isCustomModelId(modelId)) return false;
-	if (allowsModel(device, { id: modelId })) return true;
+): Promise<{ ok: true } | { ok: false; reason: ModelRefusal }> {
+	if (isCustomModelId(modelId)) return { ok: false, reason: "policy" };
+	if (allowsModel(device, { id: modelId })) return { ok: true };
 	const offer = async (workspaceArgs: { workspaceId?: string }) =>
 		(await link.backendModels(workspaceArgs)).models;
+	let models;
 	try {
-		let models;
 		try {
 			models = await offer(workspaceId ? { workspaceId } : {});
 		} catch (err) {
@@ -84,10 +113,14 @@ export async function modelDrivable(
 			if (!workspaceId || !(err instanceof OpError) || err.code !== "not_found") throw err;
 			models = await offer({});
 		}
-		return models.some((m) => m.id === modelId && m.providerId === GATEWAY_PROVIDER);
 	} catch {
-		return false;
+		return { ok: false, reason: "unreachable" };
 	}
+	const offered = models.find((m) => m.id === modelId);
+	if (!offered) return { ok: false, reason: "not-offered" };
+	// A bare alias has no gateway prefix: only the provider the machine stamped says whether
+	// it bills through the gateway. The same predicate the panel's list uses.
+	return isGatewayModel(offered) ? { ok: true } : { ok: false, reason: "policy" };
 }
 
 /** The name of a workspace on a live machine, or `null` when the machine has no such workspace. */

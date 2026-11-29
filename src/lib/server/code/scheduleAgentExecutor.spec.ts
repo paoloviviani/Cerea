@@ -207,7 +207,11 @@ describe("validateTarget", () => {
 		await expect(make({}, { sessionMode: "new", sessionId: "s1" })).rejects.toMatchObject({
 			status: 400,
 		});
+		// Not offered at all, and offered but outside the gateway: each says its own reason.
 		await expect(make({}, { modelId: "opencode/free" })).rejects.toMatchObject({
+			message: "This computer does not offer that model.",
+		});
+		await expect(make({}, { modelId: "opencode/coder" })).rejects.toMatchObject({
 			message: "This computer was enrolled without --allow-free-models.",
 		});
 		await expect(make({}, { permissionMode: "yolo" })).rejects.toMatchObject({ status: 400 });
@@ -216,8 +220,14 @@ describe("validateTarget", () => {
 	it("accepts an offline machine, with the names the editor gave", async () => {
 		machine.close();
 		await vi.waitFor(() => expect(isMachineOnline(deviceId)).toBe(false));
-		const row = await make({}, { labels: { workspace: "repo (last seen)" } });
+		// A bare alias cannot be confirmed while the machine is away: the save keeps
+		// it (the run checks the offer again when it drives it), it does not fail.
+		const row = await make(
+			{},
+			{ modelId: "bare-alias", labels: { workspace: "repo (last seen)" } }
+		);
 		expect(row.target).toMatchObject({
+			modelId: "bare-alias",
 			labels: { machine: "build box", workspace: "repo (last seen)" },
 		});
 	});

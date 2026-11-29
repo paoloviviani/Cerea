@@ -56,7 +56,11 @@ export async function saveProjectAgentProfile(
 	userId: ObjectId,
 	input: ProjectAgentProfileInput
 ): Promise<{ ok: true; profile: ProjectAgentProfileRow } | { ok: false; error: string }> {
-	const checked = await checkOwnedTarget(userId, input);
+	// An offline machine can be chosen: it cannot be asked, so a model it cannot
+	// confirm now is kept and checked again when the profile is used. A machine
+	// that answers still refuses policy or an unoffered id.
+	const online = isMachineOnline(input.deviceId);
+	const checked = await checkOwnedTarget(userId, input, { allowUnreachable: true });
 	if (!checked.ok) return checked;
 	const { device } = checked;
 	const previous = await getProjectAgentProfile(projectId, userId);
@@ -67,7 +71,7 @@ export async function saveProjectAgentProfile(
 		previous && previous.deviceId === input.deviceId && previous.workspaceId === input.workspaceId
 			? previous.labels.workspace
 			: input.workspaceId;
-	if (isMachineOnline(input.deviceId)) {
+	if (online) {
 		try {
 			const name = await workspaceNameOn(new MachineLink(input.deviceId), input.workspaceId);
 			if (name === null) return { ok: false, error: "That workspace is not on this computer." };

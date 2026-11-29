@@ -117,9 +117,10 @@ async function signInFresh(userId: ObjectId, sessionId: string | undefined): Pro
 async function deviceFor(
 	userId: ObjectId,
 	deviceId: string,
-	modelId?: string
+	modelId?: string,
+	workspaceId?: string
 ): Promise<{ device: CodeDevice } | { error: string }> {
-	const checked = await checkOwnedTarget(userId, { deviceId, modelId });
+	const checked = await checkOwnedTarget(userId, { deviceId, modelId, workspaceId });
 	if (!checked.ok) {
 		return {
 			error:
@@ -267,7 +268,7 @@ async function startSession(
 	const modelId = input.modelId ?? (useProfile ? profile.modelId : undefined);
 	const permissionMode: PermissionStep = useProfile ? profile.permissionMode : "ask";
 
-	const found = await deviceFor(userId, deviceId, modelId);
+	const found = await deviceFor(userId, deviceId, modelId, workspaceId);
 	if ("error" in found) return found;
 	const { device } = found;
 	if (!isMachineOnline(deviceId)) return { error: offline(device) };

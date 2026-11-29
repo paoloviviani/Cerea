@@ -730,12 +730,16 @@ describe("the forwarder over a live machine link", () => {
 		const deviceId = machine.deviceId as string;
 		const { workspace } = await createWorkspace(machine, deviceId);
 		const { agent } = await createSession(machine, deviceId, workspace.id);
-		machine.onOp("backend.models", () => ({
-			models: [
-				{ id: "Inkling-2-Mini", label: "Inkling-2-Mini", providerId: "pystino" },
-				{ id: "free/x", label: "Free", providerId: "opencode" },
-			],
-		}));
+		const offerCalls: Array<{ workspaceId?: string }> = [];
+		machine.onOp("backend.models", (args: { workspaceId?: string }) => {
+			offerCalls.push(args);
+			return {
+				models: [
+					{ id: "Inkling-2-Mini", label: "Inkling-2-Mini", providerId: "pystino" },
+					{ id: "free/x", label: "Free", providerId: "opencode" },
+				],
+			};
+		});
 		const setModelCalls: unknown[] = [];
 		machine.onOp("session.setModel", (args: unknown) => {
 			setModelCalls.push(args);
@@ -767,6 +771,10 @@ describe("the forwarder over a live machine link", () => {
 		expect((await switchTo("free/x")).status).toBe(403);
 		expect((await switchTo("never-offered")).status).toBe(403);
 		expect(setModelCalls).toEqual([{ sessionId: agent.id, modelId: "Inkling-2-Mini" }]);
+		// Every offer is asked for the session's own workspace — the set-model route
+		// included, which learned it from the session.
+		expect(offerCalls.length).toBeGreaterThan(0);
+		expect(offerCalls.every((call) => call.workspaceId === workspace.id)).toBe(true);
 		machine.close();
 	});
 
@@ -854,6 +862,15 @@ describe("the forwarder over a live machine link", () => {
 	it("forwards the composer's ?workspace= to the machine's model and mode lists", async () => {
 		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
 		const deviceId = machine.deviceId as string;
+		// The fake machine answers a named workspace (and refuses an unknown one), so
+		// the assertion below is the workspace really reaching it.
+		machine.model.workspaces.push({
+			id: "ws-42",
+			name: "composer",
+			path: "/work/composer",
+			createdAt: new Date().toISOString(),
+			isGitRepo: true,
+		});
 		const modelCalls: unknown[] = [];
 		const modeCalls: unknown[] = [];
 		machine.onOp("backend.models", (args: unknown) => {

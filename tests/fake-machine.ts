@@ -1032,8 +1032,17 @@ export class FakeMachine {
 				return { commands: model.commands ?? [] };
 			case "session.command":
 				return {};
-			case "backend.models":
+			case "backend.models": {
+				// The real machine answers for a named workspace, and an unknown one
+				// is a not_found the caller retries once without (as the model lists
+				// do). Stand that in, so a caller that forgets the workspace cannot
+				// pass here by the fake ignoring its arguments.
+				const workspaceId = (args as { workspaceId?: string } | undefined)?.workspaceId;
+				if (workspaceId !== undefined && !model.workspaces.some((w) => w.id === workspaceId)) {
+					throw new OpError("not_found", `no such workspace "${workspaceId}"`);
+				}
 				return { models: model.models };
+			}
 			// The real galopin validates the same way (PROTOCOL.md §6 "Delegate
 			// profiles"): name pattern, at most 32, each model one it offers, the
 			// default one of the profiles; a refusal changes nothing.

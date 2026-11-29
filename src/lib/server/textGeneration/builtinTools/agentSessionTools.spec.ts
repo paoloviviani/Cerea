@@ -415,7 +415,19 @@ describe("agent_start", () => {
 		expect(ops("session.create")).toHaveLength(0);
 	});
 
-	it("refuses a model the machine may not drive", async () => {
+	it("refuses a model the machine may not drive, and says which reason", async () => {
+		// Offered, but outside the gateway: the policy refusal.
+		expect(
+			errorOf(
+				await run(AGENT_START_TOOL_NAME, {
+					deviceId,
+					workspaceId: "ws1",
+					prompt: "x",
+					modelId: "opencode/coder",
+				})
+			)
+		).toContain("--allow-free-models");
+		// Not offered at all: its own, honest reason.
 		expect(
 			errorOf(
 				await run(AGENT_START_TOOL_NAME, {
@@ -425,7 +437,7 @@ describe("agent_start", () => {
 					modelId: "opencode/free-thing",
 				})
 			)
-		).toContain("--allow-free-models");
+		).toContain("does not offer that model");
 	});
 
 	it("refuses with the sign-in hint when the sign-in is older than 7 days, and does nothing", async () => {

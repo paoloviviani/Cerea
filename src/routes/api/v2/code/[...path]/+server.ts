@@ -44,7 +44,7 @@ import { getPairedDevice, requireCodeAgents } from "$lib/server/codeDevices";
 import { sessionAuthFresh } from "$lib/server/code/stepUp";
 import { mintTerminalTicket } from "$lib/server/code/terminalTickets";
 import { filterModels } from "$lib/server/code/modelPolicy";
-import { modelDrivable } from "$lib/server/code/agentSessions";
+import { modelDrivable, modelRefusalMessage } from "$lib/server/code/agentSessions";
 import { buildHandoffHistory } from "$lib/server/code/handoff";
 import { logger } from "$lib/server/logger";
 import { promptAttachments } from "$lib/server/code/promptAttachments";
@@ -1388,11 +1388,9 @@ export const POST: RequestHandler = async (event) => {
 		if (!parsed.success) {
 			error(400, "Expected { workspaceId, provider?, posture?, modeId?, modelId?, title? }.");
 		}
-		if (
-			parsed.data.modelId &&
-			!(await modelDrivable(link, device, parsed.data.modelId, parsed.data.workspaceId))
-		) {
-			error(403, "This computer was enrolled without --allow-free-models.");
+		if (parsed.data.modelId) {
+			const check = await modelDrivable(link, device, parsed.data.modelId, parsed.data.workspaceId);
+			if (!check.ok) error(403, modelRefusalMessage(check.reason));
 		}
 		const { session } = await callOp(() =>
 			link.sessionCreate({
@@ -1526,16 +1524,21 @@ export const POST: RequestHandler = async (event) => {
 				? link
 				: new MachineLink(targetDevice._id.toString());
 
-		if (
-			parsed.data.modelId &&
-			!(await modelDrivable(targetLink, targetDevice, parsed.data.modelId))
-		) {
-			error(403, "The target computer was enrolled without --allow-free-models.");
-		}
-
 		const { session: sourceSession } = await callOp(() =>
 			link.sessionGet({ sessionId: sourceSessionId })
 		);
+		// The child lands in the requested workspace, else the source session's: the
+		// model is checked against that workspace's offer, as the panel's lists are.
+		const childWorkspaceId = parsed.data.workspaceId ?? sourceSession.workspaceId;
+		if (parsed.data.modelId) {
+			const check = await modelDrivable(
+				targetLink,
+				targetDevice,
+				parsed.data.modelId,
+				childWorkspaceId
+			);
+			if (!check.ok) error(403, modelRefusalMessage(check.reason, "The target computer"));
+		}
 
 		if (
 			parsed.data.native &&
@@ -1644,12 +1647,14 @@ export const POST: RequestHandler = async (event) => {
 		const parsed = modelSchema.safeParse(body);
 		if (!parsed.success) error(400, "Expected { modelId: string | null }.");
 		if (parsed.data.modelId) {
-			if (!(await modelDrivable(link, device, parsed.data.modelId))) {
-				error(403, "This computer was enrolled without --allow-free-models.");
-			}
+			const sessionId = decodeURIComponent(modelMatch[1]);
+			// The offer is per workspace: check the model against the session's own.
+			const { session } = await callOp(() => link.sessionGet({ sessionId }));
+			const check = await modelDrivable(link, device, parsed.data.modelId, session.workspaceId);
+			if (!check.ok) error(403, modelRefusalMessage(check.reason));
 			await callOp(() =>
 				link.sessionSetModel({
-					sessionId: decodeURIComponent(modelMatch[1]),
+					sessionId,
 					modelId: parsed.data.modelId as string,
 				})
 			);

@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { collections, ready } from "$lib/server/database";
 import { cleanupTestData, createTestUser } from "$lib/server/api/__tests__/testHelpers";
 import { testRequest } from "$lib/server/__tests__/testRequest";
-import { acceptMachineConnection } from "$lib/server/code/machines";
+import { acceptMachineConnection, isMachineOnline } from "$lib/server/code/machines";
 import type { MachinePrincipal } from "$lib/server/code/machineAuth";
 import { PATCH as devicesPATCH } from "../../../code/devices/+server";
 import { DELETE as deleteProject } from "../+server";
@@ -289,6 +289,14 @@ describe("/api/v2/projects/[id]/agent-profile", () => {
 		expect(await status({ deviceId: ownerMachine.deviceId })).toBe(400);
 		expect(await status(valid(ownerMachine, { modelId: "opencode/free" }))).toBe(400);
 		expect(await collections.projectAgentProfiles.countDocuments({})).toBe(0);
+	});
+
+	it("keeps a profile for an offline machine, including a model it cannot confirm now", async () => {
+		ownerMachine.close();
+		await vi.waitFor(() => expect(isMachineOnline(ownerMachine.deviceId as string)).toBe(false));
+		const res = await put(ownerLocals, valid(ownerMachine, { modelId: "bare-alias" }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ modelId: "bare-alias", workspaceId: "ws1" });
 	});
 
 	it("is erased with the project, every member's included", async () => {
