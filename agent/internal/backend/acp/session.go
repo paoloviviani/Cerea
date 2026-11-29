@@ -234,6 +234,10 @@ type registry struct {
 
 	capsMu sync.Mutex
 	caps   map[string]workspaceCaps
+	// lastCaps is the key setCaps last filled: a workspace with no caps of its own
+	// (no session has been opened in it yet) answers with these, the same engine's
+	// models and modes for another folder on this machine.
+	lastCaps string
 }
 
 type workspaceCaps struct {
@@ -321,10 +325,25 @@ func (r *registry) setCaps(workspaceDir string, c workspaceCaps) {
 	}
 	r.capsMu.Lock()
 	r.caps[workspaceDir] = c
+	r.lastCaps = workspaceDir
 	r.capsMu.Unlock()
 }
 
+// getCaps is the caps for workspaceDir, or, when none were filled for it yet, the
+// caps of the workspace filled last (see lastCaps). Both are this backend's own: a
+// registry belongs to one engine process.
 func (r *registry) getCaps(workspaceDir string) workspaceCaps {
+	r.capsMu.Lock()
+	defer r.capsMu.Unlock()
+	if c, ok := r.caps[workspaceDir]; ok {
+		return c
+	}
+	return r.caps[r.lastCaps]
+}
+
+// ownCaps is workspaceDir's own caps only, with no fallback: the update path
+// copies them before it changes one of them.
+func (r *registry) ownCaps(workspaceDir string) workspaceCaps {
 	r.capsMu.Lock()
 	defer r.capsMu.Unlock()
 	return r.caps[workspaceDir]

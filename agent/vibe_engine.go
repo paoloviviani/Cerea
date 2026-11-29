@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"galopin/internal/backend"
 	backendacp "galopin/internal/backend/acp"
 	"galopin/internal/policy"
 	"galopin/packaging"
@@ -304,6 +305,60 @@ func readVibeModels(path string) (map[string]int, error) {
 	return out, nil
 }
 
+// vibeConfiguredModels is the model list galopin wrote into the Vibe home's config.toml
+// ([[models]] blocks, as writeVibeEngineConfig writes them): the id is the alias Vibe
+// selects a model by, the label its display name (the id when there is none). The
+// active model is the one the config names first. Read back from the file, so it is
+// what Vibe itself was given. An absent or unreadable file is no models.
+func vibeConfiguredModels(home string) []backend.Model {
+	body, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return nil
+	}
+	var out []backend.Model
+	var cur *backend.Model
+	active := ""
+	flush := func() {
+		if cur != nil && cur.ID != "" {
+			if cur.Label == "" {
+				cur.Label = cur.ID
+			}
+			out = append(out, *cur)
+		}
+		cur = nil
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "[[models]]" {
+			flush()
+			cur = &backend.Model{}
+			continue
+		}
+		if strings.HasPrefix(line, "active_model = ") && cur == nil {
+			active, _ = strconv.Unquote(strings.TrimPrefix(line, "active_model = "))
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "alias = "):
+			cur.ID, _ = strconv.Unquote(strings.TrimPrefix(line, "alias = "))
+		case strings.HasPrefix(line, "display_name = "):
+			cur.Label, _ = strconv.Unquote(strings.TrimPrefix(line, "display_name = "))
+		case strings.HasPrefix(line, "max_context_length = "):
+			cur.ContextWindow, _ = strconv.Atoi(strings.TrimPrefix(line, "max_context_length = "))
+		case line == "supports_images = true":
+			cur.Images = true
+		}
+	}
+	flush()
+	for i := range out {
+		out[i].IsDefault = out[i].ID == active
+	}
+	return out
+}
+
 // vibeStripPrefixes are the inherited environment variables that would hand Vibe
 // another provider's credentials or configuration (VIBE_* variables override its
 // config file, so they go too); the engine's provider is galopin's proxy.
@@ -428,6 +483,7 @@ func startVibeBackend(ctx context.Context, opts *runOptions, credsPath, stateDir
 		// (3.1.3; see internal/backend/acp/rewind.go).
 		Rewind: true, Fork: true, Subagents: true,
 		ModelEfforts:  func() map[string][]string { return efforts },
+		Models:        func() []backend.Model { return vibeConfiguredModels(home) },
 		BeforeSession: vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf),
 		AfterSession:  func() { removeVibeInstructions(home, logf) },
 		// /reload re-reads the instructions file, which only holds a workspace\'s text while

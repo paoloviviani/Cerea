@@ -534,9 +534,11 @@
 		}
 		// Both lists at once; each failure stays its own, and the composer's pill (modes and
 		// models together) never shows one list a beat before the other.
+		// The open session's folder: an ACP engine lists its models for that folder.
+		const folder = agent?.workspaceId ?? workspaceId;
 		const [modesResult, modelsResult] = await Promise.allSettled([
-			listProviderModes(deviceId, provider),
-			listProviderModels(deviceId, provider),
+			listProviderModes(deviceId, provider, folder),
+			listProviderModels(deviceId, provider, folder),
 		]);
 		if (modesResult.status === "fulfilled") {
 			modes = modesResult.value.modes;

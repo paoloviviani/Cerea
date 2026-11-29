@@ -329,13 +329,20 @@ export type EnrollmentCheck = "ok" | "expired" | "unreachable";
 
 /** The backend's modes — its own permission vocabulary (opencode: plan,
  * build, …), as the machine lists it. */
+/** `&workspace=<id>` when a workspace is named: an engine lists what it knows for
+ * that folder first (ACP engines answer per folder), and none otherwise. */
+function workspaceQuery(workspaceId?: string): string {
+	return workspaceId ? `&workspace=${encodeURIComponent(workspaceId)}` : "";
+}
+
 export async function listProviderModes(
 	deviceId: string,
-	provider: string
+	provider: string,
+	workspaceId?: string
 ): Promise<{ modes: CodeProviderMode[] }> {
 	return unwrap(
 		await fetch(
-			`${root()}/v1/providers/${encodeURIComponent(provider)}/modes?device=${encodeURIComponent(deviceId)}`
+			`${root()}/v1/providers/${encodeURIComponent(provider)}/modes?device=${encodeURIComponent(deviceId)}${workspaceQuery(workspaceId)}`
 		)
 	);
 }
@@ -343,11 +350,12 @@ export async function listProviderModes(
 /** The provider's models, as the daemon reports them (selectable only). */
 export async function listProviderModels(
 	deviceId: string,
-	provider: string
+	provider: string,
+	workspaceId?: string
 ): Promise<{ models: CodeProviderModel[]; hidden?: number }> {
 	return unwrap(
 		await fetch(
-			`${root()}/v1/providers/${encodeURIComponent(provider)}/models?device=${encodeURIComponent(deviceId)}`
+			`${root()}/v1/providers/${encodeURIComponent(provider)}/models?device=${encodeURIComponent(deviceId)}${workspaceQuery(workspaceId)}`
 		)
 	);
 }
