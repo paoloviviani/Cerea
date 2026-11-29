@@ -5,14 +5,17 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.67.9 — 2026-11-29
 
-- **The Cerea connector app is retired.** On a Mac, use the Cerea desktop app (it runs galopin and stays in the menu bar when its window is closed). Releases no longer carry the connector. galopin on servers is unchanged. If you installed the connector, quit it from the menu bar, then delete "Cerea connector.app" from Applications and ~/Library/LaunchAgents/org.cerea.connector.plist.
+Pins: Cerea `0.67.9` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.9` (or `git pull`), then `./configure --check`, then
 
-- **Desktop app: a one-line installer for Macs.** Every release now carries `Cerea-Desktop-PREVIEW-install-macos.sh`: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` downloads the build for the Mac's chip, checks its checksum, installs it in Applications (profiles and pairings kept) and clears the quarantine flag, so macOS does not ask before the first start. Run it again to update.
-- **Desktop app: the app is the only thing running on a desktop.** Closing its window leaves Cerea in the menu bar or system tray, with galopin inside it and almost no energy use; quit it from the icon. The "Keep galopin running in the background" option is gone, and a background galopin service left by it is removed when the app starts.
-- **Desktop app: another galopin on this computer is shown.** A galopin started in a terminal or as a service is listed in the galopin tab with a warning, and in the tray's status line; "Stop it" stops that copy after a confirmation, then the app's galopin starts.
-- Once a computer is paired, Cerea starts at login in the menu bar or system tray, so it stays reachable; turn it off in the app's settings.
+- **The Cerea connector app is retired.** On a Mac the Cerea desktop app runs galopin and stays in the menu bar while its window is closed. Releases no longer carry the connector, and galopin on servers is unchanged. On a Mac the app asks once whether to remove the old connector: "Remove it" stops its LaunchAgent, deletes it, moves "Cerea connector.app" to the Trash and removes the galopin service it installed; "Keep it" is remembered. `galopin service install` on a Mac refuses while the connector's LaunchAgent is still there.
+- **Desktop app: the app is the only galopin runtime on a desktop.** Closing its window leaves Cerea in the menu bar or system tray, with galopin inside it and almost no energy use; quit it from the icon. A background galopin service left by "Keep galopin running in the background" is no longer removed silently: the app asks once, "Remove it" (the default) or "Keep it" (remembered, and the other-galopin warning then applies). "Start Cerea at login instead", checked by default, turns the login item on when the service is removed.
+- **Desktop app on Linux without a system tray.** Some Linux desktops (GNOME without the AppIndicator extension) have no tray host, so an icon could not show. The app checks for one and, without it, runs without an icon: closing the window quits Cerea, as before, and a start at login shows the window. The galopin tab says so in one line.
+- **Desktop app: start at login is set at pairing.** Once a computer is paired in this version, Cerea starts at login, so it stays reachable; turn it off in the app's settings and it stays off. Computers paired before this version keep their current setting.
+- **Desktop app: opening Cerea again opens the window.** Launching it while it runs (or clicking its Dock icon or menu-bar icon) shows the window, and creates it when it was closed.
+- **Desktop app: another galopin on this computer is shown.** A galopin started in a terminal or as a service is listed in the galopin tab with a warning, and in the tray's status line; a copy the retired connector app started is labelled so. "Stop it" stops that copy after a confirmation, then the app's galopin starts. If a background service restarted it, the app says so and offers to remove the service, instead of reporting "Stopped". `galopin launch` and tools that merely run something named galopin are not mistaken for it.
 
 ## v0.67.8 — 2026-11-29
 
