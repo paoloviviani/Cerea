@@ -78,6 +78,7 @@
 	"code.composer.model_prefix": "[Ḿóďéľ:]",
 	"code.composer.model_refused": "[Ťȟé ďáéḿóń ŕéƒúśéď ťȟé ḿóďéľ.]",
 	"code.composer.models_failed": "[Ćóúľď ńóť ľóáď ḿóďéľś]",
+	"code.composer.models_failed_copy": "[Ćóþý]",
 	"code.composer.models_hidden": [
 		{
 			"declarations": [

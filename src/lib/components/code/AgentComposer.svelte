@@ -100,6 +100,7 @@
 	import PermissionsDialog from "./PermissionsDialog.svelte";
 	import type { AutoSetup } from "$lib/utils/autoApproval";
 	import IconShield from "~icons/lucide/shield";
+	import CopyToClipBoardBtn from "$lib/components/CopyToClipBoardBtn.svelte";
 	import { clearSentComposerDraft, codeDraftKey } from "$lib/utils/composerDraft";
 
 	interface Props {
@@ -921,6 +922,15 @@
 				: "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200",
 		].join(" ");
 	const chevronClass = "size-3 opacity-70";
+	/** The models-failure reason, shown on demand under its button. Capped so a
+	 *  long backend error cannot fill the composer; the full text stays in `title`. */
+	const MODELS_REASON_MAX = 300;
+	let modelsReasonOpen = $state(false);
+	const modelsFailureText = $derived(
+		modelsFailure && modelsFailure.length > MODELS_REASON_MAX
+			? `${modelsFailure.slice(0, MODELS_REASON_MAX - 1)}…`
+			: modelsFailure
+	);
 	const menuContentClass =
 		"z-50 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100";
 	const menuItemClass =
@@ -1240,7 +1250,7 @@
      Outside ChatInput's scrollable toolbar row, so on mobile nothing
      masks any of it. -->
 <div
-	class="mt-1.5 flex h-5 items-center gap-1.5 self-stretch px-0.5 text-xs whitespace-nowrap text-gray-400/90 max-md:mb-2"
+	class="relative mt-1.5 flex h-5 items-center gap-1.5 self-stretch px-0.5 text-xs whitespace-nowrap text-gray-400/90 max-md:mb-2"
 >
 	<!-- The model/effort pill: the chat composer's own `ModelEffortPicker`,
 	     rendered exactly as chat renders it below its composer — the
@@ -1249,9 +1259,32 @@
 	     The daemon's loading and failure states keep the quiet-text look
 	     too. Only the machine-policy footer differs from chat's. -->
 	{#if modelsFailure}
-		<span class="text-xs whitespace-nowrap text-gray-400/90 opacity-60" title={modelsFailure}>
+		<!-- The reason was only a tooltip, and the desktop app shows none. The
+		     text is a button that opens the reason beside it; the title stays. -->
+		<button
+			type="button"
+			class="cursor-pointer text-xs whitespace-nowrap text-gray-400/90 opacity-60 hover:opacity-100"
+			title={modelsFailure}
+			aria-expanded={modelsReasonOpen}
+			onclick={() => (modelsReasonOpen = !modelsReasonOpen)}
+		>
 			{m["code.composer.models_failed"]()}
-		</span>
+		</button>
+		{#if modelsReasonOpen}
+			<div
+				role="note"
+				class="absolute top-full left-0 z-50 mt-1 flex max-w-[min(24rem,calc(100vw-2rem))] flex-col items-start gap-1.5 rounded-xl border border-gray-200 bg-white/95 p-2.5 text-xs whitespace-normal text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+			>
+				<p class="w-full min-w-0 break-words select-text">{modelsFailureText}</p>
+				<CopyToClipBoardBtn
+					value={modelsFailureText ?? ""}
+					showTooltip={false}
+					classNames="cursor-pointer rounded-md px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+				>
+					{m["code.composer.models_failed_copy"]()}
+				</CopyToClipBoardBtn>
+			</div>
+		{/if}
 	{:else if models !== null && !models.length}
 		<span class="text-xs whitespace-nowrap text-gray-400/90 opacity-60">
 			{m["code.composer.no_models"]()}
