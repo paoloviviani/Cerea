@@ -482,10 +482,13 @@ func startVibeBackend(ctx context.Context, opts *runOptions, credsPath, stateDir
 		// Vibe's own rewind (_rewind/to), fork (session/fork) and subagent reports over ACP
 		// (3.1.3; see internal/backend/acp/rewind.go).
 		Rewind: true, Fork: true, Subagents: true,
-		ModelEfforts:  func() map[string][]string { return efforts },
-		Models:        func() []backend.Model { return vibeConfiguredModels(home) },
-		BeforeSession: vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf),
-		AfterSession:  func() { removeVibeInstructions(home, logf) },
+		ModelEfforts: func() map[string][]string { return efforts },
+		Models:       func() []backend.Model { return vibeConfiguredModels(home) },
+		// Vibe's models all go through galopin's own proxy to the gateway (config.toml's
+		// provider "galopin"): they are gateway models, whatever their aliases are.
+		ModelProviderID: policy.GatewayProviderID,
+		BeforeSession:   vibeBeforeSession(home, pol.ProjectConfigAllowed(), protect, logf),
+		AfterSession:    func() { removeVibeInstructions(home, logf) },
 		// /reload re-reads the instructions file, which only holds a workspace\'s text while
 		// that workspace\'s session opens.
 		HiddenCommands: []string{"reload"},

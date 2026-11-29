@@ -145,7 +145,7 @@ func (b *Backend) handleNotify(method string, params json.RawMessage) {
 	case "usage_update":
 		b.handleUsageUpdate(st, upd)
 	case "config_option_update":
-		b.applyConfig(st.workspaceDir, st, parseSessionConfig(upd))
+		b.applyConfig(st.workspaceDir, st, parseSessionConfig(upd, b.cfg.ModelProviderID))
 		st.mu.Lock()
 		sess := st.toSession(b.ID())
 		workspaceDir := st.workspaceDir

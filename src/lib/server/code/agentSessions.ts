@@ -47,7 +47,7 @@ export async function checkOwnedTarget(
 	const device = await ownedDevice(userId, input.deviceId);
 	if (!device) return { ok: false, error: "That computer is not one of yours." };
 	if (device.status !== "paired") return { ok: false, error: "That machine is not paired." };
-	if (input.modelId && !allowsModel(device, input.modelId)) {
+	if (input.modelId && !allowsModel(device, { id: input.modelId })) {
 		return { ok: false, error: "This computer was enrolled without --allow-free-models." };
 	}
 	return { ok: true, device };

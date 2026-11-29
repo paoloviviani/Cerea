@@ -331,7 +331,7 @@ func (b *Backend) Fork(ctx context.Context, workspaceDir, sessionID, messageID, 
 		return backend.Session{}, fmt.Errorf("acp: session/fork: no sessionId in the answer")
 	}
 	id := getStr(m, "sessionId")
-	cfg := parseSessionConfig(m)
+	cfg := parseSessionConfig(m, b.cfg.ModelProviderID)
 	child := b.reg.getOrCreate(id, workspaceDir)
 	child.mu.Lock()
 	child.title = title

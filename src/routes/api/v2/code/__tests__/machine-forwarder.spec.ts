@@ -786,6 +786,26 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	it("shows a Vibe model that the machine stamps with the gateway provider, and hides a free one", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		// Vibe's ids are bare aliases: only the providerId says they go through the gateway.
+		machine.onOp("backend.models", () => ({
+			models: [
+				{ id: "Inkling-2-Mini", label: "Inkling-2-Mini", providerId: "pystino", isDefault: true },
+				{ id: "my/paolo-code", label: "my/paolo-code", providerId: "pystino" },
+				{ id: "free/x", label: "Free", providerId: "opencode" },
+			],
+		}));
+
+		const models = await providerList(VIBE_BACKEND.id, "models", deviceId);
+		expect(models.status).toBe(200);
+		const listed = await parse<{ models: Array<{ id: string }>; hidden: number }>(models);
+		expect(listed.models.map((m) => m.id)).toEqual(["Inkling-2-Mini", "my/paolo-code"]);
+		expect(listed.hidden).toBe(1);
+		machine.close();
+	});
+
 	it("forwards the composer's ?workspace= to the machine's model and mode lists", async () => {
 		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
 		const deviceId = machine.deviceId as string;

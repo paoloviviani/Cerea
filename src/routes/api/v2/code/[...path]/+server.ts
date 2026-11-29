@@ -1387,7 +1387,7 @@ export const POST: RequestHandler = async (event) => {
 		if (!parsed.success) {
 			error(400, "Expected { workspaceId, provider?, posture?, modeId?, modelId?, title? }.");
 		}
-		if (parsed.data.modelId && !allowsModel(device, parsed.data.modelId)) {
+		if (parsed.data.modelId && !allowsModel(device, { id: parsed.data.modelId })) {
 			error(403, "This computer was enrolled without --allow-free-models.");
 		}
 		const { session } = await callOp(() =>
@@ -1522,7 +1522,7 @@ export const POST: RequestHandler = async (event) => {
 				? link
 				: new MachineLink(targetDevice._id.toString());
 
-		if (parsed.data.modelId && !allowsModel(targetDevice, parsed.data.modelId)) {
+		if (parsed.data.modelId && !allowsModel(targetDevice, { id: parsed.data.modelId })) {
 			error(403, "The target computer was enrolled without --allow-free-models.");
 		}
 
@@ -1637,7 +1637,7 @@ export const POST: RequestHandler = async (event) => {
 		const parsed = modelSchema.safeParse(body);
 		if (!parsed.success) error(400, "Expected { modelId: string | null }.");
 		if (parsed.data.modelId) {
-			if (!allowsModel(device, parsed.data.modelId)) {
+			if (!allowsModel(device, { id: parsed.data.modelId })) {
 				error(403, "This computer was enrolled without --allow-free-models.");
 			}
 			await callOp(() =>

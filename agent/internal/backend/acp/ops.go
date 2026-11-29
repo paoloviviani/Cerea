@@ -139,7 +139,7 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceDir string, opts b
 		}
 		return backend.Session{}, fmt.Errorf("acp: session/new: response carried no sessionId")
 	}
-	cfg := parseSessionConfig(m)
+	cfg := parseSessionConfig(m, b.cfg.ModelProviderID)
 	curMode, curModel := cfg.modeID, cfg.modelID
 	curMode = b.assertMode(ctx, id, curMode)
 	b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
@@ -580,7 +580,7 @@ func (b *Backend) applyConfigResult(workspaceDir string, st *sessionState, raw j
 	if json.Unmarshal(raw, &m) != nil {
 		return
 	}
-	b.applyConfig(workspaceDir, st, parseSessionConfig(m))
+	b.applyConfig(workspaceDir, st, parseSessionConfig(m, b.cfg.ModelProviderID))
 }
 
 // applyConfig records a session's selectors from a configOptions list (an
@@ -677,6 +677,9 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 		// No session has reported models yet (the composer asks before one exists): the
 		// engine's own list, when it has one (Vibe: the models galopin wrote for it).
 		models = append([]backend.Model(nil), b.cfg.Models()...)
+		for i := range models {
+			models[i].ProviderID = b.cfg.ModelProviderID
+		}
 	}
 	var efforts map[string][]string
 	if b.cfg.Efforts && b.cfg.ModelEfforts != nil {
@@ -807,7 +810,7 @@ func (b *Backend) openSession(ctx context.Context, workspaceDir string, st *sess
 	}
 	var m map[string]any
 	if json.Unmarshal(raw, &m) == nil {
-		cfg := parseSessionConfig(m)
+		cfg := parseSessionConfig(m, b.cfg.ModelProviderID)
 		curMode := b.assertMode(ctx, sessionID, cfg.modeID)
 		b.reg.setCaps(workspaceDir, workspaceCaps{modes: b.visibleModes(cfg.modes), models: cfg.models})
 		st.mu.Lock()
