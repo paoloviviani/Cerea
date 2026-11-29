@@ -115,6 +115,9 @@ documentation, kept as written and not part of the site.
 7. **Docs in the same change.** Behaviour visible to users goes in `docs/`; a
    contract change goes in `agent/PROTOCOL.md`; a non-obvious design decision
    goes in AGENTS.md or its `docs/dev/` page. Build the docs with `--strict`.
+   A decision that changes a security boundary, the runtime architecture or a
+   wire contract gets a draft ADR in `docs/dev/` in the same PR; the owner
+   moves it to `ai-stack/docs/adr`.
 8. **Commit** with a message that says _why_ (the bug, the rejected
    alternative), not a list of files.
 9. **Merge**: `git switch main && git pull --ff-only && git merge --no-ff <branch>`,
