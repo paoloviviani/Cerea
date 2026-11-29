@@ -183,11 +183,29 @@ func TestLaunchWarnsOnVersionMismatch(t *testing.T) {
 }
 
 func TestEnsureProxyStartsAndStopsThenReuses(t *testing.T) {
-	r := newLaunchRig(t, 0, "x")
 	logf := func(string, ...any) {}
-	stop1, reused1, err := ensureProxy(r.creds_, r.creds, r.port, logf)
-	if err != nil || reused1 {
-		t.Fatalf("first: reused=%v err=%v, want a fresh in-process proxy", reused1, err)
+	// itFreePort closes its listener before returning, so another process on
+	// the machine can take the port in the gap before ensureProxy binds it.
+	// That is not a property of the proxy: pick another port and start over.
+	var r *launchRig
+	var stop1 func()
+	var reused1 bool
+	for attempt := 1; ; attempt++ {
+		r = newLaunchRig(t, 0, "x")
+		var err error
+		stop1, reused1, err = ensureProxy(r.creds_, r.creds, r.port, logf)
+		if err == nil {
+			break
+		}
+		if !strings.Contains(err.Error(), "is in use and is not this machine's galopin proxy") {
+			t.Fatalf("first: reused=%v err=%v, want a fresh in-process proxy", reused1, err)
+		}
+		if attempt == 10 {
+			t.Fatalf("first: the free port was taken by another process %d times: %v", attempt, err)
+		}
+	}
+	if reused1 {
+		t.Fatalf("first: reused=%v, want a fresh in-process proxy", reused1)
 	}
 	// a second launcher while the first runs reuses it: never two on the port
 	stop2, reused2, err := ensureProxy(r.creds_, r.creds, r.port, logf)
