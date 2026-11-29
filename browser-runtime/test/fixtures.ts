@@ -176,6 +176,54 @@ box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.dataset.ente
 				)
 			);
 		}
+		if (p === "/drop") {
+			// A field that clears what was typed unless the text came from key events: a plain
+			// `fill` sends an input event with no keydown before it, so the value is wiped.
+			return send(
+				200,
+				page(
+					"Drop",
+					`<h1>Drop</h1><label>Drop field <input id="drop" name="drop" type="text"></label>
+<script>
+const box = document.getElementById("drop");
+let keyed = false;
+box.addEventListener("keydown", () => { keyed = true; });
+box.addEventListener("input", () => { if (!keyed) box.value = ""; keyed = false; });
+</script>`
+				)
+			);
+		}
+		if (p === "/mask") {
+			// A date mask: a typed ISO date is rewritten to day/month/year as it is entered.
+			return send(
+				200,
+				page(
+					"Mask",
+					`<h1>Mask</h1><label>Departure date <input id="date" name="date" type="text" placeholder="DD/MM/YYYY"></label>
+<script>
+const box = document.getElementById("date");
+box.addEventListener("input", () => {
+  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(box.value.trim());
+  if (m) box.value = m[3] + "/" + m[2] + "/" + m[1];
+});
+</script>`
+				)
+			);
+		}
+		if (p === "/secret") {
+			// Two password fields: one keeps what is typed, the other keeps only 8 characters.
+			return send(
+				200,
+				page(
+					"Secret",
+					`<h1>Secret</h1><label>Vault word <input id="vault" name="vault" type="password"></label>
+<label>Short pin <input id="pin" name="pin" type="password"></label>
+<script>
+document.getElementById("pin").addEventListener("input", (e) => { e.target.value = e.target.value.slice(0, 8); });
+</script>`
+				)
+			);
+		}
 		if (p === "/login") {
 			return send(
 				200,
