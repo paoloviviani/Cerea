@@ -837,6 +837,51 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	it("retries a model list without the workspace when the machine does not know it", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const modelCalls: unknown[] = [];
+		machine.onOp("backend.models", (args: { workspaceId?: string }) => {
+			modelCalls.push(args);
+			if (args.workspaceId) throw new OpError("not_found", "workspace not found");
+			return { models: [{ id: "pystino/devstral", label: "Devstral", providerId: "pystino" }] };
+		});
+		const res = await testRequest(forwarderGET, {
+			method: "GET",
+			path: `/api/v2/code/v1/providers/${encodeURIComponent(VIBE_BACKEND.id)}/models?device=${deviceId}&workspace=ws-gone`,
+			locals: user.locals,
+			params: { path: `v1/providers/${VIBE_BACKEND.id}/models` },
+		});
+		expect(res.status).toBe(200);
+		expect(await parse<{ models: Array<{ id: string }> }>(res)).toMatchObject({
+			models: [{ id: "pystino/devstral" }],
+		});
+		expect(modelCalls).toEqual([
+			{ backend: VIBE_BACKEND.id, workspaceId: "ws-gone" },
+			{ backend: VIBE_BACKEND.id },
+		]);
+		machine.close();
+	});
+
+	it("does not retry a provider list on an error other than not_found", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const calls: unknown[] = [];
+		machine.onOp("backend.modes", (args: unknown) => {
+			calls.push(args);
+			throw new OpError("unavailable", "the backend is not answering");
+		});
+		const res = await testRequest(forwarderGET, {
+			method: "GET",
+			path: `/api/v2/code/v1/providers/${encodeURIComponent(VIBE_BACKEND.id)}/modes?device=${deviceId}&workspace=ws-42`,
+			locals: user.locals,
+			params: { path: `v1/providers/${VIBE_BACKEND.id}/modes` },
+		});
+		expect(res.status).toBe(502);
+		expect(calls).toEqual([{ backend: VIBE_BACKEND.id, workspaceId: "ws-42" }]);
+		machine.close();
+	});
+
 	it("answers 404 and forwards nothing for an engine the machine did not register", async () => {
 		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
 		const deviceId = machine.deviceId as string;
