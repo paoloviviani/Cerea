@@ -15,6 +15,7 @@ Pins: Cerea `0.67.8` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cere
 - **Browsing: every entry is checked.** After each fill the agent is told when a field dropped, shortened or reformatted what was typed (password fields are never echoed), so a silently lost entry is noticed on any site.
 - **Desktop app on macOS: closing the window leaves the app running.** Cmd+W closes the window; the Dock icon opens it again; Cmd+Q quits.
 - **Agents: a failed model list says why.** Click "Could not load models" in the composer to see the reason (it was only in a tooltip the desktop app does not show).
+- **Agents: Mistral Vibe's models and modes load.** A machine on Mistral Vibe registers its engine as `acp:@mistralai/mistral-vibe`; the server's route did not accept `@` or `/` in an engine name, so the composer showed "Could not load models". The route now accepts exactly the engines the machine registered.
 
 ## v0.67.7 — 2026-11-29
 

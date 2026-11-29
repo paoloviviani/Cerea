@@ -113,8 +113,12 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "POST", pattern: /^v1\/agents$/ },
 	{ method: "GET", pattern: /^v1\/permissions\/pending$/ },
 	{ method: "GET", pattern: /^v1\/providers$/ },
-	{ method: "GET", pattern: new RegExp(`^v1/providers/${ID}/modes$`) },
-	{ method: "GET", pattern: new RegExp(`^v1/providers/${ID}/models$`) },
+	// A provider is an engine the machine registered: `opencode`, or an ACP
+	// engine such as `acp:@mistralai/mistral-vibe`, which holds `@` and `/`.
+	// So these two routes take everything up to the last segment; `providerRoute`
+	// then accepts only this device's own backend ids.
+	{ method: "GET", pattern: /^v1\/providers\/.+\/modes$/ },
+	{ method: "GET", pattern: /^v1\/providers\/.+\/models$/ },
 	// The machine's delegate profiles (§6 "Delegate profiles"): a name and a
 	// model each. Per device, and the device must be the caller's own paired
 	// one (`getPairedDevice`, like every route here): its owner is the only
@@ -157,6 +161,27 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "POST", pattern: new RegExp(`^v1/agents/${ID}/permission-mode$`) },
 	{ method: "DELETE", pattern: new RegExp(`^v1/agents/${ID}/permission-approvals/${ID}$`) },
 ];
+
+/** Longest provider id the models and modes routes will compare. */
+const MAX_PROVIDER_ID = 200;
+
+/** The provider a `v1/providers/<id>/(modes|models)` path names, or null for any
+ * other path. The rest param arrives decoded, so `%40`, `%2F` and `%3A` reach
+ * here as `@`, `/` and `:`. The id must be exactly one of this device's
+ * registered backends; anything else is a 404 and never reaches the machine. */
+function providerRoute(
+	device: { backends: Array<{ id: string }> },
+	path: string
+): { provider: string; kind: "modes" | "models" } | null {
+	const match = /^v1\/providers\/(.+)\/(modes|models)$/.exec(path);
+	if (!match) return null;
+	const provider = match[1];
+	if (provider.length > MAX_PROVIDER_ID) error(404, "This machine has no such engine.");
+	if (!device.backends.some((backend) => backend.id === provider)) {
+		error(404, `This machine has no engine ${provider}.`);
+	}
+	return { provider, kind: match[2] as "modes" | "models" };
+}
 
 /** The allowlist, exposed (underscore: SvelteKit allows only these in a
  * `+server.ts`) for the stale-session guard spec, which must walk every entry
@@ -711,11 +736,10 @@ export const GET: RequestHandler = async (event) => {
 
 	// The two live option lists for the composer's pills: the backend's
 	// modes and models, exactly as the machine defines them. The provider
-	// id in the path names the backend — the ID regex guards the path, the
-	// machine answers the rest.
-	const modesMatch = new RegExp(`^v1/providers/(${ID})/modes$`).exec(path);
-	if (modesMatch) {
-		const { modes } = await callOp(() => link.backendModes({ backend: modesMatch[1] }));
+	// id in the path must be one of this device's registered backends.
+	const providerPath = providerRoute(device, path);
+	if (providerPath?.kind === "modes") {
+		const { modes } = await callOp(() => link.backendModes({ backend: providerPath.provider }));
 		const mapped: CodeProviderMode[] = modes.map((mode) => ({
 			id: mode.id,
 			label: mode.label,
@@ -724,9 +748,8 @@ export const GET: RequestHandler = async (event) => {
 		return superjsonResponse({ modes: mapped });
 	}
 
-	const modelsMatch = new RegExp(`^v1/providers/(${ID})/models$`).exec(path);
-	if (modelsMatch) {
-		const listed = await callOp(() => link.backendModels({ backend: modelsMatch[1] }));
+	if (providerPath?.kind === "models") {
+		const listed = await callOp(() => link.backendModels({ backend: providerPath.provider }));
 		const { models, hidden: hiddenHere } = filterModels(device, listed.models);
 		// The agent filters by its own policy first and reports what it removed;
 		// whatever Cerea removes on top is the defence-in-depth remainder.
