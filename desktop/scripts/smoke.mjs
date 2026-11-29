@@ -359,15 +359,15 @@ try {
 	await shot("panel-closed.png");
 	step("panel closed at start; the Cerea view spans the window (screenshot panel-closed.png)");
 
-	// 1c. the menu-bar (tray) icon: made at start, with Open Cerea and Quit Cerea. Where the system has
-	// no tray (Xvfb has no StatusNotifier host), it is not made and the check is skipped.
+	// 1c. the menu-bar (tray) icon: made at start, with Open Cerea and Quit Cerea. Under Xvfb Electron
+	// makes it too (no tray host: it is not shown), so the checks below run here as well.
 	const tr = await hook("tray", "TRAY");
 	if (tr.exists) {
 		assert.ok(tr.items.includes("Open Cerea"), "the tray menu has Open Cerea");
 		assert.ok(tr.items.includes("Quit Cerea"), "the tray menu has Quit Cerea");
 		assert.match(tr.tooltip, /^Cerea/);
 		step(`tray icon made: ${JSON.stringify(tr.items)} (tooltip ${JSON.stringify(tr.tooltip)})`);
-	} else console.log("skip tray icon: the system made no tray here (no tray host under Xvfb)");
+	} else console.log("skip tray icon: the system made no tray here");
 
 	// 2. galopin panel: the real binary, a temp HOME
 	const g = await hook("galopin", "GALOPIN");
@@ -1071,8 +1071,48 @@ try {
 	assert.ok(hidden < BUDGET, `hidden idle CPU ${hidden.toFixed(2)}% exceeds ${BUDGET}%`);
 	step(`hidden idle CPU ${hidden.toFixed(2)}% < ${BUDGET}% (visible ${visible.toFixed(2)}%)`);
 
-	// 5. closing the window with browser tabs open quits cleanly (it used to throw "Object has been
-	// destroyed" from the panel's layout while Electron tore the views down: an error dialog)
+	// 4b. another galopin on this computer (started in a terminal, not by the app): the app finds it
+	// and says so, in the galopin tab's info and in the tray's status line. A stand-in file named
+	// galopin that runs `run` is enough: the scan reads the process list, not the binary.
+	const otherDir = join(tmp, "other-galopin");
+	mkdirSync(otherDir, { recursive: true });
+	const otherBin = join(otherDir, "galopin");
+	writeFileSync(otherBin, "setInterval(() => {}, 1000);\n");
+	const other = spawn(process.execPath, [otherBin, "run"], { stdio: "ignore" });
+	const otherExit = new Promise((resolve) => other.once("exit", resolve));
+	try {
+		await new Promise((r) => setTimeout(r, 1000));
+		const seen = await hook("galopininfo", "GINFO");
+		assert.ok(
+			seen.otherGalopins.some((g) => g.pid === other.pid && /galopin run$/.test(g.command)),
+			`the app does not see the other galopin ${other.pid}: ${JSON.stringify(seen.otherGalopins)}`
+		);
+		// The tray names the first copy it finds, which may be another one on this computer (a real
+		// galopin on the machine running the smoke): any PID will do here.
+		const trayWarned = await hook("tray", "TRAY");
+		assert.ok(
+			trayWarned.items.some((l) => l.startsWith("Another galopin is running (PID ")),
+			`the tray does not warn: ${JSON.stringify(trayWarned.items)}`
+		);
+		step(`another galopin found: the galopin tab lists PID ${other.pid}, the tray warns`);
+		other.kill("SIGTERM");
+		await otherExit;
+		await new Promise((r) => setTimeout(r, 1000));
+		const gone = await hook("galopininfo", "GINFO");
+		assert.ok(
+			!gone.otherGalopins.some((g) => g.pid === other.pid),
+			"the stopped galopin is no longer listed"
+		);
+		step("the other galopin stopped: it is no longer listed");
+	} finally {
+		other.kill("SIGKILL");
+	}
+
+	// 5. closing the window. With a tray icon (the menu bar or the system tray) closing does not quit:
+	// the app stays as the icon, galopin with it, and almost no energy is used. The Cerea view and
+	// the browser panel go with the window (no web page is left), and the idle CPU with the window
+	// closed is measured like the hidden one. Quit (the icon's Quit) then exits cleanly. Where the
+	// system has no tray, closing the window quits, as it always did (the variant below).
 	await hook("show");
 	await hook(`usernav ${fx.base}/form`);
 	await hook(`usernav ${fx.base}/staff`);
@@ -1081,18 +1121,70 @@ try {
 	const exited = new Promise((resolve) =>
 		app.once("exit", (code, signal) => resolve({ code, signal }))
 	);
+	const trayBefore = await hook("tray", "TRAY");
 	await hook("closewindow");
-	const how = await Promise.race([
-		exited,
-		new Promise((resolve) => setTimeout(() => resolve("timeout"), 20_000)),
-	]);
-	assert.notEqual(how, "timeout", "closing the window quits the app");
-	assert.ok(
-		!/Object has been destroyed|Uncaught Exception/.test(errOut + out),
-		`closing the window threw: ${(errOut + out).match(/.*(Object has been destroyed|Uncaught Exception).*/)?.[0]}`
-	);
-	assert.equal(how.code, 0, `the app exited cleanly: ${JSON.stringify(how)}`);
-	step("closing the window with browser tabs open quits cleanly");
+	if (trayBefore.exists) {
+		const early = await Promise.race([
+			exited,
+			new Promise((resolve) => setTimeout(() => resolve("alive"), 3000)),
+		]);
+		assert.equal(
+			early,
+			"alive",
+			`closing the window with a tray quit the app: ${JSON.stringify(early)}`
+		);
+		assert.ok(
+			!/Object has been destroyed|Uncaught Exception/.test(errOut + out),
+			`closing the window threw: ${(errOut + out).match(/.*(Object has been destroyed|Uncaught Exception).*/)?.[0]}`
+		);
+		assert.equal((await hook("tray", "TRAY")).exists, true, "the tray icon is still there");
+		step("closing the window with a tray: the app keeps running, the tray icon stays");
+		const pages = await hook("webcontents", "WEBCONTENTS");
+		assert.deepEqual(
+			pages,
+			[],
+			`web pages left after closing the window: ${JSON.stringify(pages)}`
+		);
+		step("closing the window leaves no web page (the Cerea view and the panel went with it)");
+		await new Promise((r) => setTimeout(r, 3000));
+		const closedCpu = await measure("closed  ");
+		assert.ok(
+			closedCpu < BUDGET,
+			`closed-window idle CPU ${closedCpu.toFixed(2)}% exceeds ${BUDGET}%`
+		);
+		const types = (await hook("metrics", "METRICS")).cpu.map((p) => p.type);
+		const onlyBackground = types.every((t) =>
+			["Browser", "GPU", "Utility", "Zygote", "Sandbox helper"].includes(t)
+		);
+		assert.ok(
+			onlyBackground,
+			`only GPU and utility processes may remain, found: ${types.join(",")}`
+		);
+		step(
+			`closed-window idle CPU ${closedCpu.toFixed(2)}% < ${BUDGET}%; processes: ${types.join(",")} (no renderer)`
+		);
+		await hook("quit");
+		const how = await Promise.race([
+			exited,
+			new Promise((resolve) => setTimeout(() => resolve("timeout"), 20_000)),
+		]);
+		assert.notEqual(how, "timeout", "quit from the tray exits the app");
+		assert.equal(how.code, 0, `the app exited cleanly: ${JSON.stringify(how)}`);
+		step("quit exits the app cleanly");
+	} else {
+		console.log("skip tray checks: the system made no tray here; closing the window quits");
+		const how = await Promise.race([
+			exited,
+			new Promise((resolve) => setTimeout(() => resolve("timeout"), 20_000)),
+		]);
+		assert.notEqual(how, "timeout", "closing the window quits the app (no tray)");
+		assert.ok(
+			!/Object has been destroyed|Uncaught Exception/.test(errOut + out),
+			`closing the window threw: ${(errOut + out).match(/.*(Object has been destroyed|Uncaught Exception).*/)?.[0]}`
+		);
+		assert.equal(how.code, 0, `the app exited cleanly: ${JSON.stringify(how)}`);
+		step("closing the window with browser tabs open quits cleanly (no tray)");
+	}
 	console.log("SMOKE OK");
 } catch (e) {
 	failed = e;

@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { galopinConfigDir, terminalCommand, withCreds } from "./galopinArgs.ts";
+import { lockHolderPid } from "./galopinScan.ts";
 import { pairingFor, readCreds, type Pairing, type ServerIdentity } from "./pairing.ts";
 
 export function findGalopin(opts: {
@@ -45,6 +46,8 @@ export class Galopin {
 	private wantRunning = false;
 	private strikes = 0;
 	private startedAt = 0;
+	/** The PID of the other galopin that holds this pairing, when galopin refused to start for it. */
+	private holder: number | undefined;
 
 	constructor(
 		readonly bin: string | undefined,
@@ -127,6 +130,16 @@ export class Galopin {
 		return !!this.run && this.run.exitCode === null;
 	}
 
+	/** The PID of the app's own `galopin run`, while it runs (other copies are told apart by it). */
+	get pid(): number | undefined {
+		return this.running ? this.run?.pid : undefined;
+	}
+
+	/** The PID named by galopin's lock refusal, when another copy holds this pairing (else undefined). */
+	get lockHolder(): number | undefined {
+		return this.holder;
+	}
+
 	/** Keep `galopin run` going: restarted when it stops, unless it fails at once three times. */
 	start(): void {
 		if (!this.bin || this.running) return;
@@ -146,6 +159,7 @@ export class Galopin {
 	private spawnRun(): void {
 		if (!this.bin || !this.wantRunning) return;
 		this.startedAt = Date.now();
+		this.holder = undefined;
 		this.onLine("$ galopin run");
 		const child = spawn(this.bin, withCreds(["run"], this.credsPath), {
 			env: this.env,
@@ -154,7 +168,15 @@ export class Galopin {
 		this.run = child;
 		this.onChange();
 		const feed = (b: Buffer) => {
-			for (const l of b.toString().split(/\r?\n/)) if (l) this.onLine(l);
+			for (const l of b.toString().split(/\r?\n/)) {
+				if (!l) continue;
+				this.onLine(l);
+				const pid = lockHolderPid(l);
+				if (pid !== undefined) {
+					this.holder = pid;
+					this.onChange();
+				}
+			}
 		};
 		child.stdout.on("data", feed);
 		child.stderr.on("data", feed);

@@ -18,8 +18,8 @@ One window, three parts:
    and hand back, and can browse in it themselves (sign in to a site once; the logins stay in that
    session, as they do in galopin's own profile today).
 3. **The galopin panel.** Pair (the Pair dialog's options), status, start and stop, `launch <tool>`
-   in a terminal, `setup <tool>` and `--remove`, upgrade, service install and uninstall (each asks
-   for an explicit confirmation in the main process), Set up browser, Edit connectors, output log.
+   in a terminal, `setup <tool>` and `--remove`, upgrade (each asks for an explicit confirmation in
+   the main process where it changes something), Set up browser, Edit connectors, output log.
 
 It does everything the Mac connector does today: connectors-only pairing (the default), the
 coding-agent option under the same switch, local connectors (`mcp.json` opens in the system
@@ -76,7 +76,7 @@ renamed and removed. The window title names the active profile.
   profile 1 when the file is read) uses galopin's default configuration directory, so a computer
   already paired with the CLI keeps that pairing and the shims `galopin setup` made keep working.
   Every later profile has `<userData>/profiles/<id>/galopin/` and every command for it gets
-  `--creds <that>/credentials.json` (`service install` passes it as a run flag). `galopin setup
+  `--creds <that>/credentials.json`. `galopin setup
 TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing, so they belong
   to the first profile.
 - **Switching** (one code path, `switchTo`, whose order is tested): stop the active profile's
@@ -86,9 +86,9 @@ TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing
   start that profile's galopin. Only the active profile's galopin runs, and the bridge only ever
   targets the active profile's panel: a command with an old session id gets "No session" from the
   new bridge (unit test and smoke step).
-- **A galopin service follows the active profile**, after a confirmation on switch: it is installed
-  again for the new profile (or removed when this computer is not paired there yet). **Start at
-  login** is the app's, not a profile's: it opens the app on the profile that was active.
+- **No galopin service.** On a desktop galopin runs only inside the app (see Tray-only mode below),
+  so switching profiles never installs or removes a service. **Start at login** is the app's, not a
+  profile's: it opens the app on the profile that was active.
 - **Remove** (Profiles tab) asks first, in the main process: the profile's sessions (both) are
   cleared, a profile with its own directory has it deleted, and the default one's credentials are
   set aside (`credentials.json.unpaired-<time>`). The server is not told: this computer's sign-in
@@ -134,16 +134,51 @@ has the whole window (it scrolls rather than clips, down to 900 x 560).
 The app has a tray icon: the Cerea Connector's own mark (`desktop/build/trayTemplate@2x.png`, copied
 from `agent/cmd/galopin-tray/icon.png`, shipped in `app.asar` through `electron-builder.yml`'s
 `files`), loaded as a template image on a Mac so macOS tints it for a light or dark menu bar. It is
-created once, after the app is ready (`makeTray` in `main.ts`), and on a Mac it stays while the window
-is closed, which is how the user sees that Cerea and galopin still run. Its tooltip is "Cerea" and the
+created once, after the app is ready (`makeTray` in `main.ts`), on every platform, and it stays while the
+window is closed: that is how the user sees that Cerea and galopin still run. Its tooltip is "Cerea" and the
 active profile's name. Its menu: a disabled status line ("Connected to <server>" when galopin runs and
 is paired, "galopin is not running", or "No server yet" with no profile), "Open Cerea" (shows the
 window, or opens it again, through the same `openWindow` as the Dock), a separator, and "Quit Cerea".
 The words are in `trayMenu.ts`, and the menu is rebuilt only when its text changes. On a Mac a click
 shows the menu; on Windows and Linux a click opens the window. Windows and Linux get the same icon at
-16 px; since closing the window quits there, the icon matters less. On a Linux desktop with no tray
-host the icon is not made and the app runs without it (the log says so). The smoke test checks the
-`tray` hook (`TRAY {...}`) when a tray is made, and skips with a note under Xvfb, which has no tray host.
+16 px. The smoke test checks the `tray` hook (`TRAY {...}`); Electron makes the icon under Xvfb too (there is
+no tray host, so nothing is shown).
+
+### Tray-only mode, and no background service on a desktop
+
+- **Closing the window never quits while the tray icon exists** (`quitWhenAllWindowsClosed` in
+  `layout.ts`, tested). The app quits only from the icon's "Quit Cerea", the app menu's Quit (Cmd+Q on
+  a Mac, Ctrl+Q elsewhere), or the OS. Closing the window also destroys the Cerea view and the browser
+  panel's web contents, so a closed window leaves no page running: only galopin, the bridge and the
+  GPU and utility processes remain, with the idle CPU measured by the smoke test. `pushState` with no
+  window is a no-op, and no timer polls for the UI.
+- **Without a tray** (a Linux desktop with no tray host, where the icon could not be made, the log
+  says so), closing the last window quits, as before. On a Mac the app then stays in the Dock.
+- **One notice**: the first time the window closes into the tray, the app shows "Cerea is still running
+  in the menu bar / system tray; quit it from the icon" once per computer. The flag
+  (`trayNoticeShown`) is in the app's settings file (`config.json`, `profiles.ts`), tested in
+  `desktopOnly.ts`.
+- **No background galopin service.** The "Keep galopin running in the background" option is gone. At
+  startup, if the app finds a galopin service installed (a LaunchAgent `org.cerea.galopin` on a Mac,
+  the systemd user unit `galopin.service` on Linux, as `galopin.serviceInstalled()` checks), it runs
+  `galopin service uninstall` once and logs one line (`removesBackgroundService` in `desktopOnly.ts`,
+  tested). A galopin the user runs by hand in a terminal is not touched.
+- **Another galopin on this computer.** A galopin the user started in a terminal, or as a service, is a
+  second copy: it can be the one answering Cerea, and the app's galopin cannot start with the same
+  pairing while it runs (galopin's instance lock refuses it, with the PID: `lockHolderPid` in
+  `galopinScan.ts` reads that line). The app looks for such copies at start and when the galopin tab
+  opens (`ps -axo pid=,ppid=,uid=,command=`, no shell; the app's own child and what it started are
+  left out; only this user's processes; Windows is not scanned). The galopin tab then shows a warning
+  banner, and the tray's status line says "Another galopin is running (PID n, started from a terminal
+  or a service)". **Stop it** asks first, naming the PID and its command line, re-checks the process
+  right before sending SIGTERM (a PID can be reused), and then starts the app's galopin. Ctrl-C in its
+  terminal does the same by hand. Tested in `galopinScan.test.ts`; the smoke starts a stand-in
+  `galopin run` and checks the galopin info and the tray.
+- **Start at login opens the tray, not a window.** The login item (macOS) and the autostart entry
+  (Linux) carry `--hidden`; the app then starts with the tray icon only (`startsHidden` in
+  `desktopOnly.ts`, and only when a tray exists to come back by). Once a computer is paired, start at
+  login is turned on, one time (`loginDefaultDue`, the `loginDefaulted` flag in the settings file); a
+  later "off" is kept.
 
 ### The galopin tab
 
@@ -151,7 +186,7 @@ A status card at the top with one sentence and one action (Pair this computer, S
 Start); one row per coding tool (Launch, and a switch "Use galopin by default" = `setup TOOL
 --default` or `--remove`; a tool not found on PATH is greyed with no buttons; galopin's own shims are
 not counted as the tool); Browser and connectors, each with a line of status; one switch for the
-background service; and a collapsed Advanced (version and upgrade, and the log, de-duplicated so a
+and a collapsed Advanced (version and upgrade, and the log, de-duplicated so a
 repeated line shows once with a count, copyable). The shims go to `<userData>/shims`
 (`GALOPIN_INSTALL_DIR`), a place that does not move, because the app's own galopin may live in a
 mount that does; the row says to put that folder first on PATH. "Sign-in expired" is read from
@@ -165,7 +200,7 @@ the bundled binary's hash and made again when they differ: a new app version, or
 changed) and **every** galopin command the app runs goes through that copy, on every platform. Beside
 the copy, the app writes a marker file (`.cerea-desktop-app`) that galopin reads to know it comes with
 the app, so one it installed as a service (which the app did not start) is recognized too. Why:
-`galopin setup` and `galopin service install` record the path of the galopin that wrote them
+`galopin setup` and `galopin service install` (an old background service, removed at startup) record the path of the galopin that wrote them
 (`os.Executable()`), and an AppImage runs from `/tmp/.mount_<random>`, which is gone when the app
 quits and can be recreated by another local user, so a shim or a login service would run whatever
 they plant there, as the victim. `GALOPIN_INSTALL_DIR` is `<userData>/bin`, so shims and units name the
@@ -409,7 +444,7 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
 - **Supervision.** The app starts `galopin run` when the computer is paired and stops it on quit;
   it restarts it after a stop (backoff), and gives up after three starts that each fail within five
   seconds (a second galopin holding the pairing's lock, say) and shows the output. It never starts
-  one when a service is installed: the service buttons stop the app's own first. galopin's
+  one when a service is installed (the app removes an installed service at startup). galopin's
   instance lock stops a second copy in any case.
 - **Browser**: Set up browser runs `galopin browser setup --connect-file <endpoint file>` then
   `galopin browser enable`. These are new (agent/browser_cmd.go): `setup --connect-file` installs
@@ -529,7 +564,7 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   switches the panel off, not the app. Quit waits for galopin and the socket to close.
 - **galopin**: a packaged app runs only the galopin it ships (`GALOPIN_BIN` is for development).
   Switching server waits for galopin to exit before moving its credentials, removes an installed
-  service, and says the old server is not told (its sign-in for this computer stays valid until the
+  and says the old server is not told (its sign-in for this computer stays valid until the
   computer is removed from its Agents panel).
 - **The panel**: at most 20 tabs, five popups in ten seconds, a popup opens in the background; a
   download is saved silently only while the runtime has just asked for one, and is otherwise
@@ -602,7 +637,7 @@ failure there never fails the Cerea release; rerun the script.
   refuses file choosers in any case).
 - The installer-less macOS first-open flow and a `curl | sh` installer like the connector's.
 
-The check runs **before every galopin action** (start, pair, sign in, service, browser setup, launch,
+The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,
 setup, upgrade), not only at start, because the default directory can change while the app runs; the
 action refuses with a message when there is no pairing for this profile, and the profile's endpoint
 file moves with its directory (the old one is removed). A credential with no recorded Cerea address (an

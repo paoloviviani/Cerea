@@ -26,8 +26,8 @@ export interface Calls {
 	"galopin:launch": { tool: Tool; dir?: string };
 	"galopin:setup": { tool: Tool; remove: boolean; makeDefault: boolean };
 	"galopin:upgrade": { show: boolean };
-	"galopin:service": { action: "install" | "uninstall" | "status" };
 	"galopin:browser-setup": undefined;
+	"galopin:stop-other": { pid: number };
 	"galopin:edit-connectors": undefined;
 	"galopin:logs": undefined;
 	"browser:layout": {
@@ -177,15 +177,15 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 				makeDefault: bool(o.makeDefault, "makeDefault"),
 			});
 		}
+		case "galopin:stop-other": {
+			const o = obj(["pid"]);
+			if (typeof o.pid !== "number" || !Number.isInteger(o.pid) || o.pid < 2)
+				throw new IpcError("bad pid");
+			return out({ pid: o.pid });
+		}
 		case "galopin:upgrade": {
 			const o = obj(["show"]);
 			return out({ show: bool(o.show, "show") });
-		}
-		case "galopin:service": {
-			const o = obj(["action"]);
-			return out({
-				action: oneOf(o.action, ["install", "uninstall", "status"] as const, "action"),
-			});
 		}
 		case "galopin:pair": {
 			const o = obj([
@@ -305,8 +305,8 @@ export const CHANNELS: Channel[] = [
 	"galopin:launch",
 	"galopin:setup",
 	"galopin:upgrade",
-	"galopin:service",
 	"galopin:browser-setup",
+	"galopin:stop-other",
 	"galopin:edit-connectors",
 	"galopin:logs",
 	"browser:layout",
@@ -361,9 +361,10 @@ export interface GalopinInfo {
 	serverName: string;
 	tools: { tool: Tool; label: string; installed: boolean; byDefault: boolean }[];
 	shimDir: string;
-	service: { installed: boolean };
 	browser: { configured: boolean };
 	connectors: number;
+	/** Other galopin copies of this user (started in a terminal or a service), not the app's own. */
+	otherGalopins: { pid: number; command: string }[];
 }
 
 export interface ProfileSummary {

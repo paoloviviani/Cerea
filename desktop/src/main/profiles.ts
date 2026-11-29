@@ -38,6 +38,10 @@ export interface Profile {
 export interface Store {
 	active: string | null;
 	profiles: Profile[];
+	/** The one-time "still running in the tray" notice has been shown on this computer. */
+	trayNoticeShown?: boolean;
+	/** Start at login was turned on by default once (at pairing); after that it is the user's choice. */
+	loginDefaulted?: boolean;
 }
 
 export const MAX_PROFILES = 9;
@@ -151,7 +155,13 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 	} catch {
 		return { store: { active: null, profiles: [] }, migrated: false };
 	}
-	const o = raw as { profiles?: unknown; active?: unknown; server?: Partial<ServerInfo> };
+	const o = raw as {
+		profiles?: unknown;
+		active?: unknown;
+		server?: Partial<ServerInfo>;
+		trayNoticeShown?: unknown;
+		loginDefaulted?: unknown;
+	};
 	if (Array.isArray(o.profiles)) {
 		const profiles: Profile[] = [];
 		for (const p of o.profiles.slice(0, MAX_PROFILES)) {
@@ -181,7 +191,15 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 			isProfileId(o.active) && profiles.some((p) => p.id === o.active)
 				? (o.active as string)
 				: (profiles[0]?.id ?? null);
-		return { store: { active, profiles }, migrated: false };
+		return {
+			store: {
+				active,
+				profiles,
+				...(o.trayNoticeShown === true ? { trayNoticeShown: true } : {}),
+				...(o.loginDefaulted === true ? { loginDefaulted: true } : {}),
+			},
+			migrated: false,
+		};
 	}
 	const server = serverOf(o.server);
 	if (!server) return { store: { active: null, profiles: [] }, migrated: false };
@@ -218,7 +236,10 @@ export function addProfile(
 		server,
 		defaultGalopin: s.profiles.length === 0,
 	};
-	return { store: { active: s.active ?? profile.id, profiles: [...s.profiles, profile] }, profile };
+	return {
+		store: { ...s, active: s.active ?? profile.id, profiles: [...s.profiles, profile] },
+		profile,
+	};
 }
 
 /** Remembers the tool panel's width for a profile (clamped when used, against the window). */
@@ -300,7 +321,7 @@ export function renameProfile(s: Store, id: string, name: string): Store {
 export function removeProfile(s: Store, id: string): Store {
 	const profiles = s.profiles.filter((p) => p.id !== id);
 	if (profiles.length === s.profiles.length) throw new Error("No such profile.");
-	return { active: s.active === id ? (profiles[0]?.id ?? null) : s.active, profiles };
+	return { ...s, active: s.active === id ? (profiles[0]?.id ?? null) : s.active, profiles };
 }
 
 /**

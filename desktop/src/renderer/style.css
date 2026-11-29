@@ -318,6 +318,9 @@ body.hidden *::after {
 	padding: 12px;
 	margin: 8px 0;
 }
+.status-card.warn {
+	border-left: 4px solid #c27c00;
+}
 .headline {
 	font-size: 15px;
 	font-weight: 600;

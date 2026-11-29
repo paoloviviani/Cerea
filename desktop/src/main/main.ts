@@ -10,12 +10,14 @@ import {
 	ipcMain,
 	Menu,
 	nativeImage,
+	Notification,
 	protocol,
 	powerMonitor,
 	net,
 	session,
 	shell,
 	Tray,
+	webContents,
 	WebContentsView,
 	type IpcMainInvokeEvent,
 	type WebContents,
@@ -77,6 +79,19 @@ import {
 } from "./profiles.ts";
 import { discoverServer, ServerError } from "./server.ts";
 import { trayLabels, TRAY_OPEN, TRAY_QUIT } from "./trayMenu.ts";
+import {
+	loginDefaultDue,
+	removesBackgroundService,
+	startsHidden,
+	trayNoticeDue,
+	trayNoticeText,
+} from "./desktopOnly.ts";
+import {
+	listProcesses,
+	scanOtherGalopins,
+	stillTheSameProcess,
+	type OtherGalopin,
+} from "./galopinScan.ts";
 import {
 	CHANNELS,
 	IpcError,
@@ -220,9 +235,30 @@ function loginEnabled(): boolean {
 		? app.getLoginItemSettings().openAtLogin
 		: linuxLoginEnabled();
 }
+/** Start at login opens the app with --hidden: straight into the tray icon, no window. */
 function setLogin(enabled: boolean): void {
-	if (process.platform === "darwin") app.setLoginItemSettings({ openAtLogin: enabled });
-	else linuxLogin(enabled, { execPath: process.execPath });
+	if (process.platform === "darwin")
+		app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? ["--hidden"] : [] });
+	else linuxLogin(enabled, { execPath: process.execPath, args: ["--hidden"] });
+}
+
+/**
+ * Once a computer is paired, start at login is turned on, a single time (the flag is kept, so a
+ * later "off" stands). Not in a test run: it would change the login items of the machine running it.
+ */
+function applyLoginDefault(): void {
+	if (TEST) return;
+	if (!loginDefaultDue({ paired: galopin.paired(), defaultedBefore: !!store.loginDefaulted }))
+		return;
+	try {
+		setLogin(true);
+	} catch (err) {
+		line(`Could not turn on start at login: ${String(err)}`);
+		return;
+	}
+	store = { ...store, loginDefaulted: true };
+	saveStore(app.getPath("userData"), store);
+	pushState();
 }
 const pushState = () => {
 	syncOpenPage();
@@ -242,6 +278,20 @@ let trayMenu: Electron.Menu | undefined;
 let trayShown = "";
 /** The tooltip as set (a Tray has no getter for it). */
 let trayTip = "";
+/** Set when the app quits (before-quit): a window closing then is not closing into the tray. */
+let quitting = false;
+
+/** Whether the tray icon exists: then closing the window leaves the app running. */
+const hasTray = (): boolean => !!tray && !tray.isDestroyed();
+
+/** Other galopin copies of this user (a terminal, a service), as last looked for. */
+let otherGalopinList: OtherGalopin[] = [];
+
+/** Looks again for other galopin copies. The app's own child and what it started are left out. */
+async function refreshOthers(): Promise<void> {
+	otherGalopinList = await scanOtherGalopins(galopin?.pid ? [galopin.pid] : []);
+	refreshTray();
+}
 
 function trayIcon(): Electron.NativeImage {
 	// The Cerea Connector's mark, a 36 px image named @2x (18 pt, the menu bar's size).
@@ -277,6 +327,7 @@ function refreshTray(): void {
 		server: p?.server.name,
 		running: galopin?.running ?? false,
 		paired: !!galopin && galopin.paired(),
+		other: otherGalopinList[0]?.pid ?? galopin?.lockHolder,
 	});
 	const shown = `${l.tooltip}\n${l.status}`;
 	if (shown === trayShown) return;
@@ -794,7 +845,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		const p = cur();
 		if (!p) throw new IpcError("Choose a server first.");
 		const r = await galopin.exec(enrollArgs(p.server.address, o));
-		if (r.code === 0) galopin.start();
+		if (r.code === 0) {
+			galopin.start();
+			applyLoginDefault();
+		}
 		pushState();
 		return r.code === 0 ? "Paired." : `Pairing failed (exit ${r.code}).`;
 	},
@@ -845,30 +899,33 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		if (!show) throw new IpcError("galopin updates with the app.");
 		return (await galopin.exec(upgradeArgs(true))).output;
 	},
-	"galopin:service": async ({ action }) => {
-		if (
-			action === "install" &&
-			!(await confirm(
-				"Keep galopin running in the background?",
-				"Installs a service that starts galopin when you log in. The app's own galopin is stopped first so only one runs.",
-				"Install service"
-			))
-		)
-			return "Cancelled.";
-		if (
-			action === "uninstall" &&
-			!(await confirm(
-				"Remove the galopin service?",
-				"galopin then only runs while this app is open.",
-				"Remove service"
-			))
-		)
-			return "Cancelled.";
-		if (action === "install") await galopin.stop();
-		const r = await galopin.exec(serviceArgs(action));
-		if (action === "uninstall" && r.code === 0 && galopin.paired()) galopin.start();
+	"galopin:stop-other": async ({ pid }) => {
+		const known = otherGalopinList.find((g) => g.pid === pid);
+		if (!known?.command) throw new IpcError("That galopin is not running here any more.");
+		const ok = await confirm(
+			`Stop the galopin with PID ${pid}?`,
+			`It runs: ${known.command}\n\nIt was started outside Cerea (in a terminal or as a service). It is stopped with SIGTERM; then Cerea's own galopin starts.`,
+			"Stop it"
+		);
+		if (!ok) return "Cancelled.";
+		// Re-checked right before the signal: a PID can be reused by another process in the meantime.
+		const uid = process.getuid?.() ?? -1;
+		if (!stillTheSameProcess(await listProcesses(), known, uid)) {
+			await refreshOthers();
+			throw new IpcError("That galopin changed or has stopped; nothing was stopped.");
+		}
+		try {
+			process.kill(pid, "SIGTERM");
+		} catch (err) {
+			throw new IpcError(`Could not stop it: ${String(err)}`);
+		}
+		for (let i = 0; i < 50 && (await listProcesses()).some((r) => r.pid === pid); i++) {
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		await refreshOthers();
+		if (!otherGalopinList.length && galopin.paired() && !TEST) galopin.start();
 		pushState();
-		return r.output;
+		return "Stopped.";
 	},
 	"galopin:browser-setup": async () => {
 		if (!bridgeServer) throw new IpcError("The browser panel is not ready.");
@@ -902,6 +959,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		const g = galopin;
 		const p = cur();
 		const pairing = g.pairing();
+		await refreshOthers();
 		const mcp = mcpSummary(join(g.configDir(), "mcp.json"));
 		if (!galopinVersion && g.available) {
 			galopinVersion =
@@ -919,9 +977,15 @@ const handlers: { [C in Channel]: Handler<C> } = {
 			serverName: p?.server.name ?? "",
 			tools: toolsInfo({ path: process.env.PATH ?? "", home: homedir(), installDir: shimDir() }),
 			shimDir: join(shimDir(), "galopin-shims"),
-			service: { installed: g.serviceInstalled() },
 			browser: { configured: mcp.browser },
 			connectors: mcp.connectors,
+			// The lock's holder is listed even when the scan did not see it (no ps here): its command is unknown.
+			otherGalopins: [
+				...otherGalopinList,
+				...(g.lockHolder !== undefined && !otherGalopinList.some((o) => o.pid === g.lockHolder)
+					? [{ pid: g.lockHolder, command: "" }]
+					: []),
+			],
 		};
 		return info;
 	},
@@ -967,7 +1031,6 @@ serialize(
 		"galopin:start",
 		"galopin:stop",
 		"galopin:pair",
-		"galopin:service",
 		"galopin:browser-setup",
 		"galopin:signin",
 		"galopin:launch",
@@ -988,8 +1051,7 @@ serialize(
 			key === "galopin:signin" ||
 			key === "galopin:browser-setup" ||
 			key === "galopin:launch" ||
-			key === "galopin:setup" ||
-			(key === "galopin:service" && (arg as { action: string }).action === "install");
+			key === "galopin:setup";
 		if (!needsPairing) return;
 		const msg = notPairedMessage(galopin.pairing(), cur()?.server.name ?? "this server");
 		if (msg) throw new IpcError(msg);
@@ -1096,6 +1158,8 @@ function setMenu(): void {
 				? [{ role: "zoom" as const }, { role: "front" as const }]
 				: []),
 			{ role: "close" },
+			// On macOS the app menu has Quit; elsewhere this is Ctrl+Q.
+			...(process.platform === "darwin" ? [] : [{ role: "quit" as const }]),
 		],
 	};
 	const template: Electron.MenuItemConstructorOptions[] = [
@@ -1108,13 +1172,31 @@ function setMenu(): void {
 	Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+/**
+ * Startup, once: a galopin service left installed by the old "Keep galopin running in the
+ * background" option is removed, and one line says so. Only the service is removed; a galopin the
+ * user runs by hand in a terminal is not touched.
+ */
+async function removeBackgroundService(): Promise<void> {
+	if (!removesBackgroundService(galopin.serviceInstalled())) return;
+	try {
+		const r = await galopin.exec(serviceArgs("uninstall"));
+		line(
+			r.code === 0
+				? "Removed the galopin background service: galopin now runs only inside Cerea."
+				: `Could not remove the galopin background service (exit ${r.code}).`
+		);
+	} catch (err) {
+		line(`Could not remove the galopin background service: ${String(err)}`);
+	}
+}
+
 // ---- profiles -------------------------------------------------------------------------------
 
 /**
  * Makes another profile the active one: its galopin runs and the old one does not (the old one is
  * gone before anything of the new starts), the runtime is cut off from the old panel, and the
- * Cerea view and panel are the new profile's own, on their own sessions. An installed galopin
- * service follows the active profile, after a confirmation.
+ * Cerea view and panel are the new profile's own, on their own sessions.
  */
 /** Public entry: queued behind any other profile operation. */
 function switchProfile(id: string): Promise<void> {
@@ -1124,17 +1206,6 @@ function switchProfile(id: string): Promise<void> {
 async function doSwitch(id: string): Promise<void> {
 	const target = store.profiles.find((p) => p.id === id);
 	if (!target || store.active === id) return;
-	const service = galopin.serviceInstalled();
-	if (
-		service &&
-		!(await confirm(
-			`Switch to ${target.name}?`,
-			`The galopin service follows the active profile. It is installed again for ${target.name}, or removed if this computer is not paired with that server yet.`,
-			"Switch"
-		))
-	) {
-		return;
-	}
 	store = await switchTo(store, id, {
 		stopGalopin: () => galopin.stop(),
 		detachRuntime: () => {
@@ -1152,9 +1223,7 @@ async function doSwitch(id: string): Promise<void> {
 		},
 		save: (st) => saveStore(app.getPath("userData"), st),
 		startGalopin: async () => {
-			if (service) {
-				await galopin.exec(serviceArgs(galopin.paired() ? "install" : "uninstall"));
-			} else if (galopin.paired() && !TEST) galopin.start();
+			if (galopin.paired() && !TEST) galopin.start();
 		},
 	});
 	pushState();
@@ -1183,7 +1252,6 @@ async function doRemove(id: string): Promise<boolean> {
 		if (other) await doSwitch(other.id);
 		else {
 			await galopin.stop();
-			if (galopin.serviceInstalled()) await galopin.exec(serviceArgs("uninstall"));
 		}
 		if (store.active === id && other) return false; // the switch was declined: nothing removed
 	}
@@ -1264,6 +1332,16 @@ function testHooks(): void {
 				process.stdout.write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
 			} else if (cmd === "hide") win?.hide();
 			else if (cmd === "closewindow") win?.close();
+			else if (cmd === "quit") app.quit();
+			else if (cmd === "webcontents")
+				process.stdout.write(
+					`WEBCONTENTS ${JSON.stringify(
+						webContents
+							.getAllWebContents()
+							.filter((w) => !w.isDestroyed())
+							.map((w) => w.getURL())
+					)}\n`
+				);
 			else if (cmd === "show") win?.show();
 			else if (cmd === "state") process.stdout.write(`STATE ${JSON.stringify(appState())}\n`);
 			else if (cmd === "tray")
@@ -1473,6 +1551,21 @@ function lockDownWebContents(): void {
 	});
 }
 
+/**
+ * The bridge is the app's, not the window's, like galopin: it is started once. A window opened
+ * again on macOS keeps the server already listening on its socket; a second start would try to
+ * bind that socket again.
+ */
+async function ensureBridge(): Promise<void> {
+	if (bridgeServer) return;
+	// A bridge that cannot start switches the browser panel off, not the app.
+	const started = await startBridge();
+	if (started) {
+		bridgeServer = started;
+		for (const p of store.profiles) registerEndpoint(p);
+	}
+}
+
 async function createWindow(): Promise<void> {
 	win = new BrowserWindow({
 		width: 1360,
@@ -1507,6 +1600,27 @@ async function createWindow(): Promise<void> {
 		panel?.dispose();
 		panel = undefined;
 		router.set(undefined);
+		// The Cerea view goes with the window: nothing of the page keeps running while only the tray is left.
+		if (ceraeView && win) {
+			try {
+				win.contentView.removeChildView(ceraeView);
+				ceraeView.webContents.close();
+			} catch {
+				// the window is going
+			}
+		}
+		ceraeView = undefined;
+		// Closing into the tray (not quitting) shows the one-time notice, once per computer.
+		if (
+			trayNoticeDue({
+				closingIntoTray: hasTray() && !quitting,
+				shownBefore: !!store.trayNoticeShown,
+			})
+		) {
+			store = { ...store, trayNoticeShown: true };
+			saveStore(app.getPath("userData"), store);
+			if (Notification.isSupported()) new Notification(trayNoticeText(process.platform)).show();
+		}
 	});
 	// Full screen on macOS hides the traffic lights: the header gives their room back.
 	win.on("enter-full-screen", pushState);
@@ -1521,17 +1635,7 @@ async function createWindow(): Promise<void> {
 		ceraeView = undefined;
 	});
 
-	// The bridge is the app's, not the window's, like galopin: it is started once. A window opened
-	// again on macOS keeps the server already listening on its socket; a second start would try to
-	// bind that socket again.
-	if (!bridgeServer) {
-		// A bridge that cannot start switches the browser panel off, not the app.
-		const started = await startBridge();
-		if (started) {
-			bridgeServer = started;
-			for (const p of store.profiles) registerEndpoint(p);
-		}
-	}
+	await ensureBridge();
 	const w = win;
 	await w.loadURL(`${UI_ORIGIN}/index.html`);
 	// Closed while its page loaded: the next window loads the profile instead.
@@ -1574,9 +1678,23 @@ else {
 		registerIpc();
 		registerWindowBrowserIpc();
 		makeTray();
-		await createWindow();
+		// Opened at login (or with --hidden) and the tray can bring the window back: the tray icon only.
+		const hidden = startsHidden({
+			argv: process.argv,
+			wasOpenedAtLogin:
+				process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin,
+			hasTray: hasTray(),
+		});
+		if (hidden) await ensureBridge();
+		else await createWindow();
+		// On a desktop galopin runs only inside the app: a background service left by the old option
+		// is removed first, so the two never run together. Then the app's galopin starts as usual.
+		await removeBackgroundService();
+		// Another galopin on this computer (a terminal, a service) is looked for before the app's starts.
+		await refreshOthers();
 		// A paired computer keeps galopin going while the app is open (the Mac connector app's job).
 		if (galopin.paired() && !TEST) galopin.start();
+		applyLoginDefault();
 		watchPower();
 		// No timer refreshes the screen: state is pushed when something changes, and again when the
 		// window is looked at (focus; createWindow listens), so a galopin started elsewhere shows up.
@@ -1587,14 +1705,14 @@ else {
 			);
 		}
 	});
-	// Closing the last window quits, except on macOS: the app stays, with galopin and the bridge.
+	// Closing the last window quits only when there is no tray icon to keep the app running (see
+	// quitWhenAllWindowsClosed): with the icon, the app stays, with galopin and the bridge.
 	app.on("window-all-closed", () => {
-		if (quitWhenAllWindowsClosed(process.platform)) app.quit();
+		if (quitWhenAllWindowsClosed(process.platform, hasTray())) app.quit();
 	});
 	// macOS: a click on the Dock icon with no window open makes one. createWindow runs again; the IPC
 	// handlers and the app-wide setup were done once in whenReady and are not repeated.
 	app.on("activate", openWindow);
-	let quitting = false;
 	app.on("before-quit", (e) => {
 		if (quitting) return;
 		// Let go of the socket and the child before the process ends, not after.
