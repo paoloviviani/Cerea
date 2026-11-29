@@ -329,3 +329,49 @@ func TestVibeReasoningModelsGetAnEffortsRecordNotConfigLevels(t *testing.T) {
 		t.Error("an absent record reads as efforts")
 	}
 }
+
+// The engine's static model list (answered before any session exists) is the list
+// writeVibeEngineConfig wrote: same ids (the aliases), labels, windows, images and the
+// active model, and nothing when the config is absent.
+func TestVibeConfiguredModelsAreWhatWriteVibeEngineConfigWrote(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "vibe")
+	if got := vibeConfiguredModels(home); len(got) != 0 {
+		t.Fatalf("no config: models = %+v, want none", got)
+	}
+	creds := &credentials{ShimPort: 41871, ShimSecret: "sec"}
+	models := []gatewayModel{
+		{ID: "zeta", DisplayName: "Zeta Large", ContextWindow: 64000, InputModalities: []string{"text", "image"}},
+		{ID: "alpha", ContextWindow: 30000},
+		{ID: "embed", Kind: "embedding"},
+	}
+	if err := writeVibeEngineConfig(home, creds, models); err != nil {
+		t.Fatal(err)
+	}
+	got := vibeConfiguredModels(home)
+	// vibeModels sorts by id, so the active model (the first) is alpha.
+	want := []struct {
+		id, label string
+		ctx       int
+		images    bool
+		def       bool
+	}{
+		{"alpha", "alpha", 30000, false, true},
+		{"zeta", "Zeta Large", 64000, true, false},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("models = %+v, want %d", got, len(want))
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.ID != w.id || g.Label != w.label || g.ContextWindow != w.ctx || g.Images != w.images || g.IsDefault != w.def {
+			t.Errorf("model %d = %+v, want %+v", i, g, w)
+		}
+	}
+	// And the same ids readVibeModels reads back from the same file.
+	ctxs, _ := readVibeModels(filepath.Join(home, "config.toml"))
+	for _, g := range got {
+		if ctxs[g.ID] != g.ContextWindow {
+			t.Errorf("%s: window %d in the list, %d in the file", g.ID, g.ContextWindow, ctxs[g.ID])
+		}
+	}
+}

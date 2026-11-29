@@ -786,6 +786,57 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	it("forwards the composer's ?workspace= to the machine's model and mode lists", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const modelCalls: unknown[] = [];
+		const modeCalls: unknown[] = [];
+		machine.onOp("backend.models", (args: unknown) => {
+			modelCalls.push(args);
+			return { models: [{ id: "pystino/devstral", label: "Devstral", providerId: "pystino" }] };
+		});
+		machine.onOp("backend.modes", (args: unknown) => {
+			modeCalls.push(args);
+			return { modes: [{ id: "ask", label: "Ask" }] };
+		});
+		const withWorkspace = (kind: "models" | "modes") =>
+			testRequest(forwarderGET, {
+				method: "GET",
+				path: `/api/v2/code/v1/providers/${encodeURIComponent(VIBE_BACKEND.id)}/${kind}?device=${deviceId}&workspace=ws-42`,
+				locals: user.locals,
+				params: { path: `v1/providers/${VIBE_BACKEND.id}/${kind}` },
+			});
+
+		const models = await withWorkspace("models");
+		expect(models.status).toBe(200);
+		expect(await parse<{ models: Array<{ id: string }> }>(models)).toMatchObject({
+			models: [{ id: "pystino/devstral" }],
+		});
+		expect((await withWorkspace("modes")).status).toBe(200);
+		expect(modelCalls).toEqual([{ backend: VIBE_BACKEND.id, workspaceId: "ws-42" }]);
+		expect(modeCalls).toEqual([{ backend: VIBE_BACKEND.id, workspaceId: "ws-42" }]);
+
+		// Without the parameter the calls are exactly what they were.
+		modelCalls.length = 0;
+		modeCalls.length = 0;
+		expect((await providerList(VIBE_BACKEND.id, "models", deviceId)).status).toBe(200);
+		expect((await providerList(VIBE_BACKEND.id, "modes", deviceId)).status).toBe(200);
+		expect(modelCalls).toEqual([{ backend: VIBE_BACKEND.id }]);
+		expect(modeCalls).toEqual([{ backend: VIBE_BACKEND.id }]);
+
+		// A workspace that is not an id is refused before it reaches the machine.
+		modelCalls.length = 0;
+		const bad = await testRequest(forwarderGET, {
+			method: "GET",
+			path: `/api/v2/code/v1/providers/${encodeURIComponent(VIBE_BACKEND.id)}/models?device=${deviceId}&workspace=../etc`,
+			locals: user.locals,
+			params: { path: `v1/providers/${VIBE_BACKEND.id}/models` },
+		});
+		expect(bad.status).toBe(400);
+		expect(modelCalls).toHaveLength(0);
+		machine.close();
+	});
+
 	it("answers 404 and forwards nothing for an engine the machine did not register", async () => {
 		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
 		const deviceId = machine.deviceId as string;

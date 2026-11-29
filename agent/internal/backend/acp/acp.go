@@ -101,6 +101,10 @@ type Config struct {
 	Efforts       bool
 	EffortDefault string
 	ModelEfforts  func() map[string][]string
+	// Models, when set, is the engine's own model list, answered by Models while no
+	// session in the workspace (or any other) has reported one: the composer asks
+	// before a session exists. Only what this engine itself configured belongs here.
+	Models func() []backend.Model
 	// HiddenCommands are slash commands (names without the slash) galopin neither lists
 	// nor lets run: Vibe's /reload re-reads its instructions file, which is only right for the
 	// session being opened.

@@ -594,7 +594,7 @@ func (b *Backend) applyConfig(workspaceDir string, st *sessionState, cfg session
 	if cfg.modeConfigID == "" && cfg.modelConfigID == "" {
 		return
 	}
-	caps := b.reg.getCaps(workspaceDir)
+	caps := b.reg.ownCaps(workspaceDir)
 	st.mu.Lock()
 	if cfg.modeConfigID != "" {
 		st.modeConfigID = cfg.modeConfigID
@@ -673,6 +673,11 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 	// ACP agent has one prompt capability for all its models.
 	images := b.promptCaps().promptImage
 	models := append([]backend.Model(nil), b.reg.getCaps(workspaceDir).models...)
+	if len(models) == 0 && b.cfg.Models != nil {
+		// No session has reported models yet (the composer asks before one exists): the
+		// engine's own list, when it has one (Vibe: the models galopin wrote for it).
+		models = append([]backend.Model(nil), b.cfg.Models()...)
+	}
 	var efforts map[string][]string
 	if b.cfg.Efforts && b.cfg.ModelEfforts != nil {
 		efforts = b.cfg.ModelEfforts()

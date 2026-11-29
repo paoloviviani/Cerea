@@ -183,6 +183,17 @@ function providerRoute(
 	return { provider, kind: match[2] as "modes" | "models" };
 }
 
+/** The `?workspace=` a provider list names, or undefined when there is none. It is
+ * checked against the workspace id pattern, so only an id reaches the machine. */
+function providerWorkspaceId(url: URL): string | undefined {
+	const raw = url.searchParams.get("workspace");
+	if (raw === null || raw === "") return undefined;
+	if (raw.length > 200 || !new RegExp(`^${ID}$`).test(raw)) {
+		error(400, "Expected ?workspace= with a workspace id.");
+	}
+	return raw;
+}
+
 /** The allowlist, exposed (underscore: SvelteKit allows only these in a
  * `+server.ts`) for the stale-session guard spec, which must walk every entry
  * and fail when a new one has no coverage. Nothing else reads it. */
@@ -738,8 +749,14 @@ export const GET: RequestHandler = async (event) => {
 	// modes and models, exactly as the machine defines them. The provider
 	// id in the path must be one of this device's registered backends.
 	const providerPath = providerRoute(device, path);
+	// The folder the composer is in, when it knows one: ACP engines list a folder's
+	// models only once a session has opened there. Absent, the call is unchanged.
+	const providerWorkspace = providerPath ? providerWorkspaceId(event.url) : undefined;
+	const workspaceArgs = providerWorkspace ? { workspaceId: providerWorkspace } : {};
 	if (providerPath?.kind === "modes") {
-		const { modes } = await callOp(() => link.backendModes({ backend: providerPath.provider }));
+		const { modes } = await callOp(() =>
+			link.backendModes({ backend: providerPath.provider, ...workspaceArgs })
+		);
 		const mapped: CodeProviderMode[] = modes.map((mode) => ({
 			id: mode.id,
 			label: mode.label,
@@ -749,7 +766,9 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	if (providerPath?.kind === "models") {
-		const listed = await callOp(() => link.backendModels({ backend: providerPath.provider }));
+		const listed = await callOp(() =>
+			link.backendModels({ backend: providerPath.provider, ...workspaceArgs })
+		);
 		const { models, hidden: hiddenHere } = filterModels(device, listed.models);
 		// The agent filters by its own policy first and reports what it removed;
 		// whatever Cerea removes on top is the defence-in-depth remainder.
