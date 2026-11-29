@@ -5,6 +5,16 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.8 — 2026-11-29
+
+Pins: Cerea `0.67.8` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.8` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. **On computers:** update galopin (the Upgrade button, or the usual command).
+
+- **Browsing: autocomplete fields and date pickers are filled the way a person does.** Typing into a field that offers suggestions (airports on Google Flights, cities, addresses) now types key by key and shows the suggestions, so the agent picks one. Before, the text was set without choosing anything and searches ran with empty fields. The agent is told to confirm date pickers and not to search until every field shows its value.
+- **Browsing: every entry is checked.** After each fill the agent is told when a field dropped, shortened or reformatted what was typed (password fields are never echoed), so a silently lost entry is noticed on any site.
+- **Desktop app on macOS: closing the window leaves the app running.** Cmd+W closes the window; the Dock icon opens it again; Cmd+Q quits.
+
 ## v0.67.7 — 2026-11-29
 
 Pins: Cerea `0.67.7` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
