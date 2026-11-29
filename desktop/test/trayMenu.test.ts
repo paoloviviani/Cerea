@@ -42,7 +42,7 @@ describe("the tray menu's words", () => {
 		).toBe("Another galopin is running (PID 4242, started from a terminal or a service)");
 	});
 
-	it("uses the same item names as the Connector's menu", () => {
+	it("uses the same item names on every desktop", () => {
 		expect(TRAY_OPEN).toBe("Open Cerea");
 		expect(TRAY_QUIT).toBe("Quit Cerea");
 	});

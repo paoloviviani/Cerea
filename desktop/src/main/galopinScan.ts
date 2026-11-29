@@ -11,31 +11,78 @@ export interface PsRow {
 	pid: number;
 	ppid: number;
 	uid: number;
+	/** When the process started (`ps` lstart), the same text on macOS and Linux: a PID reused later differs. */
+	started: string;
 	command: string;
 }
 
 export interface OtherGalopin {
 	pid: number;
 	command: string;
+	started: string;
+	/** Started by the retired Cerea connector app (its command or its parent's names the app). */
+	fromConnector: boolean;
 }
 
-/** Lines of `ps -axo pid=,ppid=,uid=,command=`. Lines that do not parse are dropped. */
+/** The retired connector app's bundle name: a galopin it started is named after it. */
+export const CONNECTOR_APP = "Cerea connector.app";
+
+/**
+ * Lines of `ps -axo pid=,ppid=,uid=,lstart=,command=`. Lines that do not parse are dropped.
+ * lstart is five words (`Sun Nov 29 10:00:00 2026`), or day-padded (`Sun Nov  9 ...`).
+ */
 export function parsePs(text: string): PsRow[] {
 	const rows: PsRow[] = [];
 	for (const line of text.split(/\r?\n/)) {
-		const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
-		if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), uid: Number(m[3]), command: m[4]! });
+		const m =
+			/^\s*(\d+)\s+(\d+)\s+(\d+)\s+([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{1,2}:\d{2}:\d{2} \d{4})\s+(.*\S)\s*$/.exec(
+				line
+			);
+		if (m)
+			rows.push({
+				pid: Number(m[1]),
+				ppid: Number(m[2]),
+				uid: Number(m[3]),
+				started: m[4]!.replace(/\s+/g, " "),
+				command: m[5]!,
+			});
 	}
 	return rows;
 }
 
+/** galopin's own command-line flags that take a value (the next word is that value, not the command). */
+const VALUE_FLAGS = ["--creds"];
+
 /**
- * Whether a command line is galopin running `run` or `serve`: the program is named galopin (a path
- * ending in `/galopin`, with spaces in it allowed) and one of its arguments is run or serve.
+ * Whether a command line is galopin running `run` or `serve`. The program is galopin (a word named
+ * exactly galopin, a path ending in `/galopin` with spaces in it allowed), and the first word after
+ * it that is not a flag is run or serve. Flags come first (`galopin --creds X run`). So `galopin
+ * launch claude -- -p "run the tests"`, `claude-galopin run` and an opencode `run` do not match.
  */
 export function isGalopinServe(command: string): boolean {
-	const m = /(?:^|[\\/])galopin(?=\s|$)(.*)$/.exec(command);
-	return !!m && /(?:^|\s)(?:run|serve)(?=\s|$)/.test(m[1]!);
+	const m = /(?:^|[\\/\s])galopin(?=\s|$)/.exec(command);
+	if (!m) return false;
+	const words = command
+		.slice(m.index + m[0].length)
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean);
+	for (let i = 0; i < words.length; i++) {
+		const w = words[i]!;
+		if (w.startsWith("-")) {
+			if (VALUE_FLAGS.includes(w)) i++;
+			continue;
+		}
+		return w === "run" || w === "serve";
+	}
+	return false;
+}
+
+/** Whether the process is started by the retired connector app: its command, or its parent's, names the app. */
+export function startedByConnector(row: PsRow, rows: PsRow[]): boolean {
+	if (row.command.includes(CONNECTOR_APP)) return true;
+	const parent = rows.find((r) => r.pid === row.ppid);
+	return !!parent && parent.command.includes(CONNECTOR_APP);
 }
 
 /** Every process of this user that is `galopin run` or `serve`, except the excluded PIDs and what they started. */
@@ -55,12 +102,17 @@ export function otherGalopins(
 	}
 	return rows
 		.filter((r) => r.uid === opts.uid && !skip.has(r.pid) && isGalopinServe(r.command))
-		.map((r) => ({ pid: r.pid, command: r.command }));
+		.map((r) => ({
+			pid: r.pid,
+			command: r.command,
+			started: r.started,
+			fromConnector: startedByConnector(r, rows),
+		}));
 }
 
 /**
- * Re-checked right before a signal: the PID is still a galopin run or serve of this user, with the
- * same command line the user was shown (a PID can be reused by another process).
+ * Re-checked right before a signal: the PID is still the same galopin run or serve of this user, with
+ * the command line and the start time the user was shown (a PID can be reused by another process).
  */
 export function stillTheSameProcess(rows: PsRow[], target: OtherGalopin, uid: number): boolean {
 	return rows.some(
@@ -68,7 +120,18 @@ export function stillTheSameProcess(rows: PsRow[], target: OtherGalopin, uid: nu
 			r.pid === target.pid &&
 			r.uid === uid &&
 			r.command === target.command &&
+			r.started === target.started &&
 			isGalopinServe(r.command)
+	);
+}
+
+/**
+ * After "Stop it": a galopin with the same command line is running again (a KeepAlive or a service
+ * restarted it, under a new PID).
+ */
+export function restartedAfterStop(rows: PsRow[], stopped: OtherGalopin, uid: number): boolean {
+	return rows.some(
+		(r) => r.uid === uid && r.command === stopped.command && isGalopinServe(r.command)
 	);
 }
 
@@ -84,7 +147,7 @@ export function listProcesses(): Promise<PsRow[]> {
 	return new Promise((resolve) => {
 		execFile(
 			"ps",
-			["-axo", "pid=,ppid=,uid=,command="],
+			["-axo", "pid=,ppid=,uid=,lstart=,command="],
 			{ maxBuffer: 8 * 1024 * 1024, timeout: 5000 },
 			(err, stdout) => resolve(err ? [] : parsePs(stdout))
 		);

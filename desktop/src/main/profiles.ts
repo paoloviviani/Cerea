@@ -42,6 +42,10 @@ export interface Store {
 	trayNoticeShown?: boolean;
 	/** Start at login was turned on by default once (at pairing); after that it is the user's choice. */
 	loginDefaulted?: boolean;
+	/** The one-time question about a galopin background service: removed, or kept (not asked again). */
+	servicePrompt?: "removed" | "kept";
+	/** The one-time question about the retired Cerea connector app (a Mac): removed, or kept. */
+	connectorPrompt?: "removed" | "kept";
 }
 
 export const MAX_PROFILES = 9;
@@ -161,6 +165,8 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 		server?: Partial<ServerInfo>;
 		trayNoticeShown?: unknown;
 		loginDefaulted?: unknown;
+		servicePrompt?: unknown;
+		connectorPrompt?: unknown;
 	};
 	if (Array.isArray(o.profiles)) {
 		const profiles: Profile[] = [];
@@ -197,6 +203,12 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 				profiles,
 				...(o.trayNoticeShown === true ? { trayNoticeShown: true } : {}),
 				...(o.loginDefaulted === true ? { loginDefaulted: true } : {}),
+				...(o.servicePrompt === "removed" || o.servicePrompt === "kept"
+					? { servicePrompt: o.servicePrompt }
+					: {}),
+				...(o.connectorPrompt === "removed" || o.connectorPrompt === "kept"
+					? { connectorPrompt: o.connectorPrompt }
+					: {}),
 			},
 			migrated: false,
 		};
