@@ -151,7 +151,7 @@ function build(options: {
 		toolCallId: "call-1",
 		elicitationSink: { conversationId, emit: (u: MessageUpdate) => void updates.push(u) },
 	};
-	return { tool, ctx, updates, asks, computerRuntime };
+	return { tool, ctx, updates, asks, computerRuntime, model };
 }
 const cards = (updates: MessageUpdate[]) =>
 	updates.filter((u) => u.type === MessageUpdateType.Browse) as Extract<
@@ -508,5 +508,46 @@ describe("browse: the page open in the app's panel", () => {
 		expect(t.asks).toEqual(['Let Cerea use your tab "Apply" (forms.example.org)?']);
 		expect(fake.calls.some((c) => c.tool === "act")).toBe(true);
 		expect(cards(t.updates).at(-1)?.status).toBe("done");
+	});
+
+	it("on_open_page with no goal takes the user's latest message as the task, in the user's tab", async () => {
+		const userId = new ObjectId();
+		const { win, fake } = linkedWindow(userId, { pages: form() });
+		showInPanel(win, { title: "Apply", url: "https://forms.example.org/apply" });
+		const t = build({
+			script: [answerTurn("Form compilato.")],
+			userId,
+			window: win,
+			userText: "riempi questo form con dati finti",
+		});
+		const out = await t.tool.execute({ on_open_page: true }, t.ctx);
+		expect(JSON.parse((out as { resultText: string }).resultText)).toMatchObject({
+			result: "Form compilato.",
+		});
+		// The loop's request carries the user's words as the goal.
+		expect(JSON.stringify(t.model.requests[0]?.messages)).toContain(
+			"The user asked, about the page they have open: riempi questo form con dati finti"
+		);
+		expect(t.asks).toEqual(['Let Cerea use your tab "Apply" (forms.example.org)?']);
+		expect(fake.calls.some((c) => c.tool === "act")).toBe(true);
+	});
+
+	it("on_open_page with no goal and no user text returns an error that says how to fix the call", async () => {
+		const userId = new ObjectId();
+		const { win, fake } = linkedWindow(userId, { pages: form() });
+		showInPanel(win, { title: "Apply", url: "https://forms.example.org/apply" });
+		const t = build({ script: [answerTurn("never")], userId, window: win, userText: "" });
+		const out = await t.tool.execute({ on_open_page: true }, t.ctx);
+		expect(out).toEqual({ error: expect.stringContaining("on_open_page") });
+		expect(t.model.requests).toEqual([]);
+		expect(fake.calls).toEqual([]);
+	});
+
+	it("the goal description says it is required", () => {
+		const userId = new ObjectId();
+		const { win } = linkedWindow(userId);
+		const t = build({ script: [], userId, window: win });
+		const goal = properties(t.tool).goal as { description: string };
+		expect(goal.description).toContain("Required");
 	});
 });
