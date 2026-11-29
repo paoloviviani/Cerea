@@ -336,7 +336,7 @@ function renderGalopin() {
 	show($("g-other"), !!other);
 	if (other) {
 		$("g-other-text").textContent =
-			`Another galopin is running on this computer (PID ${other.pid}${other.command ? `: ${other.command}` : ""}). ` +
+			`Another galopin is running on this computer (PID ${other.pid}${other.command ? `: ${other.command}` : ""}${other.fromConnector ? ", started by the Cerea connector app" : ""}). ` +
 			"Cerea may be answering from that copy, galopin here cannot start with this pairing while it runs, " +
 			"and two copies can confuse which one Cerea talks to. Stop it in its terminal (Ctrl-C), " +
 			"or stop it here, then galopin starts.";
@@ -344,6 +344,9 @@ function renderGalopin() {
 		show(stop, !!other.command);
 		stop.dataset.pid = String(other.pid);
 	}
+	// No tray icon on this desktop (or it could not be created): one line says where closing the window leaves the app.
+	$("g-tray-note").textContent = i.trayNote ?? "";
+	show($("g-tray-note"), !!i.trayNote);
 	$("g-version").textContent = `galopin updates with the app (${i.version || "version unknown"}).`;
 }
 

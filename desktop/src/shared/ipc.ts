@@ -53,7 +53,7 @@ export interface Calls {
 export type Channel = keyof Calls;
 
 export interface PairOptions {
-	/** Coding-agent computer (false: connectors only, the default, like the Mac connector app). */
+	/** Coding-agent computer (false: connectors only, the default). */
 	agent: boolean;
 	engine?: Engine;
 	flow?: "auto" | "device" | "loopback";
@@ -364,7 +364,10 @@ export interface GalopinInfo {
 	browser: { configured: boolean };
 	connectors: number;
 	/** Other galopin copies of this user (started in a terminal or a service), not the app's own. */
-	otherGalopins: { pid: number; command: string }[];
+	otherGalopins: { pid: number; command: string; fromConnector: boolean }[];
+
+	/** Why the app has no tray icon, for the galopin tab: undefined when it has one. */
+	trayNote?: string;
 }
 
 export interface ProfileSummary {

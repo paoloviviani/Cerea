@@ -11,7 +11,7 @@ import {
 
 describe("galopin command lines", () => {
 	const addr = "https://cerea.example.org/chat";
-	it("pairs connectors-only by default, like the Mac connector app", () => {
+	it("pairs connectors-only by default", () => {
 		expect(enrollArgs(addr, { agent: false })).toEqual([
 			"enroll",
 			"--cerea",

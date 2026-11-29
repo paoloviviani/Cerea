@@ -359,15 +359,26 @@ try {
 	await shot("panel-closed.png");
 	step("panel closed at start; the Cerea view spans the window (screenshot panel-closed.png)");
 
-	// 1c. the menu-bar (tray) icon: made at start, with Open Cerea and Quit Cerea. Under Xvfb Electron
-	// makes it too (no tray host: it is not shown), so the checks below run here as well.
+	// 1c. the menu-bar (tray) icon: made at start, with Open Cerea and Quit Cerea, when the system has a
+	// tray host. Under Xvfb there is none (no StatusNotifierWatcher on the bus), so the app has no tray:
+	// the galopin tab then says so, and the checks that need a tray are skipped (the no-tray path is
+	// checked instead, at the end). The app's own report of hasTray decides which path runs.
 	const tr = await hook("tray", "TRAY");
+	const trayInfo = await hook("galopininfo", "GINFO");
 	if (tr.exists) {
+		assert.equal(trayInfo.trayNote, undefined, "a tray exists: no note about a missing icon");
 		assert.ok(tr.items.includes("Open Cerea"), "the tray menu has Open Cerea");
 		assert.ok(tr.items.includes("Quit Cerea"), "the tray menu has Quit Cerea");
 		assert.match(tr.tooltip, /^Cerea/);
 		step(`tray icon made: ${JSON.stringify(tr.items)} (tooltip ${JSON.stringify(tr.tooltip)})`);
-	} else console.log("skip tray icon: the system made no tray here");
+	} else {
+		assert.match(
+			trayInfo.trayNote ?? "",
+			/no system tray.*quits Cerea|could not create/,
+			`no tray: the galopin info says why closing quits: ${JSON.stringify(trayInfo.trayNote)}`
+		);
+		step(`no tray icon on this desktop: the galopin tab says so (${trayInfo.trayNote})`);
+	}
 
 	// 2. galopin panel: the real binary, a temp HOME
 	const g = await hook("galopin", "GALOPIN");
@@ -1088,13 +1099,18 @@ try {
 			`the app does not see the other galopin ${other.pid}: ${JSON.stringify(seen.otherGalopins)}`
 		);
 		// The tray names the first copy it finds, which may be another one on this computer (a real
-		// galopin on the machine running the smoke): any PID will do here.
-		const trayWarned = await hook("tray", "TRAY");
-		assert.ok(
-			trayWarned.items.some((l) => l.startsWith("Another galopin is running (PID ")),
-			`the tray does not warn: ${JSON.stringify(trayWarned.items)}`
+		// galopin on the machine running the smoke): any PID will do here. Without a tray the galopin
+		// tab's warning is the only one.
+		if (tr.exists) {
+			const trayWarned = await hook("tray", "TRAY");
+			assert.ok(
+				trayWarned.items.some((l) => l.startsWith("Another galopin is running (PID ")),
+				`the tray does not warn: ${JSON.stringify(trayWarned.items)}`
+			);
+		}
+		step(
+			`another galopin found: the galopin tab lists PID ${other.pid}${tr.exists ? ", the tray warns" : ""}`
 		);
-		step(`another galopin found: the galopin tab lists PID ${other.pid}, the tray warns`);
 		other.kill("SIGTERM");
 		await otherExit;
 		await new Promise((r) => setTimeout(r, 1000));
@@ -1172,6 +1188,8 @@ try {
 		assert.equal(how.code, 0, `the app exited cleanly: ${JSON.stringify(how)}`);
 		step("quit exits the app cleanly");
 	} else {
+		// No tray: closing the window quits (on Linux), as it always did without an icon to come back by.
+		// Energy with the window hidden was measured above; the closed case is the same app, quit.
 		console.log("skip tray checks: the system made no tray here; closing the window quits");
 		const how = await Promise.race([
 			exited,
