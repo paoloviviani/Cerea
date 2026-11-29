@@ -725,6 +725,92 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	// The composer asks for an engine's lists with the id percent-encoded in the
+	// URL; SvelteKit hands the `[...path]` rest param over decoded, so the
+	// handler sees `acp:@mistralai/mistral-vibe` with its `@` and `/` in place.
+	async function providerList(provider: string, kind: "models" | "modes", deviceId: string) {
+		return testRequest(forwarderGET, {
+			method: "GET",
+			path: `/api/v2/code/v1/providers/${encodeURIComponent(provider)}/${kind}?device=${deviceId}`,
+			locals: user.locals,
+			params: { path: `v1/providers/${provider}/${kind}` },
+		});
+	}
+
+	const VIBE_BACKEND = {
+		id: "acp:@mistralai/mistral-vibe",
+		version: "2.0.0",
+		capabilities: {
+			diff: false,
+			children: false,
+			usage: false,
+			compact: false,
+			images: false,
+			files: false,
+			worktrees: false,
+			questions: false,
+		},
+	};
+
+	it("serves a Mistral Vibe engine's models and modes by its registered id", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const modelCalls: unknown[] = [];
+		const modeCalls: unknown[] = [];
+		machine.onOp("backend.models", (args: unknown) => {
+			modelCalls.push(args);
+			return {
+				models: [
+					{ id: "pystino/devstral", label: "Devstral", providerId: "pystino", isDefault: true },
+				],
+			};
+		});
+		machine.onOp("backend.modes", (args: unknown) => {
+			modeCalls.push(args);
+			return { modes: [{ id: "default", label: "Default" }] };
+		});
+
+		const models = await providerList(VIBE_BACKEND.id, "models", deviceId);
+		expect(models.status).toBe(200);
+		const listed = await parse<{ models: Array<{ id: string }> }>(models);
+		expect(listed.models.map((m) => m.id)).toEqual(["pystino/devstral"]);
+
+		const modes = await providerList(VIBE_BACKEND.id, "modes", deviceId);
+		expect(modes.status).toBe(200);
+		expect(await parse<{ modes: Array<{ id: string }> }>(modes)).toEqual({
+			modes: [{ id: "default", label: "Default" }],
+		});
+
+		expect(modelCalls).toEqual([{ backend: VIBE_BACKEND.id }]);
+		expect(modeCalls).toEqual([{ backend: VIBE_BACKEND.id }]);
+		machine.close();
+	});
+
+	it("answers 404 and forwards nothing for an engine the machine did not register", async () => {
+		const machine = await connectAndPair({ backends: [VIBE_BACKEND] });
+		const deviceId = machine.deviceId as string;
+		const forwarded: unknown[] = [];
+		machine.onOp("backend.models", (args: unknown) => {
+			forwarded.push(args);
+			return { models: [] };
+		});
+		machine.onOp("backend.modes", (args: unknown) => {
+			forwarded.push(args);
+			return { modes: [] };
+		});
+
+		for (const provider of ["opencode", "acp:@mistralai/other-engine", "x".repeat(201)]) {
+			for (const kind of ["models", "modes"] as const) {
+				const res = await providerList(provider, kind, deviceId);
+				expect(res.status).toBe(404);
+			}
+		}
+		const refused = await providerList("opencode", "models", deviceId);
+		expect(await refused.text()).toContain("This machine has no engine opencode.");
+		expect(forwarded).toHaveLength(0);
+		machine.close();
+	});
+
 	it("refuses a device that belongs to a different user", async () => {
 		const machine = await connectAndPair();
 		const deviceId = machine.deviceId as string;
