@@ -986,8 +986,9 @@ the value. The interactive `./configure` keeps the previous file as
 removes it again if the final move fails; `--set` keeps none. The candidate is
 also read back by `./configure` itself, so a value that configure could not
 parse again (a line separator such as U+2028, say) is refused before anything
-is written. The new file keeps the old one's owner and group access; world
-access is removed, with a warning, and special bits quietly. A `.env.new-*` file
+is written. The new file keeps the old one's owner and group (a chown the kernel
+refuses is a warning, not a failure); world access is removed, with a
+warning, and special bits quietly. A `.env.new-*` file
 is left only by an interrupted run: `./configure --check` warns about it (also
 beside a symlinked `.env`'s target), and it is safe to delete. `--check` also
 names a line holding a line-separator character (U+2028 and the like) by line

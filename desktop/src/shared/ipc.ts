@@ -25,7 +25,6 @@ export interface Calls {
 	"galopin:stop": undefined;
 	"galopin:launch": { tool: Tool; dir?: string };
 	"galopin:setup": { tool: Tool; remove: boolean; makeDefault: boolean };
-	"galopin:upgrade": { show: boolean };
 	"galopin:browser-setup": undefined;
 	"galopin:stop-other": { pid: number };
 	"galopin:edit-connectors": undefined;
@@ -183,10 +182,6 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 				throw new IpcError("bad pid");
 			return out({ pid: o.pid });
 		}
-		case "galopin:upgrade": {
-			const o = obj(["show"]);
-			return out({ show: bool(o.show, "show") });
-		}
 		case "galopin:pair": {
 			const o = obj([
 				"agent",
@@ -304,7 +299,6 @@ export const CHANNELS: Channel[] = [
 	"galopin:stop",
 	"galopin:launch",
 	"galopin:setup",
-	"galopin:upgrade",
 	"galopin:browser-setup",
 	"galopin:stop-other",
 	"galopin:edit-connectors",

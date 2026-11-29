@@ -21,6 +21,7 @@ import { ensurePrivateDir, writeEndpointFile } from "./bridgeServer.ts";
 import { BUSY_MESSAGE } from "./cdpBridge.ts";
 import { bundledNode } from "./nodeRuntime.ts";
 import { RateLimit } from "./rateLimit.ts";
+import { redactSecretSegments } from "../shared/redactSecretSegments.ts";
 
 /** The runtime's own tools (browser-runtime `RUNTIME_TOOLS`, kept equal by a test). The only methods relayed. */
 export const RUNTIME_TOOLS = [
@@ -377,23 +378,7 @@ export function isServerSessionCookie(c: SessionCookie, host: string, https: boo
 	return cookieCheckFailures(c, host, https).length === 0;
 }
 
-/**
- * A path segment that looks like a secret (a reset or magic-link token, an API key): at least 20
- * characters of [A-Za-z0-9_-] with a letter and a digit, or at least 32 hex characters.
- * COPY: src/lib/server/browser/windowRegistry.ts has the same rule (`redactSecretSegments`); keep them equal.
- */
-function looksLikeSecret(segment: string): boolean {
-	if (/^[0-9a-fA-F]{32,}$/.test(segment)) return true;
-	return /^[A-Za-z0-9_-]{20,}$/.test(segment) && /[A-Za-z]/.test(segment) && /[0-9]/.test(segment);
-}
-
-/** A URL path with each secret-looking segment replaced by `…`. COPY: see `looksLikeSecret`. */
-export function redactSecretSegments(pathname: string): string {
-	return pathname
-		.split("/")
-		.map((segment) => (looksLikeSecret(segment) ? "…" : segment))
-		.join("/");
-}
+export { redactSecretSegments };
 
 /**
  * What the app tells the server its browser panel shows (`cerea/panel`), so "this page" is never a

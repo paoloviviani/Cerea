@@ -79,7 +79,6 @@ describe("the pairing is checked again before every galopin action", () => {
 			"galopin:browser-setup",
 			"galopin:launch",
 			"galopin:setup",
-			"galopin:upgrade",
 			"galopin:edit-connectors",
 		]) {
 			handlers[k] = () => void ran.push(`${k} in ${galopin.configDir()}`);
@@ -113,9 +112,8 @@ describe("the pairing is checked again before every galopin action", () => {
 
 	it("lets everything through while the default directory holds this profile's pairing", async () => {
 		const r = rig();
-		for (const k of Object.keys(r.handlers))
-			await r.handlers[k]({ action: "install", show: false } as never);
-		expect(r.ran).toHaveLength(9);
+		for (const k of Object.keys(r.handlers)) await r.handlers[k]({ action: "install" } as never);
+		expect(r.ran).toHaveLength(8);
 		expect(r.store.profiles[0].defaultGalopin).toBe(true);
 		expect(r.registered).toEqual([]);
 	});
@@ -125,7 +123,7 @@ describe("the pairing is checked again before every galopin action", () => {
 		const own = join(r.ud, "profiles", r.profileId, "galopin");
 		writeFileSync(r.defCreds, JSON.stringify(otherCreds)); // the CLI enrols another server, mid-session
 		const before = readFileSync(r.defCreds, "utf8");
-		const arg = { action: "install", show: false } as never;
+		const arg = { action: "install" } as never;
 		for (const k of [
 			"galopin:start",
 			"galopin:service",
@@ -133,7 +131,6 @@ describe("the pairing is checked again before every galopin action", () => {
 			"galopin:browser-setup",
 			"galopin:launch",
 			"galopin:setup",
-			"galopin:upgrade",
 		]) {
 			await expect(r.handlers[k](arg), k).rejects.toThrow(/not paired with Mine\. Pair it first/);
 		}

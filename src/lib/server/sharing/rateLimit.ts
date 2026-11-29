@@ -2,6 +2,8 @@
  * A per-IP fixed-window limiter for the public share routes. In process and
  * approximate on purpose: nothing here is a security boundary (tokens are 128
  * random bits); it keeps a scanner or a hot link from loading the database.
+ * Each replica keeps its own window, so the per-minute allowance is multiplied
+ * by the number of replicas.
  */
 const WINDOW_MS = 60_000;
 export const SHARE_REQUESTS_PER_MINUTE = 120;

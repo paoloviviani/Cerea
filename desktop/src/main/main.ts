@@ -17,7 +17,6 @@ import {
 	session,
 	shell,
 	Tray,
-	webContents,
 	WebContentsView,
 	type IpcMainInvokeEvent,
 	type WebContents,
@@ -46,7 +45,6 @@ import {
 	launchArgs,
 	serviceArgs,
 	setupArgs,
-	upgradeArgs,
 	withCreds,
 } from "./galopinArgs.ts";
 import { ensureStableGalopin, migrateGalopinPaths, stableDir } from "./stableGalopin.ts";
@@ -319,7 +317,8 @@ async function refreshOthers(): Promise<void> {
 }
 
 function trayIcon(): Electron.NativeImage {
-	// The app's tray mark, a 36 px image named @2x (18 pt, the menu bar's size).
+	// The app's tray mark: a 96 x 36 px template image (48 x 18 pt at 2x), with 1 pt clear on
+	// every side. Linux and Windows scale it to the tray's 16 px height.
 	const img = nativeImage.createFromPath(
 		join(__dirname, "..", "..", "build", "trayTemplate@2x.png")
 	);
@@ -731,7 +730,11 @@ function startWindowBrowser(p: Profile): void {
 				};
 				saveStore(app.getPath("userData"), store);
 			})
-			.catch(() => undefined);
+			.catch((err) =>
+				line(
+					`Could not read this server's session cookie for the browser panel: ${err instanceof Error ? err.message : String(err)}`
+				)
+			);
 	}
 }
 
@@ -955,12 +958,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
 			return "Cancelled.";
 		return (await galopin.exec(setupArgs(tool, remove, makeDefault))).output;
 	},
-	"galopin:upgrade": async ({ show }) => {
-		// galopin is updated with the app: `galopin upgrade` would replace the copy the app keeps, and the
-		// next start would put the app's own back. `--show` only says what an upgrade would do.
-		if (!show) throw new IpcError("galopin updates with the app.");
-		return (await galopin.exec(upgradeArgs(true))).output;
-	},
 	"galopin:stop-other": async ({ pid }) => {
 		const known = otherGalopinList.find((g) => g.pid === pid);
 		if (!known?.command) throw new IpcError("That galopin is not running here any more.");
@@ -1115,7 +1112,6 @@ serialize(
 		"galopin:signin",
 		"galopin:launch",
 		"galopin:setup",
-		"galopin:upgrade",
 		"galopin:edit-connectors",
 	] as const,
 	async (key, arg) => {
@@ -1504,231 +1500,6 @@ function watchPower(): void {
 	powerMonitor.on("unlock-screen", () => update());
 }
 
-/** Test-only: a line on stdin asks for CPU numbers or hides the window (see scripts/smoke.mjs). */
-function testHooks(): void {
-	process.stdin.setEncoding("utf8");
-	process.stdin.on("data", (chunk: string) => {
-		for (const cmd of chunk
-			.split("\n")
-			.map((l) => l.trim())
-			.filter(Boolean)) {
-			if (cmd === "metrics") {
-				const cpu = app
-					.getAppMetrics()
-					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
-				process.stdout.write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
-			} else if (cmd === "hide") win?.hide();
-			else if (cmd === "closewindow") win?.close();
-			else if (cmd === "quit") app.quit();
-			else if (cmd === "webcontents")
-				process.stdout.write(
-					`WEBCONTENTS ${JSON.stringify(
-						webContents
-							.getAllWebContents()
-							.filter((w) => !w.isDestroyed())
-							.map((w) => w.getURL())
-					)}\n`
-				);
-			else if (cmd === "show") win?.show();
-			else if (cmd === "state") process.stdout.write(`STATE ${JSON.stringify(appState())}\n`);
-			else if (cmd === "tray")
-				process.stdout.write(
-					`TRAY ${JSON.stringify({
-						exists: !!tray && !tray.isDestroyed(),
-						tooltip: tray && !tray.isDestroyed() ? trayTip : null,
-						items: trayMenu?.items.filter((i) => i.type !== "separator").map((i) => i.label) ?? [],
-					})}\n`
-				);
-			else if (cmd === "httponly") {
-				// An HttpOnly cookie set in the active Cerea partition, read back the way the window
-				// browser reads the session secret (ADR 0122), and what a page's document.cookie sees.
-				void (async () => {
-					const p = cur()!;
-					const ses = session.fromPartition(ceraePartition(p.id));
-					await ses.cookies.set({
-						url: `${p.server.origin}/`,
-						name: "smoke-httponly",
-						value: "secret-value",
-						httpOnly: true,
-					});
-					const read = (
-						await ses.cookies.get({ url: `${p.server.origin}/`, name: "smoke-httponly" })
-					)[0];
-					const seen = await ceraeView?.webContents.executeJavaScript("document.cookie");
-					process.stdout.write(
-						`HTTPONLY ${JSON.stringify({ value: read?.value, httpOnly: read?.httpOnly, page: seen })}\n`
-					);
-				})();
-			} else if (cmd === "winbrowser")
-				process.stdout.write(
-					`WINBROWSER ${JSON.stringify({ available: !!windowBrowser?.available, running: !!windowBrowser?.running })}\n`
-				);
-			else if (cmd === "targetids") {
-				// The real DevTools target ids of the local UI and the Cerea view, for the smoke test to aim at.
-				void (async () => {
-					const dbg = win!.webContents.debugger;
-					const had = dbg.isAttached();
-					if (!had) dbg.attach("1.3");
-					try {
-						const t = (await dbg.sendCommand("Target.getTargets")) as {
-							targetInfos: { targetId: string; url: string; type: string }[];
-						};
-						process.stdout.write(
-							`TARGETIDS ${JSON.stringify(t.targetInfos.filter((x) => x.type === "page").map((x) => ({ id: x.targetId, url: x.url })))}\n`
-						);
-					} finally {
-						if (!had) dbg.detach();
-					}
-				})();
-			} else if (cmd === "panel") {
-				const l = currentLayout();
-				const b = win!.getContentBounds();
-				process.stdout.write(
-					`PANEL ${JSON.stringify({
-						open: panelUi.open && !!cur(),
-						pane: panelUi.pane,
-						width: l.panelWidth,
-						content: { width: b.width, height: b.height },
-						cereaVisible: ceraeView?.getVisible() ?? false,
-						cerea: ceraeView?.getBounds() ?? null,
-						panelRect: l.panel,
-						views: panel?.debugViews() ?? [],
-						focus: {
-							cerea: ceraeView?.webContents.isFocused() ?? false,
-							pages: panel?.focusedPages() ?? [],
-						},
-						working: control.working,
-						menu: (() => {
-							const it = Menu.getApplicationMenu()?.getMenuItemById("toggle-browser");
-							return it ? { label: it.label, accelerator: String(it.accelerator) } : null;
-						})(),
-					})}\n`
-				);
-			} else if (cmd === "focuspage") {
-				panel?.focusFirstPage();
-			} else if (cmd === "pagefocusjs") {
-				panel?.runInFirstPage("window.focus()");
-			} else if (cmd.startsWith("panelset ")) {
-				handlers["panel:set"](JSON.parse(cmd.slice(9)));
-			} else if (cmd.startsWith("uieval ")) {
-				void win?.webContents
-					.executeJavaScript(
-						`(async () => JSON.stringify(await (async () => { ${cmd.slice(7)} })()))()`
-					)
-					.then((r: string) => process.stdout.write(`UIEVAL ${r ?? "null"}\n`))
-					.catch((e: unknown) =>
-						process.stdout.write(`UIEVAL ${JSON.stringify({ error: String(e) })}\n`)
-					);
-			} else if (cmd === "galopininfo") {
-				void Promise.resolve(handlers["galopin:info"](undefined as never)).then((i) =>
-					process.stdout.write(`GINFO ${JSON.stringify(i)}\n`)
-				);
-			} else if (cmd.startsWith("mouse ")) {
-				const [type, x, y, clicks] = cmd.slice(6).split(" ");
-				win?.webContents.sendInputEvent({
-					type: type as "mouseDown" | "mouseMove" | "mouseUp",
-					x: Number(x),
-					y: Number(y),
-					button: "left",
-					clickCount: Number(clicks ?? 1),
-				});
-			} else if (cmd.startsWith("keydown ")) {
-				win?.webContents.sendInputEvent({ type: "keyDown", keyCode: cmd.slice(8) });
-				win?.webContents.sendInputEvent({ type: "keyUp", keyCode: cmd.slice(8) });
-			} else if (cmd === "togglemenu") {
-				Menu.getApplicationMenu()?.getMenuItemById("toggle-browser")?.click();
-			} else if (cmd.startsWith("key ")) {
-				const mods = cmd.slice(4).split("+");
-				const key = mods.pop()!.toUpperCase();
-				for (const type of ["rawKeyDown", "char", "keyUp"] as const) {
-					win?.webContents.sendInputEvent({ type, keyCode: key, modifiers: mods as never });
-				}
-			} else if (cmd.startsWith("uiclick ")) {
-				void win?.webContents.executeJavaScript(
-					`document.getElementById(${JSON.stringify(cmd.slice(8))}).click()`
-				);
-			} else if (cmd.startsWith("size ")) {
-				const [w, h] = cmd.slice(5).split(" ").map(Number);
-				win?.setContentSize(w, h);
-			} else if (cmd.startsWith("screenshot ")) {
-				void win?.capturePage().then((img) => {
-					writeFileSync(cmd.slice(11), img.toPNG());
-					process.stdout.write(
-						`SHOT ${JSON.stringify({ size: img.getSize(), path: cmd.slice(11) })}\n`
-					);
-				});
-			} else if (cmd === "uimetrics") {
-				void win?.webContents
-					.executeJavaScript(
-						`JSON.stringify((() => { const r = (id) => { const e = document.getElementById(id); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, hidden: e.getClientRects().length === 0 }; }; const setup = document.getElementById('setup'); return { win: { w: innerWidth, h: innerHeight }, setup: r('setup'), setupScroll: { sw: setup.scrollWidth, cw: setup.clientWidth }, use: r('setup-use'), form: r('setup-form'), side: r('side'), handle: r('side-handle'), close: r('side-close'), bar: r('bar'), tabBrowser: document.getElementById('tab-browser-label').textContent, dpr: devicePixelRatio }; })())`
-					)
-					.then((r: string) => process.stdout.write(`UIMETRICS ${r}\n`));
-			} else if (cmd === "endpoints") {
-				process.stdout.write(
-					`ENDPOINTS ${JSON.stringify(store.profiles.map((p) => bridgeServer?.endpointFile(p.id) ?? null))}\n`
-				);
-			} else if (cmd.startsWith("addprofile ")) {
-				void Promise.resolve(handlers["profile:add"]({ address: cmd.slice(11) })).then(
-					() => process.stdout.write(`PROFILES ${JSON.stringify(appState().profiles)}\n`),
-					(e) => process.stdout.write(`PROFILES ${JSON.stringify({ error: String(e) })}\n`)
-				);
-			} else if (cmd.startsWith("switchprofile ")) {
-				const target = store.profiles[Number(cmd.slice(14))];
-				void Promise.resolve(target && handlers["profile:switch"]({ id: target.id })).then(() =>
-					process.stdout.write(`PROFILES ${JSON.stringify(appState().profiles)}\n`)
-				);
-			} else if (cmd.startsWith("cookie ")) {
-				// Sets a cookie in the ACTIVE profile's Cerea session and its panel session, then lists
-				// the cookie names of every profile's two sessions, to show nothing crosses.
-				const name = cmd.slice(7);
-				void (async () => {
-					const p = cur()!;
-					if (name !== "-") {
-						await session
-							.fromPartition(ceraePartition(p.id))
-							.cookies.set({ url: p.server.origin + "/", name, value: "1" });
-						await session
-							.fromPartition(panelPartition(p.id))
-							.cookies.set({ url: p.server.origin + "/", name: name + "-panel", value: "1" });
-					}
-					const out = [];
-					for (const q of store.profiles) {
-						const c = (await session.fromPartition(ceraePartition(q.id)).cookies.get({})).map(
-							(x) => x.name
-						);
-						const d = (await session.fromPartition(panelPartition(q.id)).cookies.get({})).map(
-							(x) => x.name
-						);
-						out.push({ cerea: c, panel: d });
-					}
-					process.stdout.write(`COOKIES ${JSON.stringify(out)}\n`);
-				})();
-			} else if (cmd.startsWith("usernav ")) panel?.openForUser(cmd.slice(8));
-			else if (cmd.startsWith("control ")) control.set(cmd.endsWith("user") ? "user" : "agent");
-			else if (cmd === "tabs")
-				process.stdout.write(`TABS ${JSON.stringify(panel?.state().tabs ?? [])}\n`);
-			else if (cmd === "cerea") {
-				const wc = ceraeView?.webContents;
-				process.stdout.write(
-					`CEREA ${JSON.stringify({ url: wc?.getURL(), title: wc?.getTitle(), visible: ceraeView?.getVisible?.() })}\n`
-				);
-			} else if (cmd === "ui") {
-				void win?.webContents
-					.executeJavaScript(
-						`JSON.stringify({title: document.title, bridge: typeof window.cerea?.call, setupHidden: document.getElementById('setup').hidden, panes: [...document.querySelectorAll('section')].filter(s=>!s.hidden).map(s=>s.id), homeHidden: document.getElementById('nav-home')?.hidden ?? null})`
-					)
-					.then((r: string) => process.stdout.write(`UI ${r}\n`));
-			} else if (cmd === "galopin") {
-				void Promise.resolve(handlers["galopin:status"](undefined)).then((o: unknown) =>
-					process.stdout.write(
-						`GALOPIN ${JSON.stringify({ available: galopin.available, output: o })}\n`
-					)
-				);
-			}
-		}
-	});
-}
-
 // ---- start up -------------------------------------------------------------------------------
 
 function lockDownWebContents(): void {
@@ -1885,8 +1656,27 @@ else {
 		watchPower();
 		// No timer refreshes the screen: state is pushed when something changes, and again when the
 		// window is looked at (focus; createWindow listens), so a galopin started elsewhere shows up.
-		if (TEST) testHooks();
 		if (TEST) {
+			// Loaded only in an unpackaged test run: a packaged app never imports it.
+			const { testHooks } = await import("./testHooks.ts");
+			testHooks({
+				window: () => win,
+				cereaView: () => ceraeView,
+				panel: () => panel,
+				windowBrowser: () => windowBrowser,
+				tray: () => tray,
+				trayTip: () => trayTip,
+				trayMenu: () => trayMenu,
+				control,
+				handlers,
+				appState,
+				currentLayout,
+				currentProfile: cur,
+				store: () => store,
+				panelUi: () => panelUi,
+				endpoints: () => store.profiles.map((p) => bridgeServer?.endpointFile(p.id) ?? null),
+				galopinAvailable: () => galopin.available,
+			});
 			process.stdout.write(
 				`CEREA_DESKTOP_READY ${bridgeServer?.endpointFile(store.active ?? "")}\n`
 			);

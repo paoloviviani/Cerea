@@ -60,7 +60,6 @@ export const setupArgs = (tool: Tool, remove: boolean, makeDefault: boolean) => 
 	tool,
 	...(remove ? ["--remove"] : makeDefault ? ["--default"] : []),
 ];
-export const upgradeArgs = (show: boolean) => ["upgrade", ...(show ? ["--show"] : ["--yes"])];
 export const serviceArgs = (action: "install" | "uninstall" | "status") => ["service", action];
 
 /** galopin's own config directory (where credentials.json lives): what Go's os.UserConfigDir gives. */

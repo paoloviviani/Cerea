@@ -18,8 +18,8 @@ One window, three parts:
    and hand back, and can browse in it themselves (sign in to a site once; the logins stay in that
    session, as they do in galopin's own profile today).
 3. **The galopin panel.** Pair (the Pair dialog's options), status, start and stop, `launch <tool>`
-   in a terminal, `setup <tool>` and `--remove`, upgrade (each asks for an explicit confirmation in
-   the main process where it changes something), Set up browser, Edit connectors, output log.
+   in a terminal, `setup <tool>` and `--remove` (each asks for an explicit confirmation in the main
+   process where it changes something), Set up browser, Edit connectors, output log.
 
 It does everything the Mac connector does today: connectors-only pairing (the default), the
 coding-agent option under the same switch, local connectors (`mcp.json` opens in the system
@@ -131,9 +131,10 @@ has the whole window (it scrolls rather than clips, down to 900 x 560).
 
 ### The menu-bar icon
 
-The app has a tray icon: the Cerea Connector's own mark (`desktop/build/trayTemplate@2x.png`, copied
-from `agent/cmd/galopin-tray/icon.png`, shipped in `app.asar` through `electron-builder.yml`'s
-`files`), loaded as a template image on a Mac so macOS tints it for a light or dark menu bar. It is
+The app has a tray icon: the Cerea Connector's own mark (`desktop/build/trayTemplate@2x.png`, a
+96 × 36 px template image: 48 × 18 pt at 2x, with 1 pt of clear space on every side, shipped in
+`app.asar` through `electron-builder.yml`'s `files`), loaded as a template image on a Mac so macOS
+tints it for a light or dark menu bar. It is
 created once, after the app is ready (`makeTray` in `main.ts`), on every platform, and it stays while the
 window is closed: that is how the user sees that Cerea and galopin still run. Its tooltip is "Cerea" and the
 active profile's name. Its menu: a disabled status line ("Connected to <server>" when galopin runs and
@@ -185,9 +186,9 @@ no tray host, so nothing is shown).
 A status card at the top with one sentence and one action (Pair this computer, Sign in again, Stop,
 Start); one row per coding tool (Launch, and a switch "Use galopin by default" = `setup TOOL
 --default` or `--remove`; a tool not found on PATH is greyed with no buttons; galopin's own shims are
-not counted as the tool); Browser and connectors, each with a line of status; one switch for the
-and a collapsed Advanced (version and upgrade, and the log, de-duplicated so a
-repeated line shows once with a count, copyable). The shims go to `<userData>/shims`
+not counted as the tool); Browser and connectors, each with a line of status; and a collapsed
+Advanced (the version, and the log, de-duplicated so a repeated line shows once with a count,
+copyable). The shims go to `<userData>/shims`
 (`GALOPIN_INSTALL_DIR`), a place that does not move, because the app's own galopin may live in a
 mount that does; the row says to put that folder first on PATH. "Sign-in expired" is read from
 galopin's own `invalid_grant` link error; **Sign in again** runs `galopin auth login` with the
@@ -211,7 +212,7 @@ needs (shell single quotes with an apostrophe escaped, systemd `ExecStart` quote
 XML for the plist), the systemd user directory follows `XDG_CONFIG_HOME`, and leftover `.galopin-*`
 temporary copies are removed at start. **There is no Upgrade action in the app**: `galopin upgrade` would
 replace this copy and the next start would put the app's own back, so the galopin tab says "galopin updates
-with the app (version X)" and `galopin upgrade --show` stays as information only.
+with the app (version X)".
 
 ### A profile uses only a pairing for its own server
 
@@ -505,7 +506,7 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
 
 - `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true` on
   every web contents; no `<webview>` (attaching one is refused).
-- **The local UI has a preload** exposing `window.cerea.call(channel, arg)` for the 25 channels in
+- **The local UI has a preload** exposing `window.cerea.call(channel, arg)` for the channels in
   `shared/ipc.ts` and `window.cerea.on` for three events. **The Cerea view has one narrow preload**
   (ADR 0122): `window.cereaDesktop.browser = { available, send, onMessage }`, only in the main
   frame on the profile's origin, checked again in main on every message. The browser panel's pages
@@ -635,10 +636,10 @@ failure there never fails the Cerea release; rerun the script.
 - Auto-update, Windows, downloads from the panel into a chat (the bridge implements the
   download events, and no test exercises them yet), file uploads from the panel (the runtime
   refuses file choosers in any case).
-- The installer-less macOS first-open flow and a `curl | sh` installer like the connector's.
+- The installer-less macOS first-open flow.
 
 The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,
-setup, upgrade), not only at start, because the default directory can change while the app runs; the
+setup), not only at start, because the default directory can change while the app runs; the
 action refuses with a message when there is no pairing for this profile, and the profile's endpoint
 file moves with its directory (the old one is removed). A credential with no recorded Cerea address (an
 older enrolment) counts only on the **exact issuer** (a trailing slash aside) **and** the profile's OAuth

@@ -1,10 +1,11 @@
 /** What the MCP App diagnostics route accepts and keeps (see the route's header). */
+import { createSlidingWindowLimit } from "../../slidingWindowLimit";
 
 /** The kinds the card's shim can report. The message text is never sent, never logged. */
 export const DIAG_KINDS = ["error", "resource", "rejection", "csp", "closed"] as const;
 
 const MAX_REPORTS_PER_MINUTE = 10;
-const reports = new Map<string, number[]>();
+const reports = createSlidingWindowLimit([{ max: MAX_REPORTS_PER_MINUTE, windowMs: 60_000 }]);
 
 /** Scheme, host and path of an address, nothing after: no query, no fragment, no credentials. */
 export function reduceSource(value: string | undefined): string | undefined {
@@ -18,23 +19,18 @@ export function reduceSource(value: string | undefined): string | undefined {
 	}
 }
 
-/** Records a report under a bucket and says whether it is within the limit. */
+/**
+ * Records a report under a bucket and says whether it is within the limit. In process: each
+ * replica keeps its own bucket, so a user gets the allowance from every replica that serves them.
+ */
 export function reportAllowed(key: string, now = Date.now()): boolean {
-	const recent = (reports.get(key) ?? []).filter((at) => now - at < 60_000);
-	if (recent.length >= MAX_REPORTS_PER_MINUTE) {
-		reports.set(key, recent);
-		return false;
-	}
-	recent.push(now);
-	reports.set(key, recent);
-	return true;
+	return reports.allowed(key, now);
 }
 
 export function pruneReports(now = Date.now()): void {
-	if (reports.size <= 5000) return;
-	for (const [k, list] of reports) if (list.every((at) => now - at >= 60_000)) reports.delete(k);
+	reports.prune(now);
 }
 
 export function resetReports(): void {
-	reports.clear();
+	reports.reset();
 }

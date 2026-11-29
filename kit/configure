@@ -3194,24 +3194,34 @@ def write_env_verified(env_path: Path, text: str, root: Path, *, keep_backup: bo
 
     The candidate is written next to .env (private from its first byte), read
     back with parse_env, checked with `docker compose --env-file`, and only
-    then moved into place, keeping the existing file's owner and group access
-    (world access is removed, with a warning). A problem leaves .env as it
-    was, with no backup and no temp file; `problem` says why, without any
-    value in it. A symlinked .env is replaced at its target. Raises OSError
-    when the disk says no (the backup, if one was made, is removed again).
+    then moved into place, keeping the existing file's owner and group (world
+    access is removed, with a warning). A chown the kernel refuses is a
+    warning: the new file then belongs to whoever ran configure. A problem
+    leaves .env as it was, with no backup and no temp file; `problem` says why,
+    without any value in it. A symlinked .env is replaced at its target. Raises
+    OSError when the disk says no (the backup, if one was made, is removed
+    again).
     """
     try:
         parse_env(text)
     except ConfigError as exc:
         return None, f"configure cannot read it back: {exc}"
     env_path = Path(os.path.realpath(env_path))
+    existing = env_path.stat() if env_path.exists() else None
+    mode = stat.S_IMODE(existing.st_mode) if existing else 0o600
     fd, tmp_name = tempfile.mkstemp(prefix=f"{env_path.name}.new-", dir=str(env_path.parent))
     tmp = Path(tmp_name)
     replaced = False
     saved = None
     try:
-        mode = stat.S_IMODE(env_path.stat().st_mode) if env_path.exists() else 0o600
         os.fchmod(fd, 0o600)
+        if existing is not None:
+            try:
+                os.fchown(fd, existing.st_uid, existing.st_gid)
+            except PermissionError as exc:
+                print(f"configure: {env_path} keeps its contents but not its owner/group "
+                      f"({exc.strerror}); the new file belongs to the user running configure",
+                      file=sys.stderr)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
         problem = compose_env_problem(root, tmp)

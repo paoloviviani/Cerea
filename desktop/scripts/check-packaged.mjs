@@ -92,12 +92,25 @@ assert.equal(galopinVersion, version, "the packaged galopin does not report the 
 console.log(`ok   galopin version ${galopinVersion}`);
 const asar = await import("@electron/asar");
 const extractFile = asar.extractFile ?? asar.default.extractFile;
-// The menu-bar icon ships inside app.asar (main.ts loads it from there): a 36 px PNG, 18 pt at 2x.
+// The menu-bar icon ships inside app.asar (main.ts loads it from there): 96 x 36 px, 48 x 18 pt at 2x.
+const TRAY_WIDTH = 96;
+const TRAY_HEIGHT = 36;
 {
 	const png = extractFile(join(res, "app.asar"), "build/trayTemplate@2x.png");
 	assert.equal(png.toString("ascii", 1, 4), "PNG", "build/trayTemplate@2x.png is not a PNG");
-	assert.equal(png.readUInt32BE(20), 36, "the menu-bar icon is not 36 px tall");
-	console.log("ok   app.asar/build/trayTemplate@2x.png (menu-bar icon, 36 px tall)");
+	assert.equal(
+		png.readUInt32BE(16),
+		TRAY_WIDTH,
+		`the menu-bar icon is not ${TRAY_WIDTH} px wide (${TRAY_WIDTH / 2} pt at 2x)`
+	);
+	assert.equal(
+		png.readUInt32BE(20),
+		TRAY_HEIGHT,
+		`the menu-bar icon is not ${TRAY_HEIGHT} px tall (${TRAY_HEIGHT / 2} pt at 2x)`
+	);
+	console.log(
+		`ok   app.asar/build/trayTemplate@2x.png (menu-bar icon, ${TRAY_WIDTH} x ${TRAY_HEIGHT} px)`
+	);
 }
 const appVersion = JSON.parse(
 	extractFile(join(res, "app.asar"), "package.json").toString()

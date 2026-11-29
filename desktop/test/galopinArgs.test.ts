@@ -5,7 +5,6 @@ import {
 	serviceArgs,
 	setupArgs,
 	terminalCommand,
-	upgradeArgs,
 	withCreds,
 } from "../src/main/galopinArgs.ts";
 
@@ -49,11 +48,9 @@ describe("galopin command lines", () => {
 		expect(enrollArgs(addr, { agent: true, defaultGroup: true })).not.toContain("--yes");
 	});
 
-	it("builds setup, upgrade and service commands", () => {
+	it("builds setup and service commands", () => {
 		expect(setupArgs("claude", true, false)).toEqual(["setup", "claude", "--remove"]);
 		expect(setupArgs("claude", false, true)).toEqual(["setup", "claude", "--default"]);
-		expect(upgradeArgs(true)).toEqual(["upgrade", "--show"]);
-		expect(upgradeArgs(false)).toEqual(["upgrade", "--yes"]);
 		expect(serviceArgs("install")).toEqual(["service", "install"]);
 	});
 

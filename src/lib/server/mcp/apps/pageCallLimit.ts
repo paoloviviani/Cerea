@@ -5,31 +5,25 @@
  * saves its work every second through a page-only tool, with a user's clicks on top; a burst of 8 in a
  * second covers the handful of parallel reads a page makes when it loads. A looping page still hits it at once.
  */
+import { createSlidingWindowLimit } from "../../slidingWindowLimit";
+
 export const PAGE_CALLS_PER_MINUTE = 120;
 /** At most this many calls started within one second: a page that fires them all at once is looping. */
 export const PAGE_CALLS_BURST = 8;
 
-const WINDOW_MS = 60_000;
-const calls = new Map<string, number[]>();
+const calls = createSlidingWindowLimit([
+	{ max: PAGE_CALLS_PER_MINUTE, windowMs: 60_000 },
+	{ max: PAGE_CALLS_BURST, windowMs: 1_000 },
+]);
 
-/** Records a call and says whether it is allowed. Past the limit nothing is recorded. */
+/**
+ * Records a call and says whether it is allowed. Past the limit nothing is recorded. In process:
+ * another replica has its own counter, so the allowance is per replica.
+ */
 export function pageCallAllowed(key: string, now = Date.now()): boolean {
-	const recent = (calls.get(key) ?? []).filter((at) => now - at < WINDOW_MS);
-	const lastSecond = recent.filter((at) => now - at < 1000).length;
-	if (recent.length >= PAGE_CALLS_PER_MINUTE || lastSecond >= PAGE_CALLS_BURST) {
-		calls.set(key, recent);
-		return false;
-	}
-	recent.push(now);
-	calls.set(key, recent);
-	if (calls.size > 5000) {
-		for (const [k, list] of calls) {
-			if (list.every((at) => now - at >= WINDOW_MS)) calls.delete(k);
-		}
-	}
-	return true;
+	return calls.allowed(key, now);
 }
 
 export function resetPageCallLimit(): void {
-	calls.clear();
+	calls.reset();
 }

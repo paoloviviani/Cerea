@@ -6,6 +6,7 @@
  * the user, the session and the window id it was minted for.
  */
 import { randomBytes } from "node:crypto";
+import { createSlidingWindowLimit } from "../slidingWindowLimit";
 
 const TICKET_TTL_MS = 30_000;
 
@@ -42,24 +43,17 @@ export function redeemWindowTicket(ticket: string, now = Date.now()): WindowTick
 }
 
 const MAX_MINTS_PER_MINUTE = 10;
-const mints = new Map<string, number[]>();
+const mints = createSlidingWindowLimit([{ max: MAX_MINTS_PER_MINUTE, windowMs: 60_000 }]);
 
-/** At most ten tickets a minute per user, whatever the session: a page that loops cannot churn sockets. */
+/**
+ * At most ten tickets a minute per user, whatever the session: a page that loops cannot churn
+ * sockets. In process: with several replicas the user gets ten from each one.
+ */
 export function windowTicketAllowed(userId: string, now = Date.now()): boolean {
-	const recent = (mints.get(userId) ?? []).filter((t) => now - t < 60_000);
-	if (recent.length >= MAX_MINTS_PER_MINUTE) {
-		mints.set(userId, recent);
-		return false;
-	}
-	recent.push(now);
-	mints.set(userId, recent);
-	// Bounded: forget entries that have gone quiet.
-	if (mints.size > 5000)
-		for (const [k, v] of mints) if (!v.some((t) => now - t < 60_000)) mints.delete(k);
-	return true;
+	return mints.allowed(userId, now);
 }
 
 /** Test seam. */
 export function _resetTicketLimitsForTests(): void {
-	mints.clear();
+	mints.reset();
 }

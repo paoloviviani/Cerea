@@ -2397,6 +2397,39 @@ class TestEnvSafety(Deploy):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o640)
 
+    def test_the_new_env_keeps_the_old_files_owner_and_group(self):
+        self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
+        path = self.dir / ".env"
+        before = path.stat()
+        seen = []
+        real_fchown = os.fchown
+
+        def record(fd, uid, gid):
+            seen.append((uid, gid))
+            return real_fchown(fd, uid, gid)
+
+        with mock.patch.object(cfg.os, "fchown", side_effect=record):
+            saved, problem = cfg.write_env_verified(path, "CHAT_TITLE='Other'\n", self.dir)
+        self.assertIsNone(problem)
+        self.assertIsNone(saved)
+        self.assertEqual(seen, [(before.st_uid, before.st_gid)])
+        after = path.stat()
+        self.assertEqual((after.st_uid, after.st_gid), (before.st_uid, before.st_gid))
+        self.assertIn("CHAT_TITLE='Other'", path.read_text())
+
+    def test_a_chown_the_kernel_refuses_is_a_warning_not_a_failure(self):
+        self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
+        path = self.dir / ".env"
+        with mock.patch.object(cfg.os, "fchown", side_effect=PermissionError(1, "not permitted")):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                saved, problem = cfg.write_env_verified(path, "CHAT_TITLE='Other'\n", self.dir)
+        self.assertIsNone(problem)
+        self.assertIsNone(saved)
+        self.assertIn("owner/group", err.getvalue())
+        self.assertNotIn("CHAT_TITLE", err.getvalue())
+        self.assertIn("CHAT_TITLE='Other'", path.read_text())
+
     def test_the_wide_mode_warning_waits_for_the_replace(self):
         self.assertEqual(self.run_cli(*self.ARGV)[0], 0)
         os.chmod(self.dir / ".env", 0o644)

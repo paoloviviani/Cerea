@@ -104,6 +104,10 @@ const result = await build({
 	target: "node22",
 	external: ["playwright-core"],
 	tsconfig: join(root, "tsconfig.json"),
+	// Paths in the output (and any source map) are relative to the package, never the machine's
+	// checkout: two builds of the same sources are byte-identical wherever they run.
+	absWorkingDir: root,
+	sourceRoot: "",
 	metafile: true,
 	write: false,
 	legalComments: "none",
