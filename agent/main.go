@@ -40,7 +40,7 @@ Commands:
   setup     Make 'launch' your default for a tool ('setup claude' adds a
             'claude-galopin' command; '--default' puts 'claude' itself through
             the gateway) or wire a desktop app ('setup goose --desktop').
-  status    Say how galopin is kept running here (service, terminal, Mac app,
+  status    Say how galopin is kept running here (service, terminal,
             container) and how to stop or remove it.
   models    Re-discover the gateway's models ('models refresh') without
             re-enrolling.

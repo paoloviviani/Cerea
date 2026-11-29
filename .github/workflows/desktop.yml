@@ -151,7 +151,7 @@ jobs:
       - run: node scripts/fetch-node.mjs darwin ${{ matrix.arch }}
       - run: npm run build
       - run: npm run runtime:stage
-      # Unsigned and not notarised, like the Cerea connector app: no Apple account yet.
+      # Unsigned and not notarised: no Apple account yet.
       - run: npm run package -- --mac zip --${{ matrix.arch }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

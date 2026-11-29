@@ -294,7 +294,7 @@ func TestPickGroupStaleRecordedGroupFallsBack(t *testing.T) {
 }
 
 // Pairing with another Cerea must not reuse the old deployment's identity
-// provider, gateway, client id or billing group (the connector app kept sending
+// provider, gateway, client id or billing group (an older galopin kept sending
 // users to the previous Cerea's sign-in).
 func TestEnrollWithAnotherCereaDropsTheOldDeploymentSettings(t *testing.T) {
 	dir := t.TempDir()

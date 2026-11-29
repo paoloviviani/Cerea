@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,14 +17,6 @@ func TestDetectRunMode(t *testing.T) {
 		{"docker wins", func(e *upgradeCapEnv) string { e.container = func() bool { return true }; return "" }, runModeDocker},
 		{"terminal (not the unit's cgroup)", func(e *upgradeCapEnv) string {
 			_ = os.WriteFile(e.cgroupFile, []byte("0::/user.slice/session-3.scope\n"), 0o600)
-			return ""
-		}, runModeTerminal},
-		{"mac connector app runs it", func(e *upgradeCapEnv) string { e.goos = "darwin"; return "application.org.cerea.connector.123" }, runModeMacApp},
-		{"mac app installed but galopin run by hand", func(e *upgradeCapEnv) string {
-			e.goos = "darwin"
-			dir := filepath.Join(e.home, "Library", "LaunchAgents")
-			_ = os.MkdirAll(dir, 0o755)
-			_ = os.WriteFile(filepath.Join(dir, "org.cerea.connector.plist"), nil, 0o600)
 			return ""
 		}, runModeTerminal},
 		{"systemd system unit", func(e *upgradeCapEnv) string {
@@ -82,16 +73,6 @@ func TestStatusSaysHowGalopinIsKeptRunning(t *testing.T) {
 	// unit inactive while a galopin run is up: that is a terminal
 	if got := statusOut(t, env, true); !strings.Contains(got, "Run mode: terminal") || !strings.Contains(got, "not running") {
 		t.Errorf("inactive unit, run up:\n%s", got)
-	}
-}
-
-func TestStatusMacApp(t *testing.T) {
-	env, _ := testServiceEnv(t, "darwin")
-	dir := filepath.Join(env.home, "Library", "LaunchAgents")
-	_ = os.MkdirAll(dir, 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "org.cerea.connector.plist"), nil, 0o600)
-	if got := statusOut(t, env, false); !strings.Contains(got, "mac_app") {
-		t.Errorf("%s", got)
 	}
 }
 

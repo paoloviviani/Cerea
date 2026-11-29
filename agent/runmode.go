@@ -4,8 +4,8 @@ package main
 //
 // hello.agent.runMode (PROTOCOL.md §5) tells Cerea, so the Agents panel can say
 // it: "service" (the systemd user unit or launchd LaunchAgent `galopin service
-// install` wrote), "terminal" (a `galopin run` somebody started), "mac_app" (the
-// Cerea connector app on macOS) or "docker" (a container). It reuses the
+// install` wrote), "terminal" (a `galopin run` somebody started) or "docker" (a
+// container). It reuses the
 // detection the remote-upgrade capability does (upgrade_inplace.go).
 
 import (
@@ -23,24 +23,15 @@ const (
 	// stopped with root's systemctl, not the user's.
 	runModeSystem   = "system_service"
 	runModeTerminal = "terminal"
-	runModeMacApp   = "mac_app"
 	runModeDocker   = "docker"
 )
 
-// connectorAppLabel is the Cerea connector app's launchd label: launchd gives
-// the processes the app starts XPC_SERVICE_NAME with it in it.
-const connectorAppLabel = "org.cerea.connector"
-
 // detectRunMode is hello.agent.runMode for THIS process. xpcService is the
-// XPC_SERVICE_NAME launchd sets for a LaunchAgent's (or the app's) process:
-// mac_app is only when galopin is actually run by the connector app, not merely
-// when the app is installed on the Mac.
+// XPC_SERVICE_NAME launchd sets for a LaunchAgent's process.
 func detectRunMode(env upgradeCapEnv, xpcService string) string {
 	switch {
 	case env.container != nil && env.container():
 		return runModeDocker
-	case env.goos == "darwin" && strings.Contains(xpcService, connectorAppLabel):
-		return runModeMacApp
 	case env.goos == "darwin" && xpcService == launchdLabel:
 		return runModeService
 	case env.goos == "linux" && underGalopinUserUnit(env.cgroupFile):
@@ -75,8 +66,8 @@ Usage:
   galopin status [--creds PATH]
 
 Says whether galopin runs as the service (systemd user unit on Linux, LaunchAgent
-on macOS), in a terminal ('galopin run' left open), under the Cerea connector app
-on macOS, or in a container, and how to stop or remove it. The Agents panel in
+on macOS), in a terminal ('galopin run' left open), or in a container, and how to
+stop or remove it. The Agents panel in
 Cerea shows the same word for each paired computer.
 `
 
@@ -151,10 +142,6 @@ func (e *statusEnv) print() {
 	case s.goos == "linux" && inContainer():
 		e.say("Run mode: docker (this is a container)")
 		e.say("Stop it:  docker stop <container>; remove it: docker rm <container>")
-		return
-	case s.goos == "darwin" && connectorAppInstalled(s.home):
-		e.say("Run mode: mac_app (the Cerea connector app keeps galopin running)")
-		e.say("Stop it:  quit the app from the menu bar; remove it by deleting the app")
 		return
 	case s.goos != "linux" && s.goos != "darwin":
 		e.say("Run mode: unsupported platform %s", s.goos)

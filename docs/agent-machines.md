@@ -146,41 +146,17 @@ with no Docker Desktop. The image is multi-arch since Cerea 0.54.1.
 The flags of `container` can change between its releases; `container run --help` shows
 yours. Details: [Running galopin in a container](agent-machines-reference.md#running-galopin-in-a-container).
 
-## macOS app (menu bar)
+## On a Mac
 
-**Cerea connector** is a small menu-bar app for a Mac, for someone who just wants Cerea to reach their own files and a browser and would rather not use a terminal. It pairs the Mac as a _connectors-only_ computer (no coding agent), sets up the browser, and keeps galopin running. Everything it needs, including Node for the browser, is inside the app.
-
-**Install it** by pasting this in Terminal (the Mac's own, one line):
+On a Mac, use the **Cerea desktop app**. It runs galopin, keeps it running while the app is open, and stays in the menu bar when its window is closed. Install it by pasting this in Terminal (the Mac's own, one line):
 
 ```sh
-curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/install-cerea-connector.sh | sh
+curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh
 ```
 
-It downloads the build for your Mac (Apple Silicon or Intel), checks it, puts **Cerea connector** in `~/Applications`, and opens it. Run the same line again to update; your pairing is kept.
+The **Cerea connector** menu-bar app is retired, and releases no longer carry it. A Mac that still has it can remove it: quit it from the menu bar, delete **Cerea connector** from Applications and `~/Library/LaunchAgents/org.cerea.connector.plist`, then see [Removing the retired macOS app](agent-machines-reference.md#removing-the-retired-macos-app).
 
-**Or download the zip** from the [releases page](https://github.com/paoloviviani/Cerea/releases/latest): `Cerea-connector-macos-arm64.zip` for Apple Silicon (M1 and later) or `Cerea-connector-macos-amd64.zip` for Intel. Unzip it and drag **Cerea connector** to Applications. The app is not signed with an Apple developer account, so the first time you open it, macOS asks you to confirm. Which steps depend on your macOS version (Apple menu, then **About This Mac**, shows it):
-
-- **macOS 14 (Sonoma) and older:** right-click (or Control-click) the app, choose **Open**, then **Open** again.
-- **macOS 15 (Sequoia) and later:** open the app once and dismiss the warning. Then go to **System Settings, Privacy & Security**, scroll to the message about **Cerea connector**, click **Open Anyway**, confirm, and enter your Mac's password. You only do this once.
-
-The install line above avoids this step, because `curl` does not mark what it downloads.
-
-**Using it.** A small icon appears in the menu bar. Its menu shows whether the Mac is _Connected_, _Offline_ or _Not paired_ and the Cerea address, and whether the browser is ready.
-
-| Menu item              | What it does                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Pair with Cerea...** | Asks for your Cerea's address, then opens a sign-in page and shows a code to type if it asks. Under **Advanced**, _Pair as a coding-agent computer_ also lets Cerea use coding agents here. When pairing as a coding-agent computer and you can bill to several groups, a list appears after sign-in to pick one, with your default preselected. |
-| **Set up browser**     | Installs galopin's browser runtime and offers it to Cerea. It uses Google Chrome if you have it; otherwise it downloads Chromium, which can take a few minutes.                                                                                                                                                                                  |
-| **Edit connectors...** | Opens your connectors file (`mcp.json`) in TextEdit, creating an empty one (`{"mcpServers": {}}`) first if there is none. Saved changes are picked up automatically; the format is in [`mcp.json`](local-connectors.md#mcpjson).                                                                                                                 |
-| **Open Cerea**         | Opens the address in your browser.                                                                                                                                                                                                                                                                                                               |
-| **Start** / **Stop**   | Starts or stops galopin (Stop lasts until the app is next opened).                                                                                                                                                                                                                                                                               |
-| **Start at login**     | Opens the app, and starts galopin, when you log in. On by default.                                                                                                                                                                                                                                                                               |
-| **Show logs**          | Opens galopin's log in Console.                                                                                                                                                                                                                                                                                                                  |
-| **Quit**               | Closes the menu-bar icon. galopin keeps running; use **Stop** first to stop it.                                                                                                                                                                                                                                                                  |
-
-**Remove it** with `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/install-cerea-connector.sh | sh -s -- --uninstall`, then remove the Mac in the Agents panel. See [Removing the macOS app](agent-machines-reference.md#removing-the-macos-app).
-
-Add `--purge` to also delete the pairing and logs. That removes `~/Library/Application Support/galopin`, which a manual command-line install of galopin on the same Mac shares, so that install is unpaired too.
+A computer paired from the desktop app is connectors-only by default, so for a coding agent on a Mac, use the galopin command line (see [Keeping it running](agent-machines-reference.md#keeping-it-running)).
 
 ## The panel
 
@@ -289,7 +265,7 @@ only; Anthropic models in the chat still need an Anthropic provider in the gatew
 ### Requirements
 
 - A computer paired with Cerea as an **agent machine**, with the galopin CLI. The
-  macOS menu-bar app pairs connectors only, so it is not enough.
+  desktop app pairs a computer as connectors-only by default, so it is not enough.
 - galopin **0.54.2 or newer**: `curl -fsSL <your-cerea>/galopin/install.sh | sh -s -- --upgrade`.
 - **Node 22 or newer.**
 - Claude Code installed and signed in with your subscription (run `claude` once
@@ -411,7 +387,7 @@ without it, `galopin run` works the same while its terminal is open, and
 `galopin launch` needs neither. To remove it, run `galopin service uninstall`;
 `galopin service status` shows whether it runs and where its log is, and
 `galopin status` says how galopin is kept running on that computer (the service,
-a terminal, the Mac app or a container). The Agents panel shows the same under each
+a terminal, a LaunchAgent or a container). The Agents panel shows the same under each
 computer's name, which opens to the way to stop or remove it. On a Linux server that should keep running with nobody logged
 in, also run `loginctl enable-linger "$USER"` (it may need sudo). In Docker the
 dialog always prints `docker run -d --restart unless-stopped …` instead (with
@@ -445,8 +421,7 @@ where the log is (`<galopin config dir>/backups/upgrade-<date>.log` on that comp
 
 The button appears only where an in-place upgrade can work: galopin runs as its
 `galopin` systemd user unit, `systemd-run` is available, and the computer has not opted
-out. Everywhere else the card shows the instructions that fit instead: on a Mac with the
-Cerea connector app, upgrade through the app's installer; in the Cerea desktop app, galopin
+out. Everywhere else the card shows the instructions that fit instead: in the Cerea desktop app, galopin
 updates with the app: install the latest build from the release page; in Docker, `docker pull` the new
 image and recreate the container; a galopin started by hand (or without `systemd-run`),
 or one that opted out, uses the install command above in a terminal outside galopin; a
@@ -480,8 +455,8 @@ another site). In order, `--upgrade`:
 3. **Stops** galopin: the `galopin` systemd user unit if it is running (the unit's own
    `~/.local/bin/galopin` is the one upgraded). A `galopin run` you started by hand is not
    stopped unless you add `--stop`, which sends SIGTERM to your own `galopin run` whose
-   binary is the one being upgraded, and to nothing else. On a Mac the Cerea connector app
-   owns galopin: upgrade through its installer, and the script says so. Inside a Docker
+   binary is the one being upgraded, and to nothing else. On a Mac with the retired Cerea
+   connector app, the script says so and points to the desktop app. Inside a Docker
    container it prints the `docker pull` and recreate steps instead.
    If the upgrade is started from **inside galopin** (Cerea's own terminal, or anything in
    the unit's cgroup), stopping galopin would close it half way, so with the systemd unit
