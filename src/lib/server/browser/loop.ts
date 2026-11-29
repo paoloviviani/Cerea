@@ -376,6 +376,9 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- Read the page with the snapshot you are given and with diff (what changed). Elements have refs like [e12]; act on them by ref.",
 		"- Send actions in batches with act (click, fill, select, press, scroll, wait_for, navigate). It stops at the first failure.",
 		"- Use extract to read structured data (a table, a list) instead of scrolling through it.",
+		"- Autocomplete fields (combobox): fill the text, then click the matching option in the list shown in the diff or snapshot; the entry counts only when the field shows the chosen value.",
+		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
+		"- Do not search or submit until every field shows its value.",
 		"- Be economical: you have at most " +
 			`${budgets.maxSteps} steps and about ${Math.round(budgets.maxSeconds / 60)} minutes.`,
 		"",
