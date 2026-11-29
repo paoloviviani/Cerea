@@ -192,6 +192,22 @@ const MIME_BY_EXTENSION: Record<string, string> = {
  * own world, so a hostile page can spoof its own answers; that only lets a page mislead the
  * runtime about itself (docs/browser-runtime.md, "What the runtime cannot know").
  */
+/** An autocomplete field: a combobox, or a text field that offers a list while it is typed in. */
+async function isAutocomplete(locator: Locator): Promise<boolean> {
+	return locator
+		.evaluate(
+			(el) => {
+				if (el.getAttribute("role") === "combobox") return true;
+				if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") return false;
+				const auto = el.getAttribute("aria-autocomplete");
+				return (auto !== null && auto !== "none") || el.getAttribute("aria-haspopup") === "listbox";
+			},
+			undefined,
+			{ timeout: 2_000 }
+		)
+		.catch(() => false);
+}
+
 function pageMeta(el: Element): DomMeta {
 	const tag = el.tagName.toLowerCase();
 	const control = el as HTMLInputElement & HTMLButtonElement;
@@ -2068,6 +2084,42 @@ export class BrowserSession {
 		return page.getByRef(ref);
 	}
 
+	/**
+	 * Types into an autocomplete field the way a person does: a click, the old text cleared, then
+	 * each key with its own event, so the field opens its suggestions. `fill` sets the value only,
+	 * and the field then shows nothing chosen. Nothing is chosen here: the agent clicks the
+	 * suggestion it wants (by its ref), and the field counts only once it shows that value. Enter
+	 * is never pressed in such a field, even for a submit.
+	 */
+	private async typeAutocomplete(
+		page: Page,
+		locator: Locator,
+		action: { text: string; submit?: boolean }
+	): Promise<string> {
+		await locator.click({ timeout: ACTION_TIMEOUT_MS });
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.press("Backspace");
+		await page.keyboard.type(action.text, { delay: 30 });
+		await sleep(100);
+		const options = page.locator("[role=listbox] [role=option]");
+		const listed = await options
+			.first()
+			.waitFor({ state: "visible", timeout: 2_000 })
+			.then(
+				() => true,
+				() => false
+			);
+		await this.settle(page);
+		const count = listed ? await options.count() : 0;
+		const typed = `typed ${action.text.length} characters into an autocomplete field`;
+		const submit = action.submit
+			? " Enter was not pressed: choose a suggestion first, then submit."
+			: "";
+		if (count === 0)
+			return `${typed}; no suggestions appeared. The field counts only once it shows a chosen value.${submit}`;
+		return `${typed}; ${count} suggestions are listed. Click the one you want: the field counts only once it shows that value.${submit}`;
+	}
+
 	private async perform(page: Page, action: BrowserAction): Promise<string> {
 		switch (action.type) {
 			case "use_tab":
@@ -2081,6 +2133,7 @@ export class BrowserSession {
 			}
 			case "fill": {
 				const locator = this.target(page, action.ref);
+				if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
 				await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
 				// A field can run script on input; the page may have moved on.
 				await sleep(100);

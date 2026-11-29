@@ -376,12 +376,16 @@ export function itemToken(node: AriaNode, ctx: LayoutContext): string {
 		case "listbox": {
 			const options = optionsOf(node);
 			if (el.value) out += ` value=${quote(el.value)}`;
+			if (node.role === "combobox") out += flag(node, "expanded");
 			if (options.length > 0) {
 				const shown = options.slice(0, 12).map((o) => quote(o.name));
 				out += ` options: ${shown.join(" | ")}${options.length > 12 ? ` | …+${options.length - 12}` : ""}`;
 			}
 			break;
 		}
+		case "option":
+			out += flag(node, "selected");
+			break;
 		case "checkbox":
 		case "radio":
 		case "switch":
@@ -451,7 +455,12 @@ export function layout(nodes: AriaChild[], ctx: LayoutContext): Line[] {
 
 	const visitInner = (node: AriaNode, depth: number) => {
 		if (node.role === "#collapsed") return push(depth, quoteMarker(node.text ?? ""), node);
-		if (isInteractive(node)) return push(depth, itemToken(node, ctx), node, [node]);
+		if (isInteractive(node)) {
+			push(depth, itemToken(node, ctx), node, [node]);
+			// The suggestions of an autocomplete (or a list box) are clickable by their own refs.
+			if (node.role === "listbox" || node.role === "combobox") pushOptions(node, depth + 1);
+			return;
+		}
 		if (node.role === "heading") {
 			const text = clean(node.name ?? nodeText(node), TEXT_MAX);
 			if (hasInteractive(node) && !node.name) return walk(node.children ?? [], depth);
@@ -473,6 +482,13 @@ export function layout(nodes: AriaChild[], ctx: LayoutContext): Line[] {
 			return walkContent(node, depth);
 		}
 		return walkContent(node, depth);
+	};
+
+	const pushOptions = (list: AriaNode, depth: number) => {
+		for (const child of list.children ?? []) {
+			if (typeof child === "string" || child.role !== "option" || !child.ref) continue;
+			push(depth, itemToken(child, ctx), child, [child]);
+		}
 	};
 
 	const walkContent = (node: AriaNode, depth: number) => {
