@@ -267,6 +267,23 @@ describe("a late re-render of the same question", () => {
 		const second = render(AskQuestion, { conversationId: "abc", request: other });
 		expect(need(rowFor(second.baseElement, "Mongo")).getAttribute("aria-pressed")).toBe("false");
 	});
+
+	it("can be minimized so the question stops hiding the transcript", async () => {
+		const { baseElement } = mount([ask("q1", "Which database?")]);
+		expect(baseElement.textContent).toContain("Relational.");
+		const byLabel = (label: string) =>
+			need(
+				[...baseElement.querySelectorAll<HTMLButtonElement>("button")].find(
+					(b) => b.getAttribute("aria-label") === label
+				)
+			);
+		byLabel("Minimize question").click();
+		await vi.waitFor(() => expect(baseElement.textContent).not.toContain("Relational."));
+		// The question itself stays readable while the options are folded away.
+		expect(baseElement.textContent).toContain("Which database?");
+		byLabel("Expand question").click();
+		await vi.waitFor(() => expect(baseElement.textContent).toContain("Relational."));
+	});
 });
 
 describe("a catch-all the agent offered itself", () => {

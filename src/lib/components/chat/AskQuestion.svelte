@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import CarbonArrowLeft from "~icons/carbon/arrow-left";
+	import CarbonChevronDown from "~icons/carbon/chevron-down";
+	import CarbonChevronUp from "~icons/carbon/chevron-up";
 	import { MAX_OTHER_CHARS } from "$lib/types/McpElicitation";
 	import type {
 		ElicitationAction,
@@ -50,10 +52,14 @@
 			picks: $state.snapshot(picks),
 			otherText: $state.snapshot(otherText),
 			showOther: $state.snapshot(showOther),
+			minimized,
 		});
 	});
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
+	// Collapsed to its header: on a phone the options would otherwise take the whole
+	// pane and hide the transcript the question is about.
+	let minimized = $state(restored?.minimized ?? false);
 
 	let field = $derived<ElicitationField | undefined>(fields[step]);
 	/** Every question normalizes to a select; anything else is not one of ours to draw. */
@@ -154,7 +160,7 @@
 </script>
 
 <div
-	class="mb-2 w-full max-w-4xl rounded-xl border border-gray-300 bg-white p-4 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+	class="mb-2 flex max-h-[60vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-gray-300 bg-white p-4 shadow-lg dark:border-gray-600 dark:bg-gray-800"
 	role="group"
 	aria-label={m["chat.ask.label"]()}
 >
@@ -163,144 +169,167 @@
 			<p class="text-sm font-medium text-gray-900 dark:text-gray-100">
 				{select.description ?? select.title ?? ""}
 			</p>
-			{#if fields.length > 1}
-				<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-					{m["chat.ask.step"]({ step: step + 1, total: fields.length })}
-				</span>
-			{/if}
-		</div>
-
-		<div class="flex flex-col gap-1.5 border-y border-gray-200 py-2 dark:border-gray-700">
-			{#each options as option (option.value)}
-				{@const picked = chosen(select.name).includes(option.value)}
-				<button
-					type="button"
-					class={rowClass}
-					aria-pressed={picked}
-					disabled={submitting}
-					onclick={() => toggle(select, option.value)}
-				>
-					<span
-						class="mt-0.5 flex size-4 shrink-0 items-center justify-center border-2 {select.multiple
-							? 'rounded'
-							: 'rounded-full'} {picked
-							? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400'
-							: 'border-gray-400 dark:border-gray-500'}"
-					>
-						{#if picked}
-							<span class="block size-1.5 rounded-full bg-white"></span>
-						{/if}
+			<div class="flex shrink-0 items-center gap-2">
+				{#if fields.length > 1}
+					<span class="text-xs text-gray-500 dark:text-gray-400">
+						{m["chat.ask.step"]({ step: step + 1, total: fields.length })}
 					</span>
-					<span class="min-w-0">
-						<span
-							class="block text-sm {picked
-								? 'font-medium text-blue-700 dark:text-blue-300'
-								: 'text-gray-900 dark:text-gray-100'}">{option.label}</span
-						>
-						{#if option.description}
-							<span class="block text-xs text-gray-500 dark:text-gray-400"
-								>{option.description}</span
-							>
-						{/if}
-					</span>
-				</button>
-			{/each}
-
-			{#if select.allowOther}
-				{@const on = showOther[select.name] === true}
-				<button
-					type="button"
-					class={rowClass}
-					aria-pressed={on}
-					disabled={submitting}
-					onclick={() => toggleOther(select)}
-				>
-					<span
-						class="mt-0.5 flex size-4 shrink-0 items-center justify-center border-2 {select.multiple
-							? 'rounded'
-							: 'rounded-full'} {on
-							? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400'
-							: 'border-gray-400 dark:border-gray-500'}"
-					>
-						{#if on}
-							<span class="block size-1.5 rounded-full bg-white"></span>
-						{/if}
-					</span>
-					<span class="min-w-0">
-						<span
-							class="block text-sm {on
-								? 'font-medium text-blue-700 dark:text-blue-300'
-								: 'text-gray-900 dark:text-gray-100'}">{otherLabel}</span
-						>
-						{#if catchAll?.description}
-							<span class="block text-xs text-gray-500 dark:text-gray-400"
-								>{catchAll.description}</span
-							>
-						{/if}
-					</span>
-				</button>
-				{#if on}
-					<input
-						type="text"
-						value={otherText[select.name] ?? ""}
-						oninput={(event) =>
-							(otherText = { ...otherText, [select.name]: event.currentTarget.value })}
-						maxlength={MAX_OTHER_CHARS}
-						disabled={submitting}
-						placeholder={m["chat.ask.other_placeholder"]()}
-						aria-label={m["chat.ask.other_label"]()}
-						class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-gray-300 focus:outline-hidden dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:ring-gray-700"
-					/>
 				{/if}
-			{/if}
+				<button
+					type="button"
+					class="rounded-md p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+					aria-expanded={!minimized}
+					aria-label={minimized ? m["chat.ask.expand"]() : m["chat.ask.minimize"]()}
+					title={minimized ? m["chat.ask.expand"]() : m["chat.ask.minimize"]()}
+					disabled={submitting}
+					onclick={() => (minimized = !minimized)}
+				>
+					{#if minimized}
+						<CarbonChevronDown class="size-4" />
+					{:else}
+						<CarbonChevronUp class="size-4" />
+					{/if}
+				</button>
+			</div>
 		</div>
 
-		{#if error}
-			<p class="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>
+		{#if !minimized}
+			<div class="min-h-0 overflow-y-auto">
+				<div
+					class="flex max-h-[38vh] flex-col gap-1.5 overflow-y-auto border-y border-gray-200 py-2 dark:border-gray-700"
+				>
+					{#each options as option (option.value)}
+						{@const picked = chosen(select.name).includes(option.value)}
+						<button
+							type="button"
+							class={rowClass}
+							aria-pressed={picked}
+							disabled={submitting}
+							onclick={() => toggle(select, option.value)}
+						>
+							<span
+								class="mt-0.5 flex size-4 shrink-0 items-center justify-center border-2 {select.multiple
+									? 'rounded'
+									: 'rounded-full'} {picked
+									? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400'
+									: 'border-gray-400 dark:border-gray-500'}"
+							>
+								{#if picked}
+									<span class="block size-1.5 rounded-full bg-white"></span>
+								{/if}
+							</span>
+							<span class="min-w-0">
+								<span
+									class="block text-sm {picked
+										? 'font-medium text-blue-700 dark:text-blue-300'
+										: 'text-gray-900 dark:text-gray-100'}">{option.label}</span
+								>
+								{#if option.description}
+									<span class="block text-xs text-gray-500 dark:text-gray-400"
+										>{option.description}</span
+									>
+								{/if}
+							</span>
+						</button>
+					{/each}
+
+					{#if select.allowOther}
+						{@const on = showOther[select.name] === true}
+						<button
+							type="button"
+							class={rowClass}
+							aria-pressed={on}
+							disabled={submitting}
+							onclick={() => toggleOther(select)}
+						>
+							<span
+								class="mt-0.5 flex size-4 shrink-0 items-center justify-center border-2 {select.multiple
+									? 'rounded'
+									: 'rounded-full'} {on
+									? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400'
+									: 'border-gray-400 dark:border-gray-500'}"
+							>
+								{#if on}
+									<span class="block size-1.5 rounded-full bg-white"></span>
+								{/if}
+							</span>
+							<span class="min-w-0">
+								<span
+									class="block text-sm {on
+										? 'font-medium text-blue-700 dark:text-blue-300'
+										: 'text-gray-900 dark:text-gray-100'}">{otherLabel}</span
+								>
+								{#if catchAll?.description}
+									<span class="block text-xs text-gray-500 dark:text-gray-400"
+										>{catchAll.description}</span
+									>
+								{/if}
+							</span>
+						</button>
+						{#if on}
+							<input
+								type="text"
+								value={otherText[select.name] ?? ""}
+								oninput={(event) =>
+									(otherText = { ...otherText, [select.name]: event.currentTarget.value })}
+								maxlength={MAX_OTHER_CHARS}
+								disabled={submitting}
+								placeholder={m["chat.ask.other_placeholder"]()}
+								aria-label={m["chat.ask.other_label"]()}
+								class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-gray-300 focus:outline-hidden dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:ring-gray-700"
+							/>
+						{/if}
+					{/if}
+				</div>
+
+				{#if error}
+					<p class="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>
+				{/if}
+
+				<div class="mt-2 flex min-h-8 items-center gap-2">
+					{#if step > 0}
+						<button
+							type="button"
+							class="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+							disabled={submitting}
+							onclick={() => {
+								step -= 1;
+								error = null;
+							}}
+						>
+							<CarbonArrowLeft class="size-3" />
+							{m["chat.ask.back"]()}
+						</button>
+					{/if}
+					{#if isLast}
+						<button
+							type="button"
+							class="rounded-lg bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
+							disabled={submitting}
+							onclick={() => finish("accept")}
+						>
+							{m["chat.ask.send"]()}
+						</button>
+					{:else if needsNext}
+						<button
+							type="button"
+							class="rounded-lg bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
+							disabled={submitting}
+							onclick={() => advance()}
+						>
+							{m["chat.ask.next"]()}
+						</button>
+					{/if}
+					<button
+						type="button"
+						class="ml-auto rounded-lg px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+						disabled={submitting}
+						onclick={() => finish("decline")}
+					>
+						{m["chat.ask.skip"]()}
+					</button>
+				</div>
+			</div>
 		{/if}
-
-		<div class="mt-2 flex min-h-8 items-center gap-2">
-			{#if step > 0}
-				<button
-					type="button"
-					class="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-					disabled={submitting}
-					onclick={() => {
-						step -= 1;
-						error = null;
-					}}
-				>
-					<CarbonArrowLeft class="size-3" />
-					{m["chat.ask.back"]()}
-				</button>
-			{/if}
-			{#if isLast}
-				<button
-					type="button"
-					class="rounded-lg bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
-					disabled={submitting}
-					onclick={() => finish("accept")}
-				>
-					{m["chat.ask.send"]()}
-				</button>
-			{:else if needsNext}
-				<button
-					type="button"
-					class="rounded-lg bg-black px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
-					disabled={submitting}
-					onclick={() => advance()}
-				>
-					{m["chat.ask.next"]()}
-				</button>
-			{/if}
-			<button
-				type="button"
-				class="ml-auto rounded-lg px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
-				disabled={submitting}
-				onclick={() => finish("decline")}
-			>
-				{m["chat.ask.skip"]()}
-			</button>
-		</div>
 	{/if}
 </div>

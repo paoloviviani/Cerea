@@ -42,6 +42,8 @@ export interface QuestionDraft {
 	picks: Record<string, string[]>;
 	otherText: Record<string, string>;
 	showOther: Record<string, boolean>;
+	/** Collapsed to the header so the transcript stays readable; a person's choice, kept on remount. */
+	minimized?: boolean;
 }
 
 const drafts = new Map<string, QuestionDraft>();
