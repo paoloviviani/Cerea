@@ -5,6 +5,14 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.67.11 — 2026-11-29
+
+Pins: Cerea `0.67.11` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.67.11` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** no desktop reinstall needed. **On computers:** update galopin (the Upgrade button, or the usual command).
+
+- **Agents: Mistral Vibe's models are offered.** galopin listed them but marked them as not coming from the gateway, so galopin and Cerea both hid them. They go through galopin's own gateway proxy and are now recognised as gateway models.
+
 ## v0.67.10 — 2026-11-29
 
 Pins: Cerea `0.67.10` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
