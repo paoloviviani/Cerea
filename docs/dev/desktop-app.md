@@ -25,7 +25,7 @@ It does everything the Mac connector does today: connectors-only pairing (the de
 coding-agent option under the same switch, local connectors (`mcp.json` opens in the system
 editor, changes are picked up by galopin), browser ready, galopin kept running while the app is
 open, start and stop, and **Start at login** (Settings, off by default; a macOS login item, a Linux
-XDG autostart entry). Not in v1: the embedded terminal (see "Not in v1") and a tray icon.
+XDG autostart entry). Not in v1: the embedded terminal (see "Not in v1"). The menu-bar icon is below.
 
 **The Mac connector (`galopin-tray`) is retired** (owner, 2026-11-29). Its code, packaging and
 release workflow are removed. The desktop app is the only desktop runtime: pairing, browser,
@@ -65,8 +65,7 @@ A **profile** is a server (address and discovered chat path, identity provider, 
 display name, its own web sessions and its own galopin pairing. The switcher is a box in the
 window's header, a **Profiles** menu (Ctrl or Cmd with Shift and 1 to 9), and the **Profiles** tab,
 where profiles are added (the same address check as the first run, showing what was found),
-renamed and removed. The window title names the active profile. There is no tray icon yet (v1 has
-none), so the menu is the "tray entry" for now.
+renamed and removed. The window title names the active profile.
 
 - **Nothing crosses.** The Cerea window uses `persist:cerea-<id>` and the browser panel
   `persist:panel-<id>`; the ids are 12 random hex characters made by the app, validated wherever
@@ -129,6 +128,22 @@ has the whole window (it scrolls rather than clips, down to 900 x 560).
   `hidden` attribute, so the panel and the browser's toolbar were drawn on every tab and at start; a
   global `[hidden] { display: none !important }` fixes the cause, and the smoke test asserts the
   rendered state, not the attribute.)
+
+### The menu-bar icon
+
+The app has a tray icon: the Cerea Connector's own mark (`desktop/build/trayTemplate@2x.png`, copied
+from `agent/cmd/galopin-tray/icon.png`, shipped in `app.asar` through `electron-builder.yml`'s
+`files`), loaded as a template image on a Mac so macOS tints it for a light or dark menu bar. It is
+created once, after the app is ready (`makeTray` in `main.ts`), and on a Mac it stays while the window
+is closed, which is how the user sees that Cerea and galopin still run. Its tooltip is "Cerea" and the
+active profile's name. Its menu: a disabled status line ("Connected to <server>" when galopin runs and
+is paired, "galopin is not running", or "No server yet" with no profile), "Open Cerea" (shows the
+window, or opens it again, through the same `openWindow` as the Dock), a separator, and "Quit Cerea".
+The words are in `trayMenu.ts`, and the menu is rebuilt only when its text changes. On a Mac a click
+shows the menu; on Windows and Linux a click opens the window. Windows and Linux get the same icon at
+16 px; since closing the window quits there, the icon matters less. On a Linux desktop with no tray
+host the icon is not made and the app runs without it (the log says so). The smoke test checks the
+`tray` hook (`TRAY {...}`) when a tray is made, and skips with a note under Xvfb, which has no tray host.
 
 ### The galopin tab
 
@@ -582,7 +597,7 @@ failure there never fails the Cerea release; rerun the script.
   (Terminal.app through AppleScript; on Linux the first of x-terminal-emulator, gnome-terminal,
   konsole, xfce4-terminal, kitty, alacritty, xterm). `node-pty` is a native module per platform
   and Electron ABI; it is a packaging project of its own.
-- Tray icon, auto-update, Windows, downloads from the panel into a chat (the bridge implements the
+- Auto-update, Windows, downloads from the panel into a chat (the bridge implements the
   download events, and no test exercises them yet), file uploads from the panel (the runtime
   refuses file choosers in any case).
 - The installer-less macOS first-open flow and a `curl | sh` installer like the connector's.
