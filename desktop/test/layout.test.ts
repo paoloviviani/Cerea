@@ -4,6 +4,7 @@ import {
 	computeLayout,
 	HEADER,
 	PANEL_MIN,
+	quitWhenAllWindowsClosed,
 	titleBarOptions,
 } from "../src/main/layout.ts";
 
@@ -75,5 +76,15 @@ describe("the title bar (C177)", () => {
 	it("stays the system's own on Windows and Linux", () => {
 		expect(titleBarOptions("win32")).toEqual({});
 		expect(titleBarOptions("linux")).toEqual({});
+	});
+});
+
+describe("quitting when the last window closes", () => {
+	it("does not quit on macOS: the app stays, and the Dock icon opens a window again", () => {
+		expect(quitWhenAllWindowsClosed("darwin")).toBe(false);
+	});
+	it("quits on Linux and Windows", () => {
+		expect(quitWhenAllWindowsClosed("linux")).toBe(true);
+		expect(quitWhenAllWindowsClosed("win32")).toBe(true);
 	});
 });

@@ -24,6 +24,7 @@ import {
 	computeLayout,
 	PANEL_DEFAULT,
 	type Layout,
+	quitWhenAllWindowsClosed,
 	titleBarOptions,
 } from "./layout.ts";
 import { BridgeRouter, CdpBridge } from "./cdpBridge.ts";
@@ -429,13 +430,14 @@ function loadActive(): void {
 		panel.setLayout(lastRect);
 		control.panelShowing = () => panel?.showing ?? false;
 		router.set(new CdpBridge(panel, control, (m) => line(`[bridge] ${m}`)));
-		galopin = makeGalopin(p);
 		startWindowBrowser(p);
 	} else {
 		panel = undefined;
 		router.set(undefined);
-		galopin = makeGalopin(undefined);
 	}
+	// A running galopin is kept: closing the window does not stop it (the computer stays paired), so
+	// opening the window again must not orphan it. A switch stops it first (switchTo).
+	if (!galopin.running) galopin = makeGalopin(p);
 	// Closed unless this profile had it open this session, or a task is running right now.
 	panelUi = p
 		? { ...(panelMemory.get(p.id) ?? { open: false, pane: "browser" as Pane }) }
@@ -637,14 +639,19 @@ type Handler<C extends Channel> = (arg: Calls[C]) => Promise<unknown> | unknown;
 
 async function confirm(message: string, detail: string, button: string): Promise<boolean> {
 	if (TEST) return process.env.CEREA_DESKTOP_TEST_CONFIRM === "1";
-	const r = await dialog.showMessageBox(win!, {
+	// A switch from the menu can ask with no window open (macOS): the dialog then has no parent.
+	const options: Electron.MessageBoxOptions = {
 		type: "question",
 		message,
 		detail,
 		buttons: [button, "Cancel"],
 		defaultId: 1,
 		cancelId: 1,
-	});
+	};
+	const r =
+		win && !win.isDestroyed()
+			? await dialog.showMessageBox(win, options)
+			: await dialog.showMessageBox(options);
 	return r.response === 0;
 }
 
@@ -1400,23 +1407,38 @@ async function createWindow(): Promise<void> {
 	// Full screen on macOS hides the traffic lights: the header gives their room back.
 	win.on("enter-full-screen", pushState);
 	win.on("leave-full-screen", pushState);
+	win.on("focus", pushState);
+	// The state listener belongs to this window: it goes with it, and a new window adds its own.
+	const offControl = control.onChange(pushState);
+	// Closed (macOS keeps the app running): nothing may use the window until a new one exists.
+	win.on("closed", () => {
+		offControl();
+		win = undefined;
+		ceraeView = undefined;
+	});
 
-	try {
-		bridgeServer = await startBridgeServer(router, {
-			runDir: join(app.getPath("userData"), "run"),
-			uid: process.getuid?.() ?? 0,
-			control,
-			active: () => store.active,
-		});
-		for (const p of store.profiles) registerEndpoint(p);
-	} catch (err) {
-		// A bridge that cannot start switches the browser panel off, not the app.
-		bridgeServer = undefined;
-		line(`The browser panel is off: ${err instanceof Error ? err.message : String(err)}`);
+	// The bridge is the app's, not the window's, like galopin: it is started once. A window opened
+	// again on macOS keeps the server already listening on its socket; a second start would try to
+	// bind that socket again.
+	if (!bridgeServer) {
+		try {
+			bridgeServer = await startBridgeServer(router, {
+				runDir: join(app.getPath("userData"), "run"),
+				uid: process.getuid?.() ?? 0,
+				control,
+				active: () => store.active,
+			});
+			for (const p of store.profiles) registerEndpoint(p);
+		} catch (err) {
+			// A bridge that cannot start switches the browser panel off, not the app.
+			bridgeServer = undefined;
+			line(`The browser panel is off: ${err instanceof Error ? err.message : String(err)}`);
+		}
 	}
-	control.onChange(pushState);
-	await win.loadURL(`${UI_ORIGIN}/index.html`);
-	loadActive();
+	const w = win;
+	await w.loadURL(`${UI_ORIGIN}/index.html`);
+	// Closed while its page loaded: the next window loads the profile instead.
+	if (win === w) loadActive();
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -1459,8 +1481,7 @@ else {
 		if (galopin.paired() && !TEST) galopin.start();
 		watchPower();
 		// No timer refreshes the screen: state is pushed when something changes, and again when the
-		// window is looked at (focus), so a galopin started elsewhere shows up when it matters.
-		win?.on("focus", pushState);
+		// window is looked at (focus; createWindow listens), so a galopin started elsewhere shows up.
 		if (TEST) testHooks();
 		if (TEST) {
 			process.stdout.write(
@@ -1468,7 +1489,16 @@ else {
 			);
 		}
 	});
-	app.on("window-all-closed", () => app.quit());
+	// Closing the last window quits, except on macOS: the app stays, with galopin and the bridge.
+	app.on("window-all-closed", () => {
+		if (quitWhenAllWindowsClosed(process.platform)) app.quit();
+	});
+	// macOS: a click on the Dock icon with no window open makes one. createWindow runs again; the IPC
+	// handlers and the app-wide setup were done once in whenReady and are not repeated.
+	app.on("activate", () => {
+		if (!app.isReady() || win) return;
+		createWindow().catch((err: unknown) => line(`Could not open the window: ${String(err)}`));
+	});
 	let quitting = false;
 	app.on("before-quit", (e) => {
 		if (quitting) return;
