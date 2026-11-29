@@ -138,6 +138,44 @@ export async function startFixtures(): Promise<Fixtures> {
 				)
 			);
 		}
+		if (p === "/flights") {
+			// An autocomplete like a flight search's: the listbox opens while typing (input events),
+			// and the field commits a suggestion only when its option is clicked. Typing alone does
+			// not count: a blur reverts the field to the last chosen value.
+			return send(
+				200,
+				page(
+					"Flights",
+					`<h1>Flights</h1>
+<label>Flying from <input id="from" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="from-list" autocomplete="off"></label>
+<ul id="from-list" role="listbox" aria-label="Airports" hidden></ul>
+<label>Plain note <input name="note" type="text"></label>
+<script>
+const AIRPORTS = ["Torino (TRN)", "Toronto (YYZ)", "Tokyo (HND)", "Tromso (TOS)"];
+const box = document.getElementById("from"), list = document.getElementById("from-list");
+let chosen = "";
+const close = () => { list.hidden = true; box.setAttribute("aria-expanded", "false"); };
+box.addEventListener("input", () => {
+  const q = box.value.trim().toLowerCase();
+  const hits = q ? AIRPORTS.filter((a) => a.toLowerCase().includes(q)) : [];
+  list.innerHTML = hits.map((a) => '<li role="option" aria-selected="false">' + a + "</li>").join("");
+  list.hidden = hits.length === 0;
+  box.setAttribute("aria-expanded", String(hits.length > 0));
+});
+list.addEventListener("mousedown", (e) => e.preventDefault());
+list.addEventListener("click", (e) => {
+  const li = e.target.closest("[role=option]");
+  if (!li) return;
+  chosen = li.textContent;
+  box.value = chosen;
+  close();
+});
+box.addEventListener("blur", () => { box.value = chosen; close(); });
+box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.dataset.enter = "1"; });
+</script>`
+				)
+			);
+		}
 		if (p === "/login") {
 			return send(
 				200,

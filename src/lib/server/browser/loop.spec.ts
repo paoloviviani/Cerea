@@ -424,6 +424,14 @@ describe("runBrowseLoop: page text is untrusted", () => {
 		expect(prompt).toContain("Do not try to get the same result another way");
 		expect(prompt).toContain("Never enter passwords");
 	});
+
+	it("says how to finish autocomplete fields and date pickers", () => {
+		const prompt = systemPrompt(budgets);
+		expect(prompt).toContain("Autocomplete fields (combobox)");
+		expect(prompt).toContain("the entry counts only when the field shows the chosen value");
+		expect(prompt).toContain("Date pickers");
+		expect(prompt).toContain("Do not search or submit until every field shows its value");
+	});
 });
 
 describe("the report's language", () => {
