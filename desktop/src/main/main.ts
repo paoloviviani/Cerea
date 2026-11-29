@@ -99,6 +99,7 @@ import {
 } from "./desktopOnly.ts";
 import {
 	listProcesses,
+	parseEnv,
 	restartedAfterStop,
 	scanOtherGalopins,
 	stillTheSameProcess,
@@ -330,16 +331,39 @@ function trayIcon(): Electron.NativeImage {
 	return img.resize({ height: 16 });
 }
 
+/**
+ * The window while createWindow is still loading it. Startup (after its tray await) and a second launch
+ * or the Dock share this: a call made meanwhile waits for this window and shows it, so only one exists.
+ * createWindow sets `win` before its first await, so a window in the making is also `win`.
+ */
+let windowPending: Promise<void> | undefined;
+
+function focusWindow(): void {
+	if (!win || win.isDestroyed()) return;
+	if (win.isMinimized()) win.restore();
+	win.show();
+	win.focus();
+}
+
+/** Shows the window, or creates it when there is none (closed on a Mac, or not yet made at startup). */
+function showWindow(): Promise<void> {
+	if (windowPending) return windowPending.then(focusWindow);
+	if (win && !win.isDestroyed()) {
+		focusWindow();
+		return Promise.resolve();
+	}
+	windowPending = createWindow()
+		.catch((err: unknown) => line(`Could not open the window: ${String(err)}`))
+		.finally(() => {
+			windowPending = undefined;
+		});
+	return windowPending;
+}
+
 /** Shows the window, or opens it again when it was closed (the app keeps running on a Mac). */
 function openWindow(): void {
 	if (!app.isReady()) return;
-	if (win && !win.isDestroyed()) {
-		if (win.isMinimized()) win.restore();
-		win.show();
-		win.focus();
-		return;
-	}
-	createWindow().catch((err: unknown) => line(`Could not open the window: ${String(err)}`));
+	void showWindow();
 }
 
 /** Keeps the tray's tooltip and menu to the active profile and galopin's state. */
@@ -966,7 +990,12 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		let restarted = false;
 		if (gone) {
 			await new Promise((r) => setTimeout(r, 3000));
-			restarted = restartedAfterStop(await listProcesses(), known, uid);
+			restarted = restartedAfterStop(
+				await listProcesses(),
+				known,
+				uid,
+				galopin.pid ? [galopin.pid] : []
+			);
 		}
 		await refreshOthers();
 		const outcome = stopOutcome({ gone, restarted });
@@ -1033,7 +1062,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
 			otherGalopins: [
 				...otherGalopinList,
 				...(g.lockHolder !== undefined && !otherGalopinList.some((o) => o.pid === g.lockHolder)
-					? [{ pid: g.lockHolder, command: "", started: "", fromConnector: false }]
+					? [{ pid: g.lockHolder, command: "", started: null, fromConnector: false }]
 					: []),
 			].map((o) => ({ pid: o.pid, command: o.command, fromConnector: o.fromConnector })),
 			trayNote: trayNote({ platform: process.platform, hasTray: hasTray(), noHost: trayNoHost }),
@@ -1322,7 +1351,7 @@ async function askAboutConnector(): Promise<void> {
 		execFile(
 			"launchctl",
 			["bootout", `gui/${uid}/org.cerea.connector`],
-			{ timeout: 10000 },
+			{ timeout: 10000, env: parseEnv() },
 			(err, stdout, stderr) => {
 				if (err && !bootoutNotLoaded(`${stdout}${stderr}${err.message}`))
 					line(`Could not stop the Cerea connector: ${String(stderr || err.message).trim()}`);
@@ -1840,8 +1869,9 @@ else {
 				process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin,
 			hasTray: hasTray(),
 		});
+		// Shares the window a second launch may already be creating (see showWindow): never a second one.
 		if (hidden) await ensureBridge();
-		else await createWindow();
+		else await showWindow();
 		// On a desktop galopin runs only inside the app: a background service left by the old option is
 		// asked about once (removed, or kept and remembered), so the two copies do not run together by default.
 		await askAboutService();
