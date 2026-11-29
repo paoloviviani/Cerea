@@ -105,13 +105,14 @@ type Config struct {
 	// session in the workspace (or any other) has reported one: the composer asks
 	// before a session exists. Only what this engine itself configured belongs here.
 	Models func() []backend.Model
-	// ModelProviderID, when set, is the provider id stamped on every model the backend
-	// offers (the engine's own list, and the ones sessions report). Set it when the engine
-	// reaches its models only through galopin's gateway proxy (Vibe, goose): the models are
-	// then gateway models whatever ids the engine calls them, and the free-model gate
-	// (policy.GatewayProviderID) keeps them. Empty leaves the models' provider as the
-	// engine names it (none).
-	ModelProviderID string
+	// ModelProvider returns the provider id to stamp on the engine's model with the
+	// given id, or "" when that model is not reached through galopin's gateway proxy:
+	// only a model whose own provider is galopin's proxy is a gateway model, and the
+	// free-model gate (policy.GatewayProviderID) keeps exactly those. It is consulted
+	// for the engine's own list (Models) and for the models sessions report: a
+	// session-discovered model counts only when it matches a configured galopin-proxy
+	// entry. Nil stamps nothing (the models' provider stays as the engine names it).
+	ModelProvider func(modelID string) string
 	// HiddenCommands are slash commands (names without the slash) galopin neither lists
 	// nor lets run: Vibe's /reload re-reads its instructions file, which is only right for the
 	// session being opened.
