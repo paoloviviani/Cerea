@@ -1440,12 +1440,10 @@ func (mc *machine) opBackendModes(ctx context.Context, args json.RawMessage) (an
 			return nil, invalidArgs(err)
 		}
 	}
+	// An unknown workspace (not registered yet, removed, or another machine's)
+	// falls back to no folder: the same list as when none was named.
 	dir := ""
-	if a.WorkspaceID != "" {
-		w, ok := mc.workspaces.Get(a.WorkspaceID)
-		if !ok {
-			return nil, notFound("workspace")
-		}
+	if w, ok := mc.workspaces.Get(a.WorkspaceID); a.WorkspaceID != "" && ok {
 		dir = w.Path
 	}
 	modes, err := mc.back.Modes(ctx, dir)
@@ -1464,12 +1462,10 @@ func (mc *machine) opBackendModels(ctx context.Context, args json.RawMessage) (a
 			return nil, invalidArgs(err)
 		}
 	}
+	// An unknown workspace (not registered yet, removed, or another machine's)
+	// falls back to no folder: the same list as when none was named.
 	dir := ""
-	if a.WorkspaceID != "" {
-		w, ok := mc.workspaces.Get(a.WorkspaceID)
-		if !ok {
-			return nil, notFound("workspace")
-		}
+	if w, ok := mc.workspaces.Get(a.WorkspaceID); a.WorkspaceID != "" && ok {
 		dir = w.Path
 	}
 	models, hidden, err := mc.offeredModels(ctx, dir)

@@ -203,6 +203,25 @@ export const _RULES = RULES;
  * needs no shape beyond a sane length cap. */
 const suggestPrefixSchema = z.string().max(1024);
 
+/** A provider list asked for the composer's folder. A machine that does not
+ * know that workspace (not registered yet, removed, or another machine's)
+ * answers not_found; the list is then asked once more without it, so the
+ * models still come. Any other error, and a call with no workspace, pass through. */
+async function withWorkspaceFallback<T>(
+	workspaceId: string | undefined,
+	call: (workspaceArgs: { workspaceId?: string }) => Promise<T>
+): Promise<T> {
+	return callOp(async () => {
+		if (!workspaceId) return call({});
+		try {
+			return await call({ workspaceId });
+		} catch (err) {
+			if (err instanceof OpError && err.code === "not_found") return call({});
+			throw err;
+		}
+	});
+}
+
 /** Every `OpError` the machine can answer with, mapped to the HTTP status
  * the browser sees. `unavailable` covers both an offline machine (the
  * registry rejects instantly, R1) and a per-op deadline expiring. */
@@ -752,9 +771,8 @@ export const GET: RequestHandler = async (event) => {
 	// The folder the composer is in, when it knows one: ACP engines list a folder's
 	// models only once a session has opened there. Absent, the call is unchanged.
 	const providerWorkspace = providerPath ? providerWorkspaceId(event.url) : undefined;
-	const workspaceArgs = providerWorkspace ? { workspaceId: providerWorkspace } : {};
 	if (providerPath?.kind === "modes") {
-		const { modes } = await callOp(() =>
+		const { modes } = await withWorkspaceFallback(providerWorkspace, (workspaceArgs) =>
 			link.backendModes({ backend: providerPath.provider, ...workspaceArgs })
 		);
 		const mapped: CodeProviderMode[] = modes.map((mode) => ({
@@ -766,7 +784,7 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	if (providerPath?.kind === "models") {
-		const listed = await callOp(() =>
+		const listed = await withWorkspaceFallback(providerWorkspace, (workspaceArgs) =>
 			link.backendModels({ backend: providerPath.provider, ...workspaceArgs })
 		);
 		const { models, hidden: hiddenHere } = filterModels(device, listed.models);

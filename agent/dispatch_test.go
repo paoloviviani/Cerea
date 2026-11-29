@@ -507,3 +507,37 @@ func TestOpSessionAttachmentUnsupportedBackend(t *testing.T) {
 		t.Fatalf("got %+v", operr)
 	}
 }
+
+// dirRecordingBackend records the folder Models and Modes were asked for.
+type dirRecordingBackend struct {
+	*fakeBackend
+	dirs []string
+}
+
+func (d *dirRecordingBackend) Models(_ context.Context, dir string) ([]backend.Model, error) {
+	d.dirs = append(d.dirs, dir)
+	return []backend.Model{{ID: "m", Label: "M"}}, nil
+}
+
+func (d *dirRecordingBackend) Modes(_ context.Context, dir string) ([]backend.Mode, error) {
+	d.dirs = append(d.dirs, dir)
+	return []backend.Mode{{ID: "ask", Label: "Ask"}}, nil
+}
+
+// An unknown workspace id (not registered, removed, or another machine's)
+// answers the list for no folder, not not_found: the composer's list survives.
+func TestOpBackendModelsUnknownWorkspaceFallsBack(t *testing.T) {
+	back := &dirRecordingBackend{fakeBackend: &fakeBackend{}}
+	mc := newTestMachine(t, back)
+	args := json.RawMessage(`{"workspaceId":"ws-gone"}`)
+
+	if _, operr := mc.Handle(context.Background(), "backend.models", args); operr != nil {
+		t.Fatalf("backend.models: unexpected error: %+v", operr)
+	}
+	if _, operr := mc.Handle(context.Background(), "backend.modes", args); operr != nil {
+		t.Fatalf("backend.modes: unexpected error: %+v", operr)
+	}
+	if len(back.dirs) != 2 || back.dirs[0] != "" || back.dirs[1] != "" {
+		t.Fatalf("folders asked = %q, want two empty folders", back.dirs)
+	}
+}
