@@ -222,3 +222,27 @@ func TestServiceRefusals(t *testing.T) {
 		t.Error("a stray argument must be refused")
 	}
 }
+
+// The retired connector's LaunchAgent on a Mac refuses a new service before anything is installed.
+func TestServiceRefusesWhileConnectorLaunchAgentPresent(t *testing.T) {
+	e, _ := testServiceEnv(t, "darwin")
+	if connectorLeftover(e.home) {
+		t.Fatal("no connector installed yet, but it is reported")
+	}
+	if err := os.MkdirAll(filepath.Dir(connectorPlist(e.home)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(connectorPlist(e.home), []byte("<plist/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !connectorLeftover(e.home) {
+		t.Fatal("the connector LaunchAgent is not seen")
+	}
+	err := e.install(nil)
+	if err == nil || !strings.Contains(err.Error(), "connector app is retired") {
+		t.Fatalf("install with the connector present: want a refusal, got %v", err)
+	}
+	if _, statErr := os.Stat(e.plistPath()); statErr == nil {
+		t.Fatal("the galopin service was written despite the refusal")
+	}
+}
