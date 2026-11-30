@@ -76,6 +76,7 @@ import {
 	type Store,
 } from "./profiles.ts";
 import { discoverServer, ServerError } from "./server.ts";
+import { describeChildGone, describeRenderGone, describeUnresponsive } from "./processGone.ts";
 import { trayLabels, TRAY_OPEN, TRAY_QUIT } from "./trayMenu.ts";
 import {
 	bootoutNotLoaded,
@@ -1515,7 +1516,14 @@ function lockDownWebContents(): void {
 	app.on("web-contents-created", (_e, wc: WebContents) => {
 		// Nothing may attach a <webview>, and every web contents asks the guards above before it navigates.
 		wc.on("will-attach-webview", (ev) => ev.preventDefault());
+		wc.on("unresponsive", () => line(describeUnresponsive(wc.getURL(), panel?.tabIdOf(wc))));
 	});
+	// A page, the GPU or a utility process that dies is logged with why: "Target crashed" in the
+	// browser panel is otherwise silent.
+	app.on("render-process-gone", (_e, wc, details) =>
+		line(describeRenderGone(details, wc.isDestroyed() ? "" : wc.getURL(), panel?.tabIdOf(wc)))
+	);
+	app.on("child-process-gone", (_e, details) => line(describeChildGone(details)));
 }
 
 /**
@@ -1686,6 +1694,7 @@ else {
 				panelUi: () => panelUi,
 				endpoints: () => store.profiles.map((p) => bridgeServer?.endpointFile(p.id) ?? null),
 				galopinAvailable: () => galopin.available,
+				logs: () => [...logs.get(undefined), ...(cur() ? logs.get(cur()!.id) : [])],
 			});
 			process.stdout.write(
 				`CEREA_DESKTOP_READY ${bridgeServer?.endpointFile(store.active ?? "")}\n`

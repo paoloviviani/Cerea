@@ -43,6 +43,8 @@ export interface TestHookDeps {
 	panelUi(): { open: boolean; pane: Pane };
 	endpoints(): (string | null)[];
 	galopinAvailable(): boolean;
+	/** The app's own log lines (app-level and the active profile's), for the smoke to print on a failure. */
+	logs(): string[];
 }
 
 export function testHooks(deps: TestHookDeps): void {
@@ -62,7 +64,8 @@ export function testHooks(deps: TestHookDeps): void {
 					.getAppMetrics()
 					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
 				write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
-			} else if (cmd === "hide") win()?.hide();
+			} else if (cmd === "applog") write(`APPLOG ${JSON.stringify(deps.logs())}\n`);
+			else if (cmd === "hide") win()?.hide();
 			else if (cmd === "closewindow") win()?.close();
 			else if (cmd === "quit") app.quit();
 			else if (cmd === "webcontents")

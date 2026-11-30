@@ -1273,6 +1273,14 @@ try {
 } catch (e) {
 	failed = e;
 	console.error("SMOKE FAILED:", e?.stack ?? e);
+	// Why it failed, from the app's own side: its log (process-gone and unresponsive lines included).
+	try {
+		const lines = await hook("applog", "APPLOG");
+		console.error(`app log (${lines.length} lines):\n${lines.map((l) => `  | ${l}`).join("\n")}`);
+	} catch (err) {
+		console.error(`app log unavailable: ${err?.message ?? err}`);
+	}
+	console.error(`app stderr (tail):\n${errOut.slice(-3000)}`);
 } finally {
 	await rt?.close().catch(() => {});
 	app.kill("SIGTERM");

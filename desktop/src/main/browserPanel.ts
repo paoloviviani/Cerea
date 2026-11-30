@@ -247,6 +247,11 @@ export class BrowserPanel implements TargetHost {
 		void [...this.tabs.values()][0]?.page.wc.executeJavaScript(js).catch(() => {});
 	}
 
+	/** The tab id of a panel page's web contents, if it is one (for the log). */
+	tabIdOf(wc: WebContents): string | undefined {
+		return [...this.tabs.values()].find((t) => t.page.wc === wc)?.page.id;
+	}
+
 	private isShown(id: string): boolean {
 		return this.rect.visible && id === this.activeId;
 	}
