@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 0f998ad09bd548b1be1c41c529bad5760db1a23d3c633660ffa78e34e156e05e
+// cerea-browser runtime 0.1.0; source-hash: 909ac718c87ae462fbcbbeacfac07ab88da1eeaccff7fd4e533318840de05f64
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -21684,6 +21684,15 @@ var diffSchema = external_exports.object({
   challenge: challengeSchema.optional(),
   truncated: external_exports.boolean().optional()
 });
+var MAX_UPLOAD_BYTES = 2775e3;
+var uploadAttachmentSchema = external_exports.object({
+  name: external_exports.string().min(1).max(255),
+  mime: external_exports.string().max(128).optional(),
+  size: external_exports.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
+  /** Lowercase hex SHA-256 of the file's bytes. */
+  sha256: external_exports.string().regex(/^[0-9a-f]{64}$/),
+  base64: external_exports.string().max(Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 8).optional()
+});
 var browserActionSchema = external_exports.discriminatedUnion("type", [
   external_exports.object({ type: external_exports.literal("click"), ref: external_exports.string().min(1).max(64) }),
   external_exports.object({
@@ -21716,6 +21725,19 @@ var browserActionSchema = external_exports.discriminatedUnion("type", [
     ms: external_exports.number().int().positive().max(3e4).optional()
   }),
   external_exports.object({ type: external_exports.literal("navigate"), url: external_exports.string().min(1).max(4096) }),
+  /**
+   * Put one of the conversation's files into a file field of the page (an `<input type=file>`, or
+   * the control that opens the page's own file chooser). Always commit-class, reason `upload`,
+   * and no site list or allowance ever covers it: it is a file leaving the conversation for a
+   * website. `file` is the path the model was shown (`/mnt/data/invoice.pdf`); `attach` is filled
+   * in by Cerea (see `uploadAttachmentSchema`).
+   */
+  external_exports.object({
+    type: external_exports.literal("upload"),
+    ref: external_exports.string().min(1).max(64),
+    file: external_exports.string().min(1).max(512),
+    attach: uploadAttachmentSchema.optional()
+  }),
   /** Adopt a page the user opened (an id from `tabs()`). Always commit-class, reason `user-tab`. */
   external_exports.object({ type: external_exports.literal("use_tab"), tab: external_exports.string().min(1).max(64) })
 ]);
@@ -22354,7 +22376,7 @@ function serveHttp(session2, options) {
 
 // src/session.ts
 import { createWriteStream } from "node:fs";
-import { chmod, mkdtemp, readdir, readFile as readFile2, rm } from "node:fs/promises";
+import { chmod, mkdir as mkdir2, mkdtemp, readdir, readFile as readFile2, rm, writeFile } from "node:fs/promises";
 import { hostname as hostname3, tmpdir } from "node:os";
 
 // src/profile.ts
@@ -22826,6 +22848,7 @@ function searchClass(el, currentUrl) {
 }
 function classifyAction(action, ctx) {
   const current = hostOf(ctx.currentUrl);
+  if (action.type === "upload") return { class: "commit", reason: "upload" };
   if ("ref" in action && action.ref && ctx.element?.metaUnknown) {
     return { class: "commit", reason: "unknown-element" };
   }
@@ -22938,6 +22961,8 @@ function actionValue(action) {
       return "";
     case "use_tab":
       return "";
+    case "upload":
+      return action.attach ? `${action.attach.name}|${action.attach.size}|${action.attach.sha256}` : `file:${action.file}`;
   }
 }
 function urlWithoutFragment(url) {
@@ -22974,7 +22999,7 @@ function actionDigest(action, ctx) {
 }
 
 // src/session.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { createHash as createHash2, randomBytes as randomBytes2 } from "node:crypto";
 
 // src/grants.ts
 import { createHmac, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
@@ -23434,6 +23459,7 @@ function itemToken(node, ctx) {
     case "button":
       out += flag(node, "pressed") + flag(node, "expanded");
       if (meta.submits) out += " (submits form)";
+      if (el.inputType === "file") out += " (file input: use upload)";
       break;
   }
   if (el.disabled) out += " (disabled)";
@@ -23856,6 +23882,7 @@ function pageChallenge() {
     return "human-check";
   return void 0;
 }
+var UPLOAD_KEEP_MS = 10 * 6e4;
 var tooLarge = () => `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`;
 async function removeStaleDirs() {
   try {
@@ -23915,6 +23942,13 @@ var BrowserSession = class {
   taskPages = /* @__PURE__ */ new Set();
   idleTimer;
   chooserOpened = false;
+  /** An upload action is running: the chooser it opens is its own, not a page's surprise. */
+  uploading = false;
+  /** Pages that carry the chooser listener (only while an act runs: see `watchChoosers`). */
+  chooserPages = /* @__PURE__ */ new Set();
+  uploadSeq = 0;
+  /** Staged upload folders (inside the private download folder), with when they were made. */
+  staged = [];
   starting;
   /** The browser was started (not found running) since the last task ended: `tabs` says so. */
   launchedForTask = false;
@@ -24039,6 +24073,7 @@ var BrowserSession = class {
   async endTask(options = {}) {
     clearTimeout(this.idleTimer);
     this.launchedForTask = false;
+    await this.removeUploads();
     while (this.pendingPages.size > 0) await Promise.allSettled([...this.pendingPages]);
     const pages = [...this.taskPages];
     const keep = options.keep ? this.active : void 0;
@@ -24464,9 +24499,6 @@ var BrowserSession = class {
       void dialog.dismiss().catch(() => {
       });
     });
-    page.on("filechooser", () => {
-      this.chooserOpened = true;
-    });
     page.on("download", (download) => {
       const work = this.capture(download).catch((e) => {
         if (process.env.CEREA_DEBUG) console.error("capture failed", e);
@@ -24493,12 +24525,13 @@ var BrowserSession = class {
     }
     if (!opener || !this.taskPages.has(opener)) return;
     this.taskPages.add(page);
+    if (this.acting) this.watchChooser(page);
     if (this.acting && opener === this.active) this.popups.push(page);
   }
   async capture(download) {
     const name = safeFileName(download.suggestedFilename());
     const dir = this.downloadDir;
-    const path = join2(dir, `${this.downloadSeq += 1}-${name}`);
+    const path = join2(dir, `${this.downloadSeq += 1}-${name.slice(-100)}`);
     const extension = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
     const seen = this.contentTypes.get(download.url()) ?? await this.announced(download.url());
     const mime = seen?.type ?? MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
@@ -24824,6 +24857,69 @@ url: about:blank
       ].join("\n")
     };
   }
+  // ---- uploads ---------------------------------------------------------------------------
+  /**
+   * The page's own file chooser is intercepted only while an `act` runs. Playwright turns the
+   * browser's interception on with the first `filechooser` listener and off with the last one, so
+   * between actions (and while the user drives, when the app releases the debugger anyway) the
+   * user's click on a file field opens the normal native chooser.
+   */
+  onFileChooser = () => {
+    if (!this.uploading) this.chooserOpened = true;
+  };
+  watchChooser(page) {
+    if (this.chooserPages.has(page)) return;
+    this.chooserPages.add(page);
+    page.on("filechooser", this.onFileChooser);
+  }
+  watchChoosers() {
+    for (const page of this.taskPages) if (!page.isClosed()) this.watchChooser(page);
+  }
+  unwatchChoosers() {
+    for (const page of this.chooserPages) page.off("filechooser", this.onFileChooser);
+    this.chooserPages.clear();
+  }
+  /** What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is. */
+  uploadProblem(action) {
+    const attach = action.attach;
+    if (!attach?.base64) return "No file came with the upload action; nothing was chosen.";
+    if (attach.size > MAX_UPLOAD_BYTES) {
+      return `The file is larger than ${MAX_UPLOAD_BYTES} bytes, the most one upload can carry.`;
+    }
+    const bytes = Buffer.from(attach.base64, "base64");
+    if (bytes.byteLength !== attach.size)
+      return "The file does not match its size; nothing was chosen.";
+    if (createHash2("sha256").update(bytes).digest("hex") !== attach.sha256) {
+      return "The file does not match the one that was approved; nothing was chosen.";
+    }
+    return void 0;
+  }
+  /**
+   * A copy of the file in a folder of its own inside the runtime's private folder, under the
+   * file's own name (that name is what the page's form sends). The page reads the file when it
+   * submits, which can be in a later action, so the copy stays until the task ends (or, failing
+   * that, a few minutes).
+   */
+  async stageUpload(name, bytes) {
+    const root = this.downloadDir;
+    if (!root) throw new ToolError("The browser's private folder is not ready.");
+    const now = Date.now();
+    const old = this.staged.filter((x) => now - x.at > UPLOAD_KEEP_MS);
+    this.staged = this.staged.filter((x) => !old.includes(x));
+    await Promise.all(old.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {
+    })));
+    const dir = join2(root, `upload-${this.uploadSeq += 1}`);
+    await mkdir2(dir, { mode: 448 });
+    this.staged.push({ dir, at: now });
+    const path = join2(dir, safeFileName(name));
+    await writeFile(path, bytes, { mode: 384, flag: "wx" });
+    return path;
+  }
+  async removeUploads() {
+    const all = this.staged.splice(0);
+    await Promise.all(all.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {
+    })));
+  }
   // ---- act -------------------------------------------------------------------------------
   /** The element a ref names right now, as Cerea would have it in its snapshot. */
   async lookup(page, ref) {
@@ -24850,6 +24946,7 @@ url: about:blank
     this.chooserOpened = false;
     this.acting = true;
     this.openedDuringAct = void 0;
+    this.watchChoosers();
     try {
       if (this.lastActEnd > 0) await this.pause(Date.now() - this.lastActEnd);
       for (let index = 0; index < actions.length; index += 1) {
@@ -24866,7 +24963,7 @@ url: about:blank
           this.chooserOpened = false;
           result = {
             ok: false,
-            error: "The page asked for a file to upload. File choosers are not supported; nothing was chosen."
+            error: "The page asked for a file to upload; nothing was chosen. To send a file of the conversation, use the upload action on that control."
           };
         }
         results.push(result);
@@ -24874,6 +24971,7 @@ url: about:blank
       }
     } finally {
       this.acting = false;
+      this.unwatchChoosers();
       await Promise.race([Promise.allSettled([...this.pendingDownloads]), sleep(15e3)]);
       this.currentUntil = Date.now() + 1e3;
       this.lastActEnd = Date.now();
@@ -25049,6 +25147,10 @@ url: about:blank
             error: "That link does not lead to a web address, and is never opened."
           };
         }
+      }
+      if (action.type === "upload") {
+        const problem = this.uploadProblem(action);
+        if (problem) return { ok: false, error: problem };
       }
       const classified = classifyAction(action, ctx);
       const klass = element?.metaUnknown ? "commit" : classified.class;
@@ -25298,6 +25400,39 @@ url: about:blank
     switch (action.type) {
       case "use_tab":
         throw new ToolError("use_tab is not an action on a page.");
+      case "upload": {
+        const attach = action.attach;
+        const path = await this.stageUpload(attach.name, Buffer.from(attach.base64, "base64"));
+        const target = this.target(page, action.ref);
+        this.uploading = true;
+        try {
+          const isFileInput = await target.evaluate(
+            (el) => el instanceof HTMLInputElement && el.type === "file"
+          );
+          if (isFileInput) {
+            await target.setInputFiles(path, { timeout: ACTION_TIMEOUT_MS });
+          } else {
+            const chooser = page.waitForEvent("filechooser", { timeout: 5e3 });
+            chooser.catch(() => {
+            });
+            await target.click({ timeout: ACTION_TIMEOUT_MS });
+            let opened;
+            try {
+              opened = await chooser;
+            } catch {
+              throw new ToolError(
+                "That control did not open a file chooser. Use the file field itself (its ref), or the button that opens it."
+              );
+            }
+            await opened.setFiles(path, { timeout: ACTION_TIMEOUT_MS });
+          }
+        } finally {
+          this.uploading = false;
+        }
+        await sleep(150);
+        await this.settle(page);
+        return `chose ${clean(attach.name, 80)} (${attach.size} bytes) in the file field`;
+      }
       case "click": {
         const target = this.target(page, action.ref);
         const combo = await optionCombobox(target);
