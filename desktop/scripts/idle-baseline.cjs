@@ -2,7 +2,7 @@
 // app. Prints per-process CPU visible and hidden, in the smoke's format, so its idle budget can be
 // read against the runner's floor. Informational: it asserts nothing.
 const { app, BrowserWindow } = require("electron");
-const SECONDS = Number(process.env.SMOKE_IDLE_SECONDS || 10);
+const SECONDS = Number(process.env.SMOKE_IDLE_SECONDS || 20);
 const snap = () =>
 	app
 		.getAppMetrics()

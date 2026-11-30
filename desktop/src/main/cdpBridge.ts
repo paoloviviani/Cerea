@@ -289,7 +289,34 @@ class Connection {
 		}
 	}
 
-	private async dispatch(
+	/** The commands forwarded to each page that have not been answered yet (by page id). */
+	private readonly inFlight = new Map<string, Set<Promise<unknown>>>();
+
+	/**
+	 * Tracks every command a page is working on, so that its start (runIfWaitingForDebugger) can wait
+	 * for them. Playwright sends a new page's setup (Fetch.enable, Emulation.*, ...) and the start
+	 * in the same millisecond; navigating while those are unanswered crashed the renderer on macOS
+	 * (SIGSEGV, exitCode=11, ~77 ms later).
+	 */
+	private dispatch(method: string, params: Json, sessionId: string | undefined): Promise<unknown> {
+		const page = sessionId === undefined ? undefined : this.sessions.get(sessionId);
+		if (!page || method === "Runtime.runIfWaitingForDebugger") {
+			return this.dispatchNow(method, params, sessionId);
+		}
+		let set = this.inFlight.get(page.id);
+		if (!set) this.inFlight.set(page.id, (set = new Set()));
+		const mine = set;
+		const p = this.dispatchNow(method, params, sessionId);
+		mine.add(p);
+		const settled = () => {
+			mine.delete(p);
+			if (mine.size === 0 && this.inFlight.get(page.id) === mine) this.inFlight.delete(page.id);
+		};
+		p.then(settled, settled);
+		return p;
+	}
+
+	private async dispatchNow(
 		method: string,
 		params: Json,
 		sessionId: string | undefined
@@ -307,6 +334,9 @@ class Connection {
 			const url = this.pendingInitial.get(target.id);
 			if (url !== undefined) {
 				this.pendingInitial.delete(target.id);
+				// The setup commands that came with this start are answered first; the navigation
+				// never races them in the page's own agent.
+				await Promise.allSettled([...(this.inFlight.get(target.id) ?? [])]);
 				// A blank start is finished before the client is answered: Playwright's newPage waits for
 				// that navigation, and every event of it (a same-address load can commit twice) must
 				// come before the reply, not during the goto that follows (CI saw "interrupted by

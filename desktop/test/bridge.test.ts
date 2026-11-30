@@ -186,6 +186,70 @@ describe("CDP bridge", () => {
 		expect(events).toEqual(["navigation finished", "replied"]);
 	});
 
+	it("starts a new page's navigation only after the setup commands sent with its start are answered", async () => {
+		const { host, call, out } = rig();
+		const events: string[] = [];
+		const made = new FakePage("N10");
+		const release: (() => void)[] = [];
+		made.send = (method: string) => {
+			events.push(`send ${method}`);
+			return new Promise((resolve) =>
+				release.push(() => {
+					events.push(`answered ${method}`);
+					resolve({ echoed: method });
+				})
+			);
+		};
+		made.initialNavigate = () => {
+			events.push("navigate");
+		};
+		host.create = async () => made;
+		await call("Target.createTarget", { url: "about:blank" });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		// Playwright's order, all at once
+		const a = call("Emulation.setFocusEmulationEnabled", { enabled: true }, sid);
+		const b = call("Emulation.setEmulatedMedia", { media: "" }, sid);
+		const start = call("Runtime.runIfWaitingForDebugger", {}, sid);
+		void start.then(() => events.push("started"));
+		await new Promise((r) => setTimeout(r, 30));
+		expect(events).not.toContain("navigate");
+		release[0]();
+		await a;
+		await new Promise((r) => setTimeout(r, 10));
+		expect(events).not.toContain("navigate"); // one is still unanswered
+		release[1]();
+		await Promise.all([b, start]);
+		expect(events.indexOf("navigate")).toBeGreaterThan(
+			events.indexOf("answered Emulation.setEmulatedMedia")
+		);
+		expect(events.at(-1)).toBe("started");
+	});
+
+	it("does not wait for a failed setup command", async () => {
+		const { host, call, out } = rig();
+		const events: string[] = [];
+		const made = new FakePage("N11");
+		made.send = async (method: string) => {
+			if (method === "Emulation.setEmulatedMedia") throw new Error("boom");
+			return { echoed: method };
+		};
+		made.initialNavigate = () => {
+			events.push("navigate");
+		};
+		host.create = async () => made;
+		await call("Target.createTarget", { url: "about:blank" });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		const bad = call("Emulation.setEmulatedMedia", { media: "" }, sid);
+		const start = call("Runtime.runIfWaitingForDebugger", {}, sid);
+		expect(((await bad).error as { message: string }).message).toBe("boom");
+		expect((await start).result).toEqual({});
+		expect(events).toEqual(["navigate"]);
+	});
+
 	it("refuses Page.bringToFront while the browser panel is not showing", async () => {
 		const { control, call, out } = rig();
 		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });

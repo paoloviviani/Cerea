@@ -9,7 +9,8 @@
 // startup dialogs about a LaunchAgent left by the old service and connector are checked in the
 // smoke's own temp HOME.
 //
-//   SMOKE_IDLE_SECONDS   length of each idle measurement (default 60)
+//   SMOKE_IDLE_SECONDS   length of each idle measurement (default 20; the smoke refuses a window
+//                        too short to resolve IDLE_BUDGET_PERCENT, see MIN_IDLE_S)
 //   IDLE_BUDGET_PERCENT  the hidden-window average CPU must stay under this (default 1)
 //   SMOKE_REQUIRE_SANDBOX  Linux only: refuse to run without the setuid renderer sandbox helper
 import assert from "node:assert/strict";
@@ -29,8 +30,16 @@ const here = import.meta.dirname;
 const MAC = process.platform === "darwin";
 const root = join(here, "..");
 const rtDir = join(root, "..", "browser-runtime");
-const IDLE_S = Number(process.env.SMOKE_IDLE_SECONDS ?? 60);
+const IDLE_S = Number(process.env.SMOKE_IDLE_SECONDS ?? 20);
 const BUDGET = Number(process.env.IDLE_BUDGET_PERCENT ?? 1);
+// CPU time is counted in 10 ms ticks, so a window of W seconds resolves only 1/W percent of a core
+// (2 s: 0.5 % per tick; a 1.43 % reading over 2 s is three ticks). Require a resolution of a tenth
+// of the budget, never less than 10 s: a shorter window cannot tell the budget from noise.
+const MIN_IDLE_S = Math.max(10, Math.ceil(10 / BUDGET));
+if (!(IDLE_S >= MIN_IDLE_S))
+	throw new Error(
+		`SMOKE_IDLE_SECONDS=${process.env.SMOKE_IDLE_SECONDS} is too short to measure ${BUDGET}% of a core (one 10 ms tick over ${IDLE_S} s is ${(1 / IDLE_S).toFixed(2)}%): use at least ${MIN_IDLE_S}`
+	);
 
 const rtRequire = createRequire(join(rtDir, "package.json"));
 const { Client } = await import(rtRequire.resolve("@modelcontextprotocol/sdk/client/index.js"));
