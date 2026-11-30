@@ -16,11 +16,12 @@ export function describeRenderGone(
 	d: GoneDetails,
 	url: string,
 	tabId?: string,
-	recent: string[] = []
+	recent: string[] = [],
+	panel = ""
 ): string {
 	return `Renderer gone: reason=${d.reason} exitCode=${d.exitCode} page=${safeUrl(url)}${
 		tabId ? ` panelTab=${tabId}` : " (not a panel tab)"
-	}${recent.length ? ` lastCdp=${recent.join(",")}` : ""}`;
+	}${recent.length ? ` lastCdp=${recent.join(",")}` : ""}${panel ? ` panel[${panel}]` : ""}`;
 }
 
 /** `child-process-gone`: the process type (GPU, Utility, ...) with its service name if it has one. */

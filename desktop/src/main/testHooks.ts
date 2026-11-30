@@ -60,9 +60,16 @@ export function testHooks(deps: TestHookDeps): void {
 			.map((l) => l.trim())
 			.filter(Boolean)) {
 			if (cmd === "metrics") {
-				const cpu = app
-					.getAppMetrics()
-					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
+				const cpu = app.getAppMetrics().map((m) => ({
+					type: m.type,
+					pid: m.pid,
+					cpu: m.cpu.cumulativeCPUUsage ?? 0,
+					// the page a Tab process renders (a diagnostic for the idle numbers)
+					url: webContents
+						.getAllWebContents()
+						.find((w) => !w.isDestroyed() && w.getOSProcessId() === m.pid)
+						?.getURL(),
+				}));
 				write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
 			} else if (cmd === "applog") write(`APPLOG ${JSON.stringify(deps.logs())}\n`);
 			else if (cmd === "hide") win()?.hide();

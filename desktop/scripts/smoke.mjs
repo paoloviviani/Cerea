@@ -1136,11 +1136,32 @@ try {
 		for (const p of b.cpu) {
 			const before = a.cpu.find((q) => q.pid === p.pid)?.cpu ?? p.cpu;
 			console.log(
-				`  idle ${label.trim()} pid ${p.pid} ${p.type}: ${(((p.cpu - before) / secs) * 100).toFixed(2)}%`
+				`  idle ${label.trim()} pid ${p.pid} ${p.type}${p.url ? ` ${p.url}` : ""}: ${(((p.cpu - before) / secs) * 100).toFixed(2)}%`
 			);
 		}
 		return pct;
 	}
+	// "Browser working" stays on until 30 s after the runtime's last command, and its dot pulses (a
+	// repaint every frame while the window is visible). That is a task's tail, not idle: measure
+	// the hidden window once while it still pulses (information only), then wait for it to end.
+	const uiState = async () =>
+		JSON.stringify(
+			await hook(
+				`uieval return ({ working: document.getElementById('tab-browser').classList.contains('working'), docHidden: document.hidden, bodyHidden: document.body.classList.contains('hidden'), running: document.getAnimations().filter((a) => a.playState === 'running').length })`,
+				"UIEVAL"
+			)
+		);
+	console.log(`ui before: ${await uiState()}`);
+	await hook("hide");
+	await new Promise((r) => setTimeout(r, 3000));
+	console.log(`ui hidden: ${await uiState()}`);
+	await measure("hidden, task tail (info)");
+	await hook("show");
+	for (let i = 0; i < 90 && (await hook("state", "STATE")).panel.working; i++)
+		await new Promise((r) => setTimeout(r, 1000));
+	assert.equal((await hook("state", "STATE")).panel.working, false, "the working indicator ended");
+	await new Promise((r) => setTimeout(r, 3000));
+	console.log(`ui settled: ${await uiState()}`);
 	const visible = await measure("visible ");
 	await hook("hide");
 	await new Promise((r) => setTimeout(r, 3000));

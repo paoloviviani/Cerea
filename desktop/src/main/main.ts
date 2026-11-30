@@ -1527,7 +1527,8 @@ function lockDownWebContents(): void {
 				details,
 				wc.isDestroyed() ? "" : wc.getURL(),
 				tab,
-				panel?.recentCommands(tab)
+				panel?.recentCommands(tab),
+				panel?.summary()
 			)
 		);
 	});

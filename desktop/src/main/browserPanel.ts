@@ -262,6 +262,10 @@ export class BrowserPanel implements TargetHost {
 	tabIdOf(wc: WebContents): string | undefined {
 		return [...this.tabs.values()].find((t) => t.page.wc === wc)?.page.id;
 	}
+	/** One line of what the panel looked like (for the crash log). */
+	summary(): string {
+		return `tabs=${this.tabs.size} showing=${this.rect.visible} windowVisible=${this.windowVisible} frozen=${this.frozen} lowPower=${this.lowPower} mode=${this.control.mode} busy=${this.control.agentBusy} shield=${!!this.shield}`;
+	}
 	/** The last CDP methods sent to a tab (for the crash log). */
 	recentCommands(id: string | undefined): string[] {
 		return (id && this.tabs.get(id)?.page.recent.slice()) || [];
