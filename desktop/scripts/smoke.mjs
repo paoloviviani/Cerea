@@ -1033,7 +1033,8 @@ try {
 		assert.match(upstream.title, /Fake upstream page/);
 		// upstream -> provider (by a script) -> server (by a redirect): home, signed in
 		const home = await until(
-			(c) => c.url === `${address3}/signed-in`,
+			// the URL changes at commit, the title a moment later: wait for both, as asserted
+			(c) => c.url === `${address3}/signed-in` && /Signed in at Redirect Cerea/.test(c.title ?? ""),
 			"the sign-in came back to the server in the app window"
 		);
 		assert.match(home.title, /Signed in at Redirect Cerea/);

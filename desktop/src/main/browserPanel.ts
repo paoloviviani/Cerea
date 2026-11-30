@@ -466,9 +466,12 @@ export class BrowserPanel implements TargetHost {
 		// Every page starts as a committed blank page, and is returned only then: a view with no
 		// document has no frame for CDP to talk to, and one that is still swapping its first frame
 		// makes Playwright's newPage fail with "Frame has been detached".
-		for (const cb of this.created) cb(page);
+		// Shown (or kept hidden) and laid out before the runtime attaches: a resize, a visibility change
+		// or the shield going on top while the runtime's first commands are in flight is a change
+		// under a renderer that is still starting.
 		if (!this.activeId) this.activate(id);
 		this.refresh();
+		for (const cb of this.created) cb(page);
 		return page;
 	}
 
