@@ -54,6 +54,8 @@ function render() {
 	}
 	const working = !first && s.panel.working;
 	$("tab-browser").classList.toggle("working", working);
+	// The dot pulses only while the window can be seen, by the main process's own word.
+	$("tab-browser").classList.toggle("pulsing", working && s.windowShowing);
 	$("tab-browser-label").textContent = working ? "Browser working\u2026" : "Browser";
 	$("open-cerea").hidden = first;
 	$("cerea-home").hidden = first || !s.cereaAway;

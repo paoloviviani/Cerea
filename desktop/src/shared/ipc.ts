@@ -386,4 +386,6 @@ export interface AppState {
 	cereaAway: boolean;
 	/** The window is full screen (macOS then hides the traffic lights the header leaves room for). */
 	fullScreen: boolean;
+	/** The window is shown and not minimised (the main process's own view): animations run only then. */
+	windowShowing: boolean;
 }

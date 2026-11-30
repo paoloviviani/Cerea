@@ -76,6 +76,7 @@ import {
 	type Store,
 } from "./profiles.ts";
 import { discoverServer, ServerError } from "./server.ts";
+import { windowShowing } from "./windowShowing.ts";
 import { describeChildGone, describeRenderGone, describeUnresponsive } from "./processGone.ts";
 import { trayLabels, TRAY_OPEN, TRAY_QUIT } from "./trayMenu.ts";
 import {
@@ -241,6 +242,7 @@ function appState(): AppState {
 		packaged: app.isPackaged,
 		cereaAway: cereaAwayNow(),
 		fullScreen: !!win && !win.isDestroyed() && win.isFullScreen(),
+		windowShowing: windowShowing(win),
 	};
 }
 function loginEnabled(): boolean {
@@ -1610,6 +1612,10 @@ async function createWindow(): Promise<void> {
 	win.on("enter-full-screen", pushState);
 	win.on("leave-full-screen", pushState);
 	win.on("focus", pushState);
+	win.on("show", pushState);
+	win.on("hide", pushState);
+	win.on("minimize", pushState);
+	win.on("restore", pushState);
 	// The state listener belongs to this window: it goes with it, and a new window adds its own.
 	const offControl = control.onChange(pushState);
 	// Closed (macOS keeps the app running): nothing may use the window until a new one exists.

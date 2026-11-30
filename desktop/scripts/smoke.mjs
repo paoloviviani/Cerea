@@ -1148,15 +1148,32 @@ try {
 	const uiState = async () =>
 		JSON.stringify(
 			await hook(
-				`uieval return ({ working: document.getElementById('tab-browser').classList.contains('working'), docHidden: document.hidden, bodyHidden: document.body.classList.contains('hidden'), running: document.getAnimations().filter((a) => a.playState === 'running').length })`,
+				`uieval return ({ working: document.getElementById('tab-browser').classList.contains('working'), pulsing: document.getElementById('tab-browser').classList.contains('pulsing'), docHidden: document.hidden, bodyHidden: document.body.classList.contains('hidden'), running: document.getAnimations().filter((a) => a.playState === 'running').length })`,
 				"UIEVAL"
 			)
 		);
+	assert.equal(
+		JSON.parse(await uiState()).pulsing,
+		true,
+		"the dot pulses while the window is shown"
+	);
 	console.log(`ui before: ${await uiState()}`);
 	await hook("hide");
 	await new Promise((r) => setTimeout(r, 3000));
 	console.log(`ui hidden: ${await uiState()}`);
-	await measure("hidden, task tail (info)");
+	const tail = JSON.parse(await uiState());
+	assert.equal(tail.working, true, "still in the task's tail");
+	assert.equal(
+		tail.pulsing,
+		false,
+		"no pulse while the window is hidden, whatever the page's visibility"
+	);
+	assert.equal(tail.running, 0, "no animation runs in the hidden window");
+	const tailCpu = await measure("hidden, task tail");
+	assert.ok(
+		tailCpu < BUDGET,
+		`hidden idle CPU in the task tail ${tailCpu.toFixed(2)}% exceeds ${BUDGET}%`
+	);
 	await hook("show");
 	for (let i = 0; i < 90 && (await hook("state", "STATE")).panel.working; i++)
 		await new Promise((r) => setTimeout(r, 1000));
