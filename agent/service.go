@@ -141,11 +141,13 @@ func (e *serviceEnv) unitPath() string {
 }
 
 // connectorPlist is the LaunchAgent the retired Cerea connector app installed.
+// REMOVE AFTER v0.69.0: kept only so old connector installs are told to remove it (ADR 0124).
 func connectorPlist(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", "org.cerea.connector.plist")
 }
 
 // connectorLeftover reports whether that connector LaunchAgent is still on this Mac.
+// REMOVE AFTER v0.69.0 (see connectorPlist).
 func connectorLeftover(home string) bool {
 	_, err := os.Stat(connectorPlist(home))
 	return err == nil
