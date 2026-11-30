@@ -694,3 +694,14 @@ view is on the server's origin outside the profile's base path; the header then 
 chat" (`app:cerea-home`), which loads the profile's address again. "Return to Cerea" in the Window
 menu (Ctrl/Cmd+Shift+H) does the same, and only focuses the chat when it is already there. Not for
 a Cerea at the server's root, and not during a sign-in on another origin.
+
+### Screens for design review
+
+`cd desktop && npm run build && xvfb-run -a node scripts/screens.mjs <outdir>` starts the real app
+several times against stand-in servers and saves every screen of the app's own UI as
+`<screen>-<theme>-<WxH>.png` (light and dark, 1440x900 and the 900x560 minimum, scale 2 by default;
+`SCREENS_SCALE=1` for small files). It uses `capturePage`, so the chat and the browser pages (native
+views) are blank; the macOS startup dialogs, the menu-bar icon and the real title bar are not
+captured. It is a dev tool: the only addition to the test hooks is `theme light|dark|system`, which
+exists only in an unpackaged `CEREA_DESKTOP_TEST=1` run. A galopin already running on the computer
+shows up in the galopin tab and prevents the "running" state.
