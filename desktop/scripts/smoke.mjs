@@ -1131,6 +1131,14 @@ try {
 		console.log(
 			`idle ${label}: ${pct.toFixed(2)}% of one core over ${((b.at - a.at) / 1000).toFixed(0)} s (processes: ${procs})`
 		);
+		// Where the time went, per process (pid, type, its share of one core over the window).
+		const secs = (b.at - a.at) / 1000;
+		for (const p of b.cpu) {
+			const before = a.cpu.find((q) => q.pid === p.pid)?.cpu ?? p.cpu;
+			console.log(
+				`  idle ${label.trim()} pid ${p.pid} ${p.type}: ${(((p.cpu - before) / secs) * 100).toFixed(2)}%`
+			);
+		}
 		return pct;
 	}
 	const visible = await measure("visible ");
