@@ -52,6 +52,7 @@ import {
 	type SnapshotElement,
 } from "./contract.ts";
 import { blockedLine, classifyBlocked, pageFacts, type PageFacts } from "./blocked.ts";
+import { OwnedTabs } from "./ownedTabs.ts";
 import { ToolError } from "./errors.ts";
 import { pageExtract, shapeExtract, type ExtractOptions, type RawExtract } from "./extract.ts";
 import { playwrightKey } from "./keys.ts";
@@ -119,6 +120,13 @@ export interface SessionOptions {
 	connectFile?: string;
 	/** How long a call is held while the user drives (default 25 s, `CONTROL_WAIT_MS`). */
 	controlWaitMs?: number;
+	/**
+	 * Test seam: the panel's id for a page (see `BrowserSession.panelId`). In connect mode it is asked
+	 * of the desktop app; here a test stands in for it.
+	 */
+	panelId?: (page: Page) => Promise<string | undefined>;
+	/** How long after an explicit hand-back the task may take back its own tabs (default 15 s). */
+	readoptMs?: number;
 }
 
 export const DEFAULT_MAX_SNAPSHOT_CHARS = 9_000;
@@ -724,6 +732,7 @@ export class BrowserSession {
 
 	constructor(options: SessionOptions) {
 		this.options = options;
+		this.owned = new OwnedTabs(Date.now, options.readoptMs ?? 15_000);
 		this.used = new UsedGrants(
 			join(options.stateDir ?? dirname(options.profileDir), "used-grants.json")
 		);
@@ -767,6 +776,7 @@ export class BrowserSession {
 				this.fresh.add(this.active);
 				this.ours.add(this.active);
 				this.taskPages.add(this.active);
+				this.rememberOwned(this.active);
 				this.baseline = undefined;
 				this.taskLastSite = undefined;
 			}
@@ -812,6 +822,9 @@ export class BrowserSession {
 		clearTimeout(this.idleTimer);
 		this.launchedForTask = false;
 		this.crashNotice = undefined;
+		// What the task owned is forgotten with it: a later task can take back nothing of this one's.
+		this.owned.clear();
+		this.movedNotice = undefined;
 		// A popup still being adopted is a task page that is not registered yet, and a dropped page may
 		// still be closing: wait for both so the task's pages are all known and none outlives it.
 		while (this.pendingPages.size > 0) await Promise.allSettled([...this.pendingPages]);
@@ -917,7 +930,7 @@ export class BrowserSession {
 		if (entry.lent) {
 			this.adopted.add(page);
 			this.lentInfo.set(page, entry.lent);
-		}
+		} else this.rememberOwned(page);
 		this.active = page;
 		this.baseline = undefined;
 		this.touch();
@@ -1118,10 +1131,15 @@ export class BrowserSession {
 			if (!endpoint) return;
 			let first!: () => void;
 			this.controlHeard = new Promise<void>((r) => (first = r));
-			this.controlWatch = watchControl(endpoint, (mode) => {
-				this.setDriving(mode === "user");
-				first();
-			});
+			this.controlWatch = watchControl(
+				endpoint,
+				(mode, handBack) => {
+					this.driverChanged(mode, handBack === true);
+					first();
+				},
+				1000,
+				(nonce, id) => this.heardTag(nonce, id)
+			);
 			if (!this.controlWatch) return;
 		}
 		await Promise.race([this.controlHeard, sleep(1_500)]);
@@ -1304,6 +1322,8 @@ export class BrowserSession {
 			if (frame !== page.mainFrame()) return;
 			this.navSeq.set(page, (this.navSeq.get(page) ?? 0) + 1);
 			if (this.taskPages.has(page)) {
+				const id = this.panelIds.get(page);
+				if (id) this.owned.moved(id, frame.url());
 				try {
 					const u = new URL(frame.url());
 					if (u.protocol === "http:" || u.protocol === "https:") {
@@ -1350,6 +1370,7 @@ export class BrowserSession {
 			if (this.cdpBrowser) {
 				// The desktop panel's tab is the user's to reload (its Reload button keeps the address):
 				// the task lets go of it and never closes it.
+				this.forgetOwned(page);
 				this.taskPages.delete(page);
 				this.adopted.delete(page);
 				if (this.active === page) this.active = undefined;
@@ -1363,6 +1384,11 @@ export class BrowserSession {
 	}
 
 	private crashNotice?: string;
+	/** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0127). */
+	private readonly owned: OwnedTabs;
+	private readonly panelIds = new WeakMap<Page, string>();
+	private readoptSeq = -1;
+	private movedNotice?: { from: string; to: string };
 	private readonly mainResponse = new WeakMap<Page, { url: string; status: number }>();
 
 	/**
@@ -1383,6 +1409,7 @@ export class BrowserSession {
 	 * the task so it closes with it, and offered to the running action as the next page.
 	 */
 	private async adopt(page: Page): Promise<void> {
+		if (await this.readopt(page)) return;
 		let opener: Page | null = null;
 		try {
 			opener = await page.opener();
@@ -1391,7 +1418,112 @@ export class BrowserSession {
 		}
 		if (!opener || !this.taskPages.has(opener)) return;
 		this.taskPages.add(page);
+		this.rememberOwned(page);
 		if (this.acting && opener === this.active) this.popups.push(page);
+	}
+
+	// ---- taking tabs back after the user's hand-back (ADR 0127) ------------------------------
+
+	private readonly tagWaiters = new Map<string, (id: string) => void>();
+
+	/** The desktop app answered a page's "who are you": its panel id (see `panelId`). */
+	private heardTag(nonce: string, id: string): void {
+		this.tagWaiters.get(nonce)?.(id);
+	}
+
+	/**
+	 * The desktop panel's own id for a page (its target id), or undefined. The page asks "who are
+	 * you" by evaluating a harmless string that carries a nonce; the app sees it on the page's own
+	 * session and answers on the control stream, so a page can neither see nor choose its id. Only in
+	 * connect mode: nothing else is ever taken over.
+	 */
+	private async panelId(page: Page): Promise<string | undefined> {
+		if (this.options.panelId) return this.options.panelId(page);
+		if (!this.cdpBrowser || !this.controlWatch) return undefined;
+		const nonce = randomBytes(9).toString("base64url");
+		const answer = new Promise<string | undefined>((resolve) => {
+			const timer = setTimeout(() => resolve(undefined), 2_000);
+			timer.unref();
+			this.tagWaiters.set(nonce, (id) => {
+				clearTimeout(timer);
+				resolve(id);
+			});
+		});
+		try {
+			await page.evaluate(`"cerea-whoami:${nonce}"`);
+			return await answer;
+		} catch {
+			return undefined;
+		} finally {
+			this.tagWaiters.delete(nonce);
+		}
+	}
+
+	/** A page the task opened (not a user's tab, not a lent one) is recorded as the task's own. */
+	private rememberOwned(page: Page): void {
+		if (!this.options.panelId && !this.cdpBrowser) return;
+		this.track(
+			this.panelId(page).then((id) => {
+				if (!id || !this.taskPages.has(page) || this.adopted.has(page)) return;
+				this.panelIds.set(page, id);
+				this.owned.own(id, page.url());
+			})
+		);
+	}
+
+	private forgetOwned(page: Page): void {
+		const id = this.panelIds.get(page);
+		if (id) this.owned.disown(id);
+	}
+
+	/**
+	 * The desktop app says who drives (`mode`), and for a change to the agent whether it was the
+	 * user's own Hand back. Called from the control stream.
+	 */
+	driverChanged(mode: "agent" | "user", handBack = false): void {
+		if (mode === "user") this.owned.tookOver();
+		else if (this.driving) this.owned.handedBack(handBack);
+		this.setDriving(mode === "user");
+	}
+
+	/**
+	 * After an explicit hand-back every tab comes back as a new page. One that the task owned when the
+	 * user took over is the task's again, with no approval: it is the same tab, only the user's own
+	 * tabs (and those they opened meanwhile, or lent ones) stay theirs and still ask. If the user
+	 * moved it, the next result says where it is now. Returns whether the page was taken back.
+	 */
+	private async readopt(page: Page): Promise<boolean> {
+		if (!this.options.panelId && !this.cdpBrowser) return false;
+		// The control event and the page can arrive in either order: wait briefly for the hand-back.
+		if (this.driving && !(await this.waitForAgent(1_500))) return false;
+		if (!this.owned.open()) return false;
+		const id = await this.panelId(page);
+		const claim = id ? this.owned.claim(id) : undefined;
+		if (!id || !claim || page.isClosed()) return false;
+		this.taskPages.add(page);
+		this.ours.add(page);
+		this.panelIds.set(page, id);
+		this.owned.own(id, page.url());
+		// The page the task was last on is the active one again.
+		if (!this.active || this.active.isClosed() || claim.seq > this.readoptSeq) {
+			this.active = page;
+			this.readoptSeq = claim.seq;
+		}
+		this.baseline = undefined;
+		this.touch();
+		const now = page.url();
+		if (urlWithoutFragment(now) !== urlWithoutFragment(claim.url)) {
+			this.movedNotice = { from: claim.url, to: now };
+		}
+		return true;
+	}
+
+	/** Said once, to the first result after the user moved the task's page: where it was, where it is. */
+	private takeMovedNotice(): string | undefined {
+		const m = this.movedNotice;
+		this.movedNotice = undefined;
+		if (!m) return undefined;
+		return `the page was moved while the user had the browser: it was ${clean(m.from, 300)}, it is now ${clean(m.to, 300)}`;
 	}
 
 	private async capture(download: Download): Promise<void> {
@@ -1607,6 +1739,8 @@ export class BrowserSession {
 				`challenge: ${challenge.kind} (a human-verification step: the user solves it; never click it)`
 			);
 		}
+		const moved = this.takeMovedNotice();
+		if (moved) header.push(`moved: ${moved}`);
 		const blocked = await this.detectBlocked(page);
 		if (blocked) header.push(blockedLine(blocked));
 		const snapshot: Snapshot = {
@@ -1890,6 +2024,8 @@ export class BrowserSession {
 		}
 		const page = this.livePage();
 		const last = results.at(-1);
+		const movedNote = this.takeMovedNotice();
+		if (movedNote) this.notes.push(movedNote);
 		for (const host of this.foreignTabs) {
 			this.notes.push(
 				`a new tab opened on ${host}; it was not switched to (that would leave the site) and stays with the task`
@@ -1954,6 +2090,7 @@ export class BrowserSession {
 	}
 
 	private taintPage(page: Page): void {
+		this.forgetOwned(page);
 		this.taskPages.delete(page);
 		if (this.active === page) this.active = undefined;
 		this.baseline = undefined;

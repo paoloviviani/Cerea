@@ -504,6 +504,14 @@ export class BrowserPanel implements TargetHost {
 		for (const cb of this.crashed) cb(tab.page.id);
 	}
 
+	/** Test aid (the smoke's hooks only): the user navigates the tab on `match` to `url`. */
+	navigateTab(match: string, url: string): void {
+		const tab = [...this.tabs.values()].find((t) => t.page.url().includes(match));
+		if (tab && !tab.page.wc.isDestroyed() && guardPanel(url) === "allow") {
+			void tab.page.wc.loadURL(url).catch(() => {});
+		}
+	}
+
 	/** Test aid (the smoke's hooks only): ends the renderer of the tab on `match` the way a crash does. */
 	crashPage(match: string): void {
 		const tab = [...this.tabs.values()].find((t) => t.page.url().includes(match));

@@ -216,6 +216,14 @@ app's browser** (on a computer it says **Runs on <computer>**), the browser pane
 starts, and everything else works as for a computer: you are asked before anything that commits,
 **Take over** makes the card say "You are driving", and one task runs at a time.
 
+- **Handing back.** After you **Take over** and press **Hand back to Cerea**, the task carries on in
+  the page it was already working in, without asking again, even if you moved that page to another
+  site (the task is told the page moved). Tabs you opened while you drove stay yours and still ask
+  before the task uses them, as does a tab you lent earlier. Only the button does this: if the
+  browser comes back to the task any other way, the task asks again for its page.
+- **If a page stops working** (the tab's process crashed or hung), the tab says "This page stopped
+  working." with a **Reload** button, and keeps its address. A task that was using it is told the
+  page crashed, once, instead of waiting.
 - **It is the default in the app.** A chat sent from the app's window uses the app's browser
   rather than one of your computers, even when one is ready. To use a computer instead, name it in
   your message ("do it on my Work laptop").

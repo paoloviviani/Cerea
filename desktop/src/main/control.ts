@@ -48,6 +48,41 @@ export class Control implements Gate {
 		this.emit();
 	}
 
+	private readonly identifyListeners = new Set<(nonce: string, targetId: string) => void>();
+
+	/** Whoever streams the control state hears a page's answer to "who are you" (Gate.identify). */
+	onIdentify(cb: (nonce: string, targetId: string) => void): () => void {
+		this.identifyListeners.add(cb);
+		return () => this.identifyListeners.delete(cb);
+	}
+
+	identify(nonce: string, targetId: string): void {
+		for (const l of this.identifyListeners) l(nonce, targetId);
+	}
+
+	private explicit = false;
+
+	/**
+	 * The user pressed "Hand back to Cerea". Only this, and not a profile switch, a timeout or any
+	 * other return to the agent, lets the task take back the tabs it owned before the take-over
+	 * without asking again (ADR 0127): the change is announced to the runtime as an explicit
+	 * hand-back, in the one emit it causes.
+	 */
+	handBack(): void {
+		if (this.mode !== "user") return;
+		this.explicit = true;
+		try {
+			this.set("agent");
+		} finally {
+			this.explicit = false;
+		}
+	}
+
+	/** True only while `handBack()` is announcing its change. */
+	get explicitHandBack(): boolean {
+		return this.explicit;
+	}
+
 	/** The runtime sent something within the last 4 seconds. */
 	get agentBusy(): boolean {
 		return this.now() - this.lastActivity < 4000;

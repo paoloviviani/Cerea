@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	whoamiNonce,
 	BridgeRouter,
 	CdpBridge,
 	type DownloadEvent,
@@ -534,6 +535,44 @@ describe("a page whose renderer died", () => {
 		const before = out.length;
 		for (const cb of host.crashed) cb("A");
 		expect(out.slice(before).filter((m) => m.method === "Inspector.targetCrashed")).toEqual([]);
+	});
+});
+
+describe("who are you", () => {
+	it("tells the runtime which panel tab a session is, and never forwards an answer into the page", async () => {
+		const { host, control, call, out } = rig();
+		const answers: string[] = [];
+		control.onIdentify((n, id) => answers.push(`${n}=${id}`));
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		await call("Runtime.evaluate", { expression: '"cerea-whoami:AbC123xyz_-"' }, session);
+		await call(
+			"Runtime.callFunctionOn",
+			{
+				functionDeclaration: "function(){}",
+				arguments: [{ value: false }, { value: '"cerea-whoami:Zzzzzzzz9"' }],
+			},
+			session
+		);
+		expect(answers).toEqual(["AbC123xyz_-=A", "Zzzzzzzz9=A"]);
+		// the page itself is the one that evaluates the (harmless) string; no id is written into it
+		expect(JSON.stringify(host.pages[0].sent)).not.toContain('"A"');
+	});
+
+	it("only a bare marker string counts, not one buried in other code or a long text", () => {
+		const ok = '"cerea-whoami:abcdefgh1"';
+		expect(whoamiNonce("Runtime.evaluate", { expression: ok })).toBe("abcdefgh1");
+		expect(whoamiNonce("Runtime.evaluate", { expression: `${ok}\n//# sourceURL=x` })).toBe(
+			"abcdefgh1"
+		);
+		expect(whoamiNonce("Runtime.evaluate", { expression: `fetch('/x');${ok}` })).toBeUndefined();
+		expect(whoamiNonce("Runtime.evaluate", { expression: '"cerea-whoami:short"' })).toBeUndefined();
+		expect(
+			whoamiNonce("Runtime.evaluate", { expression: `${ok}${" ".repeat(300)}` })
+		).toBeUndefined();
+		expect(whoamiNonce("Page.navigate", { expression: ok })).toBeUndefined();
 	});
 });
 

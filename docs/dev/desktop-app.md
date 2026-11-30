@@ -334,8 +334,19 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
 request waits for a runtime that is not there), forwards no event of what the user does, and does
 not attach a tab the user opens. On hand-back every tab is attached again as a fresh page. The
 runtime then finds the pages as the user's own tabs, so using one asks first ("Let Cerea use
-your tab"): the page is the user's now, and an approval is bound to the page address and element
-as they were. The cost is that the task's page is no longer "its own" after a take-over.
+your tab"): an approval is bound to the page address and element as they were.
+
+**The one exception: the task's own tabs, on an explicit hand-back** (ADR 0127, draft). The tabs
+the task owned when the user took over (it opened them, or a popup of one of them) are the task's
+again after the user presses **Hand back to Cerea**, with no new approval, even if the user moved
+one to another site (the next result then says `moved: ...` and reports the new address). Limits:
+only the tabs the task owned, only that task (`end_task`, the idle close and a new client forget
+them), only the button (`Control.handBack()`; a profile switch, a lost stream or anything else is
+not an explicit hand-back and gives nothing back), within 15 s and once per tab. Tabs the user
+opened (before or during the take-over) and tabs lent with an approval stay the user's and ask
+again. How: the runtime records each task page by the panel's tab id, learned by a "who are you"
+the bridge answers on the control stream (`whoamiNonce`, `Gate.identify`; the page never sees
+the id); `browser-runtime/src/ownedTabs.ts` holds the rules, `session.ts` (`readopt`) applies them.
 
 **The `control` tool** (ADR 0116 phase 2; the contract is Cerea's `contract.ts`, copied to the
 runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wait?}` ->
@@ -343,7 +354,8 @@ runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wai
 
 - The desktop app pushes who is driving to the runtime over `GET /ctl/<secret>` on the same
   private socket (one event now, one per change; a lost stream means "not driving", so the runtime
-  never holds for an app that is gone).
+  never holds for an app that is gone). A change to `agent` made by the Hand back button carries
+  `handBack: true`; the stream also carries `{tag: {nonce, id}}` answers (see above).
 - While the user drives, the runtime **holds** every other tool call (up to 25 s, inside Cerea's
   call timeout) instead of failing it; one held longer fails with "The user is driving the browser"
   and a pointer to `control`.
@@ -727,8 +739,6 @@ path stays unchanged for agents and other computers.
 ## Still open
 
 - Re-measure idle CPU on a real Mac (and on battery); the figures here are Xvfb.
-- After a take-over the task's page is the user's tab and asks for approval to use: acceptable, or
-  should hand-back re-adopt it without asking?
 
 ## Header, title bar and "Back to chat"
 
