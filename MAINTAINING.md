@@ -49,13 +49,19 @@ drives `opencode` and connects to Cerea over WSS.
    after the fresh-kit test passes (section 5).
 5. **`main` stays clean.** Work on a branch; merge with `--no-ff` and a real
    message. Never push a commit whose subject starts with `WIP` to `main`.
+   PRs are merged with a merge commit (`gh pr merge --merge` with a real
+   subject and body), never rebase- or squash-merged; between v0.66.0 and
+   v0.67.12 every merge was a rebase, and the history lost its PR boundaries.
 6. **New features are the owner's decision.** Fix bugs freely; propose
    features with a recommendation and wait for a yes. When the owner chooses
    between options, do what was chosen, not a variant.
 7. **Report the truth.** A test that failed is reported with its output. A
    step that did not run is "not run", never "passed". "Done" means verified.
-8. **Never act on the owner's live deployment.** It is on another machine. You
-   publish releases; the owner upgrades.
+8. **Never touch the owner's live deployment unless explicitly directed.**
+   That means any running stack serving users, wherever it runs (including a
+   live stack on the development box), and the owner's own galopin. You
+   publish releases; the owner upgrades, or tells you to do one specific
+   update. Reading logs or status is fine.
 9. `paoloviviani/cerea-deploy` is **archived** (the kit moved into `kit/` at
    v0.5.0). Never push there.
 
@@ -157,6 +163,11 @@ and `docs/coding-agents.md`: change both there too.
 Small, frequent releases; every release gets a changelog entry and a GitHub
 release. Version: patch for fixes, minor for features.
 
+Batch fixes: a release carries what is ready on main at a natural point, not
+one fix each (0.67 needed 12 patch releases in three days). Release a single
+fix alone only when it blocks users right now, and say why in the release
+notes.
+
 1. On `main`, write the release commit:
    - `npm version X.Y.Z --no-git-tag-version`;
    - `python3 kit/tools/pin --cerea X.Y.Z` (and `--pystino P.Q.R` if the
@@ -181,7 +192,9 @@ release. Version: patch for fixes, minor for features.
    is fine; run the named command to retry. Artifacts are kept 90 days; with none left (or a desktop
    change newer than the last build) the script runs the `desktop` workflow on the tag and waits.
 3. Tell the owner: the version, what changed in a few lines, the upgrade
-   commands, and whether machines need the galopin update.
+   commands, and whether machines need the galopin update. Say what was
+   verified and what was not, e.g. "not checked on a real Mac"; "done" means
+   the user-visible result was checked.
 
 The fresh-kit test needs Docker, `uv`, `gh`, and ports 80/443 free on the
 machine that runs it (or other free ports: set `HTTP_PORT`, `HTTPS_PORT` and `GATEWAY_PORT` (the
@@ -282,6 +295,28 @@ serve` holds hundreds of MB of RSS and the extraction lands in RAM.
 - **galopin's delegation skill is code** (`agent/internal/backend/opencode/skill.go`):
   it describes the agent tools and the `[Scheduled run …]` header that
   `src/lib/server/schedules/runHeader.ts` writes. Change it with them.
+
+- **A path with a space in a `ws+unix://` URL.** The client percent-encodes
+  it and never decodes it (macOS "Application Support"), so the connection
+  fails. The desktop bridge socket moved to a URL-safe path (0.67.3).
+- **Stacked causes.** Fixing the cause that explains the error text and
+  calling it done. The Vibe model list needed four fixes (0.67.8 route,
+  0.67.10 caps fallback, 0.67.11 and 0.67.12 provider identity, ADR 0125),
+  and each was announced as the fix. Verify the user-visible result end to
+  end; a test that stubs the layer under suspicion proves nothing about it.
+- **Building galopin's embedded runtime with `node_modules` symlinked from
+  another worktree.** `npm run bundle` in `browser-runtime` then writes
+  different path comments into the bundle, and CI's embed check fails
+  (0.67.8). Run `npm ci` in the worktree first.
+- **A new engine or provider: say per model which models go through galopin's
+  proxy** (ADR 0125). A blanket stamp is the 0.67.11 hole.
+- **Rerunning past a flaky test is not a fix.** C171, C173, C183 and C192
+  were each rerun before being fixed. Fix at the cause (AGENTS.md); the
+  2026-10-24 exception allows a rerun only for a confirmed test-only flake,
+  and the fix follows at once.
+- **The `opencode` workflow.** `release.sh` does not wait for it. When
+  `agent/` changed, watch it before announcing (0.67.8 to 0.67.10 were
+  announced unchecked).
 
 ## 7. Open items (as of v0.10.1, 2026-10-10)
 
