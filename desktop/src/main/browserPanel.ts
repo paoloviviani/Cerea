@@ -33,6 +33,7 @@ class ElectronPage implements PageTarget {
 	private readonly detachHandler = (_e: unknown, reason?: string) => {
 		if (process.env.CEREA_DEBUG) process.stderr.write(`debugger detached: ${reason}\n`);
 		this.attached = false;
+		this.note(`(detached:${reason})`);
 		for (const cb of this.detachCbs) cb();
 	};
 
@@ -45,10 +46,14 @@ class ElectronPage implements PageTarget {
 	/** The last CDP methods sent to this page, newest last: what the page was doing when it died. */
 	readonly recent: string[] = [];
 
+	private note(what: string): void {
+		this.recent.push(what);
+		if (this.recent.length > 16) this.recent.shift();
+	}
+
 	send(method: string, params: Json, childSession?: string): Promise<unknown> {
 		if (!this.attached) return Promise.reject(new Error("Target closed"));
-		this.recent.push(method);
-		if (this.recent.length > 12) this.recent.shift();
+		this.note(method);
 		return this.wc.debugger.sendCommand(method, params, childSession);
 	}
 	onEvent(cb: (m: string, p: Json, s?: string) => void): () => void {
@@ -86,6 +91,7 @@ class ElectronPage implements PageTarget {
 	 */
 	async setLifecycle(state: "frozen" | "active"): Promise<void> {
 		if (this.wc.isDestroyed()) return;
+		this.note(`(lifecycle:${state}:${this.attached ? "bridge-attached" : "own-attach"})`);
 		try {
 			if (this.attached) {
 				await this.wc.debugger.sendCommand("Page.setWebLifecycleState", { state });
