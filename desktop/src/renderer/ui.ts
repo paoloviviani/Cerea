@@ -122,7 +122,7 @@ function render() {
 	} else {
 		text.textContent = b.connected
 			? "Cerea can use this browser."
-			: "Cerea can use this browser when a task needs it.";
+			: "Cerea uses this browser when a task needs it.";
 		btn.textContent = "Take over";
 	}
 	btn.onclick = () => void call("browser:control", { mode: b.mode === "user" ? "agent" : "user" });
@@ -142,7 +142,7 @@ function renderProfiles(s: AppState) {
 		}),
 		Object.assign(document.createElement("option"), {
 			value: "__add",
-			textContent: "Add profile...",
+			textContent: "Add profile\u2026",
 		})
 	);
 	const list = $("profile-list");
@@ -165,7 +165,7 @@ function renderProfiles(s: AppState) {
 			use.disabled = p.active;
 			use.onclick = () => void call("profile:switch", { id: p.id });
 			const rm = document.createElement("button");
-			rm.textContent = "Remove...";
+			rm.textContent = "Remove\u2026";
 			rm.onclick = () => void call("profile:remove", { id: p.id });
 			li.append(name, addr, use, rm);
 			return li;
@@ -339,9 +339,8 @@ function renderGalopin() {
 	if (other) {
 		$("g-other-text").textContent =
 			`Another galopin is running on this computer (PID ${other.pid}${other.command ? `: ${other.command}` : ""}${other.fromConnector ? ", started by the Cerea connector app" : ""}). ` +
-			"Cerea may be answering from that copy, galopin here cannot start with this pairing while it runs, " +
-			"and two copies can confuse which one Cerea talks to. Stop it in its terminal (Ctrl-C), " +
-			"or stop it here, then galopin starts.";
+			"Cerea may be talking to that copy, and galopin here cannot start with this pairing while it runs. " +
+			"Stop it in its terminal (Ctrl-C), or stop it here.";
 		const stop = $<HTMLButtonElement>("g-other-stop");
 		show(stop, !!other.command);
 		stop.dataset.pid = String(other.pid);
@@ -388,6 +387,18 @@ function card(prefix: "setup" | "switch", info: ServerInfo | undefined) {
 	}
 }
 
+/** While a server is being checked (it can take seconds), the form's button says so and cannot be pressed twice. */
+function busyButton(form: HTMLElement): () => void {
+	const b = form.querySelector("button")!;
+	const label = b.textContent;
+	b.disabled = true;
+	b.textContent = "Checking\u2026";
+	return () => {
+		b.disabled = false;
+		b.textContent = label;
+	};
+}
+
 function wire() {
 	for (const b of document.querySelectorAll<HTMLButtonElement>("#bar [data-pane]")) {
 		b.onclick = () => {
@@ -402,6 +413,7 @@ function wire() {
 	$("cerea-home").onclick = () => void call("app:cerea-home");
 	$("setup-form").onsubmit = async (e) => {
 		e.preventDefault();
+		const done = busyButton($("setup-form"));
 		$("setup-error").textContent = "";
 		candidate = undefined;
 		card("setup", undefined);
@@ -412,6 +424,8 @@ function wire() {
 			card("setup", candidate);
 		} catch (err) {
 			$("setup-error").textContent = msg(err);
+		} finally {
+			done();
 		}
 	};
 	$("setup-use").onclick = async () => {
@@ -424,6 +438,7 @@ function wire() {
 	};
 	$("switch-form").onsubmit = async (e) => {
 		e.preventDefault();
+		const done = busyButton($("switch-form"));
 		$("switch-error").textContent = "";
 		switchCandidate = undefined;
 		card("switch", undefined);
@@ -434,6 +449,8 @@ function wire() {
 			card("switch", switchCandidate);
 		} catch (err) {
 			$("switch-error").textContent = msg(err);
+		} finally {
+			done();
 		}
 	};
 	$("switch-go").onclick = async () => {
