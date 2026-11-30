@@ -100,6 +100,29 @@ describe("consumeAgentUpdates", () => {
 		expect(isConversationGenerationActive(messages)).toBe(false);
 	});
 
+	it("does not show a prompt twice when the machine re-announces the same user message", async () => {
+		const messages = await run([
+			{ type: "messageBoundary", role: "user", messageId: "wire-u1" },
+			user("second question"),
+			{ type: "messageBoundary", role: "assistant", messageId: "wire-a1" },
+			token("Answer"),
+			// the same message and its text again, mid-turn (a rebuilt part after a resync)
+			{ type: "messageBoundary", role: "user", messageId: "wire-u1" },
+			user("second question"),
+			token(" two."),
+		]);
+		expect(messages.filter((m) => m.from === "user")).toHaveLength(1);
+		expect(messages.at(-1)?.content).toBe("Answer two.");
+		// a different message with the same text is a second prompt
+		const again = await run([
+			{ type: "messageBoundary", role: "user", messageId: "u1" },
+			user("yes"),
+			{ type: "messageBoundary", role: "user", messageId: "u2" },
+			user("yes"),
+		]);
+		expect(again.filter((m) => m.from === "user")).toHaveLength(2);
+	});
+
 	it("stamps machineMessageId from a preceding messageBoundary frame, on both sides of a turn", async () => {
 		const messages = await run([
 			{ type: "messageBoundary", role: "user", messageId: "wire-u1" },
