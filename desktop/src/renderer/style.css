@@ -127,6 +127,9 @@ textarea {
 }
 .tabs {
 	overflow-x: auto;
+	/* A thin bar: the default one is as tall as a button and doubles the strip's height. */
+	scrollbar-width: thin;
+	padding-bottom: 2px;
 }
 .tab {
 	display: inline-flex;
@@ -161,6 +164,7 @@ textarea {
 	opacity: 1;
 }
 .control {
+	min-height: 40px;
 	border: 1px solid var(--line);
 	border-radius: 6px;
 	padding: 4px 8px;
@@ -180,6 +184,20 @@ textarea {
 .card img {
 	width: 32px;
 	height: 32px;
+	flex: none;
+	border-radius: 6px;
+}
+/* The name and address take the room: the icon sits next to them and the button stays at the edge. */
+.card > div {
+	margin-right: auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.card button,
+.control button,
+.plist button {
+	flex: none;
+	white-space: nowrap;
 }
 .muted {
 	color: var(--muted);
@@ -187,6 +205,7 @@ textarea {
 .error {
 	color: var(--err);
 	min-height: 1.4em;
+	margin: 6px 0 0;
 }
 pre {
 	background: var(--card);
@@ -208,6 +227,14 @@ details label,
 }
 h1 {
 	font-size: 22px;
+	margin: 0 0 12px;
+}
+input[type="checkbox"] {
+	margin: 0 6px 0 0;
+	vertical-align: -2px;
+}
+.tools .row label {
+	white-space: nowrap;
 }
 h2 {
 	font-size: 16px;
@@ -281,15 +308,23 @@ body.hidden *::after {
 }
 #side-close {
 	position: absolute;
-	top: 4px;
-	right: 6px;
+	top: 6px;
+	right: 8px;
 	z-index: 3;
-	padding: 0 8px;
+	width: 28px;
+	height: 28px;
+	padding: 0;
 	font-size: 18px;
-	line-height: 24px;
+	line-height: 1;
+	background: transparent;
+	border-color: transparent;
+}
+#side-close:hover {
+	background: var(--card);
+	border-color: var(--line);
 }
 #side {
-	padding-top: 34px;
+	padding-top: 40px;
 }
 #bar button .icon {
 	vertical-align: -2px;
@@ -319,6 +354,13 @@ body.hidden *::after {
 	background: var(--card);
 	padding: 12px;
 	margin: 8px 0;
+}
+.status-card > p {
+	margin: 0 0 8px;
+}
+.status-card > p:last-child,
+.status-card > .row:last-child {
+	margin-bottom: 0;
 }
 .status-card.warn {
 	border-left: 4px solid #c27c00;
