@@ -65,8 +65,24 @@ button {
 	padding: 4px 10px;
 	cursor: pointer;
 }
+button:hover:not(:disabled) {
+	border-color: var(--muted);
+}
 button[aria-pressed="true"] {
 	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 12%, var(--card));
+}
+/* Keyboard focus was invisible on every control: one ring, the accent colour, in both themes. */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+input[type="checkbox"] {
+	accent-color: var(--accent);
 }
 button:disabled {
 	opacity: 0.5;
@@ -140,7 +156,7 @@ textarea {
 	background: var(--bg);
 }
 .tab.active {
-	background: var(--card);
+	background: color-mix(in srgb, var(--accent) 12%, var(--card));
 	border-color: var(--accent);
 }
 .tab button {
@@ -374,6 +390,9 @@ button.primary {
 	background: var(--accent);
 	color: var(--bg);
 	border-color: var(--accent);
+}
+button.primary:hover:not(:disabled) {
+	border-color: var(--fg);
 }
 .tools {
 	list-style: none;
