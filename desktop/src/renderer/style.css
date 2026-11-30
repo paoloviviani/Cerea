@@ -299,7 +299,20 @@ body.hidden *::after {
 	font-size: 12px;
 }
 #profile-select {
-	max-width: 220px;
+	flex: 0 1 220px;
+	min-width: 96px;
+}
+/* The header never wraps: at the smallest window the server name and the profile box give way, and the buttons keep their labels on one line. */
+#bar button {
+	flex: none;
+	white-space: nowrap;
+}
+#server-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 #side-handle {
