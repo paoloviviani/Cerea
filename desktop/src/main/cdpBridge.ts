@@ -57,6 +57,12 @@ export interface TargetHost {
 	activate(id: string): void;
 	onTargetCreated(cb: (t: PageTarget) => void): () => void;
 	onTargetDestroyed(cb: (id: string) => void): () => void;
+	/**
+	 * A page's renderer died or hung (its tab shows "This page stopped working"). The runtime is told
+	 * the page crashed, then it is let go, so a command for it fails with a clear error instead of
+	 * hanging. Optional: a host with no such state never calls it.
+	 */
+	onTargetCrashed?(cb: (id: string) => void): () => void;
 	/** Where a download goes (the runtime asks for a directory); null refuses downloads. */
 	setDownloadDir(dir: string | null): void;
 	onDownload(cb: (d: DownloadEvent) => void): () => void;
@@ -124,6 +130,7 @@ class Connection {
 				if (this.autoAttach && this.gate.current() === "agent") this.attachTarget(t);
 			}),
 			host.onTargetDestroyed((id) => this.targetGone(id)),
+			...(host.onTargetCrashed ? [host.onTargetCrashed((id) => this.targetCrashed(id))] : []),
 			host.onDownload((d) => this.onDownload(d)),
 			gate.onChange(() => this.modeChanged())
 		);
@@ -233,6 +240,20 @@ class Connection {
 			method: "Target.attachedToTarget",
 			params: { sessionId, targetInfo: this.info(t, true), waitingForDebugger: waiting },
 		});
+	}
+
+	/**
+	 * A page's renderer died: Playwright is told so (`Inspector.targetCrashed`, which makes its page
+	 * emit `crash` and fail every pending call) and the session ends. A command sent after that
+	 * names a session that is gone and is answered with an error at once.
+	 */
+	private targetCrashed(id: string): void {
+		const sessionId = this.byTarget.get(id);
+		if (sessionId) {
+			this.out({ method: "Inspector.targetCrashed", params: {}, sessionId });
+			this.sessions.get(sessionId)?.detach();
+		}
+		this.targetGone(id);
 	}
 
 	private targetGone(id: string): void {

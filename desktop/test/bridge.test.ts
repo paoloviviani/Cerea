@@ -63,6 +63,11 @@ class FakeHost implements TargetHost {
 	onTargetDestroyed() {
 		return () => {};
 	}
+	crashed: ((id: string) => void)[] = [];
+	onTargetCrashed(cb: (id: string) => void) {
+		this.crashed.push(cb);
+		return () => {};
+	}
 	setDownloadDir() {}
 	onDownload(_cb: (d: DownloadEvent) => void) {
 		return () => {};
@@ -495,6 +500,40 @@ describe("CDP bridge", () => {
 		const attached = out.filter((m) => m.method === "Target.attachedToTarget");
 		expect(attached.length).toBe(3); // the first one, and both tabs again
 		expect(page.attached).toBe(true);
+	});
+});
+
+describe("a page whose renderer died", () => {
+	it("tells the runtime the page crashed, ends its session, and attaches again when the tab is reloaded", async () => {
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		for (const cb of host.crashed) cb("A");
+		const crashAt = out.findIndex((m) => m.method === "Inspector.targetCrashed");
+		expect(crashAt).toBeGreaterThan(-1);
+		expect(out[crashAt].sessionId).toBe(session);
+		// the crash comes before the session ends, so the runtime reads it as a crash and not as a close
+		expect(out.findIndex((m) => m.method === "Target.detachedFromTarget")).toBeGreaterThan(crashAt);
+		expect(host.pages[0].attached).toBe(false);
+		// a command for the dead session is answered with an error at once (no hang)
+		const reply = await call("Runtime.evaluate", { expression: "1" }, session);
+		expect((reply.error as { message: string }).message).toMatch(/No session/);
+		// the reloaded tab is announced again, as a new session
+		for (const cb of host.created) cb(host.pages[0]);
+		const attached = out.filter((m) => m.method === "Target.attachedToTarget");
+		expect(attached).toHaveLength(2);
+		expect((attached[1].params as { sessionId: string }).sessionId).not.toBe(session);
+	});
+
+	it("is a no-op while the user drives (the runtime has no session on the page)", async () => {
+		const { host, control, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		control.set("user");
+		const before = out.length;
+		for (const cb of host.crashed) cb("A");
+		expect(out.slice(before).filter((m) => m.method === "Inspector.targetCrashed")).toEqual([]);
 	});
 });
 

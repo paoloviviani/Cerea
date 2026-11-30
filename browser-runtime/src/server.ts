@@ -173,6 +173,9 @@ type ToolResult = {
 	isError?: boolean;
 };
 
+/** The tools that work on the task's page: the first of them after a crash says so. */
+const CRASH_REPORTED = new Set(["snapshot", "diff", "act", "extract", "screenshot", "download"]);
+
 const json = (value: object): ToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(value) }],
 	structuredContent: value as Record<string, unknown>,
@@ -218,6 +221,11 @@ export function createToolHandler(session: BrowserSession) {
 				return failure(
 					"The user is driving the browser. Call control with wait to wait for them to hand it back."
 				);
+			}
+			// A task page whose renderer died is reported once, as an error the model can act on.
+			if (CRASH_REPORTED.has(name)) {
+				const crashed = session.takeCrashNotice();
+				if (crashed) throw new ToolError(crashed);
 			}
 			switch (name) {
 				case "snapshot":

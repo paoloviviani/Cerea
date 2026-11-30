@@ -824,6 +824,72 @@ try {
 	assert.ok(!afterClose.some((t) => t.id === closing.id), "the closed tab is gone");
 	step("each browser tab has a close cross, and it closes that tab");
 
+	// a page whose renderer dies: the tab says so and offers Reload, the task is told, the app lives
+	{
+		const crashUrl = `${fx.base}/title?t=crash-me`;
+		const o = await call("open", { url: crashUrl });
+		assert.ok(!o.isError, JSON.stringify(o.content));
+		assert.ok(!(await call("resume", { token: o.structuredContent.token })).isError);
+		await hook("panelset " + JSON.stringify({ open: true, pane: "browser" }));
+		await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && x.active),
+			"the task's page to be the active tab"
+		).catch(() => {});
+		await hook("crashpage crash-me");
+		const stopped = await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && x.fault === "crashed"),
+			"the crashed tab to be marked"
+		).catch(async (e) => {
+			throw new Error(`${e.message}: tabs are ${JSON.stringify(await hook("tabs", "TABS"))}`);
+		});
+		assert.ok(
+			stopped.some((x) => x.url.includes("crash-me")),
+			"the tab keeps its address"
+		);
+		// the panel's own note, with a Reload button, shows for the active crashed tab: the user picks it
+		await hook(
+			"uieval document.querySelector('#tabs .tab-label[title*=\"crash-me\"]').click(); return 1",
+			"UIEVAL"
+		);
+		const note = await until(
+			() =>
+				hook(
+					"uieval const n = document.getElementById('page-stopped'); return { hidden: n.hidden, text: n.textContent.replace(/\\s+/g, ' ').trim(), reload: !!document.getElementById('page-reload') }",
+					"UIEVAL"
+				),
+			(n) => n.hidden === false,
+			"the stopped note to show"
+		);
+		assert.match(note.text, /This page stopped working\./);
+		assert.match(note.text, /crash-me/, "the note names the address the tab keeps");
+		assert.equal(note.reload, true);
+		await shot("page-stopped.png");
+		// the task's next command is answered with a clear error (not a hang), once
+		const told = await call("snapshot");
+		assert.equal(told.isError, true, "the runtime is told the page crashed");
+		assert.match(JSON.stringify(told.content), /The page crashed.*reload it or open it again/);
+		assert.ok(!(await call("snapshot")).isError, "the next call is not an error");
+		// Reload restores the page at the same address, in the same tab
+		await hook("uiclick page-reload");
+		const back = await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && !x.fault),
+			"the reloaded tab"
+		);
+		assert.ok(back.some((x) => x.url.includes("crash-me") && x.title === "crash-me"));
+		assert.equal(back.length, (await hook("tabs", "TABS")).length);
+		const hidden = await hook(
+			"uieval return document.getElementById('page-stopped').hidden",
+			"UIEVAL"
+		);
+		assert.equal(hidden, true, "the note goes away once the page is back");
+		step(
+			"a crashed page tab says 'This page stopped working' with Reload, keeps its address, tells the task once, and Reload restores it (screenshot page-stopped.png)"
+		);
+	}
+
 	await call("end_task", {});
 	// The raw clients below stand in for other runtimes, and the bridge refuses a second runtime while
 	// the first has a task: this one is done, so it goes (its connection ends).

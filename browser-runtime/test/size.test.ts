@@ -78,6 +78,7 @@ describe("result size", () => {
 			// a browser nobody can take over: the driver is always the agent
 			watchDriver: async () => {},
 			waitForAgent: async () => true,
+			takeCrashNotice: () => undefined,
 			userDriving: false,
 			controlWaitMs: 25_000,
 			download: async () => ({ files: [{ name: "a", size: 1, base64: big }] }),
@@ -191,6 +192,7 @@ describe("result size", () => {
 			// a browser nobody can take over: the driver is always the agent
 			watchDriver: async () => {},
 			waitForAgent: async () => true,
+			takeCrashNotice: () => undefined,
 			userDriving: false,
 			controlWaitMs: 25_000,
 			diff: async () => ({
@@ -258,6 +260,7 @@ describe("result size", () => {
 			// a browser nobody can take over: the driver is always the agent
 			watchDriver: async () => {},
 			waitForAgent: async () => true,
+			takeCrashNotice: () => undefined,
 			userDriving: false,
 			controlWaitMs: 25_000,
 			download: async () => ({ files: [{ name: "a", size: 1, base64: "x".repeat(8_000_000) }] }),

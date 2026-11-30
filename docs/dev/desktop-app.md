@@ -360,6 +360,34 @@ a stray click cannot disturb it, and the UI says "Cerea is browsing. Watch, or t
 user's own browsing in the panel is never blocked when no task runs. Live view in the chat
 (screencast) is not needed by the desktop app: the user sees the real panel.
 
+### A page that stops working
+
+A panel tab whose renderer dies (`render-process-gone`) or hangs (`unresponsive`) must not leave a
+blank tab or take the app down. `BrowserPanel` marks the tab (`Tab.fault`, `crashed` or
+`unresponsive`, in `BrowserState.tabs[].fault`) and hides its native view; the local UI then shows
+"This page stopped working." with a Reload button in the empty area under the page
+(`#page-stopped` in `#browser-rect`, the tab strip italicises the tab). The tab keeps its address
+(`Tab.url`) and the Reload button (and the toolbar's reload) restores it: a dead renderer is
+reloaded in place; a hung one is ended first (`forcefullyCrashRenderer`) and reloaded once its end
+is reported (or after 2 s). The log line for the death is unchanged (`processGone.ts`).
+
+- **The runtime is told.** On a crash the bridge sends the runtime's session an
+  `Inspector.targetCrashed` (Playwright's page emits `crash` and fails its pending calls) and then
+  ends the session (`TargetHost.onTargetCrashed`, optional). A merely unresponsive page is not
+  reported: it may come back, and the runtime has its own probe for a stuck page. After Reload the
+  tab is announced again as a new page (`created`), under its new main-frame id if it has one.
+- **The task's next command gets a clear error, once**: in connect mode `session.ts` drops a crashed
+  task page without closing it (the tab is the user's to reload, with its address kept) and
+  `server.ts` answers the next page command with "The page crashed (address); reload it or open it
+  again. Navigate to the address to open it again." The command after that works on a fresh page.
+  Outside connect mode (a browser the runtime launched itself) a crashed page is closed as any
+  dropped page.
+- **Tests**: `bridge.test.ts` (crash event, session ended, no hang, re-announced after Reload),
+  `browser-runtime/test/crash.test.ts` (the error, once), and a smoke step: `crashpage <text>` in
+  `testHooks.ts` ends the renderer of the tab whose address has that text with
+  `webContents.forcefullyCrashRenderer()`. It exists only behind the smoke's stdin
+  (`CEREA_DESKTOP_TEST`), never as a runtime or app feature.
+
 ## The chat drives the panel directly: the window browser (ADR 0122)
 
 The galopin path above needs a paired computer and galopin running. Since ADR 0122 the chat in the

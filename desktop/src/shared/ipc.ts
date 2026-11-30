@@ -323,7 +323,14 @@ export const EVENTS = ["state", "output", "agent-active"] as const;
 export type EventName = (typeof EVENTS)[number];
 
 export interface BrowserState {
-	tabs: { id: string; title: string; url: string; active: boolean }[];
+	tabs: {
+		id: string;
+		title: string;
+		url: string;
+		active: boolean;
+		/** The page's renderer died or hung: the panel says "This page stopped working" with Reload. */
+		fault?: "crashed" | "unresponsive";
+	}[];
 	mode: "agent" | "user";
 	/** The runtime sent a command in the last few seconds. */
 	agentBusy: boolean;

@@ -38,8 +38,12 @@ class ElectronPage implements PageTarget {
 	};
 
 	constructor(
-		/** The main frame's id: Playwright keys a page's session by it and expects it to equal the target id. */
-		readonly id: string,
+		/**
+		 * The main frame's id: Playwright keys a page's session by it and expects it to equal the target
+		 * id. A renderer that died and was reloaded has a new main frame, so the id can change (see
+		 * `BrowserPanel.recovered`).
+		 */
+		public id: string,
 		readonly wc: WebContents
 	) {}
 
@@ -130,10 +134,22 @@ class ElectronPage implements PageTarget {
 	}
 }
 
+/** Why a tab shows "This page stopped working": its renderer died, or it stopped answering. */
+export type TabFault = "crashed" | "unresponsive";
+
 interface Tab {
 	page: ElectronPage;
 	view: WebContentsView;
+	/** Set while the tab shows "This page stopped working"; the tab keeps its address. */
+	fault?: TabFault;
+	/** A hung renderer is killed first and reloaded when its death is reported (or after a moment). */
+	reloadOnGone?: boolean;
+	/** The address the tab was on when it stopped, for the Reload button and the state. */
+	url?: string;
 }
+
+/** A renderer that ended in an orderly way is not a crash. */
+export const isCrashReason = (reason: string): boolean => reason !== "clean-exit";
 
 export class BrowserPanel implements TargetHost {
 	private readonly tabs = new Map<string, Tab>();
@@ -142,6 +158,7 @@ export class BrowserPanel implements TargetHost {
 	private downloadDir: string | null = null;
 	private readonly created = new Set<(t: PageTarget) => void>();
 	private readonly destroyed = new Set<(id: string) => void>();
+	private readonly crashed = new Set<(id: string) => void>();
 	private readonly downloads = new Set<(d: DownloadEvent) => void>();
 	/** Covers the page while the runtime works, so a stray click cannot disturb it. */
 	private shield?: WebContentsView;
@@ -204,6 +221,7 @@ export class BrowserPanel implements TargetHost {
 		for (const id of [...this.tabs.keys()]) this.close(id);
 		this.created.clear();
 		this.destroyed.clear();
+		this.crashed.clear();
 		this.downloads.clear();
 		if (this.shield) {
 			try {
@@ -223,8 +241,10 @@ export class BrowserPanel implements TargetHost {
 			tabs: [...this.tabs.values()].map((t) => ({
 				id: t.page.id,
 				title: t.page.title(),
-				url: t.page.url(),
+				// A tab that stopped working keeps the address it was on (the dead page reports none).
+				url: t.fault ? (t.url ?? t.page.url()) : t.page.url(),
 				active: t.page.id === this.activeId,
+				...(t.fault ? { fault: t.fault } : {}),
 			})),
 			mode: this.control.mode,
 			agentBusy: this.control.agentBusy,
@@ -302,7 +322,8 @@ export class BrowserPanel implements TargetHost {
 		for (const t of this.tabs.values()) {
 			// A page already destroyed (the window closing tears them down one by one) is skipped.
 			if (t.page.wc.isDestroyed()) continue;
-			const show = this.rect.visible && t.page.id === this.activeId;
+			// A tab that stopped working is not shown: the panel's own "stopped working" note is.
+			const show = this.rect.visible && t.page.id === this.activeId && !t.fault;
 			try {
 				// A page that is hidden must not keep the keyboard: what the user types goes to the chat.
 				if (!show && t.page.wc.isFocused()) this.focusChat();
@@ -399,7 +420,94 @@ export class BrowserPanel implements TargetHost {
 		const nav = tab.page.wc.navigationHistory;
 		if (action === "back" && nav.canGoBack()) nav.goBack();
 		else if (action === "forward" && nav.canGoForward()) nav.goForward();
-		else if (action === "reload") tab.page.wc.reload();
+		else if (action === "reload") this.reload(tab);
+	}
+
+	// ---- a page that stops working -----------------------------------------------------------
+
+	/** What the tab being reloaded is doing: a dead page is brought back, a live one reloaded. */
+	private reload(tab: Tab): void {
+		const wc = tab.page.wc;
+		if (wc.isDestroyed()) return;
+		if (tab.fault === "unresponsive") {
+			// A hung renderer cannot reload itself: it is ended first, and reloaded when its end is
+			// reported (a fallback timer covers a renderer that was already gone).
+			tab.reloadOnGone = true;
+			try {
+				wc.forcefullyCrashRenderer();
+			} catch {
+				// nothing to end
+			}
+			const timer = setTimeout(() => tab.reloadOnGone && this.finishReload(tab), 2000);
+			timer.unref();
+			return;
+		}
+		if (tab.fault === "crashed") return this.finishReload(tab);
+		wc.reload();
+	}
+
+	/** Reloads a tab that stopped working, and offers it to the runtime again once it has loaded. */
+	private finishReload(tab: Tab): void {
+		const wc = tab.page.wc;
+		if (wc.isDestroyed() || !this.tabs.has(tab.page.id)) return;
+		tab.reloadOnGone = false;
+		const wasCrashed = tab.fault !== undefined;
+		tab.fault = undefined;
+		if (wasCrashed) wc.once("did-stop-loading", () => void this.recovered(tab));
+		wc.reload();
+		this.refresh();
+	}
+
+	/**
+	 * A tab that was reloaded after it stopped is attached again as a new page for the runtime (the
+	 * session it had was ended when it stopped). Its main frame can be a new one: the tab then takes
+	 * that id, as a new page would have it.
+	 */
+	private async recovered(tab: Tab): Promise<void> {
+		if (tab.page.wc.isDestroyed() || this.disposed) return;
+		const old = tab.page.id;
+		if (!this.tabs.has(old)) return;
+		try {
+			const id = await mainFrameId(tab.page.wc);
+			if (id !== old) {
+				this.tabs.delete(old);
+				tab.page.id = id;
+				this.tabs.set(id, tab);
+				if (this.activeId === old) this.activeId = id;
+			}
+		} catch {
+			// the page stopped again: its own event says so
+			return;
+		}
+		this.refresh();
+		for (const cb of this.created) cb(tab.page);
+	}
+
+	/**
+	 * The page's renderer died (`render-process-gone`) or hung (`unresponsive`). The tab shows the
+	 * panel's "This page stopped working" with a Reload button, the runtime is told (its next command
+	 * for the page fails with a clear error), and nothing else is touched.
+	 */
+	private fault(tab: Tab, kind: TabFault): void {
+		if (this.gone() || tab.fault === "crashed") return;
+		if (tab.fault === kind) return;
+		const wc = tab.page.wc;
+		if (!wc.isDestroyed()) tab.url = wc.getURL() || tab.url;
+		tab.fault = kind;
+		this.refresh();
+		// A page that only stopped answering may come back: the runtime has its own probe for that.
+		// One whose renderer died is gone for good, and the runtime is told so.
+		if (kind === "crashed") this.tellCrashed(tab);
+	}
+
+	private tellCrashed(tab: Tab): void {
+		for (const cb of this.crashed) cb(tab.page.id);
+	}
+
+	/** Test aid (the smoke's hooks only): ends the renderer of the tab on `match` the way a crash does. */
+	crashPage(match: string): void {
+		const tab = [...this.tabs.values()].find((t) => t.page.url().includes(match));
+		if (tab && !tab.page.wc.isDestroyed()) tab.page.wc.forcefullyCrashRenderer();
 	}
 
 	private readonly popupLimit = new RateLimit(5, 10_000);
@@ -465,12 +573,26 @@ export class BrowserPanel implements TargetHost {
 		});
 		// A hidden page that takes focus (window.focus(), a script) gives it straight back.
 		wc.on("focus", () => {
-			if (!this.isShown(id)) this.focusChat();
+			if (!this.isShown(page.id)) this.focusChat();
+		});
+		wc.on("render-process-gone", (_e, details) => {
+			if (tab.reloadOnGone) {
+				this.tellCrashed(tab);
+				return this.finishReload(tab);
+			}
+			if (isCrashReason(details.reason)) this.fault(tab, "crashed");
+		});
+		wc.on("unresponsive", () => this.fault(tab, "unresponsive"));
+		wc.on("responsive", () => {
+			if (tab.fault === "unresponsive") {
+				tab.fault = undefined;
+				this.refresh();
+			}
 		});
 		wc.on("page-title-updated", () => this.refresh());
 		wc.on("did-navigate", () => this.refresh());
 		wc.on("did-navigate-in-page", () => this.refresh());
-		wc.on("destroyed", () => this.drop(id));
+		wc.on("destroyed", () => this.drop(page.id));
 		// Every page starts as a committed blank page, and is returned only then: a view with no
 		// document has no frame for CDP to talk to, and one that is still swapping its first frame
 		// makes Playwright's newPage fail with "Frame has been detached".
@@ -519,6 +641,10 @@ export class BrowserPanel implements TargetHost {
 	onTargetDestroyed(cb: (id: string) => void): () => void {
 		this.destroyed.add(cb);
 		return () => this.destroyed.delete(cb);
+	}
+	onTargetCrashed(cb: (id: string) => void): () => void {
+		this.crashed.add(cb);
+		return () => this.crashed.delete(cb);
 	}
 	setDownloadDir(dir: string | null): void {
 		this.downloadDir = dir;

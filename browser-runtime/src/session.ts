@@ -809,6 +809,7 @@ export class BrowserSession {
 	): Promise<{ closed: number; kept?: NonNullable<EndTaskResult["kept"]> }> {
 		clearTimeout(this.idleTimer);
 		this.launchedForTask = false;
+		this.crashNotice = undefined;
 		// A popup still being adopted is a task page that is not registered yet, and a dropped page may
 		// still be closing: wait for both so the task's pages are all known and none outlives it.
 		while (this.pendingPages.size > 0) await Promise.allSettled([...this.pendingPages]);
@@ -1328,10 +1329,39 @@ export class BrowserSession {
 			this.pendingDownloads.add(work);
 			void work.finally(() => this.pendingDownloads.delete(work));
 		});
+		// A task page whose renderer died (the desktop panel says so with `Inspector.targetCrashed`, as
+		// Chromium does) is dropped and reported once, to the task's next command, instead of being
+		// swapped for a blank page without a word. A tab the user lent is released, not closed.
+		page.on("crash", () => {
+			if (!this.taskPages.has(page)) return;
+			this.crashNotice = urlWithoutFragment(stripUserUrl(page.url()));
+			if (this.cdpBrowser) {
+				// The desktop panel's tab is the user's to reload (its Reload button keeps the address):
+				// the task lets go of it and never closes it.
+				this.taskPages.delete(page);
+				this.adopted.delete(page);
+				if (this.active === page) this.active = undefined;
+				this.baseline = undefined;
+			} else this.taintPage(page);
+		});
 		page.on("close", () => {
 			this.taskPages.delete(page);
 			if (this.active === page) this.active = undefined;
 		});
+	}
+
+	private crashNotice?: string;
+
+	/**
+	 * The error for the task's next command after its page crashed: said once, then the task can
+	 * open the page again (the next call makes a fresh page, as after any closed page).
+	 */
+	takeCrashNotice(): string | undefined {
+		const url = this.crashNotice;
+		this.crashNotice = undefined;
+		if (url === undefined) return undefined;
+		const where = /^https?:/.test(url) ? ` (${clean(url, 200)})` : "";
+		return `The page crashed${where}; reload it or open it again. Navigate to the address to open it again.`;
 	}
 
 	/**

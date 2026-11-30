@@ -174,6 +174,10 @@ export function testHooks(deps: TestHookDeps): void {
 						})
 					)}\n`
 				);
+			} else if (cmd.startsWith("crashpage ")) {
+				// A renderer crash on purpose: Electron ends the renderer process of the tab whose address
+				// has this text. Only the smoke's stdin reaches this; the app has no way to do it.
+				panel()?.crashPage(cmd.slice(10));
 			} else if (cmd === "focuspage") {
 				panel()?.focusFirstPage();
 			} else if (cmd === "pagefocusjs") {
