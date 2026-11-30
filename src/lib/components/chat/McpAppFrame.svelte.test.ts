@@ -44,8 +44,14 @@ const toolResult = { content: [{ type: "text", text: "3 results" }], structuredC
 let probes: Array<Record<string, unknown>> = [];
 const onWindowMessage = (event: MessageEvent) => {
 	const data = event.data as { __probe?: Record<string, unknown> } | null;
-	if (data && typeof data === "object" && "__probe" in data && data.__probe)
-		probes.push(data.__probe);
+	if (!data || typeof data !== "object" || !("__probe" in data) || !data.__probe) return;
+	// Only a page still in the document counts. A frame from an earlier test is removed when that test's
+	// cards are cleaned up, but its page can still post a message that arrives after this test has reset
+	// `probes`; that message is not this test's page, so it must not satisfy this test's waits.
+	const live = Array.from(document.querySelectorAll("iframe")).some(
+		(frame) => frame.contentWindow !== null && frame.contentWindow === event.source
+	);
+	if (live) probes.push(data.__probe);
 };
 
 function stubFetch(handler?: (url: string, init?: RequestInit) => Response | Promise<Response>) {
@@ -142,6 +148,8 @@ describe("McpAppFrame", () => {
 	it("answers the page's handshake and then sends the tool input and result", async () => {
 		stubFetch();
 		await mounted();
+		// The card sends the input, then the result, once the page is initialized and sized: wait for both.
+		await settle(() => probes.some((p) => p.method === "ui/notifications/tool-input"));
 		await settle(() => probes.some((p) => p.method === "ui/notifications/tool-result"));
 
 		const methods = probes.map((p) => p.method).filter(Boolean);
