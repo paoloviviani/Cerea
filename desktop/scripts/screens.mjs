@@ -273,8 +273,30 @@ async function session(name, opts, body) {
 	const submit = (id) =>
 		ui(`document.getElementById(${JSON.stringify(id)}).requestSubmit(); return 1`);
 	// One screen: both sizes and both themes of whatever the app shows now.
+	// The galopin card is drawn after the main process answers; wait for it, so no shot shows "Checking".
+	const PANES = { browser: "browser", galopin: "galopin", profiles: "server" };
+	const settled = async (screen) => {
+		const want = PANES[screen.split("-")[0]];
+		if (!want) return;
+		for (let i = 0; i < 60; i++) {
+			const st = await hook("state", "STATE");
+			const shown = st.panel.open && st.panel.pane === want;
+			const drawn =
+				want !== "galopin" ||
+				(await ui(
+					`return !document.getElementById('pane-galopin').hidden && !/Checking/.test(document.getElementById('g-headline').textContent)`
+				));
+			if (shown && drawn) return;
+			await sleep(250);
+		}
+		throw new Error(`${screen}: the ${want} pane never showed`);
+	};
 	const snap = async (screen) => {
+		await settled(screen);
 		for (const [w, h] of SIZES) {
+			// A hidden window paints lazily: nudge the size so the shot is of the current page, not the last paint.
+			await hook(`size ${w + 1} ${h + 1}`);
+			await sleep(200);
 			await hook(`size ${w} ${h}`);
 			await sleep(700);
 			for (const theme of THEMES) {
@@ -407,6 +429,9 @@ await session("main", { server: addr(main), serverName: "Acme Cerea" }, async (c
 	await sleep(1500);
 	await hook(`addprofile ${addr(chat)}`, "PROFILES");
 	await sleep(1500);
+	// adding a profile switches to it, and the switch closes the panel: open Profiles again
+	await open(hook, "server");
+	await sleep(800);
 	await snap("profiles-three");
 	await hook(`panelset ${JSON.stringify({ open: false })}`);
 	await sleep(500);
