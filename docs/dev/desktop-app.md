@@ -695,6 +695,15 @@ chat" (`app:cerea-home`), which loads the profile's address again. "Return to Ce
 menu (Ctrl/Cmd+Shift+H) does the same, and only focuses the chat when it is already there. Not for
 a Cerea at the server's root, and not during a sign-in on another origin.
 
+### The app's own pages: look
+
+The header is the profile box (as the title), a segmented group of Browser, galopin and Profiles, and
+an icon button for Open in browser. Icons are the Lucide set the web app uses, inlined as an SVG
+sprite in `desktop/src/renderer/index.html` (the page loads nothing from outside; CSP `img-src` is
+`'self' data:`). Colours, one type scale (24/18/15/13/12 px) and one spacing scale (4 to 32 px) are CSS
+variables at the top of `style.css`, with a dark set. The galopin tab draws one status card per state
+(dot, sentence, one action) and says "Checking this computer" until `galopin:info` answers.
+
 ### Screens for design review
 
 `cd desktop && npm run build && xvfb-run -a node scripts/screens.mjs <outdir>` starts the real app
