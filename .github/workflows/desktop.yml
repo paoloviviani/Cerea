@@ -149,6 +149,10 @@ jobs:
         working-directory: browser-runtime
       - run: npm run galopin:build
       - run: npm run build
+      - name: Idle CPU of a bare Electron on this runner (the floor, informational)
+        env:
+          SMOKE_IDLE_SECONDS: 10
+        run: node_modules/.bin/electron scripts/idle-baseline.cjs
       - name: Smoke test on macOS (tray, dialogs, window browser, idle CPU)
         timeout-minutes: 15
         env:
