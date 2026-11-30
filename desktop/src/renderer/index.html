@@ -11,68 +11,154 @@
 		<link rel="stylesheet" href="style.css" />
 	</head>
 	<body>
+		<!-- Icons: the Lucide set the Cerea web app uses, inlined (this page loads nothing from elsewhere). -->
+		<svg class="sprite" aria-hidden="true" viewBox="0 0 24 24">
+			<defs>
+				<g id="i-globe">
+					<circle cx="12" cy="12" r="10" />
+					<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+					<path d="M2 12h20" />
+				</g>
+				<g id="i-terminal">
+					<path d="m4 17 6-6-6-6" />
+					<path d="M12 19h8" />
+				</g>
+				<g id="i-user">
+					<circle cx="12" cy="8" r="5" />
+					<path d="M20 21a8 8 0 0 0-16 0" />
+				</g>
+				<g id="i-external">
+					<path d="M15 3h6v6" />
+					<path d="M10 14 21 3" />
+					<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+				</g>
+				<g id="i-back">
+					<path d="m12 19-7-7 7-7" />
+					<path d="M19 12H5" />
+				</g>
+				<g id="i-forward">
+					<path d="M5 12h14" />
+					<path d="m12 5 7 7-7 7" />
+				</g>
+				<g id="i-reload">
+					<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+					<path d="M21 3v5h-5" />
+				</g>
+				<g id="i-home">
+					<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+					<path
+						d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+					/>
+				</g>
+				<g id="i-x">
+					<path d="M18 6 6 18" />
+					<path d="m6 6 12 12" />
+				</g>
+				<g id="i-help">
+					<circle cx="12" cy="12" r="10" />
+					<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+					<path d="M12 17h.01" />
+				</g>
+			</defs>
+		</svg>
 		<header id="bar">
 			<img id="logo" alt="" hidden />
 			<strong id="server-name">Cerea</strong>
-			<button id="cerea-home" title="Back to the chat (Ctrl or Cmd+Shift+H)" hidden>
-				&larr; Back to chat
-			</button>
 			<select id="profile-select" title="Switch profile" aria-label="Profile" hidden></select>
-			<span class="spacer"></span>
-			<button
-				id="tab-browser"
-				data-pane="browser"
-				title="Show or hide the browser (Ctrl or Cmd+Shift+B)"
-			>
-				<svg class="icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-					<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.3" />
-					<ellipse
-						cx="8"
-						cy="8"
-						rx="2.6"
-						ry="6.2"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.3"
-					/>
-					<path
-						d="M1.8 8h12.4M2.6 5h10.8M2.6 11h10.8"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.2"
-					/>
-				</svg>
-				<span id="tab-browser-label">Browser</span>
+			<button id="cerea-home" title="Back to the chat (Ctrl or Cmd+Shift+H)" hidden>
+				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back" /></svg
+				><span>Back to chat</span>
 			</button>
-			<button id="tab-galopin" data-pane="galopin">galopin</button>
-			<button id="tab-server" data-pane="server">Profiles</button>
-			<button id="open-cerea" title="Open this Cerea in your web browser">Open in browser</button>
+			<span class="spacer"></span>
+			<div class="seg" role="group" aria-label="Tools">
+				<button
+					id="tab-browser"
+					data-pane="browser"
+					title="Show or hide the browser (Ctrl or Cmd+Shift+B)"
+				>
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-globe" /></svg
+					><span id="tab-browser-label">Browser</span>
+				</button>
+				<button
+					id="tab-galopin"
+					data-pane="galopin"
+					title="This computer: pairing, coding tools, connectors"
+				>
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-terminal" /></svg
+					><span>galopin</span>
+				</button>
+				<button id="tab-server" data-pane="server" title="Profiles and settings">
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user" /></svg
+					><span>Profiles</span>
+				</button>
+			</div>
+			<button id="open-cerea" title="Open this Cerea in your web browser">
+				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-external" /></svg
+				><span class="wide-only">Open in browser</span>
+			</button>
 		</header>
 
 		<main id="setup" hidden>
-			<h1>Choose your Cerea</h1>
-			<p>
-				Type the address of the site where you use Cerea, such as chat.example.org. The app finds
-				the rest and shows you what it found. You sign in the usual way.
-			</p>
-			<form id="setup-form">
-				<input
-					id="setup-address"
-					type="text"
-					placeholder="chat.example.org"
-					autocomplete="off"
-					spellcheck="false"
-				/>
-				<button type="submit">Check address</button>
-			</form>
-			<p id="setup-error" class="error" role="alert"></p>
-			<div id="setup-card" class="card" hidden>
-				<img id="setup-icon" alt="" hidden />
-				<div>
-					<strong id="setup-name"></strong>
-					<div id="setup-url" class="muted"></div>
+			<div class="welcome">
+				<svg class="mark" viewBox="0 0 24 8" width="72" height="24" aria-hidden="true">
+					<rect x="0" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.89" />
+					<rect x="1" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="2" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.83" />
+					<rect x="3" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="4" y="5" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="5" y="4" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="6" y="4" width="1" height="1" fill="currentColor" fill-opacity="1.0" />
+					<rect x="7" y="3" width="1" height="1" fill="currentColor" fill-opacity="0.77" />
+					<rect x="8" y="3" width="1" height="1" fill="currentColor" fill-opacity="0.89" />
+					<rect x="9" y="2" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="10" y="1" width="1" height="1" fill="currentColor" fill-opacity="0.83" />
+					<rect x="11" y="0" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="12" y="1" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="13" y="2" width="1" height="1" fill="currentColor" fill-opacity="1.0" />
+					<rect x="14" y="3" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="15" y="4" width="1" height="1" fill="currentColor" fill-opacity="0.72" />
+					<rect x="16" y="5" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="17" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="18" y="6" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="19" y="5" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+					<rect x="20" y="4" width="1" height="1" fill="currentColor" fill-opacity="1.06" />
+					<rect x="21" y="5" width="1" height="1" fill="currentColor" fill-opacity="1.0" />
+					<rect x="22" y="6" width="1" height="1" fill="currentColor" fill-opacity="1.0" />
+					<rect x="23" y="7" width="1" height="1" fill="currentColor" fill-opacity="0.94" />
+				</svg>
+				<h1>Choose your Cerea</h1>
+				<p class="lead">
+					Use Cerea in its own window, with a browser it can drive and, if you allow it, your files
+					and tools on this computer.
+				</p>
+				<form id="setup-form">
+					<input
+						id="setup-address"
+						type="text"
+						placeholder="chat.example.org"
+						aria-label="Cerea address"
+						autocomplete="off"
+						spellcheck="false"
+					/>
+					<button type="submit" class="primary">Check address</button>
+				</form>
+				<p id="setup-error" class="error" role="alert"></p>
+				<div id="setup-card" class="card" hidden>
+					<img id="setup-icon" alt="" hidden />
+					<div>
+						<strong id="setup-name"></strong>
+						<div id="setup-url" class="muted"></div>
+					</div>
+					<button id="setup-use" class="primary">Use this server</button>
 				</div>
-				<button id="setup-use">Use this server</button>
+				<details class="hint">
+					<summary>Where do I find this?</summary>
+					<p>
+						It is the address you open Cerea at in your web browser, such as chat.example.org. The
+						app finds the rest and shows you what it found before you continue. You sign in the
+						usual way.
+					</p>
+				</details>
 			</div>
 		</main>
 
@@ -89,45 +175,68 @@
 				title="Close the panel (a running task keeps going)"
 				aria-label="Close the panel"
 			>
-				&times;
+				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x" /></svg>
 			</button>
 			<section id="pane-browser" hidden>
-				<div class="row">
-					<button id="nav-home" title="Home" aria-label="Home" hidden>&#8962;</button>
-					<button id="nav-back" title="Back">&larr;</button>
-					<button id="nav-forward" title="Forward">&rarr;</button>
-					<button id="nav-reload" title="Reload">&#8635;</button>
+				<div class="toolbar">
+					<button id="nav-home" class="icon-btn" title="Home" aria-label="Home" hidden>
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home" /></svg>
+					</button>
+					<button id="nav-back" class="icon-btn" title="Back" aria-label="Back">
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back" /></svg>
+					</button>
+					<button id="nav-forward" class="icon-btn" title="Forward" aria-label="Forward">
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-forward" /></svg>
+					</button>
+					<button id="nav-reload" class="icon-btn" title="Reload" aria-label="Reload">
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-reload" /></svg>
+					</button>
 					<form id="browser-form" class="grow">
 						<input
 							id="browser-address"
 							type="text"
 							placeholder="Open a page"
+							aria-label="Address"
 							autocomplete="off"
 							spellcheck="false"
 						/>
 					</form>
 				</div>
-				<div id="tabs" class="row tabs"></div>
-				<div id="control" class="row control">
+				<div id="tabs" class="tabs"></div>
+				<div id="browser-rect">
+					<div id="browser-empty" class="empty" hidden>
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-globe" /></svg>
+						<strong>No pages open</strong>
+						<p>
+							Cerea opens pages here when a task needs the web. You can also type an address above.
+						</p>
+					</div>
+				</div>
+				<div id="control" class="control idle">
+					<span id="control-dot" class="dot"></span>
 					<span id="control-text" class="grow"></span>
 					<button id="control-button"></button>
 				</div>
-				<div id="browser-rect"></div>
 			</section>
 
 			<section id="pane-galopin" hidden>
-				<div id="g-other" class="status-card warn" hidden>
+				<div id="g-other" class="callout warn" hidden>
 					<p id="g-other-text"></p>
 					<div class="row">
 						<button id="g-other-stop" class="primary" hidden>Stop it</button>
 					</div>
 				</div>
-				<p id="g-tray-note" class="status-card muted" hidden></p>
-				<div id="g-card" class="status-card">
-					<p id="g-headline" class="headline"></p>
-					<p id="g-detail" class="muted"></p>
+				<p id="g-tray-note" class="callout muted" hidden></p>
+				<div id="g-card" class="panel status idle">
+					<div class="status-head">
+						<span id="g-dot" class="dot"></span>
+						<div>
+							<p id="g-headline" class="headline">Checking this computer&hellip;</p>
+							<p id="g-detail" class="muted"></p>
+						</div>
+					</div>
 					<div class="row">
-						<button id="g-primary" class="primary"></button>
+						<button id="g-primary" class="primary" hidden></button>
 					</div>
 					<details id="g-pair-options" hidden>
 						<summary>Pairing options</summary>
@@ -167,17 +276,30 @@
 				</div>
 
 				<h3>Coding tools</h3>
+				<p class="muted section-help">
+					Start a coding tool in a terminal, set up to use this server through galopin.
+				</p>
 				<p id="g-tools-note" class="muted" hidden></p>
 				<ul id="g-tools-list" class="tools"></ul>
 
 				<h3>Browser and connectors</h3>
-				<div class="line">
-					<span id="g-browser-status" class="muted"></span>
+				<p class="muted section-help">
+					Let Cerea use a browser on this computer, and give it your own tools and files as
+					connectors.
+				</p>
+				<div class="setting">
+					<div>
+						<strong>Browser</strong>
+						<div id="g-browser-status" class="muted"></div>
+					</div>
 					<button id="g-browser">Set up browser</button>
 				</div>
-				<div class="line">
-					<span id="g-conn-status" class="muted"></span>
-					<button id="g-connectors">Connectors&hellip;</button>
+				<div class="setting">
+					<div>
+						<strong>Connectors</strong>
+						<div id="g-conn-status" class="muted"></div>
+					</div>
+					<button id="g-connectors">Edit connectors&hellip;</button>
 				</div>
 
 				<details id="g-advanced">
@@ -207,6 +329,7 @@
 						id="switch-address"
 						type="text"
 						placeholder="chat.example.org"
+						aria-label="Cerea address"
 						autocomplete="off"
 						spellcheck="false"
 					/>
@@ -218,11 +341,13 @@
 						<strong id="switch-name"></strong>
 						<div id="switch-url" class="muted"></div>
 					</div>
-					<button id="switch-go">Add profile</button>
+					<button id="switch-go" class="primary">Add profile</button>
 				</div>
 				<h3>Settings</h3>
-				<label><input type="checkbox" id="s-login" /> Start Cerea when I log in</label>
-				<p class="muted">
+				<label class="check"
+					><input type="checkbox" id="s-login" /> Start Cerea when I log in</label
+				>
+				<p class="muted help">
 					Off by default. It opens the app, which then keeps galopin running if this computer is
 					paired.
 				</p>
