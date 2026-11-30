@@ -12,6 +12,16 @@ describe("process-gone log lines", () => {
 			describeRenderGone({ reason: "crashed", exitCode: 11 }, "https://a.test/p?token=x#f", "T1")
 		).toBe("Renderer gone: reason=crashed exitCode=11 page=https://a.test/p panelTab=T1");
 	});
+	it("adds the last CDP commands", () => {
+		expect(
+			describeRenderGone({ reason: "crashed", exitCode: 11 }, "about:blank", "T", [
+				"Page.enable",
+				"Runtime.enable",
+			])
+		).toBe(
+			"Renderer gone: reason=crashed exitCode=11 page=about:… panelTab=T lastCdp=Page.enable,Runtime.enable"
+		);
+	});
 	it("says when the page is not a panel tab", () => {
 		expect(describeRenderGone({ reason: "oom", exitCode: 0 }, "", undefined)).toBe(
 			"Renderer gone: reason=oom exitCode=0 page=(none) (not a panel tab)"

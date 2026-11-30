@@ -12,10 +12,15 @@ export interface GoneDetails {
 }
 
 /** `render-process-gone`: the page's URL (credentials and query stripped) and the panel tab it is. */
-export function describeRenderGone(d: GoneDetails, url: string, tabId?: string): string {
+export function describeRenderGone(
+	d: GoneDetails,
+	url: string,
+	tabId?: string,
+	recent: string[] = []
+): string {
 	return `Renderer gone: reason=${d.reason} exitCode=${d.exitCode} page=${safeUrl(url)}${
 		tabId ? ` panelTab=${tabId}` : " (not a panel tab)"
-	}`;
+	}${recent.length ? ` lastCdp=${recent.join(",")}` : ""}`;
 }
 
 /** `child-process-gone`: the process type (GPU, Utility, ...) with its service name if it has one. */

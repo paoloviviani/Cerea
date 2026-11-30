@@ -1520,9 +1520,17 @@ function lockDownWebContents(): void {
 	});
 	// A page, the GPU or a utility process that dies is logged with why: "Target crashed" in the
 	// browser panel is otherwise silent.
-	app.on("render-process-gone", (_e, wc, details) =>
-		line(describeRenderGone(details, wc.isDestroyed() ? "" : wc.getURL(), panel?.tabIdOf(wc)))
-	);
+	app.on("render-process-gone", (_e, wc, details) => {
+		const tab = panel?.tabIdOf(wc);
+		line(
+			describeRenderGone(
+				details,
+				wc.isDestroyed() ? "" : wc.getURL(),
+				tab,
+				panel?.recentCommands(tab)
+			)
+		);
+	});
 	app.on("child-process-gone", (_e, details) => line(describeChildGone(details)));
 }
 

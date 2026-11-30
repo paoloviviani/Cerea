@@ -42,8 +42,13 @@ class ElectronPage implements PageTarget {
 		readonly wc: WebContents
 	) {}
 
+	/** The last CDP methods sent to this page, newest last: what the page was doing when it died. */
+	readonly recent: string[] = [];
+
 	send(method: string, params: Json, childSession?: string): Promise<unknown> {
 		if (!this.attached) return Promise.reject(new Error("Target closed"));
+		this.recent.push(method);
+		if (this.recent.length > 12) this.recent.shift();
 		return this.wc.debugger.sendCommand(method, params, childSession);
 	}
 	onEvent(cb: (m: string, p: Json, s?: string) => void): () => void {
@@ -250,6 +255,10 @@ export class BrowserPanel implements TargetHost {
 	/** The tab id of a panel page's web contents, if it is one (for the log). */
 	tabIdOf(wc: WebContents): string | undefined {
 		return [...this.tabs.values()].find((t) => t.page.wc === wc)?.page.id;
+	}
+	/** The last CDP methods sent to a tab (for the crash log). */
+	recentCommands(id: string | undefined): string[] {
+		return (id && this.tabs.get(id)?.page.recent.slice()) || [];
 	}
 
 	private isShown(id: string): boolean {
