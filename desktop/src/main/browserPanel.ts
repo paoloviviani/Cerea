@@ -333,8 +333,11 @@ export class BrowserPanel implements TargetHost {
 			})();
 			this.shield.setVisible(true);
 			this.shield.setBounds(this.rect);
-			// Always the topmost child, above the active tab.
-			this.win.contentView.addChildView(this.shield);
+			// Always the topmost child, above the active tab. Added only when it is not already on
+			// top: re-adding it reorders the native views, and doing that while a tab's renderer is
+			// starting (a new tab is made as the task begins) is a change under a starting page.
+			const kids = this.win.contentView.children;
+			if (kids[kids.length - 1] !== this.shield) this.win.contentView.addChildView(this.shield);
 		} else this.shield?.setVisible(false);
 		this.scheduleIdle();
 	}
@@ -430,7 +433,12 @@ export class BrowserPanel implements TargetHost {
 		const tab: Tab = { page, view };
 		this.tabs.set(id, tab);
 		view.setVisible(false);
-		this.win.contentView.addChildView(view);
+		// A new tab goes below the shield (when there is one), so the shield stays on top without
+		// being moved again while this tab starts.
+		const kids = this.win.contentView.children;
+		const at = this.shield ? kids.indexOf(this.shield) : -1;
+		if (at >= 0) this.win.contentView.addChildView(view, at);
+		else this.win.contentView.addChildView(view);
 		// Navigation: web pages only. A popup becomes a tab of the panel (so the runtime sees it).
 		const block = (e: { preventDefault(): void }, to: string) => {
 			if (guardPanel(to) !== "allow") e.preventDefault();
