@@ -350,6 +350,18 @@ async function hook(cmd, tag) {
 		await new Promise((r) => setTimeout(r, 100));
 	}
 }
+// Wait for a condition with a deadline instead of a fixed sleep: the app does these things
+// asynchronously (a new tab exists only once its blank page has committed), and a slow runner
+// (macOS) takes longer than any sleep chosen on a fast one. Returns the last value of `read`.
+async function until(read, ok, what, ms = 20_000) {
+	const start = Date.now();
+	for (;;) {
+		const v = await read();
+		if (ok(v)) return v;
+		if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`);
+		await new Promise((r) => setTimeout(r, 100));
+	}
+}
 // The fake Cerea sets the session cookie (HttpOnly) the window browser derives its key from; the
 // isolation checks below are about the cookies the test sets itself.
 const own = (list) =>
@@ -744,8 +756,11 @@ try {
 		"an action while the user drives must not run"
 	);
 	await hook(`usernav ${fx.base}/staff`);
-	await new Promise((r) => setTimeout(r, 1500));
-	const userTabs = await hook("tabs", "TABS");
+	const userTabs = await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.some((x) => x.url.includes("/staff")),
+		"the user's /staff tab"
+	);
 	assert.ok(
 		userTabs.some((t) => t.url.includes("/staff")),
 		"the user can browse while they drive"
@@ -758,8 +773,11 @@ try {
 	setTimeout(() => void hook("control agent"), 300);
 	const back = await call("control", { wait: true });
 	assert.equal(back.structuredContent.state, "agent", "control waits for the hand-back");
-	await new Promise((r) => setTimeout(r, 1500));
-	const after = (await call("tabs")).structuredContent.tabs;
+	const after = await until(
+		async () => (await call("tabs")).structuredContent.tabs,
+		(t) => t.some((x) => x.url.includes("/staff") && x.mine === false),
+		"the user's pages as tabs after hand-back"
+	).catch(async () => (await call("tabs")).structuredContent.tabs);
 	assert.ok(
 		after.some((t) => t.url.includes("/staff") && t.mine === false),
 		"after hand-back the pages are the user's tabs"
@@ -772,8 +790,11 @@ try {
 	const uiAway = await hook("ui", "UI");
 	assert.equal(uiAway.homeHidden, false, "the Home button is shown away from home");
 	await hook("uiclick nav-home");
-	await new Promise((r) => setTimeout(r, 1500));
-	const homedTabs = await hook("tabs", "TABS");
+	const homedTabs = await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.some((x) => x.active && x.url === `${address}/chat`),
+		"the active tab at home"
+	).catch(() => hook("tabs", "TABS"));
 	assert.ok(
 		homedTabs.some((t) => t.active && t.url === `${address}/chat`),
 		`the Home button navigated the active tab home: ${JSON.stringify(homedTabs)}`
@@ -794,8 +815,11 @@ try {
 		"uieval document.querySelector('#tabs .tab.active .tab-close').click(); return 1",
 		"UIEVAL"
 	);
-	await new Promise((r) => setTimeout(r, 1000));
-	const afterClose = await hook("tabs", "TABS");
+	const afterClose = await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.length === beforeClose.length - 1,
+		"the cross to close one tab"
+	).catch(() => hook("tabs", "TABS"));
 	assert.equal(afterClose.length, beforeClose.length - 1, "the cross closed one tab");
 	assert.ok(!afterClose.some((t) => t.id === closing.id), "the closed tab is gone");
 	step("each browser tab has a close cross, and it closes that tab");
@@ -1254,8 +1278,11 @@ try {
 	await hook("show");
 	await hook(`usernav ${fx.base}/form`);
 	await hook(`usernav ${fx.base}/staff`);
-	await new Promise((r) => setTimeout(r, 1500));
-	assert.ok((await hook("tabs", "TABS")).length >= 2, "two tabs are open before closing");
+	await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.length >= 2,
+		"two tabs before closing"
+	);
 	const exited = new Promise((resolve) =>
 		app.once("exit", (code, signal) => resolve({ code, signal }))
 	);
