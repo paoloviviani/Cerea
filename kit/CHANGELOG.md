@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- Desktop app: a page, the GPU or a helper process that crashes or stops answering is now written to the app log with its reason and exit code.
+- Desktop app: a page, the GPU or a helper process that crashes or stops answering is now written to the app log with its reason and exit code. A new browser tab is laid out before the runtime attaches to it.
 
 ## v0.67.12 — 2026-11-30
 
