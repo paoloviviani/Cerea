@@ -315,7 +315,11 @@ export class BrowserPanel implements TargetHost {
 				// order): nothing to lay out for it.
 			}
 		}
-		const shield = this.rect.visible && this.control.mode === "agent" && this.control.agentBusy;
+		const shield =
+			this.rect.visible &&
+			this.control.mode === "agent" &&
+			this.control.agentBusy &&
+			!process.env.CEREA_DEBUG_NO_SHIELD; // TEMP experiment
 		if (shield) {
 			// Made on first need: a view is a renderer process, and most sessions never need this one.
 			this.shield ??= (() => {

@@ -158,6 +158,7 @@ jobs:
         env:
           SMOKE_IDLE_SECONDS: 10
           ELECTRON_ENABLE_LOGGING: 1
+          CEREA_DEBUG_NO_SHIELD: 1
           SMOKE_SHOTS: ${{ runner.temp }}/smoke-shots
         run: node scripts/smoke.mjs
       - uses: actions/upload-artifact@v4
