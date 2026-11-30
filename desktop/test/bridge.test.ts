@@ -55,7 +55,10 @@ class FakeHost implements TargetHost {
 	close(id: string) {
 		this.pages = this.pages.filter((p) => p.id !== id);
 	}
-	activate() {}
+	activated: string[] = [];
+	activate(id: string) {
+		this.activated.push(id);
+	}
 	onTargetCreated(cb: (t: PageTarget) => void) {
 		this.created.push(cb);
 		return () => {};
@@ -63,8 +66,13 @@ class FakeHost implements TargetHost {
 	onTargetDestroyed() {
 		return () => {};
 	}
-	setDownloadDir() {}
-	onDownload(_cb: (d: DownloadEvent) => void) {
+	downloadDirs: (string | null)[] = [];
+	setDownloadDir(dir: string | null) {
+		this.downloadDirs.push(dir);
+	}
+	downloadCbs: ((d: DownloadEvent) => void)[] = [];
+	onDownload(cb: (d: DownloadEvent) => void) {
+		this.downloadCbs.push(cb);
 		return () => {};
 	}
 	bounds() {
@@ -599,5 +607,62 @@ describe("two runtimes on one panel", () => {
 		bridge.connect(own.t);
 		expect(own.closed).toEqual([]);
 		expect(control.recentlyRefused(1000)).toBe(false);
+	});
+
+	it("shows the page the runtime makes, so it has a viewport to click in", async () => {
+		const { host, call } = rig();
+		const made = await call("Target.createTarget", { url: "about:blank" });
+		const targetId = (made.result as { targetId: string }).targetId;
+		expect(host.activated).toEqual([targetId]);
+		// A tab that was only listed or attached is not brought forward.
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		expect(host.activated).toEqual([targetId]);
+	});
+
+	it("tells the runtime about a download: when it starts, how far it is, and that it is done", async () => {
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		await call("Browser.setDownloadBehavior", { behavior: "deny" });
+		expect(host.downloadDirs.at(-1)).toBeNull();
+		let report: (
+			received: number,
+			total: number,
+			state: "inProgress" | "completed" | "canceled"
+		) => void = () => {};
+		for (const cb of host.downloadCbs) {
+			cb({
+				guid: "g1",
+				url: "https://site.example/invoice.pdf",
+				suggestedFilename: "invoice.pdf",
+				frameId: "F1",
+				progress: (cb2) => {
+					report = cb2;
+				},
+			});
+		}
+		report(10, 100, "inProgress");
+		report(100, 100, "completed");
+		const events = out.filter(
+			(m) => typeof m.method === "string" && m.method.startsWith("Browser.download")
+		);
+		expect(events).toEqual([
+			{
+				method: "Browser.downloadWillBegin",
+				params: {
+					frameId: "F1",
+					guid: "g1",
+					url: "https://site.example/invoice.pdf",
+					suggestedFilename: "invoice.pdf",
+				},
+			},
+			{
+				method: "Browser.downloadProgress",
+				params: { guid: "g1", totalBytes: 100, receivedBytes: 10, state: "inProgress" },
+			},
+			{
+				method: "Browser.downloadProgress",
+				params: { guid: "g1", totalBytes: 100, receivedBytes: 100, state: "completed" },
+			},
+		]);
 	});
 });

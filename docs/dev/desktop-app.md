@@ -570,6 +570,18 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
 - **The panel**: at most 20 tabs, five popups in ten seconds, a popup opens in the background; a
   download is saved silently only while the runtime has just asked for one, and is otherwise
   Electron's usual save dialog.
+- **Downloads from the panel into a chat** are exercised end to end by the smoke (an approved
+  click on a download link, `invoice.pdf` arrives byte for byte; unapproved, the click is refused
+  by the runtime) and by `bridge.test.ts` (the download events). The app saves the file as
+  `<runtime's private directory>/<guid>` (the directory passed `downloadDirOk` and
+  `downloadDirSafe` when the runtime set it, so a page-chosen name never reaches a path), never
+  opens it, and the runtime hands it to Cerea through `download`, where it becomes a conversation
+  file. The runtime's own on-disk name is cut to 100 characters of the page's name. The practical
+  size limit is what one `download` result can carry, about 2.7 MB (`DOWNLOAD_WIRE_BUDGET`, the
+  result travels twice); a larger file is reported as not saved, with the reason.
+- **The runtime's page is the shown tab.** `Target.createTarget` activates the tab it makes (a
+  background tab has no room in the panel, so its page has no viewport and a click on it fails
+  with "element is outside of the viewport"). A tab the user or a page opens is not activated.
 - **The debugging surface is closed**: no remote-debugging switch is set; the runtime bridge is
   the only door and is described above.
 - galopin runs with the user's own privileges, as today; the app adds no new ones.
@@ -635,9 +647,8 @@ failure there never fails the Cerea release; rerun the script.
   (Terminal.app through AppleScript; on Linux the first of x-terminal-emulator, gnome-terminal,
   konsole, xfce4-terminal, kitty, alacritty, xterm). `node-pty` is a native module per platform
   and Electron ABI; it is a packaging project of its own.
-- Auto-update, Windows, downloads from the panel into a chat (the bridge implements the
-  download events, and no test exercises them yet), file uploads from the panel (the runtime
-  refuses file choosers in any case).
+- Auto-update, Windows, file uploads from the panel (the runtime refuses file choosers in any
+  case).
 - The installer-less macOS first-open flow.
 
 The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,

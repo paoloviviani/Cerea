@@ -46,7 +46,10 @@ const { Client } = await import(rtRequire.resolve("@modelcontextprotocol/sdk/cli
 const { StdioClientTransport } = await import(
 	rtRequire.resolve("@modelcontextprotocol/sdk/client/stdio.js")
 );
-const { startFixtures } = await import(join(rtDir, "test", "fixtures.ts"));
+const { startFixtures, INVOICE_PDF } = await import(join(rtDir, "test", "fixtures.ts"));
+// The runtime's own classifier and signer: the smoke plays Cerea and issues the approvals a user would give.
+const { actionDigest } = await import(join(rtDir, "src", "classifier.ts"));
+const { signGrant } = await import(join(rtDir, "src", "grants.ts"));
 
 // A space in the app's data path, as on every Mac ("Application Support"): v0.67.2 shipped a
 // browser that could not reach its own panel there. Not in TMPDIR itself: xvfb-run keeps its X
@@ -626,6 +629,9 @@ try {
 	}
 
 	// 3. the browser panel, driven by browser-runtime over the bridge
+	const rtKey = Buffer.from("smoke-runtime-approval-key-32byt");
+	const rtKeyFile = join(tmp, "rt-key");
+	writeFileSync(rtKeyFile, rtKey.toString("base64url"), { mode: 0o600 });
 	rt = new Client({ name: "smoke", version: "1" });
 	await rt.connect(
 		new StdioClientTransport({
@@ -636,6 +642,8 @@ try {
 				endpointFile,
 				"--state-dir",
 				join(tmp, "rtstate"),
+				"--key-file",
+				rtKeyFile,
 				"--pace",
 				"off",
 			],
@@ -823,6 +831,55 @@ try {
 	assert.equal(afterClose.length, beforeClose.length - 1, "the cross closed one tab");
 	assert.ok(!afterClose.some((t) => t.id === closing.id), "the closed tab is gone");
 	step("each browser tab has a close cross, and it closes that tab");
+
+	// downloads and uploads through the real panel, each commit approved by a grant signed as Cerea would
+	{
+		const grantFor = (snap, action, id) => {
+			const element =
+				"ref" in action && action.ref ? snap.elements.find((e) => e.ref === action.ref) : undefined;
+			const digest = actionDigest(action, { element, currentUrl: snap.url });
+			const exp = Date.now() + 60_000;
+			return { index: 0, id, digest, exp, sig: signGrant(rtKey, id, digest, exp) };
+		};
+		const start = async (path) => {
+			const o = await call("open", { url: `${fx.base}${path}` });
+			assert.ok(!o.isError, JSON.stringify(o.content));
+			assert.ok(!(await call("resume", { token: o.structuredContent.token })).isError);
+			const s = await call("snapshot");
+			assert.ok(!s.isError, JSON.stringify(s.content));
+			return s.structuredContent;
+		};
+		const snap = await start("/invoices");
+		const link = snap.elements.find((e) => e.name === "Download invoice");
+		assert.ok(link?.download, "the link is marked as a download");
+		const click = { type: "click", ref: link.ref };
+		const refused = await call("act", { actions: [click] });
+		assert.equal(
+			refused.structuredContent.results[0].refused,
+			"approval_required",
+			"a download is a commit: refused without an approval"
+		);
+		assert.deepEqual((await call("download", {})).structuredContent.files, [], "nothing was saved");
+		const grant = grantFor(snap, click, "smoke-approval-download");
+		const res = await call("act", { actions: [click], approvals: [grant] });
+		assert.equal(res.structuredContent.results[0].ok, true, JSON.stringify(res.structuredContent));
+		assert.deepEqual(res.structuredContent.downloads, [
+			{ name: "invoice.pdf", mime: "application/pdf", actionIndex: 0, grantId: grant.id },
+		]);
+		const got = (await call("download", {})).structuredContent.files;
+		assert.equal(got.length, 1);
+		assert.equal(got[0].name, "invoice.pdf");
+		assert.equal(got[0].size, INVOICE_PDF.length);
+		assert.deepEqual(Buffer.from(got[0].base64, "base64"), INVOICE_PDF, "the bytes arrive intact");
+		assert.deepEqual(
+			(await call("download", {})).structuredContent.files,
+			[],
+			"taking the files clears them"
+		);
+		step(
+			"downloads: an approved click on a download link reaches the runtime as invoice.pdf, byte for byte; unapproved, it is refused"
+		);
+	}
 
 	await call("end_task", {});
 	// The raw clients below stand in for other runtimes, and the bridge refuses a second runtime while

@@ -38,7 +38,9 @@ page at a given address. Browser use _acts_.
   start address the chat asked the browser to open, and a site the administrator
   trusts (the allowed list); a file a page started by itself is dropped and said so. Files a privacy rule withholds stay
   withheld: they are listed, reported as withheld, and no tool can read them.
-  Audio downloads are not transcribed.
+  Audio downloads are not transcribed. A file can be about 2.7 MB at most; a larger one is
+  listed as not saved, with that reason. This holds in the desktop app's browser too: you
+  approve the click on the download link, and the file appears in the chat's files.
 - **Stop works.** Stopping the turn stops the browsing agent, and the card shows
   that you stopped it.
 

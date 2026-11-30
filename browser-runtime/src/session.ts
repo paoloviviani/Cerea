@@ -1354,7 +1354,8 @@ export class BrowserSession {
 	private async capture(download: Download): Promise<void> {
 		const name = safeFileName(download.suggestedFilename());
 		const dir = this.downloadDir!;
-		const path = join(dir, `${(this.downloadSeq += 1)}-${name}`);
+		// The name on disk is cut short: a long page-chosen name must not outgrow the file system's limit.
+		const path = join(dir, `${(this.downloadSeq += 1)}-${name.slice(-100)}`);
 		const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
 		// Playwright reports no response for a download, so its announced size and type are asked
 		// of the server with a HEAD (same cookies, short timeout); a server that will not say is
