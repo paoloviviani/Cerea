@@ -1,7 +1,8 @@
 # The Cerea desktop app (Electron, desktop/). Builds a Linux AppImage and deb and an unsigned
 # macOS zip (arm64 and x64) on pushes and pull requests that touch the app. It publishes nothing itself:
 # the artifacts are attached to the run (kept 90 days, the maximum) and scripts/release/desktop-assets.sh
-# attaches them to each Cerea release. See docs/dev/desktop-app.md.
+# attaches them to each Cerea release. The smoke test runs on Linux under Xvfb (check) and on a macOS
+# runner (smoke-macos). See docs/dev/desktop-app.md.
 name: desktop
 
 on:
@@ -121,6 +122,46 @@ jobs:
           path: |
             desktop/release/*.AppImage
             desktop/release/*.deb
+
+  # The desktop smoke on a Mac: the tray (menu-bar) icon, the window closing without quitting, the
+  # startup dialogs about old LaunchAgents (in the smoke's temp HOME), and the window browser.
+  smoke-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            browser-runtime/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: npm ci
+      - run: npm ci
+        working-directory: browser-runtime
+      - run: npm run galopin:build
+      - run: npm run build
+      - name: Smoke test on macOS (tray, dialogs, window browser, idle CPU)
+        timeout-minutes: 15
+        env:
+          SMOKE_IDLE_SECONDS: 10
+          SMOKE_SHOTS: ${{ runner.temp }}/smoke-shots
+        run: node scripts/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-macos-shots
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/smoke-shots
 
   macos:
     needs: check

@@ -38,6 +38,8 @@ export interface TestHookDeps {
 	currentLayout(): Layout;
 	currentProfile(): Profile | undefined;
 	store(): Store;
+	/** The one-time startup dialogs asked so far, with the answer the test gave. */
+	dialogs(): { message: string; response: number }[];
 	panelUi(): { open: boolean; pane: Pane };
 	endpoints(): (string | null)[];
 	galopinAvailable(): boolean;
@@ -108,6 +110,15 @@ export function testHooks(deps: TestHookDeps): void {
 						`HTTPONLY ${JSON.stringify({ value: read?.value, httpOnly: read?.httpOnly, page: seen })}\n`
 					);
 				})();
+			} else if (cmd === "dialogs") {
+				const st = deps.store();
+				write(
+					`DIALOGS ${JSON.stringify({
+						asked: deps.dialogs(),
+						servicePrompt: st.servicePrompt ?? null,
+						connectorPrompt: st.connectorPrompt ?? null,
+					})}\n`
+				);
 			} else if (cmd === "winbrowser")
 				write(
 					`WINBROWSER ${JSON.stringify({ available: !!deps.windowBrowser()?.available, running: !!deps.windowBrowser()?.running })}\n`

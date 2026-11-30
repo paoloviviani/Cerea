@@ -1,12 +1,20 @@
-// Starts the real app under xvfb (run through `npm run smoke`, which wraps this in xvfb-run) and
-// checks its three parts: the Cerea window, the galopin panel, and the browser panel driven by
-// browser-runtime over the bridge. Then it measures idle CPU, visible and hidden.
+// Starts the real app and checks its three parts: the Cerea window, the galopin panel, and the browser
+// panel driven by browser-runtime over the bridge. Then it measures idle CPU, visible and hidden, and
+// closes the window.
+//
+// Linux: run through `npm run smoke` (xvfb-run wraps this; there is no tray unless the desktop has a
+// StatusNotifier host, so the no-tray path is checked). macOS (the GitHub macOS runner, `smoke-macos`
+// in .github/workflows/desktop.yml): run `node scripts/smoke.mjs` directly, on the runner's GUI
+// session. A Mac always has the menu-bar icon, so the tray checks run and must find it, and the
+// startup dialogs about a LaunchAgent left by the old service and connector are checked in the
+// smoke's own temp HOME.
 //
 //   SMOKE_IDLE_SECONDS   length of each idle measurement (default 60)
 //   IDLE_BUDGET_PERCENT  the hidden-window average CPU must stay under this (default 1)
+//   SMOKE_REQUIRE_SANDBOX  Linux only: refuse to run without the setuid renderer sandbox helper
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,6 +26,7 @@ const upWaiters = new Map();
 const downWaiters = [];
 const downQueue = [];
 const here = import.meta.dirname;
+const MAC = process.platform === "darwin";
 const root = join(here, "..");
 const rtDir = join(root, "..", "browser-runtime");
 const IDLE_S = Number(process.env.SMOKE_IDLE_SECONDS ?? 60);
@@ -35,9 +44,21 @@ const { startFixtures } = await import(join(rtDir, "test", "fixtures.ts"));
 // authority file there and cannot take a space.
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "cerea desktop smoke-"));
 const home = join(tmp, "home");
-const userData = join(tmp, "userdata");
+// On a Mac the app's data is under "Application Support", as on every real Mac.
+const userData = MAC ? join(tmp, "Application Support", "Cerea") : join(tmp, "userdata");
 mkdirSync(home, { recursive: true });
 mkdirSync(userData, { recursive: true });
+if (MAC) {
+	// Stand-ins for what an older install left in the user's LaunchAgents: the app asks once about each.
+	// Only the smoke's temp HOME is touched (the app reads the same home through os.homedir()).
+	const agents = join(home, "Library", "LaunchAgents");
+	mkdirSync(agents, { recursive: true });
+	for (const label of ["org.cerea.galopin", "org.cerea.connector"])
+		writeFileSync(
+			join(agents, `${label}.plist`),
+			`<?xml version="1.0"?>\n<plist version="1.0"/>\n`
+		);
+}
 
 // A stand-in Cerea: what the app asks a server before it trusts it, and a page to show.
 const fake = http.createServer((req, res) => {
@@ -252,17 +273,27 @@ const sandboxHelper = join(
 	dirname(createRequire(join(root, "package.json"))("electron")),
 	"chrome-sandbox"
 );
-const sandboxed = (() => {
-	try {
-		const st = statSync(sandboxHelper);
-		return st.uid === 0 && (st.mode & 0o4000) !== 0;
-	} catch {
-		return false;
-	}
-})();
-if (process.env.SMOKE_REQUIRE_SANDBOX === "1" && !sandboxed)
+// On a Mac there is no setuid helper: the renderer sandbox is Apple's (seatbelt), and the app runs
+// with it on, as an installed app does.
+const sandboxed = MAC
+	? true
+	: (() => {
+			try {
+				const st = statSync(sandboxHelper);
+				return st.uid === 0 && (st.mode & 0o4000) !== 0;
+			} catch {
+				return false;
+			}
+		})();
+if (!MAC && process.env.SMOKE_REQUIRE_SANDBOX === "1" && !sandboxed)
 	throw new Error(`SMOKE_REQUIRE_SANDBOX=1, but ${sandboxHelper} is not root-owned with mode 4755`);
-console.log(sandboxed ? "renderer sandbox: on" : "renderer sandbox: off (--no-sandbox)");
+console.log(
+	MAC
+		? "renderer sandbox: on (macOS seatbelt)"
+		: sandboxed
+			? "renderer sandbox: on"
+			: "renderer sandbox: off (--no-sandbox)"
+);
 const app = spawn(
 	electron,
 	[".", ...(sandboxed ? [] : ["--no-sandbox"]), "--disable-gpu", "--force-device-scale-factor=1"],
@@ -365,6 +396,7 @@ try {
 	// checked instead, at the end). The app's own report of hasTray decides which path runs.
 	const tr = await hook("tray", "TRAY");
 	const trayInfo = await hook("galopininfo", "GINFO");
+	if (MAC) assert.equal(tr.exists, true, "a Mac always has the menu-bar icon");
 	if (tr.exists) {
 		assert.equal(trayInfo.trayNote, undefined, "a tray exists: no note about a missing icon");
 		assert.ok(tr.items.includes("Open Cerea"), "the tray menu has Open Cerea");
@@ -378,6 +410,32 @@ try {
 			`no tray: the galopin info says why closing quits: ${JSON.stringify(trayInfo.trayNote)}`
 		);
 		step(`no tray icon on this desktop: the galopin tab says so (${trayInfo.trayNote})`);
+	}
+
+	// 1d. macOS: the startup dialogs about the LaunchAgents left in the temp HOME. Each is asked once,
+	// at start, and the test's answer ("Keep it") is recorded in the store (and so in config.json).
+	if (MAC) {
+		const d = await hook("dialogs", "DIALOGS");
+		const asked = (re) => d.asked.filter((x) => re.test(x.message));
+		assert.equal(
+			asked(/background galopin service/).length,
+			1,
+			`the service dialog, once: ${JSON.stringify(d.asked)}`
+		);
+		assert.equal(
+			asked(/connector app is retired/).length,
+			1,
+			`the connector dialog, once: ${JSON.stringify(d.asked)}`
+		);
+		assert.equal(d.asked.length, 2, `only the two dialogs were asked: ${JSON.stringify(d.asked)}`);
+		assert.equal(d.servicePrompt, "kept", "the service answer is recorded");
+		assert.equal(d.connectorPrompt, "kept", "the connector answer is recorded");
+		const saved = JSON.parse(readFileSync(join(userData, "config.json"), "utf8"));
+		assert.equal(saved.servicePrompt, "kept", "the service answer is saved in config.json");
+		assert.equal(saved.connectorPrompt, "kept", "the connector answer is saved in config.json");
+		step(
+			"macOS startup dialogs: the background service and the connector were each asked once, and kept"
+		);
 	}
 
 	// 2. galopin panel: the real binary, a temp HOME

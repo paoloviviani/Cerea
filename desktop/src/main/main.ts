@@ -1262,10 +1262,21 @@ async function removeService(): Promise<void> {
 	}
 }
 
+/**
+ * The one-time dialogs asked in a test run (the smoke reads them): what was asked, and the button
+ * the test answered with (CEREA_DESKTOP_TEST_DIALOG, default 1: "Keep it"; nothing is removed).
+ */
+const testDialogs: { message: string; response: number }[] = [];
+
 /** Runs a dialog with the window as its parent when there is one (a start with no window has none). */
 async function askDialog(
 	options: Electron.MessageBoxOptions
 ): Promise<Electron.MessageBoxReturnValue> {
+	if (TEST) {
+		const response = Number(process.env.CEREA_DESKTOP_TEST_DIALOG ?? 1);
+		testDialogs.push({ message: String(options.message), response });
+		return { response, checkboxChecked: !!options.checkboxChecked };
+	}
 	return win && !win.isDestroyed()
 		? dialog.showMessageBox(win, options)
 		: dialog.showMessageBox(options);
@@ -1278,9 +1289,8 @@ async function askDialog(
  */
 async function askAboutService(force = false): Promise<void> {
 	if (
-		TEST ||
-		(!force &&
-			!serviceNoticeDue({ installed: galopin.serviceInstalled(), answered: !!store.servicePrompt }))
+		!force &&
+		!serviceNoticeDue({ installed: galopin.serviceInstalled(), answered: !!store.servicePrompt })
 	)
 		return;
 	const r = await askDialog({
@@ -1317,7 +1327,6 @@ async function askAboutService(force = false): Promise<void> {
  * installed (as the service question does). "Keep it" is remembered.
  */
 async function askAboutConnector(): Promise<void> {
-	if (TEST) return;
 	const home = homedir();
 	const found = connectorFound(home, existsSync);
 	const list = [...(found.plist ? [found.plist] : []), ...found.apps];
@@ -1673,6 +1682,7 @@ else {
 				currentLayout,
 				currentProfile: cur,
 				store: () => store,
+				dialogs: () => testDialogs.slice(),
 				panelUi: () => panelUi,
 				endpoints: () => store.profiles.map((p) => bridgeServer?.endpointFile(p.id) ?? null),
 				galopinAvailable: () => galopin.available,
