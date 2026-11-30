@@ -162,6 +162,12 @@ case ":$PATH:" in
 	*":$dir:"*) ;;
 	*) printf 'Note: %s is not on your PATH; add it, or run %s/galopin directly.\n' "$dir" "$dir" ;;
 esac
+if [ -n "$oc_ready" ]; then
+	case ":$PATH:" in
+		*":$HOME/.opencode/bin:"*) ;;
+		*) printf 'Note: %s/.opencode/bin is not on your PATH, so typing opencode finds nothing. Run galopin launch opencode (wired to the gateway), or add this to your shell profile: export PATH="$HOME/.opencode/bin:$PATH"\n' "$HOME" ;;
+	esac
+fi
 if [ -n "$upgrade" ]; then
 	upgrade_finish
 	exit 0

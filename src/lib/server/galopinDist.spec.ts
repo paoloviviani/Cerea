@@ -207,6 +207,11 @@ describe("install.sh", () => {
 		expect(script).toContain("/etc/alpine-release");
 		expect(script).toContain('"$tmp/oc-x/opencode" --version');
 		expect(script).not.toContain("opencode.ai");
+		// ~/.opencode/bin is usually not on PATH: say so once, never edit a profile
+		expect(script).toContain('*":$HOME/.opencode/bin:"*) ;;');
+		expect(script).toContain("galopin launch opencode (wired to the gateway)");
+		expect(script).toContain('export PATH="$HOME/.opencode/bin:$PATH"');
+		expect(script).not.toMatch(/>>\s*"?\$HOME\/\.(profile|bashrc|zshrc)/);
 	});
 
 	it("has an --upgrade mode (also GALOPIN_UPGRADE=1) that stays POSIX sh and bash-free", () => {

@@ -151,6 +151,9 @@ func resolveOpencodeConfig(flagValue string, creds *credentials) (path, warning 
 		return flagValue, ""
 	}
 	if creds.OpencodeConfig == "" {
+		if e := creds.Engine; e == engineGoose || e == engineVibe {
+			return "", fmt.Sprintf("this machine's engine is %s, which has no opencode.json (enroll writes one only for --engine opencode), so an opencode started here has no pystino provider. Pass --opencode-config <path to an opencode.json>, or use 'galopin launch opencode', which builds its own for the launch.", e)
+		}
 		return "", "this machine was enrolled before enroll recorded where it wrote opencode.json, so the supervised opencode may have no pystino provider (the panel then lists no models). Re-run 'galopin enroll', or pass --opencode-config <path to the opencode.json enroll wrote>."
 	}
 	if _, err := os.Stat(creds.OpencodeConfig); err != nil {

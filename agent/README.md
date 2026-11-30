@@ -139,7 +139,9 @@ in.
 `--output` says otherwise, and records that file's absolute path in
 `credentials.json`. `run` reads it from there and hands it to opencode, so no
 flag is needed. A machine enrolled before the path was recorded gets a warning
-from `run`: re-run `enroll`, or pass `run --opencode-config PATH`.
+from `run`: re-run `enroll`, or pass `run --opencode-config PATH`. A machine
+enrolled with `--engine vibe` or `goose` has no opencode.json by design; `galopin
+launch opencode` builds a temporary one for the launch (removed afterwards).
 
 ### Using opencode yourself: `galopin launch opencode`
 

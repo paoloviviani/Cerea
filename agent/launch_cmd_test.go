@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -79,6 +80,7 @@ if [ "$1" = "--version" ]; then echo ` + version + `; exit 0; fi
     eval "echo \"$v=\${$v-<unset>}\""
   done
 } > ` + r.record + `
+while IFS= read -r l || [ -n "$l" ]; do echo "$l"; done < "$OPENCODE_CONFIG" > ` + r.record + `.cfg
 exit ` + string(rune('0'+exitCode)) + `
 `
 	if err := os.WriteFile(r.fakeBin, []byte(script), 0o755); err != nil {
@@ -254,3 +256,84 @@ func TestLaunchUnknownTool(t *testing.T) {
 }
 
 func itPortStr(p int) string { return strconv.Itoa(p) }
+
+// A machine enrolled with another engine records no opencode.json by design:
+// launch builds a temporary one from gateway discovery, pointed at its own
+// proxy, and removes it afterwards. The recorded file is left alone.
+func TestLaunchBuildsTempConfigWhenEngineIsNotOpencode(t *testing.T) {
+	r := newLaunchRig(t, 0, packaging.OpencodeVersion())
+	recorded := r.creds_.OpencodeConfig
+	before, err := os.ReadFile(recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.creds_.Engine, r.creds_.OpencodeConfig = engineVibe, ""
+	if err := saveCredentials(r.creds, r.creds_); err != nil {
+		t.Fatal(err)
+	}
+	if err := launchOpencode(context.Background(), r.opts()); err != nil {
+		t.Fatal(err)
+	}
+	rec := r.recorded(t)
+	var cfgPath string
+	for _, line := range strings.Split(rec, "\n") {
+		cfgPath = strings.TrimPrefix(line, "OPENCODE_CONFIG=")
+		if cfgPath != line {
+			break
+		}
+	}
+	if cfgPath == "" || cfgPath == "<unset>" || cfgPath == recorded {
+		t.Fatalf("OPENCODE_CONFIG = %q, want a temporary file", cfgPath)
+	}
+	cfg, err := os.ReadFile(r.record + ".cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"pystino"`, `"enabled_providers"`, `"@ai-sdk/openai-compatible"`, `"http://127.0.0.1:` + itPortStr(r.port) + `/v1"`} {
+		if !strings.Contains(string(cfg), want) {
+			t.Errorf("temporary config lacks %s:\n%s", want, cfg)
+		}
+	}
+	var parsed struct {
+		Provider map[string]struct {
+			Models map[string]json.RawMessage `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(cfg, &parsed); err != nil || len(parsed.Provider["pystino"].Models) == 0 {
+		t.Errorf("no discovered models in the temporary config (%v):\n%s", err, cfg)
+	}
+	if strings.Contains(string(cfg), r.creds_.ShimSecret) {
+		t.Errorf("temporary config carries the long-lived proxy secret")
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Errorf("temporary config still there after the launch: %v", err)
+	}
+	if after, _ := os.ReadFile(recorded); string(after) != string(before) {
+		t.Errorf("enroll's opencode.json was modified")
+	}
+}
+
+// A recorded path that no longer exists is an accurate, distinct error, not a
+// silent temporary config.
+func TestLaunchRecordedConfigGone(t *testing.T) {
+	r := newLaunchRig(t, 0, packaging.OpencodeVersion())
+	r.creds_.OpencodeConfig = filepath.Join(t.TempDir(), "gone.json")
+	if err := saveCredentials(r.creds, r.creds_); err != nil {
+		t.Fatal(err)
+	}
+	err := launchOpencode(context.Background(), r.opts())
+	if err == nil || !strings.Contains(err.Error(), "gone.json") || strings.Contains(err.Error(), "no opencode.json from enroll") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestResolveOpencodeConfigNamesTheEngine(t *testing.T) {
+	_, warn := resolveOpencodeConfig("", &credentials{Engine: engineVibe})
+	if !strings.Contains(warn, "engine is vibe") || strings.Contains(warn, "enrolled before") {
+		t.Errorf("warning = %q", warn)
+	}
+	_, err := refreshModels(context.Background(), &credentials{Engine: engineGoose}, nil)
+	if err == nil || !strings.Contains(err.Error(), "engine is goose") || strings.Contains(err.Error(), "enrolled before") {
+		t.Errorf("err = %v", err)
+	}
+}

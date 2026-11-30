@@ -324,9 +324,22 @@ func launchOpencode(ctx context.Context, opts launchOptions) error {
 		return err
 	}
 	logf, creds, stateDir, pol := ls.logf, ls.creds, ls.stateDir, ls.pol
+	// The opencode.json enroll recorded, when there is one. A machine whose
+	// engine is not opencode (vibe, goose) records none by design: launch then
+	// builds a temporary one below, like `launch vibe` does for its own config.
 	configPath, warning := resolveOpencodeConfig("", creds)
-	if configPath == "" {
-		return errors.New("no opencode.json from enroll to use: " + warning)
+	tempConfig := configPath == "" && creds.OpencodeConfig == ""
+	if configPath == "" && !tempConfig {
+		return errors.New(warning)
+	}
+	if tempConfig && creds.Mode == modeConnectors {
+		return errors.New("this machine was enrolled with --connectors-only: it has no proxy for opencode to use")
+	}
+	var models []gatewayModel
+	if tempConfig {
+		if models, err = ls.launchModels(ctx, opts.model); err != nil {
+			return err
+		}
 	}
 
 	bin, err := backendopencode.ResolveBin(opts.opencodeBin)
@@ -350,7 +363,23 @@ func launchOpencode(ctx context.Context, opts launchOptions) error {
 	// A private TMPDIR, never the supervised one: galopin run empties that on
 	// every start, which would pull opencode's libraries from under us.
 	tmp := filepath.Join(filepath.Dir(opencodeTmpDir(stateDir)), fmt.Sprintf("opencode-launch-%d", os.Getpid()))
-	defer removeAllWritable(tmp)
+	launchDir := tmp
+	if tempConfig {
+		// Never ~/.config/opencode and never the machine's state: a private
+		// file in this launch's own directory, removed with it (TMPDIR is a
+		// subdirectory: opencode's start empties it). It holds this launch's
+		// proxy secret, not the long-lived one.
+		if launchDir, err = launchTempDir(stateDir, "opencode"); err != nil {
+			return err
+		}
+		tmp = filepath.Join(launchDir, "tmp")
+		configPath, err = writeLaunchOpencodeConfig(launchDir, ls.shimAddr(), ls.toolSecret, models, pol.AllowFreeModels)
+		if err != nil {
+			removeAllWritable(launchDir)
+			return err
+		}
+	}
+	defer removeAllWritable(launchDir)
 	live := policy.NewLive(pol.Permission)
 	cfg := backendopencode.Config{
 		Bin:                 bin,
@@ -386,6 +415,26 @@ func launchOpencode(ctx context.Context, opts launchOptions) error {
 	logf("local opencode, billed to %s; not supervised by Cerea (no Plan/Ask/Auto, no review log)", billingLabel(creds))
 	logf("opencode asks before each tool call, in this terminal; galopin's own-state protections need galopin to answer and do not apply")
 	return runLaunched(ctx, "opencode", bin, backendopencode.LaunchArgs(cfg, opts.args), env)
+}
+
+// writeLaunchOpencodeConfig writes the opencode.json a launch uses when the
+// machine recorded none (its engine is not opencode): the same content enroll
+// would write (buildOpencodeConfig: the pystino provider and the discovered
+// chat models, gateway-only providers unless the machine allows free models),
+// pointed at this launch's proxy. It lives under dir/config and goes away with
+// dir.
+func writeLaunchOpencodeConfig(dir, shimAddr, secret string, models []gatewayModel, allowFreeModels bool) (string, error) {
+	cfgDir := filepath.Join(dir, "config")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		return "", err
+	}
+	cfg := buildOpencodeConfig(shimAddr, secret, models, false, allowFreeModels)
+	cfg.Permission = staticPermission()
+	path := filepath.Join(cfgDir, opencodeConfigFileName)
+	if err := writeOpencodeConfig(path, cfg); err != nil {
+		return "", fmt.Errorf("writing the temporary opencode config: %w", err)
+	}
+	return path, nil
 }
 
 // runLaunched runs the tool on the terminal until it exits and returns its exit
