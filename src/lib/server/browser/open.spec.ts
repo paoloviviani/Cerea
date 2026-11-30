@@ -166,6 +166,56 @@ describe("tabs and use_tab", () => {
 	});
 });
 
+describe("a page that refuses an anonymous automated browser", () => {
+	const HINT = "The site refused the page (HTTP 403). Suggest that the user signs in to it.";
+
+	it("never pauses the task; the model reads it and the result passes the hint on", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		runtime.raiseBlocked("http-403", HINT);
+		const model = scriptedModel([answerTurn("The site refused the page.")]);
+		let asked = 0;
+		const result = await runBrowseLoop(
+			{ goal: "look" },
+			{
+				runtime,
+				grantKey: FAKE_BROWSER_KEY,
+				complete: model.complete,
+				approve: async () => {
+					asked += 1;
+					return { verdict: "approved", id: "x" };
+				},
+				rules: { allow: [], deny: [] },
+				ceiling: "ask",
+				budgets,
+			}
+		);
+		expect(asked).toBe(0);
+		expect(result.stopped_reason).toBeUndefined();
+		expect(result.hint).toBe(HINT);
+	});
+
+	it("says nothing when the page is fine", async () => {
+		const runtime = new FakeBrowserRuntime(pages(), "home");
+		const result = await runBrowseLoop(
+			{ goal: "look" },
+			{
+				runtime,
+				grantKey: FAKE_BROWSER_KEY,
+				complete: scriptedModel([answerTurn("ok")]).complete,
+				approve: async () => ({ verdict: "approved", id: "x" }),
+				rules: { allow: [], deny: [] },
+				ceiling: "ask",
+				budgets,
+			}
+		);
+		expect(result.hint).toBeUndefined();
+	});
+
+	it("tells the model what to do in its prompt, and the browse tool tells the chat model about sign-in", () => {
+		expect(systemPrompt(budgets)).toContain("`blocked:`");
+	});
+});
+
 describe("verifications", () => {
 	it("pauses the task for the user, who solves it; the wait is not task time", async () => {
 		let clock = 1_000_000;

@@ -388,6 +388,27 @@ is reported (or after 2 s). The log line for the death is unchanged (`processGon
   `webContents.forcefullyCrashRenderer()`. It exists only behind the smoke's stdin
   (`CEREA_DESKTOP_TEST`), never as a runtime or app feature.
 
+### Sites that block anonymous browsers (hint, not evasion)
+
+Google Flights failed in the panel until the user signed in to Google there: Google blocks
+anonymous automated browsers. The app does **no fingerprint evasion of any kind** (no
+`navigator.webdriver` faking, no user-agent or client-hint changes, no stealth scripts, no fake
+`window.chrome`); `browser-runtime/test/blocked.test.ts` scans the runtime's sources for those.
+What it does is tell the truth, in two layers:
+
+- **Layer 1, words.** The `browse` tool's description says to suggest signing in to the site in
+  the desktop browser panel, or taking over, when a site refuses; the panel shows the same message
+  once per profile (`Profile.panelNoteSeen`, `AppState.panel.note`, the `panel:note-dismiss`
+  channel, `#panel-note`), until "Got it" is pressed.
+- **Layer 2, a structured field.** The runtime's snapshot and diff carry an optional
+  `blocked: {kind, hint}` (additive, optional; `contract.ts`): `unusual-traffic` (Google's
+  `/sorry/`), `captcha` (reCAPTCHA or hCaptcha), `interstitial` (Cloudflare "Just a moment..."),
+  `http-403`, `http-429`. Detection is read-only (`browser-runtime/src/blocked.ts`) and never pauses
+  a task, unlike `challenge`. The sub-agent's prompt tells it to stop and report it; the loop
+  returns the hint in `BrowseResult.hint`, which the chat model passes on. No ADR: an additive
+  optional field (the contract's rule is that an older reader strips it), with no change to a
+  security boundary or an approval.
+
 ## The chat drives the panel directly: the window browser (ADR 0122)
 
 The galopin path above needs a paired computer and galopin running. Since ADR 0122 the chat in the

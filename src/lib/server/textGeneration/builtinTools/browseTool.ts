@@ -230,6 +230,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 					"A tab the user allows stays lent to this chat: follow-up requests in the same chat continue in it without asking again, while it stays on the same site (for up to an hour after the last request); never pass its address as `start_url`. " +
 					"To only open or show the browser, with no task, set `open_only` to true (with `start_url` if the user gave an address): it opens the page and returns at once. " +
 					"Follow-up tasks in the same chat continue on the same page: the browser is left open after each task. " +
+					"Some sites (Google services, airlines, shops) block or degrade anonymous automated browsers: if a site refuses or shows an error, suggest that the user sign in to it in the desktop browser panel, or take over. " +
 					"A browsing agent does it on its own and returns only the outcome. It asks the user before anything that " +
 					"commits (paying, sending, deleting, downloading, leaving the site). It cannot see this conversation: put " +
 					"everything it needs in `goal`. " +

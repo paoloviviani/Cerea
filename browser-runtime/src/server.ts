@@ -240,6 +240,7 @@ export function createToolHandler(session: BrowserSession) {
 							url: snap.url,
 							title: snap.title,
 							...(snap.challenge ? { challenge: snap.challenge } : {}),
+							...(snap.blocked ? { blocked: snap.blocked } : {}),
 							navigated: true,
 							added: [],
 							changed: [],

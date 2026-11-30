@@ -70,6 +70,7 @@ import {
 	renameProfile,
 	saveStore,
 	setPanelWidth,
+	dismissPanelNote,
 	switchTo,
 	loadStore,
 	type Profile,
@@ -237,6 +238,7 @@ function appState(): AppState {
 			pane: panelUi.pane,
 			width: currentLayout().panelWidth,
 			working: control.working && !!cur(),
+			note: !!cur() && cur()!.panelNoteSeen !== true,
 		},
 		version: app.getVersion(),
 		packaged: app.isPackaged,
@@ -1084,6 +1086,13 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		placeCerea();
 	},
 	"panel:set": (change) => setPanel(change),
+	"panel:note-dismiss": () => {
+		const p = cur();
+		if (!p) return;
+		store = dismissPanelNote(store, p.id);
+		saveStore(app.getPath("userData"), store);
+		pushState();
+	},
 	"browser:open": ({ url }) => panel?.openForUser(url),
 	"browser:tab": ({ action, id }) =>
 		action === "activate" ? panel?.activate(id) : panel?.close(id),

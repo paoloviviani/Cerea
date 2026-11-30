@@ -72,6 +72,8 @@ export interface FakePage {
 	userTab?: boolean;
 	/** A bot check on this page: snapshot and diff carry it, and `act` refuses until it is solved. */
 	challenge?: { kind: string };
+	/** The page refuses an anonymous automated browser: snapshot and diff say so (it never blocks `act`). */
+	blocked?: { kind: string; hint: string };
 }
 
 /** The device key the fake runtime verifies grants with. */
@@ -176,6 +178,7 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 			text: elements.map(renderElement).join("\n"),
 			elements,
 			...(this.current.challenge ? { challenge: this.current.challenge } : {}),
+			...(this.current.blocked ? { blocked: this.current.blocked } : {}),
 		};
 	}
 
@@ -196,6 +199,11 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 	/** A bot check appears on the current page (tests). */
 	raiseChallenge(kind: string): void {
 		this.current.challenge = { kind };
+	}
+
+	/** The current page refuses an anonymous automated browser (tests). */
+	raiseBlocked(kind: string, hint: string): void {
+		this.current.blocked = { kind, hint };
 	}
 
 	/** The title of a page changes under the user (tests). */
@@ -228,6 +236,7 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 				text: snapshot.text,
 				snapshot,
 				...(this.current.challenge ? { challenge: this.current.challenge } : {}),
+				...(this.current.blocked ? { blocked: this.current.blocked } : {}),
 			};
 		}
 		const now = this.current.elements.map((e) => this.strip(e));
@@ -252,6 +261,7 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 			removed,
 			text: lines.length > 0 ? lines.join("\n") : "(no change)",
 			...(this.current.challenge ? { challenge: this.current.challenge } : {}),
+			...(this.current.blocked ? { blocked: this.current.blocked } : {}),
 		};
 	}
 

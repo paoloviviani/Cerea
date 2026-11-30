@@ -41,6 +41,7 @@ import {
 	type ApprovalGrant,
 	type BrowserAction,
 	type Diff,
+	type Blocked,
 	type Challenge,
 	type DownloadResult,
 	type EndTaskResult,
@@ -50,6 +51,7 @@ import {
 	type Snapshot,
 	type SnapshotElement,
 } from "./contract.ts";
+import { blockedLine, classifyBlocked, pageFacts, type PageFacts } from "./blocked.ts";
 import { ToolError } from "./errors.ts";
 import { pageExtract, shapeExtract, type ExtractOptions, type RawExtract } from "./extract.ts";
 import { playwrightKey } from "./keys.ts";
@@ -1322,6 +1324,16 @@ export class BrowserSession {
 			// Nothing is chosen: the chooser is dropped and the action is reported as failed.
 			this.chooserOpened = true;
 		});
+		// The status of the page's own response, for `blocked` (a 403 or 429 on the main document).
+		page.on("response", (response) => {
+			try {
+				if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+					this.mainResponse.set(page, { url: response.url(), status: response.status() });
+				}
+			} catch {
+				// a response of a page that is going away
+			}
+		});
 		page.on("download", (download) => {
 			const work = this.capture(download).catch((e) => {
 				if (process.env.CEREA_DEBUG) console.error("capture failed", e);
@@ -1351,6 +1363,7 @@ export class BrowserSession {
 	}
 
 	private crashNotice?: string;
+	private readonly mainResponse = new WeakMap<Page, { url: string; status: number }>();
 
 	/**
 	 * The error for the task's next command after its page crashed: said once, then the task can
@@ -1594,10 +1607,13 @@ export class BrowserSession {
 				`challenge: ${challenge.kind} (a human-verification step: the user solves it; never click it)`
 			);
 		}
+		const blocked = await this.detectBlocked(page);
+		if (blocked) header.push(blockedLine(blocked));
 		const snapshot: Snapshot = {
 			url,
 			title,
 			...(challenge ? { challenge } : {}),
+			...(blocked ? { blocked } : {}),
 			text: render(fitted, header),
 			elements: [...entries.values()].map((e) => e.element),
 			...(collapsed > 0 ? { collapsed } : {}),
@@ -1616,6 +1632,40 @@ export class BrowserSession {
 		} catch {
 			return undefined;
 		}
+	}
+
+	/**
+	 * Whether the page refuses or degrades an anonymous automated browser (Google's unusual traffic
+	 * page, a captcha frame, a Cloudflare check, an HTTP 403 or 429). Read-only: it looks, and says so.
+	 */
+	private async detectBlocked(page: Page): Promise<Blocked | undefined> {
+		const seen = this.mainResponse.get(page);
+		const status =
+			seen && urlWithoutFragment(seen.url) === urlWithoutFragment(page.url())
+				? seen.status
+				: undefined;
+		let facts: Omit<PageFacts, "status">;
+		try {
+			facts = (await Promise.race([
+				page.evaluate(pageFacts),
+				sleep(1_500).then(() => undefined),
+			])) ?? {
+				url: page.url(),
+				title: "",
+				frameSrcs: [],
+				captchaMarker: false,
+				cloudflareMarker: false,
+			};
+		} catch {
+			facts = {
+				url: page.url(),
+				title: "",
+				frameSrcs: [],
+				captchaMarker: false,
+				cloudflareMarker: false,
+			};
+		}
+		return classifyBlocked({ ...facts, ...(status !== undefined ? { status } : {}) });
 	}
 
 	/** What a task with no page yet sees: nothing is opened just to look at it. */
@@ -1671,6 +1721,7 @@ export class BrowserSession {
 				url: snapshot.url,
 				title: snapshot.title,
 				...(snapshot.challenge ? { challenge: snapshot.challenge } : {}),
+				...(snapshot.blocked ? { blocked: snapshot.blocked } : {}),
 				navigated: true,
 				added: [],
 				changed: [],
@@ -1720,10 +1771,12 @@ export class BrowserSession {
 		this.baseline = { ...before, entries: now.entries, textLines: now.textLines };
 		const { url, title } = now.snapshot;
 		const challenge = now.snapshot.challenge;
+		const blocked = now.snapshot.blocked;
 		return {
 			url,
 			title,
 			...(challenge ? { challenge } : {}),
+			...(blocked ? { blocked } : {}),
 			navigated: false,
 			added,
 			changed,
@@ -1732,6 +1785,7 @@ export class BrowserSession {
 				`<page-content untrusted="true">`,
 				`url: ${this.adopted.has(page) ? stripUserUrl(url) : url} (same page)`,
 				`title: ${JSON.stringify(title)}`,
+				...(blocked ? [blockedLine(blocked)] : []),
 				...(lines.length > 0 ? lines : ["(no change)"]),
 				`</page-content>`,
 			].join("\n"),

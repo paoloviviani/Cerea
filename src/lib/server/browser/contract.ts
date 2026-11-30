@@ -113,6 +113,17 @@ export type SnapshotElement = z.infer<typeof snapshotElementSchema>;
 export const challengeSchema = z.object({ kind: z.string().max(32) });
 export type Challenge = z.infer<typeof challengeSchema>;
 
+/**
+ * A page that refuses or degrades an anonymous automated browser, said as it is (ADR-free, additive:
+ * an older reader strips the field). Read-only: the runtime only reports it, and never clicks, solves
+ * or works around anything. `kind` is one of `captcha`, `unusual-traffic`, `interstitial`,
+ * `http-403`, `http-429` (a string, so a later runtime can add one); `hint` is one short sentence for
+ * the model to pass on to the user (sign in to the site in the desktop browser panel, or take over).
+ * Unlike `challenge`, it never pauses the task: the model reads it and tells the user.
+ */
+export const blockedSchema = z.object({ kind: z.string().max(32), hint: z.string().max(400) });
+export type Blocked = z.infer<typeof blockedSchema>;
+
 export const snapshotSchema = z.object({
 	url: z.string().max(4096),
 	title: z.string().max(500).default(""),
@@ -122,6 +133,8 @@ export const snapshotSchema = z.object({
 	/** Rows the runtime folded away ("... and 37 more rows like this; use extract"). */
 	collapsed: z.number().int().nonnegative().optional(),
 	challenge: challengeSchema.optional(),
+	/** The page refuses or degrades an anonymous automated browser (see `blockedSchema`). */
+	blocked: blockedSchema.optional(),
 	/** The tree was cut to fit one result; `note` says what to do. */
 	truncated: z.boolean().optional(),
 	note: z.string().max(1000).optional(),
@@ -140,6 +153,7 @@ export const diffSchema = z.object({
 	text: z.string().default(""),
 	snapshot: snapshotSchema.optional(),
 	challenge: challengeSchema.optional(),
+	blocked: blockedSchema.optional(),
 	truncated: z.boolean().optional(),
 });
 export type Diff = z.infer<typeof diffSchema>;

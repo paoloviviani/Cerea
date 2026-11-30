@@ -531,6 +531,18 @@ describe("browse: the page left open", () => {
 	});
 });
 
+describe("browse: the tool description on sites that block anonymous browsers", () => {
+	it("tells the model to suggest signing in to the site in the desktop browser panel, or taking over", () => {
+		const description = build({ script: [] }).tool.definition.function.description ?? "";
+		expect(description).toContain(
+			"Some sites (Google services, airlines, shops) block or degrade anonymous automated browsers"
+		);
+		expect(description).toContain(
+			"suggest that the user sign in to it in the desktop browser panel, or take over"
+		);
+	});
+});
+
 describe("browse: the tool description on tabs", () => {
 	it("says a lent tab continues across follow-ups in the same chat, and never opens a new tab for it", () => {
 		const t = build({ script: [] });

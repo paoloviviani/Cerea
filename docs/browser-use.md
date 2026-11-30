@@ -141,6 +141,22 @@ appeared in the browser on <machine>. Solve it in the window, then tap Continue.
 and the task goes on from a fresh look at the page. The wait does not count toward
 the time budget. Stopping, or a scheduled run with nobody to ask, ends the task.
 
+### Sites that block anonymous browsers
+
+Some sites (Google services, airlines, shops) block or degrade a browser that is not signed in and
+is driven by a program: they show an "unusual traffic" page, a human check, a security interstitial,
+or answer with an error (HTTP 403 or 429). Cerea does nothing to hide that the browser is
+automated (no faked browser identity, no stealth scripts); it tells the truth, and you decide.
+
+- When a page the task is on looks like this, the browser says so (`blocked` in its reading of the
+  page, with a one-sentence hint) and the task reports it instead of trying to get round it.
+  Cerea then suggests that you **sign in to the site in the desktop app's browser panel**, or take
+  over. A login there stays in the panel's profile, so the next task is let in.
+- A human check or a security interstitial still pauses the task for you, as above.
+- The desktop app's browser panel shows a one-time note about this the first time it opens on a
+  profile; **Got it** dismisses it for that profile.
+- Nothing is clicked, solved or bypassed for you. The check only reads the page.
+
 ### The page stays open
 
 When a task ends, its last page stays open in the browser, and the card says

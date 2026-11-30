@@ -480,6 +480,34 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 				)
 			);
 		}
+		if (p === "/blocked") {
+			// Pages that refuse or degrade an anonymous automated browser, as sites do it. `status` is the
+			// main document's HTTP status (a Cloudflare check is served as a 403).
+			const kind = url.searchParams.get("kind") ?? "none";
+			const status = Number(url.searchParams.get("status") ?? 200);
+			const bodies: Record<string, [string, string]> = {
+				none: ["Flights", "<h1>Flights</h1><p>An ordinary page.</p>"],
+				recaptcha: [
+					"Sign up",
+					`<h1>Sign up</h1><iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?k=1" width="300" height="80"></iframe>`,
+				],
+				hcaptcha: [
+					"Sign up",
+					`<h1>Sign up</h1><iframe title="hCaptcha" src="https://newassets.hcaptcha.com/captcha/v1/static/hcaptcha.html" width="300" height="80"></iframe>`,
+				],
+				cloudflare: [
+					"Just a moment...",
+					`<h1>example.test</h1><p>Checking if the site connection is secure</p><form id="challenge-form" action="/blocked?__cf_chl_f_tk=x" method="POST"></form><script>window._cf_chl_opt={cvId:'3'}</script>`,
+				],
+				denied: [
+					"403 Forbidden",
+					"<h1>Access denied</h1><p>You do not have access to this page.</p>",
+				],
+				busy: ["Too many requests", "<h1>Too many requests</h1><p>Slow down.</p>"],
+			};
+			const [title, body] = bodies[kind] ?? bodies.none;
+			return send(status, page(title, body));
+		}
 		if (p === "/disabled") {
 			return send(
 				200,

@@ -672,6 +672,29 @@ try {
 		"a runtime task opens the panel without overlap, and the toggle shows 'Browser working' (screenshot panel-open.png)"
 	);
 
+	// the one-time note about sites that block anonymous browsers: shown on a fresh profile, dismissed for good
+	{
+		const noteShown = () =>
+			hook(
+				"uieval const n = document.getElementById('panel-note'); return { hidden: n.hidden, text: n.textContent.replace(/\\s+/g, ' ').trim() }",
+				"UIEVAL"
+			);
+		const note = await noteShown();
+		assert.equal(
+			note.hidden,
+			false,
+			"a fresh profile shows the note the first time the panel opens"
+		);
+		assert.match(note.text, /sign in to the site here, or take over/);
+		await shot("panel-note.png");
+		await hook("uiclick panel-note-dismiss");
+		await until(noteShown, (n) => n.hidden === true, "the note to go once dismissed");
+		assert.equal((await hook("state", "STATE")).panel.note, false, "dismissed on this profile");
+		step(
+			"the browser panel shows a one-time note about sites that block anonymous browsers, and Got it dismisses it (screenshot panel-note.png)"
+		);
+	}
+
 	// closing hides the panel and the task goes on
 	await hook("uiclick side-close");
 	await new Promise((r) => setTimeout(r, 500));

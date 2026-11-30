@@ -37,6 +37,7 @@ export interface Calls {
 		visible: boolean;
 	};
 	"panel:set": { open?: boolean; pane?: Pane; width?: number };
+	"panel:note-dismiss": undefined;
 	"browser:open": { url: string };
 	"browser:tab": { action: "activate" | "close"; id: string };
 	"browser:nav": { action: "back" | "forward" | "reload" | "home" };
@@ -136,6 +137,7 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 		case "galopin:info":
 		case "galopin:signin":
 		case "app:state":
+		case "panel:note-dismiss":
 			return none();
 		case "app:login": {
 			const o = obj(["enabled"]);
@@ -305,6 +307,7 @@ export const CHANNELS: Channel[] = [
 	"galopin:logs",
 	"browser:layout",
 	"panel:set",
+	"panel:note-dismiss",
 	"galopin:info",
 	"galopin:signin",
 	"app:copy",
@@ -386,7 +389,14 @@ export interface AppState {
 	platform: string;
 	startAtLogin: boolean;
 	/** The tool panel at the right: closed at every start; the browser opens it when a task begins. */
-	panel: { open: boolean; pane: Pane; width: number; working: boolean };
+	panel: {
+		open: boolean;
+		pane: Pane;
+		width: number;
+		working: boolean;
+		/** Show the one-time note about sites that block anonymous browsers (until it is dismissed on this profile). */
+		note: boolean;
+	};
 	version: string;
 	packaged: boolean;
 	/** The Cerea view is on another page of the server, outside the chat (the console): "Back to chat" shows. */

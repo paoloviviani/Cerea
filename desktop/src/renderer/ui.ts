@@ -78,6 +78,7 @@ function render() {
 	renderProfiles(s);
 
 	// browser
+	show($("panel-note"), s.panel.note);
 	const b = s.browser;
 	// The Home button: the panel's pages are not home, the profile has a home to go back to.
 	const active = b.tabs.find((t) => t.active);
@@ -464,6 +465,7 @@ function wire() {
 	$("nav-back").onclick = () => void call("browser:nav", { action: "back" });
 	$("nav-forward").onclick = () => void call("browser:nav", { action: "forward" });
 	$("nav-reload").onclick = () => void call("browser:nav", { action: "reload" });
+	$("panel-note-dismiss").onclick = () => void call("panel:note-dismiss");
 	$("page-reload").onclick = () => void call("browser:nav", { action: "reload" });
 	$("browser-form").onsubmit = (e) => {
 		e.preventDefault();
