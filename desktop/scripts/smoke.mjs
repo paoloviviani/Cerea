@@ -968,11 +968,12 @@ try {
 			assert.fail(`${what}: the Cerea view is at ${JSON.stringify(c)}`);
 		};
 		// server -> provider -> upstream provider (a third origin, by the provider's redirect)
-		const upstream = await until(
-			(c) => String(c.url ?? "").startsWith(upstreamAddress),
+		// The address changes before the page has loaded: until it has, the title is the address.
+		await until(
+			(c) =>
+				String(c.url ?? "").startsWith(upstreamAddress) && /Fake upstream page/.test(c.title ?? ""),
 			"the Cerea view reached the upstream provider through the server's provider"
 		);
-		assert.match(upstream.title, /Fake upstream page/);
 		// upstream -> provider (by a script) -> server (by a redirect): home, signed in
 		const home = await until(
 			(c) => c.url === `${address3}/signed-in`,
