@@ -70,6 +70,8 @@ function render() {
 	$("tab-browser").classList.toggle("pulsing", working && s.windowShowing);
 	$("tab-browser-label").textContent = working ? "Browser working\u2026" : "Browser";
 	$("open-cerea").hidden = first;
+	// The empty group would draw as a speck at the edge of the header on the first-run screen.
+	$("tools").hidden = first;
 	$("cerea-home").hidden = first || !s.cereaAway;
 	// The profile box is the title once there is a profile; the plain name only before that.
 	$("server-name").textContent = s.server?.name ?? "Cerea";
@@ -130,6 +132,8 @@ function render() {
 			return el;
 		})
 	);
+	// A tab that is off to the side of a long strip scrolls into view.
+	tabs.querySelector(".tab.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
 	// No pages: say what this area is for, and nothing to go back or forward to.
 	show($("browser-empty"), b.tabs.length === 0);
 	for (const id of ["nav-back", "nav-forward", "nav-reload"])
