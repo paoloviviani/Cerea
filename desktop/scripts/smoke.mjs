@@ -1154,6 +1154,9 @@ try {
 				"UIEVAL"
 			)
 		);
+	// a test run starts with the window not shown (CEREA_DESKTOP_SHOW): show it, so "shown" is true
+	await hook("show");
+	await new Promise((r) => setTimeout(r, 1000));
 	assert.equal(
 		JSON.parse(await uiState()).pulsing,
 		true,
