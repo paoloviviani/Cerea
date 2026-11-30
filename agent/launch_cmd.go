@@ -514,6 +514,13 @@ func ensureProxyShim(creds *credentials, credsPath string, port int, logf func(s
 		}
 		return nil, nil, fmt.Errorf("port %d is in use and is not this machine's galopin proxy (%v); stop what holds it, or pass --port", port, listenErr)
 	}
+	return serveProxyOn(creds, credsPath, ln, port, logf)
+}
+
+// serveProxyOn starts the in-process shim on a listener the caller already
+// bound. Taking the listener (rather than a port to bind) means no other
+// process can take the port between the free-port check and the serve.
+func serveProxyOn(creds *credentials, credsPath string, ln net.Listener, port int, logf func(string, ...any)) (stop func(), started *shim, err error) {
 	sh := newShim(creds, credsPath, statusPathFor(credsPath), port)
 	_ = sh.refresh()
 	sh.mu.Lock()
