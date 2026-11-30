@@ -38,6 +38,15 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
 - **Downloads** are written as conversation attachments first (`writeAttachment`: where the privacy
   pipelines read a document and mark a withheld one), then stored as deliverables so the document
   tools and the sandbox see them. A withheld file is never stored as a deliverable.
+- **Uploads** (draft ADR 0127). `upload {ref, file}` is resolved by the loop right before its own
+  action (`deps.resolveUpload`, wired in `browseTool.ts` to `resolveConversationFile`, the lookup a
+  connector's `{"$file": ...}` uses: only this conversation's files, a withheld file refused with
+  the rule's own words). The result fills `attach {name, mime, size, sha256}` (the model's own
+  `attach` is dropped) and the bytes ride only on the `act` call (`uploadBytes`, by action object),
+  never in the approval, the step or the stored message. It is always commit class, reason
+  `upload`: not covered by an allow list, no "allow on this site" (`scopeKey` has no key for it).
+  The digest binds `name|size|sha256`. The limit is `MAX_UPLOAD_BYTES` (what one download result
+  carries). `FakeBrowserRuntime.uploaded` records what an approved upload sent.
 - **Which computer (`machineChoice.ts`) and Open browser (`open.ts`, C109).** Rules, never the
   model: the conversation's computer (`Conversation.browserDeviceId`, else the device holding its
   kept page), then the user's default (`CodeDevice.browserDefault`, one per user, cleared when the

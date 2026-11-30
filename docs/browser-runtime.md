@@ -93,8 +93,9 @@ The runtime is the second line of defence behind Cerea's approvals. It checks
 every action itself:
 
 - an action that **submits a form, spends, sends, deletes, publishes or signs,
-  starts a download, or leaves the site** runs only with an approval that Cerea
-  signed for exactly that action on exactly that page; an approval that is
+  starts a download, uploads a file, or leaves the site** runs only with an approval that Cerea
+  signed for exactly that action on exactly that page (for an upload, for exactly that file: its
+  name, size and checksum; the runtime recomputes them from the bytes it was given); an approval that is
   missing, expired, edited, for another action or already used is refused;
 - it never opens an address that is not `http` or `https` (no `file:`, `javascript:`
   or `data:` pages), whatever was approved;

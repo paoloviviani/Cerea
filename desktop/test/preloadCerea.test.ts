@@ -58,7 +58,7 @@ describe("the Cerea view's preload", () => {
 		expect(b.available).toBe(true);
 		(b.send as (j: unknown) => void)('{"jsonrpc":"2.0"}');
 		(b.send as (j: unknown) => void)({ not: "text" });
-		(b.send as (j: unknown) => void)("x".repeat(300 * 1024));
+		(b.send as (j: unknown) => void)("x".repeat(5 * 1024 * 1024));
 		expect(sent).toEqual([["winbrowser:send", '{"jsonrpc":"2.0"}']]);
 		const got: string[] = [];
 		const off = (b.onMessage as (cb: (j: string) => void) => () => void)((j) => got.push(j));

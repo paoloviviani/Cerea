@@ -81,6 +81,7 @@
 		"bad-url": m["chat.approval.browse.reason.bad-url"],
 		unclassified: m["chat.approval.browse.reason.unclassified"],
 		"user-tab": m["chat.approval.browse.reason.user-tab"],
+		upload: m["chat.approval.browse.reason.upload"],
 	};
 	const browseReason = $derived(browse?.reason ? BROWSE_REASONS[browse.reason]?.() : undefined);
 

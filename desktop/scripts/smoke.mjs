@@ -15,7 +15,15 @@
 //   SMOKE_REQUIRE_SANDBOX  Linux only: refuse to run without the setuid renderer sandbox helper
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -633,23 +641,22 @@ try {
 	const rtKeyFile = join(tmp, "rt-key");
 	writeFileSync(rtKeyFile, rtKey.toString("base64url"), { mode: 0o600 });
 	rt = new Client({ name: "smoke", version: "1" });
-	await rt.connect(
-		new StdioClientTransport({
-			command: process.execPath,
-			args: [
-				join(rtDir, "src", "main.ts"),
-				"--connect-file",
-				endpointFile,
-				"--state-dir",
-				join(tmp, "rtstate"),
-				"--key-file",
-				rtKeyFile,
-				"--pace",
-				"off",
-			],
-			stderr: "inherit",
-		})
-	);
+	const rtTransport = new StdioClientTransport({
+		command: process.execPath,
+		args: [
+			join(rtDir, "src", "main.ts"),
+			"--connect-file",
+			endpointFile,
+			"--state-dir",
+			join(tmp, "rtstate"),
+			"--key-file",
+			rtKeyFile,
+			"--pace",
+			"off",
+		],
+		stderr: "inherit",
+	});
+	await rt.connect(rtTransport);
 	const call = async (name, args = {}) => rt.callTool({ name, arguments: args });
 	const opened = await call("open", { url: `${fx.base}/form` });
 	assert.ok(!opened.isError, JSON.stringify(opened.content));
@@ -878,6 +885,113 @@ try {
 		);
 		step(
 			"downloads: an approved click on a download link reaches the runtime as invoice.pdf, byte for byte; unapproved, it is refused"
+		);
+
+		// uploads: a file of the conversation (made up here) into the fake server's form, through the real panel
+		const { createHash } = await import("node:crypto");
+		const stagedCopies = () =>
+			[...new Set([tmpdir(), "/tmp"])].flatMap((dir) =>
+				readdirSync(dir)
+					.filter((n) => n.startsWith(`cerea-browser-${rtTransport.pid}-`))
+					.flatMap((n) => {
+						try {
+							return readdirSync(join(dir, n)).filter((x) => x.startsWith("upload-"));
+						} catch {
+							return [];
+						}
+					})
+			);
+		const uploadOf = (ref, name, bytes) => ({
+			type: "upload",
+			ref,
+			file: `/mnt/data/${name}`,
+			attach: {
+				name,
+				mime: "application/pdf",
+				size: bytes.length,
+				sha256: createHash("sha256").update(bytes).digest("hex"),
+				base64: bytes.toString("base64"),
+			},
+		});
+		const form = await start("/upload");
+		const input = form.elements.find((e) => e.name === "Invoice");
+		assert.equal(input?.inputType, "file", "the file field is marked as one");
+		const sending = uploadOf(input.ref, "invoice.pdf", INVOICE_PDF);
+		const unapproved = await call("act", { actions: [sending] });
+		assert.equal(
+			unapproved.structuredContent.results[0].refused,
+			"approval_required",
+			"an upload is a commit: refused without an approval"
+		);
+		const chosen = await call("act", {
+			actions: [sending],
+			approvals: [grantFor(form, sending, "smoke-approval-upload")],
+		});
+		assert.equal(
+			chosen.structuredContent.results[0].ok,
+			true,
+			JSON.stringify(chosen.structuredContent)
+		);
+		const afterChoice = (await call("snapshot")).structuredContent;
+		const send = { type: "click", ref: afterChoice.elements.find((e) => e.name === "Send").ref };
+		const sent = await call("act", {
+			actions: [send],
+			approvals: [grantFor(afterChoice, send, "smoke-approval-send")],
+		});
+		assert.equal(
+			sent.structuredContent.results[0].ok,
+			true,
+			JSON.stringify(sent.structuredContent)
+		);
+		const got1 = await until(
+			async () => fx.hits.uploads,
+			(u) => u.length >= 1,
+			"the fake server to receive the upload"
+		);
+		assert.equal(got1[0].field, "invoice");
+		assert.equal(got1[0].filename, "invoice.pdf", "the form sends the file under its own name");
+		assert.deepEqual(got1[0].bytes, INVOICE_PDF, "the server received the file byte for byte");
+		assert.ok(stagedCopies().length > 0, "the private copy stays until the task ends");
+
+		// a control that opens the page's own chooser: answered by the runtime, no native dialog
+		const second = await start("/upload");
+		const attach = second.elements.find((e) => e.name === "Attach a document");
+		const viaChooser = uploadOf(attach.ref, "invoice.pdf", INVOICE_PDF);
+		const done = await call("act", {
+			actions: [viaChooser],
+			approvals: [grantFor(second, viaChooser, "smoke-approval-chooser")],
+		});
+		assert.equal(
+			done.structuredContent.results[0].ok,
+			true,
+			JSON.stringify(done.structuredContent)
+		);
+		const afterChooser = (await call("snapshot")).structuredContent;
+		const sendDoc = {
+			type: "click",
+			ref: afterChooser.elements.find((e) => e.name === "Send document").ref,
+		};
+		const sentDoc = await call("act", {
+			actions: [sendDoc],
+			approvals: [grantFor(afterChooser, sendDoc, "smoke-approval-send-doc")],
+		});
+		assert.equal(
+			sentDoc.structuredContent.results[0].ok,
+			true,
+			JSON.stringify(sentDoc.structuredContent)
+		);
+		const got2 = await until(
+			async () => fx.hits.uploads,
+			(u) => u.length >= 2,
+			"the second upload"
+		);
+		assert.equal(got2[1].field, "doc");
+		assert.deepEqual(got2[1].bytes, INVOICE_PDF);
+
+		await call("end_task", {});
+		assert.deepEqual(stagedCopies(), [], "no copy of an uploaded file outlives the task");
+		step(
+			"uploads: an approved upload reaches the fake server's form byte for byte, by the field and by the page's own chooser; unapproved it is refused; the private copy is gone when the task ends"
 		);
 	}
 

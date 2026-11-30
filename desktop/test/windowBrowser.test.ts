@@ -8,6 +8,7 @@ import {
 	defaultSpawn,
 	findRuntime,
 	fromCereaPage,
+	MAX_ACT_REQUEST_CHARS,
 	parsePageMessage,
 	runtimeEnv,
 	underBasePath,
@@ -60,9 +61,15 @@ describe("parsePageMessage", () => {
 		expect(parsePageMessage(42).kind).toBe("bad");
 		expect(parsePageMessage({}).kind).toBe("bad");
 	});
-	it("caps the size of a request", () => {
-		const huge = call("a1", "act", { pad: "x".repeat(300 * 1024) });
-		expect(parsePageMessage(huge)).toMatchObject({ kind: "bad", why: "too large" });
+	it("caps the size of a request, and lets only act carry a file for an upload", () => {
+		for (const tool of ["snapshot", "open", "extract"]) {
+			const huge = call("a1", tool, { pad: "x".repeat(300 * 1024) });
+			expect(parsePageMessage(huge), tool).toMatchObject({ kind: "bad", why: "too large" });
+		}
+		const file = call("a2", "act", { pad: "x".repeat(3_700_000) });
+		expect(parsePageMessage(file)).toMatchObject({ kind: "call", name: "act" });
+		const more = call("a3", "act", { pad: "x".repeat(MAX_ACT_REQUEST_CHARS) });
+		expect(parsePageMessage(more)).toMatchObject({ kind: "bad", why: "too large" });
 	});
 	it("takes the window announcement only in its exact form, and never a cookie name from the page", () => {
 		expect(parsePageMessage(announce())).toEqual({ kind: "window", windowId: WID });

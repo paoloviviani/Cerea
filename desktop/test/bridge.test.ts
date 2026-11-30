@@ -665,4 +665,72 @@ describe("two runtimes on one panel", () => {
 			},
 		]);
 	});
+
+	it("hands a page a file only if it is the runtime's own staged upload copy", async () => {
+		const { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } = await import("node:fs");
+		const { tmpdir } = await import("node:os");
+		const { join } = await import("node:path");
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		const root = mkdtempSync(join(tmpdir(), "cerea-browser-"));
+		const staged = join(root, "upload-1");
+		mkdirSync(staged, { mode: 0o700 });
+		const good = join(staged, "invoice.pdf");
+		writeFileSync(good, "%PDF", { mode: 0o600 });
+		const set = (files: unknown) => call("DOM.setFileInputFiles", { files, objectId: "o" }, sid);
+		const ok = await set([good]);
+		expect(ok.result).toEqual({ echoed: "DOM.setFileInputFiles" });
+		expect(host.pages[0].sent.at(-1)!.method).toBe("DOM.setFileInputFiles");
+		// clearing the field names no file
+		expect((await set([])).result).toBeTruthy();
+
+		// a link inside the staging folder, to a file the user owns elsewhere
+		const secret = join(root, "secret.txt");
+		writeFileSync(secret, "s");
+		symlinkSync(secret, join(staged, "link.pdf"));
+		// not staged: directly in the private folder, under another name, in Playwright's folder
+		const other = mkdtempSync(join(tmpdir(), "playwright-artifacts-"));
+		mkdirSync(join(other, "upload-1"), { mode: 0o700 });
+		writeFileSync(join(other, "upload-1", "x.pdf"), "x");
+		const outside = mkdtempSync(join(tmpdir(), "not-cerea-"));
+		mkdirSync(join(outside, "upload-1"), { mode: 0o700 });
+		writeFileSync(join(outside, "upload-1", "x.pdf"), "x");
+		mkdirSync(join(root, "other-1"), { mode: 0o700 });
+		writeFileSync(join(root, "other-1", "x.pdf"), "x");
+		for (const bad of [
+			"/etc/hostname",
+			secret,
+			join(staged, "link.pdf"),
+			join(staged, "missing.pdf"),
+			join(other, "upload-1", "x.pdf"),
+			join(outside, "upload-1", "x.pdf"),
+			join(root, "other-1", "x.pdf"),
+			`${staged}/../upload-1/invoice.pdf`,
+			"upload-1/invoice.pdf",
+			staged,
+		]) {
+			const refused = await set([good, bad]);
+			expect((refused.error as { message: string } | undefined)?.message, bad).toMatch(
+				/not available here/
+			);
+		}
+		const count = host.pages[0].sent.filter((x) => x.method === "DOM.setFileInputFiles").length;
+		expect((await set("/etc/hostname")).error).toBeTruthy();
+		expect(host.pages[0].sent.filter((x) => x.method === "DOM.setFileInputFiles")).toHaveLength(
+			count
+		);
+		// the page-wide chooser interception is the runtime's to switch on
+		const intercept = await call("Page.setInterceptFileChooserDialog", { enabled: true }, sid);
+		expect(intercept.result).toBeTruthy();
+		// a drop that carries files stays refused
+		const drop = await call(
+			"Input.dispatchDragEvent",
+			{ type: "drop", x: 1, y: 1, data: { items: [], files: [good] } },
+			sid
+		);
+		expect((drop.error as { message: string }).message).toMatch(/Dropping files/);
+	});
 });

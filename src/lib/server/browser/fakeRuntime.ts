@@ -35,6 +35,7 @@ import {
 	browserActionSchema,
 	extractRequestSchema,
 } from "./contract";
+import { createHash } from "node:crypto";
 import { actionDigest, classifyAction } from "./classifier";
 import { verifyGrant } from "./grants";
 
@@ -92,6 +93,8 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 	readonly calls: Array<{ tool: RuntimeToolName; args: Record<string, unknown> }> = [];
 	/** Actions the fake really performed (not refused). */
 	readonly performed: BrowserAction[] = [];
+	/** Files an approved upload put into a field: the ref, the name and the bytes the runtime got. */
+	readonly uploaded: Array<{ ref: string; name: string; bytes: Buffer }> = [];
 	/** How many times the task was ended, and keepalives sent. */
 	ended = 0;
 	pings = 0;
@@ -391,6 +394,22 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 				return { ok: true, outcome: `scrolled ${action.direction}` };
 			case "wait_for":
 				return { ok: true, outcome: "waited" };
+			case "upload": {
+				// What a runtime does: the bytes it got must be the bytes the approval named.
+				const bytes = action.attach?.base64
+					? Buffer.from(action.attach.base64, "base64")
+					: undefined;
+				if (!action.attach || !bytes)
+					return { ok: false, error: "No file was sent with the upload." };
+				if (
+					bytes.byteLength !== action.attach.size ||
+					createHash("sha256").update(bytes).digest("hex") !== action.attach.sha256
+				) {
+					return { ok: false, error: "The file does not match the approval." };
+				}
+				this.uploaded.push({ ref: action.ref, name: action.attach.name, bytes });
+				return { ok: true, outcome: `chose ${action.attach.name}` };
+			}
 			case "use_tab":
 				this.adopted.add(action.tab);
 				return this.goto(action.tab, "using your tab");

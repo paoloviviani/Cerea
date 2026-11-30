@@ -8,7 +8,9 @@ import {
 	type MessageBrowseUpdate,
 } from "$lib/types/MessageUpdate";
 import type { BrowseMachine } from "$lib/server/browser/availability";
-import type { BrowserRuntime } from "$lib/server/browser/contract";
+import { MAX_UPLOAD_BYTES, type BrowserRuntime } from "$lib/server/browser/contract";
+import type { UploadResolution } from "$lib/server/browser/loop";
+import { resolveConversationFile } from "$lib/server/textGeneration/mcp/fileReferences";
 import {
 	McpBrowserRuntime,
 	mcpRuntimeCall,
@@ -231,8 +233,9 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 					"To only open or show the browser, with no task, set `open_only` to true (with `start_url` if the user gave an address): it opens the page and returns at once. " +
 					"Follow-up tasks in the same chat continue on the same page: the browser is left open after each task. " +
 					"A browsing agent does it on its own and returns only the outcome. It asks the user before anything that " +
-					"commits (paying, sending, deleting, downloading, leaving the site). It cannot see this conversation: put " +
+					"commits (paying, sending, deleting, downloading, uploading, leaving the site). It cannot see this conversation: put " +
 					"everything it needs in `goal`. " +
+					"To have it upload a file of this conversation to a site, name the file in `goal` by its path (for example /mnt/data/invoice.pdf); the user approves each upload, and a file a privacy rule withheld cannot be sent. " +
 					"The computer is chosen by Cerea (the chat's own, the user's default, or the user is asked); `machine` is only a hint and counts only when it is the exact name of one of the user's computers with a ready browser and the user's own message names it.",
 				parameters: {
 					type: "object",
@@ -570,6 +573,25 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 						})
 				: undefined;
 
+			const resolveUpload = ctx.conversationId
+				? async (file: string): Promise<UploadResolution> => {
+						const found = await resolveConversationFile(
+							file,
+							{ conversationId: ctx.conversationId as ObjectId, messageId: ctx.messageId },
+							{ maxBytes: MAX_UPLOAD_BYTES }
+						);
+						return found.ok
+							? {
+									ok: true,
+									name: found.name,
+									mime: found.mime,
+									bytes: found.bytes,
+									sha256: found.sha256,
+								}
+							: found;
+					}
+				: undefined;
+
 			emit();
 			let result: BrowseResult;
 			try {
@@ -603,6 +625,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 						vision: params.settings.model ? false : params.chatModelSeesImages === true,
 						observer,
 						saveDownloads,
+						...(resolveUpload ? { resolveUpload } : {}),
 						signal: ctx.abortSignal,
 						machineName: machine.name,
 						scopes: conversationKey

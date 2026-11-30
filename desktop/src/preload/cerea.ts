@@ -6,12 +6,15 @@
  * subframe get nothing. The main process checks the sender again on every message: this file
  * narrows what the page can ask, and is not the only guard.
  *
- * The page's JavaScript is not trusted with more than strings: `send` takes one JSON string up to
- * 256 KiB, and the messages that come back are strings too.
+ * The page's JavaScript is not trusted with more than strings: `send` takes one JSON string, and
+ * the messages that come back are strings too. The most it takes is what an `act` call carrying a
+ * file for an upload needs; the main process then holds every call but `act` to 256 KiB
+ * (`parsePageMessage`).
  */
 import { contextBridge, ipcRenderer } from "electron";
 
-const MAX_CHARS = 256 * 1024;
+// `MAX_ACT_REQUEST_CHARS` of windowBrowser.ts (the preload is a separate bundle and imports nothing).
+const MAX_CHARS = Math.ceil((2_775_000 * 4) / 3) + 64 * 1024;
 const origin = process.argv.find((a) => a.startsWith("--cerea-origin="))?.slice(15) ?? "";
 
 const base = process.argv.find((a) => a.startsWith("--cerea-base="))?.slice(13) ?? "";

@@ -32,7 +32,6 @@ const TARGET_OK = new Set(["Target.setAutoAttach", "Target.detachFromTarget"]);
 
 /** Refused although their domain is allowed: they read the user's files or reach outside the page. */
 const DENIED = new Set([
-	"DOM.setFileInputFiles",
 	"Page.setDownloadBehavior",
 	"Network.loadNetworkResource",
 	"Page.setWebLifecycleState",
@@ -54,6 +53,16 @@ export function checkPageCommand(method: string, params: Record<string, unknown>
 		throw new CommandRefused(`'${method}' is not available here.`);
 	}
 	if (method === "Page.navigate") checkUrl(params.url);
+	// Handing a page a local file is how an approved upload reaches a form; it is allowed for the
+	// runtime's own staged copies and nothing else (the page never names a path: this is the runtime).
+	if (method === "DOM.setFileInputFiles") {
+		const files = params.files;
+		if (!Array.isArray(files) || !files.every((f) => uploadFileOk(f))) {
+			throw new CommandRefused(
+				"'DOM.setFileInputFiles' is not available here (only the runtime's own upload copies)."
+			);
+		}
+	}
 	// A drop carrying file paths hands the page those local files (the debugger client reads them),
 	// which is what DOM.setFileInputFiles would do: refused the same way. A drag of text or a link is fine.
 	if (method === "Input.dispatchDragEvent") {
@@ -94,6 +103,38 @@ export function downloadDirSafe(
 		if (!st.isDirectory() || st.isSymbolicLink()) return false;
 		if (uid !== undefined && st.uid !== uid) return false;
 		return (st.mode & 0o022) === 0;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A file the runtime may put into a page's file field: `<private folder>/upload-<n>/<name>`, where
+ * the private folder passes the download folder's checks and is the runtime's own (`cerea-browser-*`,
+ * not Playwright's), the `upload-<n>` folder is a real directory of this user that no one else can
+ * write to, and the file in it is a regular file of this user (never a link to somewhere else).
+ * Anything else, `/etc/hostname` or a `..` path included, is refused.
+ */
+export function uploadFileOk(
+	path: unknown,
+	roots: string[] = [tmpdir(), "/tmp", "/var/tmp", process.env.TMPDIR ?? ""],
+	uid: number | undefined = process.getuid?.()
+): boolean {
+	if (typeof path !== "string" || !isAbsolute(path) || path.includes("\0")) return false;
+	if (path.split(/[\\/]/).includes("..")) return false;
+	const file = resolve(path);
+	const sub = dirname(file);
+	const root = dirname(sub);
+	if (!/^upload-\d+$/.test(basename(sub))) return false;
+	if (!/^cerea-browser-/.test(basename(root))) return false;
+	if (!downloadDirOk(root, roots) || !downloadDirSafe(root, uid)) return false;
+	try {
+		const dir = lstatSync(sub);
+		if (!dir.isDirectory() || dir.isSymbolicLink() || (dir.mode & 0o022) !== 0) return false;
+		if (uid !== undefined && dir.uid !== uid) return false;
+		const f = lstatSync(file);
+		if (!f.isFile() || f.isSymbolicLink()) return false;
+		return uid === undefined || f.uid === uid;
 	} catch {
 		return false;
 	}

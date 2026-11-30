@@ -297,7 +297,8 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
   the panel to `file:///etc/hostname`. Now only the Page, Runtime, DOM, Input, Emulation,
   Network, Fetch, Accessibility, Log, Performance and Inspector domains pass; `Target.*` is
   limited to `setAutoAttach` and `detachFromTarget`; `Storage`, `SystemInfo`, `IO`, `Tracing`,
-  `Debugger`, `Browser` and `DOM.setFileInputFiles` are refused. A child session is registered
+  `Debugger` and `Browser` are refused, and `DOM.setFileInputFiles` is refused except for the runtime's own
+  staged upload copies (draft ADR 0127, below). A child session is registered
   only for an iframe or worker that a panel page's own auto-attach reported (anything else is
   dropped and detached), and the Target events a page sends are not forwarded. Navigations (`Page.navigate`, `Target.createTarget`) are checked with the panel's URL
   guard in the bridge, and `did-start-navigation` in the main process puts the panel back on a blank page if one
@@ -579,6 +580,18 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   file. The runtime's own on-disk name is cut to 100 characters of the page's name. The practical
   size limit is what one `download` result can carry, about 2.7 MB (`DOWNLOAD_WIRE_BUDGET`, the
   result travels twice); a larger file is reported as not saved, with the reason.
+- **Uploads from a chat into the panel** (draft ADR 0127). The `upload` action carries the file;
+  the runtime stages it in `<private folder>/upload-<n>/<name>` and sets it with
+  `DOM.setFileInputFiles` (or answers the page's own chooser, `Page.setInterceptFileChooserDialog`).
+  The bridge allows `DOM.setFileInputFiles` only for such a path (`uploadFileOk` in `cdpPolicy.ts`:
+  `cerea-browser-*` folder checked like a download folder, `upload-<n>` a real directory of the
+  user, the file a regular file of the user, no links); every other path, `..` and a file drop stay
+  refused. The runtime watches for the page's own chooser only while an `act` runs, so interception
+  is off between actions and while the user drives (the app releases the debugger): the user's
+  click opens the native chooser. The window browser's request cap is 256 KiB for every call but
+  `act`, which may carry the file (`MAX_ACT_REQUEST_CHARS`, also in the preload). The staged copy is
+  removed at the end of the task, not after the action (a form submit is usually a later action).
+  The smoke uploads into the fake server's form through the field and through the page's chooser.
 - **The runtime's page is the shown tab.** `Target.createTarget` activates the tab it makes (a
   background tab has no room in the panel, so its page has no viewport and a click on it fails
   with "element is outside of the viewport"). A tab the user or a page opens is not activated.
@@ -647,8 +660,7 @@ failure there never fails the Cerea release; rerun the script.
   (Terminal.app through AppleScript; on Linux the first of x-terminal-emulator, gnome-terminal,
   konsole, xfce4-terminal, kitty, alacritty, xterm). `node-pty` is a native module per platform
   and Electron ABI; it is a packaging project of its own.
-- Auto-update, Windows, file uploads from the panel (the runtime refuses file choosers in any
-  case).
+- Auto-update, Windows.
 - The installer-less macOS first-open flow.
 
 The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,
