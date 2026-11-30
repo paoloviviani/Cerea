@@ -1027,7 +1027,9 @@ try {
 		};
 		// server -> provider -> upstream provider (a third origin, by the provider's redirect)
 		const upstream = await until(
-			(c) => String(c.url ?? "").startsWith(upstreamAddress),
+			// the URL changes at commit, the title a moment later: wait for both, as asserted
+			(c) =>
+				String(c.url ?? "").startsWith(upstreamAddress) && /Fake upstream page/.test(c.title ?? ""),
 			"the Cerea view reached the upstream provider through the server's provider"
 		);
 		assert.match(upstream.title, /Fake upstream page/);
