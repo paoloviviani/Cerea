@@ -439,13 +439,14 @@
 				.then(() => pushContext())
 				// A card closed while this waited has taken its bridge down: it sends its page nothing more.
 				// Snapshots: a reactive proxy cannot be posted to another window.
-				.then(
-					() =>
-						bridge === instance && instance.sendToolInput({ arguments: $state.snapshot(toolInput) })
-				)
-				.then(
-					() => bridge === instance && instance.sendToolResult($state.snapshot(toolResult) as never)
-				)
+				.then(() => {
+					if (bridge === instance)
+						return instance.sendToolInput({ arguments: $state.snapshot(toolInput) });
+				})
+				.then(() => {
+					if (bridge === instance)
+						return instance.sendToolResult($state.snapshot(toolResult) as never);
+				})
 				.catch((err) => console.debug("[mcp-app] could not send the tool data", err));
 		};
 		instance.onsizechange = ({ height }) => {
