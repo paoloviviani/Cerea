@@ -28,10 +28,13 @@ func itEnabled(name, legacyName string) bool {
 	return os.Getenv(name) == "1" || os.Getenv(legacyName) == "1"
 }
 
-// itFreePort picks a free loopback port without holding the listener open
-// — the same small race every test in this codebase that needs to hand a
-// port to a child process accepts.
-func itFreePort(t *testing.T) int {
+// itChildPort picks a free loopback port for a child process that takes its
+// port on the command line (opencode serve --port N, as the backend and
+// galopin launch start it); the port must be known before the child exists, and
+// opencode cannot inherit a bound socket, so a short probe-then-bind window
+// remains here (the same one the backend's own pickFreePort has). Anything a
+// test binds itself must not use this: bind :0 and read the port back.
+func itChildPort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -61,18 +64,20 @@ func itTmpDir(t *testing.T) string {
 }
 
 // startMockLLM serves the in-process mock OpenAI upstream (internal/mockllm)
-// on port and returns its origin; opencode reaches it over loopback like any
+// on a loopback port of its own and returns its origin; opencode reaches it over loopback like any
 // provider. Closed in t.Cleanup.
-func startMockLLM(t *testing.T, port int) string {
+func startMockLLM(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	// Bound on :0 and the port read back from the live listener: nobody can
+	// take it between choosing and serving.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("mock LLM listen: %v", err)
 	}
 	srv := &http.Server{Handler: mockllm.New()}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
+	return fmt.Sprintf("http://127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port)
 }
 
 func setMockScenario(t *testing.T, origin string, scenario any) {
@@ -139,8 +144,7 @@ func TestOpencodeIntegration(t *testing.T) {
 		t.Skipf("node not on PATH: %v", err)
 	}
 
-	mockPort := itFreePort(t)
-	mockOrigin := startMockLLM(t, mockPort)
+	mockOrigin := startMockLLM(t)
 
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")

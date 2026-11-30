@@ -27,7 +27,7 @@ func TestLaunchEnvDrivesRealOpencodeIT(t *testing.T) {
 	if err != nil {
 		t.Skipf("opencode not available: %v", err)
 	}
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	setMockScenario(t, mockOrigin, "plainText")
 
 	root := t.TempDir()

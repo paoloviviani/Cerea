@@ -75,7 +75,7 @@ func TestLaunchOpencodeShowsTheConnectorsServerIT(t *testing.T) {
 		home, _ := os.UserHomeDir()
 		real = filepath.Join(home, ".opencode", "bin", "opencode")
 	}
-	port := itFreePort(t)
+	port := itChildPort(t)
 	o := r.opts("serve", "--port", itPortStr(port), "--hostname", "127.0.0.1")
 	o.opencodeBin = itWrapper(t, r, real, out)
 	ctx, cancel := context.WithCancel(context.Background())

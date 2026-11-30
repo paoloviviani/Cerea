@@ -85,7 +85,7 @@ func TestStatusDoesNotCountALaunchProxyAsATerminalRun(t *testing.T) {
 	fakeCtl(t, "yes")
 	r := newLaunchRig(t, 0, "x")
 	_, stop, err := func() (*shim, func(), error) {
-		stop, sh, err := ensureProxyShim(r.creds_, r.creds, r.port, func(string, ...any) {})
+		stop, sh, err := serveProxyOn(r.creds_, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 		return sh, stop, err
 	}()
 	if err != nil {

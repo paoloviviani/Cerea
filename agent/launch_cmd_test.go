@@ -40,6 +40,7 @@ type launchRig struct {
 	creds     string
 	state     string
 	port      int
+	ln        net.Listener // holds port until a test hands it to the code under test
 	record    string
 	fakeBin   string
 	creds_    *credentials
@@ -54,7 +55,23 @@ func newLaunchRig(t *testing.T, exitCode int, version string) *launchRig {
 	if err := os.MkdirAll(filepath.Join(root, "run"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := &launchRig{state: filepath.Join(root, "galopin"), port: itFreePort(t)}
+	// enroll writes the shim port into credentials and opencode.json and
+	// probes it itself (pickShimAddr, which cannot hold a listener: serve
+	// binds the persisted port later), so the port is chosen here and freed
+	// for that one call. Right after enroll the rig binds the port again and
+	// keeps it until the test hands it over, so the only gap another process
+	// can use is the few instructions between enroll's probe and the re-bind,
+	// not the whole test. A test that lets the code under test bind the port
+	// itself (launchOpencode and friends, via r.opts) releases it at that
+	// call; a test that starts the proxy directly hands r.takeListener() over
+	// and has no gap at all.
+	pre, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &launchRig{state: filepath.Join(root, "galopin"), port: pre.Addr().(*net.TCPAddr).Port}
+	_ = pre.Close()
+	t.Cleanup(r.release)
 	r.creds = filepath.Join(r.state, "credentials.json")
 	srv := fakeEnrollServer(t)
 	opts := &enrollOptions{
@@ -64,9 +81,12 @@ func newLaunchRig(t *testing.T, exitCode int, version string) *launchRig {
 	if err := enroll(context.Background(), opts); err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
-	var err error
 	if r.creds_, err = loadCredentials(r.creds); err != nil {
 		t.Fatal(err)
+	}
+	r.port = r.creds_.ShimPort
+	if r.ln, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", itPortStr(r.port))); err != nil {
+		t.Fatalf("rig: the shim port enroll chose was taken before the rig could hold it: %v", err)
 	}
 	r.record = filepath.Join(root, "record")
 	r.fakeBin = filepath.Join(root, "opencode")
@@ -90,7 +110,24 @@ exit ` + string(rune('0'+exitCode)) + `
 	return r
 }
 
+// release frees the rig's port for code that binds it itself. It is safe to
+// call more than once and after takeListener.
+func (r *launchRig) release() {
+	if r.ln != nil {
+		_ = r.ln.Close()
+		r.ln = nil
+	}
+}
+
+// takeListener hands the bound port to the caller, who now owns closing it.
+func (r *launchRig) takeListener() net.Listener {
+	ln := r.ln
+	r.ln = nil
+	return ln
+}
+
 func (r *launchRig) opts(args ...string) launchOptions {
+	r.release()
 	return launchOptions{credsPath: r.creds, opencodeBin: r.fakeBin, args: args, stderr: &r.stderrBuf, env: r.baseEnv}
 }
 
@@ -221,10 +258,7 @@ func TestEnsureProxyStartsAndStopsThenReuses(t *testing.T) {
 
 func TestEnsureProxyRefusesAForeignListener(t *testing.T) {
 	r := newLaunchRig(t, 0, "x")
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", itPortStr(r.port)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ln := r.takeListener()
 	defer ln.Close()
 	go func() {
 		for {
