@@ -1074,10 +1074,11 @@ sets the rest explicitly).
 ### Sessions that talk to sessions
 
 A session's model can start another session on the same computer (`session_spawn`),
-send a message to one (`session_send`) or read what one has said (`session_read`).
+send a message to one (`session_send`), read what one has said (`session_read`) or
+clean up the ones it started (`session_cleanup`).
 All are on by default and turned off
 with `--no-agent-tools` at enroll (or `galopin policy set --no-agent-tools`
-later), which installs no tool into the backend at all. There are four of them (`session_profiles` and `session_committee` are described under [Delegate profiles](#delegate-profiles) and [Recipes and the committee](#recipes-and-the-committee)):
+later), which installs no tool into the backend at all. There are five of them (`session_profiles` and `session_committee` are described under [Delegate profiles](#delegate-profiles) and [Recipes and the committee](#recipes-and-the-committee)):
 
 - `session_list` reads the computer's sessions and needs no approval.
 - `session_read` returns another session's most recent **user and assistant
@@ -1092,6 +1093,19 @@ later), which installs no tool into the backend at all. There are four of them (
 - `session_send` sends a message to an existing session. Its card shows the
   **target** session, the **full message** and the **hop** (how many agent
   sends deep this chain is).
+- `session_cleanup` **stops and deletes** a session the calling session started,
+  and by default every session that one started in turn (leaves first, the target
+  last). It cannot be undone: a running turn is stopped, then the session and its
+  transcript are deleted, because the engines have no archive. It raises **no
+  card** inside the caller's own spawn tree, and refuses everything else: the
+  calling session itself, the session that started it, a sibling's session, any
+  session you started yourself, and any session another computer started. Plan
+  refuses it, and so does a local `--deny agents`. Its answer lists what was
+  stopped and deleted and what failed (a session whose own delegate could not
+  be cleaned up is left in place, so asking again finishes the job), and the
+  transcript shows a "Cleaned up" card with the same list. A session an agent
+  started on **another computer** is not touched (the relay carries no delete): the
+  answer names it as "not cleaned up from here; clean it up there".
 
 Whether a spawn or send asks is decided from the asking session's **effective
 rules as galopin composes them** (the agent's, then the session's: the computer's
@@ -1343,7 +1357,7 @@ that merit that.
 ### Coordination tools over MCP
 
 opencode gets galopin's coordination tools (`session_list`, `session_read`,
-`session_spawn`, `session_send`, `session_profiles`, `session_committee` and the
+`session_spawn`, `session_send`, `session_cleanup`, `session_profiles`, `session_committee` and the
 `schedule_*` tools) as custom tools it loads from a directory galopin owns. An
 **ACP agent** (Gemini CLI, Claude Code, Codex through an adapter, and so on)
 cannot load those, so galopin offers the same tools to it as an **MCP server**

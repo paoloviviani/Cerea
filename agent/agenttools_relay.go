@@ -62,6 +62,7 @@ type relayCall struct {
 	tool string // the permission key: session_send | session_read | session_spawn
 
 	computerID  string
+	computer    string // the computer's name, read live by Cerea (set by relayRun)
 	sessionID   string // send, read
 	workspaceID string // spawn
 	text        string // send
@@ -350,7 +351,7 @@ func (rc relayCall) callArgs(approvalID string) map[string]any {
 
 // relayRun is the whole remote call after validation: counters, resolve, the
 // card, then the call with the card's id as its approval. The result is Cerea's.
-func (at *agentTools) relayRun(ctx context.Context, tc *toolCaller, call backend.ToolCall, rc relayCall) (json.RawMessage, string, error) {
+func (at *agentTools) relayRun(ctx context.Context, tc *toolCaller, call backend.ToolCall, rc *relayCall) (json.RawMessage, string, error) {
 	to := rc.computerID + ":" + rc.sessionID
 	if rc.op == "spawn" {
 		to = rc.computerID + ":" + rc.workspaceID
@@ -387,6 +388,7 @@ func (at *agentTools) relayRun(ctx context.Context, tc *toolCaller, call backend
 	if json.Unmarshal(raw, &resolved) != nil {
 		return nil, to, refuse("Cerea's answer was not readable")
 	}
+	rc.computer = resolved.Computer.Name
 	approvalID, err := newAskID()
 	if err != nil {
 		return nil, to, err
@@ -439,7 +441,7 @@ func (at *agentTools) relayRead(ctx context.Context, tc *toolCaller, call backen
 		last = readMaxLast
 	}
 	rc := relayCall{op: "read", tool: "session_read", computerID: computerID, sessionID: sessionID, last: last, hop: at.nextHop(tc.session.ID)}
-	raw, to, err := at.relayRun(ctx, tc, call, rc)
+	raw, to, err := at.relayRun(ctx, tc, call, &rc)
 	if err != nil {
 		return "", to, err
 	}
@@ -467,7 +469,7 @@ func (at *agentTools) relaySend(ctx context.Context, tc *toolCaller, call backen
 		return "", to, refuse(relayHopMessage, maxHop)
 	}
 	rc := relayCall{op: "send", tool: "session_send", computerID: computerID, sessionID: sessionID, text: text, hop: hop}
-	_, to, err := at.relayRun(ctx, tc, call, rc)
+	_, to, err := at.relayRun(ctx, tc, call, &rc)
 	if err != nil {
 		return "", to, err
 	}
@@ -505,7 +507,7 @@ func (at *agentTools) relaySpawn(ctx context.Context, tc *toolCaller, call backe
 		return "", to, refuse(relayHopMessage, maxHop)
 	}
 	rc := relayCall{op: "spawn", tool: "session_spawn", computerID: computerID, workspaceID: workspaceID, title: title, prompt: prompt, mode: mode, hop: hop}
-	raw, to, err := at.relayRun(ctx, tc, call, rc)
+	raw, to, err := at.relayRun(ctx, tc, call, &rc)
 	if err != nil {
 		return "", to, err
 	}
@@ -515,6 +517,9 @@ func (at *agentTools) relaySpawn(ctx context.Context, tc *toolCaller, call backe
 	}
 	if id, _ := res["sessionId"].(string); id != "" {
 		res["target"] = computerID + ":" + id
+		// The only record of it here, for session_cleanup's report: the relay
+		// carries no cancel or delete (ADR 0129).
+		at.noteRemoteKid(tc.session.ID, remoteKid{ComputerID: computerID, Computer: rc.computer, SessionID: id, Title: title})
 	}
 	res["permissionMode"] = string(permrules.Ask)
 	res["fireAndForget"] = true

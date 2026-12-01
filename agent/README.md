@@ -400,6 +400,13 @@ PATH` may only remove from it.
   per-session coordination grant any more: `session.grantCoordination` is a
   deprecated no-op that older Cerea versions may still call. Every read, send and spawn is a
   row in `audit.log`, never the text. See [PROTOCOL.md](PROTOCOL.md) §6.
+  `session_cleanup {target, cascade?}` (ADR 0129) stops and deletes a session the
+  caller started and, by default, what that session started, leaves first. It
+  is irreversible, needs no card inside the caller's own spawn tree and is
+  refused everywhere else (never the caller, its spawner, a sibling's spawn or a
+  session another computer started); a local `--deny agents` and Plan refuse it
+  too. Sessions it started on another computer are named in its answer, not
+  deleted: the relay carries no delete.
 - **Schedule tools** (installed with the agent tools): `schedule_list`,
   `schedule_create`, `schedule_update` and `schedule_delete` let a session's
   model manage its owner's scheduled actions on this machine, through Cerea

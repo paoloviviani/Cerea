@@ -169,7 +169,7 @@ func Classify(p Policy, r Request) (cat Category, sensitive bool) {
 		return Internal, false
 	case "doom_loop":
 		return Brake, false
-	case "session_list", "session_read", "session_send", "session_spawn", "schedule":
+	case "session_list", "session_read", "session_send", "session_spawn", "session_cleanup", "schedule":
 		return Coordination, false
 	}
 	return MCP, false
@@ -197,7 +197,7 @@ func Known(key string) bool {
 	switch key {
 	case "read", "glob", "grep", "list", "lsp", "skill", "edit", "bash", "webfetch", "websearch",
 		"codesearch", "external_directory", "task", "todowrite", "todoread", "question", "plan_enter",
-		"plan_exit", "doom_loop", "session_list", "session_read", "session_send", "session_spawn", "schedule":
+		"plan_exit", "doom_loop", "session_list", "session_read", "session_send", "session_spawn", "session_cleanup", "schedule":
 		return true
 	}
 	return false

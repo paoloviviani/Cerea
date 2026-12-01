@@ -44,6 +44,14 @@ type coordBackend struct {
 	created []backend.CreateSessionOptions
 	// failList makes ListSessions fail, for the report retry test.
 	failList bool
+	// ops records Cancel and DeleteSession in order ("cancel:id", "delete:id");
+	// failCancel and failDelete make one session's call fail (session_cleanup).
+	ops        []string
+	failCancel map[string]bool
+	failDelete map[string]bool
+	forgotten  []string
+	// staleMarks are markers of sessions the backend no longer lists.
+	staleMarks map[string]backend.SpawnedBy
 }
 
 type coordPrompt struct {
@@ -104,8 +112,25 @@ func (c *coordBackend) CreateSession(_ context.Context, dir string, o backend.Cr
 func (c *coordBackend) RenameSession(context.Context, string, string, string) (backend.Session, error) {
 	panic("not used")
 }
-func (c *coordBackend) DeleteSession(context.Context, string, string) error { panic("not used") }
-func (c *coordBackend) Cancel(context.Context, string, string) error        { panic("not used") }
+func (c *coordBackend) DeleteSession(_ context.Context, _, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failDelete[id] {
+		return fmt.Errorf("injected delete failure")
+	}
+	c.ops = append(c.ops, "delete:"+id)
+	delete(c.sessions, id)
+	return nil
+}
+func (c *coordBackend) Cancel(_ context.Context, _, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failCancel[id] {
+		return fmt.Errorf("injected cancel failure")
+	}
+	c.ops = append(c.ops, "cancel:"+id)
+	return nil
+}
 func (c *coordBackend) SetMode(context.Context, string, string, string) (backend.Session, error) {
 	panic("not used")
 }
@@ -139,7 +164,22 @@ func (c *coordBackend) SpawnMarks() map[string]backend.SpawnedBy {
 			out[id] = *s.SpawnedBy
 		}
 	}
+	for id, m := range c.staleMarks {
+		out[id] = m
+	}
 	return out
+}
+func (c *coordBackend) ForgetSpawnMarks(ids ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range ids {
+		delete(c.staleMarks, id)
+		if s, ok := c.sessions[id]; ok {
+			s.SpawnedBy = nil
+			c.sessions[id] = s
+		}
+		c.forgotten = append(c.forgotten, id)
+	}
 }
 func (c *coordBackend) Ask(_ context.Context, _, _ string, req backend.PermissionRequest) (backend.Decision, string, error) {
 	c.mu.Lock()

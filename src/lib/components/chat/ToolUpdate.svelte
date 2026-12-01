@@ -48,7 +48,7 @@
 	});
 
 	// Between-session tools of a coding-agent transcript (`session_spawn`,
-	// `session_send`, `session_read`) read as what they did, with a link to the other session.
+	// `session_send`, `session_read`, `session_cleanup`) read as what they did, with a link to the other session.
 	// Only where an agent view provides the lookup; a refused call keeps the
 	// plain card.
 	const sessionLinks = getCodeSessionLinks();
@@ -77,22 +77,28 @@
 		const title = read.title ?? known ?? m["chat.tool.other_session"]();
 		const pending = read.state === "pending";
 		const label =
-			read.kind === "send"
+			read.kind === "cleanup"
 				? pending
-					? m["chat.tool.sending"]()
-					: m["chat.tool.sent"]()
-				: read.kind === "read"
+					? m["chat.tool.cleaning"]()
+					: m["chat.tool.cleaned"]()
+				: read.kind === "send"
 					? pending
-						? m["chat.tool.reading"]()
-						: m["chat.tool.read"]()
-					: pending
-						? m["chat.tool.spawning"]()
-						: m["chat.tool.spawned"]();
+						? m["chat.tool.sending"]()
+						: m["chat.tool.sent"]()
+					: read.kind === "read"
+						? pending
+							? m["chat.tool.reading"]()
+							: m["chat.tool.read"]()
+						: pending
+							? m["chat.tool.spawning"]()
+							: m["chat.tool.spawned"]();
 		return {
 			label,
 			title,
 			href: read.sessionId ? sessionLinks.href(read.sessionId) : undefined,
 			autoApproved: read.autoApproved === true,
+			cleaned: read.cleaned,
+			remote: read.remote,
 		};
 	});
 
@@ -415,6 +421,38 @@
 					</button>
 				{/if}
 			</div>
+			{#if coordination?.cleaned?.length || coordination?.remote?.length}
+				<ul
+					class="ml-6 flex min-w-0 flex-col gap-0.5 text-xs text-gray-600 dark:text-gray-400"
+					data-testid="cleanup-list"
+				>
+					{#each coordination.cleaned ?? [] as row (row.sessionId)}
+						<li
+							class="min-w-0 truncate"
+							class:text-amber-600={row.problem}
+							class:dark:text-amber-400={row.problem}
+						>
+							{#if row.problem}
+								{m["chat.tool.cleanup_problem"]({
+									title: row.title ?? m["chat.tool.other_session"](),
+									problem: row.problem,
+								})}
+							{:else if row.stopped}
+								{m["chat.tool.cleanup_stopped"]({
+									title: row.title ?? m["chat.tool.other_session"](),
+								})}
+							{:else}
+								{m["chat.tool.cleanup_deleted"]({
+									title: row.title ?? m["chat.tool.other_session"](),
+								})}
+							{/if}
+						</li>
+					{/each}
+					{#each coordination.remote ?? [] as note (note)}
+						<li class="min-w-0 truncate text-amber-600 dark:text-amber-400">{note}</li>
+					{/each}
+				</ul>
+			{/if}
 			{#if isExecuting && progressLines.length}
 				<div class="flex min-w-0 flex-col gap-0.5">
 					{#each progressLines as line (line)}
