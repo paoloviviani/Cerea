@@ -89,7 +89,10 @@ export function cloudInMotion(): boolean {
 	return cloud.pending.length > 0 || cloud.environments.some((e) => e.state === "starting");
 }
 
-function apply(env: EnvironmentView[], limit: number) {
+/** An answer that is not the shape the server gives (a proxy's page, an older server) never reaches the panel's state. */
+function apply(env: EnvironmentView[] | undefined, limit: number | undefined) {
+	if (!Array.isArray(env)) return;
+	limit = typeof limit === "number" ? limit : cloud.limit;
 	const ready = new Set(cloud.environments.filter((e) => e.state === "ready").map((e) => e.id));
 	cloud.environments = env;
 	cloud.limit = limit;
@@ -107,6 +110,8 @@ export async function refreshCloud(opts: { availability?: boolean } = {}): Promi
 		if (opts.availability || !cloud.loaded) {
 			const a = await loadAvailability();
 			if (mine !== epoch) return;
+			// Not an availability answer at all: leave the feature hidden.
+			if (typeof a?.enabled !== "boolean") return;
 			cloud.enabled = a.enabled;
 			cloud.reason = a.reason;
 			cloud.gatewayAccess = a.gatewayAccess;

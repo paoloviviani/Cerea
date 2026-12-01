@@ -152,6 +152,16 @@ describe("the button", () => {
 		expect(screen.baseElement.querySelector('[data-testid="cloud-create"]')).toBeNull();
 	});
 
+	it("is not there, and the tree still draws, when the answer is not an availability answer at all", async () => {
+		api.loadAvailability.mockResolvedValue({ conversations: [] } as never);
+		api.listEnvironments.mockResolvedValue({} as never);
+		const screen = mount([laptop()]);
+		await expect.element(screen.getByText("Laptop")).toBeVisible();
+		await vi.waitFor(() => expect(api.loadAvailability).toHaveBeenCalled());
+		expect(screen.baseElement.querySelector('[data-testid="cloud-create"]')).toBeNull();
+		await expect.element(screen.getByText("Laptop")).toBeVisible();
+	});
+
 	it("is not there when the availability call is refused (no coding agents for this account)", async () => {
 		api.loadAvailability.mockRejectedValue(new CloudApiError("no", 404, "not_available"));
 		const screen = mount([laptop()]);
