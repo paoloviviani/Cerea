@@ -503,9 +503,12 @@ describe("runBrowseLoop: approvals", () => {
 			},
 		]);
 		expect(runtime.url).toBe("https://shop.example.com/thanks");
+		// The agent's words are kept; the loop adds what it saw of the write: the thank-you page here
+		// has no message the loop could take for a confirmation.
 		expect(result).toMatchObject({
-			result: "Order placed.",
+			result: expect.stringMatching(/^Order placed\.\n\nNot confirmed: Click "Pay €120"/),
 			final_url: "https://shop.example.com/thanks",
+			writes: [{ confirmed: false }],
 		});
 		expect(result.stopped_reason).toBeUndefined();
 		// The card knew it was waiting, and stopped waiting.

@@ -511,6 +511,19 @@ export function layout(nodes: AriaChild[], ctx: LayoutContext): Line[] {
 		const header = isHeaderRow(row);
 		const controls: AriaNode[] = [];
 		const parts = cells.map((cell) => cellContent(cell, controls));
+		// A row with several controls (an arrow, a name, an icon button): the first named link is the
+		// row's name, the target that opens the item. Saying so keeps a model from taking an icon
+		// button ("Edit") beside it for the way in.
+		if (!header && controls.length >= 2) {
+			const name = controls.find(
+				(c) => (c.role === "link" || c.role === "clickable") && clean(c.name ?? "", 120)
+			);
+			if (name) {
+				const token = itemToken(name, ctx);
+				const at = parts.findIndex((p) => p.includes(token));
+				if (at >= 0) parts[at] = parts[at].replace(token, `${token} (row name)`);
+			}
+		}
 		push(depth, `${header ? "header" : "row"}: ${parts.join(" | ")}`, row, controls);
 	};
 

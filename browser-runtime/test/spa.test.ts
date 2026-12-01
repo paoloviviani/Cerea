@@ -41,6 +41,16 @@ describe("a hash-routed single-page app with inline click targets", () => {
 		assert.match(after.text, /Project Timesheet: Alpha Platform/);
 	});
 
+	it("marks the name in a row of several controls as the row's name, not the icon button beside it", async () => {
+		await open("#/timesheetEmployee");
+		await r.act([{ type: "wait_for", text: "Alpha Platform" }]);
+		const snap = await r.snapshot();
+		const row = snap.text.split("\n").find((l) => l.startsWith("row:") && /Alpha/.test(l)) ?? "";
+		assert.match(row, /\[c\d+\] clickable "Alpha Platform" \(row name\)/, row);
+		assert.doesNotMatch(row, /button "Edit" \(row name\)/);
+		assert.equal((row.match(/\(row name\)/g) ?? []).length, 1);
+	});
+
 	it("a stale clickable ref is refused, not clicked on something else", async () => {
 		await open("#/timesheetEmployee");
 		await r.act([{ type: "wait_for", text: "Alpha Platform" }]);

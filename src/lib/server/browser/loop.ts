@@ -50,6 +50,17 @@ import { decide, type Ceiling, type Decision } from "./policy";
 import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
 import { safeScreenshot, type Approver } from "./approvals";
 import type { BrowserBudgets } from "./settings";
+import {
+	RepeatGuard,
+	WriteTracker,
+	changeKind,
+	describeChange,
+	fingerprint,
+	plainLine,
+	writesReport,
+	type ChangeInfo,
+	type WriteEvidence,
+} from "./progress";
 
 // ----- the result the chat model sees (ADR 0116 §3) ---------------------------------------
 
@@ -94,6 +105,11 @@ export interface TraceStep {
 	/** Where the browser was after it, and the page's title. */
 	url: string;
 	title: string;
+	/**
+	 * For a write the user approved (a Save, a Submit): whether the loop saw evidence that it went
+	 * through, from its own look at the page and never from the agent's words.
+	 */
+	write?: { confirmed: boolean; evidence?: WriteEvidence };
 }
 
 /** The last steps the runtime took, with counts: a summary that contradicts it is wrong. */
@@ -127,6 +143,12 @@ export interface BrowseResult {
 	hint?: string;
 	/** What the browser actually did, from the runtime's records. Absent when it took no action. */
 	trace?: BrowseTrace;
+	/**
+	 * The writes the task committed (a Save, a Submit) and whether the loop saw them go through: a
+	 * success message after the commit, or the written value read back after the page was loaded again.
+	 * A write with neither is `confirmed: false`: it was clicked, and nobody knows it happened.
+	 */
+	writes?: Array<{ action: string; confirmed: boolean; evidence?: WriteEvidence }>;
 }
 
 /** Why the runtime stopped, as far as the error says. Internal: never shown as a code. */
@@ -480,6 +502,9 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- Use query {selector} to look elements up by CSS selector (text, whole value, attributes, refs): it only reads, and runs no script in the page. Act on what it finds by ref.",
 		"- Text next to an arrow or chevron can be a control of its own. In a row of a list or table the arrow only expands the row; the name beside it is usually the link that opens the item. A `clickable` entry is such a target (an element with a click handler and no address): click it by its ref. Do not conclude that a name is not clickable until you have tried it.",
 		"- Pages of single-page apps load slowly and their content appears after the address changes: act waits for the page to settle, but check that the header or field you need is there before you read or save. A save that fires before the page has loaded can silently do nothing, so after Save look for the page's confirmation (a toast, a message) or open the item again and read the value back, and say which of the two you saw.",
+		"- Each click tells you what it changed (opened: new items appeared; closed; navigated; nothing changed): read it before you repeat a click. A button that opens a menu closes it when clicked again: after it opens, click an item in it. Doing the same thing again with the page back where it was is refused.",
+		"- In a table row the entry marked (row name) is the link that opens that item; an icon button beside it (Edit, a pencil) usually edits the row's own cells, not the item.",
+		"- Never report a save, a submit or any other write as done unless you saw the page confirm it (a success message) or read the saved value back after loading the page again. The browser records which: a write with neither is reported to the user as clicked, not confirmed.",
 		"- Autocomplete fields (combobox): fill the text, then click the matching option in the list shown in the diff or snapshot; the entry counts only when the field shows the chosen value.",
 		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
 		"- Do not search or submit until every field shows its value.",
@@ -998,6 +1023,25 @@ async function runInner(
 	let hasData = false;
 	const files: BrowseFile[] = [];
 	const elements = new Map<string, SnapshotElement>();
+	// What the loop knows of the page's state beyond its controls, to tell a click that did something
+	// from one that only toggled: the text lines shown, and the controls that say they are expanded.
+	const pageLines = new Set<string>();
+	const expandedRefs = new Set<string>();
+	/** What the last look at the page changed, and the lines it newly showed. */
+	let lastChange: ChangeInfo = {
+		navigated: false,
+		url: "",
+		added: [],
+		removed: [],
+		changed: [],
+		textAdded: [],
+		textRemoved: [],
+	};
+	let lastNewLines: string[] = [];
+	const guard = new RepeatGuard(3);
+	const writes = new WriteTracker();
+	/** The tool whose page the model is about to read: only a read of the page can confirm a write. */
+	let readingTool = false;
 	let stopped: StoppedReason | undefined;
 	let stopDetail: StopDetail | undefined;
 	let stopNote: string | undefined;
@@ -1043,8 +1087,18 @@ async function runInner(
 			title: short(sanitizeText(title), 80),
 		});
 	};
-	const buildTrace = (): BrowseTrace | undefined =>
-		trace.length === 0
+	/** The trace step of each committed write: the evidence may arrive steps after it. */
+	const traceOfWrite = new Map<(typeof writes.records)[number], TraceStep>();
+	const buildTrace = (): BrowseTrace | undefined => {
+		for (const rec of writes.records) {
+			const step = traceOfWrite.get(rec);
+			if (step)
+				step.write = {
+					confirmed: rec.confirmed,
+					...(rec.evidence ? { evidence: rec.evidence } : {}),
+				};
+		}
+		return trace.length === 0
 			? undefined
 			: {
 					steps: trace.slice(-TRACE_STEPS_SHOWN),
@@ -1052,6 +1106,7 @@ async function runInner(
 					failed: trace.filter((t) => !t.ok).length,
 					omitted: Math.max(0, trace.length - TRACE_STEPS_SHOWN),
 				};
+	};
 
 	const remember = (list: SnapshotElement[], replace = false) => {
 		if (replace) elements.clear();
@@ -1137,6 +1192,11 @@ async function runInner(
 	/** Page state into a tool message, older page states compacted away. */
 	const pushToolMessage = (callId: string, head: string, page?: string) => {
 		const index = messages.length;
+		// A read of the page after a write is the only place its value can be checked.
+		if (page && readingTool) {
+			writes.observeRead(page);
+			writes.observeLines(page.split("\n"));
+		}
 		messages.push({
 			role: "tool",
 			tool_call_id: callId,
@@ -1184,6 +1244,51 @@ async function runInner(
 	// pauses the task: the model reads it, and the result passes the hint on to the user).
 	let lastBlocked: Blocked | undefined;
 
+	/** Notes which controls on a line of the page say they are expanded (aria-expanded). */
+	const trackControls = (line: string) => {
+		for (const part of line.split(" | ")) {
+			const ref = /\[([ec]\d+)\]/.exec(part)?.[1];
+			if (!ref) continue;
+			const bare = part.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+			if (/\sexpanded(?:\s|=|$)/.test(bare)) expandedRefs.add(ref);
+			else expandedRefs.delete(ref);
+		}
+	};
+	const addressShown = (url: string) =>
+		short(sanitizeText(shared.adopted.size > 0 ? plainAddress(url) : url), 120);
+	/** The whole page was read: its text lines and expanded controls are the new baseline. */
+	const noteFullPage = (url: string, text: string) => {
+		pageLines.clear();
+		expandedRefs.clear();
+		lastNewLines = [];
+		for (const raw of text.split("\n")) {
+			const line = raw.trim();
+			if (!line || /^(<\/?page-content|url:|title:)/.test(line)) continue;
+			lastNewLines.push(line);
+			if (/\[[ec]\d+\]/.test(line)) trackControls(line);
+			else pageLines.add(plainLine(line));
+		}
+		lastChange = {
+			navigated: true,
+			url: addressShown(url),
+			added: [],
+			removed: [],
+			changed: [],
+			textAdded: [],
+			textRemoved: [],
+		};
+	};
+	const labelOf = (el: SnapshotElement | undefined): string =>
+		short(sanitizeText(el?.name || el?.hint || el?.role || "item"), 40);
+	/** The state of the page the loop can tell apart: address, controls, expanded flags and text. */
+	const pageState = (): string =>
+		fingerprint([
+			`u:${urlWithoutFragment(finalUrl)}${finalUrl.includes("#") ? `#${finalUrl.split("#")[1]}` : ""}`,
+			...[...elements.values()].map((e) => `e:${e.ref}|${e.role}|${e.name}|${e.value ?? ""}`),
+			...[...expandedRefs].map((r) => `x:${r}`),
+			...[...pageLines].map((l) => `t:${l}`),
+		]);
+
 	const takeSnapshot = async () => {
 		let snap = await guarded(() => runtime.snapshot(deps.signal));
 		finalUrl = snap.url;
@@ -1197,6 +1302,7 @@ async function runInner(
 			assertSite();
 		}
 		remember(snap.elements, true);
+		noteFullPage(snap.url, snap.text);
 		currentTitle = snap.title;
 		return snap;
 	};
@@ -1206,6 +1312,7 @@ async function runInner(
 	const doDiff = async (callId: string) => {
 		await assertLease();
 		const text = await refresh();
+		writes.observeLines(lastNewLines);
 		pushToolMessage(callId, "", text);
 	};
 
@@ -1230,10 +1337,48 @@ async function runInner(
 		}
 		if (diff.navigated && diff.snapshot) {
 			remember(diff.snapshot.elements, true);
+			noteFullPage(diff.url, diff.snapshot.text);
 			return showPage(diff.url, diff.title, diff.snapshot.text, diff.snapshot.note);
 		}
+		// What changed, from the runtime's own before/after: controls that appeared or went, and the
+		// text lines it added or removed (the same lines the model is shown below).
+		const change: ChangeInfo = {
+			navigated: false,
+			url: addressShown(diff.url),
+			added: diff.added.map(labelOf),
+			removed: diff.removed.map((ref) => labelOf(elements.get(ref))),
+			changed: [],
+			textAdded: [],
+			textRemoved: [],
+		};
+		lastNewLines = [];
+		for (const raw of (diff.text ?? "").split("\n")) {
+			const mark = raw[0];
+			if (raw[1] !== " " || (mark !== "+" && mark !== "-" && mark !== "~")) continue;
+			const line = raw.slice(2);
+			const control = /^\[[ec]\d+\]/.test(line);
+			if (mark === "-") {
+				if (control) continue;
+				if (/^… and \d+ more text changes$/.test(line)) continue;
+				pageLines.delete(plainLine(line));
+				change.textRemoved.push(line);
+				continue;
+			}
+			lastNewLines.push(line);
+			if (control) {
+				trackControls(line);
+				if (mark === "~") change.changed.push(short(sanitizeText(line), 80));
+			} else {
+				pageLines.add(plainLine(line));
+				change.textAdded.push(short(sanitizeText(plainLine(line)), 80));
+			}
+		}
+		lastChange = change;
 		remember([...diff.added, ...diff.changed]);
-		for (const ref of diff.removed) elements.delete(ref);
+		for (const ref of diff.removed) {
+			elements.delete(ref);
+			expandedRefs.delete(ref);
+		}
 		return showPage(diff.url, diff.title, diff.text || "(no change)");
 	};
 
@@ -1352,6 +1497,29 @@ async function runInner(
 		const host = hostOf(finalUrl);
 		if (host) lastSite = host;
 	};
+
+	/** What an action repeats on: its key, and how to say it ("clicked Actions"). */
+	const repeatOf = (a: BrowserAction): { key: string; phrase: string } | undefined => {
+		const name = "ref" in a && a.ref ? labelOf(elements.get(a.ref)) : "";
+		if (a.type === "click")
+			return { key: `click:${a.ref}`, phrase: `clicked ${name ? `"${name}"` : a.ref}` };
+		if (a.type === "select")
+			return {
+				key: `select:${a.ref}:${a.value}`,
+				phrase: `chose "${short(sanitizeText(a.value), 30)}"`,
+			};
+		if (a.type === "press")
+			return {
+				key: `press:${a.ref ?? ""}:${a.key}`,
+				phrase: `pressed ${short(sanitizeText(a.key), 20)}`,
+			};
+		return undefined;
+	};
+	/** A click or Enter that the classifier calls a commit for what it is (a save, a send), not for where it goes. */
+	const isWriteCommit = (a: BrowserAction, c: Classification): boolean =>
+		(a.type === "click" || a.type === "press") &&
+		c.class === "commit" &&
+		(c.reason === "submit" || c.reason === "verb");
 
 	/** Runs a batch one action at a time: classify on fresh state, decide, ask where needed, act. */
 	const doAct = async (callId: string, rawActions: unknown) => {
@@ -1498,6 +1666,27 @@ async function runInner(
 				if (parsed.length - index - 1 > 0)
 					lines.push(`(${parsed.length - index - 1} later action(s) were not run.)`);
 				break;
+			}
+			// The same action again, with the page back where it was: said to the model, not run.
+			const repeat = repeatOf(action);
+			if (!repeat) {
+				if (["fill", "navigate", "upload", "use_tab"].includes(action.type)) guard.reset();
+			} else {
+				const refused = guard.refusal(repeat.key);
+				if (refused) {
+					const asked = short(describeAction(action, { currentUrl: finalUrl }), 120);
+					recordStep({
+						action: asked,
+						page: currentTitle || undefined,
+						state: "error",
+						note: "same action again",
+					});
+					note(lines.length + 1, asked, refused);
+					if (parsed.length - index - 1 > 0)
+						lines.push(`(${parsed.length - index - 1} later action(s) were not run.)`);
+					pendingPage = await freshPage();
+					break;
+				}
 			}
 			// An upload names a file of the conversation: it is looked up now, right before this action
 			// (never earlier in the batch), and what is found is what the user is asked about and what is sent.
@@ -1665,6 +1854,46 @@ async function runInner(
 				}
 			};
 
+			const lookBefore = (c: Classification) => ({
+				fp: pageState(),
+				url: finalUrl,
+				expanded: wantedRef ? expandedRefs.has(wantedRef) : false,
+				lines: isWriteCommit(action, c) ? [...pageLines] : [],
+			});
+			let before = lookBefore(classification);
+			/** After the action settled and the page was read again: what it did, repeats, and writes. */
+			const afterAction = (c: Classification, askedSentence: string) => {
+				const moved = before.url !== finalUrl;
+				if (action.type === "fill") writes.noteFill(action.text);
+				if (action.type === "navigate" || moved) writes.noteLoad();
+				const again = repeatOf(action);
+				if (again) {
+					const info: ChangeInfo = {
+						...lastChange,
+						...(wantedRef
+							? { expandedNow: expandedRefs.has(wantedRef), expandedBefore: before.expanded }
+							: {}),
+					};
+					lines.push(`   → ${fenceInline(describeChange(info))}`);
+					guard.record(again.key, again.phrase, before.fp, pageState(), changeKind(info));
+					const said = guard.note();
+					if (said) lines.push(`   (${said})`);
+				}
+				const rec = isWriteCommit(action, c)
+					? writes.commit(askedSentence, before.lines, moved)
+					: undefined;
+				if (rec) {
+					const step = trace.at(-1);
+					if (step) traceOfWrite.set(rec, step);
+				}
+				const seen = writes.observeLines(lastNewLines);
+				if (seen) lines.push(`   (confirmed: the page showed ${fenceInline(seen)})`);
+				else if (rec)
+					lines.push(
+						"   (not confirmed yet: the page showed no success message. Before you report it done, look for the page's own confirmation, or load the page again and read the saved value back.)"
+					);
+			};
+
 			let firstOutcome: AskAndActResult;
 			try {
 				firstOutcome = await askAndAct(action, evaluated);
@@ -1686,6 +1915,7 @@ async function runInner(
 				settledStep(outcome, ctx, classification, approvedBy, sentence, " (approved by the user)");
 				index += 1;
 				pendingPage = await refresh();
+				afterAction(classification, sentence);
 			} else {
 				const refusalNow = approvalRefusal(r);
 				if (refusalNow !== null) {
@@ -1723,6 +1953,7 @@ async function runInner(
 						break;
 					}
 					const freshSentence = short(describeAction(action, fresh.ctx), 120);
+					before = lookBefore(fresh.classification);
 					let secondOutcome: AskAndActResult;
 					try {
 						secondOutcome = await askAndAct(
@@ -1754,6 +1985,7 @@ async function runInner(
 						);
 						index += 1;
 						pendingPage = await refresh();
+						afterAction(fresh.classification, freshSentence);
 						continue;
 					}
 					// Refused again: the approval is not retried further, the task stops.
@@ -2027,6 +2259,7 @@ async function runInner(
 
 	const toolSpecs = toolDefinitions(deps.vision === true, request.outputSchema !== undefined);
 	let finalText: string | undefined;
+	let askedToVerify = false;
 
 	try {
 		observer?.activity?.("Opening the browser");
@@ -2188,6 +2421,19 @@ async function runInner(
 					rounds += 1;
 					continue;
 				}
+				// A write the loop has not seen go through is not reported as done: once, the model is
+				// asked to check (a confirmation on the page, or the value read back after loading it).
+				const open = writes.unconfirmed;
+				if (text && open.length > 0 && !askedToVerify && rounds < budgets.maxSteps - 1) {
+					askedToVerify = true;
+					messages.push({ role: "assistant", content: text });
+					messages.push({
+						role: "user",
+						content: `Before you report: ${open.map((r) => r.action).join("; ")} was clicked, but the page has not confirmed it. Check now: look at the page for its own confirmation message, or load the page again (navigate to its address) and read the saved value back with query or extract. Then report. If you still cannot confirm it, say plainly that it was clicked and not confirmed.`,
+					});
+					rounds += 1;
+					continue;
+				}
 				finalText = text || "The browser finished without a report.";
 				break;
 			}
@@ -2217,6 +2463,7 @@ async function runInner(
 					pushToolMessage(call.id, "Error: the arguments are not valid JSON.");
 					continue;
 				}
+				readingTool = ["snapshot", "diff", "query", "extract"].includes(call.name);
 				try {
 					switch (call.name) {
 						case "snapshot": {
@@ -2288,6 +2535,11 @@ async function runInner(
 		finalText = await partialReport(stopped);
 	}
 
+	// What the loop itself saw of each write, after the agent's report: the report cannot overrule it.
+	if (writes.records.length > 0) {
+		finalText = `${finalText ?? ""}\n\n${writesReport(writes.records)}`.trim();
+	}
+
 	// The data the task asked for: mapped onto the schema by the model from what it read. The
 	// runtime has no model, so `extract` only returns rows and text.
 	if (
@@ -2330,6 +2582,15 @@ async function runInner(
 		...(stopDetail ? { stop_detail: stopDetail } : {}),
 		...(stopNote ? { stop_note: stopNote } : {}),
 		...(buildTrace() ? { trace: buildTrace() } : {}),
+		...(writes.records.length > 0
+			? {
+					writes: writes.records.map((r) => ({
+						action: short(sanitizeText(r.action), 120),
+						confirmed: r.confirmed,
+						...(r.evidence ? { evidence: r.evidence } : {}),
+					})),
+				}
+			: {}),
 		...(tabsListed && !userTabFound && refersToUserTab(request.goal)
 			? { hint: tabNotVisibleHint(deps.machineName, browserStarted) }
 			: lastBlocked

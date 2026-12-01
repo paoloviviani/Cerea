@@ -192,8 +192,15 @@ function cardStatus(result: BrowseResult): MessageBrowseUpdate["status"] {
 export function modelFacingResult(result: BrowseResult): Record<string, unknown> {
 	const { stopped_reason, stop_detail, stop_note, steps: _steps, hint, ...rest } = result;
 	void _steps;
+	const unconfirmed = (result.writes ?? []).filter((w) => !w.confirmed);
 	return {
 		...rest,
+		// A save the browser clicked but never saw go through: the user hears that, not "saved".
+		...(unconfirmed.length > 0
+			? {
+					unconfirmed_writes: `Not confirmed: ${unconfirmed.map((w) => w.action).join("; ")}. Tell the user plainly that this was clicked but could not be confirmed (no success message, and the value was not read back), and do not say it was saved or done.`,
+				}
+			: {}),
 		...(stopped_reason
 			? {
 					stopped: `Not finished: ${plainStopReason(stopped_reason, stop_detail)}.`,
