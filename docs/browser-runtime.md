@@ -117,9 +117,12 @@ All of this is fixed code of the runtime; no script of the agent's ever runs in 
 - **`query {selector, limit?}`.** `querySelectorAll` run by the runtime; for each match: text,
   value, `href`, `name`, `type`, `id`, `title`, `placeholder`, `role`, `maxlength`, `aria-*`, its ref
   (or `inside`, the nearest listed element). A read, capped at 50 matches.
-- **`screenshot {marks, maxWidth}`.** With `marks` the runtime draws each listed control's ref on the
-  picture: it puts a fixed overlay (`data-cerea-marks`) on the page for the instant of the capture and
-  removes it. `maxWidth` scales the picture down (through the browser's own capture).
+- **`screenshot {marks, maxWidth}`.** The marks are drawn **outside the page**: the runtime reads the
+  boxes of the listed controls (twice, before and after a plain screenshot), takes the screenshot with
+  nothing added to the page's DOM, and draws each ref on the picture in its own process (`marks.ts`, a
+  pure-JS compositor over the pinned `jpeg-js`). A page cannot observe, restyle or forge a label. A control whose
+  box moved between the two readings, is off the picture or has no area gets no label. The result is a JPEG, at
+  most `maxWidth` pixels wide.
 - **Settling.** After a navigation, click, fill, press or `wait_for` with no argument the runtime
   waits until the page has loaded, no request is in flight and the DOM has been quiet for 250 ms, up to
   8 seconds. Requests are counted from the browser's own events (WebSockets and event streams are not),

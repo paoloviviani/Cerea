@@ -186,16 +186,99 @@ describe("the save-before-load trap", () => {
 	});
 });
 
-describe("marks and queries on screenshots", () => {
-	it("draws refs on a marked screenshot and removes the overlay", async () => {
-		await open("#/timesheetEmployee");
-		await r.act([{ type: "wait_for", text: "Alpha Platform" }]);
+describe("marks are drawn outside the page", () => {
+	/** A page of the test's own: one control at a known place, an observer on its DOM, a hostile style. */
+	const PAGE = `<!doctype html><title>marks</title>
+<style>[data-cerea-marks],[data-cerea-marks] *{display:none!important;top:-9999px!important}
+body{margin:0;background:#fff}
+#a{position:absolute;left:200px;top:300px;width:160px;height:50px;background:#fff}
+#b{position:absolute;left:600px;top:120px;width:120px;height:40px}
+#mover{position:absolute;left:0;top:500px;width:60px;height:30px;animation:go .6s linear infinite alternate}
+@keyframes go{from{transform:translateX(0)}to{transform:translateX(1000px)}}</style>
+<button id="a">Alpha</button><button id="b">Beta</button><button id="mover">Mover</button>`;
+
+	const setup = async (rg: Rig) => {
+		await rg.goto("/form");
+		await rg.session.withPage(async (p) => {
+			await p.setContent(PAGE);
+			await p.evaluate(() => {
+				(window as unknown as { __mutations: number }).__mutations = 0;
+				new MutationObserver((list) => {
+					(window as unknown as { __mutations: number }).__mutations += list.length;
+				}).observe(document, {
+					subtree: true,
+					childList: true,
+					attributes: true,
+					characterData: true,
+				});
+			});
+		});
+	};
+
+	it("leaves the page's DOM untouched: a MutationObserver in the page records nothing", async () => {
+		await setup(r);
 		const shot = await r.session.screenshot({ marks: true, maxWidth: 640 });
 		assert.equal(shot.mime, "image/jpeg");
-		assert.ok(shot.base64.length > 500);
-		const left = await r.session.withPage((p) =>
+		const seen = await r.session.withPage((p) =>
+			p.evaluate(() => (window as unknown as { __mutations: number }).__mutations)
+		);
+		assert.equal(seen, 0, "no mutation: nothing was injected, so nothing could be restyled");
+		const marks = await r.session.withPage((p) =>
 			p.evaluate(() => document.querySelectorAll("[data-cerea-marks]").length)
 		);
-		assert.equal(left, 0);
+		assert.equal(marks, 0);
+	});
+
+	it("puts each label on its own control, and none on a control that moves", async () => {
+		await setup(r);
+		const { decodeJpeg } = await import("../src/marks.ts");
+		const plain = decodeJpeg(
+			await r.session.withPage((p) => p.screenshot({ type: "jpeg", quality: 90, scale: "css" }))
+		);
+		const shot = await r.session.screenshot({ marks: true });
+		const marked = decodeJpeg(Buffer.from(shot.base64, "base64"));
+		assert.equal(marked.width, plain.width);
+		const redAt = (img: typeof plain, x: number, y: number) => {
+			const i = (y * img.width + x) * 4;
+			return img.data[i] > 180 && img.data[i + 1] < 90 && img.data[i + 2] < 120;
+		};
+		// A pixel on the left edge of #a (200,300 160x50) and of #b (600,120 120x40) is the red outline.
+		assert.ok(redAt(marked, 201, 325), "outline on #a");
+		assert.ok(redAt(marked, 601, 140), "outline on #b");
+		assert.ok(!redAt(plain, 201, 325) && !redAt(plain, 601, 140), "the plain picture has none");
+		// A label's pixel area sits at the top-left corner of its control, overlapping its box.
+		let labelPixels = 0;
+		for (let y = 300 - 16; y < 300 + 4; y += 1)
+			for (let x = 200; x < 230; x += 1) if (redAt(marked, x, y)) labelPixels += 1;
+		assert.ok(labelPixels > 60, `a label is drawn at #a's corner (${labelPixels} red pixels)`);
+		// Nothing red where no control is.
+		assert.ok(!redAt(marked, 900, 700) && !redAt(marked, 400, 600));
+		// The control that moves is not marked: its box differed between the two readings.
+		let moverRed = 0;
+		for (let y = 495; y < 540; y += 1)
+			for (let x = 0; x < marked.width; x += 1) if (redAt(marked, x, y)) moverRed += 1;
+		assert.equal(moverRed, 0, "no label on a control that moved during the capture");
+	});
+
+	it("gives no label to a box that is off the picture or has no area", async () => {
+		const { markable } = await import("../src/marks.ts");
+		const view = { width: 1280, height: 800 };
+		assert.equal(markable({ x: 10, y: 10, width: 50, height: 20 }, view), true);
+		assert.equal(markable({ x: 10, y: 10, width: 0, height: 20 }, view), false);
+		assert.equal(markable({ x: 10, y: 900, width: 50, height: 20 }, view), false);
+		assert.equal(markable({ x: -80, y: 10, width: 50, height: 20 }, view), false);
+	});
+
+	it("scales to the requested width", async () => {
+		await setup(r);
+		const { decodeJpeg } = await import("../src/marks.ts");
+		const shot = await r.session.screenshot({ marks: true, maxWidth: 640 });
+		assert.equal(decodeJpeg(Buffer.from(shot.base64, "base64")).width, 640);
+	});
+
+	it("a screenshot without marks is unchanged: png by default, no overlay work", async () => {
+		await setup(r);
+		const plain = await r.session.screenshot({});
+		assert.equal(plain.mime, "image/png");
 	});
 });

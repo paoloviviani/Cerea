@@ -93,7 +93,7 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   picker) and by `src/lib/server/browser/spaTask.e2e.spec.ts` (the real loop, runtime and Chromium; the
   model is a scripted policy; skipped where there is no Chromium). Additions, all optional and
   additive on the wire: the `query` tool (`queryRequestSchema`, `queryResultSchema`), `screenshot`'s
-  `marks` and `maxWidth`, `BrowserRuntime.query`, `ScreenshotOptions`, and `ModelTurn.promptTokens` /
+  `marks` and `maxWidth` (the marks are drawn on the picture in the runtime process, `browser-runtime/src/marks.ts`, from the boxes of the snapshot's own reading: nothing is injected into the page, so a page can neither observe nor forge a label; `jpeg-js` is the one added dependency, pinned), `BrowserRuntime.query`, `ScreenshotOptions`, and `ModelTurn.promptTokens` /
   `completionTokens`. `BrowseResult.trace` is Cerea-side only (built by the loop from each `act` answer; no
   wire change). The sub-agent's token budget now counts what the task read (the answers, and the part of
   each prompt that is new), not each call's total again at every round. Interrupted calls: the conversation

@@ -73,6 +73,7 @@ import {
 	refsFor,
 	type ClickableInfo,
 } from "./clickables.ts";
+import { decodeJpeg, markScreenshot, markable, type MarkBox } from "./marks.ts";
 import { clean, safeFileName } from "./sanitize.ts";
 import {
 	collapse,
@@ -368,10 +369,6 @@ async function isAutocomplete(locator: Locator): Promise<boolean> {
 			{ timeout: 2_000 }
 		)
 		.catch(() => false);
-}
-
-function removeMarks(): void {
-	for (const host of Array.from(document.querySelectorAll("[data-cerea-marks]"))) host.remove();
 }
 
 function pageMeta(el: Element): DomMeta {
@@ -2988,54 +2985,53 @@ export class BrowserSession {
 	}
 
 	/**
-	 * Draws each listed control's ref over the viewport, for the instant of a capture (set-of-marks):
-	 * a model that sees the picture matches what it sees to the ref it clicks. The overlay is
-	 * removed right after (`removeMarks`); it is the runtime's own fixed code.
+	 * The boxes of the controls the snapshot lists, from the runtime's own reading (the aria
+	 * snapshot's boxes), in viewport pixels. Nothing is added to the page.
 	 */
-	private async drawMarks(page: Page): Promise<boolean> {
+	private async markBoxes(page: Page): Promise<MarkBox[]> {
 		const roots = await this.modelWithClickables(page);
-		const view = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
-		const marks: Array<{ ref: string; box: NonNullable<AriaNode["box"]> }> = [];
+		const out: MarkBox[] = [];
 		const walk = (nodes: AriaChild[]) => {
 			for (const n of nodes) {
 				if (typeof n === "string") continue;
-				const b = n.box;
-				if (
-					isInteractive(n) &&
-					n.ref &&
-					b &&
-					b.width > 0 &&
-					b.height > 0 &&
-					b.y + b.height > 0 &&
-					b.y < view.h &&
-					b.x + b.width > 0 &&
-					b.x < view.w &&
-					marks.length < MAX_MARKS
-				)
-					marks.push({ ref: n.ref, box: b });
+				if (isInteractive(n) && n.ref && n.box && out.length < MAX_MARKS)
+					out.push({ ref: n.ref, box: n.box });
 				if (n.children) walk(n.children);
 			}
 		};
 		walk(roots);
-		if (marks.length === 0) return false;
-		await page.evaluate((list) => {
-			const host = document.createElement("div");
-			host.setAttribute("data-cerea-marks", "");
-			host.style.cssText =
-				"position:fixed;inset:0;z-index:2147483647;pointer-events:none;margin:0;padding:0";
-			for (const m of list) {
-				const box = document.createElement("div");
-				box.style.cssText = `position:absolute;left:${m.box.x}px;top:${m.box.y}px;width:${m.box.width}px;height:${m.box.height}px;outline:2px solid #e11d48;outline-offset:-1px;box-sizing:border-box`;
-				const tag = document.createElement("span");
-				tag.textContent = m.ref;
-				tag.style.cssText =
-					"position:absolute;left:0;top:0;transform:translateY(-100%);background:#e11d48;color:#fff;font:bold 11px/13px monospace;padding:0 3px;white-space:nowrap";
-				box.appendChild(tag);
-				host.appendChild(box);
-			}
-			document.documentElement.appendChild(host);
-		}, marks);
-		return true;
+		return out;
+	}
+
+	/**
+	 * Set-of-marks without touching the page: boxes, a plain screenshot, the boxes again, then the
+	 * labels are drawn on the picture here (`marks.ts`). A control whose box moved between the two
+	 * readings (a page animating or rearranging itself) gets no label, so a label is never on
+	 * something other than the control it names. Boxes off the viewport or with no area get none.
+	 */
+	private async markedViewport(
+		page: Page,
+		quality: number | undefined,
+		maxWidth: number | undefined
+	): Promise<Buffer> {
+		const first = await this.markBoxes(page);
+		const plain = await page.screenshot({
+			type: "jpeg",
+			quality: 90,
+			scale: "css",
+			timeout: 8_000,
+		});
+		const second = new Map((await this.markBoxes(page)).map((m) => [m.ref, m.box]));
+		const same = (a: MarkBox["box"], b: MarkBox["box"] | undefined) =>
+			b !== undefined &&
+			Math.abs(a.x - b.x) <= 2 &&
+			Math.abs(a.y - b.y) <= 2 &&
+			Math.abs(a.width - b.width) <= 2 &&
+			Math.abs(a.height - b.height) <= 2;
+		const stable = first.filter((m) => same(m.box, second.get(m.ref)));
+		const size = decodeJpeg(plain);
+		const marks = stable.filter((m) => markable(m.box, size));
+		return markScreenshot(plain, marks, { maxWidth, quality });
 	}
 
 	async screenshot(request: {
@@ -3046,10 +3042,8 @@ export class BrowserSession {
 	}): Promise<{ mime: string; base64: string }> {
 		const page = this.requirePage();
 		// Marked and scaled pictures are for a model: JPEG keeps them small.
-		const wanted = request.format === "jpeg" || (request.marks && !request.format) ? "jpeg" : "png";
-		let marked = false;
+		const wanted = request.format === "jpeg" || request.marks ? "jpeg" : "png";
 		try {
-			if (request.marks && !request.ref) marked = await this.drawMarks(page);
 			const shoot = (type: "png" | "jpeg", quality?: number) =>
 				request.ref
 					? page.getByRef(request.ref).screenshot({
@@ -3057,7 +3051,9 @@ export class BrowserSession {
 							timeout: 5_000,
 							...(quality ? { quality } : {}),
 						})
-					: this.captureViewport(page, type, quality, request.maxWidth);
+					: request.marks
+						? this.markedViewport(page, quality, request.maxWidth)
+						: this.captureViewport(page, type, quality, request.maxWidth);
 			// One result must fit the link: a heavy page makes a PNG of several MB. Re-encode as
 			// JPEG at falling quality (the mime says what came back) until the base64 fits.
 			let type: "png" | "jpeg" = wanted;
@@ -3081,8 +3077,6 @@ export class BrowserSession {
 				);
 			}
 			throw new ToolError(`The screenshot failed: ${firstLine(err)}`);
-		} finally {
-			if (marked) await page.evaluate(removeMarks).catch(() => {});
 		}
 	}
 
