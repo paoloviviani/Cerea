@@ -949,8 +949,17 @@
 	// streaming branch and the finished-turn branch mount separate blocks, so
 	// without this one an expanded block snapped shut when the turn ended.
 	let thinkingOpen = $state<Record<number, boolean>>({});
+	// A turn parked on a tool approval stops streaming while its card is open. The nested summary
+	// mounts the card again, and a remount between a click's press and release drops that click
+	// (no `click` event fires), so the user's "Allow once" does nothing. The card stays where it is
+	// until it is answered.
+	let hasOpenToolApproval = $derived(
+		blocks.some(
+			(block) => block.type === "elicitation" && !!block.request.toolApproval && !block.resolved
+		)
+	);
 	let isProcessStreaming = $derived.by(() => {
-		if (!isLast || !loading) return false;
+		if (!isLast || !(loading || hasOpenToolApproval)) return false;
 		return blocks.some(
 			(block) =>
 				block.type === "think" ||
