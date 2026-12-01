@@ -269,6 +269,17 @@ describe("class P: the enrolment code", () => {
 		// and the audit log never held the code
 		assert.ok(!JSON.stringify(s.audit.records).includes(ENROL.code));
 	});
+	it("settleAll replaces only the machines that carry a code and have enrolled", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", enrolment: ENROL });
+		await s.machines.create({ owner: "u2" });
+		s.docker.execAnswers.test = { exitCode: 1 };
+		assert.equal(await s.machines.settleAll(), 0);
+		s.docker.execAnswers.test = { exitCode: 0 };
+		assert.equal(await s.machines.settleAll(), 1);
+		assert.equal(await s.machines.settleAll(), 0); // nothing left to settle
+		assert.equal((await s.machines.view("u1", false)).enrolment_in_env, false);
+	});
 	it("the reaper settles a freshly enrolled machine", async () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1", enrolment: ENROL });

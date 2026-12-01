@@ -581,6 +581,21 @@ export class MachineManager {
 		return true;
 	}
 
+	/** A quick pass over machines still carrying their enrolment code: replaces the container of each that has enrolled. */
+	async settleAll(): Promise<number> {
+		let n = 0;
+		for (const env of [...this.envs.values()]) {
+			if (
+				env.state === "running" &&
+				env.enrolmentInEnv &&
+				!env.busy &&
+				(await this.settle(env.owner))
+			)
+				n++;
+		}
+		return n;
+	}
+
 	/** One pass of the reaper: settle freshly enrolled machines, stop idle ones (volumes are kept). */
 	async reap(): Promise<{ settled: number; stopped: number }> {
 		let settled = 0;

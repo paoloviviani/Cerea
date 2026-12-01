@@ -201,7 +201,9 @@ export async function statusFor(
 			? "failed"
 			: env.status === "stopped" || machine?.state === "stopped"
 				? "stopped"
-				: online && device?.status === "paired"
+				: // Ready only once connected and paired, and once the container that carried the one-time
+					// code has been replaced by one that does not (the manager does it within seconds).
+					online && device?.status === "paired" && machine?.enrolment_in_env !== true
 					? "ready"
 					: "starting";
 	return {

@@ -220,6 +220,13 @@ const OTHER_SAMPLES: Array<[string, string]> = [
 	// The connectors a user's own agents may use (ADR 0110).
 	["GET", "local-agents"],
 	["PUT", "local-agents"],
+	// The user's cloud environment (ADR 0130).
+	["GET", "cloud"],
+	["POST", "cloud"],
+	["DELETE", "cloud"],
+	["GET", "cloud/availability"],
+	["POST", "cloud/stop"],
+	["POST", "cloud/start"],
 	["PATCH", "devices?id=x"],
 	["DELETE", "devices?id=x"],
 	["GET", "agents/a1/stream?device=d1"],
@@ -255,6 +262,15 @@ const KNOWN_ROUTE_FILES = [
 	"../auto-approval/+server.ts",
 	"../auto-approval/settings/+server.ts",
 	"../auto-approval/test/+server.ts",
+	// Cloud environments (ADR 0130): the signed-in API, and the three sessionless calls a container
+	// makes (they carry no session, so there is no sign-in to be old).
+	"../cloud/+server.ts",
+	"../cloud/availability/+server.ts",
+	"../cloud/enrol/+server.ts",
+	"../cloud/revoke/+server.ts",
+	"../cloud/start/+server.ts",
+	"../cloud/stop/+server.ts",
+	"../cloud/token/+server.ts",
 	"../connectors/+server.ts",
 	"../devices/+server.ts",
 	"../local-agents/+server.ts",

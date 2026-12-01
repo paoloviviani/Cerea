@@ -92,6 +92,10 @@ async function main() {
 		config.machines.probeSeconds * 1000
 	);
 	machineReaper.unref();
+	// A machine that has just enrolled is replaced by a container without the code at once, not at the
+	// next idle pass: this tick only looks at machines that still carry one.
+	const machineSettler = setInterval(() => void machines.settleAll().catch(() => {}), 3000);
+	machineSettler.unref();
 	const server = createApi(config, leases, machines);
 	server.listen(config.port, config.host, () =>
 		logLine({
@@ -106,6 +110,7 @@ async function main() {
 	const stop = () => {
 		clearInterval(reaper);
 		clearInterval(machineReaper);
+		clearInterval(machineSettler);
 		server.close();
 		void leases.shutdown().finally(() => process.exit(0));
 	};
