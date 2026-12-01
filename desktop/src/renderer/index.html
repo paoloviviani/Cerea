@@ -50,6 +50,16 @@
 						d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
 					/>
 				</g>
+				<g id="i-info">
+					<circle cx="12" cy="12" r="10" />
+					<path d="M12 16v-4" />
+					<path d="M12 8h.01" />
+				</g>
+				<g id="i-alert">
+					<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+					<path d="M12 9v4" />
+					<path d="M12 17h.01" />
+				</g>
 				<g id="i-x">
 					<path d="M18 6 6 18" />
 					<path d="m6 6 12 12" />
@@ -192,6 +202,14 @@
 						/>
 					</form>
 				</div>
+				<div id="panel-note" class="note" hidden>
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info" /></svg>
+					<span class="grow"
+						>Some sites (Google, airlines, shops) block anonymous automated browsers. If Cerea is
+						refused, sign in to the site here, or take over.</span
+					>
+					<button id="panel-note-dismiss">Got it</button>
+				</div>
 				<div id="tabs" class="tabs"></div>
 				<div id="browser-rect">
 					<div id="browser-empty" class="empty" hidden>
@@ -200,6 +218,12 @@
 						<p>
 							Cerea opens pages here when a task needs the web. You can also type an address above.
 						</p>
+					</div>
+					<div id="page-stopped" class="empty" role="alert" hidden>
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>
+						<strong>This page stopped working.</strong>
+						<p id="page-stopped-url" class="muted"></p>
+						<button id="page-reload">Reload</button>
 					</div>
 				</div>
 				<div id="control" class="control idle">

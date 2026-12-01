@@ -178,6 +178,14 @@ export function testHooks(deps: TestHookDeps): void {
 						})
 					)}\n`
 				);
+			} else if (cmd.startsWith("tabnav ")) {
+				// The user navigates a tab (`tabnav <text in its address> <new address>`): a take-over aid.
+				const [match, to] = cmd.slice(7).split(" ");
+				panel()?.navigateTab(match, to);
+			} else if (cmd.startsWith("crashpage ")) {
+				// A renderer crash on purpose: Electron ends the renderer process of the tab whose address
+				// has this text. Only the smoke's stdin reaches this; the app has no way to do it.
+				panel()?.crashPage(cmd.slice(10));
 			} else if (cmd === "focuspage") {
 				panel()?.focusFirstPage();
 			} else if (cmd === "pagefocusjs") {
@@ -273,9 +281,12 @@ export function testHooks(deps: TestHookDeps): void {
 					write(`COOKIES ${JSON.stringify(out)}\n`);
 				})();
 			} else if (cmd.startsWith("usernav ")) panel()?.openForUser(cmd.slice(8));
-			else if (cmd.startsWith("control "))
-				deps.control.set(cmd.endsWith("user") ? "user" : "agent");
-			else if (cmd === "tabs") write(`TABS ${JSON.stringify(panel()?.state().tabs ?? [])}\n`);
+			else if (cmd.startsWith("control ")) {
+				// `agent` is the Hand back button; `timeout` is any other return to the agent (not explicit).
+				if (cmd.endsWith("user")) deps.control.set("user");
+				else if (cmd.endsWith("timeout")) deps.control.set("agent");
+				else deps.control.handBack();
+			} else if (cmd === "tabs") write(`TABS ${JSON.stringify(panel()?.state().tabs ?? [])}\n`);
 			else if (cmd === "cerea") {
 				const wc = cereaView()?.webContents;
 				write(

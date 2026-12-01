@@ -21,7 +21,7 @@ import {
 	type SnapshotElement,
 } from "../src/contract.ts";
 import { createToolHandler } from "../src/server.ts";
-import { BrowserSession } from "../src/session.ts";
+import { BrowserSession, type SessionOptions } from "../src/session.ts";
 import { startFixtures, type Fixtures } from "./fixtures.ts";
 
 export type SnapshotX = Snapshot;
@@ -87,6 +87,8 @@ export async function rig(
 		pace?: { minMs: number; maxMs: number };
 		/** The Cerea start page and theme; off by default so the other suites see a blank first tab. */
 		branding?: boolean;
+		/** Stands in for the desktop app's panel ids (see `SessionOptions.panelId`). */
+		panelId?: SessionOptions["panelId"];
 	} = {}
 ): Promise<Rig> {
 	const fx = await startFixtures();
@@ -109,6 +111,7 @@ export async function rig(
 		executablePath: process.env.CEREA_BROWSER_EXECUTABLE || undefined,
 		keyFile,
 		maxSnapshotChars: options.maxSnapshotChars,
+		panelId: options.panelId,
 	});
 	const handler = createToolHandler(session);
 	const r: Rig = {

@@ -687,6 +687,34 @@ try {
 		"a runtime task opens the panel without overlap, and the toggle shows 'Browser working' (screenshot panel-open.png)"
 	);
 
+	// the one-time note about sites that block anonymous browsers: shown on a fresh profile, dismissed for good
+	{
+		const noteShown = () =>
+			hook(
+				"uieval const n = document.getElementById('panel-note'); return { hidden: n.hidden, text: n.textContent.replace(/\\s+/g, ' ').trim() }",
+				"UIEVAL"
+			);
+		const note = await noteShown();
+		assert.equal(
+			note.hidden,
+			false,
+			"a fresh profile shows the note the first time the panel opens"
+		);
+		assert.match(note.text, /sign in to the site here, or take over/);
+		await shot("panel-note.png");
+		await hook("size 900 560");
+		await new Promise((r) => setTimeout(r, 500));
+		await shot("panel-note-900.png");
+		await hook("size 1360 860");
+		await new Promise((r) => setTimeout(r, 500));
+		await hook("uiclick panel-note-dismiss");
+		await until(noteShown, (n) => n.hidden === true, "the note to go once dismissed");
+		assert.equal((await hook("state", "STATE")).panel.note, false, "dismissed on this profile");
+		step(
+			"the browser panel shows a one-time note about sites that block anonymous browsers, and Got it dismisses it (screenshot panel-note.png)"
+		);
+	}
+
 	// closing hides the panel and the task goes on
 	await hook("uiclick side-close");
 	await new Promise((r) => setTimeout(r, 500));
@@ -761,6 +789,10 @@ try {
 	step("the runtime sees the panel's pages and never the Cerea window");
 
 	// take over: the runtime is cut off, the user navigates freely, the runtime sees nothing
+	// The task owns a page of its own (open + resume), which the user will move while they drive.
+	const ownedOpen = await call("open", { url: `${fx.base}/title?t=owned-tab` });
+	assert.ok(!(await call("resume", { token: ownedOpen.structuredContent.token })).isError);
+	await new Promise((r) => setTimeout(r, 1000)); // the runtime learns the panel's id for its page
 	await hook("control user");
 	await new Promise((r) => setTimeout(r, 500));
 	const driver = await call("control");
@@ -782,23 +814,62 @@ try {
 	);
 	const during = JSON.stringify((await call("tabs").catch(() => ({}))).structuredContent ?? {});
 	assert.ok(
-		!during.includes("/staff") && !during.includes("/form"),
+		!during.includes("/staff") && !during.includes("/form") && !during.includes("owned-tab"),
 		"the runtime sees none of the user's pages while they drive"
 	);
+	// the user moves the task's own page to another address while they drive
+	await hook(`tabnav owned-tab ${fx.base}/title?t=moved-tab`);
+	await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.some((x) => x.url.includes("moved-tab")),
+		"the user to have moved the task's tab"
+	);
+	// "control agent" is the Hand back button (explicit)
 	setTimeout(() => void hook("control agent"), 300);
 	const back = await call("control", { wait: true });
 	assert.equal(back.structuredContent.state, "agent", "control waits for the hand-back");
 	const after = await until(
 		async () => (await call("tabs")).structuredContent.tabs,
-		(t) => t.some((x) => x.url.includes("/staff") && x.mine === false),
-		"the user's pages as tabs after hand-back"
+		(t) => t.some((x) => x.url.includes("/staff")) && t.some((x) => x.url.includes("moved-tab")),
+		"the pages as tabs after hand-back"
 	).catch(async () => (await call("tabs")).structuredContent.tabs);
 	assert.ok(
 		after.some((t) => t.url.includes("/staff") && t.mine === false),
-		"after hand-back the pages are the user's tabs"
+		"a tab the user opened while they drove stays the user's (it still asks for approval)"
+	);
+	assert.ok(
+		after.some((t) => t.url.includes("moved-tab") && t.mine === true),
+		`after an explicit hand-back the task has its own page back, moved or not: ${JSON.stringify(after)}`
+	);
+	assert.ok(
+		after
+			.filter((t) => t.mine)
+			.every((t) => t.url.includes("moved-tab") || t.url.includes("/form")),
+		`only tabs the task owned are taken back (its two pages), never the user's: ${JSON.stringify(after)}`
+	);
+	const moved = await call("snapshot");
+	assert.ok(!moved.isError, JSON.stringify(moved.content));
+	assert.match(moved.structuredContent.url, /moved-tab/, "the next result reports the new address");
+	assert.match(
+		moved.structuredContent.text,
+		/^moved: the page was moved while the user had the browser: it was \S+owned-tab, it is now \S+moved-tab$/m,
+		"and says the page moved"
+	);
+	// a take-over that ends by anything but the Hand back button gives nothing back
+	await hook("control user");
+	await new Promise((r) => setTimeout(r, 500));
+	await hook("control timeout");
+	const afterTimeout = await until(
+		async () => (await call("tabs")).structuredContent.tabs,
+		(t) => t.some((x) => x.url.includes("moved-tab")),
+		"the pages as tabs after a hand-back that was not the button"
+	).catch(async () => (await call("tabs")).structuredContent.tabs);
+	assert.ok(
+		afterTimeout.every((t) => t.mine === false),
+		`without the Hand back button no page is taken back: ${JSON.stringify(afterTimeout)}`
 	);
 	step(
-		"take over cuts the runtime off (it sees nothing the user does); hand back shows the pages as the user's tabs"
+		"take over cuts the runtime off (it sees nothing the user does); the Hand back button gives the task its own page back (moved: reported), not the user's tabs; a hand-back by anything else gives nothing back"
 	);
 
 	// the Home button navigates the panel back to the profile's home page
@@ -992,6 +1063,78 @@ try {
 		assert.deepEqual(stagedCopies(), [], "no copy of an uploaded file outlives the task");
 		step(
 			"uploads: an approved upload reaches the fake server's form byte for byte, by the field and by the page's own chooser; unapproved it is refused; the private copy is gone when the task ends"
+		);
+	}
+
+	// a page whose renderer dies: the tab says so and offers Reload, the task is told, the app lives
+	{
+		const crashUrl = `${fx.base}/title?t=crash-me`;
+		const o = await call("open", { url: crashUrl });
+		assert.ok(!o.isError, JSON.stringify(o.content));
+		assert.ok(!(await call("resume", { token: o.structuredContent.token })).isError);
+		await hook("panelset " + JSON.stringify({ open: true, pane: "browser" }));
+		await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && x.active),
+			"the task's page to be the active tab"
+		).catch(() => {});
+		await hook("crashpage crash-me");
+		const stopped = await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && x.fault === "crashed"),
+			"the crashed tab to be marked"
+		).catch(async (e) => {
+			throw new Error(`${e.message}: tabs are ${JSON.stringify(await hook("tabs", "TABS"))}`);
+		});
+		assert.ok(
+			stopped.some((x) => x.url.includes("crash-me")),
+			"the tab keeps its address"
+		);
+		// the panel's own note, with a Reload button, shows for the active crashed tab: the user picks it
+		await hook(
+			"uieval document.querySelector('#tabs .tab-label[title*=\"crash-me\"]').click(); return 1",
+			"UIEVAL"
+		);
+		const note = await until(
+			() =>
+				hook(
+					"uieval const n = document.getElementById('page-stopped'); return { hidden: n.hidden, text: n.textContent.replace(/\\s+/g, ' ').trim(), reload: !!document.getElementById('page-reload') }",
+					"UIEVAL"
+				),
+			(n) => n.hidden === false,
+			"the stopped note to show"
+		);
+		assert.match(note.text, /This page stopped working\./);
+		assert.match(note.text, /crash-me/, "the note names the address the tab keeps");
+		assert.equal(note.reload, true);
+		await new Promise((r) => setTimeout(r, 500)); // the shot is of the settled window
+		await shot("page-stopped.png");
+		await hook("size 900 560");
+		await new Promise((r) => setTimeout(r, 500));
+		await shot("page-stopped-900.png");
+		await hook("size 1360 860");
+		await new Promise((r) => setTimeout(r, 500));
+		// the task's next command is answered with a clear error (not a hang), once
+		const told = await call("snapshot");
+		assert.equal(told.isError, true, "the runtime is told the page crashed");
+		assert.match(JSON.stringify(told.content), /The page crashed.*reload it or open it again/);
+		assert.ok(!(await call("snapshot")).isError, "the next call is not an error");
+		// Reload restores the page at the same address, in the same tab
+		await hook("uiclick page-reload");
+		const back = await until(
+			() => hook("tabs", "TABS"),
+			(t) => t.some((x) => x.url.includes("crash-me") && !x.fault),
+			"the reloaded tab"
+		);
+		assert.ok(back.some((x) => x.url.includes("crash-me") && x.title === "crash-me"));
+		assert.equal(back.length, (await hook("tabs", "TABS")).length);
+		const hidden = await hook(
+			"uieval return document.getElementById('page-stopped').hidden",
+			"UIEVAL"
+		);
+		assert.equal(hidden, true, "the note goes away once the page is back");
+		step(
+			"a crashed page tab says 'This page stopped working' with Reload, keeps its address, tells the task once, and Reload restores it (screenshot page-stopped.png)"
 		);
 	}
 

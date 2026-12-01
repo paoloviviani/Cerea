@@ -97,10 +97,14 @@ function render() {
 	renderProfiles(s);
 
 	// browser
+	show($("panel-note"), s.panel.note);
 	const b = s.browser;
 	// The Home button: the panel's pages are not home, the profile has a home to go back to.
 	const active = b.tabs.find((t) => t.active);
 	show($("nav-home"), homeButtonVisible(active?.url, s.server?.address));
+	// A page whose renderer died or hung: the panel says so and offers Reload (the tab keeps its address).
+	show($("page-stopped"), !!active?.fault);
+	$("page-stopped-url").textContent = active?.fault ? active.url : "";
 	const tabs = $("tabs");
 	tabs.replaceChildren(
 		...b.tabs.map((t) => {
@@ -110,6 +114,7 @@ function render() {
 			const el = document.createElement("span");
 			el.className = "tab";
 			el.classList.toggle("active", t.active);
+			el.classList.toggle("stopped", !!t.fault);
 			const label = document.createElement("button");
 			label.className = "tab-label";
 			const title = document.createElement("span");
@@ -537,6 +542,8 @@ function wire() {
 	$("nav-back").onclick = () => void call("browser:nav", { action: "back" });
 	$("nav-forward").onclick = () => void call("browser:nav", { action: "forward" });
 	$("nav-reload").onclick = () => void call("browser:nav", { action: "reload" });
+	$("panel-note-dismiss").onclick = () => void call("panel:note-dismiss");
+	$("page-reload").onclick = () => void call("browser:nav", { action: "reload" });
 	$("browser-form").onsubmit = (e) => {
 		e.preventDefault();
 		const input = $<HTMLInputElement>("browser-address");

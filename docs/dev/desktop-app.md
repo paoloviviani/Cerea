@@ -388,8 +388,19 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
 request waits for a runtime that is not there), forwards no event of what the user does, and does
 not attach a tab the user opens. On hand-back every tab is attached again as a fresh page. The
 runtime then finds the pages as the user's own tabs, so using one asks first ("Let Cerea use
-your tab"): the page is the user's now, and an approval is bound to the page address and element
-as they were. The cost is that the task's page is no longer "its own" after a take-over.
+your tab"): an approval is bound to the page address and element as they were.
+
+**The one exception: the task's own tabs, on an explicit hand-back** (ADR 0128, draft). The tabs
+the task owned when the user took over (it opened them, or a popup of one of them) are the task's
+again after the user presses **Hand back to Cerea**, with no new approval, even if the user moved
+one to another site (the next result then says `moved: ...` and reports the new address). Limits:
+only the tabs the task owned, only that task (`end_task`, the idle close and a new client forget
+them), only the button (`Control.handBack()`; a profile switch, a lost stream or anything else is
+not an explicit hand-back and gives nothing back), within 15 s and once per tab. Tabs the user
+opened (before or during the take-over) and tabs lent with an approval stay the user's and ask
+again. How: the runtime records each task page by the panel's tab id, learned by a "who are you"
+the bridge answers on the control stream (`whoamiNonce`, `Gate.identify`; the page never sees
+the id); `browser-runtime/src/ownedTabs.ts` holds the rules, `session.ts` (`readopt`) applies them.
 
 **The `control` tool** (ADR 0116 phase 2; the contract is Cerea's `contract.ts`, copied to the
 runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wait?}` ->
@@ -397,7 +408,8 @@ runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wai
 
 - The desktop app pushes who is driving to the runtime over `GET /ctl/<secret>` on the same
   private socket (one event now, one per change; a lost stream means "not driving", so the runtime
-  never holds for an app that is gone).
+  never holds for an app that is gone). A change to `agent` made by the Hand back button carries
+  `handBack: true`; the stream also carries `{tag: {nonce, id}}` answers (see above).
 - While the user drives, the runtime **holds** every other tool call (up to 25 s, inside Cerea's
   call timeout) instead of failing it; one held longer fails with "The user is driving the browser"
   and a pointer to `control`.
@@ -413,6 +425,55 @@ While the runtime works (a command in the last 4 s), a transparent shield view c
 a stray click cannot disturb it, and the UI says "Cerea is browsing. Watch, or take over." The
 user's own browsing in the panel is never blocked when no task runs. Live view in the chat
 (screencast) is not needed by the desktop app: the user sees the real panel.
+
+### A page that stops working
+
+A panel tab whose renderer dies (`render-process-gone`) or hangs (`unresponsive`) must not leave a
+blank tab or take the app down. `BrowserPanel` marks the tab (`Tab.fault`, `crashed` or
+`unresponsive`, in `BrowserState.tabs[].fault`) and hides its native view; the local UI then shows
+"This page stopped working." with a Reload button in the empty area under the page
+(`#page-stopped` in `#browser-rect`, the tab strip italicises the tab). The tab keeps its address
+(`Tab.url`) and the Reload button (and the toolbar's reload) restores it: a dead renderer is
+reloaded in place; a hung one is ended first (`forcefullyCrashRenderer`) and reloaded once its end
+is reported (or after 2 s). The log line for the death is unchanged (`processGone.ts`).
+
+- **The runtime is told.** On a crash the bridge sends the runtime's session an
+  `Inspector.targetCrashed` (Playwright's page emits `crash` and fails its pending calls) and then
+  ends the session (`TargetHost.onTargetCrashed`, optional). A merely unresponsive page is not
+  reported: it may come back, and the runtime has its own probe for a stuck page. After Reload the
+  tab is announced again as a new page (`created`), under its new main-frame id if it has one.
+- **The task's next command gets a clear error, once**: in connect mode `session.ts` drops a crashed
+  task page without closing it (the tab is the user's to reload, with its address kept) and
+  `server.ts` answers the next page command with "The page crashed (address); reload it or open it
+  again. Navigate to the address to open it again." The command after that works on a fresh page.
+  Outside connect mode (a browser the runtime launched itself) a crashed page is closed as any
+  dropped page.
+- **Tests**: `bridge.test.ts` (crash event, session ended, no hang, re-announced after Reload),
+  `browser-runtime/test/crash.test.ts` (the error, once), and a smoke step: `crashpage <text>` in
+  `testHooks.ts` ends the renderer of the tab whose address has that text with
+  `webContents.forcefullyCrashRenderer()`. It exists only behind the smoke's stdin
+  (`CEREA_DESKTOP_TEST`), never as a runtime or app feature.
+
+### Sites that block anonymous browsers (hint, not evasion)
+
+Google Flights failed in the panel until the user signed in to Google there: Google blocks
+anonymous automated browsers. The app does **no fingerprint evasion of any kind** (no
+`navigator.webdriver` faking, no user-agent or client-hint changes, no stealth scripts, no fake
+`window.chrome`); `browser-runtime/test/blocked.test.ts` scans the runtime's sources for those.
+What it does is tell the truth, in two layers:
+
+- **Layer 1, words.** The `browse` tool's description says to suggest signing in to the site in
+  the desktop browser panel, or taking over, when a site refuses; the panel shows the same message
+  once per profile (`Profile.panelNoteSeen`, `AppState.panel.note`, the `panel:note-dismiss`
+  channel, `#panel-note`), until "Got it" is pressed.
+- **Layer 2, a structured field.** The runtime's snapshot and diff carry an optional
+  `blocked: {kind, hint}` (additive, optional; `contract.ts`): `unusual-traffic` (Google's
+  `/sorry/`), `captcha` (reCAPTCHA or hCaptcha), `interstitial` (Cloudflare "Just a moment..."),
+  `http-403`, `http-429`. Detection is read-only (`browser-runtime/src/blocked.ts`) and never pauses
+  a task, unlike `challenge`. The sub-agent's prompt tells it to stop and report it; the loop
+  returns the hint in `BrowseResult.hint`, which the chat model passes on. No ADR: an additive
+  optional field (the contract's rule is that an older reader strips it), with no change to a
+  security boundary or an approval.
 
 ## The chat drives the panel directly: the window browser (ADR 0122)
 
@@ -759,8 +820,6 @@ failure there never fails the Cerea release; rerun the script.
   dialog's `launchctl` and Trash path, the hidden start from the login item, and the macOS title
   bar. The macOS smoke (above) will cover some of this on a runner, not on real hardware.
 - Auto-update and signing (needs an Apple developer account); Windows; the embedded terminal.
-- After a take-over the task's page is the user's tab and asks for approval to use: acceptable, or
-  should hand-back re-adopt it without asking?
 
 ## The app's own pages: look
 

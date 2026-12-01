@@ -57,6 +57,12 @@ export interface TargetHost {
 	activate(id: string): void;
 	onTargetCreated(cb: (t: PageTarget) => void): () => void;
 	onTargetDestroyed(cb: (id: string) => void): () => void;
+	/**
+	 * A page's renderer died or hung (its tab shows "This page stopped working"). The runtime is told
+	 * the page crashed, then it is let go, so a command for it fails with a clear error instead of
+	 * hanging. Optional: a host with no such state never calls it.
+	 */
+	onTargetCrashed?(cb: (id: string) => void): () => void;
 	/** Where a download goes (the runtime asks for a directory); null refuses downloads. */
 	setDownloadDir(dir: string | null): void;
 	onDownload(cb: (d: DownloadEvent) => void): () => void;
@@ -73,6 +79,12 @@ export interface Gate {
 	/** Who drives now. While the user does, the runtime has no session on any page. */
 	current(): "agent" | "user";
 	onChange(cb: () => void): () => void;
+	/**
+	 * A page the runtime drives was asked "who are you" (a harmless string carrying a nonce, see
+	 * `whoamiNonce`): the answer, the page's panel id, goes to the runtime on the control stream and
+	 * never into the page.
+	 */
+	identify?(nonce: string, targetId: string): void;
 	/** A task is running now (the runtime did something recently): a second runtime is refused, not let in. */
 	taskActive?(): boolean;
 	/** A newcomer runtime was refused (`taskActive`); `windowRuntime` when it was the app's own. */
@@ -84,6 +96,26 @@ export interface Transport {
 	onMessage(cb: (data: string) => void): void;
 	onClose(cb: () => void): void;
 	close(reason?: string): void;
+}
+
+/**
+ * The nonce of a "who are you" the runtime asked of a page it drives: it evaluates the string
+ * `"cerea-whoami:<nonce>"` there. The page just sees a string; the bridge sees the nonce on the page's
+ * own session (a page cannot ask, see or choose its id) and tells the runtime which panel tab that
+ * session is. This is how a runtime knows, after a hand-back, which new page is a tab its task owned.
+ */
+export function whoamiNonce(method: string, params: Json): string | undefined {
+	let text: string | undefined;
+	if (method === "Runtime.evaluate")
+		text = typeof params.expression === "string" ? params.expression : undefined;
+	else if (method === "Runtime.callFunctionOn" && Array.isArray(params.arguments)) {
+		for (const a of params.arguments.slice(0, 8)) {
+			const v = (a as { value?: unknown } | null)?.value;
+			if (typeof v === "string" && v.includes("cerea-whoami:")) text = v;
+		}
+	}
+	if (text === undefined || text.length > 200) return undefined;
+	return /^\s*"cerea-whoami:([A-Za-z0-9_-]{8,40})"\s*;?\s*(\/\/.*)?$/.exec(text)?.[1];
 }
 
 export const BRIDGE_PRODUCT = "Chrome/Cerea-desktop-panel";
@@ -124,6 +156,7 @@ class Connection {
 				if (this.autoAttach && this.gate.current() === "agent") this.attachTarget(t);
 			}),
 			host.onTargetDestroyed((id) => this.targetGone(id)),
+			...(host.onTargetCrashed ? [host.onTargetCrashed((id) => this.targetCrashed(id))] : []),
 			host.onDownload((d) => this.onDownload(d)),
 			gate.onChange(() => this.modeChanged())
 		);
@@ -235,6 +268,20 @@ class Connection {
 		});
 	}
 
+	/**
+	 * A page's renderer died: Playwright is told so (`Inspector.targetCrashed`, which makes its page
+	 * emit `crash` and fail every pending call) and the session ends. A command sent after that
+	 * names a session that is gone and is answered with an error at once.
+	 */
+	private targetCrashed(id: string): void {
+		const sessionId = this.byTarget.get(id);
+		if (sessionId) {
+			this.out({ method: "Inspector.targetCrashed", params: {}, sessionId });
+			this.sessions.get(sessionId)?.detach();
+		}
+		this.targetGone(id);
+	}
+
 	private targetGone(id: string): void {
 		const sessionId = this.byTarget.get(id);
 		if (!sessionId) return;
@@ -329,6 +376,8 @@ class Connection {
 		this.gate.activity();
 		await this.gate.pass(method, target.id);
 		checkPageCommand(method, params);
+		const nonce = whoamiNonce(method, params);
+		if (nonce) this.gate.identify?.(nonce, target.id);
 		// Only a page's own start (not a frame's or worker's) waits for the navigation to be released.
 		if (page && method === "Runtime.runIfWaitingForDebugger") {
 			const url = this.pendingInitial.get(target.id);

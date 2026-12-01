@@ -581,6 +581,47 @@ details label,
 	max-width: 280px;
 	margin: 0;
 }
+/* The page's renderer died or hung: the empty frame says so, with the page's address and Reload. */
+#page-stopped .icon {
+	color: var(--warn);
+}
+#page-stopped p {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+#page-stopped button {
+	margin-top: var(--sp-2);
+}
+.tab.stopped .tab-label > span {
+	font-style: italic;
+}
+/* The one-time note about sites that block anonymous browsers: slim, in the panel's own style. */
+.note {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-2);
+	margin-top: var(--sp-2);
+	padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--warn);
+	border-radius: var(--radius);
+	background: var(--card);
+	color: var(--muted);
+	font-size: var(--fs-xs);
+	line-height: 1.4;
+}
+.note .icon {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--warn);
+}
+.note button {
+	flex: none;
+	padding: 2px var(--sp-3);
+}
 /* A slim status bar under the page: a dot for who is driving, a sentence, the one action. */
 .control {
 	display: flex;

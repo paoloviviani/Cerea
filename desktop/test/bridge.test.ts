@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	whoamiNonce,
 	BridgeRouter,
 	CdpBridge,
 	type DownloadEvent,
@@ -69,6 +70,11 @@ class FakeHost implements TargetHost {
 	downloadDirs: (string | null)[] = [];
 	setDownloadDir(dir: string | null) {
 		this.downloadDirs.push(dir);
+	}
+	crashed: ((id: string) => void)[] = [];
+	onTargetCrashed(cb: (id: string) => void) {
+		this.crashed.push(cb);
+		return () => {};
 	}
 	downloadCbs: ((d: DownloadEvent) => void)[] = [];
 	onDownload(cb: (d: DownloadEvent) => void) {
@@ -503,6 +509,78 @@ describe("CDP bridge", () => {
 		const attached = out.filter((m) => m.method === "Target.attachedToTarget");
 		expect(attached.length).toBe(3); // the first one, and both tabs again
 		expect(page.attached).toBe(true);
+	});
+});
+
+describe("a page whose renderer died", () => {
+	it("tells the runtime the page crashed, ends its session, and attaches again when the tab is reloaded", async () => {
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		for (const cb of host.crashed) cb("A");
+		const crashAt = out.findIndex((m) => m.method === "Inspector.targetCrashed");
+		expect(crashAt).toBeGreaterThan(-1);
+		expect(out[crashAt].sessionId).toBe(session);
+		// the crash comes before the session ends, so the runtime reads it as a crash and not as a close
+		expect(out.findIndex((m) => m.method === "Target.detachedFromTarget")).toBeGreaterThan(crashAt);
+		expect(host.pages[0].attached).toBe(false);
+		// a command for the dead session is answered with an error at once (no hang)
+		const reply = await call("Runtime.evaluate", { expression: "1" }, session);
+		expect((reply.error as { message: string }).message).toMatch(/No session/);
+		// the reloaded tab is announced again, as a new session
+		for (const cb of host.created) cb(host.pages[0]);
+		const attached = out.filter((m) => m.method === "Target.attachedToTarget");
+		expect(attached).toHaveLength(2);
+		expect((attached[1].params as { sessionId: string }).sessionId).not.toBe(session);
+	});
+
+	it("is a no-op while the user drives (the runtime has no session on the page)", async () => {
+		const { host, control, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		control.set("user");
+		const before = out.length;
+		for (const cb of host.crashed) cb("A");
+		expect(out.slice(before).filter((m) => m.method === "Inspector.targetCrashed")).toEqual([]);
+	});
+});
+
+describe("who are you", () => {
+	it("tells the runtime which panel tab a session is, and never forwards an answer into the page", async () => {
+		const { host, control, call, out } = rig();
+		const answers: string[] = [];
+		control.onIdentify((n, id) => answers.push(`${n}=${id}`));
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		await call("Runtime.evaluate", { expression: '"cerea-whoami:AbC123xyz_-"' }, session);
+		await call(
+			"Runtime.callFunctionOn",
+			{
+				functionDeclaration: "function(){}",
+				arguments: [{ value: false }, { value: '"cerea-whoami:Zzzzzzzz9"' }],
+			},
+			session
+		);
+		expect(answers).toEqual(["AbC123xyz_-=A", "Zzzzzzzz9=A"]);
+		// the page itself is the one that evaluates the (harmless) string; no id is written into it
+		expect(JSON.stringify(host.pages[0].sent)).not.toContain('"A"');
+	});
+
+	it("only a bare marker string counts, not one buried in other code or a long text", () => {
+		const ok = '"cerea-whoami:abcdefgh1"';
+		expect(whoamiNonce("Runtime.evaluate", { expression: ok })).toBe("abcdefgh1");
+		expect(whoamiNonce("Runtime.evaluate", { expression: `${ok}\n//# sourceURL=x` })).toBe(
+			"abcdefgh1"
+		);
+		expect(whoamiNonce("Runtime.evaluate", { expression: `fetch('/x');${ok}` })).toBeUndefined();
+		expect(whoamiNonce("Runtime.evaluate", { expression: '"cerea-whoami:short"' })).toBeUndefined();
+		expect(
+			whoamiNonce("Runtime.evaluate", { expression: `${ok}${" ".repeat(300)}` })
+		).toBeUndefined();
+		expect(whoamiNonce("Page.navigate", { expression: ok })).toBeUndefined();
 	});
 });
 

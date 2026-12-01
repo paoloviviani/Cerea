@@ -139,6 +139,46 @@ describe("the bridge directory", () => {
 	});
 });
 
+describe("the control stream: explicit hand-back and who-are-you answers", () => {
+	it("marks a change to the agent as a hand-back only while the user's own Hand back is announced, and relays answers", async () => {
+		const http = await import("node:http");
+		const control = new Control();
+		const r = await twoProfiles(() => A, control);
+		let body = "";
+		const req = http.request({ socketPath: r.server.socket, path: "/ctl/secretA" }, (res) => {
+			res.setEncoding("utf8");
+			res.on("data", (c: string) => (body += c));
+		});
+		req.end();
+		const settle = () => new Promise((res) => setTimeout(res, 60));
+		try {
+			await settle();
+			control.set("user");
+			control.set("agent"); // any other return to the agent: a timeout, a profile switch
+			control.set("user");
+			control.handBack(); // the Hand back button
+			control.identify("nonce12345", "TARGET1");
+			await settle();
+			const events = body
+				.split("\n\n")
+				.filter(Boolean)
+				.map((b) => JSON.parse(b.replace(/^data: /, "")));
+			expect(events).toEqual([
+				{ mode: "agent" }, // the state on connecting
+				{ mode: "agent" }, // and the sign of life that connecting is
+				{ mode: "user" },
+				{ mode: "agent" },
+				{ mode: "user" },
+				{ mode: "agent", handBack: true },
+				{ tag: { nonce: "nonce12345", id: "TARGET1" } },
+			]);
+		} finally {
+			req.destroy();
+			await r.server.close();
+		}
+	});
+});
+
 describe("the control stream", () => {
 	it("pushes who is driving to the active profile only, with the same secret rules as the socket", async () => {
 		const http = await import("node:http");
