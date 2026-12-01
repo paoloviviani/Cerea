@@ -47,6 +47,12 @@ fs.writeFileSync(ts, src);
 echo "pinned goose $version in:"
 echo "  agent/packaging/goose-version"
 echo "  agent/packaging/goose-sha256"
+# the generated block must be what prettier (the lint) would write
+if [ -x "$root/node_modules/.bin/prettier" ]; then
+    "$root/node_modules/.bin/prettier" --write "$root/src/lib/gooseVersion.ts" > /dev/null
+else
+    echo "WARNING: no node_modules here: run 'npx prettier --write src/lib/gooseVersion.ts' before committing (the lint checks it)" >&2
+fi
 echo "  src/lib/gooseVersion.ts"
 cat <<MSG
 
