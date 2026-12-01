@@ -229,7 +229,9 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 	};
 	// No default image: a version baked in here would go stale. The kit names it.
 	if (flag(env, "SANDBOX_MACHINES_ENABLED") && !machines.image) {
-		throw new ConfigError("SANDBOX_MACHINES_ENABLED=true needs SANDBOX_MACHINE_IMAGE (the galopin-hosted image)");
+		throw new ConfigError(
+			"SANDBOX_MACHINES_ENABLED=true needs SANDBOX_MACHINE_IMAGE (the galopin-hosted image)"
+		);
 	}
 	if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(machines.network)) {
 		throw new ConfigError("SANDBOX_MACHINES_NETWORK is not a Docker network name");

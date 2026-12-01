@@ -39,6 +39,9 @@ x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paolo
 # The image a sandbox runs: Python 3.13 with the scientific and office stack and the exec daemon
 # (sandbox/exec-image), versioned with the chat. The manager and the socket proxy must agree on it.
 x-sandbox-exec-image: &sandbox-exec-image ${SANDBOX_EXEC_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox-python:${CEREA_VERSION:-0.68.0}}
+# The image a cloud environment runs (ADR 0130, class P): galopin, opencode and headless Chromium
+# (agent/Dockerfile.hosted), versioned with the chat. Used only when SANDBOX_MACHINES_ENABLED=true.
+x-sandbox-machine-image: &sandbox-machine-image ${SANDBOX_MACHINE_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/galopin-hosted:${CEREA_VERSION:-0.68.0}}
 
 # `docker compose pull` fails on an image that exists only on this host. dev/build.sh
 # writes <NAME>_PULL_POLICY=never next to each local/ image it points .env at, so
@@ -208,6 +211,9 @@ services:
     image: *gateway-image
     pull_policy: ${GATEWAY_PULL_POLICY:-missing}
     restart: unless-stopped
+    # `machines-edge` is shared with the chat and the sandbox egress proxy alone: the one door a cloud
+    # environment's traffic reaches the gateway by (empty without the sandbox profile).
+    networks: [default, machines-edge]
     ports:
       # Loopback only, for SSH port-forwarding and local scripts; the world
       # reaches the gateway through the proxy.
@@ -597,6 +603,12 @@ services:
       SANDBOX: ${SANDBOX:-off}
       SANDBOX_MANAGER_URL: ${SANDBOX_MANAGER_URL:-}
       SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
+      # Cloud environments (ADR 0130; off unless SANDBOX_MACHINES_ENABLED=true). The two addresses are
+      # the ones a container reaches through the egress proxy, on `machines-edge`: the chat and the
+      # gateway by their service names, never the public address (no hairpin, no TLS to trust).
+      SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
+      CLOUD_ENV_CEREA_URL: ${CLOUD_ENV_CEREA_URL:-http://chat:3000}
+      CLOUD_ENV_GATEWAY_URL: ${CLOUD_ENV_GATEWAY_URL:-http://gateway:8000/v1}
       CHAT_WEBFETCH_FRESH_MINUTES: ${CHAT_WEBFETCH_FRESH_MINUTES:-}
       # One issuer for all three clients: the machine link reads the same
       # OIDC_ISSUER, OIDC_AUDIENCE and OIDC_MACHINE_CLIENT_ID as the console
@@ -651,7 +663,7 @@ services:
     # bundled object store live on, and `fetch` is the headless browser's own
     # (see below), and `sandbox-api` reaches the sandbox manager when it runs
     # here. Listing a network replaces the implicit default, so all are named.
-    networks: [default, office, docs, objects, fetch, sandbox-api]
+    networks: [default, office, docs, objects, fetch, sandbox-api, machines-edge]
     depends_on:
       chat-mongo:
         condition: service_healthy
@@ -957,6 +969,16 @@ services:
       SANDBOX_EXEC_MAX_CPUS: ${SANDBOX_EXEC_MAX_CPUS:-}
       SANDBOX_EXEC_MAX_MEMORY_MB: ${SANDBOX_EXEC_MAX_MEMORY_MB:-}
       SANDBOX_EXEC_MAX_PIDS: ${SANDBOX_EXEC_MAX_PIDS:-}
+      # Class P (ADR 0130): the proxy allows hosted machines only when this is true, for this one image,
+      # on this one network. Their runtime is not a setting: the proxy compares against runsc.
+      SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
+      SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
+      SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
+      SANDBOX_EGRESS_PROXY_URL: http://sandbox-egress:3128
+      SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
+      SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
+      SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
+      SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
       SANDBOX_DOCKER_SOCKET: /var/run/docker.sock
     volumes:
       - ${SANDBOX_DOCKER_SOCKET_HOST:-/var/run/docker.sock}:/var/run/docker.sock
@@ -1017,6 +1039,16 @@ services:
       SANDBOX_MAX_FILE_BYTES: ${SANDBOX_MAX_FILE_BYTES:-}
       SANDBOX_MAX_INFLIGHT: ${SANDBOX_MAX_INFLIGHT:-}
       SANDBOX_MAX_FILE_TRANSFERS: ${SANDBOX_MAX_FILE_TRANSFERS:-}
+      SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
+      SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
+      SANDBOX_EGRESS_PROXY_URL: http://sandbox-egress:3128
+      SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
+      SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
+      SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
+      SANDBOX_MACHINE_DISK_MB: ${SANDBOX_MACHINE_DISK_MB:-}
+      SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
+      SANDBOX_MACHINE_IDLE_MINUTES: ${SANDBOX_MACHINE_IDLE_MINUTES:-}
+      SANDBOX_MACHINES_MAX: ${SANDBOX_MACHINES_MAX:-}
     volumes:
       - sandbox-audit:/var/lib/sandbox
     networks: [sandbox-docker, sandbox-api]
@@ -1036,6 +1068,37 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # The only way out of a cloud environment (ADR 0130). A hosted machine sits on `sandbox-machines`,
+  # an internal network with no route out, and this proxy is the one other member. It answers a
+  # request only for a destination on its allow-list, and refuses everything else:
+  #   - SANDBOX_EGRESS_ALWAYS: Cerea's own address and the gateway, by service name on `machines-edge`;
+  #   - SANDBOX_EGRESS_ALLOW: the operator's own list (package registries, git hosts), empty unless set.
+  # `machines-edge` is shared with the chat and the gateway only, so the proxy reaches nothing else
+  # of the stack (no database, no manager). It has no secrets and holds no credentials.
+  sandbox-egress:
+    profiles: [sandbox]
+    image: *sandbox-image
+    pull_policy: ${SANDBOX_PULL_POLICY:-missing}
+    command: ["node", "src/egress-proxy/main.ts"]
+    restart: unless-stopped
+    environment:
+      SANDBOX_EGRESS_ALWAYS: ${SANDBOX_EGRESS_ALWAYS:-chat:3000,gateway:8000}
+      SANDBOX_EGRESS_ALLOW: ${SANDBOX_EGRESS_ALLOW:-}
+    networks: [sandbox-machines, machines-edge]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${SANDBOX_EGRESS_MEM_LIMIT:-128m}
+    cpus: ${SANDBOX_EGRESS_CPUS:-0.25}
+    pids_limit: ${SANDBOX_EGRESS_PIDS:-128}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3128,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
 # The names are the ones every existing install already has, so adopting an
 # install under its old project name mounts the same data.
@@ -1076,3 +1139,13 @@ networks:
   # The chat and the sandbox manager only. The socket proxy is not on it.
   sandbox-api:
     internal: true
+  # Where cloud environments live (ADR 0130): internal, so a hosted machine has no route out. The
+  # sandbox egress proxy is the only other member. Named explicitly: the manager creates containers
+  # on it by this name.
+  sandbox-machines:
+    name: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
+    internal: true
+  # The chat, the gateway and the sandbox egress proxy: how a cloud environment's traffic reaches the
+  # two of them, and how the proxy reaches the registries an operator allows. Not internal (the proxy
+  # needs a route out for those), and the proxy is the only member that can use it.
+  machines-edge:

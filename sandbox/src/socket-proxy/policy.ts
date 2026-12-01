@@ -581,7 +581,9 @@ export async function authorize(
 			r.name === "imagePull"
 				? imageRef(url.searchParams.get("fromImage") ?? "", url.searchParams.get("tag"))
 				: (r as { image: string }).image;
-		if (!cfg.images.includes(ref)) return deny("the image is not on the allow-list");
+		if (!cfg.images.includes(ref) && !(cfg.machineImages ?? []).includes(ref)) {
+			return deny("the image is not on the allow-list");
+		}
 	}
 
 	// The daemon's info names its runtimes (the manager checks for runsc); only a proxy that

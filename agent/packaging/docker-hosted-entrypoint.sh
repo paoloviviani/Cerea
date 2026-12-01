@@ -24,7 +24,10 @@ if [ -d "$seed" ] && [ ! -e "$state/browser/browser.json" ]; then
     chmod 0700 "$state/browser"
     rm -rf "$state/browser/runtime"
     cp -a "$seed/runtime" "$state/browser/runtime"
-    ln -sfn "$seed/ms-playwright" "$state/browser/ms-playwright"
+    # A real directory of links, not one link: Playwright takes a lock inside the browsers directory
+    # and the image's own copy is read-only.
+    mkdir -p "$state/browser/ms-playwright"
+    for d in "$seed"/ms-playwright/*; do ln -sfn "$d" "$state/browser/ms-playwright/$(basename "$d")"; done
     if PLAYWRIGHT_BROWSERS_PATH="$state/browser/ms-playwright" galopin browser setup --bundled >&2; then
         galopin browser enable --headless >&2 || echo "galopin-hosted: the browser could not be enabled (the agent still runs)" >&2
     else

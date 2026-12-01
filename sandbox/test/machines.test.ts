@@ -207,6 +207,18 @@ describe("class P: lifecycle", () => {
 		assert.ok(actions(s.audit).includes("machine.start:denied"));
 		assert.equal(s.docker.containers.size, 0);
 	});
+	it("a container that exited by itself shows as stopped, and a start replaces it", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1" });
+		const id = [...s.docker.containers.keys()][0];
+		s.docker.containers.get(id)!.State = { Running: false, OOMKilled: true };
+		assert.equal((await s.machines.view("u1", false)).state, "stopped");
+		assert.ok(actions(s.audit).includes("machine.exited:success"));
+		await s.machines.start("u1");
+		assert.equal((await s.machines.view("u1", false)).state, "running");
+		assert.ok(s.docker.removed.includes(id));
+		assert.equal(s.docker.containers.size, 1);
+	});
 	it("a start of a running machine changes nothing", async () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1" });

@@ -378,11 +378,14 @@ export class MachineManager {
 		this.requireEnabled(owner, "machine.start", actor);
 		const enrolment = this.checkEnrolment(req.enrolment);
 		const env = this.get(owner);
+		await this.sync(env);
 		if (env.state === "running") return env;
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		await this.requireRunsc(owner, "machine.start", actor);
 		env.busy = true;
 		try {
+			// An exited container still holds its name: it goes before a new one is made.
+			if (env.containerId) await this.removeContainer(env);
 			const used = env.lastUsageMb;
 			if (used !== null && used > this.config.machines.diskMb) {
 				this.audit.write({
@@ -459,6 +462,32 @@ export class MachineManager {
 			owner,
 			actor,
 			detail: {},
+		});
+	}
+
+	/**
+	 * A container that exited by itself (galopin could not enrol, the OOM killer, a crash) is no
+	 * longer running whatever the table says: look, so a status never claims a machine that is gone.
+	 */
+	private async sync(env: MachineEnv): Promise<void> {
+		if (env.state !== "running" || !env.containerId || env.busy) return;
+		let info: Awaited<ReturnType<DockerApi["inspect"]>>;
+		try {
+			info = await this.docker.inspect(env.containerId);
+		} catch {
+			return; // cannot tell: the table stands
+		}
+		if (info?.State?.Running) return;
+		env.state = "stopped";
+		env.startedAt = null;
+		this.audit.write({
+			action: "machine.exited",
+			outcome: "success",
+			lease: env.id,
+			kind: KIND_MACHINE,
+			owner: env.owner,
+			actor: "reaper",
+			detail: { oom: info?.State?.OOMKilled === true, gone: info === null },
 		});
 	}
 
@@ -558,6 +587,7 @@ export class MachineManager {
 		let stopped = 0;
 		const idleMs = this.config.machines.idleMinutes * 60_000;
 		for (const env of [...this.envs.values()]) {
+			await this.sync(env);
 			if (env.state !== "running" || env.busy) continue;
 			if (await this.settle(env.owner)) {
 				settled++;
@@ -582,6 +612,7 @@ export class MachineManager {
 
 	async view(owner: string, withUsage = true) {
 		const env = this.get(owner);
+		await this.sync(env);
 		const m = this.config.machines;
 		const live = withUsage ? await this.volumeUsageMb(env) : null;
 		if (live !== null) env.lastUsageMb = live;
