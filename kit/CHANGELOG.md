@@ -5,10 +5,12 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## v0.69.0 — 2026-12-01
+## v0.69.1 — 2026-12-01
 
-Pins: Cerea `0.69.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
-**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.69.0` (or `git pull`), then `./configure --check`, then
+v0.69.0 was tagged but never published: the new `galopin-hosted` image's smoke step ran its checks through the image's entrypoint. This release is v0.69.0's content with that workflow fixed.
+
+Pins: Cerea `0.69.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.69.1` (or `git pull`), then `./configure --check`, then
 `docker compose pull && docker compose up -d`. **Desktop app:** needs the new build: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. **On computers:** update galopin (the Upgrade button, or the usual command); this brings opencode 2.4.3 and goose 1.61.1.
 
 - **Cloud environments (off by default).** A user can create up to 3 hosted coding environments (operator setting `SANDBOX_MACHINES_PER_USER`) from the Agents panel, beside Pair: galopin with opencode and headless Chromium in a gVisor container started by the sandbox manager, with its own volume, idle stop, and network only through a deny-by-default egress proxy (`./configure --cloud-environments on`, `--cloud-egress-allow starter` for npm, PyPI and GitHub). gVisor (`runsc`) is required and never falls back. Draft ADR 0130.
