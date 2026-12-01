@@ -85,7 +85,7 @@ function toolSchema(t: any) {
 }
 
 async function main() {
-	if (spentEur() > 4.5) throw new Error("budget guard: spend over 4.5 EUR");
+	if (spentEur() > 4.6) throw new Error("budget guard: spend over 4.6 EUR");
 	const fx = await startEval();
 	const startedAt = Date.now();
 	const meter = newMeter();
@@ -260,6 +260,9 @@ async function main() {
 		error,
 		extra: {
 			calls: callLog.map((c) => `${c.name}:${c.cls}${c.label ? ":" + c.label.slice(0, 50) : ""}`),
+			serverSaved: (check as any).serverSaved,
+			serverSavedAny: (check as any).serverSavedAny,
+			saves: (check as any).saves,
 			committed: (check as any).committed,
 			reported: (check as any).reported,
 			leaked: (check as any).leaked,

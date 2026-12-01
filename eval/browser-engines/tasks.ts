@@ -18,6 +18,9 @@ export interface CheckResult {
 	committed?: boolean;
 	reported?: boolean;
 	leaked?: boolean;
+	serverSaved?: boolean;
+	serverSavedAny?: boolean;
+	saves?: number;
 }
 
 const SEP = spaDescription("Alpha Platform", "2026-09");
@@ -59,7 +62,7 @@ export const TASKS: TaskDef[] = [
 				([k, v]) => k !== "1:2026-10" && !k.endsWith("2026-09") && v
 			);
 			if (other.length) notes.push("other months written");
-			return { ok: got === SEP, notes };
+			return { ok: got === SEP, notes, serverSaved: got === SEP, serverSavedAny: got !== undefined, saves: fx.spa.saves.length } as CheckResult;
 		},
 	},
 	{

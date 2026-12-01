@@ -15,6 +15,7 @@ export const PRICE: Record<string, [number, number]> = {
 	"qwen3-235b-a22b-instruct-2507": [0.75, 2.25],
 	"gemma-4-31b-it": [0.2, 0.35],
 	"ministral-8b-2512": [0.165, 0.165],
+	"kimi-k3.1-pro": [1.833, 9.164],
 };
 export const costEur = (model: string, p: number, c: number) =>
 	((PRICE[model]?.[0] ?? 1) * p + (PRICE[model]?.[1] ?? 3) * c) / 1e6;

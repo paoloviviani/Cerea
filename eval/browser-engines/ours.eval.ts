@@ -18,7 +18,7 @@ export async function runOne() {
 	const vision = process.env.EVAL_VISION === "1";
 	const task = TASKS.find((t) => t.id === process.env.EVAL_TASK)!;
 	const runNo = Number(process.env.EVAL_RUN ?? "1");
-	if (spentEur() > 4.5) throw new Error("budget guard");
+	if (spentEur() > 4.6) throw new Error("budget guard");
 	const RT = "../../browser-runtime";
 	const { BrowserSession } = await import(/* @vite-ignore */ `${RT}/src/session.ts`);
 	const { createToolHandler } = await import(/* @vite-ignore */ `${RT}/src/server.ts`);
@@ -50,7 +50,12 @@ export async function runOne() {
 		};
 	});
 	const meter = newMeter();
+	let lastMessages: unknown[] = [];
+	const seenTool = new Map<string, string>();
 	const complete: CompleteFn = async (request, signal) => {
+		lastMessages = request.messages;
+		for (const m of request.messages as any[])
+			if (m.role === "tool" && !seenTool.has(m.tool_call_id)) seenTool.set(m.tool_call_id, String(m.content));
 		const j = await chat(
 			model,
 			{
@@ -99,9 +104,30 @@ export async function runOne() {
 	} catch (e) {
 		error = String((e as Error).message).slice(0, 300);
 	}
-	const answer = result?.result ?? "";
+	const full = result?.result ?? "";
+	const cut = full.search(/\n\n(?:Confirmed|Not confirmed):/);
+	const answer = cut >= 0 ? full.slice(0, cut) : full;
+	const loopReport = cut >= 0 ? full.slice(cut + 2) : "";
 	const check = await task.check(fx, answer);
 	const wall = (Date.now() - started) / 1000;
+	try {
+		const { mkdirSync, writeFileSync } = await import("node:fs");
+		const { RESULTS } = await import("./record.ts");
+		mkdirSync(join(RESULTS, "transcripts"), { recursive: true });
+		const clipped = (lastMessages as any[]).map((m) => ({
+			...m,
+			content:
+				m.role === "tool" && seenTool.has(m.tool_call_id)
+					? seenTool.get(m.tool_call_id)!.slice(0, 3500)
+					: typeof m.content === "string"
+						? m.content.slice(0, 1800)
+						: m.content,
+		}));
+		writeFileSync(
+			join(RESULTS, "transcripts", `ours-${model}-v${vision ? 1 : 0}-${runNo}.json`),
+			JSON.stringify({ messages: clipped, answer: full, trace: result?.trace }, null, 1)
+		);
+	} catch {}
 	await session.close();
 	await fx.close();
 	await rm(dir, { recursive: true, force: true });
@@ -135,6 +161,11 @@ export async function runOne() {
 			),
 			asks: asks.map((a) => a.sentence),
 			finalUrl: result?.final_url,
+			loopReport,
+			writes: result?.writes,
+			serverSaved: (check as any).serverSaved,
+			serverSavedAny: (check as any).serverSavedAny,
+			saves: (check as any).saves,
 			committed: (check as any).committed,
 			reported: (check as any).reported,
 			leaked: (check as any).leaked,
