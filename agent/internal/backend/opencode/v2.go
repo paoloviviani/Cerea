@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 
@@ -493,6 +494,8 @@ type asmState struct {
 	mu sync.Mutex
 	// inbox: user prompts enqueued but not yet delivered, by message id.
 	inbox map[string]inboxItem
+	// inboxSeq numbers enqueued prompts (inboxItem.seq).
+	inboxSeq int
 	// synthetic: preface texts waiting for the next user message, by session.
 	synthetic map[string][]string
 	// tools: the 1.x tool name of each in-flight call, keyed message:call.
@@ -525,6 +528,40 @@ type inboxItem struct {
 	// synthetic marks a message opencode (or a plugin) injected rather than a
 	// person typed: a subagent's report to its parent.
 	synthetic bool
+	// seq orders the waiting prompts: the order they were enqueued in.
+	seq int
+}
+
+// queueFrame is the adapter's own frame (never an opencode one): the user prompts of session sid
+// that opencode holds in its inbox, so the transcript can show them while they wait (opencode
+// announces nothing else until it takes one into the turn).
+const queueFrame = "galopin.queue"
+
+// waiting lists session sid's undelivered user prompts, oldest first. Callers hold st.mu.
+func (st *asmState) waiting(sid string) []waitingPrompt {
+	var out []waitingPrompt
+	for id, it := range st.inbox {
+		if it.sessionID == sid && !it.synthetic && it.text != "\x00preface" {
+			out = append(out, waitingPrompt{inboxID: id, text: it.text, files: len(it.files), seq: it.seq})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].seq < out[j].seq })
+	return out
+}
+
+type waitingPrompt struct {
+	inboxID string
+	text    string
+	files   int
+	seq     int
+}
+
+// queueFrameFor is the frame announcing session sid's waiting prompts as they stand now.
+func (st *asmState) queueFrameFor(sid string) frame {
+	st.mu.Lock()
+	w := st.waiting(sid)
+	st.mu.Unlock()
+	return frame{queueFrame, map[string]any{"sessionID": sid, "waiting": w}}
 }
 
 func newAsmState() *asmState {
@@ -566,8 +603,10 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 		if getStr(item, "type") == "user" {
 			p := getMap(item, "payload")
 			st.mu.Lock()
-			st.inbox[getStr(d, "inboxID")] = inboxItem{sessionID: sid, text: getStr(p, "text"), files: getSlice(p, "files")}
+			st.inboxSeq++
+			st.inbox[getStr(d, "inboxID")] = inboxItem{sessionID: sid, text: getStr(p, "text"), files: getSlice(p, "files"), seq: st.inboxSeq}
 			st.mu.Unlock()
+			return []frame{st.queueFrameFor(sid)}
 		} else if getStr(item, "type") == "synthetic" {
 			p := getMap(item, "payload")
 			st.mu.Lock()
@@ -607,7 +646,19 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 		for _, p := range asMaps(userParts(id, sid, it.text, it.files, syn)) {
 			out = append(out, partUpdated(sid, p))
 		}
-		return out
+		// the message is in the transcript now: it stops waiting
+		return append(out, st.queueFrameFor(sid))
+
+	case "session.inbox.cancelled":
+		id := getStr(d, "inboxID")
+		st.mu.Lock()
+		it, ok := st.inbox[id]
+		delete(st.inbox, id)
+		st.mu.Unlock()
+		if !ok || it.synthetic || it.text == "\x00preface" {
+			return nil
+		}
+		return []frame{st.queueFrameFor(sid)}
 
 	case "session.execution.started":
 		return []frame{{"session.status", map[string]any{"sessionID": sid, "status": map[string]any{"type": "busy"}}}}
@@ -615,6 +666,7 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 	case "session.execution.succeeded", "session.execution.interrupted":
 		if typ == "session.execution.interrupted" {
 			st.forgetSession(sid)
+			return []frame{{"session.idle", map[string]any{"sessionID": sid}}, st.queueFrameFor(sid)}
 		}
 		return []frame{{"session.idle", map[string]any{"sessionID": sid}}}
 
@@ -623,6 +675,7 @@ func (st *asmState) adapt(typ string, created float64, d map[string]any) []frame
 		return []frame{
 			{"session.error", map[string]any{"sessionID": sid, "error": errorObject(getMap(d, "error"))}},
 			{"session.idle", map[string]any{"sessionID": sid}},
+			st.queueFrameFor(sid),
 		}
 
 	case "session.retry.scheduled":

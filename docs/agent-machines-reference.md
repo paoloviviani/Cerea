@@ -1192,7 +1192,11 @@ marked as coming from another agent session, and the target's transcript shows
 it as a distinct "From agent" bubble with a link back to the sender. The same
 steering applies to your own messages: with a turn running, the composer's
 **Send** sits beside **Stop** (its chevron is stop-and-send), and slash
-commands are still refused mid-turn.
+commands are still refused mid-turn. A steering message you send does not vanish
+while the agent finishes its step: it shows above the composer as **Waiting for the
+agent to finish**, with a cancel button, and becomes a normal message in the
+transcript the moment the agent takes it. Cancelling it before then withdraws it
+for good; a reload keeps it listed.
 
 What this means, plainly: where a computer's rules allow `session_send` (or a
 session was granted it), a

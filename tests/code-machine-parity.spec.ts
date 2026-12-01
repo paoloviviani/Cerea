@@ -1095,4 +1095,64 @@ test.describe("owned machine agent: parity", () => {
 			)
 			.toBe(true);
 	});
+
+	// Issue #391: a message sent while a turn runs (steering) used to be invisible until the
+	// engine took it, so it looked lost. It shows at once as waiting, survives a reload, becomes
+	// one normal message on delivery, and can be withdrawn.
+	const slowTurn = {
+		content: Array.from({ length: 40 }, (_, i) => `tok${i} `),
+		chunkDelayMs: 150,
+		finishReason: "stop" as const,
+	};
+	const waiting = (page: Page) => page.getByTestId("queued-message");
+
+	test("steering: a message sent mid-turn shows as waiting at once, survives a reload, and lands once", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		await openSession(page, db, session.sessionId);
+		await mockOpenAI.setDefaultScenario(slowTurn);
+		await send(page, "first question");
+		await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible({
+			timeout: 60_000,
+		});
+		await send(page, "steer me");
+		await expect(waiting(page)).toHaveCount(1, { timeout: 15_000 });
+		await expect(waiting(page)).toContainText("steer me");
+		// not in the transcript yet: the engine has not taken it
+		await expect(transcriptCard(page).getByText("steer me")).toHaveCount(0);
+
+		await page.reload();
+		await expect(waiting(page)).toHaveCount(1, { timeout: 30_000 });
+		await expect(waiting(page)).toContainText("steer me");
+
+		// delivered: it leaves the waiting list and is exactly one user message
+		await expect(waiting(page)).toHaveCount(0, { timeout: 90_000 });
+		await expect(transcriptCard(page).getByText("steer me")).toHaveCount(1);
+	});
+
+	test("steering: a waiting message can be withdrawn and never reaches the transcript", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		await openSession(page, db, session.sessionId);
+		await mockOpenAI.setDefaultScenario(slowTurn);
+		await send(page, "first question");
+		await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible({
+			timeout: 60_000,
+		});
+		await send(page, "never mind this");
+		await expect(waiting(page)).toHaveCount(1, { timeout: 15_000 });
+		await page.getByRole("button", { name: "Cancel this message" }).click();
+		await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+		// the first turn finishes; the withdrawn message never shows
+		await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0, {
+			timeout: 90_000,
+		});
+		await expect(page.getByText("never mind this")).toHaveCount(0);
+	});
 });

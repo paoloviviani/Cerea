@@ -191,6 +191,9 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		// galopin's own tools are installed only with a ToolsDir; a prompt sent
 		// mid-turn is steered into the running turn (delivery "steer").
 		AgentTools: b.toolsEnabled(), Steer: true,
+		// A steered prompt waits in opencode's inbox until the engine takes it: it is shown as
+		// waiting and can be withdrawn (session.dequeue) until then.
+		Queue: true,
 		// A grant needs the tools and rules galopin composes itself.
 		CoordinationGrant: false,
 		// The schedule tools are installed with the others.
@@ -503,6 +506,37 @@ func (b *Backend) Prompt(ctx context.Context, workspaceDir string, sessionID str
 	b.nameFromFirstPrompt(ctx, workspaceDir, sessionID, prompt.Text)
 	return nil
 }
+
+// queuedID is the id a waiting prompt is announced and withdrawn under: the clientMessageId it was
+// sent with, else its inbox id (a prompt another client sent).
+func (b *Backend) queuedID(inboxID string) string {
+	b.clientMsgMu.Lock()
+	defer b.clientMsgMu.Unlock()
+	if c := b.clientMessageIDs[inboxID]; c != "" {
+		return c
+	}
+	return inboxID
+}
+
+// Dequeue implements backend.Dequeuer: it cancels a steered prompt opencode has not delivered yet.
+// id is the clientMessageId the prompt was sent with.
+func (b *Backend) Dequeue(ctx context.Context, _ string, sessionID, id string) error {
+	b.asm.mu.Lock()
+	inboxID := ""
+	for _, w := range b.asm.waiting(sessionID) {
+		if b.queuedID(w.inboxID) == id {
+			inboxID = w.inboxID
+		}
+	}
+	b.asm.mu.Unlock()
+	if inboxID == "" {
+		return backend.ErrNotQueued
+	}
+	// the cancelled event drops it from the list; a cancel that lost the race to delivery is a no-op
+	return b.doJSON(ctx, http.MethodDelete, "/api/session/"+url.PathEscape(sessionID)+"/inbox/"+url.PathEscape(inboxID), nil, nil)
+}
+
+var _ backend.Dequeuer = (*Backend)(nil)
 
 func (b *Backend) Cancel(ctx context.Context, _ string, sessionID string) error {
 	return b.doJSON(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/interrupt", nil, nil)

@@ -44,6 +44,23 @@ afterEach(() => {
 });
 
 describe("codeAgentStream and the sign-in", () => {
+	// Issue #391: the backstop check dropped `queued` frames, so a message sent mid-turn never showed
+	// as waiting.
+	it("passes the queued frame through, with its list", async () => {
+		const abort = new AbortController();
+		const frames: unknown[] = [];
+		const done = (async () => {
+			for await (const frame of codeAgentStream("d1", "a1", abort.signal)) frames.push(frame);
+		})();
+		const source = FakeSource.last as FakeSource;
+		const queued = { type: "queued", queued: [{ id: "c1", text: "steer me" }] };
+		source.emit("update", JSON.stringify(queued));
+		source.emit("update", JSON.stringify({ type: "queued", queued: [] }));
+		source.emit("end", "");
+		await done;
+		expect(frames).toEqual([queued, { type: "queued", queued: [] }]);
+	});
+
 	it("flips the flag on the closing reauth_required frame, and ends", async () => {
 		const abort = new AbortController();
 		const frames: unknown[] = [];
