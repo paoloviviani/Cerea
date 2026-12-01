@@ -128,8 +128,8 @@ class BuildScriptPullPolicyTest(unittest.TestCase):
         compose = (KIT / "compose.yaml").read_text()
         for name in ("GATEWAY", "REDACTION", "EXTRACTOR", "CEREA", "DOCUMENTS", "SANDBOX"):
             self.assertIn(f"${{{name}_PULL_POLICY:-", compose)
-        # gateway, migrate, bootstrap, chat, documents, redaction, extractor, sandbox manager and proxy
-        self.assertEqual(compose.count("pull_policy: "), 9)
+        # gateway, migrate, bootstrap, chat, documents, redaction, extractor, sandbox manager, socket proxy and egress proxy
+        self.assertEqual(compose.count("pull_policy: "), 10)
         self.assertNotIn("pull_policy: never", compose)
 
     @unittest.skipUnless(shutil.which("docker"), "needs docker")
