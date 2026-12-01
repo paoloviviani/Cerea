@@ -1,0 +1,166 @@
+[
+	{
+		"method": "POST",
+		"path": "/ext-report?src=page&tag=load&wd=false&gap=87&t=1796130449748",
+		"host": "127.0.0.1:34223"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=error",
+		"host": "127.0.0.1:34223",
+		"body": "{\"steps\":[],\"error\":\"Error: Another debugger is already attached to the tab with id: 2099815699.\"}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=phase1",
+		"host": "127.0.0.1:34223",
+		"body": "{\"steps\":[\"connected\",\"ax-ok\"],\"pages\":1,\"url0\":\"http://127.0.0.1:34223/ext-page\",\"ax\":\"{\\\"role\\\":\\\"RootWebArea\\\",\\\"backendNodeId\\\":1,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Extension fixture\\\",\\\"url\\\":\\\"http://127.0.0.1:34223/ext-page\\\",\\\"children\\\":[{\\\"role\\\":\\\"heading\\\",\\\"backendNodeId\\\":3,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Extension fixture\\\",\\\"level\\\":1},{\\\"role\\\":\\\"StaticText\\\",\\\"backendNodeId\\\":9,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Static page for the MV3 extension spike.\\\"},{\\\"role\\\":\\\"link\\\",\\\"backendNodeId\\\":4,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Go to target\\\",\\\"url\\\":\\\"http://127.0.0.1:34223/ext-target\\\",\\\"children\\\":[{\\\"role\\\":\\\"StaticText\\\",\\\"backendNodeId\\\":10,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Go to target\\\"}]},{\\\"role\\\":\\\"LineBreak\\\",\\\"backendNodeId\\\":11,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"\\\\n\\\"},{\\\"role\\\"\",\"ariaSnapshot\":\"n/a\",\"wdBefore\":false}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=page&tag=tick&wd=false&gap=200&t=1796130451750",
+		"host": "127.0.0.1:34223"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=page&tag=tick&wd=false&gap=200&t=1796130453750",
+		"host": "127.0.0.1:34223"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=page&tag=target&wd=false",
+		"host": "127.0.0.1:34223"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=phase1-done",
+		"host": "127.0.0.1:34223",
+		"body": "{\"steps\":[\"connected\",\"ax-ok\",\"button-clicked\",\"link-clicked\"],\"pages\":1,\"url0\":\"http://127.0.0.1:34223/ext-page\",\"ax\":\"{\\\"role\\\":\\\"RootWebArea\\\",\\\"backendNodeId\\\":1,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Extension fixture\\\",\\\"url\\\":\\\"http://127.0.0.1:34223/ext-page\\\",\\\"children\\\":[{\\\"role\\\":\\\"heading\\\",\\\"backendNodeId\\\":3,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Extension fixture\\\",\\\"level\\\":1},{\\\"role\\\":\\\"StaticText\\\",\\\"backendNodeId\\\":9,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Static page for the MV3 extension spike.\\\"},{\\\"role\\\":\\\"link\\\",\\\"backendNodeId\\\":4,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Go to target\\\",\\\"url\\\":\\\"http://127.0.0.1:34223/ext-target\\\",\\\"children\\\":[{\\\"role\\\":\\\"StaticText\\\",\\\"backendNodeId\\\":10,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"Go to target\\\"}]},{\\\"role\\\":\\\"LineBreak\\\",\\\"backendNodeId\\\":11,\\\"loaderId\\\":\\\"\\\",\\\"name\\\":\\\"\\\\n\\\"},{\\\"role\\\"\",\"ariaSnapshot\":\"n/a\",\"wdBefore\":false,\"btn\":\"clicked 1\",\"url1\":\"http://127.0.0.1:34223/ext-target\",\"title1\":\"Extension target\"}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":10}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":10}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":20}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":20}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":30}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":30}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":40}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":40}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":50}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":50}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":60}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":60}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":70}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":70}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=phase2",
+		"host": "127.0.0.1:34223",
+		"body": "{\"afterIdle\":true,\"up\":79,\"h\":\"Target reached\",\"wd\":false,\"ok\":true}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":80}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":80}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":90}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":90}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":100}"
+	},
+	{
+		"method": "POST",
+		"path": "/ext-report?src=sw&kind=heartbeat",
+		"host": "127.0.0.1:34223",
+		"body": "{\"up\":100}"
+	}
+]

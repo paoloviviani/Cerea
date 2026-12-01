@@ -1,0 +1,12 @@
+{
+	"name": "cerea-browser-engines-eval",
+	"private": true,
+	"type": "module",
+	"description": "Spike 2026-12: browser-agent engines against local fixtures. Not product code.",
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"@playwright/mcp": "0.0.86",
+		"chrome-devtools-mcp": "1.14.0",
+		"puppeteer-core": "25.19.0"
+	}
+}

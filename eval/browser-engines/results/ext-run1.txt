@@ -1,0 +1,28 @@
+src=page&tag=load&wd=false&gap=87&t=1796130449748 
+src=sw&kind=error {"steps":[],"error":"Error: Another debugger is already attached to the tab with id: 2099815699."}
+src=sw&kind=phase1 {"steps":["connected","ax-ok"],"pages":1,"url0":"http://127.0.0.1:34223/ext-page","ax":"{\"role\":\"RootWebArea\",\"backendNodeId\":1,\"loaderId\":\"\",\"name\":\"Extension fixture\",\"url\":\"http://127.0.0.1:34223/ext-page\",\"children\":[{\"role\":\"heading\",\"backendNodeId\":3,\"loaderId\":\"\",\"name\":\"Extension fixture\",\"level\":1},{\"role\":\"StaticText\",\"backendNodeId\":9,\"loaderId\":\"\",\"name\":\"Static page for the MV3 extension spike.\"},{\"role\":\"link\",\"backendNodeId\":4,\"loaderId\":\"\",\"name\":\"Go to target\",\"url\":\"http://127.0.0.1:34223/ext-target\",\"children\":[{\"role\":\"StaticText\",\"backendNodeId\":10,\"loaderId\":\"\",\"name\":\"Go to target\"}]},{\"role\":\"LineBreak\",\"backendNodeId\":11,\"loaderId\":\"\",\"name\":\"\\n\"},{\"role\"","ariaSnapshot":"n/a","wdBefore":false}
+src=page&tag=tick&wd=false&gap=200&t=1796130451750 
+src=page&tag=tick&wd=false&gap=200&t=1796130453750 
+src=page&tag=target&wd=false 
+src=sw&kind=phase1-done {"steps":["connected","ax-ok","button-clicked","link-clicked"],"pages":1,"url0":"http://127.0.0.1:34223/ext-page","ax":"{\"role\":\"RootWebArea\",\"backendNodeId\":1,\"loaderId\":\"\",\"name\":\"Extension fixture\",\"url\":\"http://127.0.0.1:34223/ext-page\",\"children\":[{\"role\":\"heading\",\"backendNodeId\":3,\"loaderId\":\"\",\"name\":\"Extension fixture\",\"level\":1},{\"role\":\"StaticText\",\"backendNodeId\":9,\"loaderId\":\"\",\"name\":\"Static page for the MV3 extension spike.\"},{\"role\":\"link\",\"backendNodeId\":4,\"loaderId\":\"\",\"name\":\"Go to target\",\"url\":\"http://127.0.0.1:34223/ext-target\",\"children\":[{\"role\":\"StaticText\",\"backendNodeId\":10,\"loaderId\":\"\",\"name\":\"Go to target\"}]},{\"role\":\"LineBreak\",\"backendNodeId\":11,\"loaderId\":\"\",\"name\":\"\\n\"},{\"role\"","ariaSnapshot":"n/a","wdBefore":false,"btn":"clicked 1","url1":"http://127.0.0.1:34223/ext-target","title1":"Extension target"}
+src=sw&kind=heartbeat {"up":10}
+src=sw&kind=heartbeat {"up":10}
+src=sw&kind=heartbeat {"up":20}
+src=sw&kind=heartbeat {"up":20}
+src=sw&kind=heartbeat {"up":30}
+src=sw&kind=heartbeat {"up":30}
+src=sw&kind=heartbeat {"up":40}
+src=sw&kind=heartbeat {"up":40}
+src=sw&kind=heartbeat {"up":50}
+src=sw&kind=heartbeat {"up":50}
+src=sw&kind=heartbeat {"up":60}
+src=sw&kind=heartbeat {"up":60}
+src=sw&kind=heartbeat {"up":70}
+src=sw&kind=heartbeat {"up":70}
+src=sw&kind=phase2 {"afterIdle":true,"up":79,"h":"Target reached","wd":false,"ok":true}
+src=sw&kind=heartbeat {"up":80}
+src=sw&kind=heartbeat {"up":80}
+src=sw&kind=heartbeat {"up":90}
+src=sw&kind=heartbeat {"up":90}
+src=sw&kind=heartbeat {"up":100}
+src=sw&kind=heartbeat {"up":100}
