@@ -139,6 +139,7 @@ function render() {
 	);
 	// A tab that is off to the side of a long strip scrolls into view.
 	tabs.querySelector(".tab.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+	markTabOverflow(tabs);
 	// No pages: say what this area is for, and nothing to go back or forward to.
 	show($("browser-empty"), b.tabs.length === 0);
 	for (const id of ["nav-back", "nav-forward", "nav-reload"])
@@ -633,3 +634,15 @@ void call("app:state").then((s) => {
 	state = s as AppState;
 	render();
 });
+
+/** Fades the edge of the tab strip that hides tabs, so a cut tab reads as "more this way". */
+function markTabOverflow(tabs: HTMLElement): void {
+	const left = tabs.scrollLeft > 1;
+	const right = tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1;
+	tabs.classList.toggle("more-left", left);
+	tabs.classList.toggle("more-right", right);
+	if (!tabs.dataset.overflowWatch) {
+		tabs.dataset.overflowWatch = "1";
+		tabs.addEventListener("scroll", () => markTabOverflow(tabs), { passive: true });
+	}
+}

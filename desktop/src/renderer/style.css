@@ -477,11 +477,27 @@ details label,
 	scrollbar-width: none;
 	border-bottom: 1px solid var(--line);
 }
+.tabs.more-left {
+	mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+.tabs.more-right {
+	mask-image: linear-gradient(to left, transparent, #000 28px);
+}
+.tabs.more-left.more-right {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		#000 28px,
+		#000 calc(100% - 28px),
+		transparent
+	);
+}
 .tab {
 	display: inline-flex;
 	align-items: center;
 	flex: 1 1 0;
-	min-width: 120px;
+	/* Tabs shrink before the strip scrolls; a scrolled strip fades at the edge it hides. */
+	min-width: 72px;
 	max-width: 240px;
 	margin-bottom: -1px;
 	border: 1px solid transparent;
