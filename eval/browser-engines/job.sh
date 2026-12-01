@@ -1,6 +1,7 @@
 #!/bin/bash
 # One rerun job: ours <model> <vision 0|1> <run>  |  cdt <model> <vision 0|1> <run>. Browsers under the heavy-slot locks.
 export TMPDIR=/var/tmp/browseloop-tmp
+export BATCH=${BATCH:-B}
 W=/var/tmp/wt-browseloop-spike
 E=$W/eval/browser-engines
 kind=$1; model=$2; vis=$3; run=$4

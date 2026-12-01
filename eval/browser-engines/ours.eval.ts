@@ -124,7 +124,7 @@ export async function runOne() {
 						: m.content,
 		}));
 		writeFileSync(
-			join(RESULTS, "transcripts", `ours-${model}-v${vision ? 1 : 0}-${runNo}.json`),
+			join(RESULTS, "transcripts", `ours-${model}-v${vision ? 1 : 0}-${runNo}-${process.env.BATCH ?? "B"}.json`),
 			JSON.stringify({ messages: clipped, answer: full, trace: result?.trace }, null, 1)
 		);
 	} catch {}

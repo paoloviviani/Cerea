@@ -40,6 +40,7 @@ export function record(r: RunRecord, dir = RESULTS) {
 		JSON.stringify({
 			...r,
 			claimed,
+			batch: process.env.BATCH ?? "B",
 			claimMatched: claimed === r.ok,
 			costEur: cost,
 			at: new Date().toISOString(),
