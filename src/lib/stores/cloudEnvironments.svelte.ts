@@ -10,6 +10,7 @@ import {
 	type Availability,
 	type EnvironmentView,
 } from "$lib/cloudApi";
+import { cloudDefaultName } from "$lib/types/CloudEnvironment";
 import { refreshCodeDevices } from "$lib/stores/codeDeviceList.svelte";
 import { codeReauth, onCodeReauth } from "$lib/stores/codeReauth.svelte";
 import { visibleInterval } from "$lib/utils/visibleInterval";
@@ -175,7 +176,11 @@ function fail(err: unknown): void {
 export async function createCloud(name?: string): Promise<EnvironmentView | null> {
 	cloud.error = null;
 	const key = `pending-${++pendingSeq}`;
-	cloud.pending = [...cloud.pending, { key, name: name ?? "" }];
+	// The name it will get, so the card shows it from the first moment: the lowest free place.
+	const taken = new Set(cloud.environments.map((e) => e.slot));
+	let slot = 1;
+	while (taken.has(slot)) slot++;
+	cloud.pending = [...cloud.pending, { key, name: name ?? cloudDefaultName(slot) }];
 	// The server inserts the row before it asks the manager: poll while the create is waiting, so
 	// the card moves on from "creating" the moment the container is up.
 	const poll = setInterval(() => void refreshCloud(), FAST_MS);
@@ -219,6 +224,13 @@ async function run(
 
 export const stopCloud = (id: string) => run(id, "stop", () => stopEnvironment(id));
 export const startCloud = (id: string) => run(id, "start", () => startEnvironment(id));
+/**
+ * Restart to update: stop, then start. A start makes a fresh container from the manager's current
+ * image on the same volume, so this is how an environment gets a newer galopin; its files stay.
+ */
+export async function restartCloud(id: string): Promise<boolean> {
+	return (await stopCloud(id)) && (await startCloud(id));
+}
 export const renameCloud = (id: string, name: string) =>
 	run(id, "rename", () => renameEnvironment(id, name));
 export const deleteCloud = (id: string) => run(id, "delete", () => deleteEnvironment(id));

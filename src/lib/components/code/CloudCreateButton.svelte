@@ -33,10 +33,15 @@
 			? "flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-400 dark:hover:bg-gray-700"
 			: "mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-sm font-medium text-ink hover:bg-sunken disabled:opacity-50 disabled:hover:bg-surface"}
 		{title}
+		aria-label={m["code.cloud.create"]()}
 		{disabled}
 		onclick={() => void createCloud()}
 	>
 		<IconCloud class={variant === "header" ? "size-3.5" : "size-4"} />
-		{creating ? m["code.cloud.creating"]() : m["code.cloud.create"]()}
+		{creating
+			? m["code.cloud.creating"]()
+			: variant === "header"
+				? m["code.cloud.create_short"]()
+				: m["code.cloud.create"]()}
 	</button>
 {/if}

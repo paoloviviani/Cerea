@@ -25,7 +25,7 @@
 </script>
 
 <ol
-	class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]"
+	class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]"
 	aria-label={m["code.cloud.progress_label"]({ name })}
 	data-testid="cloud-progress"
 	data-step={step}
@@ -52,10 +52,7 @@
 			>
 				{#if done}<IconCheck class="size-2.5" />{/if}
 			</span>
-			{label(s)}{#if i < CLOUD_STEPS.length - 1}<span
-					class="ml-1 text-gray-300 dark:text-gray-600"
-					aria-hidden="true">›</span
-				>{/if}
+			{label(s)}
 		</li>
 	{/each}
 </ol>

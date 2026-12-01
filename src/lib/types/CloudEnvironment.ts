@@ -57,6 +57,14 @@ export interface CloudEnvToken {
 	expireAt: Date;
 }
 
+/** What a new environment is called when the user gives no name; the server and the panel agree on it. */
+export const CLOUD_ENV_NAME = "Cloud environment";
+
+/** The name the next environment gets: "Cloud environment" for place 1, "Cloud environment 2" for place 2, ... */
+export function cloudDefaultName(slot: number): string {
+	return slot <= 1 ? CLOUD_ENV_NAME : `${CLOUD_ENV_NAME} ${slot}`;
+}
+
 /** What the API tells the signed-in user about one of their cloud environments (the UI reads the same shape). */
 export interface Availability {
 	enabled: boolean;
@@ -73,6 +81,8 @@ export interface Availability {
 
 export interface EnvironmentView {
 	id: string;
+	/** The place (1, 2, 3, ...) it holds among its user's environments: null for one made before places existed. */
+	slot: number | null;
 	name: string;
 	/** starting: made, not yet connected; ready: connected; stopped; failed. */
 	state: "starting" | "ready" | "stopped" | "failed";

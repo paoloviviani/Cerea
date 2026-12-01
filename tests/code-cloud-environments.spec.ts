@@ -35,7 +35,8 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 		await openPanel(page);
 		// beside Pair, once the server says it is on for this user
 		await expect(createButton(page)).toBeVisible();
-		await expect(createButton(page)).toHaveText("Create cloud environment");
+		await expect(createButton(page)).toHaveAccessibleName("Create cloud environment");
+		await expect(createButton(page)).toHaveText("Cloud");
 		await expect(createButton(page)).toBeEnabled();
 
 		// creating: the card walks creating -> starting

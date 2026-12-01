@@ -28,6 +28,7 @@ import {
 	hasGrant,
 } from "$lib/server/schedules/grants";
 import type { Availability, CloudEnvironment, EnvironmentView } from "$lib/types/CloudEnvironment";
+import { CLOUD_ENV_NAME, cloudDefaultName } from "$lib/types/CloudEnvironment";
 
 export type { Availability, EnvironmentView };
 import type { CodeDevice } from "$lib/types/CodeAgent";
@@ -39,7 +40,7 @@ import {
 	cloudGatewayUrl,
 } from "./settings";
 
-export const CLOUD_ENV_NAME = "Cloud environment";
+export { CLOUD_ENV_NAME };
 const NAME_MAX = 60;
 /** The one-time code lives this long. */
 export const ENROLMENT_TTL_MS = 10 * 60_000;
@@ -89,7 +90,7 @@ const owner = (userId: ObjectId) => userId.toHexString();
 
 /** The name a new environment gets when the user gives none: "Cloud environment", "Cloud environment 2", … */
 export function defaultName(slot: number): string {
-	return slot <= 1 ? CLOUD_ENV_NAME : `${CLOUD_ENV_NAME} ${slot}`;
+	return cloudDefaultName(slot);
 }
 
 /** A user-given name: trimmed, 1 to 60 characters, no control characters. */
@@ -221,6 +222,7 @@ function viewOf(
 					: "starting";
 	return {
 		id: env._id.toHexString(),
+		slot: env.slot ?? null,
 		name: env.name,
 		state,
 		note: off,

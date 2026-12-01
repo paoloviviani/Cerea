@@ -90,6 +90,7 @@
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import CloudNotices from "./CloudNotices.svelte";
 	import CloudEnvironmentCard from "./CloudEnvironmentCard.svelte";
+	import CloudEnvironmentUpdate from "./CloudEnvironmentUpdate.svelte";
 	import CloudEnvironmentStatus from "./CloudEnvironmentStatus.svelte";
 	import CloudEnvironmentPanels from "./CloudEnvironmentPanels.svelte";
 	import {
@@ -632,16 +633,39 @@
 			{@const deviceExpanded = isDeviceExpanded(device.id)}
 			{@const isDead = device.reenroll === "revoked"}
 			{@const online = device.online !== false}
-			{@const offline = device.status === "paired" && !isDead && !online}
+			{@const cloudEnv = cloudFor(device.cloudEnvironmentId)}
+			{@const offline = device.status === "paired" && !isDead && !online && !cloudEnv}
 			{@const expired = device.credentialState === "expired"}
 			{@const deviceMenu = `d:${device.id}`}
-			{@const dotLabel = expired
-				? m["code.nav.credential_expired"]()
-				: online
-					? m["code.nav.connected"]()
-					: m["code.nav.not_connected"]()}
+			<!-- A cloud environment's dot is its own state (the machine link can outlive a stopped
+			     container for a moment, and says nothing of one that is coming up): ready green,
+			     starting amber and pulsing, stopped grey, failed red. -->
+			{@const dotState = cloudEnv
+				? cloudEnv.state === "ready"
+					? "online"
+					: cloudEnv.state === "starting"
+						? "starting"
+						: cloudEnv.state === "failed"
+							? "failed"
+							: "offline"
+				: expired
+					? "expired"
+					: online
+						? "online"
+						: "offline"}
+			{@const dotLabel =
+				dotState === "starting"
+					? m["code.cloud.state_starting"]()
+					: dotState === "failed"
+						? m["code.cloud.error_unknown"]()
+						: cloudEnv && dotState === "offline"
+							? m["code.cloud.state_stopped"]()
+							: expired
+								? m["code.nav.credential_expired"]()
+								: online
+									? m["code.nav.connected"]()
+									: m["code.nav.not_connected"]()}
 			{@const offlineAge = formatCompactAge(device.lastSeenAt)}
-			{@const cloudEnv = cloudFor(device.cloudEnvironmentId)}
 			{@const cloudBusy = cloudEnv ? cloud.busy[cloudEnv.id] : undefined}
 			<!-- The pb separates one machine's group from the next, now that
 			     the gutter under the machine row is gone. -->
@@ -700,12 +724,14 @@
 								aria-label={dotLabel}
 								title={dotLabel}
 								data-testid="device-status"
-								data-status={expired ? "expired" : online ? "online" : "offline"}
-								class="size-2 shrink-0 rounded-full {expired
+								data-status={dotState}
+								class="size-2 shrink-0 rounded-full {dotState === 'expired' || dotState === 'failed'
 									? 'bg-red-500'
-									: online
-										? 'bg-green-500'
-										: 'border border-gray-400 dark:border-gray-500'}"
+									: dotState === 'starting'
+										? 'animate-pulse bg-amber-500'
+										: dotState === 'online'
+											? 'bg-green-500'
+											: 'border border-gray-400 dark:border-gray-500'}"
 							></span>
 							<span class="min-w-0 flex-1 truncate">{device.name}</span>
 							{#if offline}
@@ -915,8 +941,13 @@
 					</div>
 				{/if}
 				{#if device.status === "paired" && !isDead}
-					<DeviceRunMode {device} />
-					<DeviceUpgrade {device} origin={publicConfig.origin} />
+					{#if cloudEnv}
+						<!-- Not the install-it-yourself cards: its galopin is the hosted image's. -->
+						<CloudEnvironmentUpdate env={cloudEnv} agentVersion={device.agentVersion} />
+					{:else}
+						<DeviceRunMode {device} />
+						<DeviceUpgrade {device} origin={publicConfig.origin} />
+					{/if}
 				{/if}
 				{#if device.status === "paired" && !isDead && deviceExpanded}
 					<!-- No gutter here: the machine row is the group's heading and

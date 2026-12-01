@@ -58,12 +58,14 @@ vi.mock("$lib/cloudApi", async (importOriginal) => ({
 	deleteEnvironment: api.deleteEnvironment,
 }));
 import { CloudApiError } from "$lib/cloudApi";
+import { GALOPIN_LAST_CHANGED } from "$lib/utils/appVersion";
 
 const ENV_ID = "a".repeat(24);
 
 function env(over: Partial<EnvironmentView> = {}): EnvironmentView {
 	return {
 		id: ENV_ID,
+		slot: 1,
 		name: "Cloud environment",
 		state: "ready",
 		note: null,
@@ -201,8 +203,13 @@ describe("creating", () => {
 				.element(screen.getByTestId("cloud-progress"))
 				.toHaveAttribute("data-step", "creating");
 			await expect
-				.element(screen.getByRole("button", { name: "Creating…" }).first())
+				.element(screen.getByRole("button", { name: "Create cloud environment" }).first())
 				.toBeDisabled();
+			expect(screen.getByTestId("cloud-create").first().element().textContent).toContain(
+				"Creating…"
+			);
+			// the card carries the name the environment will get
+			await expect.element(screen.getByTestId("cloud-card")).toHaveTextContent("Cloud environment");
 
 			// the server made the container: it is starting, no machine yet
 			const starting = env({ state: "starting", deviceId: null });
@@ -400,4 +407,76 @@ describe("an environment without a machine row", () => {
 		await screen.getByRole("button", { name: "Delete cloud environment" }).click();
 		await expect.element(screen.getByTestId("cloud-delete-confirm")).toBeVisible();
 	});
+});
+
+describe("the pending card's name", () => {
+	it("is the name the environment will get: the next free place", async () => {
+		api.createEnvironment.mockReturnValue(new Promise(() => {}));
+		server({}, [env({ state: "stopped", stopped: "user", deviceId: null, machine: null })]);
+		const screen = mount([laptop()]);
+		await expect.element(screen.getByTestId("cloud-card")).toBeVisible();
+		await screen.getByTestId("cloud-create").first().click();
+		await expect
+			.element(screen.getByTestId("cloud-card").nth(1))
+			.toHaveTextContent("Cloud environment 2");
+	});
+});
+
+describe("a cloud row is not the generic upgrade card", () => {
+	const OLD = { agentVersion: "0.1.0", agentContainer: true, agentRunMode: "docker" };
+
+	it("offers Restart to update when its galopin is older than the deployment's, and restarts it (stop, then start)", async () => {
+		server({}, [env()]);
+		api.stopEnvironment.mockResolvedValue(env({ state: "stopped" }));
+		api.startEnvironment.mockResolvedValue(env());
+		const screen = mount([cloudDevice(OLD)]);
+		await expect.element(screen.getByText("A newer environment image is available")).toBeVisible();
+		expect(screen.baseElement.textContent).not.toContain("runs an older galopin");
+		expect(screen.baseElement.querySelector('[data-testid="device-run-mode"]')).toBeNull();
+		await screen.getByRole("button", { name: "Restart to update" }).click();
+		await vi.waitFor(() => expect(api.startEnvironment).toHaveBeenCalledWith(ENV_ID));
+		expect(api.stopEnvironment).toHaveBeenCalledWith(ENV_ID);
+		expect(api.stopEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
+			api.startEnvironment.mock.invocationCallOrder[0]
+		);
+	});
+
+	it("shows nothing when its galopin is current, and nothing while it is stopped", async () => {
+		server({}, [env()]);
+		const current = mount([cloudDevice({ agentVersion: GALOPIN_LAST_CHANGED })]);
+		await expect.element(current.getByTestId("cloud-state")).toBeVisible();
+		expect(current.baseElement.querySelector('[data-testid="cloud-update"]')).toBeNull();
+		expect(current.baseElement.textContent).not.toContain("older galopin");
+		current.unmount();
+		clearCloud();
+		server({}, [env({ state: "stopped", stopped: "idle" })]);
+		const stopped = mount([cloudDevice({ ...OLD, online: false })]);
+		await expect.element(stopped.getByTestId("cloud-state")).toBeVisible();
+		expect(stopped.baseElement.querySelector('[data-testid="cloud-update"]')).toBeNull();
+	});
+});
+
+describe("the status dot follows the environment's state", () => {
+	const cases: [string, Partial<EnvironmentView>, string][] = [
+		["running", {}, "online"],
+		["stopped by idle", { state: "stopped", stopped: "idle" }, "offline"],
+		["stopped by the user", { state: "stopped", stopped: "user" }, "offline"],
+		["starting", { state: "starting" }, "starting"],
+		["pairing", { state: "starting", deviceId: "d-cloud" }, "starting"],
+		["error", { state: "failed", error: "boom" }, "failed"],
+	];
+	for (const [label, over, dot] of cases) {
+		it(`${label}: ${dot}, even though the machine link is still up`, async () => {
+			server({}, [env(over)]);
+			const screen = mount([cloudDevice({ online: true })]);
+			await expect.element(screen.getByTestId("cloud-status")).toBeVisible();
+			const el = screen.getByTestId("device-status").element();
+			expect(el.getAttribute("data-status")).toBe(dot);
+			const cls = el.getAttribute("class") ?? "";
+			if (dot === "online") expect(cls).toContain("bg-green-500");
+			if (dot === "offline") expect(cls).not.toMatch(/bg-(green|red|amber)-500/);
+			if (dot === "starting") expect(cls).toContain("bg-amber-500");
+			if (dot === "failed") expect(cls).toContain("bg-red-500");
+		});
+	}
 });
