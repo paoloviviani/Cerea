@@ -101,13 +101,12 @@ const QUERY_KEYS: Record<string, string[]> = {
 export function route(method: string, pathname: string) {
 	const p = pathname.replace(/^\/v\d+\.\d+(?=\/)/, "");
 	const isGet = method === "GET" || method === "HEAD";
-	let m0: RegExpExecArray | null;
 	if (isGet && p === "/_ping") return { name: "ping" };
 	if (method === "GET" && p === "/version") return { name: "version" };
 	if (method === "GET" && p === "/info") return { name: "info" };
 	if (method === "GET" && p === "/volumes") return { name: "volumeList" };
 	if (method === "POST" && p === "/volumes/create") return { name: "volumeCreate" };
-	m0 = /^\/volumes\/([^/]+)$/.exec(p);
+	const m0 = /^\/volumes\/([^/]+)$/.exec(p);
 	if (m0 && method === "GET") return { name: "volumeInspect", volume: decodeURIComponent(m0[1]) };
 	if (m0 && method === "DELETE") return { name: "volumeRemove", volume: decodeURIComponent(m0[1]) };
 	if (method === "GET" && p === "/containers/json") return { name: "list" };
