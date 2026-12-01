@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 6a42d247abbc05492f64504b01341693335112434e1800cf0e8a66dea52d49d3
+// cerea-browser runtime 0.1.0; source-hash: 396b5d48dc8c749db0ccdc80ce9913bcf802e7a63b5d0af9338c03de677744a3
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -15212,13 +15212,13 @@ function _array(Class2, element, params) {
   });
 }
 function _custom(Class2, fn, _params) {
-  const norm = normalizeParams(_params);
-  norm.abort ?? (norm.abort = true);
+  const norm2 = normalizeParams(_params);
+  norm2.abort ?? (norm2.abort = true);
   const schema = new Class2({
     type: "custom",
     check: "custom",
     fn,
-    ...norm
+    ...norm2
   });
   return schema;
 }
@@ -21846,6 +21846,34 @@ var extractResultSchema = external_exports.object({
   /** Present when the result was cut to fit one message. */
   note: external_exports.string().max(1e3).optional()
 });
+var queryRequestSchema = external_exports.object({
+  selector: external_exports.string().min(1).max(300),
+  /** The most matches returned (default 20, at most 50). */
+  limit: external_exports.number().int().min(1).max(50).optional()
+});
+var queryResultSchema = external_exports.object({
+  matches: external_exports.array(
+    external_exports.object({
+      /** The element's ref when the snapshot lists it (a click or fill target); absent otherwise. */
+      ref: external_exports.string().max(64).optional(),
+      /** The ref of the nearest listed element around it, when it has none of its own. */
+      inside: external_exports.string().max(64).optional(),
+      tag: external_exports.string().max(32),
+      /** Visible text, up to 500 characters. */
+      text: external_exports.string().max(600).optional(),
+      /** A field's whole value up to 2000 characters; never a password's or a hidden field's. */
+      value: external_exports.string().max(2100).optional(),
+      /** The full length of the value when it was cut. */
+      valueLength: external_exports.number().int().nonnegative().optional(),
+      /** href, name, type, id, title, placeholder, role, maxlength and aria-* attributes. */
+      attrs: external_exports.record(external_exports.string().max(300)).default({}),
+      visible: external_exports.boolean().optional()
+    })
+  ).max(50),
+  /** How many elements matched in all. */
+  total: external_exports.number().int().nonnegative(),
+  note: external_exports.string().max(500).optional()
+});
 var screenshotResultSchema = external_exports.object({
   mime: external_exports.string().max(64),
   /** Base64, without a data: prefix. */
@@ -22037,16 +22065,38 @@ function coerceRef(ref) {
 }
 var screenshotSchema = external_exports.object({
   ref: external_exports.string().min(1).max(64).optional(),
-  format: external_exports.enum(["png", "jpeg"]).optional()
+  format: external_exports.enum(["png", "jpeg"]).optional(),
+  marks: external_exports.boolean().optional(),
+  maxWidth: external_exports.number().int().min(200).max(4e3).optional()
 });
 function parseScreenshot(raw) {
   const args = asObject(raw);
   const parsed = screenshotSchema.safeParse({
     ref: typeof args.ref === "string" && args.ref ? coerceRef(args.ref) : void 0,
-    format: args.format
+    format: args.format,
+    marks: args.marks === true ? true : void 0,
+    maxWidth: typeof args.maxWidth === "number" ? Math.round(args.maxWidth) : void 0
   });
   if (!parsed.success)
-    throw new ToolError('screenshot takes an optional "ref" and "format" (png or jpeg).');
+    throw new ToolError(
+      'screenshot takes an optional "ref", "format" (png or jpeg), "marks" (true) and "maxWidth" (200 to 4000).'
+    );
+  return parsed.data;
+}
+var querySchema = external_exports.object({
+  selector: external_exports.string().min(1).max(300),
+  limit: external_exports.number().int().min(1).max(50).optional()
+});
+function parseQuery(raw) {
+  const args = asObject(raw);
+  const parsed = querySchema.safeParse({
+    selector: typeof args.selector === "string" ? args.selector.trim() : void 0,
+    limit: typeof args.limit === "number" ? Math.round(args.limit) : void 0
+  });
+  if (!parsed.success)
+    throw new ToolError(
+      'query takes a CSS "selector" (for example textarea[name=Notes] or a.project) and an optional "limit" (1 to 50).'
+    );
   return parsed.data;
 }
 
@@ -22121,11 +22171,31 @@ var TOOLS = [
     }
   },
   {
-    name: "screenshot",
-    description: "A PNG of the viewport, or of one element by ref.",
+    name: "query",
+    description: "Read elements by CSS selector, without running any script of yours in the page: for each match its text, value (a field's whole value up to 2000 characters, never a password's or a hidden field's), key attributes (href, name, type, id, title, placeholder, role, maxlength, aria-*) and its ref when the snapshot lists it (a click or fill target; otherwise `inside` names the nearest listed element). A read: up to 50 matches. Act on what it finds through act, which is classified and approved as usual.",
     inputSchema: {
       type: "object",
-      properties: { ref: { type: "string" }, format: { type: "string", enum: ["png", "jpeg"] } }
+      properties: {
+        selector: {
+          type: "string",
+          description: "A CSS selector, for example textarea[name=Notes]."
+        },
+        limit: { type: "integer", minimum: 1, maximum: 50 }
+      },
+      required: ["selector"]
+    }
+  },
+  {
+    name: "screenshot",
+    description: "A picture of the viewport, or of one element by ref. marks: true draws each listed control's ref on the picture (so what you see matches the ref you click); maxWidth scales it down.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string" },
+        format: { type: "string", enum: ["png", "jpeg"] },
+        marks: { type: "boolean" },
+        maxWidth: { type: "integer", minimum: 200, maximum: 4e3 }
+      }
     }
   },
   {
@@ -22175,7 +22245,15 @@ var TOOLS = [
     }
   }
 ];
-var CRASH_REPORTED = /* @__PURE__ */ new Set(["snapshot", "diff", "act", "extract", "screenshot", "download"]);
+var CRASH_REPORTED = /* @__PURE__ */ new Set([
+  "snapshot",
+  "diff",
+  "act",
+  "extract",
+  "query",
+  "screenshot",
+  "download"
+]);
 var json2 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value
@@ -22245,6 +22323,10 @@ function createToolHandler(session2) {
         case "extract": {
           const request = parseExtract(rawArgs);
           return json2(boundExtract(await serial(() => session2.extract(request)), wire));
+        }
+        case "query": {
+          const request = parseQuery(rawArgs);
+          return json2(await serial(() => session2.query(request)));
         }
         case "screenshot": {
           const request = parseScreenshot(rawArgs);
@@ -22770,9 +22852,6 @@ function nameMeansCommit(name) {
     return !(word === "sign" && NOT_A_SIGNATURE.test(text));
   });
 }
-function hasLatinLetters(name) {
-  return /[a-z]/i.test(normalizeName(name));
-}
 var MODIFIER = /^(control|ctrl|shift|alt|meta|cmd|command|option|mod|controlormeta)$/i;
 var EDIT_MODIFIER = /^(control|ctrl|meta|cmd|command|mod|controlormeta)$/i;
 var SHORTCUT_MODIFIER = /^(control|ctrl|alt|meta|cmd|command|option|mod|controlormeta)$/i;
@@ -22936,12 +23015,6 @@ function classifyAction(action, ctx) {
       if (nameMeansCommit(el.name)) return { class: "commit", reason: "verb" };
       const hint = el.name.trim() ? "" : el.hint ?? "";
       if (hint && nameMeansCommit(hint)) return { class: "commit", reason: "verb" };
-      if (el.role === "button" && hint.trim() && !hasLatinLetters(hint)) {
-        return { class: "commit", reason: "unclassified" };
-      }
-      if (el.role === "button" && el.name.trim() && !hasLatinLetters(el.name)) {
-        return { class: "commit", reason: "unclassified" };
-      }
       const hrefHost = el.href ? resolveUrl(el.href, ctx.currentUrl)?.hostname.toLowerCase() : void 0;
       const linkHost = el.linkDomain ? hostOf(el.linkDomain) : hrefHost && hostOf(hrefHost);
       const from = current ?? ctx.lastSite;
@@ -23272,7 +23345,11 @@ function pageExtract(root, opts) {
   }
   let text = "";
   if (opts.mode === "text" || opts.mode === "auto" && !opts.whole) {
-    text = txt(root).slice(0, opts.maxText * 2);
+    const field = root;
+    const tag = root.tagName.toLowerCase();
+    const type = tag === "input" ? (field.type || "text").toLowerCase() : "";
+    text = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type) ? String(field.value ?? "") : txt(root);
+    text = text.slice(0, opts.maxText * 2);
   }
   return { tables, lists, text, rootTag: root.tagName.toLowerCase() };
 }
@@ -23305,10 +23382,195 @@ function shapeExtract(raw, opts, wantText) {
   const text = wantText ? cleanMultiline(raw.text, opts.maxText) : "";
   return { tables, lists, ...text ? { text } : {} };
 }
+function pageQuery(args) {
+  let list;
+  try {
+    list = Array.from(document.querySelectorAll(args.selector));
+  } catch (err) {
+    return { error: String(err.message ?? err), total: 0, matches: [] };
+  }
+  const KEEP = [
+    "href",
+    "name",
+    "type",
+    "id",
+    "title",
+    "placeholder",
+    "role",
+    "maxlength",
+    "for",
+    "alt",
+    "src"
+  ];
+  const matches = list.slice(0, args.limit).map((el) => {
+    const tag = el.tagName.toLowerCase();
+    const control = el;
+    const type = tag === "input" ? (control.type || "text").toLowerCase() : "";
+    const isField = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type);
+    const attrs = {};
+    for (const name of KEEP) {
+      const v = el.getAttribute(name);
+      if (v !== null) attrs[name] = v.slice(0, 300);
+    }
+    let aria = 0;
+    for (const a of Array.from(el.attributes)) {
+      if (a.name.startsWith("aria-") && aria < 12) {
+        attrs[a.name] = a.value.slice(0, 300);
+        aria += 1;
+      }
+    }
+    for (const flag2 of ["disabled", "readonly", "required", "checked"]) {
+      if (el.hasAttribute(flag2)) attrs[flag2] = "true";
+    }
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const value = isField ? String(control.value ?? "") : void 0;
+    return {
+      tag,
+      text: (el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 500),
+      ...value !== void 0 ? { value: value.slice(0, 2e3), valueLength: value.length } : {},
+      attrs,
+      visible: r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none",
+      box: {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height)
+      }
+    };
+  });
+  return { total: list.length, matches };
+}
 
 // src/keys.ts
 function playwrightKey(key) {
   return key === " " ? "Space" : key.replace(/\+ $/, "+Space").replace(/^ $/, "Space");
+}
+
+// src/clickables.ts
+var CLICKABLE_REF = /^c[1-9][0-9]*$/;
+function collectClickables(pick2) {
+  const NATIVE = "a[href],button,input,select,textarea,summary,option,label,audio[controls],video[controls]";
+  const ROLES = "[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=combobox],[role=textbox],[role=searchbox],[role=slider],[role=spinbutton],[role=treeitem],[role=listbox]";
+  const HANDLERS = [
+    "onclick",
+    "ng-click",
+    "data-ng-click",
+    "x-ng-click",
+    "@click",
+    "v-on:click",
+    "(click)"
+  ];
+  const hasHandler = (el) => HANDLERS.some((a) => el.hasAttribute(a));
+  const visible = (el) => {
+    const style = getComputedStyle(el);
+    if (style.visibility === "hidden" || style.display === "none") return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const textOf = (el) => (el.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+  const candidates = [];
+  for (const el of Array.from(document.body?.querySelectorAll("*") ?? [])) {
+    if (el.matches(NATIVE) || el.matches(ROLES) || el.closest(`${NATIVE},${ROLES}`)) continue;
+    if (!(getComputedStyle(el).cursor === "pointer" || hasHandler(el))) continue;
+    if (!visible(el)) continue;
+    if (el.querySelector(`${NATIVE},${ROLES}`)) continue;
+    const text = textOf(el);
+    if (!text || text.length > 300) continue;
+    candidates.push(el);
+  }
+  const set = new Set(candidates);
+  const kept = candidates.filter((el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (set.has(p)) return false;
+    return true;
+  });
+  const picked = kept.slice(0, 120);
+  if (pick2 !== void 0) return picked[pick2] ?? null;
+  return picked.map((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      text: textOf(el).slice(0, 120),
+      tag: el.tagName.toLowerCase(),
+      box: {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height)
+      }
+    };
+  });
+}
+var contains = (b, x, y) => x >= b.x - 1 && x <= b.x + b.width + 1 && y >= b.y - 1 && y <= b.y + b.height + 1;
+function deepest(nodes, x, y) {
+  let best;
+  for (const n of nodes) {
+    if (typeof n === "string" || !n.box || !contains(n.box, x, y)) continue;
+    best = (n.children ? deepest(n.children, x, y) : void 0) ?? n;
+    break;
+  }
+  return best;
+}
+var norm = (s) => s.replace(/\s+/g, " ").trim();
+function placeClickables(roots, items, isInteractive2) {
+  const placed = [];
+  items.forEach((item, i) => {
+    const cx = item.box.x + item.box.width / 2;
+    const cy = item.box.y + item.box.height / 2;
+    const holder = deepest(roots, cx, cy);
+    if (!holder || isInteractive2(holder)) return;
+    const ref = `c${i + 1}`;
+    const node = {
+      role: "clickable",
+      name: item.text,
+      ref,
+      cursor: "pointer",
+      box: item.box
+    };
+    placed.push({ ref, text: item.text });
+    const split = (source) => {
+      const at = norm(source).indexOf(item.text);
+      if (at < 0) return void 0;
+      const flat = norm(source);
+      const before = flat.slice(0, at).trim();
+      const after = flat.slice(at + item.text.length).trim();
+      return [...before ? [before] : [], node, ...after ? [after] : []];
+    };
+    if (holder.children === void 0) {
+      const parts = split(holder.text ?? holder.name ?? "");
+      holder.children = parts ?? [node];
+      delete holder.text;
+      return;
+    }
+    const index = holder.children.findIndex((c) => typeof c === "string" && split(c) !== void 0);
+    if (index >= 0) {
+      holder.children.splice(index, 1, ...split(holder.children[index]));
+    } else holder.children.push(node);
+  });
+  return placed;
+}
+var area = (b) => b.width * b.height;
+function refsFor(roots, box) {
+  let exact;
+  let around;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (typeof n === "string") continue;
+      if (n.ref && n.box) {
+        const same = Math.abs(n.box.x - box.x) <= 2 && Math.abs(n.box.y - box.y) <= 2 && Math.abs(n.box.width - box.width) <= 2 && Math.abs(n.box.height - box.height) <= 2;
+        if (same && (!exact || area(n.box) <= area(exact.box))) exact = n;
+        else if (contains(n.box, cx, cy) && (!around || area(n.box) < area(around.box)))
+          around = n;
+      }
+      if (n.children) walk(n.children);
+    }
+  };
+  walk(roots);
+  return {
+    ...exact ? { ref: exact.ref } : {},
+    ...!exact && around ? { inside: around.ref } : {}
+  };
 }
 
 // src/tree.ts
@@ -23550,8 +23812,11 @@ function itemToken(node, ctx) {
     case "searchbox":
     case "spinbutton":
       if (el.inputType && el.inputType !== "text") out += ` type=${el.inputType}`;
-      if (el.value) out += ` value=${quote(el.value)}`;
-      else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
+      if (el.value) {
+        out += ` value=${quote(el.value)}`;
+        if (meta.valueLength !== void 0 && meta.valueLength > el.value.length)
+          out += ` (${meta.valueLength} characters in all; extract with this ref reads the whole value)`;
+      } else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
       break;
     case "combobox":
     case "listbox": {
@@ -23740,6 +24005,9 @@ function render(fitted, header) {
 // src/session.ts
 var DEFAULT_MAX_SNAPSHOT_CHARS = 9e3;
 var ACTION_TIMEOUT_MS = 5e3;
+var SETTLE_QUIET_MS = 250;
+var MAX_MARKS = 80;
+var SETTLE_CAP_MS = 8e3;
 var NAVIGATION_TIMEOUT_MS = 2e4;
 var PROBE_MS = 8e3;
 var META_TIMEOUT_MS = 1500;
@@ -23860,6 +24128,9 @@ async function isAutocomplete(locator) {
     { timeout: 2e3 }
   ).catch(() => false);
 }
+function removeMarks() {
+  for (const host of Array.from(document.querySelectorAll("[data-cerea-marks]"))) host.remove();
+}
 function pageMeta(el) {
   const tag = el.tagName.toLowerCase();
   const control = el;
@@ -23944,7 +24215,7 @@ function pageMeta(el) {
     ...anchor?.hasAttribute("download") || el.hasAttribute("download") ? { download: true } : {},
     ...control.disabled || el.getAttribute("aria-disabled") === "true" ? { disabled: true } : {},
     ...anchor ? { href: anchor.getAttribute("href") ?? void 0 } : {},
-    ...type !== "password" && "value" in control && typeof control.value === "string" ? { value: control.value.slice(0, 500) } : {}
+    ...type !== "password" && "value" in control && typeof control.value === "string" ? { value: control.value.slice(0, 500), valueLength: control.value.length } : {}
   };
 }
 function stripUserUrl(url) {
@@ -24061,6 +24332,9 @@ var BrowserSession = class {
   /** Set only in connect mode: the connection to the browser that something else owns. */
   cdpBrowser;
   active;
+  inflight = /* @__PURE__ */ new WeakMap();
+  /** The clickables the last snapshot listed (`c1`, ...): what each ref was, to refuse a stale one. */
+  clickables;
   /** The pages this runtime opened for the task. Tabs it did not open are never used or touched. */
   taskPages = /* @__PURE__ */ new Set();
   idleTimer;
@@ -24589,6 +24863,19 @@ var BrowserSession = class {
         });
       }
     }
+    const track = (request, delta) => {
+      try {
+        if (["websocket", "eventsource", "media"].includes(request.resourceType())) return;
+        const page = request.frame().page();
+        if (!page) return;
+        const now = this.inflight.get(page) ?? { open: 0, last: Date.now() };
+        this.inflight.set(page, { open: Math.max(0, now.open + delta), last: Date.now() });
+      } catch {
+      }
+    };
+    context.on("request", (request) => track(request, 1));
+    context.on("requestfinished", (request) => track(request, -1));
+    context.on("requestfailed", (request) => track(request, -1));
     context.on("response", (response) => {
       const headers = response.headers();
       const type = headers["content-type"];
@@ -24936,6 +25223,19 @@ var BrowserSession = class {
       throw new ToolError(`The page could not be read: ${firstLine(err)}`);
     }
   }
+  /**
+   * The aria tree plus the inline click targets it leaves out (see `clickables.ts`), and the
+   * registry that lets a `c<N>` ref be checked at act time.
+   */
+  async modelWithClickables(page) {
+    const roots = await this.model(page);
+    const found = await page.evaluate(collectClickables, void 0).then(
+      (x) => x,
+      () => []
+    );
+    this.clickables = { page, items: placeClickables(roots, found, isInteractive) };
+    return roots;
+  }
   /** The DOM facts for each ref; a ref whose facts could not be read is in `failed`. */
   async fetchMeta(page, refs) {
     const meta = /* @__PURE__ */ new Map();
@@ -24944,6 +25244,10 @@ var BrowserSession = class {
     const worker = async () => {
       while (next < refs.length) {
         const ref = refs[next++];
+        if (CLICKABLE_REF.test(ref)) {
+          meta.set(ref, {});
+          continue;
+        }
         try {
           meta.set(
             ref,
@@ -24961,6 +25265,11 @@ var BrowserSession = class {
     const url = page.url();
     const title = clean(await safeTitle(page), 300);
     const roots = await this.model(page);
+    const found = await page.evaluate(collectClickables, void 0).then(
+      (x) => x,
+      () => []
+    );
+    this.clickables = { page, items: placeClickables(roots, found, isInteractive) };
     const { children, collapsed } = collapse(roots);
     const max = this.options.maxSnapshotChars ?? DEFAULT_MAX_SNAPSHOT_CHARS;
     const first = fit(layout(children, { currentUrl: url, meta: /* @__PURE__ */ new Map() }), max);
@@ -25229,6 +25538,10 @@ url: about:blank
   // ---- act -------------------------------------------------------------------------------
   /** The element a ref names right now, as Cerea would have it in its snapshot. */
   async lookup(page, ref) {
+    if (CLICKABLE_REF.test(ref)) {
+      const entry = await this.clickableEntry(page, ref);
+      return { element: { ref, role: "clickable", name: entry.text }, challenge: false };
+    }
     const node = findNode(await this.model(page), ref);
     if (!node) {
       throw new ToolError(
@@ -25240,6 +25553,22 @@ url: about:blank
       element: toElement(node, { currentUrl: page.url(), meta, unknown: failed }),
       challenge: meta.get(ref)?.challenge === true
     };
+  }
+  /**
+   * The clickable behind a `c<N>` ref, checked against what the snapshot showed: a page that has
+   * changed since (the element moved or went away) is a stale ref, never a click on something else.
+   */
+  async clickableEntry(page, ref) {
+    const stale = () => new ToolError(
+      `The clickable ${ref} is not on this page any more. Refs reset when the page changes: take a new snapshot.`
+    );
+    const known = this.clickables?.page === page ? this.clickables.items : [];
+    const entry = known.find((x) => x.ref === ref);
+    if (!entry) throw stale();
+    const index = Number(ref.slice(1)) - 1;
+    const now = await page.evaluate(collectClickables, void 0).catch(() => []);
+    if (!Array.isArray(now) || now[index]?.text !== entry.text) throw stale();
+    return { text: entry.text, index };
   }
   async act(actions, approvals) {
     await this.ensureContext();
@@ -25661,12 +25990,49 @@ url: about:blank
       }
     }
   }
+  /**
+   * Waits for the page to settle after a navigation or a click: loaded, no request in flight and
+   * no change to the DOM for a quiet moment, with a cap so a page that never rests (a poll, a
+   * ticker) does not hold the call. A single-page app that fetches its content after a route
+   * change is therefore read, and acted on, only once it has shown it. No fixed sleep: a quick page
+   * costs one quiet window.
+   */
   async settle(page) {
     await page.waitForLoadState("load", { timeout: 4e3 }).catch(() => {
     });
-    await sleep(120);
+    const cap = Date.now() + (this.options.settleCapMs ?? SETTLE_CAP_MS);
+    while (Date.now() < cap && !page.isClosed()) {
+      const before = this.inflight.get(page);
+      const mutated = await page.evaluate(
+        (quiet) => new Promise((done) => {
+          let changed = false;
+          const observer = new MutationObserver(() => {
+            changed = true;
+          });
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true
+          });
+          setTimeout(() => {
+            observer.disconnect();
+            done(changed);
+          }, quiet);
+        }),
+        SETTLE_QUIET_MS
+      ).catch(() => true);
+      const after = this.inflight.get(page);
+      const busy = (after?.open ?? 0) > 0 || (after?.last ?? 0) !== (before?.last ?? 0);
+      if (!mutated && !busy) return;
+      if (busy && (after?.open ?? 0) > 0) await sleep(50);
+    }
   }
   target(page, ref) {
+    if (CLICKABLE_REF.test(ref))
+      throw new ToolError(
+        `${ref} is a clickable item: only click works on it. Use a field's own ref to type.`
+      );
     return page.getByRef(ref);
   }
   /**
@@ -25743,6 +26109,16 @@ url: about:blank
         return `chose ${clean(attach.name, 80)} (${attach.size} bytes) in the file field`;
       }
       case "click": {
+        if (CLICKABLE_REF.test(action.ref)) {
+          const { index } = await this.clickableEntry(page, action.ref);
+          const handle = await page.evaluateHandle(collectClickables, index);
+          const el = handle.asElement();
+          if (!el) throw new ToolError(`The clickable ${action.ref} is not on this page any more.`);
+          await el.click({ timeout: ACTION_TIMEOUT_MS });
+          await sleep(150);
+          await this.settle(page);
+          return "clicked";
+        }
         const target = this.target(page, action.ref);
         const combo = await optionCombobox(target);
         await target.click({ timeout: ACTION_TIMEOUT_MS });
@@ -25826,8 +26202,7 @@ url: about:blank
           await sleep(action.ms);
           return `waited ${action.ms} ms`;
         }
-        await page.waitForLoadState("networkidle", { timeout: 5e3 }).catch(() => {
-        });
+        await this.settle(page);
         return "waited for the page to settle";
       }
       case "navigate": {
@@ -25877,15 +26252,99 @@ url: about:blank
     }
     return shapeExtract(raw, options, request.ref !== void 0 || mode === "text");
   }
+  /** A read-only lookup by CSS selector (see `QueryResult`). */
+  async query(request) {
+    const page = this.requirePage();
+    const limit = Math.min(Math.max(request.limit ?? 20, 1), 50);
+    let raw;
+    try {
+      raw = await page.evaluate(pageQuery, { selector: request.selector, limit });
+    } catch (err) {
+      throw new ToolError(`The page could not be queried: ${firstLine(err)}`);
+    }
+    if (raw.error)
+      throw new ToolError(`That is not a valid CSS selector: ${clean(raw.error, 160)}`);
+    const roots = await this.modelWithClickables(page);
+    const matches = raw.matches.map((m) => {
+      const { box, ...rest } = m;
+      return { ...rest, ...refsFor(roots, box) };
+    });
+    return {
+      matches,
+      total: raw.total,
+      ...raw.total > matches.length ? { note: `${raw.total - matches.length} more elements matched; narrow the selector.` } : {}
+    };
+  }
+  /** The viewport as an image, scaled down to `maxWidth` pixels when it is wider. */
+  async captureViewport(page, type, quality, maxWidth) {
+    const size = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight })).catch(() => void 0);
+    if (maxWidth && size && size.w > maxWidth) {
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          const shot = await cdp.send("Page.captureScreenshot", {
+            format: type,
+            ...type === "jpeg" ? { quality: quality ?? 70 } : {},
+            clip: { x: 0, y: 0, width: size.w, height: size.h, scale: maxWidth / size.w }
+          });
+          return Buffer.from(shot.data, "base64");
+        } finally {
+          await cdp.detach().catch(() => {
+          });
+        }
+      } catch {
+      }
+    }
+    return page.screenshot({ type, timeout: 8e3, ...quality ? { quality } : {} });
+  }
+  /**
+   * Draws each listed control's ref over the viewport, for the instant of a capture (set-of-marks):
+   * a model that sees the picture matches what it sees to the ref it clicks. The overlay is
+   * removed right after (`removeMarks`); it is the runtime's own fixed code.
+   */
+  async drawMarks(page) {
+    const roots = await this.modelWithClickables(page);
+    const view = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    const marks = [];
+    const walk = (nodes) => {
+      for (const n of nodes) {
+        if (typeof n === "string") continue;
+        const b = n.box;
+        if (isInteractive(n) && n.ref && b && b.width > 0 && b.height > 0 && b.y + b.height > 0 && b.y < view.h && b.x + b.width > 0 && b.x < view.w && marks.length < MAX_MARKS)
+          marks.push({ ref: n.ref, box: b });
+        if (n.children) walk(n.children);
+      }
+    };
+    walk(roots);
+    if (marks.length === 0) return false;
+    await page.evaluate((list) => {
+      const host = document.createElement("div");
+      host.setAttribute("data-cerea-marks", "");
+      host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;margin:0;padding:0";
+      for (const m of list) {
+        const box = document.createElement("div");
+        box.style.cssText = `position:absolute;left:${m.box.x}px;top:${m.box.y}px;width:${m.box.width}px;height:${m.box.height}px;outline:2px solid #e11d48;outline-offset:-1px;box-sizing:border-box`;
+        const tag = document.createElement("span");
+        tag.textContent = m.ref;
+        tag.style.cssText = "position:absolute;left:0;top:0;transform:translateY(-100%);background:#e11d48;color:#fff;font:bold 11px/13px monospace;padding:0 3px;white-space:nowrap";
+        box.appendChild(tag);
+        host.appendChild(box);
+      }
+      document.documentElement.appendChild(host);
+    }, marks);
+    return true;
+  }
   async screenshot(request) {
     const page = this.requirePage();
-    const wanted = request.format === "jpeg" ? "jpeg" : "png";
+    const wanted = request.format === "jpeg" || request.marks && !request.format ? "jpeg" : "png";
+    let marked = false;
     try {
+      if (request.marks && !request.ref) marked = await this.drawMarks(page);
       const shoot = (type2, quality) => request.ref ? page.getByRef(request.ref).screenshot({
         type: type2,
         timeout: 5e3,
         ...quality ? { quality } : {}
-      }) : page.screenshot({ type: type2, timeout: 8e3, ...quality ? { quality } : {} });
+      }) : this.captureViewport(page, type2, quality, request.maxWidth);
       let type = wanted;
       let buffer = await shoot(type, type === "jpeg" ? 70 : void 0);
       for (const quality of [60, 45, 30, 20, 10]) {
@@ -25907,6 +26366,9 @@ url: about:blank
         );
       }
       throw new ToolError(`The screenshot failed: ${firstLine(err)}`);
+    } finally {
+      if (marked) await page.evaluate(removeMarks).catch(() => {
+      });
     }
   }
   /**

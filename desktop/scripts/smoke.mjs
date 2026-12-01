@@ -530,6 +530,45 @@ try {
 			"the page is a tab of the panel"
 		);
 		step("window browser: key, open, resume, navigate and snapshot on the real panel, no galopin");
+		// A single-page app with a slow load and a project name that is an <a> with a click handler and
+		// no href (browser-runtime/test/spaFixture.ts): the panel's runtime lists the name as a
+		// clickable target apart from the row's arrow, clicking it opens the page once it has loaded,
+		// and a long field is read whole with query.
+		{
+			const spa = await serverCall("s4a", "act", {
+				actions: [
+					{ type: "navigate", url: `${fx.base}/spa?d=600#/timesheetEmployee` },
+					{ type: "wait_for", text: "Alpha Platform" },
+				],
+			});
+			assert.ok(
+				!spa.error && spa.result.structuredContent.results.every((r) => r.ok),
+				JSON.stringify(spa)
+			);
+			const grid = await serverCall("s4b", "snapshot");
+			const text = grid.result.structuredContent.text;
+			assert.match(text, /\[c1\] clickable "Alpha Platform"/, text);
+			const name = grid.result.structuredContent.elements.find((e) => e.name === "Alpha Platform");
+			const opened = await serverCall("s4c", "act", {
+				actions: [{ type: "click", ref: name.ref }],
+			});
+			assert.ok(
+				!opened.error && opened.result.structuredContent.results[0].ok,
+				JSON.stringify(opened)
+			);
+			assert.match(opened.result.structuredContent.url, /#\/timesheetProject/);
+			const header = await serverCall("s4d", "snapshot");
+			assert.match(header.result.structuredContent.text, /Project Timesheet: Alpha Platform/);
+			const q = await serverCall("s4e", "query", {
+				selector: "textarea[name=ProjectShortDescription]",
+			});
+			assert.ok(!q.error && !q.result.isError, JSON.stringify(q));
+			assert.equal(q.result.structuredContent.matches[0].valueLength, 980);
+			assert.equal(q.result.structuredContent.matches[0].value.length, 980);
+			step(
+				"window browser: a no-href project name is a clickable target, opens the slow page, and query reads the 980-character field whole"
+			);
+		}
 		// not allowed: a tool the runtime does not have, and a method that is not a call
 		const refused = await serverCall("s5", "evaluate", { expression: "1" });
 		assert.match(refused.error.message, /tool not allowed/);

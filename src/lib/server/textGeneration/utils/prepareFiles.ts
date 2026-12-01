@@ -23,6 +23,8 @@ import {
 } from "$lib/types/MessageUpdate";
 import { ToolResultStatus } from "$lib/types/Tool";
 import { isValidJsonObject } from "$lib/server/textGeneration/mcp/toolInvocation";
+import { logger } from "$lib/server/logger";
+import { placeholderResult } from "./interruptedCalls";
 import {
 	buildCurrentArtifactsBlock,
 	stubArtifactHistory,
@@ -368,9 +370,15 @@ function replayAssistantTurn(
 		for (const u of callsInRound) {
 			// A call with no persisted outcome means the run was aborted
 			// mid-execution; say so instead of fabricating an empty success.
+			if (!outputsByUuid.has(u.uuid)) {
+				logger.warn(
+					{ tool: u.call.name, messageInterrupted: message.interrupted === true },
+					"[replay] a tool call has no recorded result; replaying the interrupted placeholder"
+				);
+			}
 			const stored = outputsByUuid.has(u.uuid)
 				? (outputsByUuid.get(u.uuid) ?? "")
-				: "Error: interrupted before a result was recorded";
+				: placeholderResult(message.interrupted);
 			// The text is cut first and marked after, so the footer is never the part
 			// that gets cut off.
 			const cut =

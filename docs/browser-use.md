@@ -71,10 +71,14 @@ Every click target's name is checked, whatever its kind (a plain `div` named
 share, reply, upload, cancel, unsubscribe and deactivate (salva, applica,
 accetta, approva, condividi, rispondi, carica, annulla, disiscriviti, disattiva).
 Pressing Enter or Space with no known target, or Control or Meta with Enter, asks.
-A form that posts to another site asks, even a search box. A button whose name
-cannot be read (empty, or not in a script Cerea reads) asks. Addresses that are
+A form that posts to another site asks, even a search box. Cards are for real
+effects only: a verb in the name or hint, a form submit, a download, an upload,
+leaving the site, or an element the browser could not read. A button that is only a
+symbol (an expand chevron `⌄`, an arrow, a menu `⋯`, an icon with no text) does not ask:
+it only shows or hides what the page already has, unless it submits a form, is titled
+with a commit verb ("Delete"), leads to another site or downloads (ADR 0131). Addresses that are
 not web pages (`javascript:`, `file:`, `data:`, `blob:`) are always refused, never
-asked about. When Cerea cannot tell what an element does, it asks. The names are
+asked about. The names are
 matched broadly on purpose: a "Remove filter" button asks too. Commits ask even
 when your other tools are set to always allow.
 
@@ -380,8 +384,36 @@ leaves for another site.
   Browsing card say "You are driving", the task waits (the time does not count) and goes on when
   you hand the browser back. The panel's pages then count as your own tabs, so using one asks first.
 
+### How the browsing agent reads a page
+
+- **Click targets that are not links.** Many apps make a name clickable with a script and
+  no address (an `<a>` with a click handler, a `span` with `ng-click`). The page's
+  accessibility tree leaves those out, so the browser reads them itself and lists each as
+  `[c1] clickable "Alpha Platform"`, separate from the arrow beside it. The agent is told
+  that text next to an arrow can be a control of its own.
+- **Long fields are read whole.** A snapshot shows a field's first 500 characters and says how
+  many there are in all; `extract` with the field's ref, or `query`, returns the whole value.
+- **Looking elements up.** `query` takes a CSS selector and returns each match's text, value
+  (never a password's or a hidden field's), a few attributes and its ref. It only reads: no
+  script of the agent's runs in the page, and acting on a match still goes through the
+  classified, approved actions.
+- **Slow pages.** After a navigation or a click the browser waits for the page to settle (loaded,
+  no request in flight, no change to the page for a moment, at most 8 seconds) before the agent
+  looks again, so a save is not fired at a page that is still loading. After Save the agent
+  confirms it persisted: the page's confirmation, or a re-read of the saved value.
+- **Pictures.** With a model that sees images, the agent gets one screenshot after each look at
+  or change to the page: the viewport, at most 1280 pixels wide, with each control's ref drawn on
+  it. Only the latest one stays in the conversation. Without image support it stays text.
+- **A trace for the assistant.** The result the chat model reads carries `trace`: the last 12
+  actions the browser really ran (action, target, whether it worked, the page it ended on), with
+  counts, from the browser's own records. The assistant is told to check the agent's summary
+  against it.
+- **A cut leaves a reason.** When a browse call is cut off (you stop the turn or send a new message,
+  the turn reaches its time limit, the server restarts, an error) the call's result says which, and
+  that it may have partly run. The server logs each such cut with the conversation and the reason.
+
 ## For developers
 
-The runtime contract (MCP tools: `snapshot`, `diff`, `act`, `extract`,
+The runtime contract (MCP tools: `snapshot`, `diff`, `act`, `extract`, `query`,
 `screenshot`, `download`, `tabs`, `open`, `resume`, `control`, `end_task`) is in `src/lib/server/browser/contract.ts`, with a fake
 runtime for tests in `fakeRuntime.ts`. The design is ADR 0116.

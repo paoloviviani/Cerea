@@ -136,14 +136,38 @@ function coerceRef(ref: string): string {
 const screenshotSchema = z.object({
 	ref: z.string().min(1).max(64).optional(),
 	format: z.enum(["png", "jpeg"]).optional(),
+	marks: z.boolean().optional(),
+	maxWidth: z.number().int().min(200).max(4000).optional(),
 });
-export function parseScreenshot(raw: unknown): { ref?: string; format?: "png" | "jpeg" } {
+export type ScreenshotArgs = z.infer<typeof screenshotSchema>;
+export function parseScreenshot(raw: unknown): ScreenshotArgs {
 	const args = asObject(raw);
 	const parsed = screenshotSchema.safeParse({
 		ref: typeof args.ref === "string" && args.ref ? coerceRef(args.ref) : undefined,
 		format: args.format,
+		marks: args.marks === true ? true : undefined,
+		maxWidth: typeof args.maxWidth === "number" ? Math.round(args.maxWidth) : undefined,
 	});
 	if (!parsed.success)
-		throw new ToolError('screenshot takes an optional "ref" and "format" (png or jpeg).');
+		throw new ToolError(
+			'screenshot takes an optional "ref", "format" (png or jpeg), "marks" (true) and "maxWidth" (200 to 4000).'
+		);
+	return parsed.data;
+}
+
+const querySchema = z.object({
+	selector: z.string().min(1).max(300),
+	limit: z.number().int().min(1).max(50).optional(),
+});
+export function parseQuery(raw: unknown): z.infer<typeof querySchema> {
+	const args = asObject(raw);
+	const parsed = querySchema.safeParse({
+		selector: typeof args.selector === "string" ? args.selector.trim() : undefined,
+		limit: typeof args.limit === "number" ? Math.round(args.limit) : undefined,
+	});
+	if (!parsed.success)
+		throw new ToolError(
+			'query takes a CSS "selector" (for example textarea[name=Notes] or a.project) and an optional "limit" (1 to 50).'
+		);
 	return parsed.data;
 }

@@ -18,7 +18,11 @@ import {
 	diffSchema,
 	downloadResultSchema,
 	extractResultSchema,
+	queryResultSchema,
 	screenshotResultSchema,
+	type QueryRequest,
+	type QueryResult,
+	type ScreenshotOptions,
 	snapshotSchema,
 	type ActResult,
 	type ApprovalGrant,
@@ -246,10 +250,26 @@ export class McpBrowserRuntime implements BrowserRuntime {
 		return this.invoke("extract", { ...request }, extractResultSchema, signal);
 	}
 
-	async screenshot(ref?: string, signal?: AbortSignal): Promise<ScreenshotResult> {
+	query(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult> {
+		return this.invoke("query", { ...request }, queryResultSchema, signal);
+	}
+
+	async screenshot(
+		ref?: string,
+		signal?: AbortSignal,
+		options?: ScreenshotOptions
+	): Promise<ScreenshotResult> {
 		let response: Awaited<ReturnType<RuntimeCall>>;
 		try {
-			response = await this.call("screenshot", ref ? { ref } : {}, signal);
+			response = await this.call(
+				"screenshot",
+				{
+					...(ref ? { ref } : {}),
+					...(options?.marks ? { marks: true } : {}),
+					...(options?.maxWidth ? { maxWidth: options.maxWidth } : {}),
+				},
+				signal
+			);
 		} catch (err) {
 			if (signal?.aborted) throw err;
 			throw callFailure("screenshot", err);

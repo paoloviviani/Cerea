@@ -22,6 +22,9 @@ import {
 	type DownloadResult,
 	type EndTaskResult,
 	type ExtractRequest,
+	type QueryRequest,
+	type QueryResult,
+	type ScreenshotOptions,
 	type ExtractResult,
 	type ResumeResult,
 	type OpenRequest,
@@ -69,6 +72,8 @@ export interface FakePage {
 	elements: FakeElement[];
 	/** What `extract` returns on this page. */
 	extract?: ExtractResult;
+	/** What `query` answers for a selector. */
+	query?: (selector: string) => QueryResult;
 	/** A page the user opened themselves: `tabs()` lists it, `use_tab` adopts it. */
 	userTab?: boolean;
 	/** A bot check on this page: snapshot and diff carry it, and `act` refuses until it is solved. */
@@ -448,8 +453,21 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 		return this.current.extract ?? { tables: [], lists: [] };
 	}
 
-	async screenshot(ref?: string): Promise<ScreenshotResult> {
-		this.record("screenshot", ref ? { ref } : {});
+	async query(request: QueryRequest): Promise<QueryResult> {
+		this.record("query", { ...request });
+		return this.current.query?.(request.selector) ?? { matches: [], total: 0 };
+	}
+
+	async screenshot(
+		ref?: string,
+		_signal?: AbortSignal,
+		options?: ScreenshotOptions
+	): Promise<ScreenshotResult> {
+		this.record("screenshot", {
+			...(ref ? { ref } : {}),
+			...(options?.marks ? { marks: true } : {}),
+			...(options?.maxWidth ? { maxWidth: options.maxWidth } : {}),
+		});
 		if (ref && !this.current.elements.some((e) => e.ref === ref)) {
 			throw new BrowserRuntimeError(`No element with ref ${ref}.`, "tool");
 		}
@@ -610,6 +628,8 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 					}
 					case "extract":
 						return json(await this.extract(extractRequestSchema.parse(args)));
+					case "query":
+						return json(await this.query({ selector: String(args.selector ?? "") }));
 					case "screenshot": {
 						const shot = await this.screenshot(args.ref as string | undefined);
 						return {

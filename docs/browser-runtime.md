@@ -100,6 +100,31 @@ pauses a task and is never acted on: detection only reads the page (`src/blocked
 runtime changes nothing about how the browser presents itself (a test scans its sources for
 fingerprint changes). The field is additive and optional: an older Cerea strips it.
 
+## Reading pages: clickables, long fields, `query`, marks, settling
+
+All of this is fixed code of the runtime; no script of the agent's ever runs in a page.
+
+- **Clickables.** Playwright's snapshot drops an inline element with no role (an `<a>` with no
+  `href`, a `<span ng-click>`) and its pointer cursor with it. The runtime finds the elements that
+  show a pointer cursor or carry a click-handler attribute (`onclick`, `ng-click`, `@click`, ...),
+  have a short visible text and hold nothing else to click, and lists each as
+  `[c1] clickable "Name"` in its cell or block. A `c<N>` ref is checked against what the snapshot showed
+  when it is used: a page that changed since gives "not on this page any more", never a click
+  on something else. Only `click` works on one, and it is classified by its name like any control.
+- **Long values.** `value=` in a snapshot is cut at 500 characters and says how many there are;
+  `extract` with a field's ref and `query` return the whole value (up to 2000 characters from `query`).
+  Never a password's or a hidden field's.
+- **`query {selector, limit?}`.** `querySelectorAll` run by the runtime; for each match: text,
+  value, `href`, `name`, `type`, `id`, `title`, `placeholder`, `role`, `maxlength`, `aria-*`, its ref
+  (or `inside`, the nearest listed element). A read, capped at 50 matches.
+- **`screenshot {marks, maxWidth}`.** With `marks` the runtime draws each listed control's ref on the
+  picture: it puts a fixed overlay (`data-cerea-marks`) on the page for the instant of the capture and
+  removes it. `maxWidth` scales the picture down (through the browser's own capture).
+- **Settling.** After a navigation, click, fill, press or `wait_for` with no argument the runtime
+  waits until the page has loaded, no request is in flight and the DOM has been quiet for 250 ms, up to
+  8 seconds. Requests are counted from the browser's own events (WebSockets and event streams are not),
+  so there is no fixed sleep, and a page that never rests does not hold the call.
+
 ## What the runtime refuses
 
 The runtime is the second line of defence behind Cerea's approvals. It checks

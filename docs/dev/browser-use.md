@@ -86,3 +86,18 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   png, jpeg, webp and gif. **In-process, single replica** like the machine link: with `CHAT_REPLICAS` above 1 a turn
   that carries a `windowId` this process does not hold refuses (`windowRefusal`) instead of using a computer. A window
   that goes mid-task ends it with the `window_gone` detail; a second driver on the panel ends it with the `busy` stop.
+- **SPA robustness (additive contract, no ADR).** A real task on an AngularJS timesheet app failed in
+  several ways; each is reproduced by the `/spa` fixture (`browser-runtime/test/spaFixture.ts`, a chevron
+  button plus an `<a>` with a click handler and no `href`, hash routing with a 1-3 s load, a 1000-character
+  textarea bound to `input`/`change`, a Save that does nothing before the page has loaded, a toast, a month
+  picker) and by `src/lib/server/browser/spaTask.e2e.spec.ts` (the real loop, runtime and Chromium; the
+  model is a scripted policy; skipped where there is no Chromium). Additions, all optional and
+  additive on the wire: the `query` tool (`queryRequestSchema`, `queryResultSchema`), `screenshot`'s
+  `marks` and `maxWidth`, `BrowserRuntime.query`, `ScreenshotOptions`, and `ModelTurn.promptTokens` /
+  `completionTokens`. `BrowseResult.trace` is Cerea-side only (built by the loop from each `act` answer; no
+  wire change). The sub-agent's token budget now counts what the task read (the answers, and the part of
+  each prompt that is new), not each call's total again at every round. Interrupted calls: the conversation
+  route and the generation finalizer (`recordInterruptedCalls`) answer a cut turn's tool calls with the
+  reason and log it at warn level with the conversation id; `placeholderResult` is what a replay uses when
+  nothing could be written. An older runtime has no `query`: the loop's call fails as a tool error the
+  model reads.

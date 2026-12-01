@@ -2,6 +2,7 @@ import { markUntrustedResult } from "../untrusted";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { prepareMessagesWithFiles } from "./prepareFiles";
+import { placeholderResult } from "./interruptedCalls";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
 import {
 	DEFAULT_IMAGE_PROCESSOR_OPTIONS,
@@ -231,7 +232,7 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 		expect(prepared[1]).toEqual({
 			role: "tool",
 			tool_call_id: "u10000000",
-			content: "Error: interrupted before a result was recorded",
+			content: placeholderResult(undefined),
 		});
 	});
 
@@ -364,9 +365,7 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 		const toolMessages = prepared.filter((m) => m.role === "tool");
 		expect(toolMessages).toHaveLength(2);
 		expect(String(toolMessages[0]?.content)).toContain("created pngwn/repo");
-		expect(String(toolMessages[1]?.content)).toBe(
-			"Error: interrupted before a result was recorded"
-		);
+		expect(String(toolMessages[1]?.content)).toBe(placeholderResult(undefined));
 		expect(prepared.at(-1)?.role).toBe("user");
 	});
 

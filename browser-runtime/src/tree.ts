@@ -54,6 +54,8 @@ export interface DomMeta {
 	href?: string;
 	/** A field's value, never a password's. */
 	value?: string;
+	/** The full length of the value, when it is longer than what the snapshot shows. */
+	valueLength?: number;
 }
 
 export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
@@ -369,8 +371,11 @@ export function itemToken(node: AriaNode, ctx: LayoutContext): string {
 		case "searchbox":
 		case "spinbutton":
 			if (el.inputType && el.inputType !== "text") out += ` type=${el.inputType}`;
-			if (el.value) out += ` value=${quote(el.value)}`;
-			else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
+			if (el.value) {
+				out += ` value=${quote(el.value)}`;
+				if (meta.valueLength !== undefined && meta.valueLength > el.value.length)
+					out += ` (${meta.valueLength} characters in all; extract with this ref reads the whole value)`;
+			} else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
 			break;
 		case "combobox":
 		case "listbox": {

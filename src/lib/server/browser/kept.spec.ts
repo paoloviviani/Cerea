@@ -9,17 +9,17 @@ describe("the site allowance's lifetime", () => {
 	it("is per conversation and renewed by use, and lapses when idle", async () => {
 		let t = 1_000_000;
 		const store = memoryKeptStore(() => t);
-		await store.scopeAdd("d1", user, "c1", "https://a.test|click:unclassified");
-		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:unclassified")).toBe(true);
-		expect(await store.scopeHas("d1", user, "c2", "https://a.test|click:unclassified")).toBe(false);
-		expect(await store.scopeHas("d1", user, "c1", "https://b.test|click:unclassified")).toBe(false);
+		await store.scopeAdd("d1", user, "c1", "https://a.test|click:verb");
+		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:verb")).toBe(true);
+		expect(await store.scopeHas("d1", user, "c2", "https://a.test|click:verb")).toBe(false);
+		expect(await store.scopeHas("d1", user, "c1", "https://b.test|click:verb")).toBe(false);
 		// Used within the hour: still there, and the hour starts again.
 		t += LENT_IDLE_MS - 1;
-		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:unclassified")).toBe(true);
+		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:verb")).toBe(true);
 		t += LENT_IDLE_MS - 1;
-		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:unclassified")).toBe(true);
+		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:verb")).toBe(true);
 		t += LENT_IDLE_MS + 1;
-		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:unclassified")).toBe(false);
+		expect(await store.scopeHas("d1", user, "c1", "https://a.test|click:verb")).toBe(false);
 	});
 
 	it("has a total cap however often it is used", async () => {
@@ -44,18 +44,6 @@ describe("which asks may be allowed for a site", () => {
 		...(hint ? { hint } : {}),
 	});
 	const click = { type: "click" as const, ref: "e1" };
-	it("offers a bare-symbol button, keyed on that control", () => {
-		const plus = scopeKey(click, commit("unclassified"), button("+"));
-		expect(plus).toMatch(/^click:unclassified:[0-9a-f]{16}$/);
-		expect(scopeKey(click, commit("unclassified"), button("", "+"))).toBe(plus);
-		expect(scopeKey(click, commit("unclassified"), button("⋯"))).not.toBe(plus);
-	});
-	it("never offers a button named in another script, or with no element", () => {
-		expect(scopeKey(click, commit("unclassified"), button("Оплатить"))).toBeUndefined();
-		expect(scopeKey(click, commit("unclassified"), button("購入する"))).toBeUndefined();
-		expect(scopeKey(click, commit("unclassified"), button("+ Оплатить"))).toBeUndefined();
-		expect(scopeKey(click, commit("unclassified"))).toBeUndefined();
-	});
 	it("keys a key press on its canonical chord, and offers no paste, Enter or non-chord", () => {
 		const key = (k: string) => scopeKey({ type: "press", key: k }, commit("unknown-element"));
 		expect(key("F5")).toBe("press:f5");

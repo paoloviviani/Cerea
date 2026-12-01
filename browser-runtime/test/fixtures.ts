@@ -5,6 +5,7 @@
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { SPA_HTML, SPA_PROJECTS, newSpaState, type SpaState } from "./spaFixture.ts";
 
 export interface Hits {
 	posts: Array<{ path: string; body: Record<string, string> }>;
@@ -21,6 +22,8 @@ export interface Fixtures {
 	/** The same server as another site: `http://localhost:PORT` */
 	other: string;
 	hits: Hits;
+	/** The timesheet app under `/spa` (see `spaFixture.ts`). */
+	spa: SpaState;
 	close(): Promise<void>;
 }
 
@@ -79,8 +82,72 @@ export const INVOICE_PDF = Buffer.from(
 	"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 );
 
+/** The `/spa` timesheet app: its page and its slow JSON API (see `spaFixture.ts`). */
+function handleSpa(
+	req: http.IncomingMessage,
+	res: http.ServerResponse,
+	url: URL,
+	spa: SpaState
+): void {
+	const json = (body: unknown) => {
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify(body));
+	};
+	const delay = Number(url.searchParams.get("d") ?? 1200);
+	const later = (body: () => unknown, ms: number) => setTimeout(() => json(body()), ms);
+	const project = (id: string | null) => SPA_PROJECTS.find((x) => x.id === id) ?? SPA_PROJECTS[0];
+	if (url.pathname === "/spa" || url.pathname === "/spa/") {
+		res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+		res.end(SPA_HTML);
+		return;
+	}
+	if (url.pathname === "/spa/api/employee") {
+		const month = url.searchParams.get("month") ?? "2026-09";
+		return void later(
+			() => ({
+				month,
+				projects: SPA_PROJECTS.map((p) => ({ ...p, hours: [8, 16, 24, 8] })),
+			}),
+			delay
+		);
+	}
+	if (url.pathname === "/spa/api/project") {
+		const p = project(url.searchParams.get("id"));
+		const month = url.searchParams.get("month") ?? "2026-09";
+		return void later(
+			() => ({ name: p.name, description: spa.descriptions.get(`${p.id}:${month}`) ?? "" }),
+			delay
+		);
+	}
+	if (url.pathname === "/spa/api/wp") {
+		return void later(
+			() => ({ rows: [{ wp: "WP-1 Analysis", hours: 12 }] }),
+			Math.max(600, delay * 3)
+		);
+	}
+	if (url.pathname === "/spa/api/save" && req.method === "POST") {
+		const chunks: Buffer[] = [];
+		req.on("data", (c: Buffer) => chunks.push(c));
+		req.on("end", () => {
+			spa.saveRequests += 1;
+			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+				id: string;
+				month: string;
+				description: string;
+			};
+			spa.descriptions.set(`${body.id}:${body.month}`, body.description);
+			spa.saves.push(body);
+			json({ ok: true });
+		});
+		return;
+	}
+	res.writeHead(404);
+	res.end("not found");
+}
+
 export async function startFixtures(): Promise<Fixtures> {
 	const hits: Hits = { posts: [], uploads: [], paths: [] };
+	const spa = newSpaState();
 	let port = 0;
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://x");
@@ -89,6 +156,7 @@ export async function startFixtures(): Promise<Fixtures> {
 			res.end(html);
 		};
 		hits.paths.push(`${req.method} ${url.pathname}`);
+		if (url.pathname.startsWith("/spa")) return handleSpa(req, res, url, spa);
 		if (req.method === "POST") {
 			const chunks: Buffer[] = [];
 			req.on("data", (c: Buffer) => chunks.push(c));
@@ -717,6 +785,7 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 		base: `http://127.0.0.1:${port}`,
 		other: `http://localhost:${port}`,
 		hits,
+		spa,
 		close: () =>
 			new Promise<void>((ok) => {
 				server.closeAllConnections();
