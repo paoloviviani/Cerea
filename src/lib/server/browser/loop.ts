@@ -1051,6 +1051,8 @@ async function runInner(
 	const messages: ChatCompletionMessageParam[] = [
 		{ role: "system", content: systemPrompt(budgets, request.language) },
 	];
+	/** The first message index of the model's current round: pages at or after it are not cut down yet. */
+	let roundFloor = 0;
 	/** Indexes of tool messages that carry page state, oldest first: only the newest keeps it. */
 	const pageMessages: Array<{ index: number; head: string }> = [];
 	/** Every action the runtime ran, from its own answers: the caller's check on the report. */
@@ -1203,7 +1205,16 @@ async function runInner(
 			content: clip(page ? `${head}\n${page}` : head),
 		});
 		if (page) {
-			for (const old of pageMessages.splice(0)) {
+			// Pages from an earlier round are cut down to the newest. Those the model asked for in this
+			// very round (extract and act in one turn) stay: it asked for both, and an answer it never
+			// sees is one it makes up.
+			const earlier = pageMessages.filter((p) => p.index < roundFloor);
+			pageMessages.splice(
+				0,
+				pageMessages.length,
+				...pageMessages.filter((p) => p.index >= roundFloor)
+			);
+			for (const old of earlier) {
 				messages[old.index] = {
 					...(messages[old.index] as { role: "tool"; tool_call_id: string; content: string }),
 					content: `${old.head}\n[earlier page state removed; use snapshot to see the page again]`,
@@ -2358,6 +2369,7 @@ async function runInner(
 						},
 					],
 				});
+				roundFloor = messages.length;
 				await doAct("open-page", [{ type: "use_tab", tab: tab.id }]);
 				if (denied) throw new Stop("denied", deniedDetail);
 			} else {
@@ -2387,6 +2399,7 @@ async function runInner(
 				],
 			});
 			allowFirstNavigation = true;
+			roundFloor = messages.length;
 			await doAct("start", [{ type: "navigate", url: request.startUrl }]);
 			allowFirstNavigation = false;
 			if (denied) throw new Stop("denied", deniedDetail);
@@ -2449,6 +2462,7 @@ async function runInner(
 				})),
 			});
 
+			roundFloor = messages.length;
 			for (const call of turn.toolCalls) {
 				if (["snapshot", "diff", "act", "query"].includes(call.name)) viewAfterRound = true;
 				if (call.name === "screenshot") viewAfterRound = false;
