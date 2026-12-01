@@ -354,6 +354,19 @@ await session("main", { server: addr(main), serverName: "Acme Cerea" }, async (c
 	await snap("window-chat");
 	await open(hook, "browser");
 	await sleep(800);
+	// The one-time note about sites that block anonymous browsers shows until "Got it": shot once, then
+	// dismissed so the other browser screens are of the usual panel.
+	await ui(`return !document.getElementById('panel-note').hidden`).then((shown) => {
+		if (!shown) throw new Error("the panel note is not shown on a fresh profile");
+	});
+	await snap("panel-note");
+	await ui(`document.getElementById('panel-note-dismiss').click(); return 1`);
+	await until(
+		() => ui(`return document.getElementById('panel-note').hidden`),
+		(hidden) => hidden === true,
+		"the panel note to go away"
+	);
+	await sleep(400);
 	await snap("browser-0-tabs");
 	await hook(`usernav ${fx.base}/form`);
 	await until(
@@ -372,6 +385,37 @@ await session("main", { server: addr(main), serverName: "Acme Cerea" }, async (c
 	);
 	await sleep(1200);
 	await snap("browser-3-tabs");
+	// A page whose renderer died: the empty frame says so and offers Reload. Then Reload, as a user would.
+	await hook(`usernav ${fx.base}/title?t=crash-me`);
+	await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.some((x) => x.url.includes("crash-me") && x.active),
+		"the page to crash"
+	);
+	await sleep(1200);
+	await hook("crashpage crash-me");
+	await until(
+		() => ui(`return !document.getElementById('page-stopped').hidden`),
+		(shown) => shown === true,
+		"the stopped-page state"
+	);
+	await sleep(600);
+	await snap("page-stopped");
+	await ui(`document.getElementById('page-reload').click(); return 1`);
+	await until(
+		() => hook("tabs", "TABS"),
+		(t) => t.some((x) => x.url.includes("crash-me") && !x.fault),
+		"the page to come back"
+	);
+	// close that tab again (its cross), so the screens after it have the same three tabs
+	await ui(
+		`document.querySelector('#tabs .tab-label[title*="crash-me"]').parentElement.querySelector('.tab-close').click(); return 1`
+	);
+	await until(
+		() => hook("tabs", "TABS"),
+		(t) => !t.some((x) => x.url.includes("crash-me")),
+		"the tab to close"
+	);
 	// A task running through the window browser: "Browser working", the dot.
 	for (let i = 0; i < 100 && !states.some((x) => x.available); i++) await sleep(200);
 	await serverCall("w1", "open", { url: `${fx.base}/form` });

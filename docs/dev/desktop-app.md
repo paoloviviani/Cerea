@@ -840,3 +840,8 @@ views) are blank; the macOS startup dialogs, the menu-bar icon and the real titl
 captured. It is a dev tool: the only addition to the test hooks is `theme light|dark|system`, which
 exists only in an unpackaged `CEREA_DESKTOP_TEST=1` run. A galopin already running on the computer
 shows up in the galopin tab and prevents the "running" state.
+The set includes `panel-note` (the one-time note about blocking sites, dismissed after its shot so the
+other browser screens are the usual panel) and `page-stopped` (a tab whose renderer was ended on
+purpose, with Reload). Not captured because the app's own UI never shows them: a chat file arriving
+(downloads go to the chat, a native view) and the `moved: ...` hand-back result (it goes to the task,
+not to the panel).
