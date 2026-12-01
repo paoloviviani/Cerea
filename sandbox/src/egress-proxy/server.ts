@@ -89,6 +89,7 @@ export function createEgressProxy(opts: EgressOptions) {
 				.end(`egress proxy: ${decision.reason}\n`);
 			return;
 		}
+		const started = Date.now();
 		const headers: http.OutgoingHttpHeaders = {};
 		for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v;
 		Object.assign(headers, injectedHeaders(target.hostname, port) ?? {});
@@ -105,6 +106,17 @@ export function createEgressProxy(opts: EgressOptions) {
 			(up) => {
 				res.writeHead(up.statusCode ?? 502, up.headers);
 				up.pipe(res);
+				// What came back, for an operator reading why a call was slow or refused upstream:
+				// the destination and the status, never a path or a byte of the body.
+				up.on("end", () =>
+					audit({
+						outcome: "served",
+						host: target.hostname,
+						port,
+						status: up.statusCode,
+						ms: Date.now() - started,
+					})
+				);
 			}
 		);
 		out.on("timeout", () => out.destroy());
