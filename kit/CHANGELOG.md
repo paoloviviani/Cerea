@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **galopin: no more app-status.json.** The file was for the retired Cerea connector app. The connector's run mode and install checks stay until v0.69.0 for old installs, then go.
+- **galopin: a test no longer races for a port** (C192, fixed at the cause instead of retried).
+
 All notable changes to this deployment kit are documented here. The
 convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a

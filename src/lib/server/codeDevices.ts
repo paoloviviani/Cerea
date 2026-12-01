@@ -61,7 +61,8 @@ export interface CodeDeviceView {
 	agentContainer?: boolean;
 	/** What this galopin said it can do about upgrading itself (`hello.agent.upgrade`). */
 	agentUpgrade?: GalopinUpgradeCapability;
-	/** How galopin is kept running there (`hello.agent.runMode`): service, terminal, mac_app, docker. */
+	/** How galopin is kept running there (`hello.agent.runMode`): service, terminal, mac_app, docker.
+	 * REMOVE AFTER v0.69.0: `mac_app` is the retired Cerea connector app on macOS (ADR 0124), kept for old installs only. */
 	agentRunMode?: string;
 	/** The upgrade started from Cerea, as shown now (a run past its timeout reads failed). */
 	upgrade?: UpgradeRun;

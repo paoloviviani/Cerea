@@ -184,28 +184,23 @@ func TestLaunchWarnsOnVersionMismatch(t *testing.T) {
 
 func TestEnsureProxyStartsAndStopsThenReuses(t *testing.T) {
 	logf := func(string, ...any) {}
-	// itFreePort closes its listener before returning, so another process on
-	// the machine can take the port in the gap before ensureProxy binds it.
-	// That is not a property of the proxy: pick another port and start over.
-	var r *launchRig
-	var stop1 func()
-	var reused1 bool
-	for attempt := 1; ; attempt++ {
-		r = newLaunchRig(t, 0, "x")
-		var err error
-		stop1, reused1, err = ensureProxy(r.creds_, r.creds, r.port, logf)
-		if err == nil {
-			break
-		}
-		if !strings.Contains(err.Error(), "is in use and is not this machine's galopin proxy") {
-			t.Fatalf("first: reused=%v err=%v, want a fresh in-process proxy", reused1, err)
-		}
-		if attempt == 10 {
-			t.Fatalf("first: the free port was taken by another process %d times: %v", attempt, err)
-		}
+	// The test binds the port itself and hands the live listener to the
+	// proxy, so no other process can take the port in a gap (a free port
+	// probed and then closed is not safe: another process can take it).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if reused1 {
-		t.Fatalf("first: reused=%v, want a fresh in-process proxy", reused1)
+	port := ln.Addr().(*net.TCPAddr).Port
+	r := newLaunchRig(t, 0, "x")
+	r.port = port
+	r.creds_.ShimPort = port
+	stop1, sh1, err := serveProxyOn(r.creds_, r.creds, ln, port, logf)
+	if err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if sh1 == nil {
+		t.Fatal("first: reused a proxy, want a fresh in-process proxy")
 	}
 	// a second launcher while the first runs reuses it: never two on the port
 	stop2, reused2, err := ensureProxy(r.creds_, r.creds, r.port, logf)
@@ -217,11 +212,11 @@ func TestEnsureProxyStartsAndStopsThenReuses(t *testing.T) {
 		t.Fatal("reuse's stop closed the proxy it did not start")
 	}
 	stop1()
-	ln, lerr := net.Listen("tcp", net.JoinHostPort("127.0.0.1", itPortStr(r.port)))
+	ln2, lerr := net.Listen("tcp", net.JoinHostPort("127.0.0.1", itPortStr(r.port)))
 	if lerr != nil {
 		t.Fatalf("port still held after stop: %v", lerr)
 	}
-	ln.Close()
+	ln2.Close()
 }
 
 func TestEnsureProxyRefusesAForeignListener(t *testing.T) {
