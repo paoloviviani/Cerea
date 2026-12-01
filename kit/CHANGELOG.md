@@ -1,17 +1,27 @@
 # Changelog
 
-## Unreleased
-
-- **galopin: no more app-status.json.** The file was for the retired Cerea connector app. The connector's run mode and install checks stay until v0.69.0 for old installs, then go.
-- **galopin: a test no longer races for a port** (C192, fixed at the cause instead of retried).
-
 All notable changes to this deployment kit are documented here. The
 convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.68.0 — 2026-12-01
 
+Pins: Cerea `0.68.0` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.68.0` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. **On computers:** update galopin (the Upgrade button, or the usual command).
+
+- **Desktop app: a refreshed look.** A welcome card on first run, the server name once in the header with a grouped toolbar, browser-style tabs and icons, a status bar that says who is in control, an empty-panel hint, and galopin's tab as cards with one main action. Dark mode and keyboard focus are consistent throughout.
+- **Desktop app: downloads and uploads in the browser panel.** A file the agent downloads (with approval) lands in the chat. The agent can put a file from the current conversation into a page's form; every upload asks first and the card names the file, the site and the form. Files are limited to about 2.7 MB each. Draft ADR 0127.
+- **Desktop app: a page that crashes says so.** The tab shows "This page stopped working." with Reload, and the task gets a clear error instead of waiting.
+- **Desktop app: sites that block automated browsers.** A one-time note in the panel, and the agent tells you when a page shows a CAPTCHA, an "unusual traffic" page, a Cloudflare check or a 403/429: sign in to the site in the panel, or take over. Nothing is bypassed.
+- **Desktop app: hand back keeps going.** After you take over and hand back, the task takes back its own tabs without asking again (only on the Hand back button). Draft ADR 0128.
+- **Desktop app on macOS: no more tab crashes.** A new tab's first page now loads after its setup commands are answered; the race crashed the page on Macs. The desktop smoke now runs on macOS in CI.
+- **Code panel: file uploads work again.** Uploading in the file browser or the agent terminal failed with "415 Unsupported Media Type". Draft ADR 0126.
+- **Agents: the model list no longer comes up empty on a busy machine.** galopin waits for opencode's configured models instead of trusting its first answer ("The daemon lists no models.").
+- **galopin: `galopin launch vibe` and `galopin launch opencode` work** on installs where they failed (a dead script path for Vibe; an opencode launch on a machine enrolled with another engine). The installer says when `~/.opencode/bin` needs to be on PATH.
+- **galopin: no more app-status.json.** The file was for the retired Cerea connector app. The connector's run mode and install checks stay until v0.69.0 for old installs, then go.
+- **galopin: a test no longer races for a port** (C192, fixed at the cause instead of retried).
 - Desktop app: a page, the GPU or a helper process that crashes or stops answering is now written to the app log with its reason and exit code. A new browser tab is laid out before the runtime attaches to it, and goes below the input shield instead of the shield being moved above it while the tab starts.
 - Desktop app: the "Browser working" dot stops pulsing whenever the window is hidden or minimised (decided by the app's own window state), so a hidden window no longer repaints.
 - **MCP apps: a closed app frame sends its page no tool data.**
