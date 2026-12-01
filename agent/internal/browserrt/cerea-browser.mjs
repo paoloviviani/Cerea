@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 6563fb818429fe7c5792930d9d239e0b8109e34f3fa727d83d9c13c168bca756
+// cerea-browser runtime 0.1.0; source-hash: 92277f622564575ac95070db4fa98cf95b0e998d77a8a63e7cfb90e3472d3de2
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -25307,11 +25307,11 @@ var UsedGrants = class {
 
 // src/blocked.ts
 var HINTS = {
-  captcha: "This page asks for a human check (a captcha). Cerea does not solve it. Suggest that the user signs in to the site in the desktop browser panel, or takes over.",
-  "unusual-traffic": "Google shows its 'unusual traffic' page: it blocks anonymous automated browsers. Suggest that the user signs in to Google in the desktop browser panel, or takes over.",
-  interstitial: "The site shows a security check ('Just a moment...') before the page. Suggest that the user completes it in the desktop browser panel, or signs in to the site there, or takes over.",
-  "http-403": "The site refused the page (HTTP 403). Some sites block anonymous automated browsers: suggest that the user signs in to the site in the desktop browser panel, or takes over.",
-  "http-429": "The site says there were too many requests (HTTP 429). Suggest waiting before trying again, or that the user signs in to the site in the desktop browser panel, or takes over."
+  captcha: "This page asks for a human check (a captcha). Cerea does not solve it. Suggest that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over.",
+  "unusual-traffic": "Google shows its 'unusual traffic' page: it blocks anonymous automated browsers. Suggest that the user accepts Google's cookies or signs in to Google in the desktop browser panel, or takes over.",
+  interstitial: "The site shows a security check ('Just a moment...') before the page. Suggest that the user completes it in the desktop browser panel, or accepts the site's cookies or signs in to the site there, or takes over.",
+  "http-403": "The site refused the page (HTTP 403). Some sites block anonymous automated browsers: suggest that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over.",
+  "http-429": "The site says there were too many requests (HTTP 429). Suggest waiting before trying again, or that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over."
 };
 var blocked = (kind) => ({ kind, hint: HINTS[kind] });
 var GOOGLE_HOST = /(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/;
