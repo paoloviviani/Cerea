@@ -11,9 +11,14 @@ export class DockerError extends Error {
 
 export interface ContainerInfo {
 	Id: string;
-	Config?: { Labels?: Record<string, string> | null };
+	Config?: { Labels?: Record<string, string> | null; Env?: string[] | null };
 	State?: { Running?: boolean; Status?: string; OOMKilled?: boolean };
 	HostConfig?: Record<string, unknown>;
+}
+
+export interface VolumeInfo {
+	Name: string;
+	Labels?: Record<string, string> | null;
 }
 
 export interface ExecOptions {
@@ -49,6 +54,13 @@ export interface DockerApi {
 	listManaged(labelFilters: string[]): Promise<ContainerInfo[]>;
 	cpuSeconds(id: string): Promise<number | null>;
 	exec(id: string, options: ExecOptions): Promise<ExecResult>;
+	/** The container runtimes the daemon has registered (class P needs `runsc`). */
+	runtimes(): Promise<string[]>;
+	stop(id: string): Promise<void>;
+	createVolume(name: string, labels: Record<string, string>): Promise<void>;
+	inspectVolume(name: string): Promise<VolumeInfo | null>;
+	removeVolume(name: string): Promise<void>;
+	listVolumes(labelFilters: string[]): Promise<VolumeInfo[]>;
 }
 
 export interface DockerTarget {
@@ -146,6 +158,48 @@ export class DockerClient implements DockerApi {
 	async start(id: string): Promise<void> {
 		const r = await this.request("POST", `/containers/${id}/start`);
 		if (r.status !== 204 && r.status !== 304) this.fail(r, "starting the sandbox");
+	}
+
+	async runtimes(): Promise<string[]> {
+		const r = await this.request("GET", "/info");
+		if (r.status !== 200) this.fail(r, "asking the daemon for its runtimes");
+		const info = JSON.parse(r.body.toString("utf8")) as { Runtimes?: Record<string, unknown> };
+		return Object.keys(info.Runtimes ?? {});
+	}
+
+	async stop(id: string): Promise<void> {
+		const r = await this.request("POST", `/containers/${id}/stop?t=10`, undefined, 60_000);
+		if (r.status !== 204 && r.status !== 304 && r.status !== 404)
+			this.fail(r, "stopping the sandbox");
+	}
+
+	async createVolume(name: string, labels: Record<string, string>): Promise<void> {
+		const r = await this.request("POST", "/volumes/create", {
+			Name: name,
+			Driver: "local",
+			Labels: labels,
+		});
+		if (r.status !== 201) this.fail(r, "creating the volume");
+	}
+
+	async inspectVolume(name: string): Promise<VolumeInfo | null> {
+		const r = await this.request("GET", `/volumes/${encodeURIComponent(name)}`);
+		if (r.status === 404) return null;
+		if (r.status !== 200) this.fail(r, "inspecting the volume");
+		return JSON.parse(r.body.toString("utf8")) as VolumeInfo;
+	}
+
+	async removeVolume(name: string): Promise<void> {
+		const r = await this.request("DELETE", `/volumes/${encodeURIComponent(name)}`);
+		if (r.status !== 204 && r.status !== 404) this.fail(r, "removing the volume");
+	}
+
+	async listVolumes(labelFilters: string[]): Promise<VolumeInfo[]> {
+		const filters = encodeURIComponent(JSON.stringify({ label: labelFilters }));
+		const r = await this.request("GET", `/volumes?filters=${filters}`);
+		if (r.status !== 200) this.fail(r, "listing volumes");
+		const j = JSON.parse(r.body.toString("utf8")) as { Volumes?: VolumeInfo[] | null };
+		return j.Volumes ?? [];
 	}
 
 	async inspect(id: string): Promise<ContainerInfo | null> {

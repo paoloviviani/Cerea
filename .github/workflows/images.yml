@@ -7,7 +7,7 @@
 # The package is public: anyone can pull it with no login.
 # The galopin image (agent/Dockerfile: galopin, the pinned opencode and a
 # development toolbox, for a disposable agent container) is versioned with the
-# chat too, so one release tag gives all three.
+# chat too, so one release tag gives all three (and galopin-hosted, agent/Dockerfile.hosted, the cloud environments image, built on galopin).
 # Tags: main → edge; vX.Y.Z → X.Y.Z, X.Y (never overwritten). Pystino pins the
 # image by digest (ADR 0087), so no per-commit tag exists. Built with
 # APP_BASE=/chat (compile-time in SvelteKit). No attestations: pruning their
@@ -361,3 +361,83 @@ jobs:
           grep -q 'Platform: *linux/arm64' <<<"$out" || { echo "::error::no linux/arm64 in $ref"; exit 1; }
       - name: Record the digest
         run: echo "GALOPIN_IMAGE=ghcr.io/${{ github.repository_owner }}/galopin@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # galopin-hosted (agent/Dockerfile.hosted): the image the sandbox manager runs for a cloud
+  # environment (ADR 0130): the galopin image above plus headless Chromium and the libraries
+  # Playwright needs. Built ON the galopin image of the same version, so it needs that job first.
+  # amd64 only: hosted environments run on the operator's server, and Chromium's libraries under
+  # QEMU would add an hour for no user. Not pruned, like galopin.
+  galopin-hosted:
+    needs: galopin
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuse to overwrite a released version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if docker buildx imagetools inspect "ghcr.io/${{ github.repository_owner }}/galopin-hosted:${GITHUB_REF_NAME#v}" >/dev/null 2>&1; then
+            echo "::error::galopin-hosted:${GITHUB_REF_NAME#v} already exists; a release tag is immutable"; exit 1
+          fi
+      - id: ver
+        run: echo "v=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+      # The base: the galopin image just pushed, by the tag this run gave it.
+      - id: base
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then echo "ref=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "ref=edge" >> "$GITHUB_OUTPUT"; fi
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/galopin-hosted
+          flavor: latest=false
+          tags: |
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=galopin-hosted
+            org.opencontainers.image.description=galopin and opencode with headless Chromium, for a cloud environment run by the sandbox manager
+            org.opencontainers.image.licenses=Apache-2.0
+      - name: Build, then check the tools and the browser are there
+        uses: docker/build-push-action@v6
+        with:
+          context: agent
+          file: agent/Dockerfile.hosted
+          platforms: linux/amd64
+          build-args: GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+          load: true
+          tags: galopin-hosted:smoke
+          cache-from: type=gha,scope=galopin-hosted
+          cache-to: type=gha,mode=max,scope=galopin-hosted
+          provenance: false
+          sbom: false
+      - name: Smoke test
+        run: |
+          docker run --rm -e WANT_GALOPIN="${{ steps.ver.outputs.v }}" galopin-hosted:smoke bash -ec '
+            [ "$(galopin version)" = "$WANT_GALOPIN" ]
+            opencode --version; node -v; git --version; gh --version | head -1; uv --version
+            [ "$(id -u)" = 1000 ]
+            test -d /opt/galopin-seed/galopin/browser/ms-playwright
+            node /opt/galopin-seed/galopin/browser/runtime/node_modules/playwright-core/cli.js --version'
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: agent
+          file: agent/Dockerfile.hosted
+          platforms: linux/amd64
+          build-args: GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          push: true
+          cache-from: type=gha,scope=galopin-hosted
+          provenance: false
+          sbom: false
+      - name: Record the digest
+        run: echo "GALOPIN_HOSTED_IMAGE=ghcr.io/${{ github.repository_owner }}/galopin-hosted@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"

@@ -311,6 +311,7 @@ src/
 - `connectorModes` - How the deployment offers its own connectors: `off` / `on` / `locked` and `alwaysLoaded`, keyed `base:<name>` or `connector:<id>`; no row means `on` (ADR 0104)
 - `connectorSwitches` - One row per person: the connectors they switched off (default-on) or on (default-off); owner-keyed (ADR 0104)
 - `customModels` - A person's own custom models: a base model plus a system prompt. Owner-keyed like `settings`
+- `cloudEnvironments`, `cloudEnvTokens` - A user's hosted agent environment (one per user: machine id, hashes of the one-time code and the credential, never the secrets) and the short-lived access tokens handed to it, by hash, TTL (ADR 0130)
 - `codeDevices` - Paired coding-agent machines. Pairing records
   only: name, the machine's own `machineId`, its OIDC `sub`/`iss`, one owner,
   the backends/policy/credential health it last reported. Nothing
@@ -440,6 +441,16 @@ An agent cleans up what it started with `session_cleanup` (ADR 0129, `agent/agen
 image, and file ops (`files.upload.*`, `files.download`, `files.zip.*`) over the
 link. The wire contract is `agent/PROTOCOL.md`; new ops and fields are optional and
 advertised (MAINTAINING.md section 4).
+
+**Cloud environments** (ADR 0130, `src/lib/server/code/cloud/`, `sandbox/src/manager/machines.ts`): a user's
+hosted galopin in a gVisor container the sandbox manager runs (class P of ADR 0115). Rules that must hold:
+class P runs under `runsc` only and nothing (env, test, debug flag) may change that, in the manager, the
+socket proxy or `./configure`; its only network is the egress proxy's allow-list; the container gets a
+one-time code and then an environment credential, never an IdP token, password or session cookie; a
+handed-out access token is accepted on the machine link only for its own machine id and user.
+`SANDBOX_MACHINES_ENABLED` (operator, env only) is the outer switch, the administrator's saved
+`CLOUD_ENVIRONMENTS_ENABLED=false` can turn it off. The three container calls (`/api/v2/code/cloud/{enrol,token,revoke}`)
+are sessionless and listed in the login wall's exemptions. User docs: [docs/sandboxes.md](docs/sandboxes.md).
 
 Full reference: [docs/dev/code-panel.md](docs/dev/code-panel.md).
 

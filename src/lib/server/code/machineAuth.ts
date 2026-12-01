@@ -355,6 +355,9 @@ export interface MachinePrincipal {
 	exp: number;
 	machineId: string;
 	machineName: string;
+	/** Set when the bearer is an access token Cerea handed to a cloud environment (ADR 0130): the
+	 * machine is the environment's own, paired by Cerea at enrolment. */
+	cloudEnvironmentId?: import("mongodb").ObjectId;
 }
 
 export type MachineAuthResult =
@@ -580,6 +583,34 @@ export async function authenticateMachineRequest(
 
 	const token = authorization.slice("Bearer ".length).trim();
 	let validated: ValidatedMachineToken;
+	// A cloud environment's bearer is a token Cerea itself handed out for its credential: it is
+	// recognised by hash, bound to that environment's machine id and user, and then goes through
+	// the same user resolution as any other. Everything else is validated by signature as before.
+	const { cloudLinkPrincipal } = await import("$lib/server/code/cloud/environments");
+	const cloud = await cloudLinkPrincipal(token).catch(() => null);
+	if (cloud) {
+		if (cloud.machineId !== machineId.trim()) {
+			return { ok: false, status: 401, message: "This token belongs to another machine." };
+		}
+		const resolved = await resolveMachineUser(cloud.sub, cloud.exp, token);
+		if (!resolved.ok) return { ok: false, status: resolved.status, message: resolved.message };
+		if (!resolved.user._id.equals(cloud.userId)) {
+			return { ok: false, status: 403, message: "This token belongs to another account." };
+		}
+		return {
+			ok: true,
+			principal: {
+				userId: cloud.userId,
+				sub: cloud.sub,
+				iss: machineIssuer(),
+				exp: cloud.exp,
+				machineId: cloud.machineId,
+				machineName: cloud.machineName,
+				cloudEnvironmentId: cloud.environmentId,
+			},
+			token,
+		};
+	}
 	try {
 		validated = await validateMachineToken(token);
 	} catch (err) {
@@ -639,7 +670,11 @@ export async function revalidateMachineAuth(
 	token: string,
 	expectedSub: string
 ): Promise<ValidatedMachineToken> {
-	const validated = await validateMachineToken(token);
+	const { cloudLinkPrincipal } = await import("$lib/server/code/cloud/environments");
+	const cloud = await cloudLinkPrincipal(token).catch(() => null);
+	const validated: ValidatedMachineToken = cloud
+		? { sub: cloud.sub, iss: machineIssuer(), exp: cloud.exp }
+		: await validateMachineToken(token);
 	if (validated.sub !== expectedSub) {
 		throw new MachineAuthError(401, "A renewal must carry the same subject as the original token.");
 	}

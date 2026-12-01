@@ -499,6 +499,28 @@ tokens, `token=`/`password=`/`api_key=` pairs and common token shapes. If
 opencode dies because its port is taken, galopin picks another port and
 retries.
 
+## Hosted environments: `galopin cloud-enroll` (ADR 0130)
+
+A cloud environment is galopin in a gVisor container Cerea's sandbox manager runs for one user
+(`Dockerfile.hosted`, the `galopin-hosted` image). Nobody can sign in there, and an identity-provider
+refresh token must not be in it, so it enrols differently:
+
+```
+GALOPIN_ENROL_CODE=cenrol_… GALOPIN_CEREA_URL=http://chat:3000/chat galopin cloud-enroll
+```
+
+The code is one-time and ten minutes long, minted by Cerea for that user and that environment. The command
+removes it from its own environment as soon as it reads it (so opencode and the commands it runs never inherit
+it), trades it at `POST /api/v2/code/cloud/enrol` and writes `credentials.json` with Cerea's own credential
+as the "refresh token" and Cerea's `/api/v2/code/cloud/token` as the "token endpoint". Everything else is the
+ordinary machine: the refresh code, the shim, the link and the gateway path run unchanged against that
+endpoint, which answers with short-lived access tokens. The machine id is the one Cerea named, so the machine
+is already paired. Cerea's address must be https, or http inside a private network (a service name or a private
+address); `--code-file` reads the code from a file, never from an argument.
+
+The activity file (`<state>/activity`) is touched when someone acts on the machine (a prompt, a command, a
+terminal, a running turn; never a listing). The sandbox manager reads its mtime to stop an idle environment.
+
 ## State directory
 
 Credentials and every other file galopin writes on its own behalf —

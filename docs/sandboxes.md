@@ -10,8 +10,9 @@
 !!! note "What runs on it today"
 
     The model's `execute_code` tool can run in a server sandbox (below). Python code blocks in the
-    chat still run in the user's browser (Pyodide), whatever you set here. Hosted agent machines
-    (a later phase) and the egress proxy they need are not built; a request for one is refused.
+    chat still run in the user's browser (Pyodide), whatever you set here. Hosted agent machines,
+    "cloud environments", are built on the same manager and are off by default: see
+    [Cloud environments](#cloud-environments) below.
 
 ## Run `execute_code` on the server
 
@@ -407,3 +408,67 @@ chat's typed client is `src/lib/server/sandbox/client.ts`.
 The warm pool (the first call of a conversation pays for a start, a second or two with the image
 already pulled; the first ever pays for the image pull) and staging files the document tools made;
 hosted agent machines and the default-deny egress proxy they need (a later phase).
+
+## Cloud environments
+
+!!! info "A user's own hosted agent, in a gVisor container on your server"
+
+    A cloud environment is galopin with opencode, git, node, uv and a headless browser, running in a
+    container this host starts for **one user**, with its home on a volume of its own. It shows up in the
+    Agents panel as one more computer, with the same approvals and Plan / Ask / Allow. It is **off by
+    default**. The design, and what is left for later, are in ADR 0130 (class P of ADR 0115).
+
+```sh
+./configure --sandbox local --cloud-environments on
+./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
+docker compose up -d
+./configure --check      # says whether runsc is registered and what is enabled
+```
+
+What you decide, and what is fixed:
+
+- **gVisor is not optional.** A cloud environment always runs under `runsc`. There is no setting, test or
+  debug flag for another runtime and no fallback to `runc`; `SANDBOX_ALLOW_RUNC` applies to code
+  execution only. If the daemon has no `runsc`, `./configure` leaves cloud environments off and the manager
+  refuses to start one (`runsc_unavailable`).
+- **The network is one door.** The container's only network is an internal one with no route out, shared
+  with `sandbox-egress`, a deny-by-default proxy. It always allows Cerea and the gateway. Everything else is
+  what you list in `SANDBOX_EGRESS_ALLOW` (`--cloud-egress-allow`): package registries and git hosts. A host
+  with no port allows 443 and 80; `*.example.org` allows subdomains; a listed name that resolves to a
+  private address is refused. Empty by default: the environment cannot install packages or clone until you
+  list the hosts. Each decision is logged (the destination, never a path). Anything you allow is a place the
+  agent can send data to: keep the list short.
+- **Limits, per environment, yours.** `SANDBOX_MACHINE_MEMORY_MB` (4096), `_CPUS` (2), `_PIDS` (1024),
+  `_SHM_MB` (512, for the browser), `_DISK_MB` (10240) and `SANDBOX_MACHINES_MAX` (20). The disk is a soft
+  cap: the volume is a local Docker volume with no hard size, so usage is reported and a start is refused
+  above the limit. Budget about the memory limit times the number of environments that run at once.
+- **Idle stop.** An environment with no galopin activity (a prompt, a command, a terminal, a running turn)
+  for `SANDBOX_MACHINE_IDLE_MINUTES` (60) is stopped. Its volume stays, and Start brings it back. A tab
+  left open on /code does not count as activity.
+- **Delete is final.** It removes the container and the volume, revokes the environment's credential and
+  unpairs it. Deleting a user's account does the same.
+- **No user secret enters it.** Cerea hands the container a one-time code (ten minutes, one use) that
+  galopin trades for an environment credential. No identity-provider token, password or session cookie is
+  ever in the container. The environment reaches the gateway with short-lived tokens Cerea gives it from
+  the user's own background sign-in, so a user who has not signed in since the grant expired must sign in
+  again first.
+- **Switching it off.** The administrator can turn cloud environments off for the deployment
+  (`PUT /api/v2/admin/cloud-environments`, `{"enabled": false}`); the operator's switch
+  (`SANDBOX_MACHINES_ENABLED`) is the outer one. Who may use coding agents at all (a group) is the
+  gateway's `code_agents` capability, which covers cloud environments too.
+
+The images: `galopin-hosted` (published with each release, built on `galopin`) and `cerea-sandbox` (the
+manager, the socket proxy and the egress proxy, one image). The audit log (`/var/lib/sandbox/audit.jsonl`,
+one JSON line each) records every create, start, stop, delete and idle stop with the owner.
+
+### Server API (for the Agents panel)
+
+Owner-keyed: nothing takes an id, a user acts only on their own environment.
+
+| Call                                     | Does                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`    | enabled or why not, manager and `runsc` health, gateway access, the environment |
+| `POST /api/v2/code/cloud`                | create: lease, mint the code, start                                             |
+| `GET /api/v2/code/cloud`                 | status: `starting`, `ready`, `stopped`, `failed`, with disk and limits          |
+| `POST /api/v2/code/cloud/stop`, `/start` | stop (volume kept), start                                                       |
+| `DELETE /api/v2/code/cloud`              | stop, delete the volume, unpair                                                 |

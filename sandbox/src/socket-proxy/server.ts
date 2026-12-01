@@ -58,6 +58,13 @@ export function dockerDeps(up: Upstream): PolicyDeps {
 			if (typeof b?.Id !== "string") return null;
 			return { id: b.Id, labels: b.Config?.Labels ?? {} };
 		},
+		async volumeInfo(name) {
+			const r = await upstreamJson(up, `/volumes/${encodeURIComponent(name)}`);
+			if (r.status !== 200) return null;
+			const b = r.body as { Name?: string; Labels?: Record<string, string> | null };
+			if (typeof b?.Name !== "string") return null;
+			return { name: b.Name, labels: b.Labels ?? {} };
+		},
 		async execContainer(execId) {
 			const r = await upstreamJson(up, `/exec/${encodeURIComponent(execId)}/json`);
 			if (r.status !== 200) return null;

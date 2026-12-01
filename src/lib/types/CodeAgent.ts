@@ -374,6 +374,8 @@ export interface CodeDevice {
 	/** Agent-schedule creates in flight on this machine (`server/code/deviceScheduleSlots.ts`). */
 	scheduleClaims?: { count: number; movedAt: Date };
 	userId: ObjectId;
+	/** Set on the machine of a cloud environment (ADR 0130): it was paired by Cerea itself, at enrolment. */
+	cloudEnvironmentId?: ObjectId;
 	/** The machine's own generated id (`X-Pystino-Machine-Id`); stable across
 	 * reconnects, but a fresh one for every re-enroll. Unique per user. */
 	machineId: string;

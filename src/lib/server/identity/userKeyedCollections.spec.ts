@@ -47,6 +47,8 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	localConnectorOauth: true, // a local connector's sign-in in flight; deleted on merge, erased with the account
 	withheldDownloadTokens: true, // one-time withheld-file links; owner is a string id; deleted on merge, erased with the account
 	codeDevices: true,
+	cloudEnvironments: true, // a person's hosted agent environment (ADR 0130); the stray's is dropped on a merge, erased with the account
+	cloudEnvTokens: true, // the short-lived access tokens handed to it; owner-keyed, expire by TTL
 	codeAudit: true,
 	codeRelayTickets: true, // a relayed-coordination approval in flight (ADR 0121); owner-keyed, deleted on merge, erased with the account
 	codeRelayLedger: true, // hop and depth of sessions on a person's computers, 24 hours; deleted on merge, erased with the account

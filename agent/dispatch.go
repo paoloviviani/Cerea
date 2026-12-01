@@ -30,6 +30,8 @@ import (
 // thing to the workspace registry, the session materializer or the
 // backend, and return a result link can marshal into a res frame.
 type machine struct {
+	// activity is touched by acting ops and live events (activity.go); nil is a no-op.
+	activity *activityTouch
 	// uploadMeta remembers what each chunked upload is for (workspace, folder,
 	// path), so the commit can audit it.
 	uploadMeta sync.Map
@@ -113,6 +115,9 @@ func (mc *machine) AttachLink(lnk *link.Link) { mc.lnk = lnk }
 // AttachAudit wires the local audit log (run.go; nil in tests that don't
 // need one).
 func (mc *machine) AttachAudit(a *auditLogger) { mc.audit = a }
+
+// AttachActivity wires the activity file a hosted environment's manager reads (activity.go).
+func (mc *machine) AttachActivity(dir string) { mc.activity = newActivityTouch(dir) }
 
 // AttachReportState persists the delegate report-back state under dir.
 func (mc *machine) AttachReportState(dir string) {
@@ -245,6 +250,9 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 	// everything but the connector ops is unsupported there.
 	if mc.back == nil && !strings.HasPrefix(op, "mcp.") && op != "machine.upgrade" {
 		return nil, opErrf("unsupported", "this machine only serves connectors: %s needs a coding agent", op)
+	}
+	if opIsActivity(op) {
+		mc.activity.touch()
 	}
 	switch op {
 	case "mcp.list", "mcp.open", "mcp.close", "mcp.login", "mcp.loginComplete":

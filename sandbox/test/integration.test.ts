@@ -10,6 +10,7 @@ import { createApi } from "../src/manager/api.ts";
 import { MemoryAudit } from "../src/manager/audit.ts";
 import { DEFAULT_EXEC_IMAGE, loadConfig } from "../src/manager/config.ts";
 import { DockerClient } from "../src/manager/docker.ts";
+import { MachineManager } from "../src/manager/machines.ts";
 import { LeaseManager } from "../src/manager/leases.ts";
 import { createProxy } from "../src/socket-proxy/server.ts";
 
@@ -93,7 +94,11 @@ describe("sandbox manager against Docker", { skip: !enabled }, () => {
 			SANDBOX_EXEC_TIMEOUT_SECONDS: "5",
 		});
 		leases = new LeaseManager({ config, docker: new DockerClient(config.docker), audit });
-		api = createApi(config, leases);
+		api = createApi(
+			config,
+			leases,
+			new MachineManager({ config, docker: new DockerClient(config.docker), audit })
+		);
 		await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
 		base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 	});
