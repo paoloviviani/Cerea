@@ -879,7 +879,12 @@ test.describe("owned machine agent: parity", () => {
 			page.locator('[data-message-role="assistant"]').getByText("Child done.").first()
 		).toBeVisible({ timeout: 60_000 });
 		await expect(page.getByTestId("approval-title")).toHaveCount(0);
-		expect(existsSync(join(m.workspace, "child.txt"))).toBe(true);
+		// The child's text streams before its bash call has run (the mock emits both in one
+		// response), so the file lands after the view shows "Child done.": poll, like the
+		// approved case above, instead of reading it once (C147).
+		await expect
+			.poll(() => existsSync(join(m.workspace, "child.txt")), { timeout: 30_000 })
+			.toBe(true);
 	});
 
 	test("subagents: a task call renders as a subagent card in the parent transcript", async ({
