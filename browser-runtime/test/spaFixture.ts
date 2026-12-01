@@ -11,7 +11,8 @@
  *  - A month picker popup (« year », Jan..Dec) over a text input.
  *  - A 1000-char scrollable textarea whose model is updated only on input and change events.
  *  - Actions > Save (`ng-click="vm.save()"`, an anchor without href) that does nothing, silently,
- *    until the page has loaded; a toast "Successfully saved." after a real save.
+ *    until the page has loaded (with `?stuck=1` it never has); a toast "Successfully saved." after a
+ *    real save. The Actions button toggles its menu: a second click closes it.
  */
 
 export interface SpaState {
@@ -147,7 +148,8 @@ textarea{width:480px;height:80px;overflow:auto}
 				if (my !== seq) return;
 				document.getElementById("wp").innerHTML = '<table><tr><th>WP</th><th>Hours</th></tr>' +
 					wp.rows.map(function (r) { return '<tr><td>' + esc(r.wp) + '</td><td>' + r.hours + '</td></tr>'; }).join("") + '</table>';
-				vm.loaded = true;
+				// ?stuck=1: the page never reaches its loaded state, so Save keeps doing nothing.
+				if (!q.get("stuck")) vm.loaded = true;
 			});
 		});
 		vm.save = function () {

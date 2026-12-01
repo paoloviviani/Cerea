@@ -59,6 +59,10 @@ export interface FakeEffect {
 	download?: { name: string; mime?: string; content: string | Buffer };
 	/** Add elements to the page. */
 	reveal?: FakeElement[];
+	/** Show these elements if they are not on the page, take them away if they are (a menu button). */
+	toggle?: FakeElement[];
+	/** Show a line of text on the page (a toast): the next diff lists it as added text. */
+	toast?: string;
 	/** Fail with this message. */
 	fail?: string;
 }
@@ -111,7 +115,10 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 	private readonly pages = new Map<string, FakePage>();
 	private currentId: string;
 	private baseline = new Map<string, string>();
+	private baselineText = new Set<string>();
 	private baselineUrl = "";
+	/** Text lines the page shows besides its elements (toasts), by page id. */
+	private readonly texts = new Map<string, string[]>();
 	private captured: Array<{
 		name: string;
 		mime: string;
@@ -179,11 +186,15 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 	private take(): Snapshot {
 		const elements = this.current.elements.map((e) => this.strip(e));
 		this.baseline = new Map(elements.map((e) => [e.ref, this.fingerprint(e)]));
+		this.baselineText = new Set(this.texts.get(this.currentId) ?? []);
 		this.baselineUrl = this.current.url;
 		return {
 			url: this.current.url,
 			title: this.current.title,
-			text: elements.map(renderElement).join("\n"),
+			text: [
+				...elements.map(renderElement),
+				...(this.texts.get(this.currentId) ?? []).map((t) => `text "${t}"`),
+			].join("\n"),
 			elements,
 			...(this.current.challenge ? { challenge: this.current.challenge } : {}),
 			...(this.current.blocked ? { blocked: this.current.blocked } : {}),
@@ -255,10 +266,14 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 		const refs = new Set(now.map((e) => e.ref));
 		const removed = [...this.baseline.keys()].filter((ref) => !refs.has(ref));
 		this.baseline = new Map(now.map((e) => [e.ref, this.fingerprint(e)]));
+		const nowText = this.texts.get(this.currentId) ?? [];
+		const addedText = nowText.filter((t) => !this.baselineText.has(t));
+		this.baselineText = new Set(nowText);
 		const lines = [
 			...added.map((e) => `+ ${renderElement(e)}`),
 			...changed.map((e) => `~ ${renderElement(e)}`),
 			...removed.map((ref) => `- [${ref}]`),
+			...addedText.map((t) => `+ text "${t}"`),
 		];
 		return {
 			url: this.current.url,
@@ -376,6 +391,14 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 				if (element?.disabled) return { ok: false, error: `${element.name} is disabled.` };
 				if (effect?.fail) return { ok: false, error: effect.fail };
 				if (effect?.reveal) this.current.elements.push(...effect.reveal.map((e) => ({ ...e })));
+				if (effect?.toggle) {
+					const refs = new Set(effect.toggle.map((e) => e.ref));
+					if (this.current.elements.some((e) => refs.has(e.ref)))
+						this.current.elements = this.current.elements.filter((e) => !refs.has(e.ref));
+					else this.current.elements.push(...effect.toggle.map((e) => ({ ...e })));
+				}
+				if (effect?.toast)
+					this.texts.set(this.currentId, [...(this.texts.get(this.currentId) ?? []), effect.toast]);
 				if (effect?.download) {
 					const content = Buffer.from(effect.download.content);
 					this.captured.push({

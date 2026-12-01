@@ -392,7 +392,7 @@ describe("browse: this window", () => {
 			answer({ verdict: "approved", id: "a1" });
 			const out = await run;
 			expect(JSON.parse((out as { resultText: string }).resultText)).toMatchObject({
-				result: "paid",
+				result: expect.stringMatching(/^paid\n\nNot confirmed: /),
 			});
 		} finally {
 			vi.useRealTimers();

@@ -49,39 +49,53 @@ const refOf = (text: string, role: string, name: string): string | undefined =>
 const firstUnnamedButton = (text: string): string | undefined =>
 	/\[(e\d+)\] button(?! ")/.exec(text)?.[1];
 
+/** The runtime, a real Chromium and the fixture server for one test; `close` tears them down. */
+async function rig() {
+	const { BrowserSession } = await import(/* @vite-ignore */ `${RT}/src/session.ts`);
+	const { createToolHandler } = await import(/* @vite-ignore */ `${RT}/src/server.ts`);
+	const { startFixtures } = await import(/* @vite-ignore */ `${RT}/test/fixtures.ts`);
+	const { spaDescription } = await import(/* @vite-ignore */ `${RT}/test/spaFixture.ts`);
+	const fx = await startFixtures();
+	const dir = await mkdtemp(join(tmpdir(), "cerea-spa-e2e-"));
+	const keyFile = join(dir, "key");
+	await writeFile(keyFile, FAKE_BROWSER_KEY.toString("base64url"), { mode: 0o600 });
+	const session = new BrowserSession({
+		stateDir: join(dir, "state"),
+		profileDir: join(dir, "profile"),
+		headless: true,
+		branding: false,
+		noSandbox: process.env.CEREA_TEST_NO_SANDBOX === "1" || process.env.CI === "true",
+		executablePath: chromiumPath,
+		keyFile,
+	});
+	const handler = createToolHandler(session);
+	const runtime = new McpBrowserRuntime(async (tool, args) => {
+		const out = await handler(tool, args);
+		const first = out.content[0] as { type: string; text?: string };
+		return {
+			text: first?.type === "text" ? (first.text ?? "") : "",
+			isError: out.isError === true,
+			structured: out.structuredContent,
+			content: out.content,
+		};
+	});
+	return {
+		fx,
+		runtime,
+		SEP: spaDescription("Alpha Platform", "2026-09") as string,
+		close: async () => {
+			await session.close();
+			await fx.close();
+			await rm(dir, { recursive: true, force: true });
+		},
+	};
+}
+
 describe.skipIf(!chromiumPath)("copy a timesheet description between months (the fixture)", () => {
 	it("completes the task: opens the project by its name, copies the whole text, saves once, verifies", async () => {
-		const { BrowserSession } = await import(/* @vite-ignore */ `${RT}/src/session.ts`);
-		const { createToolHandler } = await import(/* @vite-ignore */ `${RT}/src/server.ts`);
-		const { startFixtures } = await import(/* @vite-ignore */ `${RT}/test/fixtures.ts`);
-		const { spaDescription } = await import(/* @vite-ignore */ `${RT}/test/spaFixture.ts`);
-		const fx = await startFixtures();
-		const dir = await mkdtemp(join(tmpdir(), "cerea-spa-e2e-"));
-		const keyFile = join(dir, "key");
-		await writeFile(keyFile, FAKE_BROWSER_KEY.toString("base64url"), { mode: 0o600 });
-		const session = new BrowserSession({
-			stateDir: join(dir, "state"),
-			profileDir: join(dir, "profile"),
-			headless: true,
-			branding: false,
-			noSandbox: process.env.CEREA_TEST_NO_SANDBOX === "1" || process.env.CI === "true",
-			executablePath: chromiumPath,
-			keyFile,
-		});
-		const handler = createToolHandler(session);
-		const runtime = new McpBrowserRuntime(async (tool, args) => {
-			const out = await handler(tool, args);
-			const first = out.content[0] as { type: string; text?: string };
-			return {
-				text: first?.type === "text" ? (first.text ?? "") : "",
-				isError: out.isError === true,
-				structured: out.structuredContent,
-				content: out.content,
-			};
-		});
-
-		const SEP = spaDescription("Alpha Platform", "2026-09");
+		const { fx, runtime, SEP, close } = await rig();
 		let failure: string | undefined;
+		let toggleNote = "";
 		const stop = (why: string): ModelTurn => {
 			failure = why;
 			return answerTurn(why);
@@ -184,6 +198,32 @@ describe.skipIf(!chromiumPath)("copy a timesheet description between months (the
 					],
 				}),
 			callTurn("snapshot", {}),
+			// The trap: the menu is open, and the model clicks Actions again, closing it. The loop
+			// must say so, and the model then opens it again and clicks an item in it.
+			(req) =>
+				callTurn("act", {
+					actions: [
+						{
+							type: "click",
+							ref: need(refOf(pageText(req.messages), "button", "Actions"), "Actions"),
+						},
+					],
+				}),
+			(req) => {
+				const last = [...req.messages].reverse().find((m) => m.role === "tool");
+				toggleNote = typeof last?.content === "string" ? last.content : "";
+				return callTurn("snapshot", {});
+			},
+			(req) =>
+				callTurn("act", {
+					actions: [
+						{
+							type: "click",
+							ref: need(refOf(pageText(req.messages), "button", "Actions"), "Actions"),
+						},
+					],
+				}),
+			callTurn("snapshot", {}),
 			(req) =>
 				callTurn("act", {
 					actions: [
@@ -250,13 +290,104 @@ describe.skipIf(!chromiumPath)("copy a timesheet description between months (the
 			expect(asks).toHaveLength(1);
 			expect(asks[0].sentence).toMatch(/Save/);
 			expect(result.result).toContain("verified");
+			// The toggle trap was named when it happened: the click had closed the menu again.
+			expect(toggleNote).toMatch(/closed: \d+ items? went away/);
+			expect(toggleNote).toMatch(/clicked "Actions" 2× in a row: it opens and closes/);
+			// The loop saw the page's own confirmation after the Save, and says so.
+			expect(result.writes).toEqual([
+				{ action: expect.stringContaining("Save"), confirmed: true, evidence: "toast" },
+			]);
+			expect(result.result).toMatch(/Confirmed: .*Successfully saved\./);
 			// The runtime's own record shows the project was opened by its name.
 			expect(result.trace?.steps.some((s) => s.target?.name === "Alpha Platform")).toBe(true);
 			expect(result.trace?.steps.filter((s) => !s.ok)).toEqual([]);
 		} finally {
-			await session.close();
-			await fx.close();
-			await rm(dir, { recursive: true, force: true });
+			await close();
+		}
+	}, 240_000);
+
+	it("reports a Save that did nothing as clicked, not confirmed, whatever the model claims", async () => {
+		const { fx, runtime, close } = await rig();
+		const turns: ScriptedTurn[] = [
+			callTurn("act", { actions: [{ type: "wait_for", text: "Alpha Platform" }] }),
+			callTurn("snapshot", {}),
+			(req) =>
+				callTurn("act", {
+					actions: [
+						{
+							type: "click",
+							ref: need(
+								refOf(pageText(req.messages), "clickable", "Alpha Platform"),
+								"Alpha Platform"
+							),
+						},
+					],
+				}),
+			callTurn("act", {
+				actions: [{ type: "wait_for", text: "Project Timesheet: Alpha Platform" }],
+			}),
+			callTurn("snapshot", {}),
+			(req) => {
+				const field = /\[(e\d+)\] textbox "[^"]*"/.exec(pageText(req.messages))?.[1];
+				return callTurn("act", {
+					actions: [{ type: "fill", ref: need(field, "field"), text: "A new description" }],
+				});
+			},
+			callTurn("snapshot", {}),
+			(req) =>
+				callTurn("act", {
+					actions: [
+						{
+							type: "click",
+							ref: need(refOf(pageText(req.messages), "button", "Actions"), "Actions"),
+						},
+					],
+				}),
+			callTurn("snapshot", {}),
+			(req) =>
+				callTurn("act", {
+					actions: [
+						{
+							type: "click",
+							ref: need(refOf(pageText(req.messages), "clickable", "Save"), "Save"),
+						},
+					],
+				}),
+			// The page's Save did nothing (stuck on loading), and the model claims it saved anyway.
+			answerTurn("Saved the new description."),
+		];
+		const model = scriptedModel(turns);
+		const asks: ApprovalAsk[] = [];
+		const deps: LoopDeps = {
+			runtime,
+			grantKey: FAKE_BROWSER_KEY,
+			complete: model.complete,
+			approve: async (ask) => {
+				asks.push(ask);
+				return { verdict: "approved", id: `approval-${asks.length}` };
+			},
+			rules: { allow: [], deny: [] },
+			ceiling: "ask",
+			budgets: { maxSteps: 40, maxTokens: 400_000, maxSeconds: 240 },
+		};
+		try {
+			const result = await runBrowseLoop(
+				{
+					goal: "In Improve: set the short description of project Alpha Platform to a new text and save it.",
+					startUrl: `${fx.base}/spa?d=300&stuck=1#/timesheetEmployee`,
+				},
+				deps
+			);
+			// Nothing reached the server, and the report does not say it did.
+			expect(fx.spa.saves).toHaveLength(0);
+			expect(asks).toHaveLength(1);
+			expect(result.writes).toEqual([
+				{ action: expect.stringContaining("Save"), confirmed: false },
+			]);
+			expect(result.result).toMatch(/Not confirmed: .*Save.* was clicked/);
+			expect(result.trace?.steps.find((s) => s.write)?.write).toEqual({ confirmed: false });
+		} finally {
+			await close();
 		}
 	}, 240_000);
 });
