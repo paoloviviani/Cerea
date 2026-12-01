@@ -94,8 +94,8 @@ optional `blocked: {kind, hint}` when the page refuses or degrades an anonymous 
 browser: `unusual-traffic` (Google's `/sorry/` page on a Google host), `captcha` (a reCAPTCHA or
 hCaptcha frame or widget), `interstitial` (Cloudflare's "Just a moment..." check, which is served
 as a 403), `http-403` and `http-429` (the status of the page's own response). `hint` is one
-sentence for the model to pass on: sign in to the site in the desktop browser panel, or take
-over. The text of the snapshot and of the diff says it too (`blocked: <kind> (<hint>)`). It never
+sentence for the model to pass on: accept the site's cookies or sign in to the site in the
+desktop browser panel, or take over. The text of the snapshot and of the diff says it too (`blocked: <kind> (<hint>)`). It never
 pauses a task and is never acted on: detection only reads the page (`src/blocked.ts`). The
 runtime changes nothing about how the browser presents itself (a test scans its sources for
 fingerprint changes). The field is additive and optional: an older Cerea strips it.

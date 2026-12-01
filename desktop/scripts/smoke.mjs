@@ -31,6 +31,9 @@ import { createRequire } from "node:module";
 
 const SMOKE_WINDOW = "smokewindow".padEnd(32, "0");
 const smokeStates = [];
+const uaHeaders = [];
+const uaReports = [];
+const siteReports = [];
 const upWaiters = new Map();
 const downWaiters = [];
 const downQueue = [];
@@ -96,7 +99,44 @@ const fake = http.createServer((req, res) => {
 		);
 	else if (req.url === "/manifest.webmanifest")
 		send("application/manifest+json", JSON.stringify({ name: "Smoke Cerea", icons: [] }));
-	else if (req.url === "/smoke/state" && req.method === "POST") {
+	else if (req.url?.startsWith("/ua-probe")) {
+		// What the panel's pages and requests say about the browser: the header here, navigator.userAgent
+		// as the page reports it to /smoke/ua.
+		uaHeaders.push({ url: req.url, header: req.headers["user-agent"] ?? "" });
+		send(
+			"text/html",
+			`<!doctype html><title>UA probe</title><script>
+fetch('/smoke/ua', { method: 'POST', body: JSON.stringify({ url: location.pathname + location.search, ua: navigator.userAgent }) }).then(() => { if (location.search === '?popup') window.close(); });
+if (location.search === '?opener') window.open('/ua-probe?popup', '_blank');
+</script>`
+		);
+	} else if (req.url?.startsWith("/clear-probe")) {
+		// Reports what this origin holds (cookie, localStorage, sessionStorage), then, on ?set, stores
+		// values and drops the query so a reload only reports.
+		send(
+			"text/html",
+			`<!doctype html><title>Clear probe</title><script>
+const st = () => ({ host: location.hostname, cookie: document.cookie, ls: localStorage.getItem('k') ?? '', ss: sessionStorage.getItem('k') ?? '' });
+(async () => {
+  if (location.search === '?set') {
+    document.cookie = 'k=' + location.hostname + '; path=/';
+    localStorage.setItem('k', location.hostname);
+    sessionStorage.setItem('k', location.hostname);
+    history.replaceState(null, '', '/clear-probe');
+  }
+  await fetch('/smoke/site', { method: 'POST', body: JSON.stringify(st()) });
+})();
+</script>`
+		);
+	} else if (req.url === "/smoke/site" && req.method === "POST") {
+		let body = "";
+		req.on("data", (c) => (body += c));
+		req.on("end", () => (siteReports.push(JSON.parse(body)), res.end("ok")));
+	} else if (req.url === "/smoke/ua" && req.method === "POST") {
+		let body = "";
+		req.on("data", (c) => (body += c));
+		req.on("end", () => (uaReports.push(JSON.parse(body)), res.end("ok")));
+	} else if (req.url === "/smoke/state" && req.method === "POST") {
 		let body = "";
 		req.on("data", (c) => (body += c));
 		req.on("end", () => (smokeStates.push(JSON.parse(body)), res.end("ok")));
@@ -603,6 +643,91 @@ try {
 		const inPanel = smokeStates.find((x) => x.path === "/in-the-panel");
 		assert.ok(inPanel, "the page loaded in the panel reported");
 		assert.equal(inPanel.exposed, false, "the panel's page, even on Cerea's origin, has no bridge");
+		// The panel's user agent: ours and the engine's, without the framework's token (the page, its
+		// popup and the requests of both). The Cerea window's own session is not touched.
+		const ua = await serverCall("s7b", "act", {
+			actions: [{ type: "navigate", url: `${address}/ua-probe?opener` }],
+		});
+		assert.ok(!ua.error, JSON.stringify(ua));
+		for (let i = 0; i < 50 && uaReports.length < 2; i++)
+			await new Promise((r) => setTimeout(r, 200));
+		assert.equal(uaReports.length, 2, "the panel page and its popup both reported a user agent");
+		assert.equal(uaHeaders.length, 2, "and both requests reached the server");
+		for (const v of [...uaReports.map((r) => r.ua), ...uaHeaders.map((h) => h.header)]) {
+			assert.match(v, /cerea-desktop\//, `the panel names the app: ${v}`);
+			assert.match(v, /Chrome\//, `and the engine: ${v}`);
+			assert.doesNotMatch(v, /Electron\//, `and not the framework: ${v}`);
+		}
+		assert.equal(uaReports[0].ua, uaHeaders[0].header, "navigator.userAgent equals the header");
+		step(
+			"the panel's user agent (page, popup and request header) names cerea-desktop and Chrome, not Electron"
+		);
+		// "Clear data for this site" (the panel's trash button and its confirmation): two sites with
+		// a cookie, localStorage and sessionStorage each; clearing the active one empties it and
+		// reloads the tab, and the other keeps everything. The port is the same: only the host differs.
+		// `localhost` and `127.0.0.1` are two sites; the same stand-in server answers on both.
+		const viaName = http.createServer(fake.listeners("request")[0]);
+		await new Promise((r) => viaName.listen(0, "localhost", r));
+		const port = new URL(address).port;
+		const siteA = `http://localhost:${viaName.address().port}`;
+		const siteB = `http://127.0.0.1:${port}`;
+		// The runtime may not leave a site without approval: the user's own navigation (a new,
+		// active tab) opens the second site, as the address bar would.
+		const goto = async (id, url, host, n) => {
+			if (id === "s7c") {
+				const r = await serverCall(id, "act", { actions: [{ type: "navigate", url }] });
+				assert.ok(!r.error, JSON.stringify(r));
+			} else await hook(`usernav ${url}`);
+			for (let i = 0; i < 50 && siteReports.filter((x) => x.host === host).length < n; i++)
+				await new Promise((r2) => setTimeout(r2, 200));
+			assert.equal(siteReports.filter((x) => x.host === host).length, n, `${host} reported`);
+		};
+		await goto("s7c", `${siteB}/clear-probe?set`, "127.0.0.1", 1);
+		await goto("s7d", `${siteA}/clear-probe?set`, "localhost", 1);
+		const cleared = () =>
+			hook("uieval return !document.getElementById('clear-confirm').hidden", "UIEVAL");
+		await new Promise((r) => setTimeout(r, 500));
+		await hook("uiclick nav-clear");
+		for (let i = 0; i < 25 && !(await cleared()); i++) await new Promise((r) => setTimeout(r, 200));
+		const text = await hook(
+			"uieval return document.getElementById('clear-text').textContent",
+			"UIEVAL"
+		);
+		assert.equal(
+			text,
+			"Clear cookies and stored data for localhost in this profile? You'll be signed out of it."
+		);
+		await hook("uiclick clear-yes");
+		for (let i = 0; i < 50 && siteReports.filter((x) => x.host === "localhost").length < 2; i++)
+			await new Promise((r) => setTimeout(r, 200));
+		const aAfter = siteReports.filter((x) => x.host === "localhost")[1];
+		assert.ok(aAfter, "the tab reloaded after the clear");
+		assert.deepEqual(
+			aAfter,
+			{ host: "localhost", cookie: "", ls: "", ss: "" },
+			"the site is empty"
+		);
+		await goto("s7e", `${siteB}/clear-probe`, "127.0.0.1", 2);
+		assert.deepEqual(
+			siteReports.filter((x) => x.host === "127.0.0.1")[1],
+			{ host: "127.0.0.1", cookie: "k=127.0.0.1", ls: "127.0.0.1", ss: "" },
+			"the other site keeps its cookie and localStorage (sessionStorage is per tab, and this is a new one)"
+		);
+		step(
+			"Clear data for this site: the active site's cookie, localStorage and sessionStorage are gone and the tab reloaded; another site keeps its cookie and localStorage"
+		);
+		// tidy up the way a user would: clear the second site too (the profile-isolation check below
+		// lists the panel's cookies and must not find the probe's)
+		await hook("uiclick nav-clear");
+		for (let i = 0; i < 25 && !(await cleared()); i++) await new Promise((r) => setTimeout(r, 200));
+		await hook("uiclick clear-yes");
+		await new Promise((r) => setTimeout(r, 1000));
+		// the probe tabs are the user's, not the task's: close them so the Cerea origin leaves the panel
+		await hook(
+			`uieval for (const t of [...document.querySelectorAll('#tabs .tab')]) { const u = t.querySelector('label, .tab-label, [title]')?.title ?? ''; if (u.includes('/clear-probe') || u.includes('/ua-probe')) t.querySelector('.tab-close').click(); } return 1`,
+			"UIEVAL"
+		);
+		viaName.close();
 		await serverCall("s8", "end_task", {});
 		// #377's focus rule holds for the window runtime too (same bridge): with the panel hidden,
 		// Page.bringToFront is refused
@@ -739,7 +864,7 @@ try {
 			false,
 			"a fresh profile shows the note the first time the panel opens"
 		);
-		assert.match(note.text, /sign in to the site here, or take over/);
+		assert.match(note.text, /accept the site's cookies or sign in to it here, or take over/);
 		await shot("panel-note.png");
 		await hook("size 900 560");
 		await new Promise((r) => setTimeout(r, 500));

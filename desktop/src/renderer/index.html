@@ -40,6 +40,11 @@
 					<path d="M5 12h14" />
 					<path d="m12 5 7 7-7 7" />
 				</g>
+				<g id="i-trash">
+					<path d="M3 6h18" />
+					<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+					<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+				</g>
 				<g id="i-reload">
 					<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
 					<path d="M21 3v5h-5" />
@@ -201,12 +206,32 @@
 							spellcheck="false"
 						/>
 					</form>
+					<button
+						id="nav-clear"
+						class="icon-btn"
+						title="Clear data for this site"
+						aria-label="Clear data for this site"
+					>
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash" /></svg>
+					</button>
+				</div>
+				<div
+					id="clear-confirm"
+					class="note danger"
+					role="alertdialog"
+					aria-labelledby="clear-text"
+					hidden
+				>
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>
+					<span id="clear-text" class="grow"></span>
+					<button id="clear-yes">Clear data</button>
+					<button id="clear-no">Cancel</button>
 				</div>
 				<div id="panel-note" class="note" hidden>
 					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info" /></svg>
 					<span class="grow"
-						>Some sites block anonymous automated browsers. If Cerea is refused, sign in to the site
-						here, or take over.</span
+						>Some sites block anonymous automated browsers. If Cerea is refused, accept the site's
+						cookies or sign in to it here, or take over.</span
 					>
 					<button id="panel-note-dismiss">Got it</button>
 				</div>

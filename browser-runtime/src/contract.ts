@@ -123,7 +123,7 @@ export type Challenge = z.infer<typeof challengeSchema>;
  * an older reader strips the field). Read-only: the runtime only reports it, and never clicks, solves
  * or works around anything. `kind` is one of `captcha`, `unusual-traffic`, `interstitial`,
  * `http-403`, `http-429` (a string, so a later runtime can add one); `hint` is one short sentence for
- * the model to pass on to the user (sign in to the site in the desktop browser panel, or take over).
+ * the model to pass on to the user (accept the site's cookies or sign in to the site in the desktop browser panel, or take over).
  * Unlike `challenge`, it never pauses the task: the model reads it and tells the user.
  */
 export const blockedSchema = z.object({ kind: z.string().max(32), hint: z.string().max(400) });
