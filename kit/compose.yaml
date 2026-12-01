@@ -974,7 +974,7 @@ services:
       SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
       SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
       SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
-      SANDBOX_EGRESS_PROXY_URL: http://sandbox-egress:3128
+      SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128
       SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
       SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
       SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
@@ -1041,7 +1041,7 @@ services:
       SANDBOX_MAX_FILE_TRANSFERS: ${SANDBOX_MAX_FILE_TRANSFERS:-}
       SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
       SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
-      SANDBOX_EGRESS_PROXY_URL: http://sandbox-egress:3128
+      SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128
       SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
       SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
       SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
@@ -1085,7 +1085,12 @@ services:
     environment:
       SANDBOX_EGRESS_ALWAYS: ${SANDBOX_EGRESS_ALWAYS:-chat:3000,gateway:8000}
       SANDBOX_EGRESS_ALLOW: ${SANDBOX_EGRESS_ALLOW:-}
-    networks: [sandbox-machines, machines-edge]
+    # A fixed address on the machines network: gVisor does not run Docker's embedded DNS (127.0.0.11),
+    # so a hosted machine reaches its proxy by address, never by name.
+    networks:
+      sandbox-machines:
+        ipv4_address: ${SANDBOX_EGRESS_IP:-172.29.240.2}
+      machines-edge:
     read_only: true
     tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
     cap_drop: [ALL]
@@ -1145,6 +1150,9 @@ networks:
   sandbox-machines:
     name: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
     internal: true
+    ipam:
+      config:
+        - subnet: ${SANDBOX_MACHINES_SUBNET:-172.29.240.0/24}
   # The chat, the gateway and the sandbox egress proxy: how a cloud environment's traffic reaches the
   # two of them, and how the proxy reaches the registries an operator allows. Not internal (the proxy
   # needs a route out for those), and the proxy is the only member that can use it.

@@ -464,13 +464,23 @@ class CloudEnvironments(Deploy):
             self.assertIn(want, text)
 
 
+def networks_of(text: str, name: str) -> list:
+    """The networks a service joins, from either spelling: `networks: [a, b]` or a map of them."""
+    block = service(text, name)
+    listed = re.search(r"(?m)^    networks: \[(.*)\]", block)
+    if listed:
+        return [n.strip() for n in listed.group(1).split(",") if n.strip()]
+    mapped = re.search(r"(?m)^    networks:\n((?:      .*\n|        .*\n)+)", block)
+    return re.findall(r"(?m)^      ([a-z][a-z0-9-]*):", mapped.group(1)) if mapped else []
+
+
 class CloudComposeRules(unittest.TestCase):
     def test_the_egress_proxy_is_the_only_other_member_of_the_machines_network(self):
         for text in (COMPOSE, STANDALONE):
             members = [
                 n
                 for n in re.findall(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)
-                if "sandbox-machines" in (re.search(r"networks: \[(.*)\]", service(text, n)) or [None, ""])[1]
+                if "sandbox-machines" in networks_of(text, n)
             ]
             self.assertEqual(members, ["sandbox-egress"], "only the egress proxy joins the machines network")
             block = re.search(r"^  sandbox-machines:\n((?:    .*\n)*)", text, re.MULTILINE).group(1)
@@ -478,14 +488,13 @@ class CloudComposeRules(unittest.TestCase):
             self.assertRegex(block, r"name: \$\{COMPOSE_PROJECT_NAME:-[a-z-]+\}_sandbox-machines")
         # the manager, the socket proxy and the chat are not on it
         for name in ("sandbox-manager", "sandbox-socket-proxy", "chat", "gateway"):
-            joined = re.search(r"(?m)^    networks: \[(.*)\]", service(COMPOSE, name))
-            self.assertNotIn("sandbox-machines", joined.group(1) if joined else "")
+            self.assertNotIn("sandbox-machines", networks_of(COMPOSE, name))
 
     def test_the_edge_network_joins_the_chat_the_gateway_and_the_proxy_only(self):
         members = [
             n
             for n in re.findall(r"^  ([a-z][a-z0-9-]*):\n", COMPOSE, re.MULTILINE)
-            if "machines-edge" in (re.search(r"networks: \[(.*)\]", service(COMPOSE, n)) or [None, ""])[1]
+            if "machines-edge" in networks_of(COMPOSE, n)
         ]
         self.assertEqual(sorted(members), ["chat", "gateway", "sandbox-egress"])
 
@@ -515,6 +524,15 @@ class CloudComposeRules(unittest.TestCase):
             self.assertIn("galopin-hosted:${CEREA_VERSION:-", text)
             nets = re.findall(r"SANDBOX_MACHINES_NETWORK: (.*)", service(text, "sandbox-socket-proxy") + service(text, "sandbox-manager"))
             self.assertEqual(len(set(nets)), 1)
+
+    def test_the_egress_proxy_has_a_fixed_address_inside_the_machines_subnet(self):
+        # gVisor does not run Docker's embedded DNS: a machine reaches its proxy by address.
+        for text in (COMPOSE, STANDALONE):
+            self.assertIn("ipv4_address: ${SANDBOX_EGRESS_IP:-172.29.240.2}", service(text, "sandbox-egress"))
+            self.assertIn("subnet: ${SANDBOX_MACHINES_SUBNET:-172.29.240.0/24}", text)
+            for name in ("sandbox-socket-proxy", "sandbox-manager"):
+                self.assertIn("SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128", service(text, name))
+        self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_EGRESS_IP=''$")
 
     def test_the_machines_switch_reaches_the_proxy_the_manager_and_the_chat_and_defaults_off(self):
         for name in ("sandbox-socket-proxy", "sandbox-manager", "chat"):

@@ -88,10 +88,10 @@ class ConfigManager {
 	 * and falls back to the environment, which is right for most settings and
 	 * wrong for one whose clearing must stick.
 	 */
-	getSaved(key: ConfigKey): string | undefined {
+	getSaved(key: ConfigKey | ExtraConfigKeys): string | undefined {
 		if (!this.ConfigManagerEnabled) return undefined;
 		return Object.prototype.hasOwnProperty.call(this.keysFromDB, key)
-			? this.keysFromDB[key]
+			? this.keysFromDB[key as ConfigKey]
 			: undefined;
 	}
 
@@ -110,10 +110,10 @@ class ConfigManager {
 		);
 	}
 
-	async set(key: ConfigKey, value: string) {
+	async set(key: ConfigKey | ExtraConfigKeys, value: string) {
 		if (!this.ConfigManagerEnabled) throw new Error("Config manager is disabled");
 		await this.configCollection?.updateOne({ key }, { $set: { value } }, { upsert: true });
-		this.keysFromDB[key] = value;
+		this.keysFromDB[key as ConfigKey] = value;
 		await this.updateSemaphore();
 	}
 
