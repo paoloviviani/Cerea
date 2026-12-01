@@ -499,7 +499,9 @@ The `browse` tool runs a sub-agent on a computer's `cerea-browser` MCP server
 actions are classified and commits ask for approval, held in process. `browse`
 is an external built-in and not a sub-agent tool.
 
-Full reference: [docs/dev/browser-use.md](docs/dev/browser-use.md).
+Full reference: [docs/dev/browser-use.md](docs/dev/browser-use.md). An `upload` action puts one
+file of the conversation into a page: always a commit that asks, resolved like a `$file`
+reference, never covered by a site list (draft ADR 0127).
 
 **Desktop app (Electron):** `desktop/`. The embedded browser is driven by browser-runtime through a CDP bridge in the app's main process over a Unix socket, never a debugging port. Design, decision and security rules: [docs/dev/desktop-app.md](docs/dev/desktop-app.md).
 

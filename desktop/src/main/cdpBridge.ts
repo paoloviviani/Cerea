@@ -395,6 +395,11 @@ class Connection {
 				const url = typeof params.url === "string" ? params.url : "about:blank";
 				checkUrl(url);
 				const t = await this.host.create();
+				// The page the runtime makes is the one it works in: it is the tab the panel shows. A tab
+				// that stays in the background has no room in the panel, so the page has no viewport and
+				// a click on it fails ("element is outside of the viewport"). A tab the user or a page
+				// opens is never activated here.
+				this.host.activate(t.id);
 				this.pendingInitial.set(t.id, url);
 				this.attachTarget(t, true);
 				return { targetId: t.id };

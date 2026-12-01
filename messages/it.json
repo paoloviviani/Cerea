@@ -1263,6 +1263,7 @@
 	"chat.approval.browse.continue": "Continua",
 	"chat.approval.browse.stop": "Interrompi la navigazione",
 	"chat.approval.browse.reason.user-tab": "È una pagina che hai aperto tu, con i tuoi accessi.",
+	"chat.approval.browse.reason.upload": "Invia un file di questa chat a un sito web.",
 	"chat.approval.browse.page": "Pagina",
 	"chat.approval.browse.reason.unclassified": "Il browser non ha capito cosa fa questo pulsante.",
 	"chat.artifact.card.applying": "Applicazione della modifica…",

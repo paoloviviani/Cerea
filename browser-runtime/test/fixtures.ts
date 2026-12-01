@@ -8,6 +8,8 @@ import type { AddressInfo } from "node:net";
 
 export interface Hits {
 	posts: Array<{ path: string; body: Record<string, string> }>;
+	/** Files a multipart form sent: the field, the file name the browser gave and the bytes. */
+	uploads: Array<{ path: string; field: string; filename: string; type: string; bytes: Buffer }>;
 	paths: string[];
 	bigClosed?: boolean;
 	streamSent?: number;
@@ -46,8 +48,39 @@ export const STAFF = Array.from({ length: 200 }, (_, i) => ({
 	salary: 40000 + ((i * 7919) % 50000),
 }));
 
+/** A small multipart/form-data reader: enough for the fixtures to see what a form sent. */
+function multipart(
+	body: Buffer,
+	type: string
+): Array<{ field: string; filename?: string; type: string; bytes: Buffer }> {
+	const boundary = /boundary=(?:"([^"]+)"|([^;]+))/.exec(type);
+	const edge = Buffer.from(`--${boundary?.[1] ?? boundary?.[2] ?? ""}`);
+	const out: Array<{ field: string; filename?: string; type: string; bytes: Buffer }> = [];
+	let at = body.indexOf(edge);
+	while (at !== -1) {
+		const next = body.indexOf(edge, at + edge.length);
+		if (next === -1) break;
+		const part = body.subarray(at + edge.length + 2, next - 2);
+		const split = part.indexOf("\r\n\r\n");
+		const head = part.subarray(0, split).toString("utf8");
+		out.push({
+			field: /name="([^"]*)"/.exec(head)?.[1] ?? "",
+			filename: /filename="([^"]*)"/.exec(head)?.[1],
+			type: /content-type: ([^\r\n]+)/i.exec(head)?.[1] ?? "",
+			bytes: part.subarray(split + 4),
+		});
+		at = next;
+	}
+	return out;
+}
+
+/** A tiny, valid-looking PDF: what an invoice link serves. */
+export const INVOICE_PDF = Buffer.from(
+	"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+);
+
 export async function startFixtures(): Promise<Fixtures> {
-	const hits: Hits = { posts: [], paths: [] };
+	const hits: Hits = { posts: [], uploads: [], paths: [] };
 	let port = 0;
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://x");
@@ -57,9 +90,26 @@ export async function startFixtures(): Promise<Fixtures> {
 		};
 		hits.paths.push(`${req.method} ${url.pathname}`);
 		if (req.method === "POST") {
-			let raw = "";
-			req.on("data", (c) => (raw += c));
+			const chunks: Buffer[] = [];
+			req.on("data", (c: Buffer) => chunks.push(c));
 			req.on("end", () => {
+				const type = req.headers["content-type"] ?? "";
+				if (type.startsWith("multipart/form-data")) {
+					const parts = multipart(Buffer.concat(chunks), type);
+					for (const part of parts) {
+						if (part.filename !== undefined)
+							hits.uploads.push({ path: url.pathname, ...part, filename: part.filename });
+					}
+					const names = parts.map((x) => x.filename ?? "").filter(Boolean);
+					return send(
+						200,
+						page(
+							"Uploaded",
+							`<h1>Uploaded</h1><p>Received ${esc(names.join(", ") || "no file")}.</p>`
+						)
+					);
+				}
+				const raw = Buffer.concat(chunks).toString("utf8");
 				const body = Object.fromEntries(new URLSearchParams(raw));
 				hits.posts.push({ path: url.pathname, body });
 				if (url.pathname === "/login") {
@@ -401,6 +451,45 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 <button type="button" onclick="const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob(['hello,world\\n'],{type:'text/csv'}));a.download='blob.csv';a.click()">Export now</button>`
 				)
 			);
+		}
+		if (p === "/invoices") {
+			return send(
+				200,
+				page(
+					"Invoices",
+					`<h1>Invoices</h1><a href="/files/invoice.pdf" download>Download invoice</a>`
+				)
+			);
+		}
+		if (p === "/files/invoice.pdf") {
+			res.writeHead(200, {
+				"content-type": "application/pdf",
+				"content-disposition": 'attachment; filename="invoice.pdf"',
+			});
+			return res.end(INVOICE_PDF);
+		}
+		if (p === "/upload") {
+			return send(
+				200,
+				page(
+					"Upload",
+					`<h1>Upload</h1><form method="post" action="/upload" enctype="multipart/form-data">
+<label>Invoice <input type="file" name="invoice"></label><br>
+<button type="submit">Send</button></form>
+<form method="post" action="/upload" enctype="multipart/form-data" aria-label="Chooser form"><input type="file" name="doc" id="doc" hidden>
+<button type="button" onclick="document.getElementById('doc').click()">Attach a document</button>
+<button type="submit">Send document</button></form>`
+				)
+			);
+		}
+		if (p === "/files/evil") {
+			// A page-chosen name that tries to leave the download folder, and one too long for a file system.
+			const name = url.searchParams.get("long") ? `${"a".repeat(300)}.txt` : "../../../tmp/evil.sh";
+			res.writeHead(200, {
+				"content-type": "application/octet-stream",
+				"content-disposition": `attachment; filename="${name}"`,
+			});
+			return res.end("echo hi\n");
 		}
 		if (p === "/files/report.csv") {
 			res.writeHead(200, {

@@ -401,6 +401,7 @@ export function itemToken(node: AriaNode, ctx: LayoutContext): string {
 		case "button":
 			out += flag(node, "pressed") + flag(node, "expanded");
 			if (meta.submits) out += " (submits form)";
+			if (el.inputType === "file") out += " (file input: use upload)";
 			break;
 	}
 	if (el.disabled) out += " (disabled)";

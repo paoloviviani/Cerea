@@ -20,7 +20,8 @@ import {
 	type LoopDeps,
 	type LoopStep,
 } from "./loop";
-import { BrowserRuntimeError } from "./contract";
+import { BrowserRuntimeError, MAX_UPLOAD_BYTES } from "./contract";
+import { createHash } from "node:crypto";
 
 const shop = (): FakePage[] => [
 	{
@@ -91,6 +92,15 @@ const shop = (): FakePage[] => [
 			},
 			{ ref: "e3", role: "button", name: "Remove item", onClick: { goto: "home" } },
 			{ ref: "e4", role: "link", name: "Home", href: "/", onClick: { goto: "home" } },
+		],
+	},
+	{
+		id: "apply",
+		url: "https://shop.example.com/apply",
+		title: "Apply",
+		elements: [
+			{ ref: "e1", role: "button", name: "CV", inputType: "file", form: "f9" },
+			{ ref: "e2", role: "button", name: "Send application", submits: true, form: "f9" },
 		],
 	},
 	{
@@ -2261,5 +2271,187 @@ describe("the fresh ask shares the main ask path", () => {
 			"the page changed while you decided"
 		);
 		expect(result.stopped_reason).toBeUndefined();
+	});
+});
+
+describe("runBrowseLoop: uploads", () => {
+	const pdf = Buffer.from("%PDF-1.4 the invoice");
+	const found = (over: Partial<{ name: string; bytes: Buffer }> = {}) => ({
+		ok: true as const,
+		name: over.name ?? "invoice.pdf",
+		mime: "application/pdf",
+		bytes: over.bytes ?? pdf,
+		sha256: createHash("sha256")
+			.update(over.bytes ?? pdf)
+			.digest("hex"),
+	});
+	const upload = (extra: object = {}) =>
+		callTurn("act", {
+			actions: [{ type: "upload", ref: "e1", file: "/mnt/data/invoice.pdf", ...extra }],
+		});
+
+	it("asks which file goes to which site and field, then sends exactly those bytes", async () => {
+		const ap = approveAll();
+		const resolveUpload = vi.fn(async () => found());
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("Attached.")],
+			approver: ap.approve,
+			deps: { resolveUpload },
+		});
+		await runBrowseLoop({ goal: "attach the invoice" }, deps);
+		expect(resolveUpload).toHaveBeenCalledWith("/mnt/data/invoice.pdf");
+		expect(ap.asks).toHaveLength(1);
+		expect(ap.asks[0]).toMatchObject({
+			sentence: 'Upload "invoice.pdf" to shop.example.com, in "CV"',
+			reason: "upload",
+		});
+		// The card, the step and the log never carry the file's content.
+		expect(JSON.stringify(ap.asks[0])).not.toContain(pdf.toString("base64"));
+		expect(ap.asks[0].action).toMatchObject({
+			type: "upload",
+			attach: { name: "invoice.pdf", size: pdf.byteLength },
+		});
+		expect(runtime.uploaded).toHaveLength(1);
+		expect(runtime.uploaded[0]).toMatchObject({ ref: "e1", name: "invoice.pdf" });
+		expect(runtime.uploaded[0].bytes.equals(pdf)).toBe(true);
+	});
+
+	it("sends nothing when the user says no", async () => {
+		const ap = answerWith("denied");
+		const { deps, runtime, model } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("The user refused.")],
+			approver: ap.approve,
+			deps: { resolveUpload: async () => found() },
+		});
+		await runBrowseLoop({ goal: "attach the invoice" }, deps);
+		expect(runtime.uploaded).toEqual([]);
+		expect(toolTexts(model.requests[1].messages).join("\n")).toContain("REFUSED");
+	});
+
+	it("asks every time, even on a site the administrator allow-listed", async () => {
+		const ap = approveAll();
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("done")],
+			approver: ap.approve,
+			deps: {
+				resolveUpload: async () => found(),
+				rules: { allow: ["shop.example.com"], deny: [] },
+			},
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toHaveLength(1);
+		expect(runtime.uploaded).toHaveLength(1);
+	});
+
+	it("never asks about a file that cannot be resolved (withheld, not this conversation's)", async () => {
+		const ap = approveAll();
+		const { deps, runtime, model } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("It could not be sent.")],
+			approver: ap.approve,
+			deps: {
+				resolveUpload: async () => ({
+					ok: false,
+					error: "File \"/mnt/data/invoice.pdf\": withheld by the privacy rule 'no-health'.",
+				}),
+			},
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toEqual([]);
+		expect(runtime.uploaded).toEqual([]);
+		expect(runtime.calls.some((c) => c.tool === "act")).toBe(false);
+		const told = toolTexts(model.requests[1].messages).join("\n");
+		expect(told).toContain("FAILED");
+		expect(told).toContain("privacy rule");
+	});
+
+	it("refuses a file over the upload limit, without asking", async () => {
+		const ap = approveAll();
+		const { deps, runtime, model } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("Too large.")],
+			approver: ap.approve,
+			deps: {
+				resolveUpload: async () => found({ bytes: Buffer.alloc(MAX_UPLOAD_BYTES + 1) }),
+			},
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toEqual([]);
+		expect(runtime.uploaded).toEqual([]);
+		expect(toolTexts(model.requests[1].messages).join("\n")).toContain("byte limit");
+	});
+
+	it("is not available where the chat has no files to take it from", async () => {
+		const ap = approveAll();
+		const { deps, runtime, model } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("No.")],
+			approver: ap.approve,
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toEqual([]);
+		expect(runtime.uploaded).toEqual([]);
+		expect(toolTexts(model.requests[1].messages).join("\n")).toContain("not available here");
+	});
+
+	it("takes the bytes from the conversation, never from the model's own call", async () => {
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [
+				upload({
+					attach: {
+						name: "invoice.pdf",
+						size: 4,
+						sha256: createHash("sha256").update("fake").digest("hex"),
+						base64: Buffer.from("fake").toString("base64"),
+					},
+				}),
+				answerTurn("done"),
+			],
+			deps: { resolveUpload: async () => found() },
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(runtime.uploaded).toHaveLength(1);
+		expect(runtime.uploaded[0].bytes.equals(pdf)).toBe(true);
+	});
+
+	it("looks the file up right before its own action, not at the start of the batch", async () => {
+		const order: string[] = [];
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [
+				callTurn("act", {
+					actions: [
+						{ type: "scroll", direction: "down" },
+						{ type: "upload", ref: "e1", file: "/mnt/data/invoice.pdf" },
+					],
+				}),
+				answerTurn("done"),
+			],
+			deps: {
+				resolveUpload: async () => {
+					order.push(`resolve after ${runtime.performed.map((a) => a.type).join(",")}`);
+					return found();
+				},
+			},
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(order).toEqual(["resolve after scroll"]);
+	});
+
+	it("refuses an upload in a run nobody watches", async () => {
+		const ap = approveAll();
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("done")],
+			approver: ap.approve,
+			deps: { resolveUpload: async () => found(), unattended: true },
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toEqual([]);
+		expect(runtime.uploaded).toEqual([]);
 	});
 });

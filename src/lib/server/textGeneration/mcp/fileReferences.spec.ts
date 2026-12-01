@@ -5,6 +5,7 @@ vi.mock("$lib/server/execution/fileVersions", () => ({ branchOf: vi.fn(async () 
 vi.mock("../builtinTools/conversationFiles", () => ({ findConversationFile: vi.fn() }));
 
 const {
+	resolveConversationFile,
 	resolveFileReferences,
 	hasFileRefs,
 	withFileRefNotes,
@@ -281,5 +282,66 @@ describe("resolveFileReferences", () => {
 		]);
 		expect(withFileRefNotes("done", r.notes)).toBe(`done\n${r.notes[0]}`);
 		expect(withFileRefNotes("done", [])).toBe("done");
+	});
+});
+
+describe("resolveConversationFile (the file an upload action names)", () => {
+	const limit = { maxBytes: 100 };
+
+	it("finds a file by the path the model is shown, with its bytes", async () => {
+		const lookup = lookupOf(files);
+		const r = await resolveConversationFile("/mnt/data/diagram.svg", ctx, { ...limit, lookup });
+		expect(r).toMatchObject({ ok: true, name: "diagram.svg" });
+		expect(r.ok && r.bytes.toString("utf8")).toBe(svg);
+		// the same rule as a $file reference: a bare name is /mnt/data/<name>
+		expect(await resolveConversationFile("diagram.svg", ctx, { ...limit, lookup })).toMatchObject({
+			ok: true,
+		});
+		expect(lookup.mock.calls[0][1]).toBe("diagram.svg");
+		expect(lookup.mock.calls[0][2]).toMatchObject({ source: "mounted" });
+	});
+
+	it("looks in the output folder for a file the model produced", async () => {
+		const lookup = lookupOf(files);
+		await resolveConversationFile("/mnt/output/diagram.svg", ctx, { ...limit, lookup });
+		expect(lookup.mock.calls[0][2]).toMatchObject({ source: "output" });
+	});
+
+	it("never resolves a file a privacy rule withheld: the rule's refusal, no bytes", async () => {
+		const r = await resolveConversationFile("/mnt/data/health.txt", ctx, {
+			...limit,
+			lookup: lookupOf(files, ["health.txt"]),
+		});
+		expect(r).toMatchObject({ ok: false });
+		expect(!r.ok && r.error).toMatch(/withheld by the privacy rule 'no-health'/);
+		expect(JSON.stringify(r)).not.toContain("diagnosis");
+	});
+
+	it("never resolves another conversation's file", async () => {
+		const r = await resolveConversationFile("/mnt/data/secret.txt", ctx, {
+			...limit,
+			lookup: lookupOf(files),
+		});
+		expect(r).toMatchObject({ ok: false });
+		expect(JSON.stringify(r)).not.toContain("not yours");
+	});
+
+	it("refuses a path outside the conversation's files", async () => {
+		const lookup = lookupOf(files);
+		for (const path of ["/etc/passwd", "/mnt/data/../../etc/passwd", "/home/u/.ssh/id_rsa", ""]) {
+			const r = await resolveConversationFile(path, ctx, { ...limit, lookup });
+			expect(r.ok, path).toBe(false);
+		}
+		expect(lookup).not.toHaveBeenCalled();
+	});
+
+	it("refuses a file over the limit, and a call with no conversation", async () => {
+		const big = { "big.bin": { owner: mine, bytes: Buffer.alloc(101) } };
+		const r = await resolveConversationFile("/mnt/data/big.bin", ctx, {
+			...limit,
+			lookup: lookupOf(big),
+		});
+		expect(!r.ok && r.error).toMatch(/101 bytes, over the 100 byte limit/);
+		expect((await resolveConversationFile("/mnt/data/a", undefined, limit)).ok).toBe(false);
 	});
 });

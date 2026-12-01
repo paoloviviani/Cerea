@@ -38,7 +38,21 @@ page at a given address. Browser use _acts_.
   start address the chat asked the browser to open, and a site the administrator
   trusts (the allowed list); a file a page started by itself is dropped and said so. Files a privacy rule withholds stay
   withheld: they are listed, reported as withheld, and no tool can read them.
-  Audio downloads are not transcribed.
+  Audio downloads are not transcribed. A file can be about 2.7 MB at most; a larger one is
+  listed as not saved, with that reason. This holds in the desktop app's browser too: you
+  approve the click on the download link, and the file appears in the chat's files. Uploads work
+  there too, with the same approval (see the next point).
+- **Uploads send one file of this chat to a website, and always ask you.** Name the file in
+  your request ("attach /mnt/data/invoice.pdf to the form"). The card says which file goes to
+  which site and field ("Upload "invoice.pdf" to example.com, in "Invoice""), and **Allow this
+  action** sends exactly that file, nothing else. There is no "allow for this site" for an upload,
+  and a site on the administrator's allowed list is asked about too. Only this chat's own files can
+  be sent (not another chat's, and nothing from the computer), and a file a privacy rule withheld
+  cannot be sent at all: the browser says so without asking. A file can be about 2.7 MB at most.
+  The page's own "Choose file" button works too: the browser answers it and no file window opens.
+  If you take over the browser yourself, its normal file window opens as usual. A scheduled run
+  cannot upload: nobody is there to ask. The copy the browser made to give the page is removed when
+  the task ends.
 - **Stop works.** Stopping the turn stops the browsing agent, and the card shows
   that you stopped it.
 
@@ -46,11 +60,11 @@ page at a given address. Browser use _acts_.
 
 Each action is sorted into one of three classes before it runs:
 
-| Class      | Examples                                                                                                                                                                                                                                                 | What happens |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| **Read**   | Scrolling, waiting, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                            | Runs         |
-| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                  | Runs         |
-| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, confirm, publish or sign (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, going to another site | **Asks you** |
+| Class      | Examples                                                                                                                                                                                                                                                                   | What happens |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **Read**   | Scrolling, waiting, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                                              | Runs         |
+| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                    | Runs         |
+| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, confirm, publish or sign (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
 
 Every click target's name is checked, whatever its kind (a plain `div` named
 "Delete" is still Delete), and the verbs include save, apply, accept, approve,

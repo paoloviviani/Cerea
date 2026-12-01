@@ -308,3 +308,59 @@ export function withFileRefNotes(text: string, notes: readonly string[]): string
 		? `${text}${text && !text.endsWith("\n") ? "\n" : ""}${notes.join("\n")}`
 		: text;
 }
+
+/**
+ * One file of the conversation by the path the model is shown, with its bytes: the same lookup a
+ * `{"$file": ...}` reference makes (`/mnt/data/<name>`, `/mnt/output/<name>`, a bare name), so the
+ * same files answer and the same rules apply. Only this conversation's files (and this branch's,
+ * with a message id) can be named; a file a privacy rule withheld answers with the rule's own
+ * refusal, never its bytes; one over `maxBytes` is refused. Nothing is read from anywhere else.
+ */
+export type ResolvedFile =
+	| {
+			ok: true;
+			/** The file's own name (no directory). */
+			name: string;
+			bytes: Buffer;
+			sha256: string;
+			mime?: string;
+			/** Which file was found, as the model reads it. */
+			note: string;
+	  }
+	| { ok: false; error: string };
+
+export async function resolveConversationFile(
+	written: string,
+	ctx: FileRefContext | undefined,
+	options: { maxBytes: number; lookup?: LookupFile }
+): Promise<ResolvedFile> {
+	if (!ctx) {
+		return { ok: false, error: "A file can only be named inside a conversation." };
+	}
+	const parsed = parseRef({ [FILE_REF_KEY]: written });
+	if (typeof parsed === "string") return { ok: false, error: parsed };
+	const branch = await branchOf(ctx.conversationId, ctx.messageId);
+	const picked = await pickFile(
+		parsed,
+		ctx.conversationId,
+		branch,
+		options.lookup ?? findConversationFile
+	);
+	if (!picked.ok) return { ok: false, error: picked.error };
+	const { file } = picked;
+	const shown = pathOf(parsed.source, parsed.name);
+	if (file.bytes.length > options.maxBytes) {
+		return {
+			ok: false,
+			error: `File "${shown}" is ${file.bytes.length.toLocaleString("en-US")} bytes, over the ${options.maxBytes.toLocaleString("en-US")} byte limit.`,
+		};
+	}
+	return {
+		ok: true,
+		name: file.name,
+		bytes: file.bytes,
+		sha256: file.sha256,
+		...(file.mime ? { mime: file.mime } : {}),
+		note: `${shown} (${describeSent(file)}, sha256 ${file.sha256.slice(0, 8)}…)`,
+	};
+}

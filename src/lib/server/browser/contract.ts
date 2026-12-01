@@ -146,6 +146,35 @@ export type Diff = z.infer<typeof diffSchema>;
 
 // ----- actions ----------------------------------------------------------------------------
 
+/**
+ * The most bytes of one file an `upload` action carries. It is what one `download` result can
+ * carry (the runtime's `DOWNLOAD_WIRE_BUDGET` of 7.4 MB, which a result spends twice, as base64:
+ * 7_400_000 / 8 * 3 = 2_775_000), so a file that comes down the link also goes up it. Both
+ * directions are bound by the same wire, and a test in the runtime keeps this equal to that budget.
+ */
+export const MAX_UPLOAD_BYTES = 2_775_000;
+
+/**
+ * The file an `upload` action puts into a page's file field, as Cerea resolved it just before the
+ * action. The model never writes this: it names a file (`file`), and Cerea fills `attach` in from
+ * the conversation's files, replacing anything the model sent. `sha256` and `size` are part of the
+ * approval's digest, so the approval is for these bytes; the runtime recomputes both from the
+ * bytes it received and refuses a mismatch. `base64` is on the wire only: never in an approval
+ * card, a step, a log or a stored message.
+ */
+export const uploadAttachmentSchema = z.object({
+	name: z.string().min(1).max(255),
+	mime: z.string().max(128).optional(),
+	size: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
+	/** Lowercase hex SHA-256 of the file's bytes. */
+	sha256: z.string().regex(/^[0-9a-f]{64}$/),
+	base64: z
+		.string()
+		.max(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 8)
+		.optional(),
+});
+export type UploadAttachment = z.infer<typeof uploadAttachmentSchema>;
+
 export const browserActionSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("click"), ref: z.string().min(1).max(64) }),
 	z.object({
@@ -187,6 +216,19 @@ export const browserActionSchema = z.discriminatedUnion("type", [
 		ms: z.number().int().positive().max(30_000).optional(),
 	}),
 	z.object({ type: z.literal("navigate"), url: z.string().min(1).max(4096) }),
+	/**
+	 * Put one of the conversation's files into a file field of the page (an `<input type=file>`, or
+	 * the control that opens the page's own file chooser). Always commit-class, reason `upload`,
+	 * and no site list or allowance ever covers it: it is a file leaving the conversation for a
+	 * website. `file` is the path the model was shown (`/mnt/data/invoice.pdf`); `attach` is filled
+	 * in by Cerea (see `uploadAttachmentSchema`).
+	 */
+	z.object({
+		type: z.literal("upload"),
+		ref: z.string().min(1).max(64),
+		file: z.string().min(1).max(512),
+		attach: uploadAttachmentSchema.optional(),
+	}),
 	/** Adopt a page the user opened (an id from `tabs()`). Always commit-class, reason `user-tab`. */
 	z.object({ type: z.literal("use_tab"), tab: z.string().min(1).max(64) }),
 ]);
@@ -203,7 +245,9 @@ export type BrowserAction = z.infer<typeof browserActionSchema>;
  *   - `ref` is the action's element ref, or "";
  *   - `value` is `fill`: the text, plus "\n#submit" when `submit` is set; `select`: the value;
  *     `press`: the normalised key; `navigate`: the url as given; `scroll`: direction, a colon,
- *     amount or ""; `wait_for`: text or the ms as a string; `click`: "";
+ *     amount or ""; `wait_for`: text or the ms as a string; `click`: ""; `upload`: the file's
+ *     name, size and sha256 joined by "|" (`attach`), or "file:" and the path when Cerea has not
+ *     resolved it;
  *   - `url` is the page's URL when the action runs, **without its fragment** (`#...`);
  *   - `name` is the element's accessible name as the runtime reports it in the snapshot, or "";
  *     (A page with no host, `about:blank`, is judged against the task's last real site, and with
