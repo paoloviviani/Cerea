@@ -116,6 +116,18 @@ func (b *Backend) SpawnMarks() map[string]backend.SpawnedBy {
 	return out
 }
 
+// ForgetSpawnMarks implements backend.ToolHost: a session the registry still
+// holds loses its marker (a deleted one is already gone from it).
+func (b *Backend) ForgetSpawnMarks(ids ...string) {
+	for _, id := range ids {
+		if st, ok := b.reg.get(id); ok {
+			st.mu.Lock()
+			st.spawnedBy = nil
+			st.mu.Unlock()
+		}
+	}
+}
+
 // Ask implements backend.ToolHost: galopin's own approval, held here until a
 // person answers through ReplyPermission or ctx is cancelled.
 func (b *Backend) Ask(ctx context.Context, workspaceDir, sessionID string, req backend.PermissionRequest) (backend.Decision, string, error) {

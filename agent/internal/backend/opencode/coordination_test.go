@@ -59,3 +59,19 @@ func TestCoordinationSurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart the grant = %v", got)
 	}
 }
+
+// A cleanup forgets the spawn marker of a session that is gone (ADR 0129), and
+// only of those it names.
+func TestForgetSpawnMarksDropsOnlyTheNamedSessions(t *testing.T) {
+	b, _ := newPermFake(t, func() permrules.Layers { return permrules.Layers{} })
+	for _, id := range []string{"a", "b"} {
+		if err := b.setOverlay(id, sessionOverlay{SpawnedBy: &backend.SpawnedBy{SessionID: "p"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.ForgetSpawnMarks("a", "unknown")
+	got := b.SpawnMarks()
+	if _, ok := got["a"]; ok || got["b"].SessionID != "p" {
+		t.Fatalf("marks = %+v, want only b's", got)
+	}
+}

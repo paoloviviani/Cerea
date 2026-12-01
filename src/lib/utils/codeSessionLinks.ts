@@ -28,8 +28,20 @@ export function getCodeSessionLinks(): CodeSessionLinks | undefined {
 	return getContext<CodeSessionLinks | undefined>(CODE_SESSION_LINKS);
 }
 
+/** One session a `session_cleanup` call dealt with (its result's `sessions`). */
+export type CleanedSession = {
+	sessionId: string;
+	title?: string;
+	/** A running turn was stopped first. */
+	stopped: boolean;
+	/** The session is gone. */
+	deleted: boolean;
+	/** Why it was not (could not be stopped or deleted, or a session below it failed). */
+	problem?: string;
+};
+
 export type CoordinationCall = {
-	kind: "spawn" | "send" | "read";
+	kind: "spawn" | "send" | "read" | "cleanup";
 	/** `pending` until the call closes; `done` only on a result that says the
 	 * action happened; `refused` for anything else (a decline, a gate). */
 	state: "pending" | "done" | "refused";
@@ -41,10 +53,15 @@ export type CoordinationCall = {
 	 * carries `autoApproved: true`, PROTOCOL.md §6 "Agent tools"): the badge
 	 * that keeps an unseen approval from being invisible. */
 	autoApproved?: boolean;
+	/** `session_cleanup`: what was stopped and deleted, and what was not. */
+	cleaned?: CleanedSession[];
+	/** `session_cleanup`: sessions on other computers the machine named but
+	 * could not clean up from here (galopin's own words, shown as they are). */
+	remote?: string[];
 };
 
 /**
- * Read a `session_spawn` / `session_send` / `session_read` tool call. A
+ * Read a `session_spawn` / `session_send` / `session_read` / `session_cleanup` tool call. A
  * refusal reaches the model as text (a declined approval, a gate), not as an
  * error, so "done" is claimed only when the result carries what success
  * returns: a spawn's `{sessionId}`, a send's `{}` (either may carry
@@ -57,10 +74,24 @@ export function coordinationCall(
 	parameters: Record<string, unknown> | undefined,
 	result: { text: string | undefined; failed: boolean } | undefined
 ): CoordinationCall | null {
-	if (name !== "session_spawn" && name !== "session_send" && name !== "session_read") return null;
-	const kind = name === "session_spawn" ? "spawn" : name === "session_read" ? "read" : "send";
+	if (
+		name !== "session_spawn" &&
+		name !== "session_send" &&
+		name !== "session_read" &&
+		name !== "session_cleanup"
+	)
+		return null;
+	const kind =
+		name === "session_spawn"
+			? "spawn"
+			: name === "session_read"
+				? "read"
+				: name === "session_cleanup"
+					? "cleanup"
+					: "send";
 	const asText = (value: unknown) => (typeof value === "string" ? value : undefined);
 	const target = kind === "spawn" ? undefined : asText(parameters?.target);
+	if (kind === "cleanup") return cleanupCall(target, result);
 	const title = kind === "spawn" ? asText(parameters?.title) : undefined;
 	if (!result) return { kind, state: "pending", sessionId: target, title };
 	if (result.failed) return { kind, state: "refused", sessionId: target, title };
@@ -125,4 +156,58 @@ export function referencedSessionIds(messages: Message[]): string[] {
 		}
 	}
 	return [...ids];
+}
+
+/**
+ * `session_cleanup`: "done" only on a result that carries `sessions` (the
+ * report of what was stopped and deleted); a refusal reaches the model as an
+ * error or as text without it and keeps the plain card. A partly failed
+ * cleanup is still "done": its list says which sessions are not.
+ */
+function cleanupCall(
+	target: string | undefined,
+	result: { text: string | undefined; failed: boolean } | undefined
+): CoordinationCall {
+	if (!result) return { kind: "cleanup", state: "pending", sessionId: target };
+	if (result.failed) return { kind: "cleanup", state: "refused", sessionId: target };
+	let object: Record<string, unknown> | null = null;
+	try {
+		const parsed: unknown = JSON.parse((result.text ?? "").trim() || "{}");
+		object =
+			typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+				? (parsed as Record<string, unknown>)
+				: null;
+	} catch {
+		object = null;
+	}
+	if (!object || !Array.isArray(object.sessions))
+		return { kind: "cleanup", state: "refused", sessionId: target };
+	const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+	const cleaned: CleanedSession[] = [];
+	for (const entry of object.sessions) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const row = entry as Record<string, unknown>;
+		const sessionId = text(row.sessionId);
+		if (!sessionId) continue;
+		cleaned.push({
+			sessionId,
+			title: text(row.title),
+			stopped: row.stopped === true,
+			deleted: row.deleted === true,
+			problem: text(row.failed) ?? text(row.skipped),
+		});
+	}
+	const remote = Array.isArray(object.remote)
+		? object.remote.filter((note): note is string => typeof note === "string" && note !== "")
+		: undefined;
+	// The target's own title: its row in the report (the tree no longer lists it).
+	const own = cleaned.find((row) => row.sessionId === target);
+	return {
+		kind: "cleanup",
+		state: "done",
+		sessionId: own && own.deleted ? undefined : target,
+		title: own?.title,
+		cleaned,
+		...(remote && remote.length > 0 ? { remote } : {}),
+	};
 }

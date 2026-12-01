@@ -155,6 +155,8 @@ func (at *agentTools) dispatch(ctx context.Context, call backend.ToolCall) (stri
 		out, to, err = at.spawn(ctx, tc, call)
 	case "session_committee":
 		out, to, err = at.committee(ctx, tc, call)
+	case "session_cleanup":
+		out, to, err = at.cleanup(ctx, tc, call)
 	case "session_profiles":
 		out, err = at.profiles()
 	case "session_send":
@@ -785,6 +787,15 @@ func (at *agentTools) grantFor(_ context.Context, tc *toolCaller, tool, target s
 	delegate := target != "" && at.mc.delegates != nil && at.mc.delegates(tc.session.ID, target)
 	if delegate && tool == "session_read" {
 		delegate = at.IsDelegatePair(tc.session.ID, target) == callerSpawned
+	}
+	// Cleanup reaches the caller's whole spawn tree, not only its direct
+	// delegates (ADR 0129): the same rule, the transitive relation. Nothing
+	// outside the tree is free here, whatever else would free the call.
+	if tool == "session_cleanup" {
+		delegate = at.inSpawnTree(tc.session.ID, target)
+		if !delegate {
+			return permrules.Deny, refuse("that session is not in your spawn tree")
+		}
 	}
 	// The agents class (ADR 0107): the word of the session the call reaches. A
 	// spawn creates a child on the caller's own word, never a looser one.

@@ -68,7 +68,7 @@ func TestDelegationSkillShipsWithTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tools plugin: %v", err)
 	}
-	for _, name := range []string{"session_list", "session_spawn", "session_send", "session_profiles", "session_committee",
+	for _, name := range []string{"session_list", "session_spawn", "session_send", "session_profiles", "session_committee", "session_cleanup",
 		"schedule_list", "schedule_create", "schedule_update", "schedule_delete"} {
 		if !strings.Contains(string(plugin), `name: "`+name+`"`) {
 			t.Errorf("tool %s is not registered by the plugin", name)

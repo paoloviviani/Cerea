@@ -308,6 +308,9 @@ func TestCoordinationTool(t *testing.T) {
 		{"a Plan spawner's send to its delegate is rejected", Policy{}, State{Mode: permrules.Deny}, "session_send", true, "", permrules.Deny},
 		{"a Plan spawner reads its delegate", Policy{}, State{Mode: permrules.Deny}, "session_read", true, "", permrules.Allow},
 		{"a Plan caller's spawn is rejected, delegate or not", Policy{}, State{Mode: permrules.Deny}, "session_spawn", true, permrules.Deny, permrules.Deny},
+		{"a Plan caller's cleanup is rejected even inside its spawn tree", Policy{}, State{Mode: permrules.Deny}, "session_cleanup", true, "", permrules.Deny},
+		{"an Ask caller's cleanup inside its spawn tree is free", Policy{}, State{}, "session_cleanup", true, "", permrules.Allow},
+		{"agents denied locally beats a cleanup inside the tree", pol(ClassAgents), autoAll(), "session_cleanup", true, "", permrules.Deny},
 		{"a Plan caller's schedule is rejected", Policy{}, State{Mode: permrules.Deny}, "schedule", true, "", permrules.Deny},
 		{"an Ask spawner's send to its delegate is once", Policy{}, State{}, "session_send", true, "", permrules.Allow},
 	}

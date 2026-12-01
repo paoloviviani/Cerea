@@ -94,6 +94,75 @@ describe("coordinationCall", () => {
 		).toMatchObject({ state: "refused" });
 	});
 
+	describe("session_cleanup", () => {
+		const params = { target: "ses_k" };
+		const report = JSON.stringify({
+			target: "ses_k",
+			sessions: [
+				{ sessionId: "ses_g", title: "Grand", stopped: true, deleted: true },
+				{ sessionId: "ses_k", title: "Kid", deleted: true },
+			],
+			stopped: 1,
+			deleted: 2,
+			failed: 0,
+			remote: ['on Laptop: "Docs" (c:s) not cleaned up from here; clean it up there'],
+		});
+
+		it("is pending until the call closes", () => {
+			expect(coordinationCall("session_cleanup", params, undefined)).toEqual({
+				kind: "cleanup",
+				state: "pending",
+				sessionId: "ses_k",
+			});
+		});
+
+		it("reads the report: the target's title, no link to a deleted session, the list", () => {
+			expect(coordinationCall("session_cleanup", params, { text: report, failed: false })).toEqual({
+				kind: "cleanup",
+				state: "done",
+				sessionId: undefined,
+				title: "Kid",
+				cleaned: [
+					{ sessionId: "ses_g", title: "Grand", stopped: true, deleted: true, problem: undefined },
+					{ sessionId: "ses_k", title: "Kid", stopped: false, deleted: true, problem: undefined },
+				],
+				remote: ['on Laptop: "Docs" (c:s) not cleaned up from here; clean it up there'],
+			});
+		});
+
+		it("is done but shows the problem when part of it failed, and keeps the link", () => {
+			const partial = JSON.stringify({
+				sessions: [
+					{ sessionId: "ses_g", title: "Grand", failed: "could not delete it: busy" },
+					{
+						sessionId: "ses_k",
+						title: "Kid",
+						skipped: "not deleted: its session ses_g could not be cleaned up",
+					},
+				],
+			});
+			const got = coordinationCall("session_cleanup", params, { text: partial, failed: false });
+			expect(got).toMatchObject({ state: "done", sessionId: "ses_k" });
+			expect(got?.cleaned?.map((row) => [row.deleted, row.problem])).toEqual([
+				[false, "could not delete it: busy"],
+				[false, "not deleted: its session ses_g could not be cleaned up"],
+			]);
+		});
+
+		it("does not say a refusal cleaned anything up", () => {
+			for (const result of [
+				{ text: undefined, failed: true },
+				{ text: "that session is not in your spawn tree", failed: false },
+				{ text: "{}", failed: false },
+				{ text: '{"sessions":"nope"}', failed: false },
+			]) {
+				expect(coordinationCall("session_cleanup", params, result)).toMatchObject({
+					state: "refused",
+				});
+			}
+		});
+	});
+
 	it("reads a send: the target from the call, done on an empty object", () => {
 		const params = { target: "ses_b", text: "hi" };
 		expect(coordinationCall("session_send", params, undefined)).toMatchObject({

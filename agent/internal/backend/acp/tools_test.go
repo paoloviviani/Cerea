@@ -74,6 +74,11 @@ func TestCreateSessionHandsTheAgentItsOwnMCPServer(t *testing.T) {
 	if got := b.SpawnMarks()[s.ID]; got.SessionID != "parent" || s.SpawnedBy == nil {
 		t.Fatalf("spawn marks = %+v session = %+v", b.SpawnMarks(), s)
 	}
+	// A cleanup forgets the marker of a session that is still held, and ignores unknown ids.
+	b.ForgetSpawnMarks(s.ID, "unknown")
+	if _, ok := b.SpawnMarks()[s.ID]; ok {
+		t.Fatalf("the marker survived ForgetSpawnMarks: %+v", b.SpawnMarks())
+	}
 	// Deleting the session revokes its endpoint.
 	if err := b.DeleteSession(context.Background(), "/w", s.ID); err != nil {
 		t.Fatal(err)
