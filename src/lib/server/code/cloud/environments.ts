@@ -228,9 +228,7 @@ export async function statusFor(
 
 // --- create, stop, start, delete ---------------------------------------------------------
 
-async function mintEnrolment(
-	envId: ObjectId
-): Promise<{ code: string; update: Partial<CloudEnvironment> }> {
+async function mintEnrolment(): Promise<{ code: string; update: Partial<CloudEnvironment> }> {
 	const code = newEnrolmentCode();
 	const now = new Date();
 	return {
@@ -285,7 +283,7 @@ export async function createFor(userId: ObjectId): Promise<EnvironmentView> {
 	}
 	const now = new Date();
 	const _id = new ObjectId();
-	const { code, update } = await mintEnrolment(_id);
+	const { code, update } = await mintEnrolment();
 	const env: CloudEnvironment = {
 		_id,
 		userId,
@@ -349,7 +347,7 @@ export async function startFor(userId: ObjectId): Promise<EnvironmentView> {
 	// that did needs none: its credential is on its volume.
 	let enrolment: { code: string; url: string } | undefined;
 	if (!env.enrolledAt) {
-		const minted = await mintEnrolment(env._id);
+		const minted = await mintEnrolment();
 		await collections.cloudEnvironments.updateOne(
 			{ _id: env._id },
 			{ $set: minted.update as Partial<CloudEnvironment> }

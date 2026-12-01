@@ -147,7 +147,10 @@ export function createEgressProxy(opts: EgressOptions) {
 			upstream.pipe(clientSocket);
 			clientSocket.pipe(upstream);
 		});
-		upstream.on("timeout", once);
+		upstream.on("timeout", () => {
+			if (!established && !closed) fail(504, "Gateway Timeout");
+			once();
+		});
 		upstream.on("error", () => {
 			if (!established && !closed) fail(502, "Bad Gateway");
 			once();

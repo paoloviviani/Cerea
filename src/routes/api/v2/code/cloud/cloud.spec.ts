@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-non-null-assertion -- a spec over untyped JSON bodies and rows it has just inserted */
 /**
  * Cloud environments (ADR 0130), through the real `handle` hook and a real Mongo: the signed-in
  * API is keyed by the session's user alone, the three sessionless calls a container makes

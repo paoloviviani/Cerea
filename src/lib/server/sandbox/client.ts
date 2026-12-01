@@ -267,7 +267,10 @@ export class SandboxClient {
 		);
 	}
 
-	async startMachine(owner: string, enrolment?: { code: string; url: string }): Promise<SandboxMachine> {
+	async startMachine(
+		owner: string,
+		enrolment?: { code: string; url: string }
+	): Promise<SandboxMachine> {
 		return this.parsed(
 			await this.send("POST", "/v1/machine/start", {
 				owner,

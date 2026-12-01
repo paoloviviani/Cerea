@@ -409,7 +409,6 @@ The warm pool (the first call of a conversation pays for a start, a second or tw
 already pulled; the first ever pays for the image pull) and staging files the document tools made;
 hosted agent machines and the default-deny egress proxy they need (a later phase).
 
-
 ## Cloud environments
 
 !!! info "A user's own hosted agent, in a gVisor container on your server"
@@ -466,10 +465,10 @@ one JSON line each) records every create, start, stop, delete and idle stop with
 
 Owner-keyed: nothing takes an id, a user acts only on their own environment.
 
-| Call | Does |
-| --- | --- |
-| `GET /api/v2/code/cloud/availability` | enabled or why not, manager and `runsc` health, gateway access, the environment |
-| `POST /api/v2/code/cloud` | create: lease, mint the code, start |
-| `GET /api/v2/code/cloud` | status: `starting`, `ready`, `stopped`, `failed`, with disk and limits |
-| `POST /api/v2/code/cloud/stop`, `/start` | stop (volume kept), start |
-| `DELETE /api/v2/code/cloud` | stop, delete the volume, unpair |
+| Call                                     | Does                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`    | enabled or why not, manager and `runsc` health, gateway access, the environment |
+| `POST /api/v2/code/cloud`                | create: lease, mint the code, start                                             |
+| `GET /api/v2/code/cloud`                 | status: `starting`, `ready`, `stopped`, `failed`, with disk and limits          |
+| `POST /api/v2/code/cloud/stop`, `/start` | stop (volume kept), start                                                       |
+| `DELETE /api/v2/code/cloud`              | stop, delete the volume, unpair                                                 |
