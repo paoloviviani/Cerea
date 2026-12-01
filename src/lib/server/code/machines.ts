@@ -1460,7 +1460,12 @@ async function onHello(
 			userId: principal.userId,
 			machineId: principal.machineId,
 			name: principal.machineName,
-			status: "pending",
+			// Cerea paired a cloud environment's machine itself, at enrolment: there is no one to
+			// confirm it, and nothing else can reach this row's machine id.
+			status: principal.cloudEnvironmentId ? "paired" : "pending",
+			...(principal.cloudEnvironmentId
+				? { cloudEnvironmentId: principal.cloudEnvironmentId, pairedAt: now }
+				: {}),
 			sub: principal.sub,
 			iss: principal.iss,
 			enrolledIssuer: principal.iss,
@@ -1477,7 +1482,7 @@ async function onHello(
 			updatedAt: now,
 		});
 		deviceId = inserted.insertedId.toHexString();
-		status = "pending";
+		status = principal.cloudEnvironmentId ? "paired" : "pending";
 	}
 
 	// A newer connection for the same machine replaces an older one (§3).

@@ -75,6 +75,8 @@ func main() {
 	switch os.Args[1] {
 	case "enroll":
 		err = runEnroll(os.Args[2:])
+	case "cloud-enroll":
+		err = runCloudEnroll(os.Args[2:])
 	case "auth":
 		err = runAuth(os.Args[2:])
 	case "serve":

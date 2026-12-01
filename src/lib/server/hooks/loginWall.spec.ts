@@ -46,6 +46,9 @@ const WALL_EXEMPT: Record<string, string> = {
 	"/admin/stats/compute": "machine endpoint, static bearer secret checked in the hook",
 	"/internal/erasure": "gateway service call, static bearer checked by the route",
 	"/internal/erasure/preview": "gateway service call, static bearer checked by the route",
+	"/api/v2/code/cloud/enrol": "a cloud environment's one-time code exchange (ADR 0130); the code in the body is the credential",
+	"/api/v2/code/cloud/token": "a cloud environment's refresh grant (ADR 0130); the environment's credential in the body",
+	"/api/v2/code/cloud/revoke": "a cloud environment revoking its own credential (ADR 0130)",
 };
 
 interface DiscoveredRoute {

@@ -16,6 +16,7 @@ export function testConfig(extra: Record<string, string> = {}) {
 		SANDBOX_ALLOW_RUNC: "true",
 		SANDBOX_AUDIT_LOG: "",
 		SANDBOX_INSTANCE: "unit",
+		SANDBOX_MACHINE_IMAGE: "galopin-hosted:test",
 		...extra,
 	});
 }

@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+#
+# galopin-hosted: the image Cerea's sandbox manager runs for a cloud environment (ADR 0130, class P
+# of ADR 0115). It is the galopin image (agent/Dockerfile: the same galopin, the same pinned
+# opencode, python, node, uv, git and gh) plus a headless Chromium with the system libraries
+# Playwright needs, so galopin's browser runtime (browse) works inside the container.
+#
+# Differences from the image people run on their own machine:
+#   - the browser runtime and Chromium are baked in, under /opt/galopin-seed, because a hosted
+#     container has no way to the npm registry or Playwright's CDN (its network is the egress
+#     proxy's allow-list). The entrypoint seeds them into galopin's state on first start;
+#   - it starts with `galopin cloud-enroll` (a one-time code from the environment) instead of an
+#     identity-provider sign-in, then runs the agent;
+#   - it runs as uid 1000 with a home on a named volume and a read-only root file system; there is no
+#     Docker socket and nothing is mounted from the host.
+#
+# Build the base first, then this (from the repository root):
+#
+#   docker build -t galopin agent/
+#   docker build -t galopin-hosted -f agent/Dockerfile.hosted --build-arg GALOPIN_BASE=galopin agent/
+#
+# Published as ghcr.io/<owner>/galopin-hosted:X.Y.Z with the Cerea release (images.yml), built on the
+# galopin image of the same version.
+ARG GALOPIN_BASE=galopin
+FROM ${GALOPIN_BASE}
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The browser runtime and Chromium come from galopin's own `browser setup`, so the Playwright version
+# is the one galopin pins (browser-runtime/package.json) and the library list is the one that
+# version asks for (`install-deps`), not a copy that drifts. --bundled: Playwright's Chromium, never
+# a system Chrome. The directory is root's and world-readable: the container's user reads it and
+# can't change it.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/galopin-seed/galopin/browser/ms-playwright
+RUN set -eu; \
+    mkdir -p /opt/galopin-seed/galopin; \
+    # The first setup writes the runtime and downloads Chromium, then fails its own start-up test:
+    # the system libraries are not there yet. install-deps adds them, and the second run proves it.
+    galopin browser setup --bundled --state-dir /opt/galopin-seed/galopin || true; \
+    node /opt/galopin-seed/galopin/browser/runtime/node_modules/playwright-core/cli.js install-deps chromium; \
+    galopin browser setup --bundled --state-dir /opt/galopin-seed/galopin; \
+    rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm; \
+    chmod -R a+rX /opt/galopin-seed; \
+    # the self-test left a profile and a key under the seed: neither belongs in an image
+    rm -rf /opt/galopin-seed/galopin/browser/profile /opt/galopin-seed/galopin/browser/key; \
+    test -d /opt/galopin-seed/galopin/browser/ms-playwright
+ENV PLAYWRIGHT_BROWSERS_PATH=
+
+COPY packaging/docker-hosted-entrypoint.sh /usr/local/bin/galopin-hosted-entrypoint
+RUN chmod 0755 /usr/local/bin/galopin-hosted-entrypoint
+
+# The home is the volume (mounted at /home/galopin); the workspaces live in it.
+USER galopin
+WORKDIR /home/galopin
+ENV HOME=/home/galopin \
+    GALOPIN_HOSTED=1
+
+LABEL org.opencontainers.image.title="galopin-hosted" \
+      org.opencontainers.image.description="galopin and opencode with headless Chromium, for a cloud environment run by the sandbox manager"
+
+ENTRYPOINT ["tini", "--", "galopin-hosted-entrypoint"]
+CMD []

@@ -91,8 +91,6 @@ export interface ManagerConfig {
  */
 export const P_RUNTIME = "runsc";
 
-export const DEFAULT_MACHINE_IMAGE = "ghcr.io/paoloviviani/galopin-hosted:0.68.0";
-
 type Env = Record<string, string | undefined>;
 
 function num(env: Env, key: string, fallback: number, min = 1): number {
@@ -216,7 +214,7 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 	}
 	const instance = (env.SANDBOX_INSTANCE || "cerea").trim();
 	const machines: MachineSettings = {
-		image: (env.SANDBOX_MACHINE_IMAGE || DEFAULT_MACHINE_IMAGE).trim(),
+		image: (env.SANDBOX_MACHINE_IMAGE ?? "").trim(),
 		network: (env.SANDBOX_MACHINES_NETWORK || `${instance}_sandbox-machines`).trim(),
 		egressProxyUrl: (env.SANDBOX_EGRESS_PROXY_URL || "http://sandbox-egress:3128").trim(),
 		user: "1000:1000",
@@ -229,6 +227,10 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 		maxEnvironments: num(env, "SANDBOX_MACHINES_MAX", 20),
 		probeSeconds: num(env, "SANDBOX_MACHINE_PROBE_SECONDS", 60, 1),
 	};
+	// No default image: a version baked in here would go stale. The kit names it.
+	if (flag(env, "SANDBOX_MACHINES_ENABLED") && !machines.image) {
+		throw new ConfigError("SANDBOX_MACHINES_ENABLED=true needs SANDBOX_MACHINE_IMAGE (the galopin-hosted image)");
+	}
 	if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(machines.network)) {
 		throw new ConfigError("SANDBOX_MACHINES_NETWORK is not a Docker network name");
 	}
