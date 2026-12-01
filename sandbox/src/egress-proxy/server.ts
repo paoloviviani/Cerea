@@ -1,6 +1,7 @@
 import dns from "node:dns/promises";
 import http from "node:http";
 import net from "node:net";
+import type { Duplex } from "node:stream";
 import { logLine } from "../shared/http.ts";
 import { EgressPolicy, injectedHeaders, type Decision } from "./policy.ts";
 
@@ -114,6 +115,63 @@ export function createEgressProxy(opts: EgressOptions) {
 		req.pipe(out);
 	});
 
+	// A WebSocket upgrade over plain HTTP (galopin's machine link to Cerea on a private network): the
+	// request is checked like any other, then the connection is a tunnel after the upstream's 101.
+	server.on("upgrade", async (req, clientSocket: Duplex, head) => {
+		const fail = (status: number, text: string) => {
+			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
+		};
+		if (open >= maxConnections) return fail(503, "Busy");
+		let target: URL;
+		try {
+			target = new URL(req.url ?? "");
+		} catch {
+			return fail(400, "Bad Request");
+		}
+		if (target.protocol !== "http:") return fail(400, "Bad Request");
+		const port = Number(target.port || 80);
+		const { decision, address } = await check(target.hostname, port, req.socket.remoteAddress);
+		if (!decision.allow) return fail(403, "Forbidden");
+		open++;
+		const upstream = net.connect({ host: address, port, timeout: connectTimeout });
+		let closed = false;
+		const once = () => {
+			if (closed) return;
+			closed = true;
+			open--;
+			clientSocket.destroy();
+			upstream.destroy();
+		};
+		upstream.once("connect", () => {
+			upstream.setTimeout(idleTimeout);
+			// The request as the origin would see it: origin-form path, the client's own headers, no proxy ones.
+			const lines = [`${req.method} ${target.pathname}${target.search} HTTP/1.1`];
+			for (let i = 0; i < req.rawHeaders.length; i += 2) {
+				if (/^proxy-/i.test(req.rawHeaders[i])) continue;
+				lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+			}
+			upstream.write(lines.join("\r\n") + "\r\n\r\n");
+			if (head.length) upstream.write(head);
+			upstream.pipe(clientSocket);
+			clientSocket.pipe(upstream);
+		});
+		upstream.on("timeout", () => {
+			if (upstream.connecting) fail(504, "Gateway Timeout");
+			once();
+		});
+		upstream.on("error", () => {
+			if (upstream.connecting) fail(502, "Bad Gateway");
+			once();
+		});
+		upstream.on("close", once);
+		clientSocket.on("error", once);
+		clientSocket.on("close", once);
+		// A side that has finished sending gets a few seconds for the other to answer, then both go: a
+		// half-open tunnel must not hold a socket for good.
+		for (const side of [clientSocket, upstream])
+			side.on("end", () => setTimeout(once, 5000).unref());
+	});
+
 	server.on("connect", async (req, clientSocket, head) => {
 		const fail = (status: number, text: string) => {
 			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
@@ -158,6 +216,8 @@ export function createEgressProxy(opts: EgressOptions) {
 		upstream.on("close", once);
 		clientSocket.on("error", once);
 		clientSocket.on("close", once);
+		for (const side of [clientSocket, upstream])
+			side.on("end", () => setTimeout(once, 5000).unref());
 	});
 
 	server.headersTimeout = 15_000;

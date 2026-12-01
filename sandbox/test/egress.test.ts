@@ -94,6 +94,58 @@ function connectThrough(
 	});
 }
 
+describe("egress proxy: WebSocket upgrades over plain HTTP", () => {
+	it("tunnels an upgrade to an allowed destination and refuses one to any other", async () => {
+		const upstreamSeen: string[] = [];
+		const origin = http.createServer();
+		origin.on("upgrade", (req, socket) => {
+			upstreamSeen.push(
+				`${req.method} ${req.url} ${req.headers.upgrade} proxy=${req.headers["proxy-connection"] ?? "-"}`
+			);
+			socket.write(
+				"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+			);
+			socket.on("data", (d) => socket.write(`echo:${d}`));
+			socket.on("end", () => socket.end());
+		});
+		const originPort = await listen(origin);
+		const proxy = createEgressProxy({
+			policy: new EgressPolicy(parseEntries(`cerea.test:${originPort}`), []),
+			resolve: async () => "127.0.0.1",
+			audit: () => {},
+		});
+		const port = await listen(proxy);
+		const upgrade = (host: string, hostPort: number) =>
+			new Promise<{ head: string; socket: net.Socket }>((resolve, reject) => {
+				const s = net.connect(port, "127.0.0.1", () =>
+					s.write(
+						`GET http://${host}:${hostPort}/api/v2/code/machine HTTP/1.1\r\nHost: ${host}:${hostPort}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nProxy-Connection: keep-alive\r\n\r\n`
+					)
+				);
+				s.once("data", (d) => resolve({ head: d.toString(), socket: s }));
+				s.once("error", reject);
+			});
+		try {
+			const ok = await upgrade("cerea.test", originPort);
+			assert.match(ok.head, /^HTTP\/1\.1 101/);
+			ok.socket.write("ping");
+			const got: string = await new Promise((r) => ok.socket.once("data", (d) => r(d.toString())));
+			assert.equal(got, "echo:ping");
+			ok.socket.destroy();
+			assert.deepEqual(upstreamSeen, ["GET /api/v2/code/machine websocket proxy=-"]);
+			const denied = await upgrade("evil.test", originPort);
+			assert.match(denied.head, /^HTTP\/1\.1 403/);
+			denied.socket.destroy();
+			assert.equal(upstreamSeen.length, 1);
+		} finally {
+			proxy.closeAllConnections();
+			proxy.close();
+			origin.closeAllConnections();
+			origin.close();
+		}
+	});
+});
+
 describe("egress proxy", () => {
 	it("tunnels to an allowed destination, refuses all others, and audits both", async () => {
 		const echo = net.createServer((c) => c.on("data", (d) => c.write(`echo:${d}`)));
