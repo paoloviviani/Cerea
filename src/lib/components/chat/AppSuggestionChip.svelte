@@ -2,7 +2,7 @@
 	import { m } from "$lib/paraglide/messages";
 
 	/**
-	 * A message an MCP App page suggests (docs/dev/adr-mcp-apps.md): shown above the composer, never written
+	 * A message an MCP App page suggests (ADR 0132): shown above the composer, never written
 	 * into it. The user inserts it or dismisses it.
 	 */
 	interface Props {

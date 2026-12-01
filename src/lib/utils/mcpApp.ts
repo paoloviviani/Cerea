@@ -1,5 +1,5 @@
 /**
- * MCP Apps (ADR: docs/dev/adr-mcp-apps.md), the parts the server and the browser share: the extension
+ * MCP Apps (ADR 0132), the parts the server and the browser share: the extension
  * constants, how a tool's UI link is read, and the page's Content-Security-Policy and document.
  *
  * Pure and dependency-free so a client component and a server module use the same code: what the

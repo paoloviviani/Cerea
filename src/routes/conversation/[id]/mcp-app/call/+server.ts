@@ -22,7 +22,7 @@ const bodySchema = z.object({
 });
 
 /**
- * A tool call an MCP App page asked for (docs/dev/adr-mcp-apps.md). The browser forwards it from the
+ * A tool call an MCP App page asked for (ADR 0132). The browser forwards it from the
  * card's bridge; the server resolves the connector for this user and runs it through the approval gate.
  * A page itself cannot reach this route: it has an opaque origin and no session cookie. As a second
  * wall the route takes only a JSON body from this site's own origin.

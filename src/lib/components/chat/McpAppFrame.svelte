@@ -49,7 +49,7 @@
 	import CarbonClose from "~icons/carbon/close";
 
 	/**
-	 * An MCP App page in the tool card (docs/dev/adr-mcp-apps.md): the HTML the server stored when the
+	 * An MCP App page in the tool card (ADR 0132): the HTML the server stored when the
 	 * tool answered, in a sandboxed iframe with an opaque origin and the CSP its resource declared, talking
 	 * to this component through the official `AppBridge`. The page is untrusted: everything it can do is
 	 * one of the handlers below, and a request with no handler is refused.

@@ -10,7 +10,7 @@ import { McpAppError, readUiResource } from "./resource";
 export { MCP_APP_FILE_TOOL };
 
 /**
- * The page a tool linked to (`_meta.ui.resourceUri`), read and kept for the card (docs/dev/adr-mcp-apps.md,
+ * The page a tool linked to (`_meta.ui.resourceUri`), read and kept for the card (ADR 0132,
  * section 4): the reference the message stores, or nothing. **Never throws and never delays the tool's
  * result more than the read itself**: a page that cannot be had (no link, apps blocked, wrong type, too
  * large, the server unreachable) leaves the text result standing, as on a host that has no apps at all.

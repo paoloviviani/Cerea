@@ -111,7 +111,7 @@ export interface Conversation extends Timestamps {
 
 	/**
 	 * Tools an MCP App page may call for the rest of this conversation (`"<server>:<tool>"`): the user's
-	 * own grants from the page's approval card. A separate list on purpose (docs/dev/adr-mcp-apps.md): a
+	 * own grants from the page's approval card. A separate list on purpose (ADR 0132): a
 	 * grant given to the model's call never covers a page's call, and the other way round.
 	 */
 	approvedAppTools?: string[];

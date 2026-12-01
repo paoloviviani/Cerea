@@ -9,7 +9,7 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 
 /**
- * The stored copy of an MCP App page, for the card's reload (docs/dev/adr-mcp-apps.md, section 4). The
+ * The stored copy of an MCP App page, for the card's reload (ADR 0132, section 4). The
  * browser reads it with `fetch` and puts it in a sandboxed iframe's `srcdoc`; it is served as plain text
  * so it is never rendered as a document of this origin. Access is the conversation's owner's, and the
  * connector recorded with the page must still be allowed to show apps.
