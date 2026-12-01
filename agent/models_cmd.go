@@ -154,6 +154,9 @@ func (d *modelsDiff) Summary(path string) string {
 // than a stale one.
 func refreshModels(ctx context.Context, creds *credentials, token func(context.Context) (string, error)) (*modelsDiff, error) {
 	if creds.OpencodeConfig == "" {
+		if e := creds.Engine; e == engineGoose || e == engineVibe {
+			return nil, fmt.Errorf("this machine's engine is %s, which has no opencode.json to refresh (its models are listed from the gateway each time); 'galopin launch opencode' builds its own config for the launch", e)
+		}
 		return nil, fmt.Errorf("the credential file records no opencode.json (enrolled before that was recorded): re-run 'galopin enroll'")
 	}
 	if creds.Gateway == "" {
