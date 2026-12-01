@@ -738,3 +738,23 @@ failure there never fails the Cerea release; rerun the script.
 - Auto-update and signing (needs an Apple developer account); Windows; the embedded terminal.
 - After a take-over the task's page is the user's tab and asks for approval to use: acceptable, or
   should hand-back re-adopt it without asking?
+
+## The app's own pages: look
+
+The header is the profile box (as the title), a segmented group of Browser, galopin and Profiles, and
+an icon button for Open in browser. Icons are the Lucide set the web app uses, inlined as an SVG
+sprite in `desktop/src/renderer/index.html` (the page loads nothing from outside; CSP `img-src` is
+`'self' data:`). Colours, one type scale (24/18/15/13/12 px) and one spacing scale (4 to 32 px) are CSS
+variables at the top of `style.css`, with a dark set. The galopin tab draws one status card per state
+(dot, sentence, one action) and says "Checking this computer" until `galopin:info` answers.
+
+## Screens for design review
+
+`cd desktop && npm run build && xvfb-run -a node scripts/screens.mjs <outdir>` starts the real app
+several times against stand-in servers and saves every screen of the app's own UI as
+`<screen>-<theme>-<WxH>.png` (light and dark, 1440x900 and the 900x560 minimum, scale 2 by default;
+`SCREENS_SCALE=1` for small files). It uses `capturePage`, so the chat and the browser pages (native
+views) are blank; the macOS startup dialogs, the menu-bar icon and the real title bar are not
+captured. It is a dev tool: the only addition to the test hooks is `theme light|dark|system`, which
+exists only in an unpackaged `CEREA_DESKTOP_TEST=1` run. A galopin already running on the computer
+shows up in the galopin tab and prevents the "running" state.

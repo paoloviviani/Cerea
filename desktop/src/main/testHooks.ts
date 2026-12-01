@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import {
 	app,
 	Menu,
+	nativeTheme,
 	session,
 	webContents,
 	type WebContentsView,
@@ -72,6 +73,9 @@ export function testHooks(deps: TestHookDeps): void {
 				}));
 				write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
 			} else if (cmd === "applog") write(`APPLOG ${JSON.stringify(deps.logs())}\n`);
+			else if (cmd.startsWith("theme "))
+				// light, dark or system: the screens script captures every screen in both themes
+				nativeTheme.themeSource = cmd.slice(6) as "light" | "dark" | "system";
 			else if (cmd === "hide") win()?.hide();
 			else if (cmd === "closewindow") win()?.close();
 			else if (cmd === "quit") app.quit();
