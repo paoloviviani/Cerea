@@ -146,6 +146,54 @@ describe("egress proxy: WebSocket upgrades over plain HTTP", () => {
 	});
 });
 
+describe("egress proxy: a client that is reset while the name resolves", () => {
+	it("does not end the proxy, for a tunnel or an upgrade", async () => {
+		const errors: unknown[] = [];
+		const connections: net.Socket[] = [];
+		const target = net.createServer((c) => connections.push(c));
+		const targetPort = await listen(target);
+		const onError = (e: unknown) => errors.push(e);
+		process.on("uncaughtException", onError);
+		const proxy = createEgressProxy({
+			policy: new EgressPolicy(parseEntries(`slow.test:${targetPort}`), []),
+			// the name takes a moment: the client is gone before it resolves
+			resolve: () => new Promise((r) => setTimeout(() => r("127.0.0.1"), 150)),
+			audit: () => {},
+		});
+		const port = await listen(proxy);
+		const reset = (request: string) =>
+			new Promise<void>((resolve) => {
+				const s = net.connect(port, "127.0.0.1", () => {
+					s.write(request);
+					setTimeout(() => {
+						s.resetAndDestroy();
+						resolve();
+					}, 30);
+				});
+				s.on("error", () => {});
+			});
+		try {
+			await reset(
+				`CONNECT slow.test:${targetPort} HTTP/1.1\r\nHost: slow.test:${targetPort}\r\n\r\n`
+			);
+			await reset(
+				"GET http://slow.test:80/x HTTP/1.1\r\nHost: slow.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+			);
+			await new Promise((r) => setTimeout(r, 400));
+			assert.deepEqual(errors, []);
+			// and it still answers
+			const ok = await connectThrough(port, "evil.test:443");
+			assert.equal(ok.status, 403);
+			ok.socket.destroy();
+		} finally {
+			process.off("uncaughtException", onError);
+			proxy.closeAllConnections();
+			proxy.close();
+			target.close();
+		}
+	});
+});
+
 describe("egress proxy", () => {
 	it("tunnels to an allowed destination, refuses all others, and audits both", async () => {
 		const echo = net.createServer((c) => c.on("data", (d) => c.write(`echo:${d}`)));

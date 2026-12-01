@@ -118,6 +118,9 @@ export function createEgressProxy(opts: EgressOptions) {
 	// A WebSocket upgrade over plain HTTP (galopin's machine link to Cerea on a private network): the
 	// request is checked like any other, then the connection is a tunnel after the upstream's 101.
 	server.on("upgrade", async (req, clientSocket: Duplex, head) => {
+		// Before anything is awaited: Node detaches its own error handling from an upgraded socket, and a
+		// client that is reset while the name resolves would otherwise be an uncaught error that ends the proxy.
+		clientSocket.on("error", () => clientSocket.destroy());
 		const fail = (status: number, text: string) => {
 			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
 		};
@@ -132,6 +135,7 @@ export function createEgressProxy(opts: EgressOptions) {
 		const port = Number(target.port || 80);
 		const { decision, address } = await check(target.hostname, port, req.socket.remoteAddress);
 		if (!decision.allow) return fail(403, "Forbidden");
+		if (clientSocket.destroyed) return; // gone while the name resolved: nothing to connect for
 		open++;
 		const upstream = net.connect({ host: address, port, timeout: connectTimeout });
 		let closed = false;
@@ -173,6 +177,7 @@ export function createEgressProxy(opts: EgressOptions) {
 	});
 
 	server.on("connect", async (req, clientSocket, head) => {
+		clientSocket.on("error", () => clientSocket.destroy()); // see the upgrade handler
 		const fail = (status: number, text: string) => {
 			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
 		};
@@ -183,6 +188,7 @@ export function createEgressProxy(opts: EgressOptions) {
 		const port = Number(m[2]);
 		const { decision, address } = await check(host, port, req.socket.remoteAddress);
 		if (!decision.allow) return fail(403, "Forbidden");
+		if (clientSocket.destroyed) return; // gone while the name resolved: nothing to connect for
 		open++;
 		const upstream = net.connect({ host: address, port, timeout: connectTimeout });
 		const done = () => {
