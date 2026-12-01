@@ -1,0 +1,7 @@
+node_modules
+.venv
+ext/puppeteer-core-browser.js
+*.log
+jobs*.txt
+results-calibration
+.playwright-mcp
