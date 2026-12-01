@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"galopin/internal/fsutil"
 	"galopin/internal/policy"
 	"galopin/packaging"
 )
@@ -205,6 +206,8 @@ re-enroll: run 'galopin models refresh'.
 const defaultShimPort = 41871
 
 type enrollOptions struct {
+	// cloud is set by a cloud enrolment (enroll_cloud.go): the grant Cerea gave for a one-time code.
+	cloud *cloudGrant
 	// mode is "agent" or "connectors" (PROTOCOL.md §10.2).
 	connectorsOnly bool
 	engine         string
@@ -746,9 +749,25 @@ func enroll(ctx context.Context, opts *enrollOptions) error {
 		return err
 	}
 
+	return finishEnroll(ctx, opts, issuer, gateway, doc, tokens)
+}
+
+// finishEnroll is everything after the sign-in: the billing group, model discovery, the
+// credential file and the engine's config, the machine's policy and its machine id. A cloud
+// enrolment (enroll_cloud.go) reaches it with the tokens Cerea's one-time exchange gave, never
+// an IdP sign-in.
+func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway string, doc *discovery, tokens *tokenSet) error {
+	connectors := opts.connectorsOnly
+	goose := !connectors && opts.engine == engineGoose
+	vibe := !connectors && opts.engine == engineVibe
+	var err error
 	group := ""
 	if connectors {
 		// No gateway, no billing group.
+	} else if opts.cloud != nil {
+		// A cloud environment follows the user's default billing group, like a machine enrolled with
+		// --default-group; there is no one to ask, and the gateway answers for a user without one.
+		opts.defaultGroup = true
 	} else if opts.defaultGroup {
 		if err := requireDefaultGroup(ctx, gateway, tokens.AccessToken); err != nil {
 			return err
@@ -892,7 +911,14 @@ func enroll(ctx context.Context, opts *enrollOptions) error {
 	// machine appears as a new pending device to confirm, and a machine revoked
 	// in the panel can come back at all (its old id is refused for good).
 	// 'run' keeps its state next to the credentials by default.
-	if _, err := rotateMachineID(filepath.Dir(opts.creds)); err != nil {
+	if opts.cloud != nil {
+		// Cerea named this machine when it minted the code: the same id, so its row is the one
+		// Cerea already holds as paired.
+		_ = os.Remove(filepath.Join(filepath.Dir(opts.creds), revokedMarkerFileName))
+		if err := fsutil.WriteFileAtomic(filepath.Join(filepath.Dir(opts.creds), machineIDFileName), []byte(opts.cloud.MachineID+"\n"), 0o600); err != nil {
+			return fmt.Errorf("recording the machine id: %w", err)
+		}
+	} else if _, err := rotateMachineID(filepath.Dir(opts.creds)); err != nil {
 		return fmt.Errorf("minting a new machine id: %w", err)
 	}
 

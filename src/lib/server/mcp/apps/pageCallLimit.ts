@@ -1,5 +1,5 @@
 /**
- * Rate limit for the tool calls an MCP App page starts (docs/dev/adr-mcp-apps.md, section 3): a page is
+ * Rate limit for the tool calls an MCP App page starts (ADR 0132, section 3): a page is
  * untrusted code and a loop in it must not hammer a connector with the user's credential. In process and
  * per conversation and user, which is the unit a page belongs to. 120 a minute leaves room for an app that
  * saves its work every second through a page-only tool, with a user's clicks on top; a burst of 8 in a

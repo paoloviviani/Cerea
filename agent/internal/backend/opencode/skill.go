@@ -70,6 +70,7 @@ Its **final message is the report**, so ask for the answer there, short and self
 - To steer a running delegate or follow up, ` + "`session_send {target, text}`" + `; its answer comes back the same way. ` + "`session_read {target}`" + ` shows its whole transcript if you need more than the report.
 - ` + "`session_list`" + ` finds sessions and your own task subagents by id; do not guess ids.
 - Keep edits in one place: two sessions must not change the same file at once.
+- When a delegate's report is in and you will not need that session again, ` + "`session_cleanup {target}`" + ` stops and deletes it and what it started. It is irreversible and works only inside your own spawn tree, with no card: keep a session the person may want to open or whose transcript is the deliverable.
 
 ## task subagents
 

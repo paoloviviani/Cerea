@@ -79,7 +79,6 @@
 		"new-domain": m["chat.approval.browse.reason.new-domain"],
 		"unknown-element": m["chat.approval.browse.reason.unknown-element"],
 		"bad-url": m["chat.approval.browse.reason.bad-url"],
-		unclassified: m["chat.approval.browse.reason.unclassified"],
 		"user-tab": m["chat.approval.browse.reason.user-tab"],
 		upload: m["chat.approval.browse.reason.upload"],
 	};

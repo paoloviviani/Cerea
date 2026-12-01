@@ -21,7 +21,12 @@ import type { NestedAgentDeps } from "./nestedAgent";
 const saveBrowserDownloads = vi.hoisted(() => vi.fn());
 vi.mock("$lib/server/browser/downloads", () => ({ saveBrowserDownloads }));
 
-import { BROWSE_TOOL_NAME, createBrowseTool, openAiComplete } from "./browseTool";
+import {
+	BROWSE_TOOL_NAME,
+	createBrowseTool,
+	modelFacingResult,
+	openAiComplete,
+} from "./browseTool";
 import { getEnabledBuiltinTools } from "./index";
 import { SUBAGENT_BUILTIN_TOOLS } from "./delegateTool";
 
@@ -157,11 +162,45 @@ describe("browse: the chat model's tool", () => {
 		);
 		expect("resultText" in out).toBe(true);
 		const body = JSON.parse((out as { resultText: string }).resultText);
-		expect(body).toEqual({
+		expect(body).toMatchObject({
 			result: "The cart total is €120.",
 			data: { total: 120 },
 			final_url: "https://shop.example.com/cart",
 		});
+		// What the browser did comes from its own records, apart from the agent's report.
+		expect(body.trace).toMatchObject({
+			total: 1,
+			failed: 0,
+			omitted: 0,
+			steps: [
+				{
+					n: 1,
+					action: "navigate",
+					detail: "https://shop.example.com/cart",
+					ok: true,
+					title: "Your cart",
+					url: "https://shop.example.com/cart",
+				},
+			],
+		});
+	});
+
+	it("says what a valid output_schema looks like when the caller's is not an object", async () => {
+		const t = build({ script: [answerTurn("x")] });
+		const out = await t.tool.execute({ goal: "read the cart total", output_schema: "{}" }, t.ctx);
+		expect("error" in out).toBe(true);
+		const message = (out as { error: string }).error;
+		expect(message).toContain("must be a JSON Schema object");
+		expect(message).toContain('{"type":"object","properties":');
+		const array = await t.tool.execute({ goal: "read the cart total", output_schema: [] }, t.ctx);
+		expect((array as { error: string }).error).toBe(message);
+	});
+
+	it("tells the chat model to check the summary against the trace", () => {
+		const t = build({ script: [] });
+		const description = t.tool.definition.function.description ?? "";
+		expect(description).toContain("`trace`");
+		expect(description).toContain("trust the trace");
 	});
 
 	it("streams a card that ends done, with the steps it took", async () => {
@@ -532,13 +571,13 @@ describe("browse: the page left open", () => {
 });
 
 describe("browse: the tool description on sites that block anonymous browsers", () => {
-	it("tells the model to suggest signing in to the site in the desktop browser panel, or taking over", () => {
+	it("tells the model to suggest accepting the site's cookies or signing in to the site in the desktop browser panel, or taking over", () => {
 		const description = build({ script: [] }).tool.definition.function.description ?? "";
 		expect(description).toContain(
 			"Some sites (Google services, airlines, shops) block or degrade anonymous automated browsers"
 		);
 		expect(description).toContain(
-			"suggest that the user sign in to it in the desktop browser panel, or take over"
+			"suggest that the user accept the site's cookies or sign in to it in the desktop browser panel, or take over"
 		);
 	});
 });
@@ -1035,5 +1074,30 @@ describe("browse: open_only to another site", () => {
 		expect(out).toEqual({ error: expect.stringContaining("nobody is here to ask") });
 		expect(t.runtime.calls).toEqual([]);
 		void convId;
+	});
+});
+
+describe("modelFacingResult: writes", () => {
+	const base = { result: "Saved.", final_url: "https://x.test/", steps: 3 };
+
+	it("tells the chat model plainly when a write could not be confirmed", () => {
+		const out = modelFacingResult({
+			...base,
+			writes: [{ action: 'Click "Save" on x.test', confirmed: false }],
+		});
+		expect(out.unconfirmed_writes).toMatch(
+			/Not confirmed: Click "Save" on x\.test\..*do not say it was saved/
+		);
+		expect(out.writes).toEqual([{ action: 'Click "Save" on x.test', confirmed: false }]);
+	});
+
+	it("says nothing extra when every write was confirmed, or there was none", () => {
+		expect(
+			modelFacingResult({
+				...base,
+				writes: [{ action: "Click Save", confirmed: true, evidence: "toast" }],
+			}).unconfirmed_writes
+		).toBeUndefined();
+		expect(modelFacingResult(base).unconfirmed_writes).toBeUndefined();
 	});
 });

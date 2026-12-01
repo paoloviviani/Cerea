@@ -177,7 +177,7 @@ again. Keep the old directory until the new stack works.
 | `extractor` | `documents`, `redaction` | the local document reader (Word, Excel, PowerPoint and old `.doc` files, scanned-PDF pages as images; with a [locally built variant](#a-better-document-reader-extractor-options), scans and layouts read as text); `homelab` runs it through `documents`, without redaction |
 | `playwright` | `fetch` | a headless browser for the chat's web fetch. On in the `enterprise` preset; on any other preset, add it later with `./configure --fetch && docker compose up -d`, and remove it with `./configure --no-fetch`. Boxed in: its own `fetch` network shared only with the chat, Chromium's sandbox on, read-only filesystem, no capabilities, limits ([browser](https://paoloviviani.github.io/Cerea/docs/browser/)) |
 | `gotenberg` | `office` | Office files as PDF previews in the chat, and the `convert_document` tool for models (Gotenberg: LibreOffice and Chromium). Off in every preset; add it with `./configure --office-preview && docker compose up -d`, remove it with `--no-office-preview` |
-| `sandbox-manager`, `sandbox-socket-proxy` | `sandbox` | server sandboxes for code execution (ADR 0115): a manager of gVisor sandboxes and the Docker socket proxy it reaches Docker through. Off in every preset; `./configure --sandbox local` adds them (needs the `runsc` runtime registered with Docker), `--sandbox remote` uses a manager on another host (`kit/sandbox/compose.yaml`), `--sandbox off` removes both. See `docs/sandboxes.md` ("Server sandboxes") |
+| `sandbox-manager`, `sandbox-socket-proxy`, `sandbox-egress` | `sandbox` | server sandboxes for code execution (ADR 0115): a manager of gVisor sandboxes, the Docker socket proxy it reaches Docker through, and the egress proxy that is the only way out of a cloud environment (see below). Off in every preset; `./configure --sandbox local` adds them (needs the `runsc` runtime registered with Docker), `--sandbox remote` uses a manager on another host (`kit/sandbox/compose.yaml`), `--sandbox off` removes both. See `docs/sandboxes.md` ("Server sandboxes") |
 | `rustfs` | `rustfs` | RustFS, an S3-compatible object store that holds the chat's files (attachments, generated files, uploads, previews) instead of MongoDB. Off in every preset; add it with `./configure --object-store && docker compose up -d`. A fresh install uses it at once; an existing one keeps its files in MongoDB until they are copied ([Storage](https://paoloviviani.github.io/Cerea/docs/storage/)). Your own S3 works without the profile |
 
 Every service names an image and nothing builds on `up`. `COMPOSE_PROFILES`
@@ -323,6 +323,27 @@ chat must stay responsive while a document is read. `EXTRACTOR_MAX_PAGES`
 document at a time**: a second one waits up to a minute and is then read by the
 default reader (the response's `fallback_reason` says `docling busy`), so a
 large scan delays other Docling uploads, not the stack.
+
+### Cloud environments (`sandbox` profile, off by default)
+
+A user's own hosted galopin with opencode and a headless browser, in a gVisor container this host runs
+(ADR 0130). They appear in the Agents panel as one more computer, with the same approvals and Plan / Ask / Allow.
+
+```
+./configure --sandbox local --cloud-environments on
+./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
+docker compose up -d
+./configure --check      # says whether runsc is registered and what is enabled
+```
+
+- **gVisor is mandatory.** They always run under `runsc`; there is no runc fallback and `SANDBOX_ALLOW_RUNC` does not
+  apply. Without `runsc`, `./configure` leaves them off and the manager refuses to start one.
+- **No network but one door.** A container sits on an internal network whose only other member is `sandbox-egress`, a
+  deny-by-default proxy. It reaches Cerea and the gateway, and only the hosts in `--cloud-egress-allow` (none by default).
+- **No user secret enters it.** Cerea mints a one-time code for the environment; galopin trades it for an
+  environment credential. No identity-provider token, password or session cookie is ever in the container.
+- **Limits** (per environment, set by you), the idle stop and the volume: `.env.example`, `docs/sandboxes.md`.
+- An administrator can turn them off for the deployment in Administration.
 
 ### Server sandboxes (`sandbox` profile)
 

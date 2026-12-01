@@ -54,6 +54,8 @@ export interface DomMeta {
 	href?: string;
 	/** A field's value, never a password's. */
 	value?: string;
+	/** The full length of the value, when it is longer than what the snapshot shows. */
+	valueLength?: number;
 }
 
 export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
@@ -369,8 +371,11 @@ export function itemToken(node: AriaNode, ctx: LayoutContext): string {
 		case "searchbox":
 		case "spinbutton":
 			if (el.inputType && el.inputType !== "text") out += ` type=${el.inputType}`;
-			if (el.value) out += ` value=${quote(el.value)}`;
-			else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
+			if (el.value) {
+				out += ` value=${quote(el.value)}`;
+				if (meta.valueLength !== undefined && meta.valueLength > el.value.length)
+					out += ` (${meta.valueLength} characters in all; extract with this ref reads the whole value)`;
+			} else if (node.placeholder) out += ` placeholder=${quote(clean(node.placeholder, 80))}`;
 			break;
 		case "combobox":
 		case "listbox": {
@@ -506,6 +511,19 @@ export function layout(nodes: AriaChild[], ctx: LayoutContext): Line[] {
 		const header = isHeaderRow(row);
 		const controls: AriaNode[] = [];
 		const parts = cells.map((cell) => cellContent(cell, controls));
+		// A row with several controls (an arrow, a name, an icon button): the first named link is the
+		// row's name, the target that opens the item. Saying so keeps a model from taking an icon
+		// button ("Edit") beside it for the way in.
+		if (!header && controls.length >= 2) {
+			const name = controls.find(
+				(c) => (c.role === "link" || c.role === "clickable") && clean(c.name ?? "", 120)
+			);
+			if (name) {
+				const token = itemToken(name, ctx);
+				const at = parts.findIndex((p) => p.includes(token));
+				if (at >= 0) parts[at] = parts[at].replace(token, `${token} (row name)`);
+			}
+		}
 		push(depth, `${header ? "header" : "row"}: ${parts.join(" | ")}`, row, controls);
 	};
 

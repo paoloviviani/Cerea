@@ -102,6 +102,11 @@ var galopinTools = []toolDef{
 		args: `{ target: { type: "string", description: "The target session id, from session_list; <computerId>:<sessionId> for a session on another computer (always asks the person; the text arrives marked as a peer's)." },` +
 			` text: { type: "string", description: "The message." } }`,
 	}, {
+		name:        "session_cleanup",
+		description: "Stop and delete sessions YOU started (session_spawn, session_committee) and anything they started in turn, once their work is done and reported, so nothing is left running or cluttering the person's list. IRREVERSIBLE: a running turn is stopped, then the session and its transcript are deleted (leaves first, the target last). It needs no card inside your own spawn tree and is refused anywhere else: never yourself, your spawner, a sibling's session or any session you did not start. Delete only when you no longer need the session and its result has reached you. It does not reach sessions on another computer: those are named in the answer to clean up there. The answer lists what was stopped and deleted and what failed. Not available in Plan.",
+		args: `{ target: { type: "string", description: "The session id to clean up, from session_list or the id session_spawn returned: a session you started, or one started below it." },` +
+			` cascade: { type: "boolean", description: "Default true: also clean up what the target started. false refuses when it started any." } }`,
+	}, {
 		name:        "connector_list",
 		description: "List the connectors the person switched on for this session (their name, what they are for, and each tool's name, description and argument schema). They are services outside this machine (Cerea's connectors, run with the person's own sign-ins) and this machine's own connectors. Read-only; asks nothing. Empty unless the person opted this session in. A long list is shortened (argument schemas, then descriptions, are left out) and says so: to see one connector's tools in full pass its id as connector, and a tool name as tool for just that tool; pass \"\" for either to leave it out. Call a tool with connector_call.",
 		args: `{ note: { type: "string", description: "Anything, e.g. why you are listing. Ignored." },` +
@@ -539,6 +544,17 @@ func (b *Backend) SpawnMarks() map[string]backend.SpawnedBy {
 		}
 	}
 	return out
+}
+
+// ForgetSpawnMarks implements backend.ToolHost: a deleted session's overlay
+// entry goes with its marker (mode, model and name were its alone).
+func (b *Backend) ForgetSpawnMarks(ids ...string) {
+	b.overlayMu.Lock()
+	for _, id := range ids {
+		delete(b.overlay, id)
+	}
+	b.overlayMu.Unlock()
+	_ = b.saveOverlay()
 }
 
 // spawnedByFor is one session's marker, nil when it was not spawned.

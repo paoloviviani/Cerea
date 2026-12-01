@@ -65,7 +65,7 @@ const MAX_ARGS_BYTES = 256 * 1024;
 
 /**
  * A tool call started by an MCP App page, run on the server through the same gate as a model's call
- * (docs/dev/adr-mcp-apps.md, section 3): the connector is resolved for this user (never an address or a
+ * (ADR 0132, section 3): the connector is resolved for this user (never an address or a
  * credential from the browser), the tool must belong to it and be visible to apps, a call that needs
  * approval runs only with the user's click (sent by Cerea's own card, which a page cannot reach; a
  * page-only tool needs none), and the rate is limited. The call has no elicitation: there is no turn to park.

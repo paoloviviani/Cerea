@@ -350,6 +350,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	defer auditLog.Close()
 	mc.AttachAudit(auditLog)
 	mc.AttachReportState(stateDir)
+	mc.AttachActivity(stateDir)
 	if d, ok := back.(interface{ DroppedBroadExceptions() []string }); ok {
 		for _, x := range d.DroppedBroadExceptions() {
 			logf("permissions: dropped a saved approval that allowed every edit (%s); it asks again, one file at a time", x)

@@ -204,7 +204,7 @@
 	// Switching conversations swaps the draft rather than carrying it over.
 	let draftKey = $derived(chatDraftKey(page.params.id));
 
-	// A message an MCP App page proposes is a suggestion above the composer (docs/dev/adr-mcp-apps.md): it
+	// A message an MCP App page proposes is a suggestion above the composer (ADR 0132): it
 	// never writes into the draft and never takes the focus. Insert is the user's click.
 	let appSuggestion = $state<{ text: string; from: string } | null>(null);
 	const suggestionAllowed = createSuggestionGate();

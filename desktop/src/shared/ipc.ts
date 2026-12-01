@@ -42,6 +42,8 @@ export interface Calls {
 	"browser:tab": { action: "activate" | "close"; id: string };
 	"browser:nav": { action: "back" | "forward" | "reload" | "home" };
 	"browser:control": { mode: "agent" | "user" };
+	/** The user's "Clear data for this site"; `host` is what the confirmation named (checked against the active tab). */
+	"browser:clear-site": { host: string };
 	"app:open-cerea": undefined;
 	"app:cerea-home": undefined;
 	"app:state": undefined;
@@ -283,6 +285,10 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 			const o = obj(["mode"]);
 			return out({ mode: oneOf(o.mode, ["agent", "user"] as const, "mode") });
 		}
+		case "browser:clear-site": {
+			const o = obj(["host"]);
+			return out({ host: str(o.host, "host", 300) });
+		}
 		default:
 			throw new IpcError("unknown channel");
 	}
@@ -315,6 +321,7 @@ export const CHANNELS: Channel[] = [
 	"browser:tab",
 	"browser:nav",
 	"browser:control",
+	"browser:clear-site",
 	"app:open-cerea",
 	"app:cerea-home",
 	"app:state",

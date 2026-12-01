@@ -356,6 +356,55 @@ describe("between-session tools in an agent transcript", () => {
 		expect(link?.getAttribute("href")).toContain("agent=ses_c");
 	});
 
+	it("reads a cleanup as Cleaned up ‹title› with the list of what was stopped and deleted", async () => {
+		const view = withLinks(
+			tool(
+				"session_cleanup",
+				{ target: "ses_k" },
+				JSON.stringify({
+					target: "ses_k",
+					sessions: [
+						{ sessionId: "ses_g", title: "Grand", stopped: true, deleted: true },
+						{ sessionId: "ses_k", title: "Kid", deleted: true },
+					],
+					remote: ['on Laptop: "Docs" (c:s) not cleaned up from here; clean it up there'],
+				})
+			)
+		);
+		await expect.element(view.getByText("Cleaned up", { exact: true })).toBeVisible();
+		// The session is gone: its title is shown, not linked.
+		expect(view.baseElement.querySelector("[data-testid='session-link']")).toBeNull();
+		const list = view.baseElement.querySelector("[data-testid='cleanup-list']");
+		expect(list?.textContent).toContain("Grand: stopped and deleted");
+		expect(list?.textContent).toContain("Kid: deleted");
+		expect(list?.textContent).toContain("clean it up there");
+		expect(view.baseElement.querySelector("[data-testid='auto-approved-badge']")).toBeNull();
+	});
+
+	it("names what a cleanup could not do", async () => {
+		const partial = withLinks(
+			tool(
+				"session_cleanup",
+				{ target: "ses_k" },
+				JSON.stringify({
+					sessions: [{ sessionId: "ses_k", title: "Kid", failed: "could not delete it: busy" }],
+				})
+			)
+		);
+		await expect.element(partial.getByText("Cleaned up", { exact: true })).toBeVisible();
+		expect(
+			partial.baseElement.querySelector("[data-testid='cleanup-list']")?.textContent
+		).toContain("Kid: not cleaned up (could not delete it: busy)");
+	});
+
+	it("does not say a refused cleanup happened", async () => {
+		const refused = withLinks(
+			tool("session_cleanup", { target: "ses_x" }, "that session is not in your spawn tree")
+		);
+		await expect.element(refused.getByText("Used tool")).toBeVisible();
+		expect(refused.baseElement.querySelector("[data-testid='cleanup-list']")).toBeNull();
+	});
+
 	it("badges a send the machine approved without a card", async () => {
 		const view = withLinks(
 			tool("session_send", { target: "ses_b", text: "hi" }, '{"autoApproved":true}')

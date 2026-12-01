@@ -1,0 +1,367 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"galopin/internal/backend"
+	"galopin/internal/permrules"
+)
+
+// session_cleanup (ADR 0129): an agent stops and deletes the sessions it
+// started, and what they started in turn, so a finished delegation leaves
+// nothing running or cluttering the person's list. Scope is the caller's own
+// spawn tree, read from the persisted spawn markers: never the caller, never
+// an ancestor, never a session another computer started, never anything the
+// caller's line of spawns did not create. Inside the tree no card is raised
+// (the ADR 0099 delegate rule); outside it there is no card that could
+// approve it, only a refusal. The machine owner's local Deny of the agents
+// class and the Plan word still refuse, through the same decision function.
+
+// remoteKid is a session this machine's agent started on another computer
+// (ADR 0121). The relay carries no cancel or delete (see cleanup), so the
+// record exists only to name it in a cleanup's report.
+type remoteKid struct {
+	ComputerID string `json:"computerId"`
+	Computer   string `json:"computer,omitempty"`
+	SessionID  string `json:"sessionId"`
+	Title      string `json:"title,omitempty"`
+}
+
+// noteRemoteKid records a session a spawner started on another computer.
+func (at *agentTools) noteRemoteKid(spawner string, kid remoteKid) {
+	rs := at.reports
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for _, k := range rs.RemoteKids[spawner] {
+		if k.ComputerID == kid.ComputerID && k.SessionID == kid.SessionID {
+			return
+		}
+	}
+	rs.RemoteKids[spawner] = append(rs.RemoteKids[spawner], kid)
+	rs.saveLocked()
+}
+
+// spawnChildren maps each session to the sessions it spawned on this machine.
+// A marker with ComputerID set was written for a session another computer
+// started: its SessionID is a session there, so it is nobody's child here.
+func spawnChildren(marks map[string]backend.SpawnedBy) map[string][]string {
+	kids := map[string][]string{}
+	for id, m := range marks {
+		if m.ComputerID != "" || m.SessionID == "" {
+			continue
+		}
+		kids[m.SessionID] = append(kids[m.SessionID], id)
+	}
+	for k := range kids {
+		sort.Strings(kids[k])
+	}
+	return kids
+}
+
+// spawnPostOrder lists root's descendants depth-first, children before their
+// parent, ending with root itself. root is a session below the caller; the
+// caller is never reached (seed), and a session is visited once, so a marker
+// cycle cannot loop or revisit.
+func spawnPostOrder(kids map[string][]string, root string, seed ...string) []string {
+	seen := map[string]bool{root: true}
+	for _, s := range seed {
+		seen[s] = true
+	}
+	var out []string
+	var walk func(id string)
+	walk = func(id string) {
+		for _, c := range kids[id] {
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			walk(c)
+		}
+		out = append(out, id)
+	}
+	walk(root)
+	return out
+}
+
+// inSpawnTree reports whether target sits strictly below caller through local
+// spawn markers. Cycle-safe.
+func (at *agentTools) inSpawnTree(caller, target string) bool {
+	if caller == "" || target == "" || caller == target {
+		return false
+	}
+	kids := spawnChildren(at.host.SpawnMarks())
+	for _, id := range spawnPostOrder(kids, caller) {
+		if id == target && id != caller {
+			return true
+		}
+	}
+	return false
+}
+
+// isSpawnAncestor reports whether target is one of caller's own spawners,
+// near or far, following local markers (cycle-safe).
+func isSpawnAncestor(marks map[string]backend.SpawnedBy, caller, target string) bool {
+	seen := map[string]bool{caller: true}
+	for id := caller; ; {
+		m, ok := marks[id]
+		if !ok || m.ComputerID != "" || m.SessionID == "" {
+			return false
+		}
+		if m.SessionID == target {
+			return true
+		}
+		if seen[m.SessionID] {
+			return false
+		}
+		seen[m.SessionID] = true
+		id = m.SessionID
+	}
+}
+
+type cleanupOutcome struct {
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title,omitempty"`
+	// Stopped: a running turn was cancelled first.
+	Stopped bool `json:"stopped,omitempty"`
+	// Deleted: the session is gone (also when it already was).
+	Deleted bool   `json:"deleted,omitempty"`
+	Failed  string `json:"failed,omitempty"`
+	// Skipped says why a session was left alone: one of its own spawns failed,
+	// so deleting it would orphan that one.
+	Skipped string `json:"skipped,omitempty"`
+}
+
+// cleanup implements session_cleanup; the second result is the target id for
+// the audit row.
+func (at *agentTools) cleanup(ctx context.Context, tc *toolCaller, call backend.ToolCall) (string, string, error) {
+	m, err := decodeObject(call.Args, "the arguments", "target", "cascade")
+	if err != nil {
+		return "", "", err
+	}
+	var target string
+	if v, ok := m["target"]; ok && json.Unmarshal(v, &target) != nil {
+		return "", "", refuse("target must be a string")
+	}
+	target = strings.TrimSpace(target)
+	cascade := true
+	if v, ok := m["cascade"]; ok && string(v) != "null" {
+		if json.Unmarshal(v, &cascade) != nil {
+			return "", "", refuse("cascade must be true or false")
+		}
+	}
+	if target == "" {
+		return "", "", refuse("target is required (a session id from session_list)")
+	}
+	// A session on another computer is outside what this tool can reach: the
+	// relay has no cancel or delete (ADR 0129), and no card could approve one.
+	if computerID, sessionID, remote := parseRemoteTarget(target); remote {
+		return "", target, refuse("a session on another computer (%s:%s) cannot be cleaned up from here; clean it up there", computerID, sessionID)
+	}
+	caller := tc.session.ID
+	if target == caller {
+		return "", target, refuse("you cannot clean up yourself; end your turn and let the person or your spawner remove this session")
+	}
+	marks := at.host.SpawnMarks()
+	if isSpawnAncestor(marks, caller, target) {
+		return "", target, refuse("that session started you (or started one that did): only sessions you started, and what they started, can be cleaned up")
+	}
+	kids := spawnChildren(marks)
+	order := spawnPostOrder(kids, target, caller)
+	if !at.inSpawnTree(caller, target) {
+		return "", target, refuse("that session is not in your spawn tree: only sessions you started with session_spawn or session_committee, and what they started, can be cleaned up")
+	}
+	// The one decision function, with the spawn tree as the delegate relation:
+	// a machine Deny of the agents class and the Plan word refuse; the tree
+	// frees the call. Anything that is not a plain allow is a refusal here,
+	// never a card: a delete is not something a card is offered for.
+	act, err := at.grantFor(ctx, tc, "session_cleanup", target)
+	if err != nil {
+		return "", target, err
+	}
+	if act != permrules.Allow {
+		return "", target, refuse("session_cleanup runs only inside your own spawn tree and raises no approval card")
+	}
+	if !cascade && len(order) > 1 {
+		return "", target, refuse("that session has %d session(s) it started: pass cascade:true to clean those up with it, or clean them up first", len(order)-1)
+	}
+	at.mc.audit.agentTool("session_cleanup", caller, target, "allow", "own spawn tree")
+
+	// Track what the backend lists, so a galopin restarted since the spawns
+	// still addresses them, and learn which are already gone.
+	all, err := at.allSessions(ctx)
+	if err != nil {
+		return "", target, err
+	}
+	byID := map[string]backend.Session{}
+	for _, l := range all {
+		byID[l.s.ID] = l.s
+	}
+
+	var outcomes []cleanupOutcome
+	failedBelow := map[string]string{} // parent -> a child of it that failed
+	var gone []string
+	for _, id := range order {
+		o := cleanupOutcome{SessionID: id}
+		s, listed := byID[id]
+		o.Title = s.Title
+		if o.Title == "" {
+			o.Title = marks[id].Title
+		}
+		parent := marks[id].SessionID
+		if child, bad := failedBelow[id]; bad {
+			o.Skipped = fmt.Sprintf("not deleted: its session %s could not be cleaned up", child)
+			outcomes = append(outcomes, o)
+			failedBelow[parent] = id
+			continue
+		}
+		if !listed {
+			// Already deleted or archived by a person: nothing to stop or
+			// delete, only the bookkeeping.
+			o.Deleted = true
+			gone = append(gone, id)
+			outcomes = append(outcomes, o)
+			continue
+		}
+		status := s.Status
+		if st, ok := at.mc.mat.Status(id); ok && st != "" {
+			status = st
+		}
+		if status != backend.StatusIdle {
+			raw, _ := json.Marshal(map[string]string{"sessionId": id})
+			if _, operr := at.mc.opSessionCancel(ctx, raw); operr != nil {
+				o.Failed = "could not stop its running turn: " + operr.Message
+				outcomes = append(outcomes, o)
+				failedBelow[parent] = id
+				continue
+			}
+			o.Stopped = true
+		}
+		raw, _ := json.Marshal(map[string]string{"sessionId": id})
+		if _, operr := at.mc.opSessionDelete(ctx, raw); operr != nil {
+			o.Failed = "could not delete it: " + operr.Message
+			outcomes = append(outcomes, o)
+			failedBelow[parent] = id
+			continue
+		}
+		o.Deleted = true
+		gone = append(gone, id)
+		outcomes = append(outcomes, o)
+	}
+	// Read before the bookkeeping below drops them. Sessions this tree started on other computers: the relay cannot carry a
+	// cancel or delete, so they are named, not skipped silently.
+	var remote []remoteKid
+	at.reports.mu.Lock()
+	for _, id := range order {
+		remote = append(remote, at.reports.RemoteKids[id]...)
+	}
+	at.reports.mu.Unlock()
+
+	if len(gone) > 0 {
+		at.host.ForgetSpawnMarks(gone...)
+		at.forgetSessions(gone)
+	}
+
+	stopped, deleted, failed := 0, 0, 0
+	for _, o := range outcomes {
+		if o.Stopped {
+			stopped++
+		}
+		if o.Deleted {
+			deleted++
+		}
+		if o.Failed != "" || o.Skipped != "" {
+			failed++
+		}
+	}
+	res := map[string]any{"target": target, "sessions": outcomes, "stopped": stopped, "deleted": deleted, "failed": failed}
+	if len(remote) > 0 {
+		var notes []string
+		for _, k := range remote {
+			where := k.Computer
+			if where == "" {
+				where = "computer " + k.ComputerID
+			}
+			name := k.Title
+			if name == "" {
+				name = k.SessionID
+			}
+			notes = append(notes, fmt.Sprintf("on %s: %q (%s:%s) not cleaned up from here; clean it up there", where, name, k.ComputerID, k.SessionID))
+		}
+		res["remote"] = notes
+	}
+	at.mu.Lock()
+	at.doneDetail = fmt.Sprintf("deleted %d, stopped %d, failed %d, remote %d", deleted, stopped, failed, len(remote))
+	at.mu.Unlock()
+	body, _ := json.Marshal(res)
+	if failed > 0 {
+		// The report is the answer either way; the audit row says it was not
+		// whole. A refusal would hide which sessions did go.
+		at.mu.Lock()
+		at.doneDetail += " (incomplete)"
+		at.mu.Unlock()
+	}
+	return string(body), target, nil
+}
+
+// forgetSessions drops what the delegate and report machinery holds for
+// sessions that are gone: their delegate records, reports still queued from
+// them or for them, committee seats and cancellation notes, so nothing is
+// delivered to a spawner about, or to, a session that no longer exists.
+func (at *agentTools) forgetSessions(ids []string) {
+	gone := map[string]bool{}
+	for _, id := range ids {
+		gone[id] = true
+	}
+	rs := at.reports
+	rs.mu.Lock()
+	for id := range gone {
+		delete(rs.Delegates, id)
+		delete(rs.Queue, id)
+		delete(rs.CancelNoted, id)
+		delete(rs.Held, id)
+		delete(rs.holds, id)
+		delete(rs.retries, id)
+		delete(rs.cancelling, id)
+		delete(rs.RemoteKids, id)
+	}
+	for spawner, items := range rs.Queue {
+		kept := items[:0]
+		for _, it := range items {
+			if !gone[it.Delegate] {
+				kept = append(kept, it)
+			}
+		}
+		if len(kept) == 0 {
+			delete(rs.Queue, spawner)
+		} else {
+			rs.Queue[spawner] = kept
+		}
+	}
+	var closeNow []string
+	for gid, g := range rs.Groups {
+		members := g.Members[:0]
+		for _, m := range g.Members {
+			if gone[m.ID] {
+				delete(g.Results, m.ID)
+				continue
+			}
+			members = append(members, m)
+		}
+		g.Members = members
+		switch {
+		case gone[g.Spawner] || (len(members) == 0 && g.Sealed):
+			delete(rs.Groups, gid)
+		case g.complete():
+			closeNow = append(closeNow, gid)
+		}
+	}
+	rs.saveLocked()
+	rs.mu.Unlock()
+	for _, gid := range closeNow {
+		at.closeGroup(gid, false)
+	}
+}

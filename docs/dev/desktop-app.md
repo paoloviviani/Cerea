@@ -163,7 +163,7 @@ Mac a click shows the menu; on Windows and Linux a click opens the window.
 
 ### Tray-only mode, and no background service on a desktop
 
-The decision and its alternatives are ADR 0124 (`adr-0124-desktop-only-runtime.md`); this is how
+The decision and its alternatives are ADR 0124 (in ai-stack); this is how
 the app does it.
 
 - **Closing the window never quits while the tray icon exists** (`quitWhenAllWindowsClosed` in
@@ -458,12 +458,13 @@ is reported (or after 2 s). The log line for the death is unchanged (`processGon
 
 Google Flights failed in the panel until the user signed in to Google there: Google blocks
 anonymous automated browsers. The app does **no fingerprint evasion of any kind** (no
-`navigator.webdriver` faking, no user-agent or client-hint changes, no stealth scripts, no fake
+`navigator.webdriver` faking, no client-hint or navigator changes, no user-agent change beyond dropping the `Electron/x.y.z`
+token (below), no stealth scripts, no fake
 `window.chrome`); `browser-runtime/test/blocked.test.ts` scans the runtime's sources for those.
 What it does is tell the truth, in two layers:
 
-- **Layer 1, words.** The `browse` tool's description says to suggest signing in to the site in
-  the desktop browser panel, or taking over, when a site refuses; the panel shows the same message
+- **Layer 1, words.** The `browse` tool's description says to suggest accepting the site's cookies or
+  signing in to the site in the desktop browser panel, or taking over, when a site refuses; the panel shows the same message
   once per profile (`Profile.panelNoteSeen`, `AppState.panel.note`, the `panel:note-dismiss`
   channel, `#panel-note`), until "Got it" is pressed.
 - **Layer 2, a structured field.** The runtime's snapshot and diff carry an optional
@@ -474,6 +475,28 @@ What it does is tell the truth, in two layers:
   returns the hint in `BrowseResult.hint`, which the chat model passes on. No ADR: an additive
   optional field (the contract's rule is that an older reader strips it), with no change to a
   security boundary or an approval.
+
+### The panel's user agent and "Clear data for this site"
+
+- **User agent.** `BrowserPanel`'s constructor sets the panel partition's user agent to Electron's
+  own default with the `Electron/x.y.z` token removed (`src/main/panelUserAgent.ts`, derived from
+  `session.getUserAgent()` at run time, tested). Some sites turn away that token. It is on the
+  session, so tabs, popups, `navigator.userAgent` and the `User-Agent` header agree; the Cerea
+  window's session keeps the default. `cerea-desktop/<version>` and `Chrome/<version>` stay, so the
+  string still names the app, and nothing else (Chrome version, platform, client hints, navigator)
+  is touched: this is not evasion and must not become it. The smoke test checks the page, its popup
+  and the request header. (`Browser.getVersion` in `cdpBridge.ts` is the runtime's own string and is
+  never sent to pages.)
+- **Clear data for this site.** The panel toolbar's bin button opens an inline confirmation naming
+  the site; Clear sends `browser:clear-site {host}` and `BrowserPanel.clearActiveSiteData` acts on
+  the active tab's site in this profile's panel session only: `clearData` for the origin (cookies,
+  localStorage, IndexedDB, service workers, HTTP cache, file systems, WebSQL), cache storage,
+  `sessionStorage` of every tab on that origin, and the cookies whose domain is the host or a parent
+  of it (`siteData.ts`: no public-suffix list needed, a browser never stores a cookie on one;
+  IP addresses and `localhost` match exactly). The `host` the confirmation named must still be the
+  active tab's host, else nothing happens. Then the tab reloads. It is the user's action: an IPC
+  channel from the app's own UI, not a bridge or runtime tool, and available while a task holds the
+  tab.
 
 ## The chat drives the panel directly: the window browser (ADR 0122)
 

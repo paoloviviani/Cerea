@@ -812,12 +812,12 @@ describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 		expect(img?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
 	});
 
-	it("shows the page URL, and a reason for a button it could not read", () => {
+	it("shows the page URL, and the reason for an element it could not read", () => {
 		const { baseElement } = render(ToolApprovalCard, {
 			conversationId: "c1",
 			request: browseRequest({
 				url: "https://shop.example.com/cart",
-				reason: "unclassified",
+				reason: "unknown-element",
 				screenshot: undefined,
 			}),
 		});
@@ -826,7 +826,7 @@ describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 		);
 		expect(
 			baseElement.querySelector('[data-testid="browse-approval-reason"]')?.textContent
-		).toContain("could not tell what this button does");
+		).toContain("could not tell what it does");
 	});
 
 	it("offers allow and deny, and no standing grant", () => {
@@ -844,7 +844,7 @@ describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 	it("offers 'Allow on this site for this chat' only for an ask that allows it", async () => {
 		const { baseElement, getByRole } = render(ToolApprovalCard, {
 			conversationId: "c1",
-			request: browseRequest({ screenshot: undefined, reason: "unclassified", siteScope: true }),
+			request: browseRequest({ screenshot: undefined, reason: "unknown-element", siteScope: true }),
 		});
 		const labels = [...baseElement.querySelectorAll("button")].map((b) => b.textContent?.trim());
 		expect(labels).toContain("Allow this action");

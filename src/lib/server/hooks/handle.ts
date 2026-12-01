@@ -66,7 +66,30 @@ const PUBLIC_ROUTES = new Set(["/galopin/[file]", "/manifest.webmanifest"]);
  * login wall rather than widened to fit it. Matched by route id: nothing
  * else under `/internal/*` inherits this by accident.
  */
-const INTERNAL_SERVICE_ROUTES = new Set(["/internal/erasure", "/internal/erasure/preview"]);
+/**
+ * The three calls a cloud environment's galopin makes (ADR 0130): the one-time enrolment, the
+ * OAuth-shaped token grant and its revocation. They carry no session; each authenticates by the
+ * secret in its own body (a one-time code, the environment's credential), so they are exempt from
+ * the login wall like the gateway's service calls.
+ */
+const CLOUD_ENV_ROUTES = new Set([
+	"/api/v2/code/cloud/enrol",
+	"/api/v2/code/cloud/token",
+	"/api/v2/code/cloud/revoke",
+]);
+
+/**
+ * Of those, the two that speak OAuth (RFC 6749 §4.1.3, RFC 7009) take form-encoded bodies. No cookie
+ * and no ambient credential rides these requests, so the cross-site form check, which exists to
+ * stop a browser spending a signed-in session, has nothing to protect on them.
+ */
+const OAUTH_FORM_ROUTES = new Set(["/api/v2/code/cloud/token", "/api/v2/code/cloud/revoke"]);
+
+const INTERNAL_SERVICE_ROUTES = new Set([
+	"/internal/erasure",
+	"/internal/erasure/preview",
+	...CLOUD_ENV_ROUTES,
+]);
 
 /**
  * The login wall's allow-list: every route a signed-out visitor may GET when a
@@ -382,7 +405,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				"text/plain",
 			];
 
-			if (event.request.method === "POST") {
+			if (event.request.method === "POST" && !OAUTH_FORM_ROUTES.has(event.route.id ?? "")) {
 				if (nativeFormContentTypes.includes(requestContentType)) {
 					const origin = event.request.headers.get("origin");
 
@@ -442,6 +465,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					const allowed =
 						type === "application/json" ||
 						type === "multipart/form-data" ||
+						(OAUTH_FORM_ROUTES.has(event.route.id ?? "") &&
+							type === "application/x-www-form-urlencoded") ||
 						(isUploadChunkPath &&
 							event.request.method === "POST" &&
 							type === "application/octet-stream");

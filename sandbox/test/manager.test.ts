@@ -6,6 +6,7 @@ import { MemoryAudit } from "../src/manager/audit.ts";
 import { ConfigError, loadConfig } from "../src/manager/config.ts";
 import { execContainerSpec, reservationBytes } from "../src/manager/spec.ts";
 import { LeaseManager, type UsageRecord } from "../src/manager/leases.ts";
+import { MachineManager } from "../src/manager/machines.ts";
 import { BadPath, workspaceDir, workspacePath } from "../src/manager/paths.ts";
 import { HttpError } from "../src/shared/http.ts";
 import { FakeDocker, TOKEN, testConfig } from "./fakes.ts";
@@ -16,11 +17,12 @@ function setup(extra: Record<string, string> = {}, now = () => Date.now()) {
 	const usage: UsageRecord[] = [];
 	const config = testConfig(extra);
 	const leases = new LeaseManager({ config, docker, audit, now, usageSink: (u) => usage.push(u) });
-	return { docker, audit, usage, config, leases };
+	const machines = new MachineManager({ config, docker, audit, now });
+	return { docker, audit, usage, config, leases, machines };
 }
 
 async function serve(s: ReturnType<typeof setup>) {
-	const server = createApi(s.config, s.leases);
+	const server = createApi(s.config, s.leases, s.machines);
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	const call = (
@@ -386,24 +388,6 @@ describe("API", () => {
 		}
 	});
 
-	it("refuses machine leases: disabled, then not built", async () => {
-		const off = await serve(setup());
-		const on = await serve(setup({ SANDBOX_MACHINES_ENABLED: "true" }));
-		try {
-			assert.equal(
-				(await off.call("POST", "/v1/leases", { kind: "machine", owner: "u" })).status,
-				403
-			);
-			assert.equal(
-				(await on.call("POST", "/v1/leases", { kind: "machine", owner: "u" })).status,
-				501
-			);
-		} finally {
-			off.close();
-			on.close();
-		}
-	});
-
 	it("scopes a lease to its owner when the caller names one", async () => {
 		const s = setup();
 		const lease = await s.leases.create({ kind: "exec", owner: "alice" });
@@ -706,7 +690,15 @@ describe("quotas and accounting", () => {
 				audit: new MemoryAudit(),
 				requireSweep: true,
 			});
-			const server = createApi(testConfig(), leases);
+			const server = createApi(
+				testConfig(),
+				leases,
+				new MachineManager({
+					config: testConfig(),
+					docker: new FakeDocker(),
+					audit: new MemoryAudit(),
+				})
+			);
 			await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 			const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/health`;
 			const sweep = async () => ((await (await fetch(url)).json()) as { sweep: string }).sweep;

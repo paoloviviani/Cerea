@@ -71,6 +71,10 @@ type reportState struct {
 	CancelNoted map[string]string `json:"cancelNoted,omitempty"`
 	// Groups: open committees (agenttools_committee.go).
 	Groups map[string]*groupRec `json:"groups,omitempty"`
+	// RemoteKids: spawner session -> the sessions it started on ANOTHER
+	// computer (ADR 0121). They report nowhere and carry no local marker, so
+	// this is the only record session_cleanup (ADR 0129) has of them.
+	RemoteKids map[string][]remoteKid `json:"remoteKids,omitempty"`
 	// Held: session -> cancellation notes that wait for the person's next
 	// prompt there (the person stopped the turn; galopin must not wake the
 	// agent again on its own).
@@ -85,7 +89,7 @@ type reportState struct {
 
 func newReportState() *reportState {
 	return &reportState{Delegates: map[string]*delegateRec{}, Queue: map[string][]reportItem{}, holds: map[string]*hold{}, retries: map[string]int{},
-		CancelNoted: map[string]string{}, Groups: map[string]*groupRec{}, Held: map[string][]string{}, cancelling: map[string][]cancelledTask{}}
+		CancelNoted: map[string]string{}, Groups: map[string]*groupRec{}, RemoteKids: map[string][]remoteKid{}, Held: map[string][]string{}, cancelling: map[string][]cancelledTask{}}
 }
 
 // attachState persists the state in dir and loads what an earlier process
@@ -107,6 +111,7 @@ func (at *agentTools) attachState(dir string) {
 		CancelNoted map[string]string       `json:"cancelNoted"`
 		Held        map[string][]string     `json:"held"`
 		Groups      map[string]*groupRec    `json:"groups"`
+		RemoteKids  map[string][]remoteKid  `json:"remoteKids"`
 	}
 	if json.Unmarshal(body, &disk) != nil {
 		return
@@ -122,6 +127,9 @@ func (at *agentTools) attachState(dir string) {
 	}
 	if disk.Held != nil {
 		rs.Held = disk.Held
+	}
+	if disk.RemoteKids != nil {
+		rs.RemoteKids = disk.RemoteKids
 	}
 	if disk.Groups != nil {
 		rs.Groups = disk.Groups
@@ -144,7 +152,8 @@ func (rs *reportState) saveLocked() {
 		CancelNoted map[string]string       `json:"cancelNoted,omitempty"`
 		Held        map[string][]string     `json:"held,omitempty"`
 		Groups      map[string]*groupRec    `json:"groups,omitempty"`
-	}{rs.Delegates, rs.Queue, rs.CancelNoted, rs.Held, rs.Groups})
+		RemoteKids  map[string][]remoteKid  `json:"remoteKids,omitempty"`
+	}{rs.Delegates, rs.Queue, rs.CancelNoted, rs.Held, rs.Groups, rs.RemoteKids})
 	if err != nil {
 		return
 	}
@@ -506,6 +515,7 @@ func (at *agentTools) recover(ctx context.Context) {
 // observeEvent feeds the report-back observer; a no-op when the agent tools
 // are not installed. (run.go's forwardEvents calls it for every envelope.)
 func (mc *machine) observeEvent(env sessions.Envelope) {
+	mc.activity.touch() // an agent working is activity, whoever started it
 	if mc.agentTools != nil {
 		mc.agentTools.observe(env)
 	}

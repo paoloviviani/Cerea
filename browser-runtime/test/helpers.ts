@@ -80,6 +80,8 @@ export async function rig(
 	options: {
 		maxSnapshotChars?: number;
 		actionBudgetMs?: number;
+		/** The most a settle waits (0 turns the settle off, the behaviour before the fix). */
+		settleCapMs?: number;
 		keptTtlMs?: number;
 		lentTtlMs?: number;
 		lentMaxMs?: number;
@@ -99,6 +101,7 @@ export async function rig(
 	const session = new BrowserSession({
 		stateDir,
 		actionBudgetMs: options.actionBudgetMs,
+		settleCapMs: options.settleCapMs,
 		keptTtlMs: options.keptTtlMs,
 		lentTtlMs: options.lentTtlMs,
 		lentMaxMs: options.lentMaxMs,

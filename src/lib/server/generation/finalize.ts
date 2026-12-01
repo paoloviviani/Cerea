@@ -1,6 +1,7 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
+import { recordInterruptedCalls } from "$lib/server/textGeneration/utils/interruptedCalls";
 
 export interface ActiveRun {
 	conversationId: ObjectId;
@@ -25,7 +26,8 @@ export function unregisterActiveRun(generationId: string): void {
 // wins the claim; mark the message only on that win.
 export async function markGenerationInterrupted(
 	generationId: string,
-	run: ActiveRun
+	run: ActiveRun,
+	reason = "the server running the turn stopped responding (a restart or a crash)"
 ): Promise<void> {
 	const now = new Date();
 	const claim = await collections.generations.updateOne(
@@ -43,6 +45,26 @@ export async function markGenerationInterrupted(
 		},
 		{ $set: { "messages.$.interrupted": true, "messages.$.updatedAt": now, updatedAt: now } }
 	);
+	// A tool call that was running died with the run: record why, so the next turn does not read a
+	// bare "interrupted" and the log names the conversation and the reason.
+	try {
+		const conv = await collections.conversations.findOne(
+			{ _id: run.conversationId, "messages.id": run.messageId },
+			{ projection: { "messages.$": 1 } }
+		);
+		const cut = recordInterruptedCalls(conv?.messages?.[0]?.updates ?? [], reason, {
+			conversationId: run.conversationId.toString(),
+			where: "generation finalizer",
+		});
+		if (cut.length > 0) {
+			await collections.conversations.updateOne(
+				{ _id: run.conversationId, "messages.id": run.messageId },
+				{ $push: { "messages.$.updates": { $each: cut } } } as never
+			);
+		}
+	} catch (err) {
+		logger.error({ err, generationId }, "[generation] failed to record cut tool calls");
+	}
 	// Nothing is left to poll these, so leaving them pending invites an answer into the void.
 	// Scoped by conversation as well: `generationId` is client-chosen, so on its own it would
 	// let a caller close a prompt belonging to a chat this run has nothing to do with.
@@ -62,7 +84,11 @@ export async function finalizeActiveRunsOnExit(): Promise<void> {
 	logger.info({ count: runs.length }, "[generation] finalizing in-flight runs on shutdown");
 	await Promise.all(
 		runs.map(([generationId, run]) =>
-			markGenerationInterrupted(generationId, run).catch((err) =>
+			markGenerationInterrupted(
+				generationId,
+				run,
+				"the server was shutting down (a restart or an update) while the call ran"
+			).catch((err) =>
 				logger.error({ err, generationId }, "[generation] failed to finalize run on shutdown")
 			)
 		)

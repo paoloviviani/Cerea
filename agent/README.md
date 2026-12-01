@@ -400,6 +400,13 @@ PATH` may only remove from it.
   per-session coordination grant any more: `session.grantCoordination` is a
   deprecated no-op that older Cerea versions may still call. Every read, send and spawn is a
   row in `audit.log`, never the text. See [PROTOCOL.md](PROTOCOL.md) §6.
+  `session_cleanup {target, cascade?}` (ADR 0129) stops and deletes a session the
+  caller started and, by default, what that session started, leaves first. It
+  is irreversible, needs no card inside the caller's own spawn tree and is
+  refused everywhere else (never the caller, its spawner, a sibling's spawn or a
+  session another computer started); a local `--deny agents` and Plan refuse it
+  too. Sessions it started on another computer are named in its answer, not
+  deleted: the relay carries no delete.
 - **Schedule tools** (installed with the agent tools): `schedule_list`,
   `schedule_create`, `schedule_update` and `schedule_delete` let a session's
   model manage its owner's scheduled actions on this machine, through Cerea
@@ -479,6 +486,40 @@ that galopin starts when the chat opens it. Just before it starts, galopin fetch
 device's approval key with the machine call `browser.key` (PROTOCOL.md §10.7) and writes it
 0600 to `<state dir>/browser/key`; the runtime verifies Cerea's signed approvals with it.
 Nothing is installed system-wide. See `docs/browser-runtime.md`.
+
+## opencode's stderr in the log
+
+galopin keeps the last 8 KB (40 lines) of each `opencode serve` process's
+stderr and writes that tail to its log, at warning level with the exit status
+and the port it tried, only when opencode exits without being asked to (it
+never became healthy, or it crashed). Nothing is logged while opencode runs.
+Before logging, the tail is stripped of the secret values galopin gave the
+process (server password, tool relay token), Authorization headers, bearer
+tokens, `token=`/`password=`/`api_key=` pairs and common token shapes. If
+opencode dies because its port is taken, galopin picks another port and
+retries.
+
+## Hosted environments: `galopin cloud-enroll` (ADR 0130)
+
+A cloud environment is galopin in a gVisor container Cerea's sandbox manager runs for one user
+(`Dockerfile.hosted`, the `galopin-hosted` image). Nobody can sign in there, and an identity-provider
+refresh token must not be in it, so it enrols differently:
+
+```
+GALOPIN_ENROL_CODE=cenrol_… GALOPIN_CEREA_URL=http://chat:3000/chat galopin cloud-enroll
+```
+
+The code is one-time and ten minutes long, minted by Cerea for that user and that environment. The command
+removes it from its own environment as soon as it reads it (so opencode and the commands it runs never inherit
+it), trades it at `POST /api/v2/code/cloud/enrol` and writes `credentials.json` with Cerea's own credential
+as the "refresh token" and Cerea's `/api/v2/code/cloud/token` as the "token endpoint". Everything else is the
+ordinary machine: the refresh code, the shim, the link and the gateway path run unchanged against that
+endpoint, which answers with short-lived access tokens. The machine id is the one Cerea named, so the machine
+is already paired. Cerea's address must be https, or http inside a private network (a service name or a private
+address); `--code-file` reads the code from a file, never from an argument.
+
+The activity file (`<state>/activity`) is touched when someone acts on the machine (a prompt, a command, a
+terminal, a running turn; never a listing). The sandbox manager reads its mtime to stop an idle environment.
 
 ## State directory
 

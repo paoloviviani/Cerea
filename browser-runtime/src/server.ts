@@ -1,5 +1,5 @@
 /**
- * The MCP surface: six tools (`snapshot`, `diff`, `act`, `extract`, `screenshot`, `download`) over
+ * The MCP surface: the tools (`snapshot`, `diff`, `act`, `extract`, `query`, `screenshot`, `download`) over
  * stdio or Streamable HTTP. Arguments and results are JSON, as `structuredContent` and as one JSON
  * text block; `screenshot` returns an MCP image block. Tool errors are results with `isError`, never
  * protocol errors, so the model can read them and carry on.
@@ -22,7 +22,14 @@ import {
 	boundSnapshot,
 	wire,
 } from "./budget.ts";
-import { asObject, parseActions, parseApprovals, parseExtract, parseScreenshot } from "./args.ts";
+import {
+	asObject,
+	parseActions,
+	parseApprovals,
+	parseExtract,
+	parseQuery,
+	parseScreenshot,
+} from "./args.ts";
 import { ToolError } from "./errors.ts";
 import { clean } from "./sanitize.ts";
 import type { BrowserSession } from "./session.ts";
@@ -104,11 +111,33 @@ export const TOOLS = [
 		},
 	},
 	{
-		name: "screenshot",
-		description: "A PNG of the viewport, or of one element by ref.",
+		name: "query",
+		description:
+			"Read elements by CSS selector, without running any script of yours in the page: for each match its text, value (a field's whole value up to 2000 characters, never a password's or a hidden field's), key attributes (href, name, type, id, title, placeholder, role, maxlength, aria-*) and its ref when the snapshot lists it (a click or fill target; otherwise `inside` names the nearest listed element). A read: up to 50 matches. Act on what it finds through act, which is classified and approved as usual.",
 		inputSchema: {
 			type: "object",
-			properties: { ref: { type: "string" }, format: { type: "string", enum: ["png", "jpeg"] } },
+			properties: {
+				selector: {
+					type: "string",
+					description: "A CSS selector, for example textarea[name=Notes].",
+				},
+				limit: { type: "integer", minimum: 1, maximum: 50 },
+			},
+			required: ["selector"],
+		},
+	},
+	{
+		name: "screenshot",
+		description:
+			"A picture of the viewport, or of one element by ref. marks: true draws each listed control's ref on the picture (so what you see matches the ref you click); maxWidth scales it down.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				ref: { type: "string" },
+				format: { type: "string", enum: ["png", "jpeg"] },
+				marks: { type: "boolean" },
+				maxWidth: { type: "integer", minimum: 200, maximum: 4000 },
+			},
 		},
 	},
 	{
@@ -174,7 +203,15 @@ type ToolResult = {
 };
 
 /** The tools that work on the task's page: the first of them after a crash says so. */
-const CRASH_REPORTED = new Set(["snapshot", "diff", "act", "extract", "screenshot", "download"]);
+const CRASH_REPORTED = new Set([
+	"snapshot",
+	"diff",
+	"act",
+	"extract",
+	"query",
+	"screenshot",
+	"download",
+]);
 
 const json = (value: object): ToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(value) }],
@@ -260,6 +297,10 @@ export function createToolHandler(session: BrowserSession) {
 				case "extract": {
 					const request = parseExtract(rawArgs);
 					return json(boundExtract(await serial(() => session.extract(request)), wire));
+				}
+				case "query": {
+					const request = parseQuery(rawArgs);
+					return json(await serial(() => session.query(request)));
 				}
 				case "screenshot": {
 					const request = parseScreenshot(rawArgs);

@@ -48,7 +48,7 @@ import {
 export const MAX_DELIVERABLE_BYTES = MAX_FILE_BYTES;
 
 /**
- * Marks the stored page of an MCP App (docs/dev/adr-mcp-apps.md): kept for the card's reload, not the
+ * Marks the stored page of an MCP App (ADR 0132): kept for the card's reload, not the
  * user's file. Such rows do not count toward the deliverable caps, have their own (below), are never
  * served by the file routes or shared, and are left out of file lists.
  */

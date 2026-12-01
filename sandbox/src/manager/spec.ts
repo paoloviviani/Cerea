@@ -1,10 +1,13 @@
-import type { ManagerConfig, LeaseLimits, Reservation } from "./config.ts";
+import { P_RUNTIME, type ManagerConfig, type LeaseLimits, type Reservation } from "./config.ts";
 import {
 	LABEL_INSTANCE,
 	LABEL_KIND,
 	LABEL_LEASE,
 	LABEL_MANAGED,
 	LABEL_OWNER,
+	LABEL_VOLUME,
+	KIND_MACHINE,
+	MACHINE_HOME,
 	NAME_PREFIX,
 } from "../shared/labels.ts";
 import { WORKSPACE } from "./paths.ts";
@@ -92,6 +95,100 @@ export function execContainerSpec(
 				"/tmp": tmpOpts(64, "1777", false),
 			},
 			Ulimits: [{ Name: "nofile", Soft: 1024, Hard: 1024 }],
+		},
+	};
+}
+
+/** The environment variables a hosted machine is given: nothing else is ever set (the socket proxy re-checks the list). */
+export const MACHINE_ENV_NAMES = [
+	"HOME",
+	"TMPDIR",
+	"GALOPIN_CEREA_URL",
+	"GALOPIN_ENROL_CODE",
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"http_proxy",
+	"https_proxy",
+	"NO_PROXY",
+	"no_proxy",
+	"NODE_USE_ENV_PROXY",
+] as const;
+
+export interface Enrolment {
+	/** The one-time enrolment code Cerea minted (`cenrol_…`). Passed at first start only. */
+	code: string;
+	/** Cerea's address as the machine reaches it (through the egress proxy). */
+	url: string;
+}
+
+/**
+ * The Docker create body of a hosted machine (class P). Hardening that cannot be switched off:
+ * - the runtime is the constant `P_RUNTIME` (gVisor); nothing in `config` can change it;
+ * - the only network is the internal one whose only other member is the egress proxy;
+ * - non-root, read-only root file system, every capability dropped, no-new-privileges, no swap;
+ * - one named volume at /home/galopin (the home and the workspaces), a small tmpfs /tmp and /run;
+ * - no Docker socket, no host bind mounts, no devices, no privileged mode.
+ * The enrolment code is in `Env` only for the first start; a settled machine is created without it.
+ */
+export function machineContainerSpec(
+	config: ManagerConfig,
+	env: { id: string; owner: string; volume: string },
+	enrolment?: Enrolment
+): Record<string, unknown> {
+	const m = config.machines;
+	const [uid, gid] = m.user.split(":");
+	const tmp = (mb: number, mode: string) =>
+		`rw,nosuid,nodev,exec,size=${mb}m,uid=${uid},gid=${gid ?? uid},mode=${mode}`;
+	const proxy = m.egressProxyUrl;
+	const vars = [
+		`HOME=${MACHINE_HOME}`,
+		"TMPDIR=/tmp",
+		`HTTP_PROXY=${proxy}`,
+		`HTTPS_PROXY=${proxy}`,
+		`http_proxy=${proxy}`,
+		`https_proxy=${proxy}`,
+		"NO_PROXY=",
+		"no_proxy=",
+		// Node 24 reads the proxy variables only when asked: opencode and node tools then follow them.
+		"NODE_USE_ENV_PROXY=1",
+	];
+	if (enrolment) {
+		vars.push(`GALOPIN_CEREA_URL=${enrolment.url}`, `GALOPIN_ENROL_CODE=${enrolment.code}`);
+	}
+	return {
+		Image: m.image,
+		User: m.user,
+		WorkingDir: MACHINE_HOME,
+		Env: vars,
+		Labels: {
+			[LABEL_MANAGED]: "1",
+			[LABEL_INSTANCE]: config.instance,
+			[LABEL_LEASE]: env.id,
+			[LABEL_OWNER]: env.owner,
+			[LABEL_KIND]: KIND_MACHINE,
+			[LABEL_VOLUME]: env.volume,
+		},
+		StopTimeout: 10,
+		HostConfig: {
+			Runtime: P_RUNTIME,
+			NetworkMode: m.network,
+			ReadonlyRootfs: true,
+			CapDrop: ["ALL"],
+			SecurityOpt: ["no-new-privileges"],
+			Privileged: false,
+			Init: true,
+			IpcMode: "private",
+			Memory: Math.floor(m.memoryMb * 1024 * 1024),
+			MemorySwap: Math.floor(m.memoryMb * 1024 * 1024),
+			MemoryReservation: Math.floor((m.memoryMb * 1024 * 1024) / 2),
+			CpuShares: cpuShares(m.cpus),
+			...(config.cgroupParent ? { CgroupParent: config.cgroupParent } : {}),
+			NanoCpus: Math.round(m.cpus * 1e9),
+			PidsLimit: m.pids,
+			ShmSize: Math.floor(m.shmMb * 1024 * 1024),
+			Mounts: [{ Type: "volume", Source: env.volume, Target: MACHINE_HOME, ReadOnly: false }],
+			Tmpfs: { "/tmp": tmp(512, "1777"), "/run": tmp(16, "0755") },
+			Ulimits: [{ Name: "nofile", Soft: 65536, Hard: 65536 }],
 		},
 	};
 }

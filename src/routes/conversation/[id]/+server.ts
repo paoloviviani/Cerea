@@ -51,6 +51,7 @@ import { logger } from "$lib/server/logger.js";
 import { compressUpdatesForStorage } from "$lib/server/generation/compressUpdates";
 import { applyUpdateToMessage } from "$lib/server/generation/applyUpdate";
 import { AbortRegistry } from "$lib/server/abortRegistry";
+import { recordInterruptedCalls } from "$lib/server/textGeneration/utils/interruptedCalls";
 import { settleTurnCost, turnGatewayToken } from "$lib/server/turnCostSettle";
 import { createGenerationWriter, type GenerationWriter } from "$lib/server/generation/writer";
 import { turnHeldByAnother, turnEnded, turnRunning } from "$lib/server/generation/turnState";
@@ -769,6 +770,21 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// was delayed or retried). Clamp the text back to the stop point so
 			// the message persists exactly as the user last saw it instead of
 			// "growing back" on the next sync.
+			// A tool call the cut left without a result is answered with the reason, so the next turn
+			// reads why instead of a generic "interrupted" (a browse call may well have saved).
+			const recordCut = async (reason: string) => {
+				for (const u of recordInterruptedCalls(messageToWriteTo.updates ?? [], reason, {
+					conversationId: conversationKey,
+					where: "conversation route",
+				})) {
+					await update(u).catch((err) =>
+						logger.warn(
+							{ err: String(err), conversationId: conversationKey },
+							"[turn] could not record a cut call"
+						)
+					);
+				}
+			};
 			const emitInterruptedFinalAnswer = async () => {
 				const marker = await collections.abortedGenerations
 					.findOne({ conversationId: convId })
@@ -876,6 +892,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					if (abort.kind === "timeout") {
 						hasError = true;
 						logger.warn({ conversationId: conversationKey }, "Turn stopped by the turn cap");
+						await recordCut(`the turn hit its time limit (${abort.message})`);
 						await update({
 							type: MessageUpdateType.Status,
 							status: MessageUpdateStatus.Error,
@@ -883,6 +900,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						});
 					} else {
 						abortedByUser = true;
+						await recordCut("the user stopped the turn, or sent a new message, while it ran");
 					}
 				}
 				if (abortedByUser && !finalAnswerReceived) {
@@ -902,6 +920,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// The cap, not the person's Stop: an error, with what streamed so far kept.
 					hasError = true;
 					logger.warn({ conversationId: conversationKey }, "Turn stopped by the turn cap");
+					await recordCut(`the turn hit its time limit (${capAbort.message})`);
 					await update({
 						type: MessageUpdateType.Status,
 						status: MessageUpdateStatus.Error,
@@ -910,11 +929,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				} else if (isAbortError || ctrl.signal.aborted) {
 					abortedByUser = true;
 					logger.info({ conversationId: conversationKey }, "Generation aborted by user");
+					await recordCut("the user stopped the turn, or sent a new message, while it ran");
 					if (!finalAnswerReceived) {
 						await emitInterruptedFinalAnswer();
 					}
 				} else {
 					hasError = true;
+					await recordCut(`the turn failed: ${String(err?.message ?? err).slice(0, 200)}`);
 					// Extract status code if available from HTTPError or APIError
 					const errObj = err as Error & { statusCode?: unknown; status?: unknown };
 					const statusCode =

@@ -61,7 +61,7 @@ func (pr Protected) SecretValueLeak(r Request) *SecretLeak {
 		}
 	case "read", "glob", "grep", "list", "lsp", "skill", "edit", "external_directory", "task", "todowrite",
 		"todoread", "question", "plan_enter", "plan_exit", "doom_loop", "session_list", "session_read",
-		"session_send", "session_spawn", "schedule":
+		"session_send", "session_spawn", "session_cleanup", "schedule":
 		return nil
 	default: // webfetch, websearch, codesearch and every MCP or unknown tool
 		text = strings.Join(r.Patterns, "\n") + "\n" + r.Args

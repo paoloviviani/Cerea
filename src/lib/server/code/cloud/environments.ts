@@ -1,0 +1,774 @@
+/**
+ * Cloud environments (ADR 0130): create, stop, start, rename and delete a user's hosted galopins
+ * (up to `SANDBOX_MACHINES_PER_USER` of them), and the
+ * three sessionless exchanges the container itself makes (the one-time enrolment, the token, the
+ * revocation).
+ *
+ * What enters the container: a one-time code (10 minutes, one use, bound to this user and this
+ * environment), the environment's own credential the code is traded for, and short-lived access
+ * tokens Cerea hands out for that credential from the user's background grant. Never an IdP
+ * refresh token, a password or a Cerea session cookie.
+ */
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { ObjectId } from "mongodb";
+import { collections } from "$lib/server/database";
+import { logger } from "$lib/server/logger";
+import { sandboxSettings } from "$lib/server/sandbox/boot";
+import { SandboxClient, SandboxError, type SandboxMachine } from "$lib/server/sandbox/client";
+import { recordCodeAuditRow } from "$lib/server/code/audit";
+import { dropMachineConnection, isMachineOnline } from "$lib/server/code/machines";
+import { machineClientId, machineIssuer } from "$lib/server/code/machineAuth";
+import { deleteCodeDeviceAttachments } from "$lib/server/codeAttachments";
+import { disableSchedulesForDevice } from "$lib/server/code/scheduleAgentExecutor";
+import {
+	GrantBusyError,
+	GrantMissingError,
+	GrantRefusedError,
+	accessTokenFor,
+	hasGrant,
+} from "$lib/server/schedules/grants";
+import type { Availability, CloudEnvironment, EnvironmentView } from "$lib/types/CloudEnvironment";
+import { CLOUD_ENV_NAME, cloudDefaultName } from "$lib/types/CloudEnvironment";
+
+export type { Availability, EnvironmentView };
+import type { CodeDevice } from "$lib/types/CodeAgent";
+import {
+	cloudCereaUrl,
+	cloudEnvironmentsEnabled,
+	cloudEnvironmentsOffReason,
+	cloudEnvironmentsPerUser,
+	cloudGatewayUrl,
+} from "./settings";
+
+export { CLOUD_ENV_NAME };
+const NAME_MAX = 60;
+/** The one-time code lives this long. */
+export const ENROLMENT_TTL_MS = 10 * 60_000;
+const CODE_PREFIX = "cenrol_";
+const CREDENTIAL_PREFIX = "cenv_";
+
+export class CloudError extends Error {
+	constructor(
+		readonly status: number,
+		readonly code: string,
+		message: string
+	) {
+		super(message);
+		this.name = "CloudError";
+	}
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const urlSafe = (bytes: number) => randomBytes(bytes).toString("base64url");
+
+function safeEqual(a: string, b: string): boolean {
+	const x = Buffer.from(a);
+	const y = Buffer.from(b);
+	return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export function newEnrolmentCode(): string {
+	return CODE_PREFIX + urlSafe(32);
+}
+
+function newCredential(environmentId: ObjectId): { credential: string; hash: string } {
+	const secret = urlSafe(32);
+	return {
+		credential: `${CREDENTIAL_PREFIX}${environmentId.toHexString()}.${secret}`,
+		hash: sha256(secret),
+	};
+}
+
+function manager(): SandboxClient {
+	const settings = sandboxSettings();
+	if (!settings.config)
+		throw new CloudError(503, "manager_unavailable", "The sandbox manager is not configured.");
+	return new SandboxClient({ url: settings.config.url, token: settings.config.token });
+}
+
+const owner = (userId: ObjectId) => userId.toHexString();
+
+/** The name a new environment gets when the user gives none: "Cloud environment", "Cloud environment 2", … */
+export function defaultName(slot: number): string {
+	return cloudDefaultName(slot);
+}
+
+/** A user-given name: trimmed, 1 to 60 characters, no control characters. */
+export function cleanName(raw: unknown): string {
+	// eslint-disable-next-line no-control-regex -- control characters are exactly what a name must not carry
+	const name = typeof raw === "string" ? raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+	if (!name || name.length > NAME_MAX) {
+		throw new CloudError(400, "bad_name", `A name is 1 to ${NAME_MAX} characters.`);
+	}
+	return name;
+}
+
+/** An environment id from a URL: anything that is not an ObjectId is "not yours" like any unknown one. */
+function parseId(raw: string): ObjectId {
+	if (!/^[0-9a-f]{24}$/.test(raw)) throw new CloudError(404, "none", "No such cloud environment.");
+	return new ObjectId(raw);
+}
+
+function managerFailure(err: unknown): CloudError {
+	if (err instanceof SandboxError) {
+		if (err.code === "runsc_unavailable") {
+			return new CloudError(
+				503,
+				"runsc_unavailable",
+				"The server cannot run hosted environments safely right now."
+			);
+		}
+		if (err.code === "quota_exceeded")
+			return new CloudError(429, "capacity", "The server has no room for another environment.");
+		if (err.code === "quota_user")
+			return new CloudError(409, "limit", "You have reached your limit of cloud environments.");
+		if (err.code === "machines_disabled")
+			return new CloudError(
+				403,
+				"not_deployed",
+				"Hosted environments are not enabled on this server."
+			);
+		if (err.code === "disk_full")
+			return new CloudError(409, "disk_full", "The environment's disk is over its limit.");
+		if (err.status === 0)
+			return new CloudError(503, "manager_unavailable", "The sandbox manager did not answer.");
+	}
+	logger.warn({ err: String(err) }, "cloud environment: the manager failed a call");
+	return new CloudError(502, "manager_error", "The sandbox manager could not do that.");
+}
+
+async function audit(
+	userId: ObjectId,
+	action: string,
+	extra: { deviceId?: string; outcome?: string } = {}
+) {
+	await recordCodeAuditRow(userId, { action, ...extra });
+}
+
+// --- availability and status ---------------------------------------------------------
+
+async function managerHealth(): Promise<NonNullable<Availability["manager"]>> {
+	try {
+		const h = await manager().health();
+		const detail = h.machines_detail;
+		return {
+			reachable: h.status === "ok",
+			runscRegistered: detail?.runsc_registered === true,
+			ready: detail?.ready === true && detail?.enabled === true,
+		};
+	} catch {
+		return { reachable: false, runscRegistered: false, ready: false };
+	}
+}
+
+export async function availabilityFor(userId: ObjectId): Promise<Availability> {
+	const enabled = cloudEnvironmentsEnabled();
+	const reason = cloudEnvironmentsOffReason();
+	const limit = cloudEnvironmentsPerUser();
+	if (!enabled) {
+		// Existing environments are still listed (stopped, with the note): their owner can delete them.
+		const environments = await listFor(userId, { live: false });
+		return {
+			enabled: false,
+			reason,
+			manager: null,
+			gatewayAccess: { available: false, reason: null },
+			limit,
+			used: environments.length,
+			environments,
+		};
+	}
+	const [health, grant, environments] = await Promise.all([
+		managerHealth(),
+		hasGrant(userId),
+		listFor(userId, { live: false }),
+	]);
+	const gatewayAccess: Availability["gatewayAccess"] = !cloudGatewayUrl()
+		? { available: false, reason: "no_gateway" }
+		: grant
+			? { available: true, reason: null }
+			: { available: false, reason: "sign_in_again" };
+	return {
+		enabled: true,
+		reason: null,
+		manager: health,
+		gatewayAccess,
+		limit,
+		used: environments.length,
+		environments,
+	};
+}
+
+function viewOf(
+	env: CloudEnvironment,
+	device: CodeDevice | null | undefined,
+	machine: SandboxMachine | null
+): EnvironmentView {
+	const off = cloudEnvironmentsOffReason();
+	const adminOff = off !== null;
+	const online = device ? isMachineOnline(device._id.toHexString()) : false;
+	const state: EnvironmentView["state"] = adminOff
+		? env.status === "failed"
+			? "failed"
+			: "stopped"
+		: env.status === "failed"
+			? "failed"
+			: env.status === "stopped" || machine?.state === "stopped"
+				? "stopped"
+				: // Ready only once connected and paired, and once the container that carried the one-time
+					// code has been replaced by one that does not (the manager does it within seconds).
+					online && device?.status === "paired" && machine?.enrolment_in_env !== true
+					? "ready"
+					: "starting";
+	return {
+		id: env._id.toHexString(),
+		slot: env.slot ?? null,
+		name: env.name,
+		state,
+		note: off,
+		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
+		// while Cerea last asked for it to run was stopped by the idle timer (or ended by itself).
+		stopped:
+			state !== "stopped"
+				? null
+				: env.status === "stopped"
+					? "user"
+					: machine?.state === "stopped"
+						? "idle"
+						: null,
+		deviceId: device ? device._id.toHexString() : null,
+		machine: machine
+			? {
+					state: machine.state,
+					diskMb: machine.usage?.disk_mb ?? null,
+					limits: {
+						memoryMb: machine.limits?.memory_mb ?? null,
+						cpus: machine.limits?.cpus ?? null,
+						diskMb: machine.limits?.disk_mb ?? null,
+					},
+					idleStopMinutes: machine.idle_stop_minutes ?? null,
+				}
+			: null,
+		createdAt: env.createdAt.toISOString(),
+		error: env.lastError ?? null,
+	};
+}
+
+/** All of this user's environments, oldest first, with the manager's live view when asked (one call for the lot). */
+export async function listFor(
+	userId: ObjectId,
+	options: { live?: boolean } = {}
+): Promise<EnvironmentView[]> {
+	const envs = await collections.cloudEnvironments
+		.find({ userId })
+		.sort({ createdAt: 1, _id: 1 })
+		.toArray();
+	if (envs.length === 0) return [];
+	const devices = await collections.codeDevices
+		.find({ userId, cloudEnvironmentId: { $in: envs.map((e) => e._id) } })
+		.toArray();
+	let machines = new Map<string, SandboxMachine>();
+	if (options.live !== false && cloudEnvironmentsEnabled()) {
+		const list = await manager()
+			.machines(owner(userId))
+			.catch(() => [] as SandboxMachine[]);
+		machines = new Map(list.map((m) => [m.id, m]));
+	}
+	return envs.map((env) =>
+		viewOf(
+			env,
+			devices.find((d) => d.cloudEnvironmentId?.equals(env._id)),
+			machines.get(env._id.toHexString()) ?? null
+		)
+	);
+}
+
+/** One of this user's environments, or a 404: another user's id and an unknown id look the same. */
+export async function statusFor(
+	userId: ObjectId,
+	id: string,
+	options: { live?: boolean } = {}
+): Promise<EnvironmentView> {
+	const env = await ownEnvironment(userId, id);
+	const device = await collections.codeDevices.findOne({ userId, cloudEnvironmentId: env._id });
+	let machine: SandboxMachine | null = null;
+	if (options.live !== false && cloudEnvironmentsEnabled()) {
+		machine = await manager()
+			.machine(owner(userId), env._id.toHexString())
+			.catch(() => null);
+	}
+	return viewOf(env, device, machine);
+}
+
+// --- create, stop, start, rename, delete ---------------------------------------------------------
+
+async function mintEnrolment(): Promise<{ code: string; update: Partial<CloudEnvironment> }> {
+	const code = newEnrolmentCode();
+	const now = new Date();
+	return {
+		code,
+		update: {
+			enrolment: {
+				codeHash: sha256(code),
+				mintedAt: now,
+				expiresAt: new Date(now.getTime() + ENROLMENT_TTL_MS),
+			},
+		},
+	};
+}
+
+function requireDeployable(): { cerea: string } {
+	if (!cloudEnvironmentsEnabled()) {
+		throw new CloudError(404, "not_available", "Cloud environments are not available here.");
+	}
+	const cerea = cloudCereaUrl();
+	if (!cerea || !cloudGatewayUrl()) {
+		throw new CloudError(
+			503,
+			"not_configured",
+			"Cloud environments need this server's public address and a gateway."
+		);
+	}
+	return { cerea };
+}
+
+export async function createFor(userId: ObjectId, rawName?: string): Promise<EnvironmentView> {
+	const { cerea } = requireDeployable();
+	const name = rawName === undefined ? undefined : cleanName(rawName);
+	const limit = cloudEnvironmentsPerUser();
+	const limitError = () =>
+		new CloudError(
+			409,
+			"limit",
+			`You have ${limit} of ${limit} cloud environments: delete one to make another.`
+		);
+	if ((await collections.cloudEnvironments.countDocuments({ userId })) >= limit) throw limitError();
+	// Without a background grant the container could enrol but never reach the gateway: say so now.
+	if (!(await hasGrant(userId))) {
+		throw new CloudError(
+			409,
+			"sign_in_again",
+			"Sign in again to Cerea, then create the environment: it reaches the gateway through your sign-in."
+		);
+	}
+	const health = await managerHealth();
+	if (!health.reachable)
+		throw new CloudError(503, "manager_unavailable", "The sandbox manager did not answer.");
+	if (!health.runscRegistered) {
+		throw new CloudError(
+			503,
+			"runsc_unavailable",
+			"The server cannot run hosted environments safely right now."
+		);
+	}
+	const { code, update } = await mintEnrolment();
+	let env: CloudEnvironment | null = null;
+	// A slot (1, 2, 3, …) is unique per user in the database: two creates that race for the last
+	// place cannot both take it, and the loser counts again.
+	for (let attempt = 0; attempt < 4 && !env; attempt++) {
+		const rows = await collections.cloudEnvironments
+			.find({ userId }, { projection: { slot: 1 } })
+			.toArray();
+		if (rows.length >= limit) throw limitError();
+		const taken = new Set(rows.map((r) => r.slot));
+		let slot = 1;
+		while (taken.has(slot)) slot++;
+		const now = new Date();
+		const candidate: CloudEnvironment = {
+			_id: new ObjectId(),
+			userId,
+			slot,
+			machineId: `cloud-${randomBytes(12).toString("hex")}`,
+			name: name ?? defaultName(slot),
+			status: "creating",
+			...update,
+			createdAt: now,
+			updatedAt: now,
+		};
+		try {
+			await collections.cloudEnvironments.insertOne(candidate);
+			env = candidate;
+		} catch (err) {
+			if ((err as { code?: number }).code !== 11000) throw err;
+		}
+	}
+	if (!env) throw limitError();
+	const _id = env._id;
+	try {
+		await manager().createMachine(owner(userId), _id.toHexString(), { code, url: cerea });
+	} catch (err) {
+		await collections.cloudEnvironments.deleteOne({ _id });
+		await audit(userId, "cloud.create", { outcome: "failed" });
+		throw managerFailure(err);
+	}
+	await collections.cloudEnvironments.updateOne(
+		{ _id },
+		{ $set: { status: "running", updatedAt: new Date() } }
+	);
+	await audit(userId, "cloud.create", { outcome: "ok" });
+	return statusFor(userId, _id.toHexString());
+}
+
+/** The user's own environment with this id. Every call below goes through here: no id is ever trusted on its own. */
+async function ownEnvironment(userId: ObjectId, id: string): Promise<CloudEnvironment> {
+	const env = await collections.cloudEnvironments.findOne({ _id: parseId(id), userId });
+	if (!env) throw new CloudError(404, "none", "No such cloud environment.");
+	return env;
+}
+
+export async function stopFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
+	const env = await ownEnvironment(userId, id);
+	try {
+		await manager().stopMachine(owner(userId), id);
+	} catch (err) {
+		throw managerFailure(err);
+	}
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{ $set: { status: "stopped", updatedAt: new Date() } }
+	);
+	await audit(userId, "cloud.stop", { outcome: "ok" });
+	return statusFor(userId, id);
+}
+
+export async function startFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
+	const { cerea } = requireDeployable();
+	const env = await ownEnvironment(userId, id);
+	// An environment that never enrolled gets a fresh code (the earlier one stops working); one
+	// that did needs none: its credential is on its volume.
+	let enrolment: { code: string; url: string } | undefined;
+	if (!env.enrolledAt) {
+		const minted = await mintEnrolment();
+		await collections.cloudEnvironments.updateOne(
+			{ _id: env._id },
+			{ $set: minted.update as Partial<CloudEnvironment> }
+		);
+		enrolment = { code: minted.code, url: cerea };
+	}
+	try {
+		await manager().startMachine(owner(userId), id, enrolment);
+	} catch (err) {
+		throw managerFailure(err);
+	}
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{ $set: { status: "running", updatedAt: new Date() } }
+	);
+	await audit(userId, "cloud.start", { outcome: "ok" });
+	return statusFor(userId, id);
+}
+
+/**
+ * Renames an environment. Its machine row (the name the Agents panel shows) and the tokens that
+ * carry the name to the machine link change with it, so the next connection does not put the old
+ * name back.
+ */
+export async function renameFor(
+	userId: ObjectId,
+	id: string,
+	rawName: unknown
+): Promise<EnvironmentView> {
+	const name = cleanName(rawName);
+	const env = await ownEnvironment(userId, id);
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{ $set: { name, updatedAt: new Date() } }
+	);
+	await collections.codeDevices.updateOne(
+		{ userId, cloudEnvironmentId: env._id },
+		{ $set: { name, updatedAt: new Date() } }
+	);
+	await collections.cloudEnvTokens.updateMany(
+		{ environmentId: env._id },
+		{ $set: { machineName: name } }
+	);
+	await audit(userId, "cloud.rename", { outcome: "ok" });
+	return statusFor(userId, id, { live: false });
+}
+
+/**
+ * Takes away what the environment holds at Cerea: its credential, its tokens, its machine row (a
+ * tombstone, so the machine id can never pair again), its schedules and attachments.
+ */
+async function unpair(env: CloudEnvironment): Promise<void> {
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{
+			$set: { "credential.revokedAt": new Date(), updatedAt: new Date() },
+			$unset: { enrolment: "" },
+		}
+	);
+	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
+	const device = await collections.codeDevices.findOne({
+		userId: env.userId,
+		cloudEnvironmentId: env._id,
+	});
+	if (!device) return;
+	await collections.codeDevices.updateOne(
+		{ _id: device._id },
+		{
+			$set: { status: "revoked", updatedAt: new Date() },
+			$unset: { browserDefault: "", browserDefaultAt: "" },
+		}
+	);
+	const id = device._id.toHexString();
+	dropMachineConnection(id, 4403, "the cloud environment was deleted");
+	void deleteCodeDeviceAttachments(id).catch((err) =>
+		logger.error({ err, deviceId: id }, "cloud environment: attachments not removed")
+	);
+	void disableSchedulesForDevice(env.userId, id).catch((err) =>
+		logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
+	);
+}
+
+export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
+	const env = await ownEnvironment(userId, id);
+	// The credential goes first: whatever happens to the container, it can no longer reach anything.
+	await unpair(env);
+	try {
+		await manager().deleteMachine(owner(userId), id);
+	} catch (err) {
+		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
+			await collections.cloudEnvironments.updateOne(
+				{ _id: env._id },
+				{
+					$set: {
+						status: "failed",
+						lastError: "delete pending: the manager could not remove the container; try again",
+						updatedAt: new Date(),
+					},
+				}
+			);
+			throw managerFailure(err);
+		}
+	}
+	await collections.cloudEnvironments.deleteOne({ _id: env._id });
+	await audit(userId, "cloud.delete", { outcome: "ok" });
+}
+
+/** For account erasure and merge: the same as a delete for every environment of the user, best effort, returning how many rows went. */
+export async function deleteCloudEnvironmentFor(userId: ObjectId): Promise<number> {
+	const envs = await collections.cloudEnvironments.find({ userId }).toArray();
+	let removed = 0;
+	for (const env of envs) {
+		await unpair(env);
+		if (cloudEnvironmentsEnabled()) {
+			await manager()
+				.deleteMachine(owner(userId), env._id.toHexString())
+				.catch((err) =>
+					logger.warn(
+						{ err: String(err) },
+						"cloud environment: the manager did not remove it on erasure"
+					)
+				);
+		}
+		removed += (await collections.cloudEnvironments.deleteOne({ _id: env._id })).deletedCount ?? 0;
+	}
+	return removed;
+}
+
+// --- the container's side: enrol, token, revoke -----------------------------------------------
+
+export interface EnrolGrant {
+	machineId: string;
+	machineName: string;
+	tokenEndpoint: string;
+	revocationEndpoint: string;
+	refreshToken: string;
+	clientId: string;
+	gateway: string;
+	issuer: string;
+}
+
+/**
+ * Trades the one-time code for the environment's credential. Atomic: the code is marked used in
+ * the same write that finds it, so two redemptions cannot both succeed. Refused alike for an
+ * unknown, used, expired or superseded code, and for a user who is gone.
+ */
+export async function redeemEnrolment(code: string): Promise<EnrolGrant> {
+	const refused = new CloudError(403, "refused", "That enrolment code is not valid.");
+	if (!cloudEnvironmentsEnabled() || !code.startsWith(CODE_PREFIX) || code.length > 200)
+		throw refused;
+	const now = new Date();
+	const claimed = await collections.cloudEnvironments.findOneAndUpdate(
+		{
+			"enrolment.codeHash": sha256(code),
+			"enrolment.usedAt": { $exists: false },
+			"enrolment.expiresAt": { $gt: now },
+			"credential.revokedAt": { $exists: false },
+		},
+		{ $set: { "enrolment.usedAt": now, updatedAt: now } },
+		{ returnDocument: "after" }
+	);
+	// Driver 5: the claimed document is `.value` (null when nothing matched).
+	const env = claimed.value;
+	if (!env) {
+		logger.warn("cloud environment: an enrolment code was refused");
+		throw refused;
+	}
+	const user = await collections.users.findOne({ _id: env.userId }, { projection: { _id: 1 } });
+	if (!user) throw refused;
+	const { credential, hash } = newCredential(env._id);
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{
+			$set: {
+				credential: { hash, createdAt: now },
+				enrolledAt: now,
+				status: "running",
+				updatedAt: now,
+			},
+			$unset: { lastError: "" },
+		}
+	);
+	await audit(env.userId, "cloud.enrol", { outcome: "ok" });
+	const cerea = cloudCereaUrl();
+	return {
+		machineId: env.machineId,
+		machineName: env.name,
+		tokenEndpoint: `${cerea}/api/v2/code/cloud/token`,
+		revocationEndpoint: `${cerea}/api/v2/code/cloud/revoke`,
+		refreshToken: credential,
+		clientId: machineClientId(),
+		gateway: cloudGatewayUrl(),
+		issuer: (() => {
+			try {
+				return machineIssuer();
+			} catch {
+				return "";
+			}
+		})(),
+	};
+}
+
+async function environmentForCredential(credential: string): Promise<CloudEnvironment | null> {
+	if (!credential.startsWith(CREDENTIAL_PREFIX) || credential.length > 200) return null;
+	const dot = credential.indexOf(".");
+	const id = credential.slice(CREDENTIAL_PREFIX.length, dot);
+	if (dot < 0 || !/^[0-9a-f]{24}$/.test(id)) return null;
+	const env = await collections.cloudEnvironments.findOne({ _id: new ObjectId(id) });
+	if (!env?.credential || env.credential.revokedAt) return null;
+	return safeEqual(env.credential.hash, sha256(credential.slice(dot + 1))) ? env : null;
+}
+
+export type CloudTokenResult =
+	| { ok: true; accessToken: string; expiresIn: number }
+	| {
+			ok: false;
+			status: 400 | 503;
+			error: "invalid_grant" | "temporarily_unavailable";
+			description: string;
+	  };
+
+/**
+ * The environment's refresh grant: its credential for a short-lived access token, the user's own,
+ * from their background grant. The token is remembered by hash so the machine link can recognise it
+ * (and only for this machine id).
+ */
+export async function tokenForCredential(credential: string): Promise<CloudTokenResult> {
+	const env = cloudEnvironmentsEnabled() ? await environmentForCredential(credential) : null;
+	if (!env)
+		return {
+			ok: false,
+			status: 400,
+			error: "invalid_grant",
+			description: "The credential is not valid.",
+		};
+	const unavailable = (description: string): CloudTokenResult => ({
+		ok: false,
+		status: 503,
+		error: "temporarily_unavailable",
+		description,
+	});
+	let access: { value: string; expiresAt: Date };
+	try {
+		access = await accessTokenFor(env.userId, { lockWaitMs: 5_000 });
+	} catch (err) {
+		if (err instanceof GrantMissingError || err instanceof GrantRefusedError) {
+			return unavailable("The environment's owner must sign in to Cerea again.");
+		}
+		if (err instanceof GrantBusyError) return unavailable("Try again in a moment.");
+		logger.warn({ err: String(err) }, "cloud environment: no access token for an environment");
+		return unavailable("The identity provider did not answer.");
+	}
+	const grant = await collections.scheduleGrants.findOne(
+		{ userId: env.userId },
+		{ projection: { sub: 1 } }
+	);
+	const sub = grant?.sub ?? "";
+	if (!sub) return unavailable("The environment's owner must sign in to Cerea again.");
+	const expiresInSeconds = Math.max(
+		30,
+		Math.floor((access.expiresAt.getTime() - Date.now()) / 1000)
+	);
+	const exp = Math.floor(access.expiresAt.getTime() / 1000);
+	await collections.cloudEnvTokens.updateOne(
+		// One row per (token, environment): a user's access token is the same string for every one of
+		// their environments, so a row keyed by the token alone would hand it to the last one only.
+		{ tokenHash: sha256(access.value), environmentId: env._id },
+		{
+			$set: {
+				userId: env.userId,
+				machineId: env.machineId,
+				machineName: env.name,
+				sub,
+				exp,
+				expireAt: new Date(access.expiresAt.getTime() + 120_000),
+			},
+			$setOnInsert: { _id: new ObjectId() },
+		},
+		{ upsert: true }
+	);
+	return { ok: true, accessToken: access.value, expiresIn: expiresInSeconds };
+}
+
+/** RFC 7009: the environment revokes its own credential (a revoked machine does this). Always succeeds. */
+export async function revokeCredential(credential: string): Promise<void> {
+	const env = await environmentForCredential(credential);
+	if (!env) return;
+	await collections.cloudEnvironments.updateOne(
+		{ _id: env._id },
+		{ $set: { "credential.revokedAt": new Date(), updatedAt: new Date() } }
+	);
+	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
+	await audit(env.userId, "cloud.credential.revoke", { outcome: "ok" });
+}
+
+export interface CloudLinkPrincipal {
+	userId: ObjectId;
+	environmentId: ObjectId;
+	machineId: string;
+	machineName: string;
+	sub: string;
+	exp: number;
+}
+
+/**
+ * Whether a machine-link bearer is an access token Cerea handed to a cloud environment, and whose.
+ * The link then binds it to that environment's machine id and that user; any other token takes the
+ * ordinary path (the identity provider's own, validated by signature).
+ */
+export async function cloudLinkPrincipal(
+	token: string,
+	machineId?: string
+): Promise<CloudLinkPrincipal | null> {
+	// The same token may be held by several environments of one user: the machine id picks the row.
+	const row = await collections.cloudEnvTokens.findOne({
+		tokenHash: sha256(token),
+		...(machineId !== undefined ? { machineId } : {}),
+	});
+	if (!row || row.exp * 1000 < Date.now() - 60_000) return null;
+	const env = await collections.cloudEnvironments.findOne({
+		_id: row.environmentId,
+		userId: row.userId,
+	});
+	if (!env?.credential || env.credential.revokedAt || env.machineId !== row.machineId) return null;
+	return {
+		userId: row.userId,
+		environmentId: row.environmentId,
+		machineId: row.machineId,
+		machineName: row.machineName,
+		sub: row.sub,
+		exp: row.exp,
+	};
+}

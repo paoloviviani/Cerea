@@ -652,3 +652,56 @@ describe("a turn that is only a pending question", () => {
 		expect(baseElement.querySelector('[data-message-role="assistant"]')).not.toBeNull();
 	});
 });
+
+describe("an open tool approval when the turn stops streaming", () => {
+	// The turn parks on the approval, so `loading` drops while the card is open. The card must stay
+	// the same element: one remount between a click's press and release swallows the click (no
+	// `click` event fires), and the user's "Allow once" does nothing.
+	const asked = {
+		type: "elicitation",
+		subtype: "request",
+		toolUuid: "u1",
+		request: {
+			elicitationId: "ap1",
+			server: "apps",
+			mode: "form",
+			message: "",
+			toolApproval: { tool: "show_time", args: {} },
+		},
+	};
+
+	const showTimeCall = {
+		type: "tool",
+		subtype: "call",
+		uuid: "u1",
+		call: { name: "show_time", parameters: {} },
+	};
+
+	it("keeps the Allow once button's element across loading true to false", async () => {
+		const screen = render(ChatMessage, {
+			message: {
+				id: "m1",
+				from: "assistant",
+				content: "",
+				children: [],
+				updates: [showTimeCall, asked],
+			},
+			loading: true,
+			isLast: true,
+			readOnly: false,
+		} as never);
+		const find = () =>
+			Array.from(screen.baseElement.querySelectorAll("button")).find((b) =>
+				/Allow once/.test(b.textContent ?? "")
+			);
+		await tick();
+		const before = find();
+		expect(before, screen.baseElement.textContent ?? "").toBeDefined();
+		await screen.rerender({ loading: false } as never);
+		await tick();
+		const after = find();
+		expect(after).toBeDefined();
+		expect(after).toBe(before);
+		expect(before?.isConnected).toBe(true);
+	});
+});

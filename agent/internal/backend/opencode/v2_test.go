@@ -32,8 +32,8 @@ func TestAdaptSubagentReportIsASyntheticMessage(t *testing.T) {
 	st.adapt("session.inbox.enqueued", 5, map[string]any{"sessionID": "ses_p", "inboxID": "msg_u",
 		"item": map[string]any{"type": "user", "payload": map[string]any{"text": "hello"}}})
 	frames = st.adapt("session.inbox.delivered", 6, map[string]any{"sessionID": "ses_p", "inboxID": "msg_u"})
-	if len(frames) != 3 {
-		t.Fatalf("user frames = %d, want message + synthetic preface + text", len(frames))
+	if len(frames) != 4 || frames[3].typ != queueFrame {
+		t.Fatalf("user frames = %d, want message + synthetic preface + text + the queue clearing", len(frames))
 	}
 	if frames[1].props["part"].(map[string]any)["synthetic"] != true || frames[2].props["part"].(map[string]any)["text"] != "hello" {
 		t.Errorf("preface not folded ahead of the text: %+v", frames)

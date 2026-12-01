@@ -1,5 +1,6 @@
 import type { OpenAI } from "openai";
 import { logger } from "$lib/server/logger";
+import { placeholderResult } from "./interruptedCalls";
 
 type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -12,7 +13,7 @@ type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
  */
 export const CONTINUE_PROMPT = "Continue from where you stopped.";
 
-const INTERRUPTED = "Error: interrupted before a result was recorded";
+const INTERRUPTED = placeholderResult(undefined);
 
 function isBlank(content: ChatMessageParam["content"]): boolean {
 	if (content === null || content === undefined) return true;

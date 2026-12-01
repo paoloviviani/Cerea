@@ -69,7 +69,7 @@ func ClassKeys(c Class) []string {
 	case ClassOutside:
 		return []string{"external_directory"}
 	case ClassAgents:
-		return []string{"task", "session_list", "session_read", "session_send", "session_spawn", "schedule"}
+		return []string{"task", "session_list", "session_read", "session_send", "session_spawn", "session_cleanup", "schedule"}
 	case ClassLoop:
 		return []string{"doom_loop"}
 	}

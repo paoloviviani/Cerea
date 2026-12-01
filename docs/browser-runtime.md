@@ -94,11 +94,39 @@ optional `blocked: {kind, hint}` when the page refuses or degrades an anonymous 
 browser: `unusual-traffic` (Google's `/sorry/` page on a Google host), `captcha` (a reCAPTCHA or
 hCaptcha frame or widget), `interstitial` (Cloudflare's "Just a moment..." check, which is served
 as a 403), `http-403` and `http-429` (the status of the page's own response). `hint` is one
-sentence for the model to pass on: sign in to the site in the desktop browser panel, or take
-over. The text of the snapshot and of the diff says it too (`blocked: <kind> (<hint>)`). It never
+sentence for the model to pass on: accept the site's cookies or sign in to the site in the
+desktop browser panel, or take over. The text of the snapshot and of the diff says it too (`blocked: <kind> (<hint>)`). It never
 pauses a task and is never acted on: detection only reads the page (`src/blocked.ts`). The
 runtime changes nothing about how the browser presents itself (a test scans its sources for
 fingerprint changes). The field is additive and optional: an older Cerea strips it.
+
+## Reading pages: clickables, long fields, `query`, marks, settling
+
+All of this is fixed code of the runtime; no script of the agent's ever runs in a page.
+
+- **Clickables.** Playwright's snapshot drops an inline element with no role (an `<a>` with no
+  `href`, a `<span ng-click>`) and its pointer cursor with it. The runtime finds the elements that
+  show a pointer cursor or carry a click-handler attribute (`onclick`, `ng-click`, `@click`, ...),
+  have a short visible text and hold nothing else to click, and lists each as
+  `[c1] clickable "Name"` in its cell or block. A `c<N>` ref is checked against what the snapshot showed
+  when it is used: a page that changed since gives "not on this page any more", never a click
+  on something else. Only `click` works on one, and it is classified by its name like any control.
+- **Long values.** `value=` in a snapshot is cut at 500 characters and says how many there are;
+  `extract` with a field's ref and `query` return the whole value (up to 2000 characters from `query`).
+  Never a password's or a hidden field's.
+- **`query {selector, limit?}`.** `querySelectorAll` run by the runtime; for each match: text,
+  value, `href`, `name`, `type`, `id`, `title`, `placeholder`, `role`, `maxlength`, `aria-*`, its ref
+  (or `inside`, the nearest listed element). A read, capped at 50 matches.
+- **`screenshot {marks, maxWidth}`.** The marks are drawn **outside the page**: the runtime reads the
+  boxes of the listed controls (twice, before and after a plain screenshot), takes the screenshot with
+  nothing added to the page's DOM, and draws each ref on the picture in its own process (`marks.ts`, a
+  pure-JS compositor over the pinned `jpeg-js`). A page cannot observe, restyle or forge a label. A control whose
+  box moved between the two readings, is off the picture or has no area gets no label. The result is a JPEG, at
+  most `maxWidth` pixels wide.
+- **Settling.** After a navigation, click, fill, press or `wait_for` with no argument the runtime
+  waits until the page has loaded, no request is in flight and the DOM has been quiet for 250 ms, up to
+  8 seconds. Requests are counted from the browser's own events (WebSockets and event streams are not),
+  so there is no fixed sleep, and a page that never rests does not hold the call.
 
 ## What the runtime refuses
 
