@@ -42,6 +42,8 @@ fs.writeFileSync(file, src);
 # the generated block must already be what prettier (the lint) would write
 if [ -x "$root/node_modules/.bin/prettier" ]; then
     "$root/node_modules/.bin/prettier" --write "$root/src/lib/opencodeVersion.ts" > /dev/null
+else
+    echo "WARNING: no node_modules here: run 'npx prettier --write src/lib/opencodeVersion.ts' before committing (the lint checks it)" >&2
 fi
 printf '%s\n' "$version" > "$root/agent/packaging/opencode-version"
 sed -i "s/^export const OPENCODE_VERSION = \"[0-9.]*\";\$/export const OPENCODE_VERSION = \"$version\";/" "$ts"
