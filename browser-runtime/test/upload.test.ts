@@ -4,8 +4,7 @@ import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { DOWNLOAD_WIRE_BUDGET } from "../src/budget.ts";
-import { MAX_UPLOAD_BYTES, type BrowserAction } from "../src/contract.ts";
+import { FILE_CHUNK_BYTES, MAX_INLINE_UPLOAD_BYTES, type BrowserAction } from "../src/contract.ts";
 import { rig, type Rig } from "./helpers.ts";
 
 const PDF = Buffer.from("%PDF-1.4\nthe invoice\n%%EOF\n");
@@ -41,9 +40,8 @@ describe("uploads", () => {
 	});
 	after(() => r.close());
 
-	it("the upload budget is what one download result can carry", () => {
-		// A result travels twice (structuredContent and text) as base64.
-		assert.equal(MAX_UPLOAD_BYTES, Math.floor((DOWNLOAD_WIRE_BUDGET / 8) * 3));
+	it("a chunk, as base64 in one message, fits the link's 8 MiB message", () => {
+		assert.ok(Math.ceil((FILE_CHUNK_BYTES * 4) / 3) + 4096 < 8 * 1024 * 1024);
 	});
 
 	it("puts a file into a file field with an approval, and the form sends it under its own name", async () => {
@@ -116,19 +114,19 @@ describe("uploads", () => {
 		assert.equal(again.results[0].ok, true, JSON.stringify(again));
 	});
 
-	it("refuses a file over the limit before anything is staged", async () => {
+	it("an inline file over what the older form could carry is refused by the schema", async () => {
 		await r.call("end_task", {});
 		const snap = await r.goto("/upload");
 		const field = r.ref(snap, "button", "Invoice");
-		const big = Buffer.alloc(MAX_UPLOAD_BYTES + 1, 1);
+		const big = Buffer.alloc(MAX_INLINE_UPLOAD_BYTES + 1, 1);
 		const action = upload(field, "big.bin", big);
 		await assert.rejects(
 			r.act([action], [r.grant(snap, action)]),
-			/attach\.size: Number must be less than or equal to 2775000/
+			/attach\.base64: String must contain at most/
 		);
 		assert.deepEqual(stagedUploads(), []);
-		// The largest file that is allowed goes through.
-		const edge = Buffer.alloc(MAX_UPLOAD_BYTES, 2);
+		// The largest inline file that is allowed goes through.
+		const edge = Buffer.alloc(MAX_INLINE_UPLOAD_BYTES, 2);
 		const fits = upload(field, "edge.bin", edge);
 		const ok = await r.act([fits], [r.grant(snap, fits)]);
 		assert.equal(ok.results[0].ok, true, JSON.stringify(ok).slice(0, 300));

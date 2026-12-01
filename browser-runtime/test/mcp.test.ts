@@ -23,6 +23,8 @@ async function exercise(client: Client, fx: Fixtures) {
 		"download",
 		"end_task",
 		"extract",
+		"file_read",
+		"file_write",
 		"open",
 		"query",
 		"resume",

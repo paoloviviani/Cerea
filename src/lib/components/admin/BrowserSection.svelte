@@ -18,9 +18,13 @@
 		max_steps: number;
 		max_tokens: number;
 		max_seconds: number;
+		max_file_mb: number;
 		sites_allow: string[];
 		sites_deny: string[];
-		limits: Record<"maxSteps" | "maxTokens" | "maxSeconds", { min: number; max: number }>;
+		limits: Record<
+			"maxSteps" | "maxTokens" | "maxSeconds" | "maxFileMb",
+			{ min: number; max: number }
+		>;
 		available_models: { id: string; name: string }[];
 		configurable: boolean;
 	};
@@ -30,6 +34,7 @@
 	let maxSteps = $state(25);
 	let maxTokens = $state(200000);
 	let maxSeconds = $state(300);
+	let maxFileMb = $state(100);
 	let allow = $state("");
 	let deny = $state("");
 	let saved = $state("");
@@ -43,7 +48,7 @@
 	let note = $state<string | null>(null);
 
 	const snapshot = () =>
-		JSON.stringify([enabled, model, maxSteps, maxTokens, maxSeconds, allow, deny]);
+		JSON.stringify([enabled, model, maxSteps, maxTokens, maxSeconds, maxFileMb, allow, deny]);
 	const dirty = $derived(snapshot() !== saved);
 
 	function apply(data: Status) {
@@ -55,6 +60,7 @@
 		maxSteps = data.max_steps;
 		maxTokens = data.max_tokens;
 		maxSeconds = data.max_seconds;
+		maxFileMb = data.max_file_mb ?? 100;
 		allow = data.sites_allow.join("\n");
 		deny = data.sites_deny.join("\n");
 		saved = snapshot();
@@ -101,6 +107,7 @@
 					max_steps: Number(maxSteps),
 					max_tokens: Number(maxTokens),
 					max_seconds: Number(maxSeconds),
+					max_file_mb: Number(maxFileMb),
 					sites_allow: lines(allow),
 					sites_deny: lines(deny),
 				}),
@@ -240,6 +247,22 @@
 				</label>
 			</div>
 			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.browser.budgets.hint"]()}</p>
+		</div>
+
+		<div class="flex flex-col gap-2">
+			<label class="flex max-w-xs flex-col gap-1 text-sm">
+				<span class="font-medium">{m["admin.browser.files.label"]()}</span>
+				<input
+					type="number"
+					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					bind:value={maxFileMb}
+					min={limits?.maxFileMb.min}
+					max={limits?.maxFileMb.max}
+					disabled={busy || !configurable}
+					data-testid="browser-max-file-mb"
+				/>
+			</label>
+			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.browser.files.hint"]()}</p>
 		</div>
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

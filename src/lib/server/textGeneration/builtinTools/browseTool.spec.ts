@@ -52,6 +52,7 @@ const pages = (): FakePage[] => [
 
 const settings = (over: Partial<BrowserSettings> = {}): BrowserSettings => ({
 	enabled: true,
+	maxFileBytes: 100 * 1024 * 1024,
 	model: "",
 	budgets: { maxSteps: 10, maxTokens: 100_000, maxSeconds: 300 },
 	rules: { allow: [], deny: [] },
@@ -328,9 +329,22 @@ describe("browse: the chat model's tool", () => {
 			{ goal: "get the invoice" },
 			{ ...t.ctx, conversationId, messageId: "m1" }
 		);
+		// The listing has no bytes (ADR 0133): an id and a sha256, and the way to pull the file; the
+		// deployment's limit goes along to the store.
 		expect(saveBrowserDownloads).toHaveBeenCalledWith(
-			[expect.objectContaining({ name: "invoice.pdf" })],
-			expect.objectContaining({ conversationId, emitFile: expect.any(Function) })
+			[
+				expect.objectContaining({
+					name: "invoice.pdf",
+					id: expect.any(String),
+					sha256: expect.any(String),
+				}),
+			],
+			expect.objectContaining({
+				conversationId,
+				emitFile: expect.any(Function),
+				maxBytes: 100 * 1024 * 1024,
+			}),
+			expect.any(Function)
 		);
 		expect(JSON.parse((out as { resultText: string }).resultText).files[0]).toMatchObject({
 			name: "invoice.pdf",

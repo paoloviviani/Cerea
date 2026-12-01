@@ -160,6 +160,8 @@ export class BrowserPanel implements TargetHost {
 	private readonly destroyed = new Set<(id: string) => void>();
 	private readonly crashed = new Set<(id: string) => void>();
 	private readonly downloads = new Set<(d: DownloadEvent) => void>();
+	/** Downloads being saved for the runtime, by the guid it was told: what a cancel stops. */
+	private readonly saving = new Map<string, DownloadItem>();
 	/** Covers the page while the runtime works, so a stray click cannot disturb it. */
 	private shield?: WebContentsView;
 	/** The window can be seen (not hidden or minimised) and the panel is open. */
@@ -657,6 +659,17 @@ export class BrowserPanel implements TargetHost {
 	setDownloadDir(dir: string | null): void {
 		this.downloadDir = dir;
 	}
+	cancelDownload(guid: string): void {
+		const item = this.saving.get(guid);
+		if (!item) return;
+		this.saving.delete(guid);
+		try {
+			// Electron deletes the partial file when a download is cancelled.
+			item.cancel();
+		} catch {
+			// already done
+		}
+	}
 	onDownload(cb: (d: DownloadEvent) => void): () => void {
 		this.downloads.add(cb);
 		return () => this.downloads.delete(cb);
@@ -674,6 +687,7 @@ export class BrowserPanel implements TargetHost {
 		if (this.control.mode === "user" || !this.control.recentlyActive(30_000)) return;
 		const guid = randomUUID();
 		item.setSavePath(join(dir, guid));
+		this.saving.set(guid, item);
 		let state: "inProgress" | "completed" | "canceled" = "inProgress";
 		const cbs: ((received: number, total: number, s: typeof state) => void)[] = [];
 		const report = () => {
@@ -681,6 +695,7 @@ export class BrowserPanel implements TargetHost {
 		};
 		item.on("updated", report);
 		item.once("done", (_e, s) => {
+			this.saving.delete(guid);
 			state = s === "completed" ? "completed" : "canceled";
 			report();
 		});

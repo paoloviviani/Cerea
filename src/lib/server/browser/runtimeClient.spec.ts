@@ -179,7 +179,13 @@ describe("McpBrowserRuntime over the wire", () => {
 			actionIndex: 0,
 			grantId: "a",
 		});
-		expect(Buffer.from(files[0].base64 ?? "", "base64").toString()).toBe("%PDF-1");
+		// No bytes in the listing: only what the file is, and the id it is pulled by (ADR 0133).
+		expect(files[0].base64).toBeUndefined();
+		expect(files[0].id).toMatch(/^[0-9a-f]{32}$/);
+		expect(files[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+		const chunk = await client.fileRead({ id: files[0].id ?? "", offset: 0, length: 100 });
+		expect(Buffer.from(chunk.base64, "base64").toString()).toBe("%PDF-1");
+		expect(chunk.eof).toBe(true);
 		expect((await client.download()).files).toEqual([]);
 	});
 

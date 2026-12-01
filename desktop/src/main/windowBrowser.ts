@@ -32,6 +32,8 @@ export const RUNTIME_TOOLS = [
 	"query",
 	"screenshot",
 	"download",
+	"file_read",
+	"file_write",
 	"tabs",
 	"resume",
 	"open",
@@ -39,14 +41,16 @@ export const RUNTIME_TOOLS = [
 	"end_task",
 ] as const;
 
-/** A request from the page: a call's arguments, never a download or a screenshot. */
+/** A request from the page: a call's arguments, never a file or a screenshot. */
 export const MAX_REQUEST_CHARS = 256 * 1024;
 /**
- * An `act` call can carry a file for an upload: base64 of at most 2,775,000 bytes
- * (`MAX_UPLOAD_BYTES`, what one download result carries) plus the call's own text. No other
- * call may be that large.
+ * A `file_write` call carries one chunk of a file for an upload (ADR 0133): base64 of at most
+ * `FILE_CHUNK_BYTES` (3 MiB) plus the call's own text. It is the only call that may be that large,
+ * and a file moves in many of them, never in one call. (`FILE_CHUNK_BYTES` of the runtime's
+ * contract, kept equal by a test.)
  */
-export const MAX_ACT_REQUEST_CHARS = Math.ceil((2_775_000 * 4) / 3) + 64 * 1024;
+export const FILE_CHUNK_BYTES = 3 * 1024 * 1024;
+export const MAX_CHUNK_REQUEST_CHARS = Math.ceil((FILE_CHUNK_BYTES * 4) / 3) + 64 * 1024;
 /** An answer to the page: bounded by what the server's socket takes (24 MiB); a little under. */
 export const MAX_RESPONSE_CHARS = 20 * 1024 * 1024;
 const MAX_IN_FLIGHT = 8;
@@ -55,6 +59,8 @@ const STDERR_LINE_CHARS = 500;
 const STDERR_LINES_PER_WINDOW = 50;
 const STDERR_WINDOW_MS = 10_000;
 const CALLS_PER_WINDOW = 40;
+/** File chunks have a count of their own: a 100 MB file is about 34 of them, one after the other. */
+const CHUNKS_PER_WINDOW = 120;
 const RATE_WINDOW_MS = 10_000;
 /** The least time between two panel notices: a page that changes fast does not flood the server. */
 const PANEL_INTERVAL_MS = 1000;
@@ -70,7 +76,7 @@ export type PageParse = PageMessage | { kind: "bad"; id?: string; why: string };
 /** What a page may ask for. Anything else is "bad" and never reaches the runtime. */
 export function parsePageMessage(raw: unknown): PageParse {
 	if (typeof raw !== "string") return { kind: "bad", why: "not text" };
-	if (raw.length > MAX_ACT_REQUEST_CHARS) return { kind: "bad", why: "too large" };
+	if (raw.length > MAX_CHUNK_REQUEST_CHARS) return { kind: "bad", why: "too large" };
 	let json: unknown;
 	try {
 		json = JSON.parse(raw);
@@ -98,7 +104,7 @@ export function parsePageMessage(raw: unknown): PageParse {
 	const { name, arguments: args } = params as { name?: unknown; arguments?: unknown };
 	if (typeof name !== "string" || !(RUNTIME_TOOLS as readonly string[]).includes(name))
 		return { kind: "bad", id, why: "tool not allowed" };
-	if (name !== "act" && raw.length > MAX_REQUEST_CHARS)
+	if (name !== "file_write" && raw.length > MAX_REQUEST_CHARS)
 		return { kind: "bad", id, why: "too large" };
 	if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args)))
 		return { kind: "bad", id, why: "bad arguments" };
@@ -453,6 +459,7 @@ export class WindowBrowser {
 	private disposed = false;
 	private inFlight = 0;
 	private readonly rate: RateLimit;
+	private readonly chunkRate: RateLimit;
 	private readonly windowRate: RateLimit;
 	private failures: number[] = [];
 	/** The key being written for the page's window: calls wait for it. */
@@ -463,6 +470,7 @@ export class WindowBrowser {
 
 	constructor(private readonly deps: WindowBrowserDeps) {
 		this.rate = new RateLimit(CALLS_PER_WINDOW, RATE_WINDOW_MS, deps.now);
+		this.chunkRate = new RateLimit(CHUNKS_PER_WINDOW, RATE_WINDOW_MS, deps.now);
 		this.windowRate = new RateLimit(5, 60_000, deps.now);
 	}
 
@@ -621,7 +629,10 @@ export class WindowBrowser {
 			this.deps.onLinked?.();
 			return;
 		}
-		if (!this.rate.take()) return this.reply(msg.id, undefined, "Too many requests; slow down.");
+		const chunk = msg.name === "file_read" || msg.name === "file_write";
+		if (!(chunk ? this.chunkRate : this.rate).take()) {
+			return this.reply(msg.id, undefined, "Too many requests; slow down.");
+		}
 		if (this.inFlight >= MAX_IN_FLIGHT)
 			return this.reply(msg.id, undefined, "Too many requests at once.");
 		this.inFlight += 1;

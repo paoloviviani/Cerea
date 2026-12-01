@@ -54,7 +54,7 @@ const { Client } = await import(rtRequire.resolve("@modelcontextprotocol/sdk/cli
 const { StdioClientTransport } = await import(
 	rtRequire.resolve("@modelcontextprotocol/sdk/client/stdio.js")
 );
-const { startFixtures, INVOICE_PDF } = await import(join(rtDir, "test", "fixtures.ts"));
+const { startFixtures, INVOICE_PDF, sizedChunk } = await import(join(rtDir, "test", "fixtures.ts"));
 // The runtime's own classifier and signer: the smoke plays Cerea and issues the approvals a user would give.
 const { actionDigest } = await import(join(rtDir, "src", "classifier.ts"));
 const { signGrant } = await import(join(rtDir, "src", "grants.ts"));
@@ -140,7 +140,7 @@ await new Promise((r) => fake.listen(0, "127.0.0.1", r));
 function serverCall(id, name, args = {}) {
 	const reply = new Promise((resolve, reject) => {
 		upWaiters.set(id, resolve);
-		setTimeout(() => reject(new Error(`no answer to ${name}`)), 60000);
+		setTimeout(() => reject(new Error(`no answer to ${name} (${id})`)), 60000);
 	});
 	const text = JSON.stringify({
 		jsonrpc: "2.0",
@@ -382,6 +382,48 @@ const own = (list) =>
 		panel: x.panel.filter((n) => n !== "hf-chat" && n !== "smoke-httponly"),
 	}));
 const step = (s) => ((lastStep = s), console.log(`ok  ${s}`));
+
+// Files in chunks (ADR 0133): `read(name, args)` and `write(name, args)` are a runtime tool call as a
+// JSON result, whichever door it goes through (the direct MCP client, or the window channel).
+const MIB = 1024 * 1024;
+const CHUNK = 3 * MIB;
+/** MiB of deterministic bytes, the same as the fixture server's `/files/sized.bin?mb=N`. */
+const sizedBytes = (mb) => Buffer.concat(Array.from({ length: mb }, (_, i) => sizedChunk(i)));
+async function pullFile(readChunk, file) {
+	const { createHash } = await import("node:crypto");
+	const parts = [];
+	let offset = 0;
+	for (;;) {
+		const chunk = await readChunk({ id: file.id, offset, length: CHUNK });
+		const bytes = Buffer.from(chunk.base64, "base64");
+		parts.push(bytes);
+		offset += bytes.length;
+		if (chunk.eof) break;
+	}
+	const all = Buffer.concat(parts);
+	assert.equal(all.length, file.size, "the file is as long as it was listed");
+	assert.equal(createHash("sha256").update(all).digest("hex"), file.sha256, "and hashes as listed");
+	return all;
+}
+async function pushFile(writeChunk, name, bytes) {
+	const { createHash, randomBytes } = await import("node:crypto");
+	const id = randomBytes(16).toString("hex");
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	let offset = 0;
+	do {
+		const part = bytes.subarray(offset, offset + CHUNK);
+		await writeChunk({
+			id,
+			name,
+			size: bytes.length,
+			sha256,
+			offset,
+			data: part.toString("base64"),
+		});
+		offset += part.length;
+	} while (offset < bytes.length);
+	return { name, mime: "application/octet-stream", size: bytes.length, sha256, fileId: id };
+}
 // Nothing here may hang for good: past this the run fails with the last step it reached.
 let lastStep = "(none yet)";
 setTimeout(() => {
@@ -530,6 +572,143 @@ try {
 			"the page is a tab of the panel"
 		);
 		step("window browser: key, open, resume, navigate and snapshot on the real panel, no galopin");
+		// Files of 30 MB through the window channel, in chunks (ADR 0133): the page relays every call, the
+		// preload and the main process cap each at one chunk, and the real panel saves and serves the file.
+		{
+			const wkey = createHmac("sha256", "smoke-session-secret")
+				.update(`cerea-window-grant-key|${SMOKE_WINDOW}`)
+				.digest();
+			const grantFor = (snapshot, action, id) => {
+				const element =
+					"ref" in action && action.ref
+						? snapshot.elements.find((e) => e.ref === action.ref)
+						: undefined;
+				const digest = actionDigest(action, { element, currentUrl: snapshot.url });
+				const exp = Date.now() + 60_000;
+				return { index: 0, id, digest, exp, sig: signGrant(wkey, id, digest, exp) };
+			};
+			let n = 0;
+			const win = async (name, args = {}) => {
+				const r = await serverCall(`big${(n += 1)}`, name, args);
+				assert.ok(!r.error, `${name}: ${JSON.stringify(r.error)}`);
+				return r.result;
+			};
+			const json = (r) => JSON.parse(r.content.find((b) => b.type === "text").text);
+			const readChunk = async (args) => {
+				const r = await win("file_read", args);
+				assert.ok(!r.isError, JSON.stringify(r.content).slice(0, 200));
+				return json(r);
+			};
+			const writeChunk = async (args) => {
+				// Cerea tells the runtime the deployment's limit with every chunk (here, the default 100 MB).
+				const r = await win("file_write", { maxFileBytes: 100 * MIB, ...args });
+				assert.ok(!r.isError, JSON.stringify(r.content).slice(0, 300));
+				return json(r);
+			};
+			const onPage = async (path) => {
+				const r = await win("act", { actions: [{ type: "navigate", url: `${fx.base}${path}` }] });
+				assert.ok(r.structuredContent.results[0].ok, JSON.stringify(r.structuredContent));
+				return (await win("snapshot")).structuredContent;
+			};
+			const thirty = sizedBytes(30);
+
+			// a download of 30 MB, approved, listed without bytes and pulled whole
+			const downloads = await onPage("/downloads3");
+			const link = downloads.elements.find((e) => e.name === "Thirty megabytes");
+			const click = { type: "click", ref: link.ref };
+			const done = await win("act", {
+				actions: [click],
+				approvals: [grantFor(downloads, click, "smoke-big-download")],
+			});
+			assert.ok(done.structuredContent.results[0].ok, JSON.stringify(done.structuredContent));
+			const listed = (await win("download")).structuredContent.files;
+			assert.equal(listed.length, 1);
+			assert.equal(listed[0].size, 30 * MIB);
+			assert.equal(listed[0].base64, undefined, "no bytes inside the result");
+			const pulled = await pullFile(readChunk, listed[0]);
+			assert.ok(pulled.equals(thirty), "the 30 MB file arrives byte for byte");
+			step(
+				"window browser: a 30 MB download is listed by id and sha256 and pulled in chunks, byte for byte"
+			);
+
+			// a file over the limit the app is told is refused, cleanly, and nothing is kept
+			const again = await onPage("/downloads3");
+			const link2 = again.elements.find((e) => e.name === "Thirty megabytes");
+			const click2 = { type: "click", ref: link2.ref };
+			const over = await win("act", {
+				actions: [click2],
+				approvals: [grantFor(again, click2, "smoke-big-over")],
+				maxFileBytes: 30 * MIB - 1,
+			});
+			assert.ok(over.structuredContent.results[0].ok, JSON.stringify(over.structuredContent));
+			const refusedFiles = (await win("download")).structuredContent.files;
+			assert.equal(refusedFiles[0].id, undefined);
+			assert.match(refusedFiles[0].skipped, /MB is over this deployment's 30 MB limit/);
+			step(
+				"window browser: a download over the limit is refused with the limit named, and not kept"
+			);
+
+			// an upload of 30 MB staged in chunks, approved, sent by the form: the fake server gets every byte
+			const form = await onPage("/upload");
+			const field = form.elements.find((e) => e.name === "Invoice");
+			const attach = await pushFile(writeChunk, "thirty.bin", thirty);
+			const upload = { type: "upload", ref: field.ref, file: "/mnt/data/thirty.bin", attach };
+			const before = fx.hits.uploads.length;
+			const chosen = await win("act", {
+				actions: [upload],
+				approvals: [grantFor(form, upload, "smoke-big-upload")],
+			});
+			assert.ok(chosen.structuredContent.results[0].ok, JSON.stringify(chosen.structuredContent));
+			const afterChoice = (await win("snapshot")).structuredContent;
+			const send = { type: "click", ref: afterChoice.elements.find((e) => e.name === "Send").ref };
+			const sent = await win("act", {
+				actions: [send],
+				approvals: [grantFor(afterChoice, send, "smoke-big-send")],
+			});
+			assert.ok(sent.structuredContent.results[0].ok, JSON.stringify(sent.structuredContent));
+			const received = await until(
+				async () => fx.hits.uploads,
+				(u) => u.length > before,
+				"the fake server to receive the 30 MB upload",
+				60_000
+			);
+			assert.equal(received.at(-1).filename, "thirty.bin");
+			assert.ok(received.at(-1).bytes.equals(thirty), "the server received 30 MB byte for byte");
+			step(
+				"window browser: a 30 MB upload is staged in chunks, approved, and the form's server gets it byte for byte"
+			);
+
+			// one byte over the limit is refused when staged, in the runtime, and nothing is left staged
+			const tooBig = Buffer.alloc(30 * MIB + 1, 7);
+			const refusedStage = await win("file_write", {
+				id: "e".repeat(32),
+				name: "over.bin",
+				size: tooBig.length,
+				sha256: "0".repeat(64),
+				offset: 0,
+				data: tooBig.subarray(0, CHUNK).toString("base64"),
+				maxFileBytes: 30 * MIB,
+			});
+			assert.equal(refusedStage.isError, true);
+			assert.match(
+				refusedStage.content[0].text,
+				/not staged: 30(\.1)? MB is over this deployment's 30 MB limit/
+			);
+			step(
+				"window browser: a file one byte over the limit is refused by the runtime, and not staged"
+			);
+
+			// the old way, a file inside an act call, never reaches the runtime: the app refuses a big call
+			const huge = await serverCall("big-huge", "act", {
+				actions: [],
+				pad: "A".repeat(300 * 1024),
+			});
+			assert.match(huge.error?.message ?? "", /too large/, JSON.stringify(huge).slice(0, 200));
+			await win("end_task");
+			step(
+				"window browser: an act call carrying a big payload (a file the old way) is refused by the app"
+			);
+		}
 		// A single-page app with a slow load and a project name that is an <a> with a click handler and
 		// no href (browser-runtime/test/spaFixture.ts): the panel's runtime lists the name as a
 		// clickable target apart from the row's arrow, clicking it opens the page once it has loaded,
@@ -987,7 +1166,9 @@ try {
 		assert.equal(got.length, 1);
 		assert.equal(got[0].name, "invoice.pdf");
 		assert.equal(got[0].size, INVOICE_PDF.length);
-		assert.deepEqual(Buffer.from(got[0].base64, "base64"), INVOICE_PDF, "the bytes arrive intact");
+		assert.equal(got[0].base64, undefined, "no bytes inside the result");
+		const readDirect = async (args) => JSON.parse((await call("file_read", args)).content[0].text);
+		assert.deepEqual(await pullFile(readDirect, got[0]), INVOICE_PDF, "the bytes arrive intact");
 		assert.deepEqual(
 			(await call("download", {})).structuredContent.files,
 			[],
@@ -1011,6 +1192,12 @@ try {
 						}
 					})
 			);
+		const writeDirect = async (args) => {
+			const r = await call("file_write", args);
+			assert.ok(!r.isError, JSON.stringify(r.content));
+			return r.structuredContent;
+		};
+		const staged = new Map();
 		const uploadOf = (ref, name, bytes) => ({
 			type: "upload",
 			ref,
@@ -1020,9 +1207,12 @@ try {
 				mime: "application/pdf",
 				size: bytes.length,
 				sha256: createHash("sha256").update(bytes).digest("hex"),
-				base64: bytes.toString("base64"),
+				fileId: staged.get(bytes),
 			},
 		});
+		// Each upload names a file staged in chunks first, as Cerea does after the approval.
+		staged.set(INVOICE_PDF, (await pushFile(writeDirect, "invoice.pdf", INVOICE_PDF)).fileId);
+		const upBase = fx.hits.uploads.length;
 		const form = await start("/upload");
 		const input = form.elements.find((e) => e.name === "Invoice");
 		assert.equal(input?.inputType, "file", "the file field is marked as one");
@@ -1055,12 +1245,16 @@ try {
 		);
 		const got1 = await until(
 			async () => fx.hits.uploads,
-			(u) => u.length >= 1,
+			(u) => u.length >= upBase + 1,
 			"the fake server to receive the upload"
 		);
-		assert.equal(got1[0].field, "invoice");
-		assert.equal(got1[0].filename, "invoice.pdf", "the form sends the file under its own name");
-		assert.deepEqual(got1[0].bytes, INVOICE_PDF, "the server received the file byte for byte");
+		assert.equal(got1[upBase].field, "invoice");
+		assert.equal(
+			got1[upBase].filename,
+			"invoice.pdf",
+			"the form sends the file under its own name"
+		);
+		assert.deepEqual(got1[upBase].bytes, INVOICE_PDF, "the server received the file byte for byte");
 		assert.ok(stagedCopies().length > 0, "the private copy stays until the task ends");
 
 		// a control that opens the page's own chooser: answered by the runtime, no native dialog
@@ -1092,11 +1286,11 @@ try {
 		);
 		const got2 = await until(
 			async () => fx.hits.uploads,
-			(u) => u.length >= 2,
+			(u) => u.length >= upBase + 2,
 			"the second upload"
 		);
-		assert.equal(got2[1].field, "doc");
-		assert.deepEqual(got2[1].bytes, INVOICE_PDF);
+		assert.equal(got2[upBase + 1].field, "doc");
+		assert.deepEqual(got2[upBase + 1].bytes, INVOICE_PDF);
 
 		await call("end_task", {});
 		assert.deepEqual(stagedCopies(), [], "no copy of an uploaded file outlives the task");

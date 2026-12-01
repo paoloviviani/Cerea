@@ -18,6 +18,12 @@ import {
 	diffSchema,
 	downloadResultSchema,
 	extractResultSchema,
+	fileChunkSchema,
+	fileWriteResultSchema,
+	type FileChunk,
+	type FileReadRequest,
+	type FileWriteRequest,
+	type FileWriteResult,
 	queryResultSchema,
 	screenshotResultSchema,
 	type QueryRequest,
@@ -164,7 +170,12 @@ function imageOf(response: Awaited<ReturnType<RuntimeCall>>): ScreenshotResult |
 export class McpBrowserRuntime implements BrowserRuntime {
 	constructor(
 		private readonly call: RuntimeCall,
-		private readonly ping?: () => Promise<void>
+		private readonly ping?: () => Promise<void>,
+		/**
+		 * The deployment's limit for one file (bytes), told to the runtime with every `act` and chunk
+		 * so it enforces the same number: the runtime clamps it to its own hard ceiling.
+		 */
+		private readonly maxFileBytes?: number
 	) {}
 
 	async keepAlive(): Promise<void> {
@@ -240,7 +251,11 @@ export class McpBrowserRuntime implements BrowserRuntime {
 	): Promise<ActResult> {
 		return this.invoke(
 			"act",
-			{ actions, ...(approvals && approvals.length > 0 ? { approvals } : {}) },
+			{
+				actions,
+				...(approvals && approvals.length > 0 ? { approvals } : {}),
+				...(this.maxFileBytes ? { maxFileBytes: this.maxFileBytes } : {}),
+			},
 			actResultSchema,
 			signal
 		);
@@ -288,5 +303,18 @@ export class McpBrowserRuntime implements BrowserRuntime {
 
 	download(signal?: AbortSignal): Promise<DownloadResult> {
 		return this.invoke("download", {}, downloadResultSchema, signal);
+	}
+
+	fileRead(request: FileReadRequest, signal?: AbortSignal): Promise<FileChunk> {
+		return this.invoke("file_read", { ...request }, fileChunkSchema, signal);
+	}
+
+	fileWrite(request: FileWriteRequest, signal?: AbortSignal): Promise<FileWriteResult> {
+		return this.invoke(
+			"file_write",
+			{ ...request, ...(this.maxFileBytes ? { maxFileBytes: this.maxFileBytes } : {}) },
+			fileWriteResultSchema,
+			signal
+		);
 	}
 }

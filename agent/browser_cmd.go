@@ -437,8 +437,9 @@ func runtimeArgs(p browserPaths, headed, noSandbox bool, channel string) []strin
 	return args
 }
 
-// browserTools is the connector's ceiling: the protocol's six tools, the end-of-task call, and the tab, resume and open calls.
-var browserTools = []string{"snapshot", "diff", "act", "extract", "query", "screenshot", "download", "end_task", "tabs", "resume", "open", "control"}
+// browserTools is the connector's ceiling: the protocol's six tools, the end-of-task call, the tab, resume and open calls,
+// and the two that move a file's bytes in chunks (file_read for a download, file_write for an upload; ADR 0133).
+var browserTools = []string{"snapshot", "diff", "act", "extract", "query", "screenshot", "download", "end_task", "tabs", "resume", "open", "control", "file_read", "file_write"}
 
 type browserEntry struct {
 	Command      string            `json:"command"`

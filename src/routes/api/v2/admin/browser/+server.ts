@@ -11,7 +11,7 @@ import { z } from "zod";
 import { config } from "$lib/server/config";
 import { logger } from "$lib/server/logger";
 import { requireAdmin } from "$lib/server/admin";
-import { BROWSER_LIMITS, browserSettings } from "$lib/server/browser/settings";
+import { BROWSER_FILE_MB, BROWSER_LIMITS, browserSettings } from "$lib/server/browser/settings";
 import { isPublicSuffix, parseSiteList } from "$lib/server/browser/siteRules";
 
 async function catalogue() {
@@ -29,9 +29,13 @@ async function status() {
 		max_steps: settings.budgets.maxSteps,
 		max_tokens: settings.budgets.maxTokens,
 		max_seconds: settings.budgets.maxSeconds,
+		max_file_mb: Math.round(settings.maxFileBytes / (1024 * 1024)),
 		sites_allow: settings.rules.allow,
 		sites_deny: settings.rules.deny,
-		limits: BROWSER_LIMITS,
+		limits: {
+			...BROWSER_LIMITS,
+			maxFileMb: { min: BROWSER_FILE_MB.min, max: BROWSER_FILE_MB.max },
+		},
 		available_models: await catalogue(),
 		configurable: config.ENABLE_CONFIG_MANAGER === "true",
 	};
@@ -47,6 +51,8 @@ const body = z.object({
 	max_steps: number("maxSteps"),
 	max_tokens: number("maxTokens"),
 	max_seconds: number("maxSeconds"),
+	/** Optional, so an older admin page that does not send it leaves the setting as it is. */
+	max_file_mb: z.number().int().min(BROWSER_FILE_MB.min).max(BROWSER_FILE_MB.max).optional(),
 	sites_allow: z.array(z.string()).max(200),
 	sites_deny: z.array(z.string()).max(200),
 });
@@ -97,6 +103,9 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	await config.set("CHAT_BROWSER_MAX_STEPS", String(input.max_steps));
 	await config.set("CHAT_BROWSER_MAX_TOKENS", String(input.max_tokens));
 	await config.set("CHAT_BROWSER_MAX_SECONDS", String(input.max_seconds));
+	if (input.max_file_mb !== undefined) {
+		await config.set("CHAT_BROWSER_MAX_FILE_MB", String(input.max_file_mb));
+	}
 	await config.set("CHAT_BROWSER_SITES_ALLOW", allow.join("\n"));
 	await config.set("CHAT_BROWSER_SITES_DENY", deny.join("\n"));
 	// Logged with who and from what: browsing acts on users' accounts, so somebody will want to date it.

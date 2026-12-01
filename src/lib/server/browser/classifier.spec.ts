@@ -1406,13 +1406,13 @@ describe("upload (a file leaving the conversation for a website)", () => {
 		expect(actionValue(upload({ attach: undefined }))).toBe("file:/mnt/data/invoice.pdf");
 	});
 
-	it("refuses a file over the limit and a malformed hash in the contract", () => {
+	it("refuses a file over the ceiling and a malformed hash in the contract", () => {
 		expect(
 			browserActionSchema.safeParse({
 				type: "upload",
 				ref: "e1",
 				file: "x",
-				attach: { name: "a", size: 2_775_001, sha256: sha },
+				attach: { name: "a", size: 1024 * 1024 * 1024 + 1, sha256: sha },
 			}).success
 		).toBe(false);
 		expect(

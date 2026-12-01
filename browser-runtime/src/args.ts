@@ -9,6 +9,10 @@ import { z } from "zod";
 import {
 	approvalGrantSchema,
 	browserActionSchema,
+	fileReadRequestSchema,
+	fileWriteRequestSchema,
+	type FileReadRequest,
+	type FileWriteRequest,
 	type ApprovalGrant,
 	type BrowserAction,
 } from "./contract.ts";
@@ -169,5 +173,27 @@ export function parseQuery(raw: unknown): z.infer<typeof querySchema> {
 		throw new ToolError(
 			'query takes a CSS "selector" (for example textarea[name=Notes] or a.project) and an optional "limit" (1 to 50).'
 		);
+	return parsed.data;
+}
+
+/** `file_read {id, offset, length}`, read strictly: it is called by Cerea, never by a model. */
+export function parseFileRead(raw: unknown): FileReadRequest {
+	const parsed = fileReadRequestSchema.safeParse(asObject(raw));
+	if (!parsed.success) {
+		throw new ToolError(
+			`file_read needs {id, offset, length}: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`
+		);
+	}
+	return parsed.data;
+}
+
+/** `file_write {id, name, size, sha256, offset, data}`, read strictly. */
+export function parseFileWrite(raw: unknown): FileWriteRequest {
+	const parsed = fileWriteRequestSchema.safeParse(asObject(raw));
+	if (!parsed.success) {
+		throw new ToolError(
+			`file_write needs {id, name, size, sha256, offset, data}: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`
+		);
+	}
 	return parsed.data;
 }
