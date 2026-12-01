@@ -57,8 +57,7 @@ func backgroundHarness(t *testing.T, backgroundAllowed bool) (context.Context, *
 		t.Logf("background IT against opencode %s (pinned: %s)", strings.TrimSpace(string(out)), packaging.OpencodeVersion())
 	}
 
-	mockPort := itFreePort(t)
-	mockOrigin := startMockLLM(t, mockPort)
+	mockOrigin := startMockLLM(t)
 
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")

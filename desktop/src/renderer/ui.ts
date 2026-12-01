@@ -26,6 +26,18 @@ function show(el: HTMLElement, on: boolean) {
 	el.hidden = !on;
 }
 
+/** A Lucide icon from the sprite in index.html. */
+function icon(name: string): SVGSVGElement {
+	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	svg.setAttribute("class", "icon");
+	svg.setAttribute("viewBox", "0 0 24 24");
+	svg.setAttribute("aria-hidden", "true");
+	const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+	use.setAttribute("href", `#i-${name}`);
+	svg.append(use);
+	return svg;
+}
+
 let logProfile = "";
 function render() {
 	if (!state) return;
@@ -54,10 +66,16 @@ function render() {
 	}
 	const working = !first && s.panel.working;
 	$("tab-browser").classList.toggle("working", working);
+	// The dot pulses only while the window can be seen, by the main process's own word.
+	$("tab-browser").classList.toggle("pulsing", working && s.windowShowing);
 	$("tab-browser-label").textContent = working ? "Browser working\u2026" : "Browser";
 	$("open-cerea").hidden = first;
+	// The empty group would draw as a speck at the edge of the header on the first-run screen.
+	$("tools").hidden = first;
 	$("cerea-home").hidden = first || !s.cereaAway;
+	// The profile box is the title once there is a profile; the plain name only before that.
 	$("server-name").textContent = s.server?.name ?? "Cerea";
+	show($("server-name"), s.profiles.length === 0);
 	const logo = $<HTMLImageElement>("logo");
 	logo.hidden = !s.server?.icon;
 	if (s.server?.icon) logo.src = s.server.icon;
@@ -65,7 +83,10 @@ function render() {
 		show($(`pane-${p}`), open && pane === p);
 
 	// galopin: the card is drawn from `galopin:info`, fetched when this tab is showing
-	if (open && pane === "galopin") scheduleInfo();
+	if (open && pane === "galopin") {
+		if (!info) renderGalopinLoading();
+		scheduleInfo();
+	}
 	$<HTMLInputElement>("s-login").checked = s.startAtLogin;
 	$("s-about").textContent =
 		`Cerea desktop ${s.version}${s.packaged ? "" : " (development build)"}. ${
@@ -76,10 +97,14 @@ function render() {
 	renderProfiles(s);
 
 	// browser
+	show($("panel-note"), s.panel.note);
 	const b = s.browser;
 	// The Home button: the panel's pages are not home, the profile has a home to go back to.
 	const active = b.tabs.find((t) => t.active);
 	show($("nav-home"), homeButtonVisible(active?.url, s.server?.address));
+	// A page whose renderer died or hung: the panel says so and offers Reload (the tab keeps its address).
+	show($("page-stopped"), !!active?.fault);
+	$("page-stopped-url").textContent = active?.fault ? active.url : "";
 	const tabs = $("tabs");
 	tabs.replaceChildren(
 		...b.tabs.map((t) => {
@@ -89,15 +114,18 @@ function render() {
 			const el = document.createElement("span");
 			el.className = "tab";
 			el.classList.toggle("active", t.active);
+			el.classList.toggle("stopped", !!t.fault);
 			const label = document.createElement("button");
 			label.className = "tab-label";
-			label.textContent = name;
+			const title = document.createElement("span");
+			title.textContent = name;
+			label.append(icon("globe"), title);
 			label.title = t.url;
 			label.setAttribute("aria-pressed", String(t.active));
 			label.onclick = () => void call("browser:tab", { action: "activate", id: t.id });
 			const x = document.createElement("button");
 			x.className = "tab-close";
-			x.textContent = "\u00d7";
+			x.append(icon("x"));
 			x.title = "Close tab";
 			x.setAttribute("aria-label", `Close ${name}`);
 			x.onclick = close;
@@ -109,10 +137,23 @@ function render() {
 			return el;
 		})
 	);
+	// A tab that is off to the side of a long strip scrolls into view.
+	tabs.querySelector(".tab.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+	markTabOverflow(tabs);
+	// No pages: say what this area is for, and nothing to go back or forward to.
+	show($("browser-empty"), b.tabs.length === 0);
+	for (const id of ["nav-back", "nav-forward", "nav-reload"])
+		$<HTMLButtonElement>(id).disabled = b.tabs.length === 0;
 	const text = $("control-text");
 	const btn = $<HTMLButtonElement>("control-button");
+	// The status bar's dot: idle (grey), Cerea working (green, pulsing while the window shows), you in control (amber).
+	const control = $("control");
+	control.classList.toggle("user", b.mode === "user");
+	control.classList.toggle("working", b.mode !== "user" && b.agentBusy);
+	control.classList.toggle("idle", b.mode !== "user" && !b.agentBusy);
+	control.classList.toggle("pulsing", b.mode !== "user" && b.agentBusy && s.windowShowing);
 	if (b.mode === "user") {
-		text.textContent = "You are driving. Cerea waits.";
+		text.textContent = "You are in control. Cerea waits.";
 		btn.textContent = "Hand back to Cerea";
 	} else if (b.agentBusy) {
 		text.textContent = "Cerea is browsing. Watch, or take over.";
@@ -120,7 +161,7 @@ function render() {
 	} else {
 		text.textContent = b.connected
 			? "Cerea can use this browser."
-			: "Cerea can use this browser when a task needs it.";
+			: "Cerea uses this browser for its tasks.";
 		btn.textContent = "Take over";
 	}
 	btn.onclick = () => void call("browser:control", { mode: b.mode === "user" ? "agent" : "user" });
@@ -140,7 +181,7 @@ function renderProfiles(s: AppState) {
 		}),
 		Object.assign(document.createElement("option"), {
 			value: "__add",
-			textContent: "Add profile...",
+			textContent: "Add profile\u2026",
 		})
 	);
 	const list = $("profile-list");
@@ -155,15 +196,22 @@ function renderProfiles(s: AppState) {
 			name.maxLength = 40;
 			name.setAttribute("aria-label", "Profile name");
 			name.onchange = () => void call("profile:rename", { id: p.id, name: name.value });
+			li.classList.toggle("active", p.active);
 			const addr = document.createElement("span");
-			addr.className = "muted";
-			addr.textContent = `${p.active ? "Active. " : ""}${p.address}`;
+			addr.className = "addr muted";
+			if (p.active) {
+				const badge = document.createElement("span");
+				badge.className = "badge";
+				badge.textContent = "Active";
+				addr.append(badge);
+			}
+			addr.append(p.address);
 			const use = document.createElement("button");
 			use.textContent = "Switch";
 			use.disabled = p.active;
 			use.onclick = () => void call("profile:switch", { id: p.id });
 			const rm = document.createElement("button");
-			rm.textContent = "Remove...";
+			rm.textContent = "Remove\u2026";
 			rm.onclick = () => void call("profile:remove", { id: p.id });
 			li.append(name, addr, use, rm);
 			return li;
@@ -231,6 +279,15 @@ function scheduleInfo() {
 	}, 250);
 }
 
+/** Before the first answer from the main process: a line saying so, not an empty card. */
+function renderGalopinLoading() {
+	$("g-card").className = "panel status idle";
+	$("g-headline").textContent = "Checking this computer\u2026";
+	$("g-detail").textContent = "";
+	$("g-primary").hidden = true;
+	$("g-pair-options").hidden = true;
+}
+
 function renderGalopin() {
 	const i = info;
 	if (!i || !state) return;
@@ -240,42 +297,50 @@ function renderGalopin() {
 	const primary = $<HTMLButtonElement>("g-primary");
 	const options = $("g-pair-options");
 	let action: (() => void) | undefined;
+	// The card's dot: green when Cerea can reach this computer, amber when something needs the user, grey otherwise.
+	let tone: "ok" | "warn" | "idle" = "idle";
 	options.hidden = true;
 	primary.hidden = false;
 	primary.disabled = false;
 	if (!available) {
 		headline.textContent = "galopin is not installed with this app.";
-		detail.textContent = "";
+		detail.textContent =
+			"Pairing and the coding tools below need it. Install a build of the app that includes it.";
 		primary.hidden = true;
 	} else if (i.pairing === "other") {
-		headline.textContent = "Paired with another server";
-		detail.textContent = `This computer is paired with ${i.otherAddress}, not this profile's server (${i.serverName}). That pairing is left as it is.`;
+		tone = "warn";
+		headline.textContent = `Not paired with ${i.serverName} yet`;
+		detail.textContent = `This computer is paired with ${i.otherAddress}, not this profile's server. That pairing is left as it is.`;
 		primary.textContent = "Pair for this profile";
 		options.hidden = false;
 		action = pair;
 	} else if (i.pairing === "none") {
-		headline.textContent = `Not paired with ${i.serverName}`;
-		detail.textContent =
-			"Pairing lets this server use files, connectors and a browser on this computer.";
+		headline.textContent = `Not paired with ${i.serverName} yet`;
+		detail.textContent = `Pairing lets ${i.serverName} use files, connectors and a browser on this computer.`;
 		primary.textContent = "Pair this computer";
 		options.hidden = false;
 		action = pair;
 	} else if (i.signIn === "expired") {
+		tone = "warn";
 		headline.textContent = "Sign-in expired";
 		detail.textContent = `This computer's sign-in to ${i.serverName} ended. Sign in again to carry on; nothing else changes.`;
 		primary.textContent = "Sign in again";
 		action = () => void run("sign in", call("galopin:signin"));
 	} else if (i.running) {
-		headline.textContent = `Paired with ${i.serverName}. Running`;
+		tone = "ok";
+		headline.textContent = `Paired with ${i.serverName}, and running`;
 		detail.textContent = "Cerea can reach this computer while the app is open.";
 		primary.textContent = "Stop";
 		action = () => void run("stop", call("galopin:stop"));
 	} else {
-		headline.textContent = `Paired with ${i.serverName}. Stopped`;
+		headline.textContent = `Paired with ${i.serverName}, but stopped`;
 		detail.textContent = "Cerea cannot reach this computer until galopin starts.";
 		primary.textContent = "Start";
 		action = () => void run("start", call("galopin:start"));
 	}
+	$("g-card").className = `panel status ${tone}`;
+	// Only the card's one action is the primary button: Stop is a quiet one.
+	primary.classList.toggle("primary", !i.running || i.signIn === "expired");
 	primary.onclick = () => action?.();
 
 	const list = $("g-tools-list");
@@ -283,15 +348,19 @@ function renderGalopin() {
 		...i.tools.map((t) => {
 			const li = document.createElement("li");
 			li.className = t.installed ? "" : "absent";
-			const name = document.createElement("span");
-			name.textContent = t.installed ? t.label : `${t.label} (not installed)`;
+			const name = document.createElement("strong");
+			name.textContent = t.label;
 			li.append(name);
-			if (t.installed) {
-				const right = document.createElement("span");
-				right.className = "row";
+			if (!t.installed) {
+				const missing = document.createElement("span");
+				missing.className = "muted";
+				missing.textContent = "Not installed";
+				li.append(missing);
+			} else {
 				const launch = document.createElement("button");
 				launch.textContent = "Launch";
 				launch.onclick = () => void run("launch", call("galopin:launch", { tool: t.tool }));
+				li.append(launch);
 				const label = document.createElement("label");
 				label.hidden = !i.ownsDefault; // the shims follow the default pairing: only its owner switches them
 				const sw = document.createElement("input");
@@ -303,8 +372,7 @@ function renderGalopin() {
 						call("galopin:setup", { tool: t.tool, remove: !sw.checked, makeDefault: sw.checked })
 					);
 				label.append(sw, " Use galopin by default");
-				right.append(launch, label);
-				li.append(right);
+				li.append(label);
 				if (t.byDefault && i.ownsDefault) {
 					const note = document.createElement("span");
 					note.className = "muted note";
@@ -324,12 +392,12 @@ function renderGalopin() {
 			? `Coding tools started by default use the pairing of ${i.defaultOwner}, not this profile's.`
 			: "Coding tools started by default use galopin's own pairing, not this profile's.";
 	$("g-browser-status").textContent = i.browser.configured
-		? "The browser is set up: Cerea can use it."
-		: "Not set up. Lets Cerea use a browser on this computer.";
+		? "Set up. Cerea can use it."
+		: "Not set up yet.";
 	$("g-browser").textContent = i.browser.configured ? "Set up again" : "Set up browser";
 	$("g-conn-status").textContent =
 		i.connectors === 0
-			? "No connectors yet. They give Cerea your own tools and files."
+			? "No connectors yet."
 			: `${i.connectors} connector${i.connectors === 1 ? "" : "s"}.`;
 	// Another galopin on this computer (a terminal or a service): the warning, and a stop when its command is known.
 	const other = i.otherGalopins[0];
@@ -337,9 +405,8 @@ function renderGalopin() {
 	if (other) {
 		$("g-other-text").textContent =
 			`Another galopin is running on this computer (PID ${other.pid}${other.command ? `: ${other.command}` : ""}${other.fromConnector ? ", started by the Cerea connector app" : ""}). ` +
-			"Cerea may be answering from that copy, galopin here cannot start with this pairing while it runs, " +
-			"and two copies can confuse which one Cerea talks to. Stop it in its terminal (Ctrl-C), " +
-			"or stop it here, then galopin starts.";
+			"Cerea may be talking to that copy, and galopin here cannot start with this pairing while it runs. " +
+			"Stop it in its terminal (Ctrl-C), or stop it here.";
 		const stop = $<HTMLButtonElement>("g-other-stop");
 		show(stop, !!other.command);
 		stop.dataset.pid = String(other.pid);
@@ -386,6 +453,18 @@ function card(prefix: "setup" | "switch", info: ServerInfo | undefined) {
 	}
 }
 
+/** While a server is being checked (it can take seconds), the form's button says so and cannot be pressed twice. */
+function busyButton(form: HTMLElement): () => void {
+	const b = form.querySelector("button")!;
+	const label = b.textContent;
+	b.disabled = true;
+	b.textContent = "Checking\u2026";
+	return () => {
+		b.disabled = false;
+		b.textContent = label;
+	};
+}
+
 function wire() {
 	for (const b of document.querySelectorAll<HTMLButtonElement>("#bar [data-pane]")) {
 		b.onclick = () => {
@@ -400,6 +479,7 @@ function wire() {
 	$("cerea-home").onclick = () => void call("app:cerea-home");
 	$("setup-form").onsubmit = async (e) => {
 		e.preventDefault();
+		const done = busyButton($("setup-form"));
 		$("setup-error").textContent = "";
 		candidate = undefined;
 		card("setup", undefined);
@@ -410,6 +490,8 @@ function wire() {
 			card("setup", candidate);
 		} catch (err) {
 			$("setup-error").textContent = msg(err);
+		} finally {
+			done();
 		}
 	};
 	$("setup-use").onclick = async () => {
@@ -422,6 +504,7 @@ function wire() {
 	};
 	$("switch-form").onsubmit = async (e) => {
 		e.preventDefault();
+		const done = busyButton($("switch-form"));
 		$("switch-error").textContent = "";
 		switchCandidate = undefined;
 		card("switch", undefined);
@@ -432,6 +515,8 @@ function wire() {
 			card("switch", switchCandidate);
 		} catch (err) {
 			$("switch-error").textContent = msg(err);
+		} finally {
+			done();
 		}
 	};
 	$("switch-go").onclick = async () => {
@@ -458,6 +543,8 @@ function wire() {
 	$("nav-back").onclick = () => void call("browser:nav", { action: "back" });
 	$("nav-forward").onclick = () => void call("browser:nav", { action: "forward" });
 	$("nav-reload").onclick = () => void call("browser:nav", { action: "reload" });
+	$("panel-note-dismiss").onclick = () => void call("panel:note-dismiss");
+	$("page-reload").onclick = () => void call("browser:nav", { action: "reload" });
 	$("browser-form").onsubmit = (e) => {
 		e.preventDefault();
 		const input = $<HTMLInputElement>("browser-address");
@@ -547,3 +634,15 @@ void call("app:state").then((s) => {
 	state = s as AppState;
 	render();
 });
+
+/** Fades the edge of the tab strip that hides tabs, so a cut tab reads as "more this way". */
+function markTabOverflow(tabs: HTMLElement): void {
+	const left = tabs.scrollLeft > 1;
+	const right = tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1;
+	tabs.classList.toggle("more-left", left);
+	tabs.classList.toggle("more-right", right);
+	if (!tabs.dataset.overflowWatch) {
+		tabs.dataset.overflowWatch = "1";
+		tabs.addEventListener("scroll", () => markTabOverflow(tabs), { passive: true });
+	}
+}

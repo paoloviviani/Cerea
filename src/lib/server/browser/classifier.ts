@@ -29,7 +29,8 @@ export type CommitReason =
 	| "unknown-element"
 	| "unclassified"
 	| "bad-url"
-	| "user-tab";
+	| "user-tab"
+	| "upload";
 
 export interface Classification {
 	class: ActionClass;
@@ -326,6 +327,9 @@ function searchClass(el: SnapshotElement, currentUrl: string): Classification {
 
 export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Classification {
 	const current = hostOf(ctx.currentUrl);
+	// A file leaving the conversation for a website: always asks, whatever the element's facts say
+	// (so an element the runtime could not read cannot turn it into another reason a list covers).
+	if (action.type === "upload") return { class: "commit", reason: "upload" };
 	// The runtime could not read this element's metadata: nothing about it can be trusted.
 	if ("ref" in action && action.ref && ctx.element?.metaUnknown) {
 		return { class: "commit", reason: "unknown-element" };
@@ -502,6 +506,11 @@ export function describeAction(action: BrowserAction, ctx: ClassifyContext): str
 			const host = ctx.tab ? (hostOf(ctx.tab.url) ?? "") : "";
 			return `Let Cerea use your tab ${quoted(ctx.tab?.title || host || "a tab", 80)}${host ? ` (${host})` : ""}?`;
 		}
+		case "upload": {
+			const field = describeTarget(el, "a file field");
+			const what = action.attach ? quoted(action.attach.name, 60) : quoted(action.file, 60);
+			return `Upload ${what} to ${site}, in ${field}`;
+		}
 		case "click":
 			if (el?.download) {
 				return `Download ${sanitizeText(el.name).trim() ? quoted(el.name, 80) : "a file"} from ${site}`;
@@ -551,6 +560,10 @@ export function actionValue(action: BrowserAction): string {
 			return "";
 		case "use_tab":
 			return "";
+		case "upload":
+			return action.attach
+				? `${action.attach.name}|${action.attach.size}|${action.attach.sha256}`
+				: `file:${action.file}`;
 	}
 }
 

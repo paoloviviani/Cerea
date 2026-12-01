@@ -1,7 +1,8 @@
 # ADR 0122 (draft): the chat in the desktop app drives its own embedded browser directly, with no galopin
 
-- Status: **proposed**, to be moved to `ai-stack/docs/adr/0122-desktop-direct-browser.md` by the owner, like
-  `adr-mcp-apps.md`. Owner decision 2026-11-26: option B (direct link), the galopin path stays unchanged.
+- Status: **proposed** as a document (to be moved to `ai-stack/docs/adr/0122-desktop-direct-browser.md` by the owner,
+  like `adr-mcp-apps.md`), but **shipped in 0.67.0**. Owner decision 2026-11-26: option B (direct link), the galopin
+  path stays unchanged. See "Later changes" at the end.
 - Builds on ADR 0116 (browser use: the `browse` tool, the runtime contract, approvals), ADR 0117 (the desktop app, its
   CDP bridge and browser panel) and ADR 0121's single-replica rule for in-process links.
 
@@ -182,3 +183,22 @@ panel in the Cerea page, and Windows.
 - One more WebSocket path and one more in-process registry; both share the machine link's single-replica rule.
 - The window's grant key follows the session secret: if it rotates (a session invalidated and reissued), approvals in an
   open window stop working until the page reconnects (reload). The task then ends with a plain refusal, not a wrong action.
+
+## Later changes
+
+The decision above stands. Releases since then added to it or touched its edges:
+
+- **0.67.3 and 0.67.4:** the bridge socket moved to a URL-safe path (a space in macOS's "Application Support" broke the
+  window browser and the galopin path alike), and the desktop smoke now runs with such a path, a server under `/chat`
+  and the real renderer sandbox. The design is unchanged; `docs/dev/desktop-app.md` has the socket path rule.
+- **0.67.6:** the app tells the server what the panel shows (`cerea/panel`: the active tab's title and address, only
+  while the panel is open, no query or fragment, secret-looking path segments redacted), and the `browse` tool's
+  `on_open_page` works in that tab. This adds one message from the page to the server beside the relayed tool calls;
+  the three-member preload object, the key and the approvals are unchanged.
+- **0.67.9, ADR 0124:** the app is the only desktop runtime (tray-only mode, no background service, the connector app
+  retired). A window closed into the tray ends the window's task like any closed window; galopin keeps running.
+  See `adr-0124-desktop-only-runtime.md`.
+- **0.67.8 to 0.67.12, ADR 0125:** gateway model identity, which concerns which models go through galopin's proxy,
+  not this browser path; listed because it shipped in the same releases. See `adr-0125-gateway-model-identity.md`.
+
+Details and the release-by-release account are in `kit/CHANGELOG.md`.

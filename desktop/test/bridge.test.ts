@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	whoamiNonce,
 	BridgeRouter,
 	CdpBridge,
 	type DownloadEvent,
@@ -55,7 +56,10 @@ class FakeHost implements TargetHost {
 	close(id: string) {
 		this.pages = this.pages.filter((p) => p.id !== id);
 	}
-	activate() {}
+	activated: string[] = [];
+	activate(id: string) {
+		this.activated.push(id);
+	}
 	onTargetCreated(cb: (t: PageTarget) => void) {
 		this.created.push(cb);
 		return () => {};
@@ -63,8 +67,18 @@ class FakeHost implements TargetHost {
 	onTargetDestroyed() {
 		return () => {};
 	}
-	setDownloadDir() {}
-	onDownload(_cb: (d: DownloadEvent) => void) {
+	downloadDirs: (string | null)[] = [];
+	setDownloadDir(dir: string | null) {
+		this.downloadDirs.push(dir);
+	}
+	crashed: ((id: string) => void)[] = [];
+	onTargetCrashed(cb: (id: string) => void) {
+		this.crashed.push(cb);
+		return () => {};
+	}
+	downloadCbs: ((d: DownloadEvent) => void)[] = [];
+	onDownload(cb: (d: DownloadEvent) => void) {
+		this.downloadCbs.push(cb);
 		return () => {};
 	}
 	bounds() {
@@ -184,6 +198,70 @@ describe("CDP bridge", () => {
 		void reply.then(() => events.push("replied"));
 		await reply;
 		expect(events).toEqual(["navigation finished", "replied"]);
+	});
+
+	it("starts a new page's navigation only after the setup commands sent with its start are answered", async () => {
+		const { host, call, out } = rig();
+		const events: string[] = [];
+		const made = new FakePage("N10");
+		const release: (() => void)[] = [];
+		made.send = (method: string) => {
+			events.push(`send ${method}`);
+			return new Promise((resolve) =>
+				release.push(() => {
+					events.push(`answered ${method}`);
+					resolve({ echoed: method });
+				})
+			);
+		};
+		made.initialNavigate = () => {
+			events.push("navigate");
+		};
+		host.create = async () => made;
+		await call("Target.createTarget", { url: "about:blank" });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		// Playwright's order, all at once
+		const a = call("Emulation.setFocusEmulationEnabled", { enabled: true }, sid);
+		const b = call("Emulation.setEmulatedMedia", { media: "" }, sid);
+		const start = call("Runtime.runIfWaitingForDebugger", {}, sid);
+		void start.then(() => events.push("started"));
+		await new Promise((r) => setTimeout(r, 30));
+		expect(events).not.toContain("navigate");
+		release[0]();
+		await a;
+		await new Promise((r) => setTimeout(r, 10));
+		expect(events).not.toContain("navigate"); // one is still unanswered
+		release[1]();
+		await Promise.all([b, start]);
+		expect(events.indexOf("navigate")).toBeGreaterThan(
+			events.indexOf("answered Emulation.setEmulatedMedia")
+		);
+		expect(events.at(-1)).toBe("started");
+	});
+
+	it("does not wait for a failed setup command", async () => {
+		const { host, call, out } = rig();
+		const events: string[] = [];
+		const made = new FakePage("N11");
+		made.send = async (method: string) => {
+			if (method === "Emulation.setEmulatedMedia") throw new Error("boom");
+			return { echoed: method };
+		};
+		made.initialNavigate = () => {
+			events.push("navigate");
+		};
+		host.create = async () => made;
+		await call("Target.createTarget", { url: "about:blank" });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		const bad = call("Emulation.setEmulatedMedia", { media: "" }, sid);
+		const start = call("Runtime.runIfWaitingForDebugger", {}, sid);
+		expect(((await bad).error as { message: string }).message).toBe("boom");
+		expect((await start).result).toEqual({});
+		expect(events).toEqual(["navigate"]);
 	});
 
 	it("refuses Page.bringToFront while the browser panel is not showing", async () => {
@@ -434,6 +512,78 @@ describe("CDP bridge", () => {
 	});
 });
 
+describe("a page whose renderer died", () => {
+	it("tells the runtime the page crashed, ends its session, and attaches again when the tab is reloaded", async () => {
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		for (const cb of host.crashed) cb("A");
+		const crashAt = out.findIndex((m) => m.method === "Inspector.targetCrashed");
+		expect(crashAt).toBeGreaterThan(-1);
+		expect(out[crashAt].sessionId).toBe(session);
+		// the crash comes before the session ends, so the runtime reads it as a crash and not as a close
+		expect(out.findIndex((m) => m.method === "Target.detachedFromTarget")).toBeGreaterThan(crashAt);
+		expect(host.pages[0].attached).toBe(false);
+		// a command for the dead session is answered with an error at once (no hang)
+		const reply = await call("Runtime.evaluate", { expression: "1" }, session);
+		expect((reply.error as { message: string }).message).toMatch(/No session/);
+		// the reloaded tab is announced again, as a new session
+		for (const cb of host.created) cb(host.pages[0]);
+		const attached = out.filter((m) => m.method === "Target.attachedToTarget");
+		expect(attached).toHaveLength(2);
+		expect((attached[1].params as { sessionId: string }).sessionId).not.toBe(session);
+	});
+
+	it("is a no-op while the user drives (the runtime has no session on the page)", async () => {
+		const { host, control, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		control.set("user");
+		const before = out.length;
+		for (const cb of host.crashed) cb("A");
+		expect(out.slice(before).filter((m) => m.method === "Inspector.targetCrashed")).toEqual([]);
+	});
+});
+
+describe("who are you", () => {
+	it("tells the runtime which panel tab a session is, and never forwards an answer into the page", async () => {
+		const { host, control, call, out } = rig();
+		const answers: string[] = [];
+		control.onIdentify((n, id) => answers.push(`${n}=${id}`));
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const session = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		await call("Runtime.evaluate", { expression: '"cerea-whoami:AbC123xyz_-"' }, session);
+		await call(
+			"Runtime.callFunctionOn",
+			{
+				functionDeclaration: "function(){}",
+				arguments: [{ value: false }, { value: '"cerea-whoami:Zzzzzzzz9"' }],
+			},
+			session
+		);
+		expect(answers).toEqual(["AbC123xyz_-=A", "Zzzzzzzz9=A"]);
+		// the page itself is the one that evaluates the (harmless) string; no id is written into it
+		expect(JSON.stringify(host.pages[0].sent)).not.toContain('"A"');
+	});
+
+	it("only a bare marker string counts, not one buried in other code or a long text", () => {
+		const ok = '"cerea-whoami:abcdefgh1"';
+		expect(whoamiNonce("Runtime.evaluate", { expression: ok })).toBe("abcdefgh1");
+		expect(whoamiNonce("Runtime.evaluate", { expression: `${ok}\n//# sourceURL=x` })).toBe(
+			"abcdefgh1"
+		);
+		expect(whoamiNonce("Runtime.evaluate", { expression: `fetch('/x');${ok}` })).toBeUndefined();
+		expect(whoamiNonce("Runtime.evaluate", { expression: '"cerea-whoami:short"' })).toBeUndefined();
+		expect(
+			whoamiNonce("Runtime.evaluate", { expression: `${ok}${" ".repeat(300)}` })
+		).toBeUndefined();
+		expect(whoamiNonce("Page.navigate", { expression: ok })).toBeUndefined();
+	});
+});
+
 describe("a profile switch mid-session", () => {
 	const pair = () => {
 		const host = new FakeHost();
@@ -535,5 +685,130 @@ describe("two runtimes on one panel", () => {
 		bridge.connect(own.t);
 		expect(own.closed).toEqual([]);
 		expect(control.recentlyRefused(1000)).toBe(false);
+	});
+
+	it("shows the page the runtime makes, so it has a viewport to click in", async () => {
+		const { host, call } = rig();
+		const made = await call("Target.createTarget", { url: "about:blank" });
+		const targetId = (made.result as { targetId: string }).targetId;
+		expect(host.activated).toEqual([targetId]);
+		// A tab that was only listed or attached is not brought forward.
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		expect(host.activated).toEqual([targetId]);
+	});
+
+	it("tells the runtime about a download: when it starts, how far it is, and that it is done", async () => {
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		await call("Browser.setDownloadBehavior", { behavior: "deny" });
+		expect(host.downloadDirs.at(-1)).toBeNull();
+		let report: (
+			received: number,
+			total: number,
+			state: "inProgress" | "completed" | "canceled"
+		) => void = () => {};
+		for (const cb of host.downloadCbs) {
+			cb({
+				guid: "g1",
+				url: "https://site.example/invoice.pdf",
+				suggestedFilename: "invoice.pdf",
+				frameId: "F1",
+				progress: (cb2) => {
+					report = cb2;
+				},
+			});
+		}
+		report(10, 100, "inProgress");
+		report(100, 100, "completed");
+		const events = out.filter(
+			(m) => typeof m.method === "string" && m.method.startsWith("Browser.download")
+		);
+		expect(events).toEqual([
+			{
+				method: "Browser.downloadWillBegin",
+				params: {
+					frameId: "F1",
+					guid: "g1",
+					url: "https://site.example/invoice.pdf",
+					suggestedFilename: "invoice.pdf",
+				},
+			},
+			{
+				method: "Browser.downloadProgress",
+				params: { guid: "g1", totalBytes: 100, receivedBytes: 10, state: "inProgress" },
+			},
+			{
+				method: "Browser.downloadProgress",
+				params: { guid: "g1", totalBytes: 100, receivedBytes: 100, state: "completed" },
+			},
+		]);
+	});
+
+	it("hands a page a file only if it is the runtime's own staged upload copy", async () => {
+		const { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } = await import("node:fs");
+		const { tmpdir } = await import("node:os");
+		const { join } = await import("node:path");
+		const { host, call, out } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		const sid = (
+			out.find((m) => m.method === "Target.attachedToTarget")!.params as { sessionId: string }
+		).sessionId;
+		const root = mkdtempSync(join(tmpdir(), "cerea-browser-"));
+		const staged = join(root, "upload-1");
+		mkdirSync(staged, { mode: 0o700 });
+		const good = join(staged, "invoice.pdf");
+		writeFileSync(good, "%PDF", { mode: 0o600 });
+		const set = (files: unknown) => call("DOM.setFileInputFiles", { files, objectId: "o" }, sid);
+		const ok = await set([good]);
+		expect(ok.result).toEqual({ echoed: "DOM.setFileInputFiles" });
+		expect(host.pages[0].sent.at(-1)!.method).toBe("DOM.setFileInputFiles");
+		// clearing the field names no file
+		expect((await set([])).result).toBeTruthy();
+
+		// a link inside the staging folder, to a file the user owns elsewhere
+		const secret = join(root, "secret.txt");
+		writeFileSync(secret, "s");
+		symlinkSync(secret, join(staged, "link.pdf"));
+		// not staged: directly in the private folder, under another name, in Playwright's folder
+		const other = mkdtempSync(join(tmpdir(), "playwright-artifacts-"));
+		mkdirSync(join(other, "upload-1"), { mode: 0o700 });
+		writeFileSync(join(other, "upload-1", "x.pdf"), "x");
+		const outside = mkdtempSync(join(tmpdir(), "not-cerea-"));
+		mkdirSync(join(outside, "upload-1"), { mode: 0o700 });
+		writeFileSync(join(outside, "upload-1", "x.pdf"), "x");
+		mkdirSync(join(root, "other-1"), { mode: 0o700 });
+		writeFileSync(join(root, "other-1", "x.pdf"), "x");
+		for (const bad of [
+			"/etc/hostname",
+			secret,
+			join(staged, "link.pdf"),
+			join(staged, "missing.pdf"),
+			join(other, "upload-1", "x.pdf"),
+			join(outside, "upload-1", "x.pdf"),
+			join(root, "other-1", "x.pdf"),
+			`${staged}/../upload-1/invoice.pdf`,
+			"upload-1/invoice.pdf",
+			staged,
+		]) {
+			const refused = await set([good, bad]);
+			expect((refused.error as { message: string } | undefined)?.message, bad).toMatch(
+				/not available here/
+			);
+		}
+		const count = host.pages[0].sent.filter((x) => x.method === "DOM.setFileInputFiles").length;
+		expect((await set("/etc/hostname")).error).toBeTruthy();
+		expect(host.pages[0].sent.filter((x) => x.method === "DOM.setFileInputFiles")).toHaveLength(
+			count
+		);
+		// the page-wide chooser interception is the runtime's to switch on
+		const intercept = await call("Page.setInterceptFileChooserDialog", { enabled: true }, sid);
+		expect(intercept.result).toBeTruthy();
+		// a drop that carries files stays refused
+		const drop = await call(
+			"Input.dispatchDragEvent",
+			{ type: "drop", x: 1, y: 1, data: { items: [], files: [good] } },
+			sid
+		);
+		expect((drop.error as { message: string }).message).toMatch(/Dropping files/);
 	});
 });

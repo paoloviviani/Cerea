@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { rig, type Rig } from "./helpers.ts";
 
@@ -60,5 +61,30 @@ describe("downloads", () => {
 		const res = await r.act([{ type: "navigate", url: "/files/report.csv" }]);
 		assert.equal(res.results[0].ok, true, JSON.stringify(res));
 		assert.equal((await r.download()).files[0].name, "report.csv");
+	});
+
+	it("keeps a file named by the page inside the download folder, whatever the name", async () => {
+		await r.goto("/downloads");
+		const evil = await r.act([{ type: "navigate", url: "/files/evil" }]);
+		assert.equal(evil.results[0].ok, true, JSON.stringify(evil));
+		const long = await r.act([{ type: "navigate", url: "/files/evil?long=1" }]);
+		assert.equal(long.results[0].ok, true, JSON.stringify(long));
+		const got = (await r.call("download", { all: true })).structuredContent as {
+			files: Array<{ name: string; base64?: string; skipped?: string }>;
+		};
+		assert.equal(got.files.length, 2);
+		assert.ok(
+			/evil\.sh$/.test(got.files[0].name) && !/[\\/]/.test(got.files[0].name),
+			`a path in the name is not a path: ${got.files[0].name}`
+		);
+		assert.ok(
+			got.files[1].name.length <= 255,
+			`${got.files[1].name.length} ${got.files[1].name.slice(-20)}`
+		);
+		for (const f of got.files) {
+			assert.equal(f.skipped, undefined, JSON.stringify(f));
+			assert.equal(Buffer.from(f.base64!, "base64").toString(), "echo hi\n");
+		}
+		assert.ok(!existsSync("/tmp/evil.sh"), "nothing was written outside the download folder");
 	});
 });

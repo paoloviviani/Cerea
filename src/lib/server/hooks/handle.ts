@@ -417,6 +417,16 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// form.
 			const RAW_BODY_API_PATHS = new Set([`${base}/api/transcribe`]);
 
+			// The file browser's upload chunk (`codeApi.ts` `uploadWorkspaceFile`)
+			// is raw bytes sent as `application/octet-stream`. That type is not
+			// CORS-safelisted, so a cross-site page cannot send it without a
+			// preflight, which this app never grants: the CSRF property the gate
+			// protects is kept. It is accepted on this one path only, and a
+			// typeless body (which no-cors can send) is still refused there.
+			const isUploadChunkPath = new RegExp(
+				`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/v2/code/v1/workspaces/[A-Za-z0-9_.:~%-]+/files/upload/chunk$`
+			).test(event.url.pathname);
+
 			if (
 				event.url.pathname.startsWith(`${base}/api/`) &&
 				!["GET", "HEAD", "OPTIONS"].includes(event.request.method) &&
@@ -429,7 +439,13 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 
 				if (hasBody) {
 					const type = requestContentType.toLowerCase();
-					if (type !== "application/json" && type !== "multipart/form-data") {
+					const allowed =
+						type === "application/json" ||
+						type === "multipart/form-data" ||
+						(isUploadChunkPath &&
+							event.request.method === "POST" &&
+							type === "application/octet-stream");
+					if (!allowed) {
 						return errorResponse(
 							415,
 							"Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)"

@@ -38,7 +38,21 @@ page at a given address. Browser use _acts_.
   start address the chat asked the browser to open, and a site the administrator
   trusts (the allowed list); a file a page started by itself is dropped and said so. Files a privacy rule withholds stay
   withheld: they are listed, reported as withheld, and no tool can read them.
-  Audio downloads are not transcribed.
+  Audio downloads are not transcribed. A file can be about 2.7 MB at most; a larger one is
+  listed as not saved, with that reason. This holds in the desktop app's browser too: you
+  approve the click on the download link, and the file appears in the chat's files. Uploads work
+  there too, with the same approval (see the next point).
+- **Uploads send one file of this chat to a website, and always ask you.** Name the file in
+  your request ("attach /mnt/data/invoice.pdf to the form"). The card says which file goes to
+  which site and field ("Upload "invoice.pdf" to example.com, in "Invoice""), and **Allow this
+  action** sends exactly that file, nothing else. There is no "allow for this site" for an upload,
+  and a site on the administrator's allowed list is asked about too. Only this chat's own files can
+  be sent (not another chat's, and nothing from the computer), and a file a privacy rule withheld
+  cannot be sent at all: the browser says so without asking. A file can be about 2.7 MB at most.
+  The page's own "Choose file" button works too: the browser answers it and no file window opens.
+  If you take over the browser yourself, its normal file window opens as usual. A scheduled run
+  cannot upload: nobody is there to ask. The copy the browser made to give the page is removed when
+  the task ends.
 - **Stop works.** Stopping the turn stops the browsing agent, and the card shows
   that you stopped it.
 
@@ -46,11 +60,11 @@ page at a given address. Browser use _acts_.
 
 Each action is sorted into one of three classes before it runs:
 
-| Class      | Examples                                                                                                                                                                                                                                                 | What happens |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| **Read**   | Scrolling, waiting, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                            | Runs         |
-| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                  | Runs         |
-| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, confirm, publish or sign (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, going to another site | **Asks you** |
+| Class      | Examples                                                                                                                                                                                                                                                                   | What happens |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **Read**   | Scrolling, waiting, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                                              | Runs         |
+| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                    | Runs         |
+| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, confirm, publish or sign (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
 
 Every click target's name is checked, whatever its kind (a plain `div` named
 "Delete" is still Delete), and the verbs include save, apply, accept, approve,
@@ -141,6 +155,22 @@ appeared in the browser on <machine>. Solve it in the window, then tap Continue.
 and the task goes on from a fresh look at the page. The wait does not count toward
 the time budget. Stopping, or a scheduled run with nobody to ask, ends the task.
 
+### Sites that block anonymous browsers
+
+Some sites (Google services, airlines, shops) block or degrade a browser that is not signed in and
+is driven by a program: they show an "unusual traffic" page, a human check, a security interstitial,
+or answer with an error (HTTP 403 or 429). Cerea does nothing to hide that the browser is
+automated (no faked browser identity, no stealth scripts); it tells the truth, and you decide.
+
+- When a page the task is on looks like this, the browser says so (`blocked` in its reading of the
+  page, with a one-sentence hint) and the task reports it instead of trying to get round it.
+  Cerea then suggests that you **sign in to the site in the desktop app's browser panel**, or take
+  over. A login there stays in the panel's profile, so the next task is let in.
+- A human check or a security interstitial still pauses the task for you, as above.
+- The desktop app's browser panel shows a one-time note about this the first time it opens on a
+  profile; **Got it** dismisses it for that profile.
+- Nothing is clicked, solved or bypassed for you. The check only reads the page.
+
 ### The page stays open
 
 When a task ends, its last page stays open in the browser, and the card says
@@ -200,6 +230,14 @@ app's browser** (on a computer it says **Runs on <computer>**), the browser pane
 starts, and everything else works as for a computer: you are asked before anything that commits,
 **Take over** makes the card say "You are driving", and one task runs at a time.
 
+- **Handing back.** After you **Take over** and press **Hand back to Cerea**, the task carries on in
+  the page it was already working in, without asking again, even if you moved that page to another
+  site (the task is told the page moved). Tabs you opened while you drove stay yours and still ask
+  before the task uses them, as does a tab you lent earlier. Only the button does this: if the
+  browser comes back to the task any other way, the task asks again for its page.
+- **If a page stops working** (the tab's process crashed or hung), the tab says "This page stopped
+  working." with a **Reload** button, and keeps its address. A task that was using it is told the
+  page crashed, once, instead of waiting.
 - **It is the default in the app.** A chat sent from the app's window uses the app's browser
   rather than one of your computers, even when one is ready. To use a computer instead, name it in
   your message ("do it on my Work laptop").

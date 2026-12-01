@@ -152,7 +152,7 @@ func TestAgentToolsIntegration(t *testing.T) {
 		t.Logf("installed opencode: %s", strings.TrimSpace(string(out)))
 	}
 
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	root := t.TempDir()
 	dirs := map[string]string{}
 	for _, n := range []string{"home", "config", "data", "cache", "work1", "work2", "state"} {

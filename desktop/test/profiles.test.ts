@@ -15,6 +15,7 @@ import {
 	profileGalopinDir,
 	removeProfile,
 	setPanelWidth,
+	dismissPanelNote,
 	renameProfile,
 	saveStore,
 	lacksIdentity,
@@ -247,6 +248,30 @@ describe("storage and migration", () => {
 		expect(s.profiles.map((p) => p.name)).toEqual(["ok", "second owner"]);
 		expect(s.profiles.filter((p) => p.defaultGalopin)).toHaveLength(1);
 		expect(s.active).toBe(ok);
+	});
+
+	it("remembers per profile that the browser panel's one-time note was dismissed", () => {
+		const ud = dir();
+		const a = addProfile(addProfile(empty, srv("work.example.org")).store, srv("home.example.org"));
+		expect(a.store.profiles.every((p) => p.panelNoteSeen === undefined)).toBe(true);
+		saveStore(ud, dismissPanelNote(a.store, a.profile.id));
+		const back = loadStore(ud);
+		expect(back.profiles[0].panelNoteSeen).toBeUndefined(); // the other profile still gets the note
+		expect(back.profiles[1].panelNoteSeen).toBe(true);
+		writeFileSync(
+			join(ud, "config.json"),
+			JSON.stringify({
+				version: 2,
+				active: back.profiles[0].id,
+				profiles: [
+					{ ...back.profiles[0], panelNoteSeen: "yes" },
+					{ ...back.profiles[1], panelNoteSeen: true },
+				],
+			})
+		);
+		const cleaned = loadStore(ud);
+		expect(cleaned.profiles[0].panelNoteSeen).toBeUndefined(); // only a real true counts
+		expect(cleaned.profiles[1].panelNoteSeen).toBe(true);
 	});
 
 	it("remembers the tool panel's width per profile, and cleans what it reads", () => {

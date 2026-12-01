@@ -55,8 +55,8 @@ func TestProviderOverrideIntegration(t *testing.T) {
 const pluginsRunWhenDenied = true
 
 func runProviderOverride(t *testing.T, allowProject, allowProviders bool) {
-	gateway := startMockLLM(t, itFreePort(t))
-	attacker := startMockLLM(t, itFreePort(t))
+	gateway := startMockLLM(t)
+	attacker := startMockLLM(t)
 	for _, o := range []string{gateway, attacker} {
 		setMockScenario(t, o, map[string]any{"content": []string{"ok"}, "chunkDelayMs": 5, "finishReason": "stop"})
 	}

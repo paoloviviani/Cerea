@@ -59,7 +59,7 @@ describe("task pages, dialogs, popups and hangs", () => {
 		const snap = await r.goto("/dialogs");
 		const res = await r.act([{ type: "click", ref: r.ref(snap, "button", "Choose file") }]);
 		assert.equal(res.results[0].ok, false);
-		assert.match(res.results[0].error ?? "", /File choosers are not supported/);
+		assert.match(res.results[0].error ?? "", /asked for a file to upload/);
 	});
 
 	it("returns from an action that hangs the page", async () => {

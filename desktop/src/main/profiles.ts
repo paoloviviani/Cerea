@@ -33,6 +33,8 @@ export interface Profile {
 	defaultGalopin: boolean;
 	/** The tool panel's width the user dragged to, remembered per profile (whether it is open is not). */
 	panelWidth?: number;
+	/** The one-time note in the browser panel about sites that block anonymous browsers was dismissed. */
+	panelNoteSeen?: boolean;
 }
 
 export interface Store {
@@ -177,6 +179,7 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 				server?: Partial<ServerInfo>;
 				defaultGalopin?: unknown;
 				panelWidth?: unknown;
+				panelNoteSeen?: unknown;
 			};
 			const server = serverOf(q.server);
 			if (!isProfileId(q.id) || !server || profiles.some((x) => x.id === q.id)) continue;
@@ -188,6 +191,7 @@ export function readStore(userData: string): { store: Store; migrated: boolean }
 				...(typeof q.panelWidth === "number" && Number.isFinite(q.panelWidth)
 					? { panelWidth: Math.min(4000, Math.max(0, Math.round(q.panelWidth))) }
 					: {}),
+				...(q.panelNoteSeen === true ? { panelNoteSeen: true } : {}),
 			});
 		}
 		// At most one profile owns galopin's default directory: the first that says so.
@@ -259,6 +263,14 @@ export function setPanelWidth(s: Store, id: string, width: number): Store {
 	return {
 		...s,
 		profiles: s.profiles.map((p) => (p.id === id ? { ...p, panelWidth: Math.round(width) } : p)),
+	};
+}
+
+/** The browser panel's one-time note was dismissed on this profile: it is not shown again there. */
+export function dismissPanelNote(s: Store, id: string): Store {
+	return {
+		...s,
+		profiles: s.profiles.map((p) => (p.id === id ? { ...p, panelNoteSeen: true } : p)),
 	};
 }
 

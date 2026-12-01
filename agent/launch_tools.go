@@ -273,21 +273,74 @@ func launchBaseEnv(opts launchOptions) []string {
 // vibeVersionOf is the last word `bin --version` prints ("vibe 3.1.0" or "3.1.0").
 func vibeVersionOf(bin string) string { return gooseVersionOf(bin) }
 
-// resolveVibeLaunchBin: --vibe, then vibe on PATH, then the interactive entry
-// point of the copy galopin installed (its venv holds `vibe` beside the
-// `vibe-acp` the engine uses).
-func resolveVibeLaunchBin(explicit string) (string, error) {
+// vibeLaunchTarget is what `galopin launch vibe` runs. For a Vibe the user named or has on
+// PATH it is just that binary. For galopin's own installed copy it is the venv's python
+// and a snippet: the venv's console scripts (bin/vibe, bin/vibe-app-server) keep a shebang
+// naming the staging directory the installer built the venv in, so executing them fails
+// with ENOENT (installs made before the venv was built relocatable still have that).
+type vibeLaunchTarget struct {
+	bin  string   // the executable
+	pre  []string // arguments that come before the user's
+	desc string   // what to call it in messages
+	py   string   // the venv python, when this is galopin's own copy
+}
+
+// vibeOwnLauncherSnippet is the `vibe` console script (vibe.cli.launcher:main) without the
+// script: launcher.py has no __main__ block, so `-m vibe.cli.launcher` would do nothing.
+// The Rust TUI finds its app server through sys.argv[0]'s directory (vibe-app-server, a
+// script with the same dead shebang), so the app server is named explicitly as a python
+// command instead.
+const vibeOwnLauncherSnippet = `import sys
+from vibe.cli.launcher import exec_rust_cli
+exec_rust_cli(sys.argv[1:], app_server_cmd=[sys.executable, "-c", "import sys; from vibe.app_server.stdio import main; sys.exit(main())"])`
+
+// vibeOwnVersionSnippet prints the installed Mistral Vibe version.
+const vibeOwnVersionSnippet = `import importlib.metadata as m; print(m.version("mistral-vibe"))`
+
+func (t vibeLaunchTarget) argv(args []string) []string {
+	out := append([]string{}, t.pre...)
+	return append(out, args...)
+}
+
+// version is the Mistral Vibe release this target runs, "" when it cannot say.
+func (t vibeLaunchTarget) version() string {
+	if t.py == "" {
+		return vibeVersionOf(t.bin)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, t.py, "-c", vibeOwnVersionSnippet).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// resolveVibeLaunch: --vibe, then vibe on PATH, then the copy galopin installed (run
+// through its venv's python, see vibeLaunchTarget).
+func resolveVibeLaunch(explicit string) (vibeLaunchTarget, error) {
 	if explicit != "" {
-		return resolveToolBin(explicit, "vibe")
+		b, err := resolveToolBin(explicit, "vibe")
+		return vibeLaunchTarget{bin: b, desc: b}, err
 	}
 	if p, err := exec.LookPath("vibe"); err == nil {
-		return p, nil
+		return vibeLaunchTarget{bin: p, desc: p}, nil
 	}
-	var cands []string
 	if exe, err := os.Executable(); err == nil {
-		cands = append(cands, filepath.Join(filepath.Dir(exe), vibeInstallDirName, "venv", "bin", "vibe"))
+		if t, ok := ownVibeLaunch(filepath.Dir(exe)); ok {
+			return t, nil
+		}
 	}
-	return resolveToolBin("", "vibe", cands...)
+	return vibeLaunchTarget{}, errors.New("vibe not found: install it, or pass --vibe PATH")
+}
+
+// ownVibeLaunch is galopin's installed copy, in the directory beside the galopin binary.
+func ownVibeLaunch(galopinDir string) (vibeLaunchTarget, bool) {
+	py := filepath.Join(galopinDir, vibeInstallDirName, "venv", "bin", "python")
+	if fi, err := os.Stat(py); err != nil || fi.IsDir() {
+		return vibeLaunchTarget{}, false
+	}
+	return vibeLaunchTarget{bin: py, pre: []string{"-c", vibeOwnLauncherSnippet}, desc: filepath.Join(filepath.Dir(py), "vibe"), py: py}, true
 }
 
 // launchVibe runs the user's own interactive Mistral Vibe against the gateway.
@@ -299,17 +352,17 @@ func launchVibe(ctx context.Context, opts launchOptions) error {
 	if err := ls.checkLaunchMode("Vibe"); err != nil {
 		return err
 	}
-	bin, err := resolveVibeLaunchBin(opts.vibeBin)
+	target, err := resolveVibeLaunch(opts.vibeBin)
 	if err != nil {
 		return err
 	}
-	if err := refuseSetupShim("vibe", bin); err != nil {
+	if err := refuseSetupShim("vibe", target.bin); err != nil {
 		return err
 	}
-	if got := vibeVersionOf(bin); got == "" {
-		ls.logf("warning: could not read %s's version (galopin is tested against Mistral Vibe %s)", bin, packaging.VibeVersion())
+	if got := target.version(); got == "" {
+		ls.logf("warning: could not read %s's version (galopin is tested against Mistral Vibe %s)", target.desc, packaging.VibeVersion())
 	} else if got != packaging.VibeVersion() {
-		ls.logf("warning: %s is Mistral Vibe %s; galopin is tested against %s", bin, got, packaging.VibeVersion())
+		ls.logf("warning: %s is Mistral Vibe %s; galopin is tested against %s", target.desc, got, packaging.VibeVersion())
 	}
 	models, err := ls.launchModels(ctx, opts.model)
 	if err != nil {
@@ -355,7 +408,7 @@ func launchVibe(ctx context.Context, opts launchOptions) error {
 	env := append(vibeEnv(home, launchBaseEnv(opts)), "TMPDIR="+filepath.Join(home, "tmp"))
 	ls.logf("local Mistral Vibe (%s), billed to %s; not supervised by Cerea (no Plan/Ask/Auto, no review log)", vm[0].ID, billingLabel(ls.creds))
 	ls.logf("Vibe asks before each tool call, in this terminal; your own ~/.vibe is not loaded (no folder is trusted); galopin's own-state protections need galopin to answer and do not apply")
-	return runLaunched(ctx, "vibe", bin, opts.args, env)
+	return runLaunched(ctx, "vibe", target.bin, target.argv(opts.args), env)
 }
 
 // claudeStripPrefixes are the inherited variables that would point Claude Code

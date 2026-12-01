@@ -87,14 +87,28 @@ the widget**, whatever approval comes with it: the user solves it, in the window
 not try to solve or avoid them. It also pauses a random 150 to 600 ms between actions and
 batches (`--pace MIN-MAX`, or `--pace off`), as a person would.
 
+## Pages that refuse an anonymous browser (`blocked`)
+
+Besides `challenge` (which pauses the task for the user), the snapshot and the diff carry an
+optional `blocked: {kind, hint}` when the page refuses or degrades an anonymous automated
+browser: `unusual-traffic` (Google's `/sorry/` page on a Google host), `captcha` (a reCAPTCHA or
+hCaptcha frame or widget), `interstitial` (Cloudflare's "Just a moment..." check, which is served
+as a 403), `http-403` and `http-429` (the status of the page's own response). `hint` is one
+sentence for the model to pass on: sign in to the site in the desktop browser panel, or take
+over. The text of the snapshot and of the diff says it too (`blocked: <kind> (<hint>)`). It never
+pauses a task and is never acted on: detection only reads the page (`src/blocked.ts`). The
+runtime changes nothing about how the browser presents itself (a test scans its sources for
+fingerprint changes). The field is additive and optional: an older Cerea strips it.
+
 ## What the runtime refuses
 
 The runtime is the second line of defence behind Cerea's approvals. It checks
 every action itself:
 
 - an action that **submits a form, spends, sends, deletes, publishes or signs,
-  starts a download, or leaves the site** runs only with an approval that Cerea
-  signed for exactly that action on exactly that page; an approval that is
+  starts a download, uploads a file, or leaves the site** runs only with an approval that Cerea
+  signed for exactly that action on exactly that page (for an upload, for exactly that file: its
+  name, size and checksum; the runtime recomputes them from the bytes it was given); an approval that is
   missing, expired, edited, for another action or already used is refused;
 - it never opens an address that is not `http` or `https` (no `file:`, `javascript:`
   or `data:` pages), whatever was approved;

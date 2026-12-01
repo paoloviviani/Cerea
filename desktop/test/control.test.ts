@@ -101,3 +101,30 @@ describe("a second runtime on the panel", () => {
 		expect(c.recentlyRefused(20_000)).toBe(false);
 	});
 });
+
+describe("an explicit hand-back", () => {
+	it("is announced only by handBack() and only from a take-over, not by any other return to the agent", () => {
+		const c = new Control();
+		const seen: boolean[] = [];
+		c.onChange(() => seen.push(c.explicitHandBack));
+		c.handBack(); // not driving: nothing to hand back
+		expect(seen).toEqual([]);
+		c.set("user");
+		c.set("agent");
+		c.set("user");
+		c.handBack();
+		expect(seen).toEqual([false, false, false, true]);
+		expect(c.explicitHandBack).toBe(false);
+		expect(c.mode).toBe("agent");
+	});
+
+	it("passes an answer to who-are-you to whoever listens", () => {
+		const c = new Control();
+		const got: string[] = [];
+		const off = c.onIdentify((n, id) => got.push(`${n}=${id}`));
+		c.identify("abcdefgh", "T1");
+		off();
+		c.identify("abcdefgh", "T2");
+		expect(got).toEqual(["abcdefgh=T1"]);
+	});
+});

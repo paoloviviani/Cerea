@@ -40,6 +40,12 @@ export const RUNTIME_TOOLS = [
 
 /** A request from the page: a call's arguments, never a download or a screenshot. */
 export const MAX_REQUEST_CHARS = 256 * 1024;
+/**
+ * An `act` call can carry a file for an upload: base64 of at most 2,775,000 bytes
+ * (`MAX_UPLOAD_BYTES`, what one download result carries) plus the call's own text. No other
+ * call may be that large.
+ */
+export const MAX_ACT_REQUEST_CHARS = Math.ceil((2_775_000 * 4) / 3) + 64 * 1024;
 /** An answer to the page: bounded by what the server's socket takes (24 MiB); a little under. */
 export const MAX_RESPONSE_CHARS = 20 * 1024 * 1024;
 const MAX_IN_FLIGHT = 8;
@@ -63,7 +69,7 @@ export type PageParse = PageMessage | { kind: "bad"; id?: string; why: string };
 /** What a page may ask for. Anything else is "bad" and never reaches the runtime. */
 export function parsePageMessage(raw: unknown): PageParse {
 	if (typeof raw !== "string") return { kind: "bad", why: "not text" };
-	if (raw.length > MAX_REQUEST_CHARS) return { kind: "bad", why: "too large" };
+	if (raw.length > MAX_ACT_REQUEST_CHARS) return { kind: "bad", why: "too large" };
 	let json: unknown;
 	try {
 		json = JSON.parse(raw);
@@ -91,6 +97,8 @@ export function parsePageMessage(raw: unknown): PageParse {
 	const { name, arguments: args } = params as { name?: unknown; arguments?: unknown };
 	if (typeof name !== "string" || !(RUNTIME_TOOLS as readonly string[]).includes(name))
 		return { kind: "bad", id, why: "tool not allowed" };
+	if (name !== "act" && raw.length > MAX_REQUEST_CHARS)
+		return { kind: "bad", id, why: "too large" };
 	if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args)))
 		return { kind: "bad", id, why: "bad arguments" };
 	return { kind: "call", id, name, args: (args as Record<string, unknown> | undefined) ?? {} };

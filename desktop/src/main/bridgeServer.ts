@@ -97,10 +97,20 @@ export interface ModeSource {
 	current(): "agent" | "user";
 	/** The runtime's control stream connected: a sign that it is working (opens the panel). */
 	touch?(): void;
+	/** True while the change being announced is the user's own Hand back action (see `Control.handBack`). */
+	readonly explicitHandBack?: boolean;
+	/** A page the runtime drives answered "who are you" (see `whoamiNonce` in cdpBridge.ts). */
+	onIdentify?(cb: (nonce: string, targetId: string) => void): () => void;
 	onChange(cb: () => void): () => void;
 }
 
-export const modeEvent = (mode: "agent" | "user") => `data: ${JSON.stringify({ mode })}\n\n`;
+/** One line of the control stream. `handBack` is present (true) only on the user's explicit hand-back. */
+export const modeEvent = (mode: "agent" | "user", handBack = false) =>
+	`data: ${JSON.stringify({ mode, ...(handBack && mode === "agent" ? { handBack: true } : {}) })}\n\n`;
+
+/** One line of the control stream: the answer to a page's "who are you", for the runtime that asked. */
+export const tagEvent = (nonce: string, id: string) =>
+	`data: ${JSON.stringify({ tag: { nonce, id } })}\n\n`;
 
 export function safeEqual(a: string, b: string): boolean {
 	const x = Buffer.from(a);
@@ -169,7 +179,11 @@ export async function startBridgeServer(
 	};
 	const streams = new Map<http.ServerResponse, string>();
 	const unwatch = opts.control?.onChange(() => {
-		for (const res of streams.keys()) res.write(modeEvent(opts.control!.current()));
+		const c = opts.control!;
+		for (const res of streams.keys()) res.write(modeEvent(c.current(), c.explicitHandBack));
+	});
+	const unidentify = opts.control?.onIdentify?.((nonce, id) => {
+		for (const res of streams.keys()) res.write(tagEvent(nonce, id));
 	});
 	const server = http.createServer((req, res) => {
 		// Who is driving, pushed to the runtime: one event now and one on every change. The same
@@ -258,6 +272,7 @@ export async function startBridgeServer(
 		close: () =>
 			new Promise<void>((resolve) => {
 				unwatch?.();
+				unidentify?.();
 				for (const res of streams.keys()) res.end();
 				bridge.disconnect();
 				for (const c of wss.clients) c.terminate();

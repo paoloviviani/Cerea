@@ -3,6 +3,11 @@
  * secret as the CDP endpoint (`/ctl/<secret>`), answered with one `data: {"mode":"agent"|"user"}`
  * line now and one on every change. When the stream ends the user is taken to be NOT driving: the
  * app is gone, and a runtime must not hold forever for someone who cannot hand back.
+ *
+ * Two more things travel on it. A change to `agent` made by the user's own Hand back button carries
+ * `handBack: true` (a timeout, a profile switch or a lost stream does not): only that lets the task
+ * take back the tabs it owned (ADR 0128). And `{"tag": {nonce, id}}` answers a page's "who are you"
+ * (see `session.ts`), so the runtime can tell which new page is a tab it owned before a take-over.
  */
 import http from "node:http";
 
@@ -19,8 +24,9 @@ export interface Watch {
 
 export function watchControl(
 	endpoint: string,
-	onMode: (mode: "agent" | "user") => void,
-	retryMs = 1000
+	onMode: (mode: "agent" | "user", handBack?: boolean) => void,
+	retryMs = 1000,
+	onTag?: (nonce: string, id: string) => void
 ): Watch | undefined {
 	const target = parseEndpoint(endpoint);
 	if (!target) return undefined;
@@ -48,8 +54,16 @@ export function watchControl(
 						const line = block.split("\n").find((l) => l.startsWith("data: "));
 						if (!line) continue;
 						try {
-							const mode = (JSON.parse(line.slice(6)) as { mode?: unknown }).mode;
-							if (mode === "agent" || mode === "user") onMode(mode);
+							const data = JSON.parse(line.slice(6)) as {
+								mode?: unknown;
+								handBack?: unknown;
+								tag?: { nonce?: unknown; id?: unknown };
+							};
+							if (data.mode === "agent" || data.mode === "user") {
+								onMode(data.mode, data.mode === "agent" && data.handBack === true);
+							} else if (typeof data.tag?.nonce === "string" && typeof data.tag.id === "string") {
+								onTag?.(data.tag.nonce, data.tag.id);
+							}
 						} catch {
 							// a line that is not ours
 						}

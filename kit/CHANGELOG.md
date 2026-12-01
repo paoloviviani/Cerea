@@ -1,9 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **galopin: no more app-status.json.** The file was for the retired Cerea connector app. The connector's run mode and install checks stay until v0.69.0 for old installs, then go.
+- **galopin: a test no longer races for a port** (C192, fixed at the cause instead of retried).
+
 All notable changes to this deployment kit are documented here. The
 convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
+
+## Unreleased
+
+- Desktop app: a page, the GPU or a helper process that crashes or stops answering is now written to the app log with its reason and exit code. A new browser tab is laid out before the runtime attaches to it, and goes below the input shield instead of the shield being moved above it while the tab starts.
+- Desktop app: the "Browser working" dot stops pulsing whenever the window is hidden or minimised (decided by the app's own window state), so a hidden window no longer repaints.
+- **MCP apps: a closed app frame sends its page no tool data.**
+- **Agents: rolling back to a prompt and sending it again no longer shows the prompt twice.**
 
 ## v0.67.12 — 2026-11-30
 

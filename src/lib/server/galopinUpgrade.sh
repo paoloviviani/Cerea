@@ -167,6 +167,8 @@ upgrade_precheck() {
 		exit 0
 	fi
 	if [ "$os" = darwin ]; then
+		# REMOVE AFTER v0.69.0: org.cerea.connector is the retired Cerea connector app's
+		# LaunchAgent (ADR 0124). Kept only so old connector installs still get this message.
 		for label in org.cerea.galopin org.cerea.connector; do
 			if [ -e "$HOME/Library/LaunchAgents/$label.plist" ] || launchctl list "$label" >/dev/null 2>&1; then
 				say "galopin runs under launchd here ($label)."

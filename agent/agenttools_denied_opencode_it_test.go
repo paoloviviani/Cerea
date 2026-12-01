@@ -30,7 +30,7 @@ func TestAgentToolsDeniedIntegration(t *testing.T) {
 	if _, err := exec.LookPath("opencode"); err != nil {
 		t.Skipf("opencode not on PATH: %v", err)
 	}
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	root := t.TempDir()
 	dirs := map[string]string{}
 	for _, n := range []string{"home", "config", "data", "cache", "work", "state"} {

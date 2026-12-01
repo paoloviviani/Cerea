@@ -193,3 +193,39 @@ describe("site lists", () => {
 		expect(hostOf("https://A.Test:8080/x")).toBe("a.test");
 	});
 });
+
+describe("decide: an upload is a file leaving the conversation", () => {
+	const upload: Classification = { class: "commit", reason: "upload" };
+	const run = (over: Partial<Parameters<typeof decide>[0]>) =>
+		decide({
+			classification: upload,
+			currentHost: "shop.example.com",
+			rules: none,
+			ceiling: "ask",
+			...over,
+		});
+
+	it("asks under Ask and under Allow", () => {
+		expect(run({}).verdict).toBe("ask");
+		expect(run({ ceiling: "allow" }).verdict).toBe("ask");
+	});
+
+	it("is not covered by an allow list, as a download is", () => {
+		const allow = { allow: ["shop.example.com"], deny: [] };
+		expect(run({ rules: allow }).verdict).toBe("ask");
+		expect(
+			decide({
+				classification: { class: "commit", reason: "download" },
+				currentHost: "shop.example.com",
+				rules: allow,
+				ceiling: "ask",
+			}).verdict
+		).toBe("allow");
+	});
+
+	it("is refused on a denied site, in plan mode, and with nobody to ask", () => {
+		expect(run({ rules: { allow: [], deny: ["shop.example.com"] } }).verdict).toBe("deny");
+		expect(run({ ceiling: "plan" }).verdict).toBe("deny");
+		expect(run({ unattended: true }).verdict).toBe("deny");
+	});
+});

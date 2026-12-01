@@ -100,6 +100,14 @@ export async function consumeAgentUpdates(
 	 * first user message in the captured order), and a repeat must not become
 	 * the pending id of whatever opens next. */
 	const stampedIds = new Set<string>();
+	/** The id of a USER message whose boundary was just seen again. The user
+	 * frame that follows is that message's text re-announced (a part the
+	 * machine's materializer rebuilt after a resync, or a rollback's late
+	 * echo), not a second prompt: pushing it would show the same prompt
+	 * twice, the second with no answer under it. Identity, not content, so
+	 * a person sending "yes" twice still gets two bubbles (each has its own
+	 * id). Cleared by the next user frame or boundary. */
+	let repeatedUserId: string | undefined;
 	/** Same, for the sender of a message another session wrote. */
 	let pendingSentBy: AgentMessageBoundaryUpdate["sentBy"];
 	/** A person's message arrived while the turn was open (a steer): opencode
@@ -266,6 +274,8 @@ export async function consumeAgentUpdates(
 			return;
 		}
 
+		// Only the frame right after a repeated boundary is its echo.
+		if (update.type !== "user" && update.type !== "messageBoundary") repeatedUserId = undefined;
 		switch (update.type) {
 			case "reset": {
 				// The machine's process restarted (a new epoch): every id
@@ -281,6 +291,7 @@ export async function consumeAgentUpdates(
 				toolClosed.clear();
 				pendingMessageId = undefined;
 				pendingSentBy = undefined;
+				repeatedUserId = undefined;
 				stampedIds.clear();
 				steered = false;
 				ctx.onTurnEvent();
@@ -288,6 +299,10 @@ export async function consumeAgentUpdates(
 				break;
 			}
 			case "user": {
+				if (repeatedUserId !== undefined) {
+					repeatedUserId = undefined;
+					break;
+				}
 				// `current` alone does not say so: a follow-up's `running` frame
 				// can land before its echo and adopt the PREVIOUS turn's message,
 				// which already carries its ending. A message that has ended a
@@ -334,7 +349,14 @@ export async function consumeAgentUpdates(
 			case "messageBoundary": {
 				// Read through a function: the closures above assign `current`, which
 				// this loop's flow analysis cannot see.
-				if (stampedIds.has(update.messageId)) break; // a repeat of one already announced
+				if (stampedIds.has(update.messageId)) {
+					// a repeat of one already announced
+					// (not while another boundary is waiting for its own text)
+					repeatedUserId =
+						update.role === "user" && pendingMessageId === undefined ? update.messageId : undefined;
+					break;
+				}
+				repeatedUserId = undefined;
 				const open = openMessage();
 				if (update.role === "assistant" && open && !open.machineMessageId && !steered) {
 					// The live order is `busy` then the message event, so the bubble

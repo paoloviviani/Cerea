@@ -87,7 +87,7 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 	if _, err := exec.LookPath("opencode"); err != nil {
 		t.Skipf("opencode not on PATH: %v", err)
 	}
-	r := &permRig{t: t, mock: startMockLLM(t, itFreePort(t)), root: rigRoot(t), noFloor: o.noFloor}
+	r := &permRig{t: t, mock: startMockLLM(t), root: rigRoot(t), noFloor: o.noFloor}
 	baseURL, apiKey, modelName := r.mock+"/v1", "test-secret", "mock-model"
 	if o.real != nil {
 		baseURL, apiKey, modelName = o.real.baseURL, o.real.apiKey, o.real.model
@@ -131,7 +131,7 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 		t.Fatal(err)
 	}
 	r.live = policy.NewLive(pol.Permission)
-	r.port, r.password = itFreePort(t), "it-password"
+	r.port, r.password = itChildPort(t), "it-password"
 	cfgOC := backendopencode.Config{
 		ConfigPath: configPath, Env: env, StateDir: r.stateDir, Port: r.port, Password: r.password,
 		OverlayPath: filepath.Join(r.stateDir, "opencode-overlay.json"), TmpDir: filepath.Join(itTmpDir(t), "oc-tmp"),

@@ -1,6 +1,6 @@
 # Desktop app (Electron)
 
-Code: `desktop/`. Status: design plus MVP (draft). The owner's request: an Electron desktop app with
+Code: `desktop/`. Status: shipped as preview builds with every release (unsigned, see Platforms). The owner's request: an Electron desktop app with
 the embedded browser driven by the chat, the features of the Cerea connector Mac app it replaces, and galopin
 commands from the GUI (`galopin launch` and the rest). Assumptions the owner confirmed: the Cerea
 window is the deployment's own web app with its normal sign-in; the app can replace the Cerea
@@ -27,11 +27,11 @@ editor, changes are picked up by galopin), browser ready, galopin kept running w
 open, start and stop, and **Start at login** (Settings, off by default; a macOS login item, a Linux
 XDG autostart entry). Not in v1: the embedded terminal (see "Not in v1"). The menu-bar icon is below.
 
-**The Mac connector (`galopin-tray`) is retired** (owner, 2026-11-29). Its code, packaging and
-release workflow are removed. The desktop app is the only desktop runtime: pairing, browser,
-connectors, keep-running and start-at-login are all in it. Pairing and the browser connector entry
-are galopin's own state, so a Mac that had the connector keeps its pairing; run `galopin browser
-setup --connect-file ...` once if the browser was set up through the connector.
+**The Mac connector (`galopin-tray`) is retired** (owner, 2026-11-29; ADR 0124). The desktop app is
+the only desktop runtime: pairing, browser, connectors, keep-running and start-at-login are all in
+it. Pairing and the browser connector entry are galopin's own state, so a Mac that had the
+connector keeps its pairing; run `galopin browser setup --connect-file ...` once if the browser was
+set up through the connector.
 
 ### First run: choose the server
 
@@ -72,8 +72,7 @@ renamed and removed. The window title names the active profile.
   they are read (config file, IPC, partition and directory names), never taken from user text.
   The smoke test sets cookies in one profile and shows they are in neither session of the other.
 - **galopin is enrolled on each server separately; credentials never move between profiles.**
-  The first profile (and the single server of the earlier version of this app, which becomes
-  profile 1 when the file is read) uses galopin's default configuration directory, so a computer
+  The first profile (a single-server config becomes profile 1 when the file is read) uses galopin's default configuration directory, so a computer
   already paired with the CLI keeps that pairing and the shims `galopin setup` made keep working.
   Every later profile has `<userData>/profiles/<id>/galopin/` and every command for it gets
   `--creds <that>/credentials.json`. `galopin setup
@@ -86,8 +85,8 @@ TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing
   start that profile's galopin. Only the active profile's galopin runs, and the bridge only ever
   targets the active profile's panel: a command with an old session id gets "No session" from the
   new bridge (unit test and smoke step).
-- **No galopin service.** On a desktop galopin runs only inside the app (see Tray-only mode below),
-  so switching profiles never installs or removes a service. **Start at login** is the app's, not a
+- **No galopin service.** On a desktop galopin runs only inside the app (see "Tray-only mode"
+  below), so switching profiles never installs or removes a service. **Start at login** is the app's, not a
   profile's: it opens the app on the profile that was active.
 - **Remove** (Profiles tab) asks first, in the main process: the profile's sessions (both) are
   cleared, a profile with its own directory has it deleted, and the default one's credentials are
@@ -95,9 +94,10 @@ TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing
   there stays valid until the computer is removed from that server's Agents panel. Removing the
   active profile switches to another first; removing the last leaves the first-run screen.
 - **Profile operations run one at a time** (a mutex): a second switch, add or remove waits, and
-  each stops whichever galopin is current when it actually runs. The earlier single-server
-  config is saved as profile 1 the first time it is read, and its two session directories are
-  moved to the profile's own, so the user stays signed in and no partition is orphaned.
+  each stops whichever galopin is current when it actually runs. A config
+  with a single server (the format before profiles) is saved as profile 1 the first time it is
+  read, and its two session directories are moved to the profile's own, so the user stays signed in
+  and no partition is orphaned.
 - Up to 9 profiles; the same address cannot be added twice.
 
 ### The window: the chat, and a side area that is a tool
@@ -124,46 +124,63 @@ has the whole window (it scrolls rather than clips, down to 900 x 560).
   remembered per profile for the session only.
 - **One tab at a time:** the browser's pages are native views, which sit above any HTML, so they are
   hidden **and given zero bounds** whenever the panel is closed or shows galopin or Profiles, and
-  their toolbar is HTML that is hidden with the pane. (A `display: flex` rule had overridden the
-  `hidden` attribute, so the panel and the browser's toolbar were drawn on every tab and at start; a
-  global `[hidden] { display: none !important }` fixes the cause, and the smoke test asserts the
-  rendered state, not the attribute.)
+  their toolbar is HTML that is hidden with the pane. A global `[hidden] { display: none !important }`
+  rule keeps a `display` rule from overriding the attribute, and the smoke test asserts the rendered
+  state, not the attribute.
+- **Tabs:** at most 20, each with a close cross; the toolbar has back, forward, reload and a Home
+  button (the active page goes to the profile's home page, an address the guard allows). A hidden
+  browser page must not keep or take the keyboard: hiding the panel while a page has focus gives
+  focus to the chat, a hidden page calling `window.focus()` gives it straight back, and
+  `Page.bringToFront` is refused while the panel is not showing. The header's Browser button shows
+  "Browser working" while a task runs, whether or not the panel is open.
+- **Header, title bar and "Back to chat".** The local UI's header (40 px, `HEADER`) sits above the
+  Cerea view. On macOS it is the window's title bar (`titleBarOptions`: `hiddenInset`, traffic
+  lights centred in it; the header is a drag region, its controls are not; full screen gives the
+  traffic lights' room back). Windows and Linux keep the system title bar. The Pystino console is
+  on the server's origin outside the base path (`/console`), so it opens in the Cerea view itself,
+  where no page leads back. `awayFromChat` (`shared/home.ts`) tells when the view is on the server's
+  origin outside the profile's base path; the header then shows "Back to chat" (`app:cerea-home`),
+  which loads the profile's address again. "Return to Cerea" in the Window menu (Ctrl/Cmd+Shift+H)
+  does the same, and only focuses the chat when it is already there. Not for a Cerea at the
+  server's root, and not during a sign-in on another origin.
 
 ### The menu-bar icon
 
 The app has a tray icon: the Cerea Connector's own mark (`desktop/build/trayTemplate@2x.png`, a
 96 × 36 px template image: 48 × 18 pt at 2x, with 1 pt of clear space on every side, shipped in
 `app.asar` through `electron-builder.yml`'s `files`), loaded as a template image on a Mac so macOS
-tints it for a light or dark menu bar. It is
-created once, after the app is ready (`makeTray` in `main.ts`), on every platform, and it stays while the
-window is closed: that is how the user sees that Cerea and galopin still run. Its tooltip is "Cerea" and the
-active profile's name. Its menu: a disabled status line ("Connected to <server>" when galopin runs and
-is paired, "galopin is not running", or "No server yet" with no profile), "Open Cerea" (shows the
-window, or opens it again, through the same `openWindow` as the Dock), a separator, and "Quit Cerea".
-The words are in `trayMenu.ts`, and the menu is rebuilt only when its text changes. On a Mac a click
-shows the menu; on Windows and Linux a click opens the window. Windows and Linux get the same icon at
-16 px. The smoke test checks the `tray` hook (`TRAY {...}`); Electron makes the icon under Xvfb too (there is
-no tray host, so nothing is shown).
+tints it for a light or dark menu bar; Windows and Linux get the same mark at 16 px. It is created
+once, after the app is ready (`makeTray` in `main.ts`), and it stays while the window is closed:
+that is how the user sees that Cerea and galopin still run. A Mac and Windows always have a tray.
+**On Linux the icon is made only when a StatusNotifier host is on the session bus**
+(`org.kde.StatusNotifierWatcher`, asked with `dbus-send`, 2 s; `trayHost.ts`): without one
+`new Tray()` does not throw but nothing shows. Its tooltip is "Cerea" and the active profile's name.
+Its menu: a disabled status line ("Connected to <server>" when galopin runs and is paired, "galopin
+is not running", or "No server yet" with no profile), "Open Cerea" (shows the window, or opens it
+again, through the same `openWindow` as the Dock and a second launch), a separator, and "Quit
+Cerea". The words are in `trayMenu.ts`, and the menu is rebuilt only when its text changes. On a
+Mac a click shows the menu; on Windows and Linux a click opens the window.
 
 ### Tray-only mode, and no background service on a desktop
+
+The decision and its alternatives are ADR 0124 (`adr-0124-desktop-only-runtime.md`); this is how
+the app does it.
 
 - **Closing the window never quits while the tray icon exists** (`quitWhenAllWindowsClosed` in
   `layout.ts`, tested). The app quits only from the icon's "Quit Cerea", the app menu's Quit (Cmd+Q on
   a Mac, Ctrl+Q elsewhere), or the OS. Closing the window also destroys the Cerea view and the browser
   panel's web contents, so a closed window leaves no page running: only galopin, the bridge and the
   GPU and utility processes remain, with the idle CPU measured by the smoke test. `pushState` with no
-  window is a no-op, and no timer polls for the UI.
-- **Without a tray** (a Linux desktop with no tray host, where the icon could not be made, the log
-  says so), closing the last window quits, as before. On a Mac the app then stays in the Dock.
-- **One notice**: the first time the window closes into the tray, the app shows "Cerea is still running
-  in the menu bar / system tray; quit it from the icon" once per computer. The flag
+  window is a no-op, and no timer polls for the UI. A second launch opens the existing window.
+- **Without a tray** (a Linux desktop with no tray host, or an icon that could not be made), closing
+  the last window quits, and the galopin tab says so in one line (`trayNote`). On a Mac the app then
+  stays in the Dock.
+- **One notice**: the first time the window closes into the tray, the app shows "Cerea is still
+  running in the menu bar / system tray; quit it from the icon" once per computer. The flag
   (`trayNoticeShown`) is in the app's settings file (`config.json`, `profiles.ts`), tested in
   `desktopOnly.ts`.
-- **No background galopin service.** The "Keep galopin running in the background" option is gone. At
-  startup, if the app finds a galopin service installed (a LaunchAgent `org.cerea.galopin` on a Mac,
-  the systemd user unit `galopin.service` on Linux, as `galopin.serviceInstalled()` checks), it runs
-  `galopin service uninstall` once and logs one line (`removesBackgroundService` in `desktopOnly.ts`,
-  tested). A galopin the user runs by hand in a terminal is not touched.
+- **No background galopin service.** The "Keep galopin running in the background" option does not
+  exist. See "Startup dialogs" for an old service.
 - **Another galopin on this computer.** A galopin the user started in a terminal, or as a service, is a
   second copy: it can be the one answering Cerea, and the app's galopin cannot start with the same
   pairing while it runs (galopin's instance lock refuses it, with the PID: `lockHolderPid` in
@@ -172,14 +189,34 @@ no tray host, so nothing is shown).
   left out; only this user's processes; Windows is not scanned). The galopin tab then shows a warning
   banner, and the tray's status line says "Another galopin is running (PID n, started from a terminal
   or a service)". **Stop it** asks first, naming the PID and its command line, re-checks the process
-  right before sending SIGTERM (a PID can be reused), and then starts the app's galopin. Ctrl-C in its
-  terminal does the same by hand. Tested in `galopinScan.test.ts`; the smoke starts a stand-in
-  `galopin run` and checks the galopin info and the tray.
+  right before sending SIGTERM (a PID can be reused), and then starts the app's galopin; if a
+  background service restarted it, the message says so instead of "Stopped" (`stopOutcome`).
+  Ctrl-C in its terminal does the same by hand. Tested in `galopinScan.test.ts`; the smoke starts a
+  stand-in `galopin run` and checks the galopin info and the tray.
 - **Start at login opens the tray, not a window.** The login item (macOS) and the autostart entry
   (Linux) carry `--hidden`; the app then starts with the tray icon only (`startsHidden` in
   `desktopOnly.ts`, and only when a tray exists to come back by). Once a computer is paired, start at
   login is turned on, one time (`loginDefaultDue`, the `loginDefaulted` flag in the settings file); a
-  later "off" is kept.
+  computer that was already paired is settled at start and keeps its setting, and a later "off" is
+  kept. The switch is in Settings.
+
+### Startup dialogs
+
+Two one-time questions, each with "Remove it" (the default, and the first button) and "Keep it"
+(Esc). The answer is stored (`servicePrompt`, `connectorPrompt` in `config.json`) and the question
+is not asked again. Neither is asked in a test run (`askDialog` answers from
+`CEREA_DESKTOP_TEST_DIALOG` there).
+
+- **A galopin background service is installed** (a LaunchAgent `org.cerea.galopin` on a Mac, the
+  systemd user unit `galopin.service` on Linux, as `galopin.serviceInstalled()` checks). A checkbox,
+  checked by default, says "Start Cerea at login instead". Remove runs `galopin service uninstall`.
+  The question is asked again after "Stop it" on another galopin that a service restarted.
+- **The retired connector app is left on a Mac** (its LaunchAgent
+  `~/Library/LaunchAgents/org.cerea.connector.plist` or `Cerea connector.app` in `/Applications` or
+  `~/Applications`). Remove stops the LaunchAgent (`launchctl bootout`), deletes the plist, moves the
+  app to the Trash and removes the galopin service it installed.
+
+A galopin the user runs by hand in a terminal is never touched by these.
 
 ### The galopin tab
 
@@ -201,7 +238,7 @@ the bundled binary's hash and made again when they differ: a new app version, or
 changed) and **every** galopin command the app runs goes through that copy, on every platform. Beside
 the copy, the app writes a marker file (`.cerea-desktop-app`) that galopin reads to know it comes with
 the app, so one it installed as a service (which the app did not start) is recognized too. Why:
-`galopin setup` and `galopin service install` (an old background service, removed at startup) record the path of the galopin that wrote them
+`galopin setup` and `galopin service install` (an old background service, see "Startup dialogs") record the path of the galopin that wrote them
 (`os.Executable()`), and an AppImage runs from `/tmp/.mount_<random>`, which is gone when the app
 quits and can be recreated by another local user, so a shim or a login service would run whatever
 they plant there, as the victim. `GALOPIN_INSTALL_DIR` is `<userData>/bin`, so shims and units name the
@@ -222,6 +259,22 @@ when that directory holds another server's pairing (made by the CLI or for anoth
 profile gives the default directory up and gets its own: that pairing is neither used nor
 overwritten nor set aside, galopin is **never started** on it, and the card says "Paired with another
 server ... Pair for this profile", which pairs into the profile's own directory.
+
+The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,
+setup), not only at start, because the default directory can change while the app runs; the
+action refuses with a message when there is no pairing for this profile, and the profile's endpoint
+file moves with its directory (the old one is removed). A credential with no recorded Cerea address (an
+older enrolment) counts only on the **exact issuer** (a trailing slash aside) **and** the profile's OAuth
+client id, both from `enroll.json` and stored with the profile (an issuer's origin alone is shared by Entra
+tenants, Google and Keycloak realms); a profile stored before they were kept is probed once at start, and
+until then such a pairing is not its own. A default directory nobody owns goes to the profile its pairing
+is for. `galopin setup` (the default-shim switches) is refused unless the profile owns that directory, and
+editing connectors goes through the same recheck as every other galopin action. **The base path (`/chat`) is not compared**, only the origin and
+the identity provider: two deployments on one origin under different paths would look the same.
+Accepted for now. The shims `galopin setup` writes follow galopin's default pairing, so only the
+profile that owns that directory shows the "Use galopin by default" switches; the others say whose
+pairing coding tools use. The log is kept per profile, so one profile's sign-in problem is not read
+from another's lines.
 
 ## How the chat drives the embedded browser (the core decision)
 
@@ -264,15 +317,16 @@ Cerea (server) -- galopin run -- mcp.json "cerea-browser" -- node cerea-browser.
 ```
 
 `<run>` is the app's `run` directory when the socket path is shorter than 96 bytes and holds
-only `A-Z a-z 0-9 . _ / -`; otherwise a private `cerea-desktop-<uid>` directory under the
-temporary directory (or `/tmp`). The runtime's WebSocket client percent-encodes a `ws+unix://`
-path and does not decode it, so a socket under macOS's "Application Support" was dialled as
-`Application%20Support` and never found (fixed in v0.67.3; `socketPathFor`).
+only `A-Z a-z 0-9 . _ / -`; otherwise a private `cerea-desktop-<uid>-<hash of the run directory>`
+directory under the temporary directory (or `/tmp`), so two app instances with their own data never
+share a socket (`socketPathFor`). The rule exists because the runtime's WebSocket client
+percent-encodes a `ws+unix://` path and does not decode it: a space (macOS's "Application Support")
+would be dialled as `Application%20Support` and never found.
 
 Why this meets the requirement:
 
-- **No TCP port at all.** The socket is mode 0600 in a 0700 directory (`<userData>/run`, or a
-  per-user temp directory when the path is too long for `sun_path`). Another OS user cannot open
+- **No TCP port at all.** The socket is mode 0600 in a 0700 directory (`<userData>/run`, or the
+  temp directory described above when the path is too long for `sun_path` or not URL-safe). Another OS user cannot open
   it, a web page cannot reach it (no TCP, and a request carrying an `Origin` header is refused).
 - **A secret per profile and per start.** The path carries 256 random bits, made at each app start
   for each profile. A profile's endpoint (socket and secret) is written to `cdp-endpoint`, 0600, in
@@ -289,22 +343,22 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
   only ids the panel lists; `Target.createBrowserContext` and `disposeBrowserContext` are refused;
   any browser-wide command (`Storage.*`, `SystemInfo.*`, `Network.getAllCookies`) is unknown.
   The smoke test asserts the runtime's tab list never contains the Cerea page.
-- **Page-level commands are deny-by-default** (`cdpPolicy.ts`). A security review reproduced the
-  hole this closes: Electron's debugger is a full DevTools agent, so on the prototype a page
-  session's `Target.getTargets` listed the Cerea view and the local UI, `Target.attachToTarget`
-  with `flatten` opened a session on the UI, and `Runtime.evaluate` read its `window.secret`
-  (and `window.cerea.call(...)` would have passed the UI sender check); `Page.navigate` also took
-  the panel to `file:///etc/hostname`. Now only the Page, Runtime, DOM, Input, Emulation,
+- **Page-level commands are deny-by-default** (`cdpPolicy.ts`). Electron's debugger is a full
+  DevTools agent, so without a policy a page session's `Target.getTargets` lists the Cerea view and
+  the local UI, `Target.attachToTarget` with `flatten` opens a session on the UI, `Runtime.evaluate`
+  reads its globals (and `window.cerea.call(...)` would pass the UI sender check), and
+  `Page.navigate` takes the panel to a `file:` URL. So only the Page, Runtime, DOM, Input, Emulation,
   Network, Fetch, Accessibility, Log, Performance and Inspector domains pass; `Target.*` is
   limited to `setAutoAttach` and `detachFromTarget`; `Storage`, `SystemInfo`, `IO`, `Tracing`,
-  `Debugger`, `Browser` and `DOM.setFileInputFiles` are refused. A child session is registered
+  `Debugger` and `Browser` are refused, and `DOM.setFileInputFiles` is refused except for the runtime's own
+  staged upload copies (draft ADR 0127, below). A child session is registered
   only for an iframe or worker that a panel page's own auto-attach reported (anything else is
   dropped and detached), and the Target events a page sends are not forwarded. Navigations (`Page.navigate`, `Target.createTarget`) are checked with the panel's URL
   guard in the bridge, and `did-start-navigation` in the main process puts the panel back on a blank page if one
   gets through anyway. Each of these has a test, and the smoke test repeats them over the real
   socket (a raw CDP client with the right secret).
 
-### What the prototype showed
+### How the bridge speaks CDP (found by prototype)
 
 - Playwright's `connectOverCDP` accepts a `ws+unix://SOCKET:/PATH` endpoint (its `ws` transport
   speaks to a Unix socket), so no port is needed on the runtime side either.
@@ -313,7 +367,7 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
   `Target.closeTarget`, `Target.activateTarget`, `Browser.getWindowForTarget`. Page-level
   commands (Page, Runtime, Network, Fetch, Emulation, Input, DOM, Accessibility, child sessions
   for iframes) pass straight through `webContents.debugger.sendCommand(method, params, sessionId)`.
-- **Two traps found by running it**, both written into `browserPanel.ts`/`cdpBridge.ts`:
+- **Two traps**, both written into `browserPanel.ts`/`cdpBridge.ts`:
   1. Playwright keys a page's session by the **main frame id** and expects it to equal the target
      id (`_sessionForFrame`). The bridge's target id is therefore `Page.getFrameTree`'s frame id,
      not a made-up one (otherwise: "Frame has been detached").
@@ -334,8 +388,19 @@ profile.`, so a galopin of an inactive profile (a `galopin run` or a shim outsid
 request waits for a runtime that is not there), forwards no event of what the user does, and does
 not attach a tab the user opens. On hand-back every tab is attached again as a fresh page. The
 runtime then finds the pages as the user's own tabs, so using one asks first ("Let Cerea use
-your tab"): the page is the user's now, and an approval is bound to the page address and element
-as they were. The cost is that the task's page is no longer "its own" after a take-over.
+your tab"): an approval is bound to the page address and element as they were.
+
+**The one exception: the task's own tabs, on an explicit hand-back** (ADR 0128, draft). The tabs
+the task owned when the user took over (it opened them, or a popup of one of them) are the task's
+again after the user presses **Hand back to Cerea**, with no new approval, even if the user moved
+one to another site (the next result then says `moved: ...` and reports the new address). Limits:
+only the tabs the task owned, only that task (`end_task`, the idle close and a new client forget
+them), only the button (`Control.handBack()`; a profile switch, a lost stream or anything else is
+not an explicit hand-back and gives nothing back), within 15 s and once per tab. Tabs the user
+opened (before or during the take-over) and tabs lent with an approval stay the user's and ask
+again. How: the runtime records each task page by the panel's tab id, learned by a "who are you"
+the bridge answers on the control stream (`whoamiNonce`, `Gate.identify`; the page never sees
+the id); `browser-runtime/src/ownedTabs.ts` holds the rules, `session.ts` (`readopt`) applies them.
 
 **The `control` tool** (ADR 0116 phase 2; the contract is Cerea's `contract.ts`, copied to the
 runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wait?}` ->
@@ -343,7 +408,8 @@ runtime by `sync-contract.mjs`) is how Cerea and the runtime know: `control {wai
 
 - The desktop app pushes who is driving to the runtime over `GET /ctl/<secret>` on the same
   private socket (one event now, one per change; a lost stream means "not driving", so the runtime
-  never holds for an app that is gone).
+  never holds for an app that is gone). A change to `agent` made by the Hand back button carries
+  `handBack: true`; the stream also carries `{tag: {nonce, id}}` answers (see above).
 - While the user drives, the runtime **holds** every other tool call (up to 25 s, inside Cerea's
   call timeout) instead of failing it; one held longer fails with "The user is driving the browser"
   and a pointer to `control`.
@@ -359,6 +425,55 @@ While the runtime works (a command in the last 4 s), a transparent shield view c
 a stray click cannot disturb it, and the UI says "Cerea is browsing. Watch, or take over." The
 user's own browsing in the panel is never blocked when no task runs. Live view in the chat
 (screencast) is not needed by the desktop app: the user sees the real panel.
+
+### A page that stops working
+
+A panel tab whose renderer dies (`render-process-gone`) or hangs (`unresponsive`) must not leave a
+blank tab or take the app down. `BrowserPanel` marks the tab (`Tab.fault`, `crashed` or
+`unresponsive`, in `BrowserState.tabs[].fault`) and hides its native view; the local UI then shows
+"This page stopped working." with a Reload button in the empty area under the page
+(`#page-stopped` in `#browser-rect`, the tab strip italicises the tab). The tab keeps its address
+(`Tab.url`) and the Reload button (and the toolbar's reload) restores it: a dead renderer is
+reloaded in place; a hung one is ended first (`forcefullyCrashRenderer`) and reloaded once its end
+is reported (or after 2 s). The log line for the death is unchanged (`processGone.ts`).
+
+- **The runtime is told.** On a crash the bridge sends the runtime's session an
+  `Inspector.targetCrashed` (Playwright's page emits `crash` and fails its pending calls) and then
+  ends the session (`TargetHost.onTargetCrashed`, optional). A merely unresponsive page is not
+  reported: it may come back, and the runtime has its own probe for a stuck page. After Reload the
+  tab is announced again as a new page (`created`), under its new main-frame id if it has one.
+- **The task's next command gets a clear error, once**: in connect mode `session.ts` drops a crashed
+  task page without closing it (the tab is the user's to reload, with its address kept) and
+  `server.ts` answers the next page command with "The page crashed (address); reload it or open it
+  again. Navigate to the address to open it again." The command after that works on a fresh page.
+  Outside connect mode (a browser the runtime launched itself) a crashed page is closed as any
+  dropped page.
+- **Tests**: `bridge.test.ts` (crash event, session ended, no hang, re-announced after Reload),
+  `browser-runtime/test/crash.test.ts` (the error, once), and a smoke step: `crashpage <text>` in
+  `testHooks.ts` ends the renderer of the tab whose address has that text with
+  `webContents.forcefullyCrashRenderer()`. It exists only behind the smoke's stdin
+  (`CEREA_DESKTOP_TEST`), never as a runtime or app feature.
+
+### Sites that block anonymous browsers (hint, not evasion)
+
+Google Flights failed in the panel until the user signed in to Google there: Google blocks
+anonymous automated browsers. The app does **no fingerprint evasion of any kind** (no
+`navigator.webdriver` faking, no user-agent or client-hint changes, no stealth scripts, no fake
+`window.chrome`); `browser-runtime/test/blocked.test.ts` scans the runtime's sources for those.
+What it does is tell the truth, in two layers:
+
+- **Layer 1, words.** The `browse` tool's description says to suggest signing in to the site in
+  the desktop browser panel, or taking over, when a site refuses; the panel shows the same message
+  once per profile (`Profile.panelNoteSeen`, `AppState.panel.note`, the `panel:note-dismiss`
+  channel, `#panel-note`), until "Got it" is pressed.
+- **Layer 2, a structured field.** The runtime's snapshot and diff carry an optional
+  `blocked: {kind, hint}` (additive, optional; `contract.ts`): `unusual-traffic` (Google's
+  `/sorry/`), `captcha` (reCAPTCHA or hCaptcha), `interstitial` (Cloudflare "Just a moment..."),
+  `http-403`, `http-429`. Detection is read-only (`browser-runtime/src/blocked.ts`) and never pauses
+  a task, unlike `challenge`. The sub-agent's prompt tells it to stop and report it; the loop
+  returns the hint in `BrowseResult.hint`, which the chat model passes on. No ADR: an additive
+  optional field (the contract's rule is that an older reader strips it), with no change to a
+  security boundary or an approval.
 
 ## The chat drives the panel directly: the window browser (ADR 0122)
 
@@ -406,7 +521,15 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
   failed right after a refusal, the page gets that message and the card says it (`busy` stop).
 - **The panel opens when a task starts**: the first call of a task is `control.touch()`, the same
   sign of life a galopin runtime task gives, so the panel opens on the Browser tab and "Browser
-  working" shows (#377). The runtime uses the same bridge, so the focus rules apply to it too.
+  working" shows. The runtime uses the same bridge, so the focus rules apply to it too.
+- **The open-page notice**: so "this page" is never a guess, the app tells the server what the
+  panel shows (`cerea/panel`, `openPageOf` in `windowBrowser.ts`): the active tab's title (300
+  characters at most) and address, only while the panel is open on the Browser tab, only for http
+  and https, with no query or fragment and any secret-looking path segment redacted
+  (`redactSecretSegments`: no token or search leaves the machine). It is sent once per change, at
+  most once a second (the latest value always goes out), a closed panel at once, and again when the
+  page links the window to the server. The server gives the model an OPEN PAGE note, and the
+  `browse` tool's `on_open_page` argument works in that very tab (`browseTool.ts`).
 - **Tests**: `windowBrowser.test.ts` (parsing, sender checks, runtime lookup, a fake runtime over
   pipes: one per profile, stopped on dispose, key file and its HttpOnly/Secure/single-cookie rules,
   rate limits, crash loop, environment, buffer overflow),
@@ -429,7 +552,7 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
   `galopin:build` (`scripts/build-galopin.mjs`) sets `-X main.agentVersion` with the flags of
   `agent/packaging/build-dist.sh`, so Cerea does not list the computer as outdated, and
   `npm run package` (`scripts/package.mjs`) runs electron-builder with `extraMetadata.version`, so
-  `app.getVersion()` and the file names (`Cerea-0.67.1-arm64-mac.zip`) say which release a build is.
+  `app.getVersion()` and the file names (`Cerea-<version>-arm64-mac.zip`) say which release a build is.
   `desktop/package.json` keeps `0.0.0`; nothing has to be bumped by hand.
 - **galopin knows it is the app's.** The app sets `CEREA_DESKTOP_APP=1` on every galopin it runs
   (`galopinEnv`), and galopin then reports `hello.agent.upgrade.reason` `"desktop_app"` (PROTOCOL.md):
@@ -445,7 +568,7 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
 - **Supervision.** The app starts `galopin run` when the computer is paired and stops it on quit;
   it restarts it after a stop (backoff), and gives up after three starts that each fail within five
   seconds (a second galopin holding the pairing's lock, say) and shows the output. It never starts
-  one when a service is installed (the app removes an installed service at startup). galopin's
+  one when a service is installed (the startup dialog offers to remove it). galopin's
   instance lock stops a second copy in any case.
 - **Browser**: Set up browser runs `galopin browser setup --connect-file <endpoint file>` then
   `galopin browser enable`. These are new (agent/browser_cmd.go): `setup --connect-file` installs
@@ -489,18 +612,18 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
 - **Auto-update**: later (electron-updater against GitHub releases once the app is signed; an
   unsigned macOS app cannot auto-update).
 - **CI**: `.github/workflows/desktop.yml`: lint, unit tests, build, the Xvfb smoke (with a 20 s
-  idle measurement), then Linux and macOS packages as run artifacts. Nothing is published and no
+  idle measurement), then Linux and macOS packages as run artifacts. See "Testing". Nothing is published and no
   release is touched. The smoke tests run the app unpackaged, so every packaging job then runs
   `scripts/check-packaged.mjs` on electron-builder's output (`release/linux-unpacked/resources`,
   `release/mac-arm64/Cerea.app/Contents/Resources`, `release/mac/…` for x64): the runtime and
   `node_modules/playwright-core` are there, the **packaged** Node runs `cerea-browser.mjs --help`
   and imports `playwright-core` from a copy outside the source tree (so `desktop/node_modules` cannot
   stand in for a missing one), and galopin and the app report the Cerea version; the deb, AppImage
-  and zip are listed too. **The trap it guards:** electron-builder (app-builder-lib 26,
+  and zip are listed too. **What it guards:** electron-builder (app-builder-lib 26,
   `util/filter.js`) always drops a `node_modules` directly under an `extraResources` entry's `from`,
-  whatever its `filter`, so v0.67.0 shipped `browser-runtime/` without `playwright-core`
-  (`ERR_MODULE_NOT_FOUND` at the first browse). The entry copies from `resources` with the filter
-  `browser-runtime/**/*` instead, where that `node_modules` is no longer at the root.
+  whatever its `filter`, which would ship `browser-runtime/` without `playwright-core`
+  (`ERR_MODULE_NOT_FOUND` at the first browse). The entry therefore copies from `resources` with the
+  filter `browser-runtime/**/*`, where that `node_modules` is no longer at the root.
 
 ## Security
 
@@ -528,10 +651,8 @@ endpoint file> --key-file <userData>/winbrowser/<id>/approval-key --state-dir ..
   (a first load that starts on the server 302s straight to the identity provider is followed through,
   not cancelled). The browser panel loads http(s) and `about:blank` only (also enforced by the
   runtime's own routes).
-- **Separate sessions**: the Cerea window uses `persist:cerea`, the browser panel
-  `persist:cerea-browser`. Cookies and storage are not shared.
-- **Permission handlers**: the panel denies every permission request and check; the Cerea window
-  allows only clipboard write and notifications.
+- **Separate sessions**: per profile, the Cerea window uses `persist:cerea-<id>` and the browser
+  panel `persist:panel-<id>`. Cookies and storage are not shared.
 - **The local UI is `app://ui/`, not `file://`**: a custom standard scheme served by
   `protocol.handle` from the UI directory only (dot segments cannot leave it, only three file
   types), so `grantFileProtocolExtraPrivileges` is off. Its sender check requires that origin.
@@ -542,7 +663,8 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   icon arrives as a `data:` URL made in the main process.
 - **Permissions**: the default session denies everything; the Cerea window grants clipboard write
   and notifications only to the chosen origin itself (the request's origin is checked, so not the
-  identity provider and not a frame); the panel denies all.
+  identity provider and not a frame); the panel denies every request and check. Nothing outside the
+  two named partitions asks the OS for anything.
 - **Sign-in excursion**: the Cerea window may follow a server-side redirect only to the
   **identity provider the server names** (`issuer` in `enroll.json`, stored with the server), and
   back. While that sign-in is live (10 minutes from the first hop, never extended by later hops),
@@ -564,12 +686,36 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   (a symlink, another user's directory or an open one is refused), and a bridge that cannot start
   switches the panel off, not the app. Quit waits for galopin and the socket to close.
 - **galopin**: a packaged app runs only the galopin it ships (`GALOPIN_BIN` is for development).
-  Switching server waits for galopin to exit before moving its credentials, removes an installed
-  and says the old server is not told (its sign-in for this computer stays valid until the
-  computer is removed from its Agents panel).
+  Switching profile waits for galopin to exit first, and removing a profile does not tell
+  its server (that sign-in for this computer stays valid until the computer is removed from the
+  server's Agents panel).
 - **The panel**: at most 20 tabs, five popups in ten seconds, a popup opens in the background; a
   download is saved silently only while the runtime has just asked for one, and is otherwise
   Electron's usual save dialog.
+- **Downloads from the panel into a chat** are exercised end to end by the smoke (an approved
+  click on a download link, `invoice.pdf` arrives byte for byte; unapproved, the click is refused
+  by the runtime) and by `bridge.test.ts` (the download events). The app saves the file as
+  `<runtime's private directory>/<guid>` (the directory passed `downloadDirOk` and
+  `downloadDirSafe` when the runtime set it, so a page-chosen name never reaches a path), never
+  opens it, and the runtime hands it to Cerea through `download`, where it becomes a conversation
+  file. The runtime's own on-disk name is cut to 100 characters of the page's name. The practical
+  size limit is what one `download` result can carry, about 2.7 MB (`DOWNLOAD_WIRE_BUDGET`, the
+  result travels twice); a larger file is reported as not saved, with the reason.
+- **Uploads from a chat into the panel** (draft ADR 0127). The `upload` action carries the file;
+  the runtime stages it in `<private folder>/upload-<n>/<name>` and sets it with
+  `DOM.setFileInputFiles` (or answers the page's own chooser, `Page.setInterceptFileChooserDialog`).
+  The bridge allows `DOM.setFileInputFiles` only for such a path (`uploadFileOk` in `cdpPolicy.ts`:
+  `cerea-browser-*` folder checked like a download folder, `upload-<n>` a real directory of the
+  user, the file a regular file of the user, no links); every other path, `..` and a file drop stay
+  refused. The runtime watches for the page's own chooser only while an `act` runs, so interception
+  is off between actions and while the user drives (the app releases the debugger): the user's
+  click opens the native chooser. The window browser's request cap is 256 KiB for every call but
+  `act`, which may carry the file (`MAX_ACT_REQUEST_CHARS`, also in the preload). The staged copy is
+  removed at the end of the task, not after the action (a form submit is usually a later action).
+  The smoke uploads into the fake server's form through the field and through the page's chooser.
+- **The runtime's page is the shown tab.** `Target.createTarget` activates the tab it makes (a
+  background tab has no room in the panel, so its page has no viewport and a click on it fails
+  with "element is outside of the viewport"). A tab the user or a page opens is not activated.
 - **The debugging surface is closed**: no remote-debugging switch is set; the runtime bridge is
   the only door and is described above.
 - galopin runs with the user's own privileges, as today; the app adds no new ones.
@@ -610,7 +756,9 @@ Cumulative CPU of all app processes (`app.getAppMetrics`) over 60 s, as a share 
 | hidden (`win.hide()`), idle, after 3 s grace | 0.05 % |
 
 `scripts/smoke.mjs` fails when the hidden figure is 1 % or more (`IDLE_BUDGET_PERCENT`); CI uses a
-20 s window. Caveats: Xvfb has no window manager, so "minimised" is `win.hide()`, which takes the
+20 s window, which is also the default. CPU time is counted in 10 ms ticks, so the smoke refuses
+`SMOKE_IDLE_SECONDS` below 10 (or `10 / IDLE_BUDGET_PERCENT`): over 2 s one tick is 0.5 %.
+Caveats: Xvfb has no window manager, so "minimised" is `win.hide()`, which takes the
 same visibility path; there is no real GPU, display link or battery here, so numbers on a Mac
 will differ and should be re-measured; the 30 s freeze grace is longer than the measurement's
 settle time, so the figure shows the window-hidden cost without the freeze.
@@ -633,62 +781,67 @@ failure there never fails the Cerea release; rerun the script.
   (Terminal.app through AppleScript; on Linux the first of x-terminal-emulator, gnome-terminal,
   konsole, xfce4-terminal, kitty, alacritty, xterm). `node-pty` is a native module per platform
   and Electron ABI; it is a packaging project of its own.
-- Auto-update, Windows, downloads from the panel into a chat (the bridge implements the
-  download events, and no test exercises them yet), file uploads from the panel (the runtime
-  refuses file choosers in any case).
+- Auto-update, Windows.
 - The installer-less macOS first-open flow.
 
-The check runs **before every galopin action** (start, pair, sign in, browser setup, launch,
-setup), not only at start, because the default directory can change while the app runs; the
-action refuses with a message when there is no pairing for this profile, and the profile's endpoint
-file moves with its directory (the old one is removed). A credential with no recorded Cerea address (an
-older enrolment) counts only on the **exact issuer** (a trailing slash aside) **and** the profile's OAuth
-client id, both from `enroll.json` and stored with the profile (an issuer's origin alone is shared by Entra
-tenants, Google and Keycloak realms); a profile stored before they were kept is probed once at start, and
-until then such a pairing is not its own. A default directory nobody owns goes to the profile its pairing
-is for. `galopin setup` (the default-shim switches) is refused unless the profile owns that directory, and
-editing connectors goes through the same recheck as every other galopin action. **The base path (`/chat`) is not compared**, only the origin and
-the identity provider: two deployments on one origin under different paths would look the same.
-Accepted for now. The shims `galopin setup` writes follow galopin's default pairing, so only the
-profile that owns that directory shows the "Use galopin by default" switches; the others say whose
-pairing coding tools use. The log is kept per profile, so one profile's sign-in problem is not read
-from another's lines.
+## Decisions taken (owner)
 
-A hidden browser page must not keep or take the keyboard: hiding the panel while a page has focus gives
-focus to the chat, a hidden page calling `window.focus()` gives it straight back, and `Page.bringToFront`
-is refused while the panel is not showing. The header's Browser button shows "Browser working" while a
-task runs, whether or not the panel is open.
+- 2026-11-25: Node is bundled (with its size, above). A `control` tool in the browse contract and
+  "You are driving" on the Browsing card. No Apple account yet: unsigned, not notarised, no macOS
+  auto-update, said in About. The user types just the site; the app finds the chat path and shows
+  what it found.
+- 2026-11-26: the app's window drives its own embedded browser directly (ADR 0122); the galopin
+  path stays unchanged for agents and other computers.
+- 2026-11-29: the app is the only desktop runtime; the connector app and the background service
+  are retired (ADR 0124).
 
-## Decisions taken (owner, 2026-11-26): direct browser, no galopin
+## Testing
 
-Option B: the app's window drives its own embedded browser directly (ADR 0122, above); the galopin
-path stays unchanged for agents and other computers.
-
-## Decisions taken (owner, 2026-11-25)
-
-1. The Mac connector stays one release beside the desktop app, then is retired; the desktop app
-   has start at login (opt in).
-2. Node is bundled (above, with its size).
-3. A `control` tool in the browse contract, "You are driving" on the Browsing card.
-4. No Apple account yet: unsigned, not notarised, no macOS auto-update; said in About.
-5. The user types just the site; the app finds the chat path and shows what it found.
+- **Unit tests** (`desktop/test`, `npm test` in `desktop/`): the pure modules (layout, nav guard,
+  CDP policy, bridge, window browser with a fake runtime, profiles, galopin scan, desktop-only
+  decisions, tray menu) run without Electron.
+- **Linux smoke** (`desktop/scripts/smoke.mjs`, in CI under Xvfb): starts the real app and the real
+  runtime and checks the panel, take-over, the bridge's refusals, profiles, the tray and dialog
+  paths, and idle CPU. It uses a data path with a space, a server under `/chat` and the real
+  renderer sandbox. Xvfb has no tray host, so it checks the no-tray path (closing the window quits)
+  and skips the tray-only checks; on a machine with a host it checks the "Open Cerea" and "Quit
+  Cerea" menu. Locally it needs Electron's libraries (the Playwright image has them).
+- **macOS smoke**: in progress (PR #416, `ci/desktop-smoke-macos`, not merged): the same smoke on
+  a GitHub macOS runner, with fake `org.cerea.galopin` and `org.cerea.connector` LaunchAgents so
+  both startup dialogs are exercised. Until it lands, no macOS app is run by CI and the Mac
+  package is only file-checked (`check-packaged.mjs`).
+- **Not covered anywhere:** a real Mac, a real identity provider (the HttpOnly cookie rules are
+  tested against Electron's own session, not an IdP login), and Windows.
 
 ## Still open
 
 - Re-measure idle CPU on a real Mac (and on battery); the figures here are Xvfb.
-- After a take-over the task's page is the user's tab and asks for approval to use: acceptable, or
-  should hand-back re-adopt it without asking?
+- Not verified on a real Mac: the tray template image's tint and size, the connector removal
+  dialog's `launchctl` and Trash path, the hidden start from the login item, and the macOS title
+  bar. The macOS smoke (above) will cover some of this on a runner, not on real hardware.
+- Auto-update and signing (needs an Apple developer account); Windows; the embedded terminal.
 
-## Header, title bar and "Back to chat"
+## The app's own pages: look
 
-The local UI's header (40 px, `HEADER`) sits above the Cerea view. On macOS it is the window's
-title bar (`titleBarOptions`: `hiddenInset`, traffic lights centred in it; the header is a drag
-region, its controls are not; full screen gives the traffic lights' room back). Windows and Linux
-keep the system title bar.
+The header is the profile box (as the title), a segmented group of Browser, galopin and Profiles, and
+an icon button for Open in browser. Icons are the Lucide set the web app uses, inlined as an SVG
+sprite in `desktop/src/renderer/index.html` (the page loads nothing from outside; CSP `img-src` is
+`'self' data:`). Colours, one type scale (24/18/15/13/12 px) and one spacing scale (4 to 32 px) are CSS
+variables at the top of `style.css`, with a dark set. The galopin tab draws one status card per state
+(dot, sentence, one action) and says "Checking this computer" until `galopin:info` answers.
 
-The Pystino console is on the server's origin outside the base path (`/console`), so it opens in
-the Cerea view itself, where no page leads back. `awayFromChat` (shared/home.ts) tells when the
-view is on the server's origin outside the profile's base path; the header then shows "Back to
-chat" (`app:cerea-home`), which loads the profile's address again. "Return to Cerea" in the Window
-menu (Ctrl/Cmd+Shift+H) does the same, and only focuses the chat when it is already there. Not for
-a Cerea at the server's root, and not during a sign-in on another origin.
+## Screens for design review
+
+`cd desktop && npm run build && xvfb-run -a node scripts/screens.mjs <outdir>` starts the real app
+several times against stand-in servers and saves every screen of the app's own UI as
+`<screen>-<theme>-<WxH>.png` (light and dark, 1440x900 and the 900x560 minimum, scale 2 by default;
+`SCREENS_SCALE=1` for small files). It uses `capturePage`, so the chat and the browser pages (native
+views) are blank; the macOS startup dialogs, the menu-bar icon and the real title bar are not
+captured. It is a dev tool: the only addition to the test hooks is `theme light|dark|system`, which
+exists only in an unpackaged `CEREA_DESKTOP_TEST=1` run. A galopin already running on the computer
+shows up in the galopin tab and prevents the "running" state.
+The set includes `panel-note` (the one-time note about blocking sites, dismissed after its shot so the
+other browser screens are the usual panel) and `page-stopped` (a tab whose renderer was ended on
+purpose, with Reload). Not captured because the app's own UI never shows them: a chat file arriving
+(downloads go to the chat, a native view) and the `moved: ...` hand-back result (it goes to the task,
+not to the panel).

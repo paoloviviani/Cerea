@@ -128,7 +128,7 @@ func TestScheduleToolsIntegration(t *testing.T) {
 		t.Skipf("opencode not on PATH: %v", err)
 	}
 
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	root := t.TempDir()
 	dirs := map[string]string{}
 	for _, n := range []string{"home", "config", "data", "cache", "work1", "state"} {

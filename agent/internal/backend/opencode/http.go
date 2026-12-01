@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -650,6 +651,64 @@ func (b *Backend) AgentModels(ctx context.Context, workspaceDir string) map[stri
 	return out
 }
 
+// configuredModelRefs lists "<providerID>/<modelID>" for every model the
+// opencode config file at path declares under provider.*.models; nil when there
+// is no file, it is unreadable, or it declares none.
+func configuredModelRefs(path string) []string {
+	if path == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		Provider map[string]struct {
+			Models map[string]json.RawMessage `json:"models"`
+		} `json:"provider"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return nil
+	}
+	var refs []string
+	for provider, p := range cfg.Provider {
+		for model := range p.Models {
+			refs = append(refs, provider+"/"+model)
+		}
+	}
+	return refs
+}
+
+// listHasAll reports whether every ref is in a /api/model list.
+func listHasAll(list []any, refs []string) bool {
+	have := map[string]bool{}
+	for _, mm := range asMaps(list) {
+		have[getStr(mm, "providerID")+"/"+getStr(mm, "modelID", "id")] = true
+	}
+	for _, ref := range refs {
+		if !have[ref] {
+			return false
+		}
+	}
+	return true
+}
+
+// listHasDefault reports whether a /api/model list is consistent with the
+// server's default model: true when the server names no default, or the list
+// holds it.
+func listHasDefault(list []any, def map[string]any) bool {
+	want := modelRefString(def)
+	if want == "" {
+		return true
+	}
+	for _, mm := range asMaps(list) {
+		if getStr(mm, "providerID")+"/"+getStr(mm, "modelID", "id") == want {
+			return true
+		}
+	}
+	return false
+}
+
 // modelRefString is "<providerID>/<id>" for a model reference, "" for none.
 func modelRefString(ref map[string]any) string {
 	id, p := getStr(ref, "id"), getStr(ref, "providerID")
@@ -662,9 +721,10 @@ func modelRefString(ref map[string]any) string {
 	return p + "/" + id
 }
 
-// modelsWarmup is how long after the server turns healthy an empty /api/model
-// is read as "still loading" rather than "no models"; modelsSettle is how long
-// opencode 2.4 takes to load its models, before which no answer is trusted.
+// modelsWarmup is how long after the server turns healthy an unsettled
+// /api/model (empty, or lacking the default model) is read as "still loading"
+// rather than as the answer; modelsSettle is how long opencode 2.4 takes to
+// load its models, before which no answer is trusted.
 const (
 	modelsWarmup = 15 * time.Second
 	modelsSettle = 2 * time.Second
@@ -672,19 +732,27 @@ const (
 
 func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Model, error) {
 	var list []any
+	var def map[string]any
+	configured := configuredModelRefs(b.cfg.ConfigPath)
 	for {
-		list = nil
+		list, def = nil, nil
 		if err := b.doData(ctx, http.MethodGet, withLoc("/api/model", workspaceDir), nil, &list); err != nil {
 			return nil, err
 		}
+		_ = b.doData(ctx, http.MethodGet, withLoc("/api/model/default", workspaceDir), nil, &def)
 		// opencode 2.4.1 reports healthy before it has loaded its providers: for
 		// the first moments /api/model answers an empty list, then a catalogue
 		// that does not yet reflect the configuration (built-in free models, none
 		// of the configured ones), then the settled list. 2.3.0 had it at once.
-		// So in the first modelsSettle after healthy no answer is trusted, and an
-		// empty one is retried until modelsWarmup; later answers are believed.
+		// The middle stage is not a matter of time (under load it lasts well past
+		// any fixed wait), but it is recognisable: the models the machine's own
+		// config file declares are not in the list yet. So a list is trusted once
+		// it holds every one of them (and the server's default model); an empty
+		// one, or one without them, is retried until modelsWarmup, after which
+		// the answer is believed whatever it is. modelsSettle stays as the floor
+		// for a server with no config file to compare against.
 		since := time.Since(time.Unix(0, b.healthyAt.Load()))
-		if since > modelsWarmup || (since > modelsSettle && len(list) > 0) {
+		if since > modelsWarmup || (since > modelsSettle && len(list) > 0 && listHasDefault(list, def) && listHasAll(list, configured)) {
 			break
 		}
 		select {
@@ -693,8 +761,6 @@ func (b *Backend) Models(ctx context.Context, workspaceDir string) ([]backend.Mo
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	var def map[string]any
-	_ = b.doData(ctx, http.MethodGet, withLoc("/api/model/default", workspaceDir), nil, &def)
 	defID := modelRefString(def)
 	var out []backend.Model
 	newLimits := map[string]int{}

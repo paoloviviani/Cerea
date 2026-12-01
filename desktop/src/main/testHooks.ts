@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import {
 	app,
 	Menu,
+	nativeTheme,
 	session,
 	webContents,
 	type WebContentsView,
@@ -38,9 +39,13 @@ export interface TestHookDeps {
 	currentLayout(): Layout;
 	currentProfile(): Profile | undefined;
 	store(): Store;
+	/** The one-time startup dialogs asked so far, with the answer the test gave. */
+	dialogs(): { message: string; response: number }[];
 	panelUi(): { open: boolean; pane: Pane };
 	endpoints(): (string | null)[];
 	galopinAvailable(): boolean;
+	/** The app's own log lines (app-level and the active profile's), for the smoke to print on a failure. */
+	logs(): string[];
 }
 
 export function testHooks(deps: TestHookDeps): void {
@@ -56,11 +61,22 @@ export function testHooks(deps: TestHookDeps): void {
 			.map((l) => l.trim())
 			.filter(Boolean)) {
 			if (cmd === "metrics") {
-				const cpu = app
-					.getAppMetrics()
-					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
+				const cpu = app.getAppMetrics().map((m) => ({
+					type: m.type,
+					pid: m.pid,
+					cpu: m.cpu.cumulativeCPUUsage ?? 0,
+					// the page a Tab process renders (a diagnostic for the idle numbers)
+					url: webContents
+						.getAllWebContents()
+						.find((w) => !w.isDestroyed() && w.getOSProcessId() === m.pid)
+						?.getURL(),
+				}));
 				write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
-			} else if (cmd === "hide") win()?.hide();
+			} else if (cmd === "applog") write(`APPLOG ${JSON.stringify(deps.logs())}\n`);
+			else if (cmd.startsWith("theme "))
+				// light, dark or system: the screens script captures every screen in both themes
+				nativeTheme.themeSource = cmd.slice(6) as "light" | "dark" | "system";
+			else if (cmd === "hide") win()?.hide();
 			else if (cmd === "closewindow") win()?.close();
 			else if (cmd === "quit") app.quit();
 			else if (cmd === "webcontents")
@@ -108,6 +124,15 @@ export function testHooks(deps: TestHookDeps): void {
 						`HTTPONLY ${JSON.stringify({ value: read?.value, httpOnly: read?.httpOnly, page: seen })}\n`
 					);
 				})();
+			} else if (cmd === "dialogs") {
+				const st = deps.store();
+				write(
+					`DIALOGS ${JSON.stringify({
+						asked: deps.dialogs(),
+						servicePrompt: st.servicePrompt ?? null,
+						connectorPrompt: st.connectorPrompt ?? null,
+					})}\n`
+				);
 			} else if (cmd === "winbrowser")
 				write(
 					`WINBROWSER ${JSON.stringify({ available: !!deps.windowBrowser()?.available, running: !!deps.windowBrowser()?.running })}\n`
@@ -153,6 +178,14 @@ export function testHooks(deps: TestHookDeps): void {
 						})
 					)}\n`
 				);
+			} else if (cmd.startsWith("tabnav ")) {
+				// The user navigates a tab (`tabnav <text in its address> <new address>`): a take-over aid.
+				const [match, to] = cmd.slice(7).split(" ");
+				panel()?.navigateTab(match, to);
+			} else if (cmd.startsWith("crashpage ")) {
+				// A renderer crash on purpose: Electron ends the renderer process of the tab whose address
+				// has this text. Only the smoke's stdin reaches this; the app has no way to do it.
+				panel()?.crashPage(cmd.slice(10));
 			} else if (cmd === "focuspage") {
 				panel()?.focusFirstPage();
 			} else if (cmd === "pagefocusjs") {
@@ -248,9 +281,12 @@ export function testHooks(deps: TestHookDeps): void {
 					write(`COOKIES ${JSON.stringify(out)}\n`);
 				})();
 			} else if (cmd.startsWith("usernav ")) panel()?.openForUser(cmd.slice(8));
-			else if (cmd.startsWith("control "))
-				deps.control.set(cmd.endsWith("user") ? "user" : "agent");
-			else if (cmd === "tabs") write(`TABS ${JSON.stringify(panel()?.state().tabs ?? [])}\n`);
+			else if (cmd.startsWith("control ")) {
+				// `agent` is the Hand back button; `timeout` is any other return to the agent (not explicit).
+				if (cmd.endsWith("user")) deps.control.set("user");
+				else if (cmd.endsWith("timeout")) deps.control.set("agent");
+				else deps.control.handBack();
+			} else if (cmd === "tabs") write(`TABS ${JSON.stringify(panel()?.state().tabs ?? [])}\n`);
 			else if (cmd === "cerea") {
 				const wc = cereaView()?.webContents;
 				write(

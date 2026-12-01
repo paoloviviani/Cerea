@@ -8,7 +8,7 @@
 
 import { DOWNLOAD_WIRE_BUDGET, SCREENSHOT_LIMIT, wire } from "./budget.ts";
 import { createWriteStream } from "node:fs";
-import { chmod, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { applyCereaProfile, isBlankUrl, isStartUrl, START_URL, startPageHtml } from "./profile.ts";
 import { dirname, join } from "node:path";
@@ -31,16 +31,18 @@ import {
 	urlWithoutFragment,
 	type ClassifyContext,
 } from "./classifier.ts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { hostMatches, hostOf, parseSiteList } from "./siteRules.ts";
 import { UsedGrants, checkGrant, readKey, type GrantCheck } from "./grants.ts";
 import {
 	MAX_DOWNLOAD_BYTES,
+	MAX_UPLOAD_BYTES,
 	type ActResult,
 	type ActionResult,
 	type ApprovalGrant,
 	type BrowserAction,
 	type Diff,
+	type Blocked,
 	type Challenge,
 	type DownloadResult,
 	type EndTaskResult,
@@ -50,6 +52,8 @@ import {
 	type Snapshot,
 	type SnapshotElement,
 } from "./contract.ts";
+import { blockedLine, classifyBlocked, pageFacts, type PageFacts } from "./blocked.ts";
+import { OwnedTabs } from "./ownedTabs.ts";
 import { ToolError } from "./errors.ts";
 import { pageExtract, shapeExtract, type ExtractOptions, type RawExtract } from "./extract.ts";
 import { playwrightKey } from "./keys.ts";
@@ -117,6 +121,13 @@ export interface SessionOptions {
 	connectFile?: string;
 	/** How long a call is held while the user drives (default 25 s, `CONTROL_WAIT_MS`). */
 	controlWaitMs?: number;
+	/**
+	 * Test seam: the panel's id for a page (see `BrowserSession.panelId`). In connect mode it is asked
+	 * of the desktop app; here a test stands in for it.
+	 */
+	panelId?: (page: Page) => Promise<string | undefined>;
+	/** How long after an explicit hand-back the task may take back its own tabs (default 15 s). */
+	readoptMs?: number;
 }
 
 export const DEFAULT_MAX_SNAPSHOT_CHARS = 9_000;
@@ -586,6 +597,9 @@ function pageChallenge(): string | undefined {
 	return undefined;
 }
 
+/** A staged upload is removed this long after it was made even if the task goes on. */
+const UPLOAD_KEEP_MS = 10 * 60_000;
+
 const tooLarge = () => `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`;
 
 /** Download folders of runtimes that died without cleaning up (`cerea-browser-<pid>-...`). */
@@ -658,6 +672,13 @@ export class BrowserSession {
 	private readonly taskPages = new Set<Page>();
 	private idleTimer?: NodeJS.Timeout;
 	private chooserOpened = false;
+	/** An upload action is running: the chooser it opens is its own, not a page's surprise. */
+	private uploading = false;
+	/** Pages that carry the chooser listener (only while an act runs: see `watchChoosers`). */
+	private readonly chooserPages = new Set<Page>();
+	private uploadSeq = 0;
+	/** Staged upload folders (inside the private download folder), with when they were made. */
+	private staged: Array<{ dir: string; at: number }> = [];
 	private starting?: Promise<void>;
 	/** The browser was started (not found running) since the last task ended: `tabs` says so. */
 	private launchedForTask = false;
@@ -722,6 +743,7 @@ export class BrowserSession {
 
 	constructor(options: SessionOptions) {
 		this.options = options;
+		this.owned = new OwnedTabs(Date.now, options.readoptMs ?? 15_000);
 		this.used = new UsedGrants(
 			join(options.stateDir ?? dirname(options.profileDir), "used-grants.json")
 		);
@@ -765,6 +787,7 @@ export class BrowserSession {
 				this.fresh.add(this.active);
 				this.ours.add(this.active);
 				this.taskPages.add(this.active);
+				this.rememberOwned(this.active);
 				this.baseline = undefined;
 				this.taskLastSite = undefined;
 			}
@@ -809,6 +832,12 @@ export class BrowserSession {
 	): Promise<{ closed: number; kept?: NonNullable<EndTaskResult["kept"]> }> {
 		clearTimeout(this.idleTimer);
 		this.launchedForTask = false;
+		// A file sent to a page leaves the machine's disk with the task: nothing of it outlives it.
+		await this.removeUploads();
+		this.crashNotice = undefined;
+		// What the task owned is forgotten with it: a later task can take back nothing of this one's.
+		this.owned.clear();
+		this.movedNotice = undefined;
 		// A popup still being adopted is a task page that is not registered yet, and a dropped page may
 		// still be closing: wait for both so the task's pages are all known and none outlives it.
 		while (this.pendingPages.size > 0) await Promise.allSettled([...this.pendingPages]);
@@ -914,7 +943,7 @@ export class BrowserSession {
 		if (entry.lent) {
 			this.adopted.add(page);
 			this.lentInfo.set(page, entry.lent);
-		}
+		} else this.rememberOwned(page);
 		this.active = page;
 		this.baseline = undefined;
 		this.touch();
@@ -1115,10 +1144,15 @@ export class BrowserSession {
 			if (!endpoint) return;
 			let first!: () => void;
 			this.controlHeard = new Promise<void>((r) => (first = r));
-			this.controlWatch = watchControl(endpoint, (mode) => {
-				this.setDriving(mode === "user");
-				first();
-			});
+			this.controlWatch = watchControl(
+				endpoint,
+				(mode, handBack) => {
+					this.driverChanged(mode, handBack === true);
+					first();
+				},
+				1000,
+				(nonce, id) => this.heardTag(nonce, id)
+			);
 			if (!this.controlWatch) return;
 		}
 		await Promise.race([this.controlHeard, sleep(1_500)]);
@@ -1301,6 +1335,8 @@ export class BrowserSession {
 			if (frame !== page.mainFrame()) return;
 			this.navSeq.set(page, (this.navSeq.get(page) ?? 0) + 1);
 			if (this.taskPages.has(page)) {
+				const id = this.panelIds.get(page);
+				if (id) this.owned.moved(id, frame.url());
 				try {
 					const u = new URL(frame.url());
 					if (u.protocol === "http:" || u.protocol === "https:") {
@@ -1317,9 +1353,15 @@ export class BrowserSession {
 			}
 			void dialog.dismiss().catch(() => {});
 		});
-		page.on("filechooser", () => {
-			// Nothing is chosen: the chooser is dropped and the action is reported as failed.
-			this.chooserOpened = true;
+		// The status of the page's own response, for `blocked` (a 403 or 429 on the main document).
+		page.on("response", (response) => {
+			try {
+				if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+					this.mainResponse.set(page, { url: response.url(), status: response.status() });
+				}
+			} catch {
+				// a response of a page that is going away
+			}
 		});
 		page.on("download", (download) => {
 			const work = this.capture(download).catch((e) => {
@@ -1328,10 +1370,46 @@ export class BrowserSession {
 			this.pendingDownloads.add(work);
 			void work.finally(() => this.pendingDownloads.delete(work));
 		});
+		// A task page whose renderer died (the desktop panel says so with `Inspector.targetCrashed`, as
+		// Chromium does) is dropped and reported once, to the task's next command, instead of being
+		// swapped for a blank page without a word. A tab the user lent is released, not closed.
+		page.on("crash", () => {
+			if (!this.taskPages.has(page)) return;
+			this.crashNotice = urlWithoutFragment(stripUserUrl(page.url()));
+			if (this.cdpBrowser) {
+				// The desktop panel's tab is the user's to reload (its Reload button keeps the address):
+				// the task lets go of it and never closes it.
+				this.forgetOwned(page);
+				this.taskPages.delete(page);
+				this.adopted.delete(page);
+				if (this.active === page) this.active = undefined;
+				this.baseline = undefined;
+			} else this.taintPage(page);
+		});
 		page.on("close", () => {
 			this.taskPages.delete(page);
 			if (this.active === page) this.active = undefined;
 		});
+	}
+
+	private crashNotice?: string;
+	/** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0128). */
+	private readonly owned: OwnedTabs;
+	private readonly panelIds = new WeakMap<Page, string>();
+	private readoptSeq = -1;
+	private movedNotice?: { from: string; to: string };
+	private readonly mainResponse = new WeakMap<Page, { url: string; status: number }>();
+
+	/**
+	 * The error for the task's next command after its page crashed: said once, then the task can
+	 * open the page again (the next call makes a fresh page, as after any closed page).
+	 */
+	takeCrashNotice(): string | undefined {
+		const url = this.crashNotice;
+		this.crashNotice = undefined;
+		if (url === undefined) return undefined;
+		const where = /^https?:/.test(url) ? ` (${clean(url, 200)})` : "";
+		return `The page crashed${where}; reload it or open it again. Navigate to the address to open it again.`;
 	}
 
 	/**
@@ -1340,6 +1418,7 @@ export class BrowserSession {
 	 * the task so it closes with it, and offered to the running action as the next page.
 	 */
 	private async adopt(page: Page): Promise<void> {
+		if (await this.readopt(page)) return;
 		let opener: Page | null = null;
 		try {
 			opener = await page.opener();
@@ -1348,13 +1427,120 @@ export class BrowserSession {
 		}
 		if (!opener || !this.taskPages.has(opener)) return;
 		this.taskPages.add(page);
+		if (this.acting) this.watchChooser(page);
+		this.rememberOwned(page);
 		if (this.acting && opener === this.active) this.popups.push(page);
+	}
+
+	// ---- taking tabs back after the user's hand-back (ADR 0128) ------------------------------
+
+	private readonly tagWaiters = new Map<string, (id: string) => void>();
+
+	/** The desktop app answered a page's "who are you": its panel id (see `panelId`). */
+	private heardTag(nonce: string, id: string): void {
+		this.tagWaiters.get(nonce)?.(id);
+	}
+
+	/**
+	 * The desktop panel's own id for a page (its target id), or undefined. The page asks "who are
+	 * you" by evaluating a harmless string that carries a nonce; the app sees it on the page's own
+	 * session and answers on the control stream, so a page can neither see nor choose its id. Only in
+	 * connect mode: nothing else is ever taken over.
+	 */
+	private async panelId(page: Page): Promise<string | undefined> {
+		if (this.options.panelId) return this.options.panelId(page);
+		if (!this.cdpBrowser || !this.controlWatch) return undefined;
+		const nonce = randomBytes(9).toString("base64url");
+		const answer = new Promise<string | undefined>((resolve) => {
+			const timer = setTimeout(() => resolve(undefined), 2_000);
+			timer.unref();
+			this.tagWaiters.set(nonce, (id) => {
+				clearTimeout(timer);
+				resolve(id);
+			});
+		});
+		try {
+			await page.evaluate(`"cerea-whoami:${nonce}"`);
+			return await answer;
+		} catch {
+			return undefined;
+		} finally {
+			this.tagWaiters.delete(nonce);
+		}
+	}
+
+	/** A page the task opened (not a user's tab, not a lent one) is recorded as the task's own. */
+	private rememberOwned(page: Page): void {
+		if (!this.options.panelId && !this.cdpBrowser) return;
+		this.track(
+			this.panelId(page).then((id) => {
+				if (!id || !this.taskPages.has(page) || this.adopted.has(page)) return;
+				this.panelIds.set(page, id);
+				this.owned.own(id, page.url());
+			})
+		);
+	}
+
+	private forgetOwned(page: Page): void {
+		const id = this.panelIds.get(page);
+		if (id) this.owned.disown(id);
+	}
+
+	/**
+	 * The desktop app says who drives (`mode`), and for a change to the agent whether it was the
+	 * user's own Hand back. Called from the control stream.
+	 */
+	driverChanged(mode: "agent" | "user", handBack = false): void {
+		if (mode === "user") this.owned.tookOver();
+		else if (this.driving) this.owned.handedBack(handBack);
+		this.setDriving(mode === "user");
+	}
+
+	/**
+	 * After an explicit hand-back every tab comes back as a new page. One that the task owned when the
+	 * user took over is the task's again, with no approval: it is the same tab, only the user's own
+	 * tabs (and those they opened meanwhile, or lent ones) stay theirs and still ask. If the user
+	 * moved it, the next result says where it is now. Returns whether the page was taken back.
+	 */
+	private async readopt(page: Page): Promise<boolean> {
+		if (!this.options.panelId && !this.cdpBrowser) return false;
+		// The control event and the page can arrive in either order: wait briefly for the hand-back.
+		if (this.driving && !(await this.waitForAgent(1_500))) return false;
+		if (!this.owned.open()) return false;
+		const id = await this.panelId(page);
+		const claim = id ? this.owned.claim(id) : undefined;
+		if (!id || !claim || page.isClosed()) return false;
+		this.taskPages.add(page);
+		this.ours.add(page);
+		this.panelIds.set(page, id);
+		this.owned.own(id, page.url());
+		// The page the task was last on is the active one again.
+		if (!this.active || this.active.isClosed() || claim.seq > this.readoptSeq) {
+			this.active = page;
+			this.readoptSeq = claim.seq;
+		}
+		this.baseline = undefined;
+		this.touch();
+		const now = page.url();
+		if (urlWithoutFragment(now) !== urlWithoutFragment(claim.url)) {
+			this.movedNotice = { from: claim.url, to: now };
+		}
+		return true;
+	}
+
+	/** Said once, to the first result after the user moved the task's page: where it was, where it is. */
+	private takeMovedNotice(): string | undefined {
+		const m = this.movedNotice;
+		this.movedNotice = undefined;
+		if (!m) return undefined;
+		return `the page was moved while the user had the browser: it was ${clean(m.from, 300)}, it is now ${clean(m.to, 300)}`;
 	}
 
 	private async capture(download: Download): Promise<void> {
 		const name = safeFileName(download.suggestedFilename());
 		const dir = this.downloadDir!;
-		const path = join(dir, `${(this.downloadSeq += 1)}-${name}`);
+		// The name on disk is cut short: a long page-chosen name must not outgrow the file system's limit.
+		const path = join(dir, `${(this.downloadSeq += 1)}-${name.slice(-100)}`);
 		const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
 		// Playwright reports no response for a download, so its announced size and type are asked
 		// of the server with a HEAD (same cookies, short timeout); a server that will not say is
@@ -1564,10 +1750,15 @@ export class BrowserSession {
 				`challenge: ${challenge.kind} (a human-verification step: the user solves it; never click it)`
 			);
 		}
+		const moved = this.takeMovedNotice();
+		if (moved) header.push(`moved: ${moved}`);
+		const blocked = await this.detectBlocked(page);
+		if (blocked) header.push(blockedLine(blocked));
 		const snapshot: Snapshot = {
 			url,
 			title,
 			...(challenge ? { challenge } : {}),
+			...(blocked ? { blocked } : {}),
 			text: render(fitted, header),
 			elements: [...entries.values()].map((e) => e.element),
 			...(collapsed > 0 ? { collapsed } : {}),
@@ -1586,6 +1777,40 @@ export class BrowserSession {
 		} catch {
 			return undefined;
 		}
+	}
+
+	/**
+	 * Whether the page refuses or degrades an anonymous automated browser (Google's unusual traffic
+	 * page, a captcha frame, a Cloudflare check, an HTTP 403 or 429). Read-only: it looks, and says so.
+	 */
+	private async detectBlocked(page: Page): Promise<Blocked | undefined> {
+		const seen = this.mainResponse.get(page);
+		const status =
+			seen && urlWithoutFragment(seen.url) === urlWithoutFragment(page.url())
+				? seen.status
+				: undefined;
+		let facts: Omit<PageFacts, "status">;
+		try {
+			facts = (await Promise.race([
+				page.evaluate(pageFacts),
+				sleep(1_500).then(() => undefined),
+			])) ?? {
+				url: page.url(),
+				title: "",
+				frameSrcs: [],
+				captchaMarker: false,
+				cloudflareMarker: false,
+			};
+		} catch {
+			facts = {
+				url: page.url(),
+				title: "",
+				frameSrcs: [],
+				captchaMarker: false,
+				cloudflareMarker: false,
+			};
+		}
+		return classifyBlocked({ ...facts, ...(status !== undefined ? { status } : {}) });
 	}
 
 	/** What a task with no page yet sees: nothing is opened just to look at it. */
@@ -1641,6 +1866,7 @@ export class BrowserSession {
 				url: snapshot.url,
 				title: snapshot.title,
 				...(snapshot.challenge ? { challenge: snapshot.challenge } : {}),
+				...(snapshot.blocked ? { blocked: snapshot.blocked } : {}),
 				navigated: true,
 				added: [],
 				changed: [],
@@ -1690,10 +1916,12 @@ export class BrowserSession {
 		this.baseline = { ...before, entries: now.entries, textLines: now.textLines };
 		const { url, title } = now.snapshot;
 		const challenge = now.snapshot.challenge;
+		const blocked = now.snapshot.blocked;
 		return {
 			url,
 			title,
 			...(challenge ? { challenge } : {}),
+			...(blocked ? { blocked } : {}),
 			navigated: false,
 			added,
 			changed,
@@ -1702,10 +1930,81 @@ export class BrowserSession {
 				`<page-content untrusted="true">`,
 				`url: ${this.adopted.has(page) ? stripUserUrl(url) : url} (same page)`,
 				`title: ${JSON.stringify(title)}`,
+				...(blocked ? [blockedLine(blocked)] : []),
 				...(lines.length > 0 ? lines : ["(no change)"]),
 				`</page-content>`,
 			].join("\n"),
 		};
+	}
+
+	// ---- uploads ---------------------------------------------------------------------------
+
+	/**
+	 * The page's own file chooser is intercepted only while an `act` runs. Playwright turns the
+	 * browser's interception on with the first `filechooser` listener and off with the last one, so
+	 * between actions (and while the user drives, when the app releases the debugger anyway) the
+	 * user's click on a file field opens the normal native chooser.
+	 */
+	private readonly onFileChooser = (): void => {
+		// Nothing is chosen for a page that asked on its own: the action is reported as failed.
+		if (!this.uploading) this.chooserOpened = true;
+	};
+
+	private watchChooser(page: Page): void {
+		if (this.chooserPages.has(page)) return;
+		this.chooserPages.add(page);
+		page.on("filechooser", this.onFileChooser);
+	}
+
+	private watchChoosers(): void {
+		for (const page of this.taskPages) if (!page.isClosed()) this.watchChooser(page);
+	}
+
+	private unwatchChoosers(): void {
+		for (const page of this.chooserPages) page.off("filechooser", this.onFileChooser);
+		this.chooserPages.clear();
+	}
+
+	/** What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is. */
+	private uploadProblem(action: Extract<BrowserAction, { type: "upload" }>): string | undefined {
+		const attach = action.attach;
+		if (!attach?.base64) return "No file came with the upload action; nothing was chosen.";
+		if (attach.size > MAX_UPLOAD_BYTES) {
+			return `The file is larger than ${MAX_UPLOAD_BYTES} bytes, the most one upload can carry.`;
+		}
+		const bytes = Buffer.from(attach.base64, "base64");
+		if (bytes.byteLength !== attach.size)
+			return "The file does not match its size; nothing was chosen.";
+		if (createHash("sha256").update(bytes).digest("hex") !== attach.sha256) {
+			return "The file does not match the one that was approved; nothing was chosen.";
+		}
+		return undefined;
+	}
+
+	/**
+	 * A copy of the file in a folder of its own inside the runtime's private folder, under the
+	 * file's own name (that name is what the page's form sends). The page reads the file when it
+	 * submits, which can be in a later action, so the copy stays until the task ends (or, failing
+	 * that, a few minutes).
+	 */
+	private async stageUpload(name: string, bytes: Buffer): Promise<string> {
+		const root = this.downloadDir;
+		if (!root) throw new ToolError("The browser's private folder is not ready.");
+		const now = Date.now();
+		const old = this.staged.filter((x) => now - x.at > UPLOAD_KEEP_MS);
+		this.staged = this.staged.filter((x) => !old.includes(x));
+		await Promise.all(old.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {})));
+		const dir = join(root, `upload-${(this.uploadSeq += 1)}`);
+		await mkdir(dir, { mode: 0o700 });
+		this.staged.push({ dir, at: now });
+		const path = join(dir, safeFileName(name));
+		await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+		return path;
+	}
+
+	private async removeUploads(): Promise<void> {
+		const all = this.staged.splice(0);
+		await Promise.all(all.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {})));
 	}
 
 	// ---- act -------------------------------------------------------------------------------
@@ -1739,6 +2038,7 @@ export class BrowserSession {
 		this.chooserOpened = false;
 		this.acting = true;
 		this.openedDuringAct = undefined;
+		this.watchChoosers();
 		try {
 			// A person does not fire a second batch the instant the first ends.
 			if (this.lastActEnd > 0) await this.pause(Date.now() - this.lastActEnd);
@@ -1760,7 +2060,7 @@ export class BrowserSession {
 					result = {
 						ok: false,
 						error:
-							"The page asked for a file to upload. File choosers are not supported; nothing was chosen.",
+							"The page asked for a file to upload; nothing was chosen. To send a file of the conversation, use the upload action on that control.",
 					};
 				}
 				results.push(result);
@@ -1768,6 +2068,7 @@ export class BrowserSession {
 			}
 		} finally {
 			this.acting = false;
+			this.unwatchChoosers();
 			await Promise.race([Promise.allSettled([...this.pendingDownloads]), sleep(15_000)]);
 			this.currentUntil = Date.now() + 1000;
 			this.lastActEnd = Date.now();
@@ -1806,6 +2107,8 @@ export class BrowserSession {
 		}
 		const page = this.livePage();
 		const last = results.at(-1);
+		const movedNote = this.takeMovedNotice();
+		if (movedNote) this.notes.push(movedNote);
 		for (const host of this.foreignTabs) {
 			this.notes.push(
 				`a new tab opened on ${host}; it was not switched to (that would leave the site) and stays with the task`
@@ -1870,6 +2173,7 @@ export class BrowserSession {
 	}
 
 	private taintPage(page: Page): void {
+		this.forgetOwned(page);
 		this.taskPages.delete(page);
 		if (this.active === page) this.active = undefined;
 		this.baseline = undefined;
@@ -1982,6 +2286,11 @@ export class BrowserSession {
 						error: "That link does not lead to a web address, and is never opened.",
 					};
 				}
+			}
+			if (action.type === "upload") {
+				// The bytes are checked against the digest before the approval is looked at, let alone spent.
+				const problem = this.uploadProblem(action);
+				if (problem) return { ok: false, error: problem };
 			}
 			const classified = classifyAction(action, ctx);
 			// An element whose facts could not be read is judged as a commit: unknown fails closed.
@@ -2294,6 +2603,39 @@ export class BrowserSession {
 			case "use_tab":
 				// Handled before anything else in runOne: it needs its own grant check.
 				throw new ToolError("use_tab is not an action on a page.");
+			case "upload": {
+				const attach = action.attach!;
+				const path = await this.stageUpload(attach.name, Buffer.from(attach.base64!, "base64"));
+				const target = this.target(page, action.ref);
+				this.uploading = true;
+				try {
+					const isFileInput = await target.evaluate(
+						(el) => el instanceof HTMLInputElement && el.type === "file"
+					);
+					if (isFileInput) {
+						await target.setInputFiles(path, { timeout: ACTION_TIMEOUT_MS });
+					} else {
+						// A control that opens the page's own chooser: the chooser is answered, never shown.
+						const chooser = page.waitForEvent("filechooser", { timeout: 5_000 });
+						chooser.catch(() => {});
+						await target.click({ timeout: ACTION_TIMEOUT_MS });
+						let opened;
+						try {
+							opened = await chooser;
+						} catch {
+							throw new ToolError(
+								"That control did not open a file chooser. Use the file field itself (its ref), or the button that opens it."
+							);
+						}
+						await opened.setFiles(path, { timeout: ACTION_TIMEOUT_MS });
+					}
+				} finally {
+					this.uploading = false;
+				}
+				await sleep(150);
+				await this.settle(page);
+				return `chose ${clean(attach.name, 80)} (${attach.size} bytes) in the file field`;
+			}
 			case "click": {
 				const target = this.target(page, action.ref);
 				// An option's combobox is found before the click, while the listbox is still open.

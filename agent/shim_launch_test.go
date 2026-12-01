@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,7 +76,7 @@ func TestShimDropsClientAuthHeadersAndAcceptsLaunchSecrets(t *testing.T) {
 	g := newRecordingGateway(t)
 	creds := *r.creds_
 	creds.Gateway = g.srv.URL + "/v1"
-	stop, sh, err := ensureProxyShim(&creds, r.creds, r.port, func(string, ...any) {})
+	stop, sh, err := serveProxyOn(&creds, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 	if err != nil || sh == nil {
 		t.Fatalf("proxy: %v %v", sh, err)
 	}
@@ -125,7 +124,7 @@ func TestShimDropsClientAuthHeadersAndAcceptsLaunchSecrets(t *testing.T) {
 
 func TestReusedProxyIsChallengedWithoutSendingTheSecret(t *testing.T) {
 	r := newLaunchRig(t, 0, "x")
-	stop, _, err := ensureProxyShim(r.creds_, r.creds, r.port, func(string, ...any) {})
+	stop, _, err := serveProxyOn(r.creds_, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +162,7 @@ func TestLaunchRegistersItsSecretWithARunningProxy(t *testing.T) {
 	g := newRecordingGateway(t)
 	creds := *r.creds_
 	creds.Gateway = g.srv.URL + "/v1"
-	stop, _, err := ensureProxyShim(&creds, r.creds, r.port, func(string, ...any) {})
+	stop, _, err := serveProxyOn(&creds, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +256,7 @@ func leakedKey(h http.Header) string {
 
 func TestLaunchAgainstAnOlderProxySaysToRestartIt(t *testing.T) {
 	r := newLaunchRig(t, 0, "x")
-	ln, err := net.Listen("tcp", "127.0.0.1:"+itPortStr(r.port))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ln := r.takeListener()
 	var sawSecret atomic.Bool
 	old := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Header.Get("Authorization") != "" {
@@ -296,7 +292,7 @@ func TestLaunchSecretExpiresWhenItsLauncherIsGone(t *testing.T) {
 	g := newRecordingGateway(t)
 	creds := *r.creds_
 	creds.Gateway = g.srv.URL + "/v1"
-	stop, sh, err := ensureProxyShim(&creds, r.creds, r.port, func(string, ...any) {})
+	stop, sh, err := serveProxyOn(&creds, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +351,7 @@ func TestLaunchSecretExpiresWhenItsLauncherIsGone(t *testing.T) {
 
 func TestLaunchSecretRegistrationLimits(t *testing.T) {
 	r := newLaunchRig(t, 0, "x")
-	stop, sh, err := ensureProxyShim(r.creds_, r.creds, r.port, func(string, ...any) {})
+	stop, sh, err := serveProxyOn(r.creds_, r.creds, r.takeListener(), r.port, func(string, ...any) {})
 	if err != nil {
 		t.Fatal(err)
 	}

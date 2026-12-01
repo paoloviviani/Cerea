@@ -463,3 +463,50 @@ func TestLaunchSurfacesATokenFailureWithAFix(t *testing.T) {
 		t.Fatalf("err = %v, want a pointer to 'galopin auth login'", err)
 	}
 }
+
+// galopin's own Vibe copy: its venv's console scripts keep the installer's staging
+// directory as their shebang, so launch must go through the venv python and never exec
+// bin/vibe.
+func TestOwnVibeLaunchUsesVenvPythonNotDeadScript(t *testing.T) {
+	dir := t.TempDir()
+	bindir := filepath.Join(dir, vibeInstallDirName, "venv", "bin")
+	if err := os.MkdirAll(bindir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bindir, "vibe"), []byte("#!/no/such/staging/dir/bin/python\nprint('x')\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// a fake python: the version snippet prints a version, the launcher snippet echoes its arguments
+	fake := "#!/bin/sh\nif [ \"$1\" = -c ]; then case \"$2\" in *importlib.metadata*) echo " + packaging.VibeVersion() + "; exit 0;; esac; fi\nshift 2\necho \"LAUNCHED:$*\"\n"
+	if err := os.WriteFile(filepath.Join(bindir, "python"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ownVibeLaunch(t.TempDir()); ok {
+		t.Fatal("found a Vibe in an empty directory")
+	}
+	tg, ok := ownVibeLaunch(dir)
+	if !ok {
+		t.Fatal("own copy not found")
+	}
+	if tg.bin != filepath.Join(bindir, "python") || filepath.Base(tg.bin) == "vibe" {
+		t.Fatalf("bin = %s, want the venv python", tg.bin)
+	}
+	argv := tg.argv([]string{"--agent", "ask"})
+	if len(argv) != 4 || argv[0] != "-c" || !strings.Contains(argv[1], "from vibe.cli.launcher import exec_rust_cli") || argv[2] != "--agent" || argv[3] != "ask" {
+		t.Fatalf("argv = %q", argv)
+	}
+	if strings.Contains(argv[1], "-m ") {
+		t.Errorf("snippet must not use -m (launcher.py has no __main__)")
+	}
+	if got := tg.version(); got != packaging.VibeVersion() {
+		t.Errorf("version = %q", got)
+	}
+	out, err := exec.Command(tg.bin, argv...).Output()
+	if err != nil || strings.TrimSpace(string(out)) != "LAUNCHED:--agent ask" {
+		t.Errorf("run: %q %v", out, err)
+	}
+	// the dead script really is dead, so exec'ing it (the old behaviour) fails
+	if err := exec.Command(filepath.Join(bindir, "vibe"), "--version").Run(); err == nil {
+		t.Error("the fake dead script ran")
+	}
+}

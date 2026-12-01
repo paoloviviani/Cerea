@@ -15,7 +15,7 @@ that have already cost time (section 6), and the open items.
 term list. Read it before adding or extracting any string.
 
 **Non-negotiable, in short** (full list in MAINTAINING.md section 2): work on a
-branch and merge with `--no-ff`; never push `WIP` to `main`; fix bugs freely
+branch and merge with a merge commit (`gh pr merge --merge`), never rebase or squash; never push `WIP` to `main`; fix bugs freely
 but new features are the owner's decision; report the truth (a step that did
 not run is "not run"); never touch the owner's live deployment; every
 first-party licence is Apache-2.0; say "users", not "people", in new UI copy.
@@ -148,6 +148,8 @@ They exist because each one was skipped once and something shipped broken.
 
 ### Before merging
 
+- **Merge with a merge commit** (`gh pr merge --merge`), not rebase or squash
+  (MAINTAINING §2 rule 5).
 - **Run what the change touches, then the gates.** `npm run check`, `npm run
 lint` (or `npx prettier --check` on the files you changed), the server tests
   for the area, and the client tests for any component you changed. A change to
@@ -221,10 +223,16 @@ went on theories while the fix was a single line.
   not reachable" comes from the app's own runtime and from galopin's alike.
 - **Know what CI does not run.** The desktop smoke runs on Linux under Xvfb.
   Since C181 it uses a data path with a space, a server under `/chat` and the
-  real renderer sandbox. It still runs no macOS app (the Mac package is only
-  file-checked) and no real identity provider. A bug only a Mac user sees lives
-  in that gap: rebuild the user's conditions here (their path shapes, base
-  path, sandbox, versions) before theorising.
+  real renderer sandbox. The macOS app now runs the same smoke on a GitHub
+  macOS runner (`smoke-macos` in `desktop.yml`): the menu-bar icon, the startup
+  dialogs and closing the window. Still not covered: a real identity provider,
+  a real Mac (menu-bar tint and size, login item, Dock), and Windows, which runs
+  no smoke at all (its package is only file-checked). A bug only a Mac user
+  sees lives in that gap: rebuild the user's conditions here (their path shapes,
+  base path, sandbox, versions) before theorising.
+- **Verify the user-visible result, not the layer you fixed.** One error
+  can have stacked causes; fixing the one that explains the text is not the
+  end (MAINTAINING §6, "Stacked causes"). Say what was and was not checked.
 - **Two hypotheses that do not hold: stop.** Go back to the chain. Do not send
   the user a workaround or a release for a cause nobody has reproduced.
 - **When the user says a component is not involved, treat it as a
@@ -491,7 +499,9 @@ The `browse` tool runs a sub-agent on a computer's `cerea-browser` MCP server
 actions are classified and commits ask for approval, held in process. `browse`
 is an external built-in and not a sub-agent tool.
 
-Full reference: [docs/dev/browser-use.md](docs/dev/browser-use.md).
+Full reference: [docs/dev/browser-use.md](docs/dev/browser-use.md). An `upload` action puts one
+file of the conversation into a page: always a commit that asks, resolved like a `$file`
+reference, never covered by a site list (draft ADR 0127).
 
 **Desktop app (Electron):** `desktop/`. The embedded browser is driven by browser-runtime through a CDP bridge in the app's main process over a Unix socket, never a debugging port. Design, decision and security rules: [docs/dev/desktop-app.md](docs/dev/desktop-app.md).
 

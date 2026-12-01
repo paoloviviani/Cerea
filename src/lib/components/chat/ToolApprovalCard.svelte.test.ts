@@ -776,6 +776,24 @@ describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 		).toContain("a page you opened yourself");
 	});
 
+	it("an upload says which file goes to which site, and that it leaves the chat", () => {
+		const { baseElement } = render(ToolApprovalCard, {
+			conversationId: "c1",
+			request: browseRequest({
+				sentence: 'Upload "invoice.pdf" to example.com, in "Invoice"',
+				site: "example.com",
+				reason: "upload",
+			}),
+		});
+		expect(baseElement.querySelector('[data-testid="approval-title"]')?.textContent).toContain(
+			'Upload "invoice.pdf" to example.com, in "Invoice"'
+		);
+		expect(
+			baseElement.querySelector('[data-testid="browse-approval-reason"]')?.textContent
+		).toContain("sends a file from this chat to a website");
+		expect(baseElement.textContent ?? "").not.toContain("Allow on this site");
+	});
+
 	it("shows the sentence, the site, why it asks and the element's picture", () => {
 		const { baseElement } = render(ToolApprovalCard, {
 			conversationId: "c1",

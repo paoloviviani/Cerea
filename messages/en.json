@@ -1251,6 +1251,7 @@
 	"chat.approval.browse.continue": "Continue",
 	"chat.approval.browse.stop": "Stop browsing",
 	"chat.approval.browse.reason.user-tab": "It is a page you opened yourself, with your own sign-ins.",
+	"chat.approval.browse.reason.upload": "It sends a file from this chat to a website.",
 	"chat.approval.browse.page": "Page",
 	"chat.approval.browse.reason.unclassified": "The browser could not tell what this button does.",
 	"chat.artifact.card.applying": "Applying edit…",
