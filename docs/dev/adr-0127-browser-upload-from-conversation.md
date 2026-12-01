@@ -1,6 +1,8 @@
 # ADR 0127 (draft): the browsing agent may put a conversation's file into a web page, one approval per file
 
-- Status: **proposed**, to be moved to `ai-stack/docs/adr/0127-browser-upload-from-conversation.md`
+- Status: **proposed**, amended by ADR 0133 (the file travels in chunks, the limit is an operator
+  setting, 100 MB by default; the size, request-cap and "about 2.7 MB" statements below are the
+  first version), to be moved to `ai-stack/docs/adr/0127-browser-upload-from-conversation.md`
   by the owner, like `adr-0122-desktop-direct-browser.md`. Extends ADR 0116 (browser use): a new
   action in the browser runtime contract, and a new door in the desktop app's bridge. Changes a
   security boundary (files leaving the conversation for a website) and the wire contract.

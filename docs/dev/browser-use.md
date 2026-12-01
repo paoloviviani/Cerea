@@ -35,6 +35,15 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   plain `mcpElicitations` row (no `pending`, so the answer endpoint has nothing to resume), emits
   the chat's own approval card with a `browse` payload, and polls the row like a 2025-era MCP
   prompt (`awaitAnswer`). The loop's wall clock excludes the wait. A restart mid-wait ends the task.
+- **File transfer in chunks** (draft ADR 0133, amending 0127). A download's bytes never ride in a tool
+  result: `download` lists `{id, name, mime, size, sha256}` and the file stays in the runtime's
+  private folder until Cerea has read it with `file_read {id, offset, length}` (`pullFile`: at most
+  3 MiB a call, the buffer allocated to the listed size, sha256 computed as the chunks arrive and
+  compared, nothing kept on a mismatch). The runtime deletes a file when its last chunk is read, when
+  the task ends, or ten minutes after it was saved. The operator's limit travels with every `act` and
+  `file_write` (`McpBrowserRuntime`'s `maxFileBytes`); the runtime clamps it to a 1 GiB ceiling.
+  `file_read` answers as one text block (a JSON result is otherwise sent twice, which would not fit
+  the link's 8 MiB). Every hop's cap is in `docs/dev/adr-0133-browser-file-transfer-chunks.md`.
 - **Downloads** are written as conversation attachments first (`writeAttachment`: where the privacy
   pipelines read a document and mark a withheld one), then stored as deliverables so the document
   tools and the sandbox see them. A withheld file is never stored as a deliverable.
@@ -42,11 +51,14 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   action (`deps.resolveUpload`, wired in `browseTool.ts` to `resolveConversationFile`, the lookup a
   connector's `{"$file": ...}` uses: only this conversation's files, a withheld file refused with
   the rule's own words). The result fills `attach {name, mime, size, sha256}` (the model's own
-  `attach` is dropped) and the bytes ride only on the `act` call (`uploadBytes`, by action object),
-  never in the approval, the step or the stored message. It is always commit class, reason
+  `attach` is dropped). The bytes cross only after the approval, in chunks of at most 3 MiB on the
+  runtime's own `file_write` calls (`pushFile` in `fileTransfer.ts`; draft ADR 0133), and the `act`
+  call names the staged file by `attach.fileId`: the bytes are never in the approval, the step, the
+  stored message or the `act` call. It is always commit class, reason
   `upload`: not covered by an allow list, no "allow on this site" (`scopeKey` has no key for it).
-  The digest binds `name|size|sha256`. The limit is `MAX_UPLOAD_BYTES` (what one download result
-  carries). `FakeBrowserRuntime.uploaded` records what an approved upload sent.
+  The digest binds `name|size|sha256`. The limit is the deployment's
+  (`CHAT_BROWSER_MAX_FILE_MB`, 100 MB by default, `browserSettings().maxFileBytes`), checked in the loop
+  before anything is asked and again in the runtime. `FakeBrowserRuntime.uploaded` records what an approved upload sent.
 - **Which computer (`machineChoice.ts`) and Open browser (`open.ts`, C109).** Rules, never the
   model: the conversation's computer (`Conversation.browserDeviceId`, else the device holding its
   kept page), then the user's default (`CodeDevice.browserDefault`, one per user, cleared when the
