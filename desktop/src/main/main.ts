@@ -76,6 +76,8 @@ import {
 	type Store,
 } from "./profiles.ts";
 import { discoverServer, ServerError } from "./server.ts";
+import { windowShowing } from "./windowShowing.ts";
+import { describeChildGone, describeRenderGone, describeUnresponsive } from "./processGone.ts";
 import { trayLabels, TRAY_OPEN, TRAY_QUIT } from "./trayMenu.ts";
 import {
 	bootoutNotLoaded,
@@ -240,6 +242,7 @@ function appState(): AppState {
 		packaged: app.isPackaged,
 		cereaAway: cereaAwayNow(),
 		fullScreen: !!win && !win.isDestroyed() && win.isFullScreen(),
+		windowShowing: windowShowing(win),
 	};
 }
 function loginEnabled(): boolean {
@@ -1262,10 +1265,21 @@ async function removeService(): Promise<void> {
 	}
 }
 
+/**
+ * The one-time dialogs asked in a test run (the smoke reads them): what was asked, and the button
+ * the test answered with (CEREA_DESKTOP_TEST_DIALOG, default 1: "Keep it"; nothing is removed).
+ */
+const testDialogs: { message: string; response: number }[] = [];
+
 /** Runs a dialog with the window as its parent when there is one (a start with no window has none). */
 async function askDialog(
 	options: Electron.MessageBoxOptions
 ): Promise<Electron.MessageBoxReturnValue> {
+	if (TEST) {
+		const response = Number(process.env.CEREA_DESKTOP_TEST_DIALOG ?? 1);
+		testDialogs.push({ message: String(options.message), response });
+		return { response, checkboxChecked: !!options.checkboxChecked };
+	}
 	return win && !win.isDestroyed()
 		? dialog.showMessageBox(win, options)
 		: dialog.showMessageBox(options);
@@ -1278,9 +1292,8 @@ async function askDialog(
  */
 async function askAboutService(force = false): Promise<void> {
 	if (
-		TEST ||
-		(!force &&
-			!serviceNoticeDue({ installed: galopin.serviceInstalled(), answered: !!store.servicePrompt }))
+		!force &&
+		!serviceNoticeDue({ installed: galopin.serviceInstalled(), answered: !!store.servicePrompt })
 	)
 		return;
 	const r = await askDialog({
@@ -1317,7 +1330,6 @@ async function askAboutService(force = false): Promise<void> {
  * installed (as the service question does). "Keep it" is remembered.
  */
 async function askAboutConnector(): Promise<void> {
-	if (TEST) return;
 	const home = homedir();
 	const found = connectorFound(home, existsSync);
 	const list = [...(found.plist ? [found.plist] : []), ...found.apps];
@@ -1506,7 +1518,23 @@ function lockDownWebContents(): void {
 	app.on("web-contents-created", (_e, wc: WebContents) => {
 		// Nothing may attach a <webview>, and every web contents asks the guards above before it navigates.
 		wc.on("will-attach-webview", (ev) => ev.preventDefault());
+		wc.on("unresponsive", () => line(describeUnresponsive(wc.getURL(), panel?.tabIdOf(wc))));
 	});
+	// A page, the GPU or a utility process that dies is logged with why: "Target crashed" in the
+	// browser panel is otherwise silent.
+	app.on("render-process-gone", (_e, wc, details) => {
+		const tab = panel?.tabIdOf(wc);
+		line(
+			describeRenderGone(
+				details,
+				wc.isDestroyed() ? "" : wc.getURL(),
+				tab,
+				panel?.recentCommands(tab),
+				panel?.summary()
+			)
+		);
+	});
+	app.on("child-process-gone", (_e, details) => line(describeChildGone(details)));
 }
 
 /**
@@ -1584,6 +1612,10 @@ async function createWindow(): Promise<void> {
 	win.on("enter-full-screen", pushState);
 	win.on("leave-full-screen", pushState);
 	win.on("focus", pushState);
+	win.on("show", pushState);
+	win.on("hide", pushState);
+	win.on("minimize", pushState);
+	win.on("restore", pushState);
 	// The state listener belongs to this window: it goes with it, and a new window adds its own.
 	const offControl = control.onChange(pushState);
 	// Closed (macOS keeps the app running): nothing may use the window until a new one exists.
@@ -1673,9 +1705,11 @@ else {
 				currentLayout,
 				currentProfile: cur,
 				store: () => store,
+				dialogs: () => testDialogs.slice(),
 				panelUi: () => panelUi,
 				endpoints: () => store.profiles.map((p) => bridgeServer?.endpointFile(p.id) ?? null),
 				galopinAvailable: () => galopin.available,
+				logs: () => [...logs.get(undefined), ...(cur() ? logs.get(cur()!.id) : [])],
 			});
 			process.stdout.write(
 				`CEREA_DESKTOP_READY ${bridgeServer?.endpointFile(store.active ?? "")}\n`

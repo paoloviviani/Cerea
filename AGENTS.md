@@ -221,10 +221,13 @@ went on theories while the fix was a single line.
   not reachable" comes from the app's own runtime and from galopin's alike.
 - **Know what CI does not run.** The desktop smoke runs on Linux under Xvfb.
   Since C181 it uses a data path with a space, a server under `/chat` and the
-  real renderer sandbox. It still runs no macOS app (the Mac package is only
-  file-checked) and no real identity provider. A bug only a Mac user sees lives
-  in that gap: rebuild the user's conditions here (their path shapes, base
-  path, sandbox, versions) before theorising.
+  real renderer sandbox. The macOS app now runs the same smoke on a GitHub
+  macOS runner (`smoke-macos` in `desktop.yml`): the menu-bar icon, the startup
+  dialogs and closing the window. Still not covered: a real identity provider,
+  a real Mac (menu-bar tint and size, login item, Dock), and Windows, which runs
+  no smoke at all (its package is only file-checked). A bug only a Mac user
+  sees lives in that gap: rebuild the user's conditions here (their path shapes,
+  base path, sandbox, versions) before theorising.
 - **Two hypotheses that do not hold: stop.** Go back to the chain. Do not send
   the user a workaround or a release for a cause nobody has reproduced.
 - **When the user says a component is not involved, treat it as a

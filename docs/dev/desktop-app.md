@@ -610,7 +610,9 @@ Cumulative CPU of all app processes (`app.getAppMetrics`) over 60 s, as a share 
 | hidden (`win.hide()`), idle, after 3 s grace | 0.05 % |
 
 `scripts/smoke.mjs` fails when the hidden figure is 1 % or more (`IDLE_BUDGET_PERCENT`); CI uses a
-20 s window. Caveats: Xvfb has no window manager, so "minimised" is `win.hide()`, which takes the
+20 s window, which is also the default. CPU time is counted in 10 ms ticks, so the smoke refuses
+`SMOKE_IDLE_SECONDS` below 10 (or `10 / IDLE_BUDGET_PERCENT`): over 2 s one tick is 0.5 %.
+Caveats: Xvfb has no window manager, so "minimised" is `win.hide()`, which takes the
 same visibility path; there is no real GPU, display link or battery here, so numbers on a Mac
 will differ and should be re-measured; the 30 s freeze grace is longer than the measurement's
 settle time, so the figure shows the window-hidden cost without the freeze.

@@ -5,6 +5,11 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- Desktop app: a page, the GPU or a helper process that crashes or stops answering is now written to the app log with its reason and exit code. A new browser tab is laid out before the runtime attaches to it, and goes below the input shield instead of the shield being moved above it while the tab starts.
+- Desktop app: the "Browser working" dot stops pulsing whenever the window is hidden or minimised (decided by the app's own window state), so a hidden window no longer repaints.
+
 ## v0.67.12 — 2026-11-30
 
 Pins: Cerea `0.67.12` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.

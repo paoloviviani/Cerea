@@ -303,6 +303,8 @@ body.hidden *::after {
 	margin-left: 6px;
 	border-radius: 50%;
 	background: var(--accent);
+}
+#tab-browser.pulsing #tab-browser-label::after {
 	animation: pulse 1.4s ease-in-out infinite;
 }
 @keyframes pulse {

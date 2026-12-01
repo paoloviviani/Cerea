@@ -38,9 +38,13 @@ export interface TestHookDeps {
 	currentLayout(): Layout;
 	currentProfile(): Profile | undefined;
 	store(): Store;
+	/** The one-time startup dialogs asked so far, with the answer the test gave. */
+	dialogs(): { message: string; response: number }[];
 	panelUi(): { open: boolean; pane: Pane };
 	endpoints(): (string | null)[];
 	galopinAvailable(): boolean;
+	/** The app's own log lines (app-level and the active profile's), for the smoke to print on a failure. */
+	logs(): string[];
 }
 
 export function testHooks(deps: TestHookDeps): void {
@@ -56,11 +60,19 @@ export function testHooks(deps: TestHookDeps): void {
 			.map((l) => l.trim())
 			.filter(Boolean)) {
 			if (cmd === "metrics") {
-				const cpu = app
-					.getAppMetrics()
-					.map((m) => ({ type: m.type, pid: m.pid, cpu: m.cpu.cumulativeCPUUsage ?? 0 }));
+				const cpu = app.getAppMetrics().map((m) => ({
+					type: m.type,
+					pid: m.pid,
+					cpu: m.cpu.cumulativeCPUUsage ?? 0,
+					// the page a Tab process renders (a diagnostic for the idle numbers)
+					url: webContents
+						.getAllWebContents()
+						.find((w) => !w.isDestroyed() && w.getOSProcessId() === m.pid)
+						?.getURL(),
+				}));
 				write(`METRICS ${JSON.stringify({ at: Date.now(), cpu })}\n`);
-			} else if (cmd === "hide") win()?.hide();
+			} else if (cmd === "applog") write(`APPLOG ${JSON.stringify(deps.logs())}\n`);
+			else if (cmd === "hide") win()?.hide();
 			else if (cmd === "closewindow") win()?.close();
 			else if (cmd === "quit") app.quit();
 			else if (cmd === "webcontents")
@@ -108,6 +120,15 @@ export function testHooks(deps: TestHookDeps): void {
 						`HTTPONLY ${JSON.stringify({ value: read?.value, httpOnly: read?.httpOnly, page: seen })}\n`
 					);
 				})();
+			} else if (cmd === "dialogs") {
+				const st = deps.store();
+				write(
+					`DIALOGS ${JSON.stringify({
+						asked: deps.dialogs(),
+						servicePrompt: st.servicePrompt ?? null,
+						connectorPrompt: st.connectorPrompt ?? null,
+					})}\n`
+				);
 			} else if (cmd === "winbrowser")
 				write(
 					`WINBROWSER ${JSON.stringify({ available: !!deps.windowBrowser()?.available, running: !!deps.windowBrowser()?.running })}\n`

@@ -33,6 +33,7 @@ class ElectronPage implements PageTarget {
 	private readonly detachHandler = (_e: unknown, reason?: string) => {
 		if (process.env.CEREA_DEBUG) process.stderr.write(`debugger detached: ${reason}\n`);
 		this.attached = false;
+		this.note(`(detached:${reason})`);
 		for (const cb of this.detachCbs) cb();
 	};
 
@@ -42,8 +43,17 @@ class ElectronPage implements PageTarget {
 		readonly wc: WebContents
 	) {}
 
+	/** The last CDP methods sent to this page, newest last: what the page was doing when it died. */
+	readonly recent: string[] = [];
+
+	private note(what: string): void {
+		this.recent.push(what);
+		if (this.recent.length > 16) this.recent.shift();
+	}
+
 	send(method: string, params: Json, childSession?: string): Promise<unknown> {
 		if (!this.attached) return Promise.reject(new Error("Target closed"));
+		this.note(method);
 		return this.wc.debugger.sendCommand(method, params, childSession);
 	}
 	onEvent(cb: (m: string, p: Json, s?: string) => void): () => void {
@@ -81,6 +91,7 @@ class ElectronPage implements PageTarget {
 	 */
 	async setLifecycle(state: "frozen" | "active"): Promise<void> {
 		if (this.wc.isDestroyed()) return;
+		this.note(`(lifecycle:${state}:${this.attached ? "bridge-attached" : "own-attach"})`);
 		try {
 			if (this.attached) {
 				await this.wc.debugger.sendCommand("Page.setWebLifecycleState", { state });
@@ -247,6 +258,19 @@ export class BrowserPanel implements TargetHost {
 		void [...this.tabs.values()][0]?.page.wc.executeJavaScript(js).catch(() => {});
 	}
 
+	/** The tab id of a panel page's web contents, if it is one (for the log). */
+	tabIdOf(wc: WebContents): string | undefined {
+		return [...this.tabs.values()].find((t) => t.page.wc === wc)?.page.id;
+	}
+	/** One line of what the panel looked like (for the crash log). */
+	summary(): string {
+		return `tabs=${this.tabs.size} showing=${this.rect.visible} windowVisible=${this.windowVisible} frozen=${this.frozen} lowPower=${this.lowPower} mode=${this.control.mode} busy=${this.control.agentBusy} shield=${!!this.shield}`;
+	}
+	/** The last CDP methods sent to a tab (for the crash log). */
+	recentCommands(id: string | undefined): string[] {
+		return (id && this.tabs.get(id)?.page.recent.slice()) || [];
+	}
+
 	private isShown(id: string): boolean {
 		return this.rect.visible && id === this.activeId;
 	}
@@ -309,8 +333,11 @@ export class BrowserPanel implements TargetHost {
 			})();
 			this.shield.setVisible(true);
 			this.shield.setBounds(this.rect);
-			// Always the topmost child, above the active tab.
-			this.win.contentView.addChildView(this.shield);
+			// Always the topmost child, above the active tab. Added only when it is not already on
+			// top: re-adding it reorders the native views, and doing that while a tab's renderer is
+			// starting (a new tab is made as the task begins) is a change under a starting page.
+			const kids = this.win.contentView.children;
+			if (kids[kids.length - 1] !== this.shield) this.win.contentView.addChildView(this.shield);
 		} else this.shield?.setVisible(false);
 		this.scheduleIdle();
 	}
@@ -406,7 +433,12 @@ export class BrowserPanel implements TargetHost {
 		const tab: Tab = { page, view };
 		this.tabs.set(id, tab);
 		view.setVisible(false);
-		this.win.contentView.addChildView(view);
+		// A new tab goes below the shield (when there is one), so the shield stays on top without
+		// being moved again while this tab starts.
+		const kids = this.win.contentView.children;
+		const at = this.shield ? kids.indexOf(this.shield) : -1;
+		if (at >= 0) this.win.contentView.addChildView(view, at);
+		else this.win.contentView.addChildView(view);
 		// Navigation: web pages only. A popup becomes a tab of the panel (so the runtime sees it).
 		const block = (e: { preventDefault(): void }, to: string) => {
 			if (guardPanel(to) !== "allow") e.preventDefault();
@@ -442,9 +474,12 @@ export class BrowserPanel implements TargetHost {
 		// Every page starts as a committed blank page, and is returned only then: a view with no
 		// document has no frame for CDP to talk to, and one that is still swapping its first frame
 		// makes Playwright's newPage fail with "Frame has been detached".
-		for (const cb of this.created) cb(page);
+		// Shown (or kept hidden) and laid out before the runtime attaches: a resize, a visibility change
+		// or the shield going on top while the runtime's first commands are in flight is a change
+		// under a renderer that is still starting.
 		if (!this.activeId) this.activate(id);
 		this.refresh();
+		for (const cb of this.created) cb(page);
 		return page;
 	}
 
