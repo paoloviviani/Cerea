@@ -163,7 +163,7 @@ Mac a click shows the menu; on Windows and Linux a click opens the window.
 
 ### Tray-only mode, and no background service on a desktop
 
-The decision and its alternatives are ADR 0124 (`adr-0124-desktop-only-runtime.md`); this is how
+The decision and its alternatives are ADR 0124 (in ai-stack); this is how
 the app does it.
 
 - **Closing the window never quits while the tray icon exists** (`quitWhenAllWindowsClosed` in
