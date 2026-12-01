@@ -74,7 +74,7 @@ func toolImagesIT(t *testing.T, sseLimit int) {
 		t.Skipf("opencode not on PATH: %v", err)
 	}
 
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	root := t.TempDir()
 	dirs := map[string]string{}
 	for _, d := range []string{"home", "config", "data", "cache", "workdir", "state"} {

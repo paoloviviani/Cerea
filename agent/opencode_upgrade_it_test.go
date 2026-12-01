@@ -41,7 +41,7 @@ func TestOpencodeUpgradeWithin2KeepsHistoryAndGalopinState(t *testing.T) {
 		}
 	}
 
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	root := t.TempDir()
 	dirs := map[string]string{}
 	for _, n := range []string{"home", "config", "data", "cache", "work", "state"} {

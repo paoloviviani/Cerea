@@ -34,7 +34,7 @@ func TestProviderErrorReachesTheEventIT(t *testing.T) {
 		t.Skipf("opencode not on PATH: %v", err)
 	}
 
-	mockOrigin := startMockLLM(t, itFreePort(t))
+	mockOrigin := startMockLLM(t)
 	setMockScenario(t, mockOrigin, map[string]any{
 		"status": http.StatusUnauthorized,
 		"body":   `{"error":{"message":"Insufficient Balance."}}`,

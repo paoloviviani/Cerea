@@ -43,8 +43,7 @@ func TestACPIntegration(t *testing.T) {
 		t.Skipf("node not on PATH: %v", err)
 	}
 
-	mockPort := itFreePort(t)
-	mockOrigin := startMockLLM(t, mockPort)
+	mockOrigin := startMockLLM(t)
 
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")
@@ -260,7 +259,7 @@ func TestACPIntegration(t *testing.T) {
 	})
 }
 
-// itFreePort, startMockLLM, setMockScenario, drainEvents and isIdle are
+// itChildPort, startMockLLM, setMockScenario, drainEvents and isIdle are
 // shared with opencode_it_test.go (same package, same file's helpers) —
 // this test intentionally drives the identical mock LLM setup through a
 // different backend to prove the interface is generic, not to duplicate
@@ -285,8 +284,7 @@ func TestAcpCommandsIntegration(t *testing.T) {
 		t.Skipf("node not on PATH: %v", err)
 	}
 
-	mockPort := itFreePort(t)
-	mockOrigin := startMockLLM(t, mockPort)
+	mockOrigin := startMockLLM(t)
 
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")

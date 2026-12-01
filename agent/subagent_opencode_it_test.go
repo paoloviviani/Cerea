@@ -108,8 +108,7 @@ func TestSubagentPermissionIntegration(t *testing.T) {
 		t.Skipf("node not on PATH: %v", err)
 	}
 
-	mockPort := itFreePort(t)
-	mockOrigin := startMockLLM(t, mockPort)
+	mockOrigin := startMockLLM(t)
 
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")
