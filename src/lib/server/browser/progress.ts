@@ -110,7 +110,8 @@ export class RepeatGuard {
 	}
 
 	private cycled(): boolean {
-		return this.states.length > 1 && this.states.slice(0, -1).includes(this.states.at(-1)!);
+		const last = this.states.at(-1);
+		return last !== undefined && this.states.slice(0, -1).includes(last);
 	}
 
 	/** Said to the model right after the action: it is repeating itself. */

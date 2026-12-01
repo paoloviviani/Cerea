@@ -21,7 +21,12 @@ import type { NestedAgentDeps } from "./nestedAgent";
 const saveBrowserDownloads = vi.hoisted(() => vi.fn());
 vi.mock("$lib/server/browser/downloads", () => ({ saveBrowserDownloads }));
 
-import { BROWSE_TOOL_NAME, createBrowseTool, openAiComplete } from "./browseTool";
+import {
+	BROWSE_TOOL_NAME,
+	createBrowseTool,
+	modelFacingResult,
+	openAiComplete,
+} from "./browseTool";
 import { getEnabledBuiltinTools } from "./index";
 import { SUBAGENT_BUILTIN_TOOLS } from "./delegateTool";
 
@@ -1069,5 +1074,30 @@ describe("browse: open_only to another site", () => {
 		expect(out).toEqual({ error: expect.stringContaining("nobody is here to ask") });
 		expect(t.runtime.calls).toEqual([]);
 		void convId;
+	});
+});
+
+describe("modelFacingResult: writes", () => {
+	const base = { result: "Saved.", final_url: "https://x.test/", steps: 3 };
+
+	it("tells the chat model plainly when a write could not be confirmed", () => {
+		const out = modelFacingResult({
+			...base,
+			writes: [{ action: 'Click "Save" on x.test', confirmed: false }],
+		});
+		expect(out.unconfirmed_writes).toMatch(
+			/Not confirmed: Click "Save" on x\.test\..*do not say it was saved/
+		);
+		expect(out.writes).toEqual([{ action: 'Click "Save" on x.test', confirmed: false }]);
+	});
+
+	it("says nothing extra when every write was confirmed, or there was none", () => {
+		expect(
+			modelFacingResult({
+				...base,
+				writes: [{ action: "Click Save", confirmed: true, evidence: "toast" }],
+			}).unconfirmed_writes
+		).toBeUndefined();
+		expect(modelFacingResult(base).unconfirmed_writes).toBeUndefined();
 	});
 });

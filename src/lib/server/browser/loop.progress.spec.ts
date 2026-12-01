@@ -58,13 +58,20 @@ function run(opts: { toast?: string; script: ScriptedTurn[] }) {
 	return { runtime, model, asks, go: () => runBrowseLoop({ goal: "save the description" }, deps) };
 }
 
+/** The messages of the model's last request. */
+const lastMessages = (model: ReturnType<typeof scriptedModel>) => {
+	const last = model.requests.at(-1);
+	if (!last) throw new Error("the model was never asked");
+	return last.messages;
+};
+
 const click = (ref: string) => callTurn("act", { actions: [{ type: "click", ref }] });
 
 describe("what a click changed", () => {
 	it("says that a menu opened, with its items, and that it closed again", async () => {
 		const t = run({ script: [click("e2"), click("e2"), answerTurn("done")] });
 		await t.go();
-		const texts = toolTexts(t.model.requests.at(-1)!.messages);
+		const texts = toolTexts(lastMessages(t.model));
 		expect(texts.join("\n")).toMatch(/opened: 2 items appeared \(Save, Back\)/);
 		expect(texts.join("\n")).toMatch(/closed: 2 items went away \(Save, Back\)/);
 	});
@@ -72,15 +79,13 @@ describe("what a click changed", () => {
 	it("says when nothing changed on the page", async () => {
 		const t = run({ script: [click("e5"), answerTurn("done")] });
 		await t.go();
-		expect(toolTexts(t.model.requests.at(-1)!.messages).join("\n")).toMatch(
-			/nothing changed on the page/
-		);
+		expect(toolTexts(lastMessages(t.model)).join("\n")).toMatch(/nothing changed on the page/);
 	});
 
 	it("says where a click navigated to", async () => {
 		const t = run({ script: [click("e2"), click("e4"), answerTurn("done")] });
 		await t.go();
-		expect(toolTexts(t.model.requests.at(-1)!.messages).join("\n")).toMatch(
+		expect(toolTexts(lastMessages(t.model)).join("\n")).toMatch(
 			/navigated to https:\/\/app\.example\.com\/list/
 		);
 	});
@@ -90,7 +95,7 @@ describe("the same click again", () => {
 	it("tells the model it opens and closes, after the second click in a row", async () => {
 		const t = run({ script: [click("e2"), click("e2"), answerTurn("done")] });
 		await t.go();
-		const all = toolTexts(t.model.requests.at(-1)!.messages).join("\n");
+		const all = toolTexts(lastMessages(t.model)).join("\n");
 		expect(all).toMatch(
 			/you clicked "Actions" 2× in a row: it opens and closes; after opening it, click an item in it/
 		);
@@ -103,7 +108,7 @@ describe("the same click again", () => {
 		const result = await t.go();
 		const clicksOnActions = t.runtime.performed.filter((a) => a.type === "click" && a.ref === "e2");
 		expect(clicksOnActions).toHaveLength(3);
-		const all = toolTexts(t.model.requests.at(-1)!.messages).join("\n");
+		const all = toolTexts(lastMessages(t.model)).join("\n");
 		expect(all).toMatch(/Not run: you clicked "Actions" 3× in a row: it opens and closes/);
 		expect(result.stopped_reason).toBeUndefined();
 	});
@@ -122,7 +127,7 @@ describe("the same click again", () => {
 		});
 		await t.go();
 		expect(t.runtime.performed.filter((a) => a.type === "click")).toHaveLength(6);
-		expect(toolTexts(t.model.requests.at(-1)!.messages).join("\n")).not.toMatch(/Not run:/);
+		expect(toolTexts(lastMessages(t.model)).join("\n")).not.toMatch(/Not run:/);
 	});
 
 	it("says a click that never changes anything did nothing, and refuses it after three", async () => {
@@ -130,7 +135,7 @@ describe("the same click again", () => {
 			script: [click("e5"), click("e5"), click("e5"), click("e5"), answerTurn("ok")],
 		});
 		await t.go();
-		const all = toolTexts(t.model.requests.at(-1)!.messages).join("\n");
+		const all = toolTexts(lastMessages(t.model)).join("\n");
 		expect(all).toMatch(/you clicked "Info" 2× in a row and nothing changed on the page/);
 		expect(all).toMatch(/Not run: you clicked "Info" 3× in a row/);
 		expect(t.runtime.performed.filter((a) => a.type === "click")).toHaveLength(3);
@@ -154,10 +159,10 @@ describe("a write is only done with evidence", () => {
 		expect(result.result).toMatch(/Not confirmed: .*Save.* was clicked/);
 		expect(result.trace?.steps.find((s) => s.write)?.write).toEqual({ confirmed: false });
 		// The model was asked to check before the loop took its report.
-		const asked = t.model.requests.at(-1)!.messages.filter((m) => m.role === "user");
+		const asked = lastMessages(t.model).filter((m) => m.role === "user");
 		expect(JSON.stringify(asked)).toMatch(/Before you report/);
 		// The act result said so right away.
-		expect(toolTexts(t.model.requests.at(-1)!.messages).join("\n")).toMatch(
+		expect(toolTexts(lastMessages(t.model)).join("\n")).toMatch(
 			/not confirmed yet: the page showed no success message/
 		);
 	});
@@ -177,9 +182,9 @@ describe("a write is only done with evidence", () => {
 			evidence: "toast",
 		});
 		// Nothing to verify, so the model was not asked again.
-		expect(
-			JSON.stringify(t.model.requests.at(-1)!.messages.filter((m) => m.role === "user"))
-		).not.toMatch(/Before you report/);
+		expect(JSON.stringify(lastMessages(t.model).filter((m) => m.role === "user"))).not.toMatch(
+			/Before you report/
+		);
 	});
 
 	it("does not take a message that was on the page before the commit for a confirmation", async () => {
