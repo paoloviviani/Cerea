@@ -597,6 +597,25 @@ describe("the token endpoint and the machine link", () => {
 		if (good.ok) expect(good.principal.userId.equals(b.p.user._id)).toBe(true);
 	});
 
+	it("refuses a token whose subject resolves to another account than the environment's owner", async () => {
+		const a = await enrolled();
+		const b = await enrolled();
+		const token = (await tokenFor(a.grant.refreshToken)).data.access_token;
+		// the stored subject now names B: whatever the registry says, the account the link resolves must be A's
+		await collections.cloudEnvTokens.updateOne(
+			{
+				environmentId: (await collections.cloudEnvironments.findOne({ userId: a.p.user._id }))!._id,
+			},
+			{ $set: { sub: b.p.user.hfUserId! } }
+		);
+		const res = await authenticateMachineRequest({
+			authorization: `Bearer ${token}`,
+			"x-pystino-machine-id": a.grant.machineId,
+		});
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.status).toBe(403);
+	});
+
 	it("revoke (RFC 7009) by the environment itself ends its credential", async () => {
 		const { grant } = await enrolled();
 		const token = (await tokenFor(grant.refreshToken)).data.access_token;

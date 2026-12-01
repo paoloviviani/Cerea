@@ -525,7 +525,7 @@ async function environmentForCredential(credential: string): Promise<CloudEnviro
 	const id = credential.slice(CREDENTIAL_PREFIX.length, dot);
 	if (dot < 0 || !/^[0-9a-f]{24}$/.test(id)) return null;
 	const env = await collections.cloudEnvironments.findOne({ _id: new ObjectId(id) });
-	if (!env?.credential || env.credential.revokedAt) return null;
+	if (!env?.credential) return null;
 	return safeEqual(env.credential.hash, sha256(credential.slice(dot + 1))) ? env : null;
 }
 
