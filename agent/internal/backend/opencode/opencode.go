@@ -232,6 +232,11 @@ type Backend struct {
 	port     atomic.Int32
 	autoPort bool
 
+	// lastStderr is the tail of the latest opencode process's stderr, and
+	// lastSecrets the secret values to strip from it (guarded by mu).
+	lastStderr  *tailBuf
+	lastSecrets []string
+
 	// usageMu/sessionUsage remembers each session's latest Usage as it's
 	// observed on the event stream (opencode's own session object carries
 	// no usage field, only assistant messages do), so session.get/list can
@@ -488,6 +493,14 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 			first = false
 			continue
 		}
+		b.mu.Lock()
+		tail, secrets := b.lastStderr, b.lastSecrets
+		b.mu.Unlock()
+		if tail != nil {
+			if t := redactSecrets(tail.tail(), secrets...); t != "" {
+				b.cfg.Logf("warning: opencode (port %d) exited (%v) without being asked to; its last stderr:\n%s", b.port.Load(), err, t)
+			}
+		}
 		if b.autoPort && b.healthyAt.Load() < startedAt.UnixNano() {
 			// It died without ever answering. The usual cause is a port that
 			// was free when picked and is taken now (opencode exits 1 on
@@ -624,7 +637,14 @@ func (b *Backend) runOnce(ctx context.Context) error {
 	env = append(env, b.toolEnv()...)
 	cmd.Env = env
 	cmd.Stdout = nil
-	cmd.Stderr = nil
+	// Only a bounded tail is kept, and only logged if opencode dies (see
+	// superviseLoop): stderr is chatty while it runs.
+	errTail := &tailBuf{}
+	cmd.Stderr = errTail
+	b.mu.Lock()
+	b.lastStderr = errTail
+	b.lastSecrets = secretEnvValues(env)
+	b.mu.Unlock()
 	setProcAttrs(cmd)
 
 	if err := cmd.Start(); err != nil {

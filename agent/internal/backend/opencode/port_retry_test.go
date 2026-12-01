@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -21,6 +23,8 @@ func TestHelperOpencodeServe(t *testing.T) {
 	port := os.Getenv("FAKE_OPENCODE_PORT")
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "request failed Authorization: Bearer planted-bearer-0123456789")
+		fmt.Fprintln(os.Stderr, "config token=sk-planted-0123456789abcdef password echo:", os.Getenv("OPENCODE_SERVER_PASSWORD"))
 		fmt.Fprintln(os.Stderr, "Failed to start server. Is port", port, "in use?")
 		os.Exit(1)
 	}
@@ -69,7 +73,14 @@ GO_WANT_FAKE_OPENCODE=1 FAKE_OPENCODE_PORT=$port exec %q -test.run=TestHelperOpe
 	}
 	t.Cleanup(func() { pickPort = pickFreePort })
 
-	b := New(Config{Bin: bin, Hostname: "127.0.0.1", StartupTimeout: 20 * time.Second, Logf: t.Logf})
+	var mu sync.Mutex
+	var logged strings.Builder
+	logf := func(f string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(&logged, f+"\n", a...)
+	}
+	b := New(Config{Bin: bin, Hostname: "127.0.0.1", StartupTimeout: 20 * time.Second, Password: "pw-planted-9876543210", Logf: logf})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := b.Start(ctx); err != nil {
@@ -78,5 +89,38 @@ GO_WANT_FAKE_OPENCODE=1 FAKE_OPENCODE_PORT=$port exec %q -test.run=TestHelperOpe
 	t.Cleanup(func() { _ = b.Stop() })
 	if got := int(b.port.Load()); got == heldPort {
 		t.Fatalf("still on the taken port %d", got)
+	}
+	mu.Lock()
+	out := logged.String()
+	mu.Unlock()
+	// The failed start's stderr tail is in the log, with the port it tried...
+	if !strings.Contains(out, "Failed to start server. Is port") || !strings.Contains(out, fmt.Sprintf("port %d)", heldPort)) {
+		t.Errorf("the log should carry the failed start's stderr and port, got:\n%s", out)
+	}
+	// ...and nothing secret.
+	for _, secret := range []string{"planted-bearer-0123456789", "sk-planted-0123456789abcdef", "pw-planted-9876543210"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("secret %q reached the log:\n%s", secret, out)
+		}
+	}
+}
+
+func TestStderrTailIsBoundedAndRedacted(t *testing.T) {
+	tb := &tailBuf{}
+	for i := 0; i < 500; i++ {
+		fmt.Fprintf(tb, "line %d\n", i)
+	}
+	got := tb.tail()
+	if n := len(strings.Split(got, "\n")); n > stderrTailLines {
+		t.Errorf("tail has %d lines, cap is %d", n, stderrTailLines)
+	}
+	if !strings.HasSuffix(got, "line 499") || strings.Contains(got, "line 0\n") {
+		t.Errorf("tail should end at the newest line, got %q", got)
+	}
+	red := redactSecrets("Authorization: Basic dXNlcjpwYXNz\nAPI_KEY=abcdef123456\nJWT eyJhbGciOiJIUzI1.eyJzdWIiOiIx.sig", "exactsecretvalue")
+	for _, s := range []string{"dXNlcjpwYXNz", "abcdef123456", "eyJzdWIiOiIx"} {
+		if strings.Contains(red, s) {
+			t.Errorf("%q survived redaction: %s", s, red)
+		}
 	}
 }

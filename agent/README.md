@@ -480,6 +480,18 @@ device's approval key with the machine call `browser.key` (PROTOCOL.md §10.7) a
 0600 to `<state dir>/browser/key`; the runtime verifies Cerea's signed approvals with it.
 Nothing is installed system-wide. See `docs/browser-runtime.md`.
 
+## opencode's stderr in the log
+
+galopin keeps the last 8 KB (40 lines) of each `opencode serve` process's
+stderr and writes that tail to its log, at warning level with the exit status
+and the port it tried, only when opencode exits without being asked to (it
+never became healthy, or it crashed). Nothing is logged while opencode runs.
+Before logging, the tail is stripped of the secret values galopin gave the
+process (server password, tool relay token), Authorization headers, bearer
+tokens, `token=`/`password=`/`api_key=` pairs and common token shapes. If
+opencode dies because its port is taken, galopin picks another port and
+retries.
+
 ## State directory
 
 Credentials and every other file galopin writes on its own behalf —
