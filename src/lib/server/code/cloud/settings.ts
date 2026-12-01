@@ -5,6 +5,7 @@
  * | key                        | meaning                                                              |
  * |----------------------------|----------------------------------------------------------------------|
  * | SANDBOX_MACHINES_ENABLED   | the operator's switch (exactly `true`), off by default; also the manager's own |
+ * | SANDBOX_MACHINES_PER_USER  | environments one user may have (default 3); the manager enforces it too |
  * | CLOUD_ENVIRONMENTS_ENABLED | the administrator's switch, saved in the chat's config: `false` turns it off |
  * | CLOUD_ENV_CEREA_URL        | Cerea's address as the container reaches it (default PUBLIC_ORIGIN)    |
  * | CLOUD_ENV_GATEWAY_URL      | the gateway's address as the container reaches it                      |
@@ -61,4 +62,10 @@ export function cloudGatewayUrl(): string {
 		trimUrl(config.OPENAI_BASE_URL);
 	if (!raw) return "";
 	return /\/v1$/.test(raw) ? raw : `${raw}/v1`;
+}
+
+/** Environments one user may have: `SANDBOX_MACHINES_PER_USER`, default 3, a whole number from 1. */
+export function cloudEnvironmentsPerUser(): number {
+	const n = Number((env.SANDBOX_MACHINES_PER_USER ?? "").trim());
+	return Number.isInteger(n) && n >= 1 ? n : 3;
 }

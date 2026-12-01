@@ -113,6 +113,7 @@ services:
       SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
       SANDBOX_MACHINE_IDLE_MINUTES: ${SANDBOX_MACHINE_IDLE_MINUTES:-}
       SANDBOX_MACHINES_MAX: ${SANDBOX_MACHINES_MAX:-}
+      SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
     volumes:
       - sandbox-audit:/var/lib/sandbox
     # `docker` is internal (the socket proxy's own); `default` carries the published port.

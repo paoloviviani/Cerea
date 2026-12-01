@@ -83,6 +83,8 @@ export interface CodeDeviceView {
 	reenroll?: "issuer_changed" | "revoked";
 	/** The owner's "Never auto review requests" (ADR 0107). */
 	neverReview?: boolean;
+	/** Set when this computer is one of the user's cloud environments (ADR 0130): its id there. */
+	cloudEnvironmentId?: string;
 }
 
 export function deviceView(device: CodeDevice, online: boolean): CodeDeviceView {
@@ -112,6 +114,9 @@ export function deviceView(device: CodeDevice, online: boolean): CodeDeviceView 
 		...(device.pairedAt ? { pairedAt: device.pairedAt } : {}),
 		...(reenroll ? { reenroll } : {}),
 		...(device.neverReview ? { neverReview: true } : {}),
+		...(device.cloudEnvironmentId
+			? { cloudEnvironmentId: device.cloudEnvironmentId.toString() }
+			: {}),
 	};
 }
 

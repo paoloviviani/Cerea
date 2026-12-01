@@ -1260,6 +1260,8 @@ class Answers:
     cloud_environments: str | None = None
     #: The operator's egress allow-list for cloud environments (SANDBOX_EGRESS_ALLOW). None leaves it.
     cloud_egress_allow: str | None = None
+    #: How many cloud environments one user may have (SANDBOX_MACHINES_PER_USER). None leaves it.
+    cloud_per_user: int | None = None
     # The bundled S3-compatible object store for the chat's files (the rustfs
     # profile: RustFS). Off unless asked for; None leaves it as it is.
     rustfs: bool | None = None
@@ -1559,7 +1561,12 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
     # Cloud environments (ADR 0130): hosted galopin containers, off unless asked for. They need the
     # manager in this compose (`--sandbox local`) and the gVisor runtime, and never run on runc.
     if answers.cloud_egress_allow is not None:
-        entries = [e for e in re.split(r"[\s,]+", answers.cloud_egress_allow.strip()) if e]
+        entries = []
+        for e in re.split(r"[\s,]+", answers.cloud_egress_allow.strip()):
+            # "starter" is a name for a short list (never the default): it stands for the hosts in place.
+            for host in (CLOUD_EGRESS_STARTER if e == "starter" else [e]):
+                if host and host not in entries:
+                    entries.append(host)
         for entry in entries:
             if not EGRESS_ENTRY_RE.match(entry):
                 raise ConfigError(
@@ -1567,6 +1574,10 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
                     "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443)"
                 )
         values["SANDBOX_EGRESS_ALLOW"] = ",".join(entries)
+    if answers.cloud_per_user is not None:
+        if answers.cloud_per_user < 1:
+            raise ConfigError("--cloud-per-user is a whole number from 1")
+        values["SANDBOX_MACHINES_PER_USER"] = str(answers.cloud_per_user)
     if answers.cloud_environments is not None:
         if answers.cloud_environments == "on":
             if (values.get("SANDBOX") or "off") != "local":
@@ -2077,6 +2088,12 @@ def docker_runtimes() -> set | None:
 
 
 EGRESS_ENTRY_RE = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$", re.IGNORECASE)
+#: What `--cloud-egress-allow starter` writes: package registries and GitHub, enough for npm, PyPI and git clones.
+#: Never on by default: an empty allow-list is what a deployment gets unless the operator asks for this.
+CLOUD_EGRESS_STARTER = [
+    "registry.npmjs.org", "pypi.org", "files.pythonhosted.org",
+    "github.com", "codeload.github.com", "objects.githubusercontent.com",
+]
 
 
 def machines_runtime_problem() -> str | None:
@@ -3368,6 +3385,9 @@ def cmd_configure(args, root: Path) -> int:
     if args.cloud_egress_allow is not None:
         answers.cloud_egress_allow = args.cloud_egress_allow
         given.add("cloud_egress_allow")
+    if args.cloud_per_user is not None:
+        answers.cloud_per_user = args.cloud_per_user
+        given.add("cloud_per_user")
     if answers.cloud_environments == "on":
         problem = machines_runtime_problem()
         if problem:
@@ -3779,7 +3799,11 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
                         "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); empty clears it. "
-                        "Default: none")
+                        "'starter' stands for a short list (" + ",".join(CLOUD_EGRESS_STARTER) + "), alone or "
+                        "with other hosts. Default: none")
+    o.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
+                   help="cloud environments: how many one user may have (SANDBOX_MACHINES_PER_USER; default 3), "
+                        "within the deployment's maximum (SANDBOX_MACHINES_MAX; default 20)")
     o.add_argument("--code-execution", dest="code_execution", choices=("browser", "server", "off"),
                    help="where the model's execute_code runs (CHAT_CODE_EXECUTION): the user's browser "
                         "(default), a server sandbox (needs --sandbox local or remote), or nowhere")

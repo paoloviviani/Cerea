@@ -607,6 +607,7 @@ services:
       # the ones a container reaches through the egress proxy, on `machines-edge`: the chat and the
       # gateway by their service names, never the public address (no hairpin, no TLS to trust).
       SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
+      SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
       CLOUD_ENV_CEREA_URL: ${CLOUD_ENV_CEREA_URL:-http://chat:3000}
       CLOUD_ENV_GATEWAY_URL: ${CLOUD_ENV_GATEWAY_URL:-http://gateway:8000/v1}
       CHAT_WEBFETCH_FRESH_MINUTES: ${CHAT_WEBFETCH_FRESH_MINUTES:-}
@@ -1049,6 +1050,7 @@ services:
       SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
       SANDBOX_MACHINE_IDLE_MINUTES: ${SANDBOX_MACHINE_IDLE_MINUTES:-}
       SANDBOX_MACHINES_MAX: ${SANDBOX_MACHINES_MAX:-}
+      SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
     volumes:
       - sandbox-audit:/var/lib/sandbox
     networks: [sandbox-docker, sandbox-api]

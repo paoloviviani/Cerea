@@ -30,6 +30,7 @@ import {
 	cloudCereaUrl,
 	cloudEnvironmentsEnabled,
 	cloudEnvironmentsOffReason,
+	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
 	machinesDeployed,
 } from "./settings";
@@ -85,5 +86,28 @@ describe("cloud environments: the addresses a container is told", () => {
 		expect(cloudGatewayUrl()).toBe("https://llm.example.org/v1");
 		state.env.CLOUD_ENV_GATEWAY_URL = "https://gw2.example.org/v1/";
 		expect(cloudGatewayUrl()).toBe("https://gw2.example.org/v1");
+	});
+});
+
+describe("cloud environments: the per-user limit", () => {
+	it("is 3 unless the operator sets a whole number from 1", () => {
+		expect(cloudEnvironmentsPerUser()).toBe(3);
+		for (const v of ["", " ", "0", "-1", "2.5", "many", "NaN"]) {
+			state.env = { SANDBOX_MACHINES_PER_USER: v };
+			expect(cloudEnvironmentsPerUser()).toBe(3);
+		}
+		for (const [v, n] of [
+			["1", 1],
+			[" 5 ", 5],
+			["20", 20],
+		] as const) {
+			state.env = { SANDBOX_MACHINES_PER_USER: v };
+			expect(cloudEnvironmentsPerUser()).toBe(n);
+		}
+	});
+	it("is the operator's alone: a saved administrator setting cannot change it", () => {
+		state.saved = { SANDBOX_MACHINES_PER_USER: "9" };
+		state.cfg = { SANDBOX_MACHINES_PER_USER: "9" };
+		expect(cloudEnvironmentsPerUser()).toBe(3);
 	});
 });

@@ -11,8 +11,10 @@ import type { ObjectId } from "mongodb";
  */
 export interface CloudEnvironment {
 	_id: ObjectId;
-	/** One per user: unique. */
+	/** A user may have several (up to the operator's limit). */
 	userId: ObjectId;
+	/** 1, 2, 3, …: the lowest place of this user's not taken; unique per user, so two creates cannot both take the last one. */
+	slot?: number;
 	/** The machine id galopin dials the link with; Cerea names it at mint time. */
 	machineId: string;
 	name: string;
@@ -53,4 +55,38 @@ export interface CloudEnvToken {
 	/** Seconds since epoch. */
 	exp: number;
 	expireAt: Date;
+}
+
+/** What the API tells the signed-in user about one of their cloud environments (the UI reads the same shape). */
+export interface Availability {
+	enabled: boolean;
+	/** Why it is off: the operator never deployed it, or the administrator turned it off. */
+	reason: "not_deployed" | "admin_off" | null;
+	manager: { reachable: boolean; runscRegistered: boolean; ready: boolean } | null;
+	/** Whether an environment of this user would reach the gateway: their background grant is what mints its tokens. */
+	gatewayAccess: { available: boolean; reason: "sign_in_again" | "no_gateway" | null };
+	/** How many environments one user may have (the operator's setting), and how many this user has. */
+	limit: number;
+	used: number;
+	environments: EnvironmentView[];
+}
+
+export interface EnvironmentView {
+	id: string;
+	name: string;
+	/** starting: made, not yet connected; ready: connected; stopped; failed. */
+	state: "starting" | "ready" | "stopped" | "failed";
+	/** Why a stopped environment cannot be started now: the administrator turned the feature off, or the operator did. */
+	note: "admin_off" | "not_deployed" | null;
+	/** Who stopped it: the user (Stop), or the idle timer; null while it runs. */
+	stopped: "user" | "idle" | null;
+	deviceId: string | null;
+	machine: {
+		state: "running" | "stopped";
+		diskMb: number | null;
+		limits: { memoryMb: number | null; cpus: number | null; diskMb: number | null };
+		idleStopMinutes: number | null;
+	} | null;
+	createdAt: string;
+	error: string | null;
 }
