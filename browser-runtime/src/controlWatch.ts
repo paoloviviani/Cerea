@@ -6,7 +6,7 @@
  *
  * Two more things travel on it. A change to `agent` made by the user's own Hand back button carries
  * `handBack: true` (a timeout, a profile switch or a lost stream does not): only that lets the task
- * take back the tabs it owned (ADR 0127). And `{"tag": {nonce, id}}` answers a page's "who are you"
+ * take back the tabs it owned (ADR 0128). And `{"tag": {nonce, id}}` answers a page's "who are you"
  * (see `session.ts`), so the runtime can tell which new page is a tab it owned before a take-over.
  */
 import http from "node:http";

@@ -1384,7 +1384,7 @@ export class BrowserSession {
 	}
 
 	private crashNotice?: string;
-	/** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0127). */
+	/** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0128). */
 	private readonly owned: OwnedTabs;
 	private readonly panelIds = new WeakMap<Page, string>();
 	private readoptSeq = -1;
@@ -1422,7 +1422,7 @@ export class BrowserSession {
 		if (this.acting && opener === this.active) this.popups.push(page);
 	}
 
-	// ---- taking tabs back after the user's hand-back (ADR 0127) ------------------------------
+	// ---- taking tabs back after the user's hand-back (ADR 0128) ------------------------------
 
 	private readonly tagWaiters = new Map<string, (id: string) => void>();
 

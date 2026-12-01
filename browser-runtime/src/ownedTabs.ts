@@ -4,7 +4,7 @@
  *
  * Taking over cuts the runtime off: every page closes on its side and, on hand-back, comes back as
  * a new page. Without this, the task's own page would then be one of the user's tabs and need an
- * approval to use again (ADR 0127). What is kept here is only what the task had when the user took
+ * approval to use again (ADR 0128). What is kept here is only what the task had when the user took
  * over, and a claim is honoured only
  *   - after the user's explicit Hand back (a timeout, a lost stream or a profile switch is not one),
  *   - within a short window after it,

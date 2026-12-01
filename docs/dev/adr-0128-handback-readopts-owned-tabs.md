@@ -1,6 +1,6 @@
-# ADR 0127 (draft): an explicit hand-back gives the task back the tabs it owned, without a new approval
+# ADR 0128 (draft): an explicit hand-back gives the task back the tabs it owned, without a new approval
 
-- Status: **proposed**, to be moved to `ai-stack/docs/adr/0127-handback-readopts-owned-tabs.md` by
+- Status: **proposed**, to be moved to `ai-stack/docs/adr/0128-handback-readopts-owned-tabs.md` by
   the owner, like `adr-0122-desktop-direct-browser.md`. Owner decision of 2026-11-30. Changes an
   approval rule in the desktop app's browser panel (ADR 0116 phase 2, ADR 0122).
 

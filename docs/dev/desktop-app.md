@@ -336,7 +336,7 @@ not attach a tab the user opens. On hand-back every tab is attached again as a f
 runtime then finds the pages as the user's own tabs, so using one asks first ("Let Cerea use
 your tab"): an approval is bound to the page address and element as they were.
 
-**The one exception: the task's own tabs, on an explicit hand-back** (ADR 0127, draft). The tabs
+**The one exception: the task's own tabs, on an explicit hand-back** (ADR 0128, draft). The tabs
 the task owned when the user took over (it opened them, or a popup of one of them) are the task's
 again after the user presses **Hand back to Cerea**, with no new approval, even if the user moved
 one to another site (the next result then says `moved: ...` and reports the new address). Limits:

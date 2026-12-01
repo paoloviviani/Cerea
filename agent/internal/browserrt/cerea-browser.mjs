@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: a38cb31b7b281bdc50d1f8519cd98b9cbe4c072c06c5ef0ef4d0cba2716016d0
+// cerea-browser runtime 0.1.0; source-hash: 579f056c7cd4a2e35fe0f1a1f8f5af922f0b09d12186b006e4dc3a7da354409f
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -24634,7 +24634,7 @@ var BrowserSession = class {
     });
   }
   crashNotice;
-  /** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0127). */
+  /** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0128). */
   owned;
   panelIds = /* @__PURE__ */ new WeakMap();
   readoptSeq = -1;
@@ -24669,7 +24669,7 @@ var BrowserSession = class {
     this.rememberOwned(page);
     if (this.acting && opener === this.active) this.popups.push(page);
   }
-  // ---- taking tabs back after the user's hand-back (ADR 0127) ------------------------------
+  // ---- taking tabs back after the user's hand-back (ADR 0128) ------------------------------
   tagWaiters = /* @__PURE__ */ new Map();
   /** The desktop app answered a page's "who are you": its panel id (see `panelId`). */
   heardTag(nonce, id) {

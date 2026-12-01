@@ -65,7 +65,7 @@ export class Control implements Gate {
 	/**
 	 * The user pressed "Hand back to Cerea". Only this, and not a profile switch, a timeout or any
 	 * other return to the agent, lets the task take back the tabs it owned before the take-over
-	 * without asking again (ADR 0127): the change is announced to the runtime as an explicit
+	 * without asking again (ADR 0128): the change is announced to the runtime as an explicit
 	 * hand-back, in the one emit it causes.
 	 */
 	handBack(): void {

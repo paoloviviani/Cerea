@@ -1098,7 +1098,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
 		action === "activate" ? panel?.activate(id) : panel?.close(id),
 	"browser:nav": ({ action }) =>
 		panel?.navigate(action, cur() ? homeUrl(cur()!.server.address) : undefined),
-	// Only this button is an explicit hand-back (the task may take its own tabs back, ADR 0127).
+	// Only this button is an explicit hand-back (the task may take its own tabs back, ADR 0128).
 	"browser:control": ({ mode }) => (mode === "agent" ? control.handBack() : control.set(mode)),
 	"app:state": () => appState(),
 	"app:login": ({ enabled }) => {
