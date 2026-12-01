@@ -306,7 +306,7 @@ jobs:
             echo "sandbox=false" >> "$GITHUB_OUTPUT"
           fi
           # the browser runtime (ADR 0116): its sources, the bundle galopin embeds, or this workflow
-          if grep -qE '^(browser-runtime/|agent/internal/browserrt/|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(browser-runtime/|agent/internal/browserrt/|src/lib/server/browser/|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "browser=true" >> "$GITHUB_OUTPUT"
           else
             echo "browser=false" >> "$GITHUB_OUTPUT"
@@ -409,6 +409,15 @@ jobs:
         run: |
           npm run bundle
           git diff --exit-code -- ../agent/internal/browserrt
+      # The browsing loop against the real runtime and this Chromium, on the timesheet fixture
+      # (src/lib/server/browser/spaTask.e2e.spec.ts): skipped where there is no Chromium, so it runs here.
+      - name: The browsing loop completes the fixture task
+        working-directory: .
+        run: |
+          npm ci
+          npx vitest run src/lib/server/browser/spaTask.e2e.spec.ts
+        env:
+          CEREA_TEST_NO_SANDBOX: "1"
 
   client:
     name: client (shard ${{ matrix.shard }}/3)

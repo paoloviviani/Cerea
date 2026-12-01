@@ -27,7 +27,6 @@ export type CommitReason =
 	| "download"
 	| "new-domain"
 	| "unknown-element"
-	| "unclassified"
 	| "bad-url"
 	| "user-tab"
 	| "upload";
@@ -174,11 +173,6 @@ export function nameMeansCommit(name: string): boolean {
 }
 
 export { sameSite, siteOf };
-
-/** Whether a name has a letter we can read (Latin script). A button without one cannot be classified by name. */
-function hasLatinLetters(name: string): boolean {
-	return /[a-z]/i.test(normalizeName(name));
-}
 
 const MODIFIER = /^(control|ctrl|shift|alt|meta|cmd|command|option|mod|controlormeta)$/i;
 /** The modifiers of the editing shortcuts (Ctrl on most systems, Meta on a Mac). */
@@ -430,14 +424,9 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			// A control with no name is told apart by its hint (title, description, icon text).
 			const hint = el.name.trim() ? "" : (el.hint ?? "");
 			if (hint && nameMeansCommit(hint)) return { class: "commit", reason: "verb" };
-			if (el.role === "button" && hint.trim() && !hasLatinLetters(hint)) {
-				return { class: "commit", reason: "unclassified" };
-			}
-			// A button named in a script we cannot read (or only a symbol) cannot be classified. One with
-			// no name at all is judged like any other: it commits only when it submits a form (above).
-			if (el.role === "button" && el.name.trim() && !hasLatinLetters(el.name)) {
-				return { class: "commit", reason: "unclassified" };
-			}
+			// A symbol-only or unreadable name is not a reason to ask (owner decision, ADR 0131): a
+			// button with no verb in its name or hint that submits nothing, downloads nothing and
+			// leaves no site only changes what the page shows.
 			// A relative href resolves on the current site; only an absolute one can leave it.
 			const hrefHost = el.href
 				? resolveUrl(el.href, ctx.currentUrl)?.hostname.toLowerCase()
@@ -477,6 +466,7 @@ const ROLE_NOUN: Record<string, string> = {
 	radio: "option",
 	switch: "switch",
 	menuitem: "menu item",
+	clickable: "clickable item",
 	tab: "tab",
 };
 

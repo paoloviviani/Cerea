@@ -90,7 +90,7 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 
 	it("offers 'Allow on this site for this chat' only when asked to, and reports the choice", async () => {
 		const h = harness();
-		const pending = h.approve({ ...ask, reason: "unclassified", siteScope: true });
+		const pending = h.approve({ ...ask, reason: "unknown-element", siteScope: true });
 		const raised = await h.requested();
 		expect(raised.request.browse).toMatchObject({ siteScope: true });
 		expect(raised.request.fields?.[0]).toMatchObject({

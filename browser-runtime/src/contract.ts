@@ -32,6 +32,7 @@ export const RUNTIME_TOOLS = [
 	"diff",
 	"act",
 	"extract",
+	"query",
 	"screenshot",
 	"download",
 	"tabs",
@@ -272,7 +273,7 @@ export type BrowserAction = z.infer<typeof browserActionSchema>;
  *     none every site is "new": only the task's first navigation from a blank start page, to
  *     its start address, is exempt, and the runtime gets a grant for it as for any new site.)
  *   - `reason`, `targetHost` and `download` are the facts that decided the action's class:
- *     the classification's `reason` ("submit", "verb", "download", "new-domain", "unclassified",
+ *     the classification's `reason` ("submit", "verb", "download", "new-domain",
  *     "unknown-element", "bad-url") or "", its `targetHost` or "", and "1" when the element is
  *     marked `download`, else "0". A page that rewrites an href or a form action after the
  *     approval therefore no longer matches. `press` values use the normalised key
@@ -439,12 +440,63 @@ export const extractResultSchema = z.object({
 });
 export type ExtractResult = z.infer<typeof extractResultSchema>;
 
+/**
+ * `query` is a read-only lookup by CSS selector, a middle ground instead of running script in a
+ * page: the runtime evaluates `querySelectorAll` itself (fixed code, never the caller's) and
+ * returns each match's text, value (never a password's, never a hidden field's), a few key
+ * attributes and its ref when the snapshot lists it, so the agent can act on it through the normal
+ * classified actions. Capped in count and size. Additive: an older runtime has no such tool.
+ */
+export const queryRequestSchema = z.object({
+	selector: z.string().min(1).max(300),
+	/** The most matches returned (default 20, at most 50). */
+	limit: z.number().int().min(1).max(50).optional(),
+});
+export type QueryRequest = z.input<typeof queryRequestSchema>;
+
+export const queryResultSchema = z.object({
+	matches: z
+		.array(
+			z.object({
+				/** The element's ref when the snapshot lists it (a click or fill target); absent otherwise. */
+				ref: z.string().max(64).optional(),
+				/** The ref of the nearest listed element around it, when it has none of its own. */
+				inside: z.string().max(64).optional(),
+				tag: z.string().max(32),
+				/** Visible text, up to 500 characters. */
+				text: z.string().max(600).optional(),
+				/** A field's whole value up to 2000 characters; never a password's or a hidden field's. */
+				value: z.string().max(2100).optional(),
+				/** The full length of the value when it was cut. */
+				valueLength: z.number().int().nonnegative().optional(),
+				/** href, name, type, id, title, placeholder, role, maxlength and aria-* attributes. */
+				attrs: z.record(z.string().max(300)).default({}),
+				visible: z.boolean().optional(),
+			})
+		)
+		.max(50),
+	/** How many elements matched in all. */
+	total: z.number().int().nonnegative(),
+	note: z.string().max(500).optional(),
+});
+export type QueryResult = z.infer<typeof queryResultSchema>;
+
 export const screenshotResultSchema = z.object({
 	mime: z.string().max(64),
 	/** Base64, without a data: prefix. */
 	base64: z.string(),
 });
 export type ScreenshotResult = z.infer<typeof screenshotResultSchema>;
+
+/**
+ * What the sub-agent asks of a screenshot, additive: `marks` draws each listed control's ref on
+ * the image (the runtime puts an overlay on the page for the instant of the capture and removes
+ * it), `maxWidth` scales the image down to at most that many pixels wide.
+ */
+export interface ScreenshotOptions {
+	marks?: boolean;
+	maxWidth?: number;
+}
 
 /** The most bytes of one captured file Cerea takes from the runtime. */
 export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;

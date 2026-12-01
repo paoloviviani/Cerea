@@ -136,7 +136,18 @@ export function pageExtract(
 	}
 	let text = "";
 	if (opts.mode === "text" || (opts.mode === "auto" && !opts.whole)) {
-		text = txt(root).slice(0, opts.maxText * 2);
+		// A field's text is its value (a textarea's innerText is only what it started with), never a
+		// password's or a hidden field's.
+		const field = root as HTMLInputElement;
+		const tag = root.tagName.toLowerCase();
+		const type = tag === "input" ? (field.type || "text").toLowerCase() : "";
+		text =
+			tag === "textarea" ||
+			tag === "select" ||
+			(tag === "input" && !["password", "hidden", "file"].includes(type))
+				? String(field.value ?? "")
+				: txt(root);
+		text = text.slice(0, opts.maxText * 2);
 	}
 	return { tables, lists, text, rootTag: root.tagName.toLowerCase() };
 }
@@ -178,4 +189,93 @@ export function shapeExtract(
 	});
 	const text = wantText ? cleanMultiline(raw.text, opts.maxText) : "";
 	return { tables, lists, ...(text ? { text } : {}) };
+}
+
+// ---- query ---------------------------------------------------------------------------------
+
+export interface RawQuery {
+	error?: string;
+	total: number;
+	matches: Array<{
+		tag: string;
+		text: string;
+		value?: string;
+		valueLength?: number;
+		attrs: Record<string, string>;
+		visible: boolean;
+		box: { x: number; y: number; width: number; height: number };
+	}>;
+}
+
+/**
+ * Runs in the page: `querySelectorAll` on a selector and a plain description of each match. Fixed
+ * code, so the page runs nothing of a caller's; a selector that does not parse is an error. Never
+ * a password's value, and never a hidden field's (a page's tokens live there). Self-contained: it
+ * is serialised into the page.
+ */
+export function pageQuery(args: { selector: string; limit: number }): RawQuery {
+	let list: Element[];
+	try {
+		list = Array.from(document.querySelectorAll(args.selector));
+	} catch (err) {
+		return { error: String((err as Error).message ?? err), total: 0, matches: [] };
+	}
+	const KEEP = [
+		"href",
+		"name",
+		"type",
+		"id",
+		"title",
+		"placeholder",
+		"role",
+		"maxlength",
+		"for",
+		"alt",
+		"src",
+	];
+	const matches = list.slice(0, args.limit).map((el) => {
+		const tag = el.tagName.toLowerCase();
+		const control = el as HTMLInputElement;
+		const type = tag === "input" ? (control.type || "text").toLowerCase() : "";
+		const isField =
+			tag === "textarea" ||
+			tag === "select" ||
+			(tag === "input" && !["password", "hidden", "file"].includes(type));
+		const attrs: Record<string, string> = {};
+		for (const name of KEEP) {
+			const v = el.getAttribute(name);
+			if (v !== null) attrs[name] = v.slice(0, 300);
+		}
+		let aria = 0;
+		for (const a of Array.from(el.attributes)) {
+			if (a.name.startsWith("aria-") && aria < 12) {
+				attrs[a.name] = a.value.slice(0, 300);
+				aria += 1;
+			}
+		}
+		for (const flag of ["disabled", "readonly", "required", "checked"]) {
+			if (el.hasAttribute(flag)) attrs[flag] = "true";
+		}
+		const r = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		const value = isField ? String(control.value ?? "") : undefined;
+		return {
+			tag,
+			text: ((el as HTMLElement).innerText ?? el.textContent ?? "")
+				.replace(/\s+/g, " ")
+				.trim()
+				.slice(0, 500),
+			...(value !== undefined ? { value: value.slice(0, 2000), valueLength: value.length } : {}),
+			attrs,
+			visible:
+				r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none",
+			box: {
+				x: Math.round(r.x),
+				y: Math.round(r.y),
+				width: Math.round(r.width),
+				height: Math.round(r.height),
+			},
+		};
+	});
+	return { total: list.length, matches };
 }

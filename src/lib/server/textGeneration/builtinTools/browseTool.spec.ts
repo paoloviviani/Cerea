@@ -157,11 +157,45 @@ describe("browse: the chat model's tool", () => {
 		);
 		expect("resultText" in out).toBe(true);
 		const body = JSON.parse((out as { resultText: string }).resultText);
-		expect(body).toEqual({
+		expect(body).toMatchObject({
 			result: "The cart total is €120.",
 			data: { total: 120 },
 			final_url: "https://shop.example.com/cart",
 		});
+		// What the browser did comes from its own records, apart from the agent's report.
+		expect(body.trace).toMatchObject({
+			total: 1,
+			failed: 0,
+			omitted: 0,
+			steps: [
+				{
+					n: 1,
+					action: "navigate",
+					detail: "https://shop.example.com/cart",
+					ok: true,
+					title: "Your cart",
+					url: "https://shop.example.com/cart",
+				},
+			],
+		});
+	});
+
+	it("says what a valid output_schema looks like when the caller's is not an object", async () => {
+		const t = build({ script: [answerTurn("x")] });
+		const out = await t.tool.execute({ goal: "read the cart total", output_schema: "{}" }, t.ctx);
+		expect("error" in out).toBe(true);
+		const message = (out as { error: string }).error;
+		expect(message).toContain("must be a JSON Schema object");
+		expect(message).toContain('{"type":"object","properties":');
+		const array = await t.tool.execute({ goal: "read the cart total", output_schema: [] }, t.ctx);
+		expect((array as { error: string }).error).toBe(message);
+	});
+
+	it("tells the chat model to check the summary against the trace", () => {
+		const t = build({ script: [] });
+		const description = t.tool.definition.function.description ?? "";
+		expect(description).toContain("`trace`");
+		expect(description).toContain("trust the trace");
 	});
 
 	it("streams a card that ends done, with the steps it took", async () => {

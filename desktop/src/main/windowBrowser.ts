@@ -29,6 +29,7 @@ export const RUNTIME_TOOLS = [
 	"diff",
 	"act",
 	"extract",
+	"query",
 	"screenshot",
 	"download",
 	"tabs",

@@ -9,10 +9,8 @@
  * offered for those. Pasting is left out too, as it puts the user's clipboard into the page.
  */
 
-import { createHash } from "node:crypto";
 import type { BrowserAction, SnapshotElement } from "./contract";
-import { normalizeKey, normalizeName, type Classification } from "./classifier";
-import { sanitizeText } from "./sanitize";
+import { normalizeKey, type Classification } from "./classifier";
 
 const MODIFIER_NAMES: Record<string, string> = {
 	control: "control",
@@ -49,18 +47,9 @@ function chordOf(raw: string): string | undefined {
 export function scopeKey(
 	action: BrowserAction,
 	classification: Classification,
-	element?: SnapshotElement
+	_element?: SnapshotElement
 ): string | undefined {
 	if (classification.class !== "commit") return undefined;
-	if (action.type === "click" && classification.reason === "unclassified") {
-		// Only a control that is a bare symbol ("+", "⋯"): a button named in another script
-		// ("Оплатить", "購入する") could be anything, and is asked about each time. The key names
-		// the control, so one allowance is for that one symbol.
-		if (!element) return undefined;
-		const text = sanitizeText(element.name.trim() ? element.name : (element.hint ?? "")).trim();
-		if (!text || /\p{L}/u.test(text)) return undefined;
-		return `click:unclassified:${createHash("sha256").update(normalizeName(text)).digest("hex").slice(0, 16)}`;
-	}
 	if (action.type === "press" && classification.reason === "unknown-element") {
 		const { kind } = normalizeKey(action.key);
 		// Enter or Space with nothing named acts on whatever has focus: it may submit. Only a key

@@ -24,6 +24,7 @@ async function exercise(client: Client, fx: Fixtures) {
 		"end_task",
 		"extract",
 		"open",
+		"query",
 		"resume",
 		"screenshot",
 		"snapshot",
@@ -100,7 +101,7 @@ describe("MCP over stdio", () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	it("serves the six tools, as JSON and as an image", async () => {
+	it("serves the tools, as JSON and as an image", async () => {
 		await writeFile(join(dir, "key"), TEST_KEY, { mode: 0o600 });
 		const client = new Client({ name: "test", version: "0" });
 		const args = [

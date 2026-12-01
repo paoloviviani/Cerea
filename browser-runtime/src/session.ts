@@ -22,6 +22,7 @@ import {
 	type ElementHandle,
 	type Locator,
 	type Page,
+	type Request,
 } from "playwright-core";
 import { watchControl, type Watch } from "./controlWatch.ts";
 import {
@@ -49,18 +50,35 @@ import {
 	type ResumeResult,
 	type Tab,
 	type ExtractResult,
+	type QueryResult,
 	type Snapshot,
 	type SnapshotElement,
 } from "./contract.ts";
 import { blockedLine, classifyBlocked, pageFacts, type PageFacts } from "./blocked.ts";
 import { OwnedTabs } from "./ownedTabs.ts";
 import { ToolError } from "./errors.ts";
-import { pageExtract, shapeExtract, type ExtractOptions, type RawExtract } from "./extract.ts";
+import {
+	pageExtract,
+	pageQuery,
+	shapeExtract,
+	type ExtractOptions,
+	type RawExtract,
+	type RawQuery,
+} from "./extract.ts";
 import { playwrightKey } from "./keys.ts";
+import {
+	CLICKABLE_REF,
+	collectClickables,
+	placeClickables,
+	refsFor,
+	type ClickableInfo,
+} from "./clickables.ts";
+import { decodeJpeg, markScreenshot, markable, type MarkBox } from "./marks.ts";
 import { clean, safeFileName } from "./sanitize.ts";
 import {
 	collapse,
 	fit,
+	isInteractive,
 	layout,
 	render,
 	toElement,
@@ -86,6 +104,8 @@ export interface SessionOptions {
 	stateDir?: string;
 	/** How long one action may run before the batch gives up on it (default 30 s). */
 	actionBudgetMs?: number;
+	/** The most a settle waits for a page to rest (default 8 s). */
+	settleCapMs?: number;
 	/** Use an installed browser instead of the bundled Chromium: "chrome". */
 	channel?: string;
 	/** A small random pause between actions and between batches; off when absent. */
@@ -132,6 +152,9 @@ export interface SessionOptions {
 
 export const DEFAULT_MAX_SNAPSHOT_CHARS = 9_000;
 const ACTION_TIMEOUT_MS = 5_000;
+const SETTLE_QUIET_MS = 250;
+const MAX_MARKS = 80;
+const SETTLE_CAP_MS = 8_000;
 const NAVIGATION_TIMEOUT_MS = 20_000;
 /** How long a failed action's page may stay silent before it counts as stuck and is dropped. */
 const PROBE_MS = 8_000;
@@ -495,7 +518,7 @@ function pageMeta(el: Element): DomMeta {
 		...(control.disabled || el.getAttribute("aria-disabled") === "true" ? { disabled: true } : {}),
 		...(anchor ? { href: anchor.getAttribute("href") ?? undefined } : {}),
 		...(type !== "password" && "value" in control && typeof control.value === "string"
-			? { value: control.value.slice(0, 500) }
+			? { value: control.value.slice(0, 500), valueLength: control.value.length }
 			: {}),
 	};
 }
@@ -668,6 +691,9 @@ export class BrowserSession {
 	/** Set only in connect mode: the connection to the browser that something else owns. */
 	private cdpBrowser?: Browser;
 	private active?: Page;
+	private inflight = new WeakMap<Page, { open: number; last: number }>();
+	/** The clickables the last snapshot listed (`c1`, ...): what each ref was, to refuse a stale one. */
+	private clickables?: { page: Page; items: Array<{ ref: string; text: string }> };
 	/** The pages this runtime opened for the task. Tabs it did not open are never used or touched. */
 	private readonly taskPages = new Set<Page>();
 	private idleTimer?: NodeJS.Timeout;
@@ -1307,6 +1333,21 @@ export class BrowserSession {
 				void page.goto(START_URL, { waitUntil: "commit", timeout: 5000 }).catch(() => {});
 			}
 		}
+		// Requests in flight per page, so a settle can wait for a slow single-page app to finish.
+		const track = (request: Request, delta: 1 | -1) => {
+			try {
+				if (["websocket", "eventsource", "media"].includes(request.resourceType())) return;
+				const page = request.frame().page();
+				if (!page) return;
+				const now = this.inflight.get(page) ?? { open: 0, last: Date.now() };
+				this.inflight.set(page, { open: Math.max(0, now.open + delta), last: Date.now() });
+			} catch {
+				// A request of a worker has no page: nothing to wait for.
+			}
+		};
+		context.on("request", (request) => track(request, 1));
+		context.on("requestfinished", (request) => track(request, -1));
+		context.on("requestfailed", (request) => track(request, -1));
 		context.on("response", (response) => {
 			const headers = response.headers();
 			const type = headers["content-type"];
@@ -1686,6 +1727,20 @@ export class BrowserSession {
 		}
 	}
 
+	/**
+	 * The aria tree plus the inline click targets it leaves out (see `clickables.ts`), and the
+	 * registry that lets a `c<N>` ref be checked at act time.
+	 */
+	private async modelWithClickables(page: Page): Promise<AriaNode[]> {
+		const roots = await this.model(page);
+		const found = await page.evaluate(collectClickables, undefined).then(
+			(x) => x as ClickableInfo[],
+			() => [] as ClickableInfo[]
+		);
+		this.clickables = { page, items: placeClickables(roots, found, isInteractive) };
+		return roots;
+	}
+
 	/** The DOM facts for each ref; a ref whose facts could not be read is in `failed`. */
 	private async fetchMeta(
 		page: Page,
@@ -1697,6 +1752,11 @@ export class BrowserSession {
 		const worker = async () => {
 			while (next < refs.length) {
 				const ref = refs[next++];
+				// A clickable (`c<N>`) is a plain element with no control facts: nothing to read.
+				if (CLICKABLE_REF.test(ref)) {
+					meta.set(ref, {});
+					continue;
+				}
 				try {
 					meta.set(
 						ref,
@@ -1716,6 +1776,12 @@ export class BrowserSession {
 		const url = page.url();
 		const title = clean(await safeTitle(page), 300);
 		const roots = await this.model(page);
+		// Inline click targets with no role are not in the snapshot: read them from the DOM.
+		const found = await page.evaluate(collectClickables, undefined).then(
+			(x) => x as ClickableInfo[],
+			() => [] as ClickableInfo[]
+		);
+		this.clickables = { page, items: placeClickables(roots, found, isInteractive) };
 		const { children, collapsed } = collapse(roots);
 		const max = this.options.maxSnapshotChars ?? DEFAULT_MAX_SNAPSHOT_CHARS;
 
@@ -2014,6 +2080,10 @@ export class BrowserSession {
 		page: Page,
 		ref: string
 	): Promise<{ element: SnapshotElement; challenge: boolean }> {
+		if (CLICKABLE_REF.test(ref)) {
+			const entry = await this.clickableEntry(page, ref);
+			return { element: { ref, role: "clickable", name: entry.text }, challenge: false };
+		}
 		const node = findNode(await this.model(page), ref);
 		if (!node) {
 			throw new ToolError(
@@ -2025,6 +2095,26 @@ export class BrowserSession {
 			element: toElement(node, { currentUrl: page.url(), meta, unknown: failed }),
 			challenge: meta.get(ref)?.challenge === true,
 		};
+	}
+
+	/**
+	 * The clickable behind a `c<N>` ref, checked against what the snapshot showed: a page that has
+	 * changed since (the element moved or went away) is a stale ref, never a click on something else.
+	 */
+	private async clickableEntry(page: Page, ref: string): Promise<{ text: string; index: number }> {
+		const stale = () =>
+			new ToolError(
+				`The clickable ${ref} is not on this page any more. Refs reset when the page changes: take a new snapshot.`
+			);
+		const known = this.clickables?.page === page ? this.clickables.items : [];
+		const entry = known.find((x) => x.ref === ref);
+		if (!entry) throw stale();
+		const index = Number(ref.slice(1)) - 1;
+		const now = await page
+			.evaluate(collectClickables, undefined)
+			.catch(() => [] as ClickableInfo[]);
+		if (!Array.isArray(now) || now[index]?.text !== entry.text) throw stale();
+		return { text: entry.text, index };
 	}
 
 	async act(actions: BrowserAction[], approvals: ApprovalGrant[] | undefined): Promise<ActResult> {
@@ -2539,12 +2629,52 @@ export class BrowserSession {
 		}
 	}
 
+	/**
+	 * Waits for the page to settle after a navigation or a click: loaded, no request in flight and
+	 * no change to the DOM for a quiet moment, with a cap so a page that never rests (a poll, a
+	 * ticker) does not hold the call. A single-page app that fetches its content after a route
+	 * change is therefore read, and acted on, only once it has shown it. No fixed sleep: a quick page
+	 * costs one quiet window.
+	 */
 	private async settle(page: Page): Promise<void> {
 		await page.waitForLoadState("load", { timeout: 4_000 }).catch(() => {});
-		await sleep(120);
+		const cap = Date.now() + (this.options.settleCapMs ?? SETTLE_CAP_MS);
+		while (Date.now() < cap && !page.isClosed()) {
+			const before = this.inflight.get(page);
+			const mutated = await page
+				.evaluate(
+					(quiet) =>
+						new Promise<boolean>((done) => {
+							let changed = false;
+							const observer = new MutationObserver(() => {
+								changed = true;
+							});
+							observer.observe(document, {
+								subtree: true,
+								childList: true,
+								attributes: true,
+								characterData: true,
+							});
+							setTimeout(() => {
+								observer.disconnect();
+								done(changed);
+							}, quiet);
+						}),
+					SETTLE_QUIET_MS
+				)
+				.catch(() => true);
+			const after = this.inflight.get(page);
+			const busy = (after?.open ?? 0) > 0 || (after?.last ?? 0) !== (before?.last ?? 0);
+			if (!mutated && !busy) return;
+			if (busy && (after?.open ?? 0) > 0) await sleep(50);
+		}
 	}
 
 	private target(page: Page, ref: string): Locator {
+		if (CLICKABLE_REF.test(ref))
+			throw new ToolError(
+				`${ref} is a clickable item: only click works on it. Use a field's own ref to type.`
+			);
 		return page.getByRef(ref);
 	}
 
@@ -2637,6 +2767,16 @@ export class BrowserSession {
 				return `chose ${clean(attach.name, 80)} (${attach.size} bytes) in the file field`;
 			}
 			case "click": {
+				if (CLICKABLE_REF.test(action.ref)) {
+					const { index } = await this.clickableEntry(page, action.ref);
+					const handle = await page.evaluateHandle(collectClickables, index);
+					const el = handle.asElement();
+					if (!el) throw new ToolError(`The clickable ${action.ref} is not on this page any more.`);
+					await el.click({ timeout: ACTION_TIMEOUT_MS });
+					await sleep(150);
+					await this.settle(page);
+					return "clicked";
+				}
 				const target = this.target(page, action.ref);
 				// An option's combobox is found before the click, while the listbox is still open.
 				const combo = await optionCombobox(target);
@@ -2730,7 +2870,7 @@ export class BrowserSession {
 					await sleep(action.ms);
 					return `waited ${action.ms} ms`;
 				}
-				await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+				await this.settle(page);
 				return "waited for the page to settle";
 			}
 			case "navigate": {
@@ -2788,12 +2928,121 @@ export class BrowserSession {
 		return shapeExtract(raw, options, request.ref !== undefined || mode === "text");
 	}
 
+	/** A read-only lookup by CSS selector (see `QueryResult`). */
+	async query(request: { selector: string; limit?: number }): Promise<QueryResult> {
+		const page = this.requirePage();
+		const limit = Math.min(Math.max(request.limit ?? 20, 1), 50);
+		let raw: RawQuery;
+		try {
+			raw = await page.evaluate(pageQuery, { selector: request.selector, limit });
+		} catch (err) {
+			throw new ToolError(`The page could not be queried: ${firstLine(err)}`);
+		}
+		if (raw.error)
+			throw new ToolError(`That is not a valid CSS selector: ${clean(raw.error, 160)}`);
+		const roots = await this.modelWithClickables(page);
+		const matches = raw.matches.map((m) => {
+			const { box, ...rest } = m;
+			return { ...rest, ...refsFor(roots, box) };
+		});
+		return {
+			matches,
+			total: raw.total,
+			...(raw.total > matches.length
+				? { note: `${raw.total - matches.length} more elements matched; narrow the selector.` }
+				: {}),
+		};
+	}
+
+	/** The viewport as an image, scaled down to `maxWidth` pixels when it is wider. */
+	private async captureViewport(
+		page: Page,
+		type: "png" | "jpeg",
+		quality: number | undefined,
+		maxWidth: number | undefined
+	): Promise<Buffer> {
+		const size = await page
+			.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))
+			.catch(() => undefined);
+		if (maxWidth && size && size.w > maxWidth) {
+			try {
+				const cdp = await page.context().newCDPSession(page);
+				try {
+					const shot = await cdp.send("Page.captureScreenshot", {
+						format: type,
+						...(type === "jpeg" ? { quality: quality ?? 70 } : {}),
+						clip: { x: 0, y: 0, width: size.w, height: size.h, scale: maxWidth / size.w },
+					});
+					return Buffer.from(shot.data, "base64");
+				} finally {
+					await cdp.detach().catch(() => {});
+				}
+			} catch {
+				// Fall back to a full-size capture below.
+			}
+		}
+		return page.screenshot({ type, timeout: 8_000, ...(quality ? { quality } : {}) });
+	}
+
+	/**
+	 * The boxes of the controls the snapshot lists, from the runtime's own reading (the aria
+	 * snapshot's boxes), in viewport pixels. Nothing is added to the page.
+	 */
+	private async markBoxes(page: Page): Promise<MarkBox[]> {
+		const roots = await this.modelWithClickables(page);
+		const out: MarkBox[] = [];
+		const walk = (nodes: AriaChild[]) => {
+			for (const n of nodes) {
+				if (typeof n === "string") continue;
+				if (isInteractive(n) && n.ref && n.box && out.length < MAX_MARKS)
+					out.push({ ref: n.ref, box: n.box });
+				if (n.children) walk(n.children);
+			}
+		};
+		walk(roots);
+		return out;
+	}
+
+	/**
+	 * Set-of-marks without touching the page: boxes, a plain screenshot, the boxes again, then the
+	 * labels are drawn on the picture here (`marks.ts`). A control whose box moved between the two
+	 * readings (a page animating or rearranging itself) gets no label, so a label is never on
+	 * something other than the control it names. Boxes off the viewport or with no area get none.
+	 */
+	private async markedViewport(
+		page: Page,
+		quality: number | undefined,
+		maxWidth: number | undefined
+	): Promise<Buffer> {
+		const first = await this.markBoxes(page);
+		const plain = await page.screenshot({
+			type: "jpeg",
+			quality: 90,
+			scale: "css",
+			timeout: 8_000,
+		});
+		const second = new Map((await this.markBoxes(page)).map((m) => [m.ref, m.box]));
+		const same = (a: MarkBox["box"], b: MarkBox["box"] | undefined) =>
+			b !== undefined &&
+			Math.abs(a.x - b.x) <= 2 &&
+			Math.abs(a.y - b.y) <= 2 &&
+			Math.abs(a.width - b.width) <= 2 &&
+			Math.abs(a.height - b.height) <= 2;
+		const stable = first.filter((m) => same(m.box, second.get(m.ref)));
+		const size = decodeJpeg(plain);
+		const marks = stable.filter((m) => markable(m.box, size));
+		return markScreenshot(plain, marks, { maxWidth, quality });
+	}
+
 	async screenshot(request: {
 		ref?: string;
 		format?: "png" | "jpeg";
+		marks?: boolean;
+		maxWidth?: number;
 	}): Promise<{ mime: string; base64: string }> {
 		const page = this.requirePage();
-		const wanted = request.format === "jpeg" ? "jpeg" : "png";
+		// Marked and scaled pictures are for a model: JPEG keeps them small.
+		const wanted = request.format === "jpeg" || request.marks ? "jpeg" : "png";
 		try {
 			const shoot = (type: "png" | "jpeg", quality?: number) =>
 				request.ref
@@ -2802,7 +3051,9 @@ export class BrowserSession {
 							timeout: 5_000,
 							...(quality ? { quality } : {}),
 						})
-					: page.screenshot({ type, timeout: 8_000, ...(quality ? { quality } : {}) });
+					: request.marks
+						? this.markedViewport(page, quality, request.maxWidth)
+						: this.captureViewport(page, type, quality, request.maxWidth);
 			// One result must fit the link: a heavy page makes a PNG of several MB. Re-encode as
 			// JPEG at falling quality (the mime says what came back) until the base64 fits.
 			let type: "png" | "jpeg" = wanted;

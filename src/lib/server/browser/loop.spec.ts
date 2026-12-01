@@ -203,11 +203,21 @@ describe("runBrowseLoop: the ordinary run", () => {
 		});
 		const result = await runBrowseLoop({ goal: "find the cheapest shoe" }, deps);
 
-		expect(result).toEqual({
+		expect(result).toMatchObject({
 			result: "The cheapest shoe is the Blue shoe at €55.",
 			final_url: "https://shop.example.com/search?q=shoes",
 			steps: 2,
 		});
+		// The trace is the runtime's own record of the two actions, each with its target.
+		expect(result.trace).toMatchObject({
+			total: 2,
+			failed: 0,
+			steps: [
+				{ n: 1, action: "fill", target: { role: "textbox" }, detail: "5 characters", ok: true },
+				{ n: 2, action: "click", target: { role: "button" }, ok: true },
+			],
+		});
+		expect(result.trace?.steps[1].url).toBe("https://shop.example.com/search?q=shoes");
 		// The rows came back as rows: no model ran inside the runtime.
 		expect(toolTexts(model.requests[2].messages).join("\n")).toContain(
 			'"headers":["Name","Price"]'
@@ -370,7 +380,7 @@ describe("runBrowseLoop: the ordinary run", () => {
 		const { deps, model } = setup({ script: [answerTurn("ok")] });
 		await runBrowseLoop({ goal: "look around" }, deps);
 		const names = (model.requests[0].tools ?? []).map((t) => t.function.name);
-		expect(names).toEqual(["snapshot", "diff", "act", "extract", "tabs", "download"]);
+		expect(names).toEqual(["snapshot", "diff", "act", "extract", "query", "tabs", "download"]);
 	});
 
 	it("offers screenshots only to a model that sees pictures", async () => {
@@ -736,7 +746,7 @@ describe("runBrowseLoop: budgets", () => {
 		const { deps } = setup({
 			script: [
 				callTurn("act", { actions: [{ type: "scroll", direction: "down" }] }, 60_000),
-				callTurn("act", { actions: [{ type: "scroll", direction: "down" }] }, 60_000),
+				callTurn("act", { actions: [{ type: "scroll", direction: "down" }] }, 120_000),
 				answerTurn("partial", 10),
 			],
 			deps: { budgets: { ...budgets, maxTokens: 100_000 } },
@@ -744,6 +754,21 @@ describe("runBrowseLoop: budgets", () => {
 		const result = await runBrowseLoop({ goal: "find the thing" }, deps);
 		expect(result.stopped_reason).toBe("max_tokens");
 		expect(result.steps).toBe(2);
+	});
+
+	it("counts what the task read, not the conversation again at every round", async () => {
+		// Each call's total includes everything sent before: a 60k conversation that grows by
+		// 1k a round has read 70k after ten rounds, not 600k.
+		const turns = Array.from({ length: 10 }, (_, i) =>
+			callTurn("act", { actions: [{ type: "scroll", direction: "down" }] }, 60_000 + i * 1_000)
+		);
+		const { deps } = setup({
+			script: [...turns, answerTurn("done", 70_000)],
+			deps: { budgets: { ...budgets, maxSteps: 50, maxTokens: 100_000 } },
+		});
+		const result = await runBrowseLoop({ goal: "read a long field" }, deps);
+		expect(result.stopped_reason).toBeUndefined();
+		expect(result.result).toBe("done");
 	});
 
 	it("stops at the time budget, without counting the wait for an approval", async () => {
@@ -1671,169 +1696,6 @@ describe("N1 and N2: no stepping stone, no Enter around the click rules", () => 
 	});
 });
 
-describe("allow on this site for this chat (ADR 0116 section 4)", () => {
-	const icons: FakePage = {
-		id: "icons",
-		url: "https://shop.example.com/icons",
-		title: "Icons",
-		elements: [
-			{ ref: "e1", role: "button", name: "+" },
-			{ ref: "e2", role: "button", name: "Pay €120" },
-			{ ref: "e3", role: "textbox", name: "Notes" },
-			{ ref: "e4", role: "button", name: "Оплатить" },
-		],
-	};
-	const partnerIcons: FakePage = {
-		id: "partner-icons",
-		url: "https://partner.test/icons",
-		title: "Partner icons",
-		elements: [{ ref: "e1", role: "button", name: "+" }],
-	};
-	const memoryScopes = () => {
-		const keys = new Set<string>();
-		return {
-			keys,
-			scopes: {
-				has: async (k: string) => keys.has(k),
-				add: async (k: string) => void keys.add(k),
-			},
-		};
-	};
-	const allowSite = (asks: ApprovalAsk[]): Approver => {
-		return async (ask) => {
-			asks.push(ask);
-			return {
-				verdict: "approved",
-				id: `a${asks.length}`,
-				scope: ask.siteScope ? "site" : undefined,
-			};
-		};
-	};
-	const click = (ref: string) => callTurn("act", { actions: [{ type: "click", ref }] });
-	const run = async (script: ScriptedTurn[], deps: Partial<LoopDeps>, approve: Approver) => {
-		const runtime = withPages([icons, partnerIcons], "icons");
-		const { deps: base } = setup({ script, approver: approve, deps });
-		const result = await runBrowseLoop({ goal: "click the icons" }, { ...base, runtime });
-		return { runtime, result };
-	};
-
-	it("offers the site scope for an unreadable button, then does not ask again on that site", async () => {
-		const asks: ApprovalAsk[] = [];
-		const m = memoryScopes();
-		const { runtime } = await run(
-			[click("e1"), click("e1"), answerTurn("done")],
-			{ scopes: m.scopes },
-			allowSite(asks)
-		);
-		expect(asks).toHaveLength(1);
-		expect(asks[0].siteScope).toBe(true);
-		expect([...m.keys]).toEqual([
-			expect.stringMatching(/^https:\/\/shop\.example\.com\|click:unclassified:[0-9a-f]{16}$/),
-		]);
-		// Both clicks ran: the second under a grant of its own that the runtime checked.
-		expect(runtime.performed.map((a) => a.type)).toEqual(["click", "click"]);
-	});
-
-	it("a single approval is not remembered", async () => {
-		const asks: ApprovalAsk[] = [];
-		const m = memoryScopes();
-		await run([click("e1"), click("e1"), answerTurn("done")], { scopes: m.scopes }, async (ask) => {
-			asks.push(ask);
-			return { verdict: "approved", id: `a${asks.length}` };
-		});
-		expect(asks).toHaveLength(2);
-		expect(m.keys.size).toBe(0);
-	});
-
-	it("never offers it for a hard commit, and asks every time", async () => {
-		const asks: ApprovalAsk[] = [];
-		const m = memoryScopes();
-		await run(
-			[click("e2"), click("e2"), answerTurn("done")],
-			{ scopes: m.scopes },
-			allowSite(asks)
-		);
-		expect(asks).toHaveLength(2);
-		expect(asks.every((a) => a.siteScope !== true)).toBe(true);
-		expect(m.keys.size).toBe(0);
-	});
-
-	it("never offers it for a paste, or for Enter with no target", async () => {
-		const asks: ApprovalAsk[] = [];
-		await run(
-			[
-				callTurn("act", { actions: [{ type: "press", key: "Control+v" }] }),
-				callTurn("act", { actions: [{ type: "press", key: "Enter" }] }),
-				answerTurn("done"),
-			],
-			{ scopes: memoryScopes().scopes },
-			allowSite(asks)
-		);
-		expect(asks).toHaveLength(2);
-		expect(asks.every((a) => a.siteScope !== true)).toBe(true);
-	});
-
-	it("offers it for a key the browser does not know, per key", async () => {
-		const asks: ApprovalAsk[] = [];
-		const m = memoryScopes();
-		await run(
-			[
-				callTurn("act", { actions: [{ type: "press", key: "F5" }] }),
-				callTurn("act", { actions: [{ type: "press", key: "F5" }] }),
-				callTurn("act", { actions: [{ type: "press", key: "F6" }] }),
-				answerTurn("done"),
-			],
-			{ scopes: m.scopes },
-			allowSite(asks)
-		);
-		expect(asks.map((a) => a.siteScope)).toEqual([true, true]);
-		expect([...m.keys]).toEqual([
-			"https://shop.example.com|press:f5",
-			"https://shop.example.com|press:f6",
-		]);
-	});
-
-	it("never offers it for a button named in another script", async () => {
-		const asks: ApprovalAsk[] = [];
-		await run(
-			[click("e4"), click("e4"), answerTurn("done")],
-			{ scopes: memoryScopes().scopes },
-			allowSite(asks)
-		);
-		expect(asks).toHaveLength(2);
-		expect(asks.every((a) => a.siteScope !== true)).toBe(true);
-	});
-
-	it("asks again on another site", async () => {
-		const asks: ApprovalAsk[] = [];
-		const m = memoryScopes();
-		await run([click("e1"), answerTurn("done")], { scopes: m.scopes }, allowSite([]));
-		expect(m.keys.size).toBe(1);
-		const runtime = withPages([icons, partnerIcons], "partner-icons");
-		const { deps } = setup({
-			script: [click("e1"), answerTurn("done")],
-			approver: allowSite(asks),
-			deps: { scopes: m.scopes, rules: { allow: [], deny: [] } },
-		});
-		await runBrowseLoop({ goal: "click" }, { ...deps, runtime });
-		expect(asks).toHaveLength(1);
-		expect(asks[0].siteScope).toBe(true);
-	});
-
-	it("is never used in an unattended run", async () => {
-		const has = vi.fn(async () => true);
-		const asks: ApprovalAsk[] = [];
-		const { runtime } = await run(
-			[click("e1"), answerTurn("stopped")],
-			{ unattended: true, scopes: { has, add: async () => undefined } },
-			allowSite(asks)
-		);
-		expect(has).not.toHaveBeenCalled();
-		expect(asks).toHaveLength(0);
-		expect(runtime.performed).toHaveLength(0);
-	});
-});
-
 describe("a task after another one on the same runtime", () => {
 	it("starts with end_task({keep: true}) before its first snapshot, unless it resumes a page", async () => {
 		const a = setup({ script: [answerTurn("done")] });
@@ -2453,5 +2315,125 @@ describe("runBrowseLoop: uploads", () => {
 		await runBrowseLoop({ goal: "attach" }, deps);
 		expect(ap.asks).toEqual([]);
 		expect(runtime.uploaded).toEqual([]);
+	});
+});
+
+describe("runBrowseLoop: a cut leaves a specific, checkable record", () => {
+	const click = (ref: string) => callTurn("act", { actions: [{ type: "click", ref }] });
+
+	it("records the failing step and the reason when the desktop link drops mid-act", async () => {
+		const { deps, runtime } = setup({
+			script: [callTurn("snapshot", {}), click("e1"), answerTurn("never")],
+		});
+		// The link to the app's browser panel ends while the action is in flight.
+		runtime.failNext.act = new BrowserRuntimeError(
+			"The browser in this app is gone (the window was closed).",
+			"unavailable",
+			"window_gone"
+		);
+		const result = await runBrowseLoop({ goal: "click the search box" }, deps);
+		expect(result.stopped_reason).toBe("runtime_error");
+		expect(result.stop_detail).toBe("window_gone");
+		expect(result.trace).toMatchObject({
+			total: 1,
+			failed: 1,
+			steps: [{ action: "click", ok: false, result: expect.stringContaining("is gone") }],
+		});
+	});
+
+	it("keeps the trace when the user stops the turn in the middle of an action", async () => {
+		const controller = new AbortController();
+		const { deps, runtime } = setup({
+			script: [callTurn("snapshot", {}), click("e1"), answerTurn("never")],
+			deps: { signal: controller.signal },
+		});
+		const act = runtime.act.bind(runtime);
+		runtime.act = async (...args) => {
+			const out = await act(...args);
+			controller.abort();
+			return out;
+		};
+		const result = await runBrowseLoop({ goal: "click the search box" }, deps);
+		expect(result.stopped_reason).toBe("aborted");
+		expect(result.trace?.steps.map((s) => [s.action, s.ok])).toEqual([["click", true]]);
+	});
+
+	it("keeps the trace when the time limit is reached", async () => {
+		let clock = 0;
+		const { deps } = setup({
+			script: [
+				click("e1"),
+				(request) => {
+					clock += 400_000; // a slow model: the 300 s budget is gone
+					return request.tools ? callTurn("snapshot", {}) : answerTurn("partial");
+				},
+				callTurn("snapshot", {}),
+				answerTurn("partial"),
+			],
+			deps: { now: () => clock },
+		});
+		const result = await runBrowseLoop({ goal: "click" }, deps);
+		expect(result.stopped_reason).toBe("max_time");
+		expect(result.trace?.total).toBe(1);
+	});
+
+	it("budgets the trace: the last steps and counts", async () => {
+		const turns = Array.from({ length: 15 }, () =>
+			callTurn("act", { actions: [{ type: "scroll", direction: "down" }] })
+		);
+		const { deps } = setup({
+			script: [...turns, answerTurn("done")],
+			deps: { budgets: { ...budgets, maxSteps: 40 } },
+		});
+		const result = await runBrowseLoop({ goal: "scroll" }, deps);
+		expect(result.trace).toMatchObject({ total: 15, failed: 0, omitted: 3 });
+		expect(result.trace?.steps).toHaveLength(12);
+		expect(result.trace?.steps[0].n).toBe(4);
+	});
+});
+
+describe("runBrowseLoop: pictures and lookups", () => {
+	it("gives a vision model one marked screenshot per round and drops the older one", async () => {
+		const { deps, runtime, model } = setup({
+			script: [
+				callTurn("snapshot", {}),
+				callTurn("act", { actions: [{ type: "scroll", direction: "down" }] }),
+				answerTurn("done"),
+			],
+			deps: { vision: true },
+		});
+		await runBrowseLoop({ goal: "look" }, deps);
+		const shots = runtime.calls.filter((c) => c.tool === "screenshot");
+		expect(shots.length).toBeGreaterThanOrEqual(2);
+		expect(shots[0].args).toMatchObject({ marks: true, maxWidth: 1280 });
+		const last = model.requests[model.requests.length - 1].messages;
+		const withImage = last.filter(
+			(m) => Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")
+		);
+		expect(withImage).toHaveLength(1);
+		expect(JSON.stringify(last)).toContain("an earlier screenshot was removed");
+	});
+
+	it("takes no screenshots for a model without vision", async () => {
+		const { deps, runtime } = setup({
+			script: [callTurn("snapshot", {}), answerTurn("done")],
+		});
+		await runBrowseLoop({ goal: "look" }, deps);
+		expect(runtime.calls.some((c) => c.tool === "screenshot")).toBe(false);
+	});
+
+	it("reads elements with query and offers the tool", async () => {
+		const { deps, runtime, model } = setup({
+			script: [callTurn("query", { selector: "textarea" }), answerTurn("done")],
+		});
+		(runtime as unknown as { current: { query?: unknown } }).current.query = () => ({
+			total: 1,
+			matches: [
+				{ tag: "textarea", value: "x".repeat(900), valueLength: 900, attrs: {}, ref: "e1" },
+			],
+		});
+		await runBrowseLoop({ goal: "read" }, deps);
+		expect(runtime.calls.some((c) => c.tool === "query")).toBe(true);
+		expect(toolTexts(model.requests[1].messages).join("\n")).toContain("x".repeat(900));
 	});
 });

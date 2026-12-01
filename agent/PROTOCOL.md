@@ -510,8 +510,8 @@ between turns and closes it after 10 idle minutes of its own.
 ### 10.7 The browser runtime (ADR 0116)
 
 A machine can offer a browser to Cerea's `browse` tool as a local MCP server named
-`cerea-browser` (§10.1). It is never listed among the user's connectors. Its six tools
-(`snapshot`, `diff`, `act`, `extract`, `screenshot`, `download`) and their arguments and results
+`cerea-browser` (§10.1). It is never listed among the user's connectors. Its tools
+(`snapshot`, `diff`, `act`, `extract`, `query`, `screenshot`, `download`) and their arguments and results
 are defined by `src/lib/server/browser/contract.ts`, which is the contract.
 
 **Approval grants.** `act` refuses a commit-class action (submitting a form, a pay/send/delete
