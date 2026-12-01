@@ -420,7 +420,8 @@ jobs:
           sbom: false
       - name: Smoke test
         run: |
-          docker run --rm -e WANT_GALOPIN="${{ steps.ver.outputs.v }}" galopin-hosted:smoke bash -ec '
+          # The image's entrypoint starts an environment (seed, enrol, run): bypass it to inspect the image.
+          docker run --rm --entrypoint bash -e WANT_GALOPIN="${{ steps.ver.outputs.v }}" galopin-hosted:smoke -ec '
             [ "$(galopin version)" = "$WANT_GALOPIN" ]
             opencode --version; node -v; git --version; gh --version | head -1; uv --version
             [ "$(id -u)" = 1000 ]
