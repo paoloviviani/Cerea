@@ -226,6 +226,12 @@ type Backend struct {
 	// model list in the first moments after this is "not loaded yet", not "none".
 	healthyAt atomic.Int64 // unix nanos
 
+	// port is the port opencode serve is told to bind. It is cfg.Port when the
+	// caller set one, otherwise a picked free port that the supervisor
+	// replaces when opencode cannot bind it (autoPort).
+	port     atomic.Int32
+	autoPort bool
+
 	// usageMu/sessionUsage remembers each session's latest Usage as it's
 	// observed on the event stream (opencode's own session object carries
 	// no usage field, only assistant messages do), so session.get/list can
@@ -297,6 +303,7 @@ func New(cfg Config) *Backend {
 		commandMarkers:   map[string]backend.MessageCommand{},
 	}
 	b.asm.isPreface = b.isPreface
+	b.port.Store(int32(cfg.Port))
 	return b
 }
 
@@ -317,6 +324,15 @@ func (b *Backend) lifecycleContext() (context.Context, bool) {
 	return b.lifecycle, true
 }
 
+// pickPort is how Start and the supervisor choose a port; a var so a test can
+// make the pick collide the way a real one does.
+var pickPort = pickFreePort
+
+// pickFreePort asks the kernel for a free loopback port. The port is free only
+// at the moment it is returned: anything on the box may take it before
+// opencode binds it (including this process's own outbound connections, whose
+// source ports come from the same range), which is why the supervisor picks
+// again when opencode dies before it ever served.
 func pickFreePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -384,11 +400,12 @@ func (b *Backend) Start(ctx context.Context) error {
 		return err
 	}
 	if b.cfg.Port == 0 {
-		port, err := pickFreePort()
+		port, err := pickPort()
 		if err != nil {
 			return fmt.Errorf("opencode: picking a port: %w", err)
 		}
-		b.cfg.Port = port
+		b.port.Store(int32(port))
+		b.autoPort = true
 	}
 	if b.cfg.Password == "" {
 		pw, err := randomHex(16)
@@ -426,7 +443,7 @@ func (b *Backend) Start(ctx context.Context) error {
 }
 
 func (b *Backend) baseURL() string {
-	return fmt.Sprintf("http://%s:%d", b.cfg.Hostname, b.cfg.Port)
+	return fmt.Sprintf("http://%s:%d", b.cfg.Hostname, b.port.Load())
 }
 
 // fileExecutable reports whether stat succeeds and any executable bit is
@@ -450,6 +467,7 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 			return
 		default:
 		}
+		startedAt := time.Now()
 		err := b.runOnce(ctx)
 		select {
 		case <-ctx.Done():
@@ -469,6 +487,16 @@ func (b *Backend) superviseLoop(ctx context.Context) {
 			delay = restartMinDelay
 			first = false
 			continue
+		}
+		if b.autoPort && b.healthyAt.Load() < startedAt.UnixNano() {
+			// It died without ever answering. The usual cause is a port that
+			// was free when picked and is taken now (opencode exits 1 on
+			// EADDRINUSE, and would on every retry of the same port), so
+			// ask for another.
+			if port, perr := pickPort(); perr == nil && int32(port) != b.port.Load() {
+				b.cfg.Logf("opencode: port %d may be taken, trying %d", b.port.Load(), port)
+				b.port.Store(int32(port))
+			}
 		}
 		if !first {
 			b.cfg.Logf("opencode: exited (%v), restarting in %s", err, delay)
@@ -583,7 +611,7 @@ func childEnv(cfg Config, patch map[string]any) ([]string, error) {
 func (b *Backend) runOnce(ctx context.Context) error {
 	// 2.x has no --pure: OPENCODE_DISABLE_PROJECT_CONFIG (set by childEnv) is
 	// the one switch, and it also keeps a repo's .opencode/plugins from loading.
-	args := []string{"serve", "--hostname", b.cfg.Hostname, "--port", fmt.Sprint(b.cfg.Port)}
+	args := []string{"serve", "--hostname", b.cfg.Hostname, "--port", fmt.Sprint(b.port.Load())}
 	cmd := exec.Command(b.cfg.Bin, args...)
 	b.perm.floorMu.Lock()
 	patch := b.perm.floorPatch
@@ -641,8 +669,10 @@ func stripChildSwitches(env []string) []string {
 
 func (b *Backend) waitHealthy(ctx context.Context, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	url := b.baseURL() + "/api/info"
 	for {
+		// Read the port each time: the supervisor swaps it when opencode
+		// could not bind the one it was given.
+		url := b.baseURL() + "/api/info"
 		// Each attempt gets its own short deadline, not the caller's whole
 		// timeout: a single hung connection attempt (found live — a request
 		// that never completed even though the server answered a fresh curl
