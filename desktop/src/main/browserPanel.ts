@@ -17,6 +17,7 @@ import {
 import type { DownloadEvent, Json, PageTarget, TargetHost } from "./cdpBridge.ts";
 import type { Control } from "./control.ts";
 import { guardPanel } from "./navGuard.ts";
+import { withoutElectronToken } from "./panelUserAgent.ts";
 import { RateLimit } from "./rateLimit.ts";
 import type { BrowserState } from "../shared/ipc.ts";
 
@@ -180,6 +181,10 @@ export class BrowserPanel implements TargetHost {
 		private readonly focusChat: () => void = () => {}
 	) {
 		const ses = session.fromPartition(partition);
+		// Session level, so every tab and popup of the panel (navigator.userAgent and the header
+		// of its requests) says the same; the Cerea window's own session keeps Electron's default.
+		// No accept-languages argument: the app sets none today, and leaving it out keeps them.
+		ses.setUserAgent(withoutElectronToken(ses.getUserAgent()));
 		// A page in the panel asks for nothing: no camera, location, notifications, clipboard read.
 		ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
 		ses.setPermissionCheckHandler(() => false);

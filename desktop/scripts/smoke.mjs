@@ -31,6 +31,8 @@ import { createRequire } from "node:module";
 
 const SMOKE_WINDOW = "smokewindow".padEnd(32, "0");
 const smokeStates = [];
+const uaHeaders = [];
+const uaReports = [];
 const upWaiters = new Map();
 const downWaiters = [];
 const downQueue = [];
@@ -96,7 +98,22 @@ const fake = http.createServer((req, res) => {
 		);
 	else if (req.url === "/manifest.webmanifest")
 		send("application/manifest+json", JSON.stringify({ name: "Smoke Cerea", icons: [] }));
-	else if (req.url === "/smoke/state" && req.method === "POST") {
+	else if (req.url?.startsWith("/ua-probe")) {
+		// What the panel's pages and requests say about the browser: the header here, navigator.userAgent
+		// as the page reports it to /smoke/ua.
+		uaHeaders.push({ url: req.url, header: req.headers["user-agent"] ?? "" });
+		send(
+			"text/html",
+			`<!doctype html><title>UA probe</title><script>
+fetch('/smoke/ua', { method: 'POST', body: JSON.stringify({ url: location.pathname + location.search, ua: navigator.userAgent }) }).then(() => { if (location.search === '?popup') window.close(); });
+if (location.search === '?opener') window.open('/ua-probe?popup', '_blank');
+</script>`
+		);
+	} else if (req.url === "/smoke/ua" && req.method === "POST") {
+		let body = "";
+		req.on("data", (c) => (body += c));
+		req.on("end", () => (uaReports.push(JSON.parse(body)), res.end("ok")));
+	} else if (req.url === "/smoke/state" && req.method === "POST") {
 		let body = "";
 		req.on("data", (c) => (body += c));
 		req.on("end", () => (smokeStates.push(JSON.parse(body)), res.end("ok")));
@@ -564,6 +581,25 @@ try {
 		const inPanel = smokeStates.find((x) => x.path === "/in-the-panel");
 		assert.ok(inPanel, "the page loaded in the panel reported");
 		assert.equal(inPanel.exposed, false, "the panel's page, even on Cerea's origin, has no bridge");
+		// The panel's user agent: ours and the engine's, without the framework's token (the page, its
+		// popup and the requests of both). The Cerea window's own session is not touched.
+		const ua = await serverCall("s7b", "act", {
+			actions: [{ type: "navigate", url: `${address}/ua-probe?opener` }],
+		});
+		assert.ok(!ua.error, JSON.stringify(ua));
+		for (let i = 0; i < 50 && uaReports.length < 2; i++)
+			await new Promise((r) => setTimeout(r, 200));
+		assert.equal(uaReports.length, 2, "the panel page and its popup both reported a user agent");
+		assert.equal(uaHeaders.length, 2, "and both requests reached the server");
+		for (const v of [...uaReports.map((r) => r.ua), ...uaHeaders.map((h) => h.header)]) {
+			assert.match(v, /cerea-desktop\//, `the panel names the app: ${v}`);
+			assert.match(v, /Chrome\//, `and the engine: ${v}`);
+			assert.doesNotMatch(v, /Electron\//, `and not the framework: ${v}`);
+		}
+		assert.equal(uaReports[0].ua, uaHeaders[0].header, "navigator.userAgent equals the header");
+		step(
+			"the panel's user agent (page, popup and request header) names cerea-desktop and Chrome, not Electron"
+		);
 		await serverCall("s8", "end_task", {});
 		// #377's focus rule holds for the window runtime too (same bridge): with the panel hidden,
 		// Page.bringToFront is refused
