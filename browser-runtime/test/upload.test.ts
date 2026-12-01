@@ -114,16 +114,15 @@ describe("uploads", () => {
 		assert.equal(again.results[0].ok, true, JSON.stringify(again));
 	});
 
-	it("an inline file over what the older form could carry is refused by the schema", async () => {
+	it("an inline file over what the older form could carry is refused, and one at the limit is not", async () => {
 		await r.call("end_task", {});
 		const snap = await r.goto("/upload");
 		const field = r.ref(snap, "button", "Invoice");
 		const big = Buffer.alloc(MAX_INLINE_UPLOAD_BYTES + 1, 1);
 		const action = upload(field, "big.bin", big);
-		await assert.rejects(
-			r.act([action], [r.grant(snap, action)]),
-			/attach\.base64: String must contain at most/
-		);
+		const refused = await r.act([action], [r.grant(snap, action)]);
+		assert.equal(refused.results[0].ok, false);
+		assert.match(refused.results[0].error ?? "", /larger than 2775000 bytes, the most one inline/);
 		assert.deepEqual(stagedUploads(), []);
 		// The largest inline file that is allowed goes through.
 		const edge = Buffer.alloc(MAX_INLINE_UPLOAD_BYTES, 2);

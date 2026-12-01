@@ -18,13 +18,12 @@
 		max_steps: number;
 		max_tokens: number;
 		max_seconds: number;
-		max_file_mb: number;
+		max_file_mb?: number;
 		sites_allow: string[];
 		sites_deny: string[];
-		limits: Record<
-			"maxSteps" | "maxTokens" | "maxSeconds" | "maxFileMb",
-			{ min: number; max: number }
-		>;
+		limits: Record<"maxSteps" | "maxTokens" | "maxSeconds", { min: number; max: number }> & {
+			maxFileMb?: { min: number; max: number };
+		};
 		available_models: { id: string; name: string }[];
 		configurable: boolean;
 	};
@@ -256,8 +255,8 @@
 					type="number"
 					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
 					bind:value={maxFileMb}
-					min={limits?.maxFileMb.min}
-					max={limits?.maxFileMb.max}
+					min={limits?.maxFileMb?.min}
+					max={limits?.maxFileMb?.max}
 					disabled={busy || !configurable}
 					data-testid="browser-max-file-mb"
 				/>
