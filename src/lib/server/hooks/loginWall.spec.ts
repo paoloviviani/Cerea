@@ -29,7 +29,8 @@ vi.mock("$lib/server/auth", async (importOriginal) => ({
 
 const { testRequest } = await import("$lib/server/__tests__/testRequest");
 const { SIGNED_OUT_GET_ROUTES } = await import("./handle");
-const { collections, ready } = await import("$lib/server/database");
+const database = await import("$lib/server/database");
+const { ready } = database;
 const { createTestUser, cleanupTestData } = await import("$lib/server/api/__tests__/testHelpers");
 
 const ROUTES_DIR = fileURLToPath(new URL("../../../routes", import.meta.url));
@@ -180,6 +181,8 @@ describe("login wall: other methods and signed-in use", () => {
 			expect(res.status, route.id).toBe(200);
 			expect(calls, route.id).toHaveLength(1);
 		}
-		expect(collections.sessions).toBeDefined();
+		// `collections` is assigned when `ready` settles: read the live binding through the module,
+		// not a copy taken at import time (which is undefined when the database is still starting).
+		expect(database.collections.sessions).toBeDefined();
 	});
 });
