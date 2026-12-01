@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 909ac718c87ae462fbcbbeacfac07ab88da1eeaccff7fd4e533318840de05f64
+// cerea-browser runtime 0.1.0; source-hash: 6a42d247abbc05492f64504b01341693335112434e1800cf0e8a66dea52d49d3
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -21657,6 +21657,7 @@ var snapshotElementSchema = external_exports.object({
   value: external_exports.string().max(500).optional()
 });
 var challengeSchema = external_exports.object({ kind: external_exports.string().max(32) });
+var blockedSchema = external_exports.object({ kind: external_exports.string().max(32), hint: external_exports.string().max(400) });
 var snapshotSchema = external_exports.object({
   url: external_exports.string().max(4096),
   title: external_exports.string().max(500).default(""),
@@ -21666,6 +21667,8 @@ var snapshotSchema = external_exports.object({
   /** Rows the runtime folded away ("... and 37 more rows like this; use extract"). */
   collapsed: external_exports.number().int().nonnegative().optional(),
   challenge: challengeSchema.optional(),
+  /** The page refuses or degrades an anonymous automated browser (see `blockedSchema`). */
+  blocked: blockedSchema.optional(),
   /** The tree was cut to fit one result; `note` says what to do. */
   truncated: external_exports.boolean().optional(),
   note: external_exports.string().max(1e3).optional()
@@ -21682,6 +21685,7 @@ var diffSchema = external_exports.object({
   text: external_exports.string().default(""),
   snapshot: snapshotSchema.optional(),
   challenge: challengeSchema.optional(),
+  blocked: blockedSchema.optional(),
   truncated: external_exports.boolean().optional()
 });
 var MAX_UPLOAD_BYTES = 2775e3;
@@ -22171,6 +22175,7 @@ var TOOLS = [
     }
   }
 ];
+var CRASH_REPORTED = /* @__PURE__ */ new Set(["snapshot", "diff", "act", "extract", "screenshot", "download"]);
 var json2 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value
@@ -22205,6 +22210,10 @@ function createToolHandler(session2) {
           "The user is driving the browser. Call control with wait to wait for them to hand it back."
         );
       }
+      if (CRASH_REPORTED.has(name)) {
+        const crashed = session2.takeCrashNotice();
+        if (crashed) throw new ToolError(crashed);
+      }
       switch (name) {
         case "snapshot":
           return json2(boundSnapshot(await serial(() => session2.snapshot()), wire));
@@ -22216,6 +22225,7 @@ function createToolHandler(session2) {
               url: snap.url,
               title: snap.title,
               ...snap.challenge ? { challenge: snap.challenge } : {},
+              ...snap.blocked ? { blocked: snap.blocked } : {},
               navigated: true,
               added: [],
               changed: [],
@@ -22528,7 +22538,7 @@ function parseEndpoint(endpoint) {
   const m = /^ws\+unix:\/\/(.+):\/cdp\/([A-Za-z0-9_-]+)$/.exec(endpoint.trim());
   return m ? { socketPath: m[1], secret: m[2] } : void 0;
 }
-function watchControl(endpoint, onMode, retryMs = 1e3) {
+function watchControl(endpoint, onMode, retryMs = 1e3, onTag) {
   const target = parseEndpoint(endpoint);
   if (!target) return void 0;
   let closed = false;
@@ -22555,8 +22565,12 @@ function watchControl(endpoint, onMode, retryMs = 1e3) {
             const line = block.split("\n").find((l) => l.startsWith("data: "));
             if (!line) continue;
             try {
-              const mode = JSON.parse(line.slice(6)).mode;
-              if (mode === "agent" || mode === "user") onMode(mode);
+              const data = JSON.parse(line.slice(6));
+              if (data.mode === "agent" || data.mode === "user") {
+                onMode(data.mode, data.mode === "agent" && data.handBack === true);
+              } else if (typeof data.tag?.nonce === "string" && typeof data.tag.id === "string") {
+                onTag?.(data.tag.nonce, data.tag.id);
+              }
             } catch {
             }
           }
@@ -23061,6 +23075,115 @@ var UsedGrants = class {
     writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.ids)), { mode: 384 });
     chmodSync(tmp, 384);
     renameSync(tmp, this.file);
+  }
+};
+
+// src/blocked.ts
+var HINTS = {
+  captcha: "This page asks for a human check (a captcha). Cerea does not solve it. Suggest that the user signs in to the site in the desktop browser panel, or takes over.",
+  "unusual-traffic": "Google shows its 'unusual traffic' page: it blocks anonymous automated browsers. Suggest that the user signs in to Google in the desktop browser panel, or takes over.",
+  interstitial: "The site shows a security check ('Just a moment...') before the page. Suggest that the user completes it in the desktop browser panel, or signs in to the site there, or takes over.",
+  "http-403": "The site refused the page (HTTP 403). Some sites block anonymous automated browsers: suggest that the user signs in to the site in the desktop browser panel, or takes over.",
+  "http-429": "The site says there were too many requests (HTTP 429). Suggest waiting before trying again, or that the user signs in to the site in the desktop browser panel, or takes over."
+};
+var blocked = (kind) => ({ kind, hint: HINTS[kind] });
+var GOOGLE_HOST = /(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/;
+var CAPTCHA_FRAME = /google\.com\/recaptcha|recaptcha\.net|hcaptcha\.com/;
+function classifyBlocked(f) {
+  let host = "";
+  let path = "";
+  try {
+    const u = new URL(f.url);
+    host = u.hostname.toLowerCase();
+    path = u.pathname;
+  } catch {
+  }
+  if (GOOGLE_HOST.test(host) && /^\/sorry(\/|$)/.test(path)) return blocked("unusual-traffic");
+  if (f.frameSrcs.some((src) => CAPTCHA_FRAME.test(src)) || f.captchaMarker) {
+    return blocked("captcha");
+  }
+  if (f.cloudflareMarker || /^just a moment/i.test(f.title.trim())) return blocked("interstitial");
+  if (f.status === 429) return blocked("http-429");
+  if (f.status === 403) return blocked("http-403");
+  return void 0;
+}
+function pageFacts() {
+  const frames = Array.from(document.querySelectorAll("iframe")).filter((f) => !f.closest(".grecaptcha-badge")).map((f) => (f.getAttribute("src") ?? "").toLowerCase());
+  return {
+    url: location.href,
+    title: document.title,
+    frameSrcs: frames,
+    captchaMarker: !!document.querySelector(".g-recaptcha, #recaptcha, .h-captcha"),
+    cloudflareMarker: !!document.querySelector(
+      "#cf-challenge-running, #challenge-form, #challenge-stage, #cf-chl-widget, [id^='cf-chl']"
+    ) || /\bcf-chl|__cf_chl/.test(document.documentElement.outerHTML.slice(0, 2e4))
+  };
+}
+var blockedLine = (b) => `blocked: ${b.kind} (${b.hint})`;
+
+// src/ownedTabs.ts
+var OwnedTabs = class {
+  owned = /* @__PURE__ */ new Map();
+  until = 0;
+  seq = 0;
+  /** Claimed since the last hand-back: the task owns such a tab again, but it is not claimed twice. */
+  claimed = /* @__PURE__ */ new Set();
+  now;
+  windowMs;
+  constructor(now = Date.now, windowMs = 15e3) {
+    this.now = now;
+    this.windowMs = windowMs;
+  }
+  /** The task came to own this tab. */
+  own(id, url) {
+    this.owned.set(id, { url, seq: this.seq++ });
+  }
+  /** The tab the task owns moved (to keep the last address it saw). */
+  moved(id, url) {
+    const entry = this.owned.get(id);
+    if (entry) entry.url = url;
+  }
+  /** The task let this tab go (it was closed or dropped by the task). */
+  disown(id) {
+    this.owned.delete(id);
+  }
+  /** The task ended: nothing is owned, and nothing can be claimed. */
+  clear() {
+    this.owned.clear();
+    this.claimed.clear();
+    this.until = 0;
+  }
+  /** The user took over: a claim from an earlier hand-back is over. */
+  tookOver() {
+    this.until = 0;
+    this.claimed.clear();
+  }
+  /**
+   * The user handed the browser back. Only their explicit Hand back opens the window in which the
+   * task can claim its tabs; any other return to the agent forgets them.
+   */
+  handedBack(explicit) {
+    this.claimed.clear();
+    if (explicit) this.until = this.now() + this.windowMs;
+    else this.clear();
+  }
+  /** Whether a claim could succeed now (cheap: the caller skips the work of identifying a page otherwise). */
+  open() {
+    if (this.until === 0) return false;
+    if (this.now() >= this.until) {
+      this.clear();
+      return false;
+    }
+    return this.owned.size > 0;
+  }
+  /** The tab the task owned, once, inside the window after an explicit hand-back. */
+  claim(id) {
+    if (!this.open() || this.claimed.has(id)) return void 0;
+    const entry = this.owned.get(id);
+    if (!entry) return void 0;
+    this.owned.delete(id);
+    this.claimed.add(id);
+    return entry;
   }
 };
 
@@ -23995,6 +24118,7 @@ var BrowserSession = class {
   used;
   constructor(options) {
     this.options = options;
+    this.owned = new OwnedTabs(Date.now, options.readoptMs ?? 15e3);
     this.used = new UsedGrants(
       join2(options.stateDir ?? dirname3(options.profileDir), "used-grants.json")
     );
@@ -24035,6 +24159,7 @@ var BrowserSession = class {
         this.fresh.add(this.active);
         this.ours.add(this.active);
         this.taskPages.add(this.active);
+        this.rememberOwned(this.active);
         this.baseline = void 0;
         this.taskLastSite = void 0;
       }
@@ -24074,6 +24199,9 @@ var BrowserSession = class {
     clearTimeout(this.idleTimer);
     this.launchedForTask = false;
     await this.removeUploads();
+    this.crashNotice = void 0;
+    this.owned.clear();
+    this.movedNotice = void 0;
     while (this.pendingPages.size > 0) await Promise.allSettled([...this.pendingPages]);
     const pages = [...this.taskPages];
     const keep = options.keep ? this.active : void 0;
@@ -24148,7 +24276,7 @@ var BrowserSession = class {
     if (entry.lent) {
       this.adopted.add(page);
       this.lentInfo.set(page, entry.lent);
-    }
+    } else this.rememberOwned(page);
     this.active = page;
     this.baseline = void 0;
     this.touch();
@@ -24316,10 +24444,15 @@ var BrowserSession = class {
       if (!endpoint) return;
       let first;
       this.controlHeard = new Promise((r) => first = r);
-      this.controlWatch = watchControl(endpoint, (mode) => {
-        this.setDriving(mode === "user");
-        first();
-      });
+      this.controlWatch = watchControl(
+        endpoint,
+        (mode, handBack) => {
+          this.driverChanged(mode, handBack === true);
+          first();
+        },
+        1e3,
+        (nonce, id) => this.heardTag(nonce, id)
+      );
       if (!this.controlWatch) return;
     }
     await Promise.race([this.controlHeard, sleep(1500)]);
@@ -24483,6 +24616,8 @@ var BrowserSession = class {
       if (frame !== page.mainFrame()) return;
       this.navSeq.set(page, (this.navSeq.get(page) ?? 0) + 1);
       if (this.taskPages.has(page)) {
+        const id = this.panelIds.get(page);
+        if (id) this.owned.moved(id, frame.url());
         try {
           const u = new URL(frame.url());
           if (u.protocol === "http:" || u.protocol === "https:") {
@@ -24499,6 +24634,14 @@ var BrowserSession = class {
       void dialog.dismiss().catch(() => {
       });
     });
+    page.on("response", (response) => {
+      try {
+        if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+          this.mainResponse.set(page, { url: response.url(), status: response.status() });
+        }
+      } catch {
+      }
+    });
     page.on("download", (download) => {
       const work = this.capture(download).catch((e) => {
         if (process.env.CEREA_DEBUG) console.error("capture failed", e);
@@ -24506,10 +24649,39 @@ var BrowserSession = class {
       this.pendingDownloads.add(work);
       void work.finally(() => this.pendingDownloads.delete(work));
     });
+    page.on("crash", () => {
+      if (!this.taskPages.has(page)) return;
+      this.crashNotice = urlWithoutFragment(stripUserUrl(page.url()));
+      if (this.cdpBrowser) {
+        this.forgetOwned(page);
+        this.taskPages.delete(page);
+        this.adopted.delete(page);
+        if (this.active === page) this.active = void 0;
+        this.baseline = void 0;
+      } else this.taintPage(page);
+    });
     page.on("close", () => {
       this.taskPages.delete(page);
       if (this.active === page) this.active = void 0;
     });
+  }
+  crashNotice;
+  /** The tabs the task owns, by the panel's id: what an explicit hand-back gives back (ADR 0128). */
+  owned;
+  panelIds = /* @__PURE__ */ new WeakMap();
+  readoptSeq = -1;
+  movedNotice;
+  mainResponse = /* @__PURE__ */ new WeakMap();
+  /**
+   * The error for the task's next command after its page crashed: said once, then the task can
+   * open the page again (the next call makes a fresh page, as after any closed page).
+   */
+  takeCrashNotice() {
+    const url = this.crashNotice;
+    this.crashNotice = void 0;
+    if (url === void 0) return void 0;
+    const where = /^https?:/.test(url) ? ` (${clean(url, 200)})` : "";
+    return `The page crashed${where}; reload it or open it again. Navigate to the address to open it again.`;
   }
   /**
    * A new page belongs to the task only if a task page opened it. A tab the user opened, or one
@@ -24517,6 +24689,7 @@ var BrowserSession = class {
    * the task so it closes with it, and offered to the running action as the next page.
    */
   async adopt(page) {
+    if (await this.readopt(page)) return;
     let opener = null;
     try {
       opener = await page.opener();
@@ -24526,7 +24699,101 @@ var BrowserSession = class {
     if (!opener || !this.taskPages.has(opener)) return;
     this.taskPages.add(page);
     if (this.acting) this.watchChooser(page);
+    this.rememberOwned(page);
     if (this.acting && opener === this.active) this.popups.push(page);
+  }
+  // ---- taking tabs back after the user's hand-back (ADR 0128) ------------------------------
+  tagWaiters = /* @__PURE__ */ new Map();
+  /** The desktop app answered a page's "who are you": its panel id (see `panelId`). */
+  heardTag(nonce, id) {
+    this.tagWaiters.get(nonce)?.(id);
+  }
+  /**
+   * The desktop panel's own id for a page (its target id), or undefined. The page asks "who are
+   * you" by evaluating a harmless string that carries a nonce; the app sees it on the page's own
+   * session and answers on the control stream, so a page can neither see nor choose its id. Only in
+   * connect mode: nothing else is ever taken over.
+   */
+  async panelId(page) {
+    if (this.options.panelId) return this.options.panelId(page);
+    if (!this.cdpBrowser || !this.controlWatch) return void 0;
+    const nonce = randomBytes2(9).toString("base64url");
+    const answer = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(void 0), 2e3);
+      timer.unref();
+      this.tagWaiters.set(nonce, (id) => {
+        clearTimeout(timer);
+        resolve(id);
+      });
+    });
+    try {
+      await page.evaluate(`"cerea-whoami:${nonce}"`);
+      return await answer;
+    } catch {
+      return void 0;
+    } finally {
+      this.tagWaiters.delete(nonce);
+    }
+  }
+  /** A page the task opened (not a user's tab, not a lent one) is recorded as the task's own. */
+  rememberOwned(page) {
+    if (!this.options.panelId && !this.cdpBrowser) return;
+    this.track(
+      this.panelId(page).then((id) => {
+        if (!id || !this.taskPages.has(page) || this.adopted.has(page)) return;
+        this.panelIds.set(page, id);
+        this.owned.own(id, page.url());
+      })
+    );
+  }
+  forgetOwned(page) {
+    const id = this.panelIds.get(page);
+    if (id) this.owned.disown(id);
+  }
+  /**
+   * The desktop app says who drives (`mode`), and for a change to the agent whether it was the
+   * user's own Hand back. Called from the control stream.
+   */
+  driverChanged(mode, handBack = false) {
+    if (mode === "user") this.owned.tookOver();
+    else if (this.driving) this.owned.handedBack(handBack);
+    this.setDriving(mode === "user");
+  }
+  /**
+   * After an explicit hand-back every tab comes back as a new page. One that the task owned when the
+   * user took over is the task's again, with no approval: it is the same tab, only the user's own
+   * tabs (and those they opened meanwhile, or lent ones) stay theirs and still ask. If the user
+   * moved it, the next result says where it is now. Returns whether the page was taken back.
+   */
+  async readopt(page) {
+    if (!this.options.panelId && !this.cdpBrowser) return false;
+    if (this.driving && !await this.waitForAgent(1500)) return false;
+    if (!this.owned.open()) return false;
+    const id = await this.panelId(page);
+    const claim = id ? this.owned.claim(id) : void 0;
+    if (!id || !claim || page.isClosed()) return false;
+    this.taskPages.add(page);
+    this.ours.add(page);
+    this.panelIds.set(page, id);
+    this.owned.own(id, page.url());
+    if (!this.active || this.active.isClosed() || claim.seq > this.readoptSeq) {
+      this.active = page;
+      this.readoptSeq = claim.seq;
+    }
+    this.baseline = void 0;
+    this.touch();
+    const now = page.url();
+    if (urlWithoutFragment(now) !== urlWithoutFragment(claim.url)) {
+      this.movedNotice = { from: claim.url, to: now };
+    }
+    return true;
+  }
+  /** Said once, to the first result after the user moved the task's page: where it was, where it is. */
+  takeMovedNotice() {
+    const m = this.movedNotice;
+    this.movedNotice = void 0;
+    if (!m) return void 0;
+    return `the page was moved while the user had the browser: it was ${clean(m.from, 300)}, it is now ${clean(m.to, 300)}`;
   }
   async capture(download) {
     const name = safeFileName(download.suggestedFilename());
@@ -24724,10 +24991,15 @@ var BrowserSession = class {
         `challenge: ${challenge.kind} (a human-verification step: the user solves it; never click it)`
       );
     }
+    const moved = this.takeMovedNotice();
+    if (moved) header.push(`moved: ${moved}`);
+    const blocked2 = await this.detectBlocked(page);
+    if (blocked2) header.push(blockedLine(blocked2));
     const snapshot = {
       url,
       title,
       ...challenge ? { challenge } : {},
+      ...blocked2 ? { blocked: blocked2 } : {},
       text: render(fitted, header),
       elements: [...entries.values()].map((e) => e.element),
       ...collapsed > 0 ? { collapsed } : {}
@@ -24745,6 +25017,36 @@ var BrowserSession = class {
     } catch {
       return void 0;
     }
+  }
+  /**
+   * Whether the page refuses or degrades an anonymous automated browser (Google's unusual traffic
+   * page, a captcha frame, a Cloudflare check, an HTTP 403 or 429). Read-only: it looks, and says so.
+   */
+  async detectBlocked(page) {
+    const seen = this.mainResponse.get(page);
+    const status = seen && urlWithoutFragment(seen.url) === urlWithoutFragment(page.url()) ? seen.status : void 0;
+    let facts;
+    try {
+      facts = await Promise.race([
+        page.evaluate(pageFacts),
+        sleep(1500).then(() => void 0)
+      ]) ?? {
+        url: page.url(),
+        title: "",
+        frameSrcs: [],
+        captchaMarker: false,
+        cloudflareMarker: false
+      };
+    } catch {
+      facts = {
+        url: page.url(),
+        title: "",
+        frameSrcs: [],
+        captchaMarker: false,
+        cloudflareMarker: false
+      };
+    }
+    return classifyBlocked({ ...facts, ...status !== void 0 ? { status } : {} });
   }
   /** What a task with no page yet sees: nothing is opened just to look at it. */
   noPage() {
@@ -24795,6 +25097,7 @@ url: about:blank
         url: snapshot.url,
         title: snapshot.title,
         ...snapshot.challenge ? { challenge: snapshot.challenge } : {},
+        ...snapshot.blocked ? { blocked: snapshot.blocked } : {},
         navigated: true,
         added: [],
         changed: [],
@@ -24840,10 +25143,12 @@ url: about:blank
     this.baseline = { ...before, entries: now.entries, textLines: now.textLines };
     const { url, title } = now.snapshot;
     const challenge = now.snapshot.challenge;
+    const blocked2 = now.snapshot.blocked;
     return {
       url,
       title,
       ...challenge ? { challenge } : {},
+      ...blocked2 ? { blocked: blocked2 } : {},
       navigated: false,
       added,
       changed,
@@ -24852,6 +25157,7 @@ url: about:blank
         `<page-content untrusted="true">`,
         `url: ${this.adopted.has(page) ? stripUserUrl(url) : url} (same page)`,
         `title: ${JSON.stringify(title)}`,
+        ...blocked2 ? [blockedLine(blocked2)] : [],
         ...lines.length > 0 ? lines : ["(no change)"],
         `</page-content>`
       ].join("\n")
@@ -25004,6 +25310,8 @@ url: about:blank
     }
     const page = this.livePage();
     const last = results.at(-1);
+    const movedNote = this.takeMovedNotice();
+    if (movedNote) this.notes.push(movedNote);
     for (const host of this.foreignTabs) {
       this.notes.push(
         `a new tab opened on ${host}; it was not switched to (that would leave the site) and stays with the task`
@@ -25058,6 +25366,7 @@ url: about:blank
     );
   }
   taintPage(page) {
+    this.forgetOwned(page);
     this.taskPages.delete(page);
     if (this.active === page) this.active = void 0;
     this.baseline = void 0;
