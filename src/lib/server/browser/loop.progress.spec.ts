@@ -252,7 +252,7 @@ describe("a write is only done with evidence", () => {
 
 describe("two tools in one turn", () => {
 	it("keeps the page the first one read when the second one also shows a page", async () => {
-		// A model that asks to read the field and to open the menu in one turn: the reading must reach
+		// A model that asks to look at the page and to open the menu in one turn: the look must reach
 		// it, not be cut down as an "earlier page" the moment the click's page is added.
 		const t = run({
 			script: [
@@ -261,7 +261,7 @@ describe("two tools in one turn", () => {
 					finishReason: "tool_calls",
 					totalTokens: 100,
 					toolCalls: [
-						{ id: "read", name: "query", arguments: JSON.stringify({ selector: "textarea" }) },
+						{ id: "read", name: "snapshot", arguments: "{}" },
 						{
 							id: "act",
 							name: "act",
@@ -277,5 +277,50 @@ describe("two tools in one turn", () => {
 		const read = seen.find((m) => m.tool_call_id === "read");
 		expect(String(read?.content)).not.toMatch(/earlier page state removed/);
 		expect(String(read?.content)).toMatch(/untrusted_page_content/);
+	});
+});
+
+describe("what the model asked to read", () => {
+	it("is still there after the model has moved to another page", async () => {
+		// Read the text on one page, go to another, and use it there: the reading is not cut down
+		// with the page states, or the model writes what it can no longer see.
+		const runtime = new FakeBrowserRuntime(
+			[
+				{
+					id: "a",
+					url: "https://app.example.com/a",
+					title: "A",
+					elements: [{ ref: "e1", role: "link", name: "Next", onClick: { goto: "b" } }],
+					extract: { tables: [], lists: [], text: "THE FULL SEPTEMBER TEXT" },
+				},
+				{
+					id: "b",
+					url: "https://app.example.com/b",
+					title: "B",
+					elements: [{ ref: "e1", role: "textbox", name: "Field" }],
+				},
+			],
+			"a"
+		);
+		const model = scriptedModel([
+			callTurn("extract", { mode: "text" }),
+			click("e1"),
+			callTurn("snapshot", {}),
+			answerTurn("done"),
+		]);
+		await runBrowseLoop(
+			{ goal: "copy it" },
+			{
+				runtime,
+				grantKey: FAKE_BROWSER_KEY,
+				complete: model.complete,
+				approve: async () => ({ verdict: "approved", id: "a1" }),
+				rules: { allow: [], deny: [] },
+				ceiling: "ask",
+				budgets,
+			}
+		);
+		const tools = toolTexts(lastMessages(model)).join("\n");
+		expect(tools).toContain("THE FULL SEPTEMBER TEXT");
 	});
 });
