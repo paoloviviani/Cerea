@@ -7,18 +7,13 @@
  * `agent/packaging/bump-opencode.sh <version>`.
  */
 export const OPENCODE_SHA256: Record<string, string> = {
-	"opencode-linux-x64.tar.gz": "9ddd18e3faf64eaeccf6a0fcbc96a5c7a14520ae5fd5b61e5be51d894f478b47",
-	"opencode-linux-x64-baseline.tar.gz":
-		"9ddd18e3faf64eaeccf6a0fcbc96a5c7a14520ae5fd5b61e5be51d894f478b47",
-	"opencode-linux-x64-musl.tar.gz":
-		"3d8d0ba66d33e1631ebe61b5539cd2ef971a724ff68eb286554093bf55ba5c9f",
-	"opencode-linux-x64-baseline-musl.tar.gz":
-		"3d8d0ba66d33e1631ebe61b5539cd2ef971a724ff68eb286554093bf55ba5c9f",
-	"opencode-linux-arm64.tar.gz": "cb28cf94541aeb62a4b2ea5997a99b5dd6bae595a772f36fbe279299f2032a4f",
-	"opencode-linux-arm64-musl.tar.gz":
-		"814d92dc6ce172a382090797df7072b7fe0f2840f2440838228196789c0e352f",
-	"opencode-darwin-x64.zip": "a7a4c758a32488138531ab2d82be86e2a1438c35c017664f83daa1d5b63bb82c",
-	"opencode-darwin-x64-baseline.zip":
-		"3dd6612423b69f7f282866112d99b6d690c8e07f27375b227f6a6ee4e652f5b5",
-	"opencode-darwin-arm64.zip": "95a101eda95108478f1db43cff8fcbd4811f6c0e79af1e167301843c6a48d731",
+	"opencode-linux-x64.tar.gz": "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7",
+	"opencode-linux-x64-baseline.tar.gz": "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7",
+	"opencode-linux-x64-musl.tar.gz": "c20fcaac71aec0b6d34c474f5679406862e4cd6dd307a10a2fc8f59b229ac09f",
+	"opencode-linux-x64-baseline-musl.tar.gz": "c20fcaac71aec0b6d34c474f5679406862e4cd6dd307a10a2fc8f59b229ac09f",
+	"opencode-linux-arm64.tar.gz": "6c7390a391917b0c241a1530b2efb40ac7255d9a2c49dd363f5c7dc8178adaeb",
+	"opencode-linux-arm64-musl.tar.gz": "25523be398c27925efb7265a1834e8544eec9f95ebbf33583ed268f81f726979",
+	"opencode-darwin-x64.zip": "59b31589021b96f6817e04c6e4d0ca5ee929233a39e11aec35f1fb89b8277aac",
+	"opencode-darwin-x64-baseline.zip": "ca22a1deb848ed90fd2bed5536f9ad0257c7273313132f7e3a40bb4461fec098",
+	"opencode-darwin-arm64.zip": "81a7abcf4587e2d48ff814206a41ae9ff3937efec155eb4e74d4ba034e678233",
 };
