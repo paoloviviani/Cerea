@@ -628,6 +628,12 @@ details label,
 	font-size: var(--fs-xs);
 	line-height: 1.4;
 }
+.note.danger {
+	border-left-color: var(--err);
+}
+.note.danger .icon {
+	color: var(--err);
+}
 .note .icon {
 	flex: none;
 	width: 14px;

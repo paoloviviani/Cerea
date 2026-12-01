@@ -18,6 +18,7 @@ import type { DownloadEvent, Json, PageTarget, TargetHost } from "./cdpBridge.ts
 import type { Control } from "./control.ts";
 import { guardPanel } from "./navGuard.ts";
 import { withoutElectronToken } from "./panelUserAgent.ts";
+import { cookieBelongsToSite, siteOf } from "./siteData.ts";
 import { RateLimit } from "./rateLimit.ts";
 import type { BrowserState } from "../shared/ipc.ts";
 
@@ -426,6 +427,52 @@ export class BrowserPanel implements TargetHost {
 		if (action === "back" && nav.canGoBack()) nav.goBack();
 		else if (action === "forward" && nav.canGoForward()) nav.goForward();
 		else if (action === "reload") this.reload(tab);
+	}
+
+	/**
+	 * "Clear data for this site": the user's action on the active tab's site, in this profile's panel
+	 * session only (never the Cerea window's session, never another profile, never another site).
+	 * `host` is what the confirmation named; if the active tab has moved on since, nothing is cleared.
+	 * Clears the origin's cookies, localStorage, sessionStorage, IndexedDB, cache storage, service
+	 * workers and HTTP cache entries, and the cookies the site shares with its parent domains
+	 * (`.google.com` for www.google.com), then reloads the tab.
+	 */
+	async clearActiveSiteData(host: string): Promise<boolean> {
+		const tab = this.activeId ? this.tabs.get(this.activeId) : undefined;
+		if (!tab || this.disposed) return false;
+		const site = siteOf(tab.fault ? (tab.url ?? tab.page.url()) : tab.page.url());
+		if (!site || site.host !== host.toLowerCase()) return false;
+		const ses = session.fromPartition(this.partition);
+		await ses.clearData({
+			origins: [site.origin],
+			dataTypes: [
+				"cookies",
+				"localStorage",
+				"indexedDB",
+				"serviceWorkers",
+				"cache",
+				"fileSystems",
+				"webSQL",
+			],
+		});
+		// Cache storage is not a clearData type: this one is by origin too.
+		await ses.clearStorageData({ origin: site.origin, storages: ["cachestorage"] });
+		for (const c of await ses.cookies.get({})) {
+			if (!c.domain || !cookieBelongsToSite(c.domain, site.host)) continue;
+			const scheme = c.secure ? "https" : "http";
+			const d = c.domain.replace(/^\./, "");
+			await ses.cookies
+				.remove(`${scheme}://${d.includes(":") ? `[${d}]` : d}${c.path ?? "/"}`, c.name)
+				.catch(() => {});
+		}
+		// sessionStorage lives in the pages, per tab: every tab of this origin is emptied.
+		for (const t of this.tabs.values()) {
+			const wc = t.page.wc;
+			if (wc.isDestroyed() || siteOf(wc.getURL())?.origin !== site.origin) continue;
+			await wc.executeJavaScript("sessionStorage.clear()").catch(() => {});
+		}
+		this.reload(tab);
+		return true;
 	}
 
 	// ---- a page that stops working -----------------------------------------------------------

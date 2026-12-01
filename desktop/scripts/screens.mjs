@@ -385,6 +385,16 @@ await session("main", { server: addr(main), serverName: "Acme Cerea" }, async (c
 	);
 	await sleep(1200);
 	await snap("browser-3-tabs");
+	// "Clear data for this site": the inline confirmation under the toolbar, then Cancel.
+	await ui(`document.getElementById('nav-clear').click(); return 1`);
+	await until(
+		() => ui(`return !document.getElementById('clear-confirm').hidden`),
+		(shown) => shown === true,
+		"the clear-data confirmation"
+	);
+	await sleep(300);
+	await snap("browser-clear-confirm");
+	await ui(`document.getElementById('clear-no').click(); return 1`);
 	// A page whose renderer died: the empty frame says so and offers Reload. Then Reload, as a user would.
 	await hook(`usernav ${fx.base}/title?t=crash-me`);
 	await until(
