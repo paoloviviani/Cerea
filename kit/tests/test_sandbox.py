@@ -433,6 +433,36 @@ class CloudEnvironments(Deploy):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "registry.npmjs.org,pypi.org,*.pythonhosted.org")
 
+    def test_the_starter_egress_list_is_a_name_the_operator_opts_into_and_is_never_the_default(self):
+        starter = "registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com,codeload.github.com,objects.githubusercontent.com"
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            # no option, no list: a fresh deployment and one that turns environments on both stay empty
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "on"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env().get("SANDBOX_EGRESS_ALLOW", ""), "")
+            self.assertEqual(",".join(cfg.CLOUD_EGRESS_STARTER), starter)
+            code, _, err = self.run_cli(*self.args("--cloud-egress-allow", "starter"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], starter)
+            # with a host of the operator's own, once each; and an empty value clears it again
+            code, _, err = self.run_cli(*self.args("--cloud-egress-allow", "starter,git.example.org:8443,pypi.org"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], starter + ",git.example.org:8443")
+            self.run_cli(*self.args("--cloud-egress-allow", ""))
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "")
+
+    def test_the_per_user_limit_is_stored_and_reaches_the_chat_and_the_manager(self):
+        self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_MACHINES_PER_USER=''$")
+        self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_MACHINES_PER_USER=''$")
+        for text, name in ((COMPOSE, "chat"), (COMPOSE, "sandbox-manager"), (STANDALONE, "sandbox-manager")):
+            self.assertIn("SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}", service(text, name))
+        code, _, err = self.run_cli(*self.args("--cloud-per-user", "2"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["SANDBOX_MACHINES_PER_USER"], "2")
+        code, _, err = self.run_cli(*self.args("--cloud-per-user", "0"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("--cloud-per-user", err)
+
     def test_check_reports_what_is_enabled(self):
         values = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALLOW="pypi.org")
         report = check(values)

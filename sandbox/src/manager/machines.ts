@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type { Audit } from "./audit.ts";
 import type { DockerApi } from "./docker.ts";
 import { P_RUNTIME, type ManagerConfig } from "./config.ts";
@@ -24,6 +23,8 @@ export const CREDENTIALS_FILE = `${GALOPIN_STATE}/credentials.json`;
 export const ACTIVITY_FILE = `${GALOPIN_STATE}/activity`;
 
 const OWNER_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
+/** An environment id is the one Cerea names (a 24-hex ObjectId): the manager never makes one up. */
+const ENVIRONMENT_RE = /^[0-9a-f]{24}$/;
 const CODE_RE = /^cenrol_[A-Za-z0-9_-]{32,128}$/;
 const URL_RE = /^https?:\/\/[A-Za-z0-9.:\-[\]]{1,200}(\/[A-Za-z0-9._~\-/]{0,100})?$/;
 
@@ -51,13 +52,18 @@ export function machineContainerName(id: string): string {
 	return `${NAME_PREFIX}m-${id}`;
 }
 
+/** The table key: an environment is only ever reached through its owner AND its id. */
+const keyOf = (owner: string, id: string) => `${owner}/${id}`;
+
 /**
- * Class P: one hosted machine per owner, its home on a named volume, always under gVisor. The
- * table is rebuilt from Docker (volumes and containers carry the manager's labels), so a manager
- * restart adopts running and stopped environments instead of losing or removing them.
+ * Class P: hosted machines, each its own environment keyed by owner and environment id (an owner
+ * may hold several, up to `machines.perUser`), each with its home on a named volume of its own,
+ * always under gVisor. The table is rebuilt from Docker (volumes and containers carry the
+ * manager's labels), so a manager restart adopts running and stopped environments instead of
+ * losing or removing them.
  */
 export class MachineManager {
-	private envs = new Map<string, MachineEnv>(); // by owner
+	private envs = new Map<string, MachineEnv>(); // by owner/environment id
 	private config: ManagerConfig;
 	private docker: DockerApi;
 	private audit: Audit;
@@ -134,8 +140,8 @@ export class MachineManager {
 			if (!isManaged(labels, this.config.instance) || labels[LABEL_KIND] !== KIND_MACHINE) continue;
 			const owner = labels[LABEL_OWNER];
 			const id = labels[LABEL_LEASE];
-			if (!owner || !id || v.Name !== volumeName(id) || next.has(owner)) continue;
-			next.set(owner, {
+			if (!owner || !id || v.Name !== volumeName(id) || next.has(keyOf(owner, id))) continue;
+			next.set(keyOf(owner, id), {
 				id,
 				owner,
 				volume: v.Name,
@@ -150,8 +156,8 @@ export class MachineManager {
 		}
 		for (const c of containers) {
 			const labels = c.Config?.Labels ?? {};
-			const env = next.get(labels[LABEL_OWNER] ?? "");
-			if (!env || labels[LABEL_LEASE] !== env.id) continue;
+			const env = next.get(keyOf(labels[LABEL_OWNER] ?? "", labels[LABEL_LEASE] ?? ""));
+			if (!env) continue;
 			const info = await this.docker.inspect(c.Id);
 			if (!info) continue;
 			env.containerId = c.Id;
@@ -170,10 +176,23 @@ export class MachineManager {
 		return this.adopted;
 	}
 
-	private get(owner: string): MachineEnv {
-		const env = this.envs.get(owner);
-		if (!env) throw new HttpError(404, "no_such_machine", "this owner has no hosted machine");
+	/** The owner's environment with this id; another owner's id is the same 404 as an unknown one. */
+	private get(owner: string, id: string): MachineEnv {
+		this.checkOwner(owner);
+		this.checkEnvironment(id);
+		const env = this.envs.get(keyOf(owner, id));
+		if (!env) throw new HttpError(404, "no_such_machine", "this owner has no such hosted machine");
 		return env;
+	}
+
+	private checkEnvironment(id: unknown): asserts id is string {
+		if (typeof id !== "string" || !ENVIRONMENT_RE.test(id)) {
+			throw new HttpError(400, "bad_environment", "the environment id is 24 hex characters");
+		}
+	}
+
+	private ownedBy(owner: string): MachineEnv[] {
+		return [...this.envs.values()].filter((e) => e.owner === owner);
 	}
 
 	private checkOwner(owner: unknown): asserts owner is string {
@@ -205,10 +224,11 @@ export class MachineManager {
 	}
 
 	async create(
-		req: { owner: string; enrolment?: unknown },
+		req: { owner: string; environment: string; enrolment?: unknown },
 		actor = "service"
 	): Promise<MachineEnv> {
 		this.checkOwner(req.owner);
+		this.checkEnvironment(req.environment);
 		this.requireEnabled(req.owner, "machine.create", actor);
 		const enrolment = this.checkEnrolment(req.enrolment);
 		await this.requireRunsc(req.owner, "machine.create", actor);
@@ -219,8 +239,25 @@ export class MachineManager {
 				"the manager has not yet read its hosted machines: try again shortly"
 			);
 		}
-		if (this.envs.has(req.owner)) {
-			throw new HttpError(409, "machine_exists", "this owner already has a hosted machine");
+		if (this.envs.has(keyOf(req.owner, req.environment))) {
+			throw new HttpError(409, "machine_exists", "this hosted machine already exists");
+		}
+		// The per-user limit is enforced here as well as in Cerea: a caller that skips Cerea's count
+		// still cannot take more than the operator allows one owner.
+		if (this.ownedBy(req.owner).length >= this.config.machines.perUser) {
+			this.audit.write({
+				action: "machine.create",
+				outcome: "denied",
+				kind: KIND_MACHINE,
+				owner: req.owner,
+				actor,
+				detail: { reason: "quota_user", per_user: this.config.machines.perUser },
+			});
+			throw new HttpError(
+				429,
+				"quota_user",
+				`this owner already has the most hosted machines allowed (${this.config.machines.perUser})`
+			);
 		}
 		if (this.envs.size >= this.config.machines.maxEnvironments) {
 			this.audit.write({
@@ -233,7 +270,7 @@ export class MachineManager {
 			});
 			throw new HttpError(429, "quota_exceeded", "the limit on hosted machines is reached");
 		}
-		const id = randomBytes(12).toString("hex");
+		const id = req.environment;
 		const env: MachineEnv = {
 			id,
 			owner: req.owner,
@@ -246,7 +283,7 @@ export class MachineManager {
 			busy: true,
 			lastUsageMb: null,
 		};
-		this.envs.set(req.owner, env);
+		this.envs.set(keyOf(req.owner, id), env);
 		try {
 			await this.docker.createVolume(env.volume, {
 				[LABEL_MANAGED]: "1",
@@ -317,7 +354,7 @@ export class MachineManager {
 		} catch {
 			/* the next adopt() finds what is left by its labels */
 		}
-		this.envs.delete(env.owner);
+		this.envs.delete(keyOf(env.owner, env.id));
 	}
 
 	private async removeContainer(env: MachineEnv): Promise<void> {
@@ -335,9 +372,13 @@ export class MachineManager {
 		env.enrolmentInEnv = false;
 	}
 
-	async stop(owner: string, reason = "stopped", actor = "service"): Promise<MachineEnv> {
-		this.checkOwner(owner);
-		const env = this.get(owner);
+	async stop(
+		owner: string,
+		id: string,
+		reason = "stopped",
+		actor = "service"
+	): Promise<MachineEnv> {
+		const env = this.get(owner, id);
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		env.busy = true;
 		try {
@@ -371,13 +412,13 @@ export class MachineManager {
 	/** Starts a stopped machine (a fresh container on the same volume). Running: nothing changes. */
 	async start(
 		owner: string,
+		id: string,
 		req: { enrolment?: unknown } = {},
 		actor = "service"
 	): Promise<MachineEnv> {
-		this.checkOwner(owner);
+		const env = this.get(owner, id);
 		this.requireEnabled(owner, "machine.start", actor);
 		const enrolment = this.checkEnrolment(req.enrolment);
-		const env = this.get(owner);
 		await this.sync(env);
 		if (env.state === "running") return env;
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
@@ -432,9 +473,8 @@ export class MachineManager {
 	}
 
 	/** Removes the container and the volume: nothing of the environment is left. */
-	async delete(owner: string, actor = "service"): Promise<void> {
-		this.checkOwner(owner);
-		const env = this.get(owner);
+	async delete(owner: string, id: string, actor = "service"): Promise<void> {
+		const env = this.get(owner, id);
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		env.busy = true;
 		try {
@@ -453,7 +493,7 @@ export class MachineManager {
 			});
 			throw new HttpError(502, "docker_error", "the container runtime failed the delete");
 		}
-		this.envs.delete(owner);
+		this.envs.delete(keyOf(owner, id));
 		this.audit.write({
 			action: "machine.delete",
 			outcome: "success",
@@ -547,8 +587,8 @@ export class MachineManager {
 	 * without it (same volume, same limits): the code is spent by then, but it should not stay in
 	 * the environment of a process that runs an agent either.
 	 */
-	async settle(owner: string, actor = "reaper"): Promise<boolean> {
-		const env = this.envs.get(owner);
+	async settle(owner: string, id: string, actor = "reaper"): Promise<boolean> {
+		const env = this.envs.get(keyOf(owner, id));
 		if (!env || env.state !== "running" || !env.enrolmentInEnv || env.busy) return false;
 		if (!(await this.enrolled(env))) return false;
 		env.busy = true;
@@ -589,7 +629,7 @@ export class MachineManager {
 				env.state === "running" &&
 				env.enrolmentInEnv &&
 				!env.busy &&
-				(await this.settle(env.owner))
+				(await this.settle(env.owner, env.id))
 			)
 				n++;
 		}
@@ -604,7 +644,7 @@ export class MachineManager {
 		for (const env of [...this.envs.values()]) {
 			await this.sync(env);
 			if (env.state !== "running" || env.busy) continue;
-			if (await this.settle(env.owner)) {
+			if (await this.settle(env.owner, env.id)) {
 				settled++;
 				continue;
 			}
@@ -615,7 +655,7 @@ export class MachineManager {
 			);
 			if (since > idleMs) {
 				try {
-					await this.stop(env.owner, "idle", "reaper");
+					await this.stop(env.owner, env.id, "idle", "reaper");
 					stopped++;
 				} catch {
 					/* retried on the next pass */
@@ -625,8 +665,15 @@ export class MachineManager {
 		return { settled, stopped };
 	}
 
-	async view(owner: string, withUsage = true) {
-		const env = this.get(owner);
+	/** The owner's environments, oldest first; nothing of anyone else's. */
+	async list(owner: string, withUsage = true) {
+		this.checkOwner(owner);
+		const mine = this.ownedBy(owner).sort((a, b) => a.createdAt - b.createdAt);
+		return Promise.all(mine.map((e) => this.view(owner, e.id, withUsage)));
+	}
+
+	async view(owner: string, id: string, withUsage = true) {
+		const env = this.get(owner, id);
 		await this.sync(env);
 		const m = this.config.machines;
 		const live = withUsage ? await this.volumeUsageMb(env) : null;
@@ -660,8 +707,8 @@ export class MachineManager {
 		};
 	}
 
-	/** Test seam: owners with a table row. */
-	owners(): string[] {
+	/** Test seam: the table's keys (owner/environment id). */
+	keys(): string[] {
 		return [...this.envs.keys()];
 	}
 }

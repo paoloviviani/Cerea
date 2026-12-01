@@ -414,13 +414,15 @@ hosted agent machines and the default-deny egress proxy they need (a later phase
 !!! info "A user's own hosted agent, in a gVisor container on your server"
 
     A cloud environment is galopin with opencode, git, node, uv and a headless browser, running in a
-    container this host starts for **one user**, with its home on a volume of its own. It shows up in the
-    Agents panel as one more computer, with the same approvals and Plan / Ask / Allow. It is **off by
+    container this host starts for **one user**, with its home on a volume of its own. A user may have
+    several (3 by default). Each shows up in the Agents panel as one more computer, with the same approvals
+    and Plan / Ask / Allow. It is **off by
     default**. The design, and what is left for later, are in ADR 0130 (class P of ADR 0115).
 
 ```sh
 ./configure --sandbox local --cloud-environments on
 ./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
+./configure --cloud-egress-allow starter   # or: npm, PyPI and GitHub in one word (off unless you ask)
 docker compose up -d
 ./configure --check      # says whether runsc is registered and what is enabled
 ```
@@ -433,20 +435,23 @@ What you decide, and what is fixed:
   refuses to start one (`runsc_unavailable`).
 - **The network is one door.** The container's only network is an internal one with no route out, shared
   with `sandbox-egress`, a deny-by-default proxy. It always allows Cerea and the gateway. Everything else is
-  what you list in `SANDBOX_EGRESS_ALLOW` (`--cloud-egress-allow`): package registries and git hosts. A host
+  what you list in `SANDBOX_EGRESS_ALLOW` (`--cloud-egress-allow`, or `starter` for registry.npmjs.org,
+  pypi.org, files.pythonhosted.org, github.com, codeload.github.com and objects.githubusercontent.com): package registries and git hosts. A host
   with no port allows 443 and 80; `*.example.org` allows subdomains; a listed name that resolves to a
   private address is refused. Empty by default: the environment cannot install packages or clone until you
   list the hosts. Each decision is logged (the destination, never a path). Anything you allow is a place the
   agent can send data to: keep the list short.
 - **Limits, per environment, yours.** `SANDBOX_MACHINE_MEMORY_MB` (4096), `_CPUS` (2), `_PIDS` (1024),
-  `_SHM_MB` (512, for the browser), `_DISK_MB` (10240) and `SANDBOX_MACHINES_MAX` (20). The disk is a soft
+  `_SHM_MB` (512, for the browser), `_DISK_MB` (10240), `SANDBOX_MACHINES_PER_USER` (3: how many one user
+  may have, `./configure --cloud-per-user N`) and `SANDBOX_MACHINES_MAX` (20, the whole deployment). The disk is a soft
   cap: the volume is a local Docker volume with no hard size, so usage is reported and a start is refused
   above the limit. Budget about the memory limit times the number of environments that run at once.
 - **Idle stop.** An environment with no galopin activity (a prompt, a command, a terminal, a running turn)
   for `SANDBOX_MACHINE_IDLE_MINUTES` (60) is stopped. Its volume stays, and Start brings it back. A tab
   left open on /code does not count as activity.
 - **Delete is final.** It removes the container and the volume, revokes the environment's credential and
-  unpairs it. Deleting a user's account does the same.
+  unpairs it, and touches no other environment of that user. Deleting a user's account does the same for all
+  of theirs.
 - **No user secret enters it.** Cerea hands the container a one-time code (ten minutes, one use) that
   galopin trades for an environment credential. No identity-provider token, password or session cookie is
   ever in the container. The environment reaches the gateway with short-lived tokens Cerea gives it from
@@ -461,14 +466,28 @@ The images: `galopin-hosted` (published with each release, built on `galopin`) a
 manager, the socket proxy and the egress proxy, one image). The audit log (`/var/lib/sandbox/audit.jsonl`,
 one JSON line each) records every create, start, stop, delete and idle stop with the owner.
 
-### Server API (for the Agents panel)
+### Using them: the Agents panel
 
-Owner-keyed: nothing takes an id, a user acts only on their own environment.
+Where a user pairs a computer there is a second button, **Create cloud environment**. It shows only when
+cloud environments are on for that user (the operator's switch, the administrator's, and the gateway's
+`code_agents` capability), and at the limit it is disabled and says "You have 3 of 3 cloud environments".
+A new environment shows its progress (creating, starting, pairing, ready) and then appears as a computer.
+From its row's menu a user can **Stop**, **Start**, **Rename** and **Delete** it (Delete asks first:
+"Delete this cloud environment and everything in it? Its files cannot be recovered."). The row says whether it
+is running, stopped (by the user or after the idle time), starting, or failed with the reason, and how much of
+its disk it uses. A user whose background sign-in has run out is asked to sign in to Cerea again before
+creating one. When you switch cloud environments off, existing ones show as stopped, with a note; their
+owners can still delete them.
 
-| Call                                     | Does                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `GET /api/v2/code/cloud/availability`    | enabled or why not, manager and `runsc` health, gateway access, the environment |
-| `POST /api/v2/code/cloud`                | create: lease, mint the code, start                                             |
-| `GET /api/v2/code/cloud`                 | status: `starting`, `ready`, `stopped`, `failed`, with disk and limits          |
-| `POST /api/v2/code/cloud/stop`, `/start` | stop (volume kept), start                                                       |
-| `DELETE /api/v2/code/cloud`              | stop, delete the volume, unpair                                                 |
+### Server API
+
+Every call is keyed by the signed-in user, and every per-environment call also names the environment's id:
+an id that is another user's is a 404, the same as an unknown one.
+
+| Call                                            | Does                                                                              |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| `GET /api/v2/code/cloud/availability`           | enabled or why not, manager and `runsc` health, gateway access, limit and used    |
+| `GET /api/v2/code/cloud`                        | the user's environments: `starting`, `ready`, `stopped`, `failed`, disk, limits   |
+| `POST /api/v2/code/cloud`                       | create (optional `name`): mint the code, start; 409 `limit` past the user's limit |
+| `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; stop, delete the volume, unpair                                   |
+| `POST /api/v2/code/cloud/:id/stop`, `…/start`   | stop (volume kept), start                                                         |

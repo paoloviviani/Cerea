@@ -1283,7 +1283,7 @@ export function acceptMachineConnection(
 				return;
 			}
 			case "auth": {
-				void revalidateMachineAuth(frame.token, state.principal.sub)
+				void revalidateMachineAuth(frame.token, state.principal.sub, state.principal.machineId)
 					.then((validated) => {
 						if (!state) return;
 						state.principal = { ...state.principal, exp: validated.exp, iss: validated.iss };

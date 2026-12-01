@@ -238,14 +238,15 @@ export class SandboxClient {
 		);
 	}
 
-	/** Class P: the owner's one hosted machine, started with a one-time enrolment code when it is new. */
+	/** Class P: a hosted machine for the owner, named by Cerea's environment id, started with a one-time enrolment code when it is new. */
 	async createMachine(
 		owner: string,
+		environment: string,
 		enrolment?: { code: string; url: string }
 	): Promise<SandboxMachine> {
 		return this.parsed(
 			await this.send("POST", "/v1/leases", {
-				json: { kind: "machine", owner, ...(enrolment ? { enrolment } : {}) },
+				json: { kind: "machine", owner, environment, ...(enrolment ? { enrolment } : {}) },
 				owner,
 				timeoutMs: 900_000,
 			}),
@@ -253,26 +254,36 @@ export class SandboxClient {
 		);
 	}
 
-	async machine(owner: string): Promise<SandboxMachine> {
+	/** Every hosted machine of the owner, in one call. */
+	async machines(owner: string): Promise<SandboxMachine[]> {
+		const res = await this.parsed(
+			await this.send("GET", "/v1/machines", { owner, timeoutMs: 30_000 }),
+			z.object({ machines: z.array(machineSchema) })
+		);
+		return res.machines;
+	}
+
+	async machine(owner: string, id: string): Promise<SandboxMachine> {
 		return this.parsed(
-			await this.send("GET", "/v1/machine", { owner, timeoutMs: 30_000 }),
+			await this.send("GET", `/v1/machines/${id}`, { owner, timeoutMs: 30_000 }),
 			machineSchema
 		);
 	}
 
-	async stopMachine(owner: string): Promise<SandboxMachine> {
+	async stopMachine(owner: string, id: string): Promise<SandboxMachine> {
 		return this.parsed(
-			await this.send("POST", "/v1/machine/stop", { owner, json: {}, timeoutMs: 120_000 }),
+			await this.send("POST", `/v1/machines/${id}/stop`, { owner, json: {}, timeoutMs: 120_000 }),
 			machineSchema
 		);
 	}
 
 	async startMachine(
 		owner: string,
+		id: string,
 		enrolment?: { code: string; url: string }
 	): Promise<SandboxMachine> {
 		return this.parsed(
-			await this.send("POST", "/v1/machine/start", {
+			await this.send("POST", `/v1/machines/${id}/start`, {
 				owner,
 				json: enrolment ? { enrolment } : {},
 				timeoutMs: 900_000,
@@ -282,8 +293,8 @@ export class SandboxClient {
 	}
 
 	/** Removes the container and the volume. */
-	async deleteMachine(owner: string): Promise<void> {
-		await this.send("DELETE", "/v1/machine", { owner, timeoutMs: 120_000 });
+	async deleteMachine(owner: string, id: string): Promise<void> {
+		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: 120_000 });
 	}
 
 	async lease(request: {

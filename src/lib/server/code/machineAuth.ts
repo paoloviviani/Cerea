@@ -587,7 +587,7 @@ export async function authenticateMachineRequest(
 	// recognised by hash, bound to that environment's machine id and user, and then goes through
 	// the same user resolution as any other. Everything else is validated by signature as before.
 	const { cloudLinkPrincipal } = await import("$lib/server/code/cloud/environments");
-	const cloud = await cloudLinkPrincipal(token).catch(() => null);
+	const cloud = await cloudLinkPrincipal(token, machineId.trim()).catch(() => null);
 	if (cloud) {
 		if (cloud.machineId !== machineId.trim()) {
 			return { ok: false, status: 401, message: "This token belongs to another machine." };
@@ -668,10 +668,11 @@ export async function authenticateMachineRequest(
  * cannot hand the connection to a different identity. */
 export async function revalidateMachineAuth(
 	token: string,
-	expectedSub: string
+	expectedSub: string,
+	machineId?: string
 ): Promise<ValidatedMachineToken> {
 	const { cloudLinkPrincipal } = await import("$lib/server/code/cloud/environments");
-	const cloud = await cloudLinkPrincipal(token).catch(() => null);
+	const cloud = await cloudLinkPrincipal(token, machineId).catch(() => null);
 	const validated: ValidatedMachineToken = cloud
 		? { sub: cloud.sub, iss: machineIssuer(), exp: cloud.exp }
 		: await validateMachineToken(token);

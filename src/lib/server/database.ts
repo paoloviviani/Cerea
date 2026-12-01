@@ -312,7 +312,7 @@ export class Database {
 		// only agent state this app persists: who paired what, and whether
 		// the pairing completed.
 		const codeDevices = db.collection<CodeDevice>("codeDevices");
-		// Hosted agent environments (ADR 0130): one per user, and the access tokens handed to them.
+		// Hosted agent environments (ADR 0130): several per user, and the access tokens handed to them.
 		const cloudEnvironments = db.collection<CloudEnvironment>("cloudEnvironments");
 		const cloudEnvTokens = db.collection<CloudEnvToken>("cloudEnvTokens");
 		// What people did through /code's machine powers (ADR 0090): the
@@ -1209,15 +1209,22 @@ export class Database {
 			.createIndex({ userId: 1, machineId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating unique index for codeDevices by machineId"));
 
-		// One cloud environment per user; the one-time code and the credential are found by hash.
+		// Several cloud environments per user, each in its own slot (unique per user, so the per-user
+		// limit holds under a race); the one-time code and the credential are found by hash.
 		cloudEnvironments
-			.createIndex({ userId: 1 }, { unique: true })
-			.catch((e) => logger.error(e, "Error creating unique index for cloudEnvironments by userId"));
+			.createIndex({ userId: 1, createdAt: 1 })
+			.catch((e) => logger.error(e, "Error creating index for cloudEnvironments by userId"));
+		cloudEnvironments
+			.createIndex(
+				{ userId: 1, slot: 1 },
+				{ unique: true, partialFilterExpression: { slot: { $exists: true } } }
+			)
+			.catch((e) => logger.error(e, "Error creating unique slot index for cloudEnvironments"));
 		cloudEnvironments
 			.createIndex({ "enrolment.codeHash": 1 }, { sparse: true })
 			.catch((e) => logger.error(e, "Error creating index for cloudEnvironments by code"));
 		cloudEnvTokens
-			.createIndex({ tokenHash: 1 }, { unique: true })
+			.createIndex({ tokenHash: 1, environmentId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for cloudEnvTokens by hash"));
 		cloudEnvTokens
 			.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })

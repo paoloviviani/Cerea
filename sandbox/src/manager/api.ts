@@ -82,24 +82,30 @@ export function createApi(
 			res.on("close", () => inflight--);
 		}
 
-		// Class P (hosted machines): one per owner, so the owner in the header is the key.
-		if (path === "/v1/machine") {
-			if (method === "GET") return sendJson(res, 200, await machines.view(owner));
-			if (method === "DELETE") {
-				await machines.delete(owner);
+		// Class P (hosted machines): keyed by the owner in the header AND the environment id in the
+		// path. An id that is another owner's answers like one that does not exist.
+		if (path === "/v1/machines" && method === "GET") {
+			return sendJson(res, 200, { machines: await machines.list(owner) });
+		}
+		const pm = /^\/v1\/machines\/([^/]+)(?:\/(stop|start))?$/.exec(path);
+		if (pm) {
+			const [, mid, action] = pm;
+			if (!action && method === "GET") return sendJson(res, 200, await machines.view(owner, mid));
+			if (!action && method === "DELETE") {
+				await machines.delete(owner, mid);
 				res.writeHead(204).end();
 				return;
 			}
-		}
-		if (path === "/v1/machine/stop" && method === "POST") {
-			await machines.stop(owner);
-			return sendJson(res, 200, await machines.view(owner, false));
-		}
-		if (path === "/v1/machine/start" && method === "POST") {
-			const body = parseJson(await readBody(req, JSON_LIMIT));
-			if (!isRecord(body)) throw new HttpError(400, "bad_json", "the body must be an object");
-			await machines.start(owner, { enrolment: body.enrolment });
-			return sendJson(res, 200, await machines.view(owner, false));
+			if (action === "stop" && method === "POST") {
+				await machines.stop(owner, mid);
+				return sendJson(res, 200, await machines.view(owner, mid, false));
+			}
+			if (action === "start" && method === "POST") {
+				const body = parseJson(await readBody(req, JSON_LIMIT));
+				if (!isRecord(body)) throw new HttpError(400, "bad_json", "the body must be an object");
+				await machines.start(owner, mid, { enrolment: body.enrolment });
+				return sendJson(res, 200, await machines.view(owner, mid, false));
+			}
 		}
 
 		if (path === "/v1/leases" && method === "POST") {
@@ -120,8 +126,12 @@ export function createApi(
 						"a hosted machine's limits are the operator's, not the request's"
 					);
 				}
-				const env = await machines.create({ owner, enrolment: body.enrolment });
-				return sendJson(res, 201, await machines.view(env.owner, false));
+				const env = await machines.create({
+					owner,
+					environment: body.environment as string,
+					enrolment: body.enrolment,
+				});
+				return sendJson(res, 201, await machines.view(env.owner, env.id, false));
 			}
 			const lease = await leases.create({
 				kind: body.kind as "exec" | "machine",

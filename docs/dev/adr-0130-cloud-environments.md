@@ -1,10 +1,15 @@
-# ADR 0130 (draft): cloud environments, class P of ADR 0115: a hosted galopin per user, in gVisor, behind an egress allow-list
+# ADR 0130 (draft): cloud environments, class P of ADR 0115: hosted galopins (several per user), in gVisor, behind an egress allow-list
 
 - Status: **proposed**, to be moved to `ai-stack/docs/adr/0130-cloud-environments.md` by the owner, like
   `adr-0128-handback-readopts-owned-tabs.md`. Owner decision of 2026-12-01: build it on our own sandbox
   model (containers, gVisor and the manager), replacing "OpenShell evaluation first" in the amendment of
   ADR 0115 and in backlog C116. This amends ADR 0115 for class P only. Phase 1 (this change): the backend
-  and a server API. Phase 2: the Agents panel button.
+  and a server API. Phase 2 (this change, stacked on it): several environments per user (3 by default, the
+  operator's setting) and the Agents panel: Create cloud environment beside Pair, the progress of a new one,
+  Stop, Start, Rename and Delete on its machine row. Owner decisions of 2026-12-01 on phase 1, accepted as
+  built, with the one change above: empty egress allow-list by default with an opt-in starter list
+  (`./configure --cloud-egress-allow starter`), the limits as built, gateway access on the owner's background
+  grant for now (an environment's own gateway credential stays a follow-up), amd64 only.
 - Related: ADR 0115 (server sandboxes), ADR 0121 (relayed coordination, owner-principal links), ADR 0097 and
   0107 (Plan · Ask · Allow), ADR 0116 (browser use), ADR 0093 (one IdP, no broker).
 
@@ -56,10 +61,19 @@ flag reaches the runtime of a machine. Three independent checks:
 
 ### Manager and socket proxy
 
-One environment per user (`lease(kind: "machine", owner)`), with `status`, `stop`, `start` and `delete`
-(`/v1/leases` and `/v1/machine`). Each has its own named volume at `/home/galopin` (the home and the
-workspaces). The table of environments is rebuilt from Docker's labels at start, so a manager restart adopts
-running and stopped environments instead of removing them (the orphan sweep of class E leaves them alone).
+An owner may hold several environments, each keyed by **owner and environment id** (Cerea names the id: its
+own 24-hex environment id): `POST /v1/leases` with `kind: "machine"` and `environment`, and `GET
+/v1/machines`, `GET|DELETE /v1/machines/:id`, `POST /v1/machines/:id/stop|start`. Every route takes the owner
+in the header and finds the machine by owner and id together, so another owner's id is a 404, the same as an
+unknown one. Each environment has its own named volume at `/home/galopin` (the home and the workspaces) and
+its own container, idle stop and audit trail (the audit's `lease` field is the environment id). The table of
+environments is rebuilt from Docker's labels at start (one row per owner and id), so a manager restart adopts
+every running and stopped environment instead of removing them (the orphan sweep of class E leaves them
+alone).
+
+The per-user limit is `SANDBOX_MACHINES_PER_USER` (default 3, from 1), and the deployment-wide
+`SANDBOX_MACHINES_MAX` (20) still caps the total. Cerea counts and refuses first (a clear answer for the
+user); the manager refuses again (`quota_user`), so a caller that skips Cerea cannot take more.
 
 `stop` removes the container and keeps the volume; `start` makes a fresh container on the same volume, with
 the current spec. `delete` removes both. Every lease, start, stop, delete, settle and exit is audit-logged with
@@ -113,8 +127,8 @@ decision.
 The least new mechanism that meets the rule. Cerea mints, galopin trades, and the machine link and the
 gateway are reached with what galopin's existing refresh logic already handles.
 
-1. **Mint.** When a user asks for an environment, Cerea writes the environment (one per user, a machine id it
-   names) and a **one-time code** `cenrol_…` (256 bits). It stores the code's SHA-256, a ten-minute expiry and
+1. **Mint.** When a user asks for an environment, Cerea writes the environment (one of the user's up to three,
+   each with a machine id it names) and a **one-time code** `cenrol_…` (256 bits). It stores the code's SHA-256, a ten-minute expiry and
    no more. The manager passes the code, and Cerea's address, in the container's environment at first start only.
 2. **Trade.** `galopin cloud-enroll` reads the code, removes it from its own environment at once (so opencode
    and every command it runs never inherit it) and posts it to `POST /api/v2/code/cloud/enrol`. Cerea marks it
@@ -162,10 +176,33 @@ saved in the chat's config), never on beyond the operator's switch. A group is c
 exists: the gateway's `code_agents` capability, which gates the whole coding-agent surface, cloud environments
 included. No separate group switch is added.
 
-API for the coming button (owner-keyed: there is no id in any URL, a user acts only on their own):
-`GET /api/v2/code/cloud/availability` (enabled, why not, manager and runsc health, gateway access, the
-environment), `POST /api/v2/code/cloud` (create: lease, mint, start), `GET /api/v2/code/cloud` (status),
-`POST …/stop`, `POST …/start`, `DELETE /api/v2/code/cloud` (stop, delete, unpair).
+The API (every per-environment route takes the environment's id, and looks it up together with the session's
+user, so a user can never see or act on another user's: it is a 404, like an unknown id):
+`GET /api/v2/code/cloud/availability` (enabled, why not, manager and runsc health, gateway access, the limit
+and how many are used, the environments), `GET /api/v2/code/cloud` (the user's environments with their live
+state), `POST /api/v2/code/cloud` (create, with an optional `name`; default "Cloud environment",
+"Cloud environment 2", …), `GET|PATCH|DELETE /api/v2/code/cloud/:id` (status; rename; stop, delete, unpair),
+`POST /api/v2/code/cloud/:id/stop` and `/start`. Stop is allowed when the administrator has turned the feature
+off (it only tightens); start and create are not.
+
+**Several per user, and what that touched.** Nothing in the enrolment assumed one: a code, a credential and a
+machine row are per environment (the credential names its environment id). Two things did. (1) A user's access
+token is one string for all their environments (it is the cached background grant), so the table that lets the
+machine link recognise it was keyed by the token alone and would have handed it to whichever environment asked
+last: it is one row per token **and environment**, and the link picks the row by the machine id it dials with.
+(2) The per-user cap must hold under a race: each environment takes a `slot` (1, 2, 3, …) that is unique per
+user in the database, so two creates for the last place cannot both succeed. Deleting an environment revokes its
+credential and token rows, tombstones its machine row and removes its container and volume; the user's other
+environments are not touched. Account erasure and a merge remove all of them.
+
+**The Agents panel.** "Create cloud environment" sits beside Pair, only when availability says the feature is on
+for the user; at the limit it is disabled and says "You have 3 of 3 cloud environments". A new environment shows
+its progress (creating, starting, pairing, ready) and then is one more machine in the list. Its row offers Stop
+or Start, Rename and Delete (inline confirmation: "Delete this cloud environment and everything in it? Its files
+cannot be recovered."), and shows its state (running, stopped by idle, starting, the error), its disk use and,
+when the feature is off, a note: with the administrator's switch off, existing environments show as stopped and
+can still be deleted. A user whose background sign-in is gone sees "Sign in to Cerea again to use cloud
+environments" with the action, not an error.
 
 ## Threat model
 
@@ -197,10 +234,9 @@ environment), `POST /api/v2/code/cloud` (create: lease, mint, start), `GET /api/
   to one machine id and one user; the volume is per environment and mounted nowhere else.
 - **Resource abuse.** Limits per environment, a ceiling on the count, idle stop, a soft disk cap.
 
-## What is not here (phase 2 and later)
+## What is not here (later)
 
-- Phase 2: the agents panel's "Create cloud environment" button beside Pair, its lifecycle states, the
-  administration screen's toggle (the API exists).
+- The administration screen's toggle (the API exists).
 - Credential injection at egress (the seam above), for git hosts and approved APIs.
 - Packages (ADR 0115's C117), per-project environments, a shared budget with class E (C118).
 - The live view of the environment's browser (#214).
@@ -209,10 +245,15 @@ environment), `POST /api/v2/code/cloud` (create: lease, mint, start), `GET /api/
 
 ## Owner to confirm
 
-- The default egress allow-list: **empty**. Whether the kit should offer a starter list (npm, PyPI, GitHub).
+Decided by the owner on 2026-12-01 (phase 1 accepted as built, one change):
+
+- The default egress allow-list is **empty**; the kit offers a one-line starter list the operator opts into,
+  `./configure --cloud-egress-allow starter` (registry.npmjs.org, pypi.org, files.pythonhosted.org, github.com,
+  codeload.github.com, objects.githubusercontent.com). It is never on by default.
 - The default limits: 4096 MB, 2 CPUs, 1024 processes, 512 MB of shared memory, 10 240 MB of disk, idle stop
-  after 60 minutes, at most 20 environments.
-- That gateway access rides the owner's background grant (what a user must do: sign in), until the gateway can
-  issue a credential for the environment.
-- One environment per user in v1, named "Cloud environment" and not renameable.
+  after 60 minutes, at most 20 environments in all.
+- Gateway access rides the owner's background grant (what a user must do: sign in) until the gateway can issue
+  a credential for the environment: a backlog follow-up, not this change.
+- **Several environments per user**, 3 by default (`SANDBOX_MACHINES_PER_USER`, `--cloud-per-user`), each
+  nameable and renameable.
 - amd64 only for `galopin-hosted`.

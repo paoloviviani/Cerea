@@ -47,6 +47,8 @@ export interface MachineSettings {
 	/** Stopped (volume kept) after this long with no galopin activity. */
 	idleMinutes: number;
 	maxEnvironments: number;
+	/** The most environments one owner may hold (`SANDBOX_MACHINES_PER_USER`), within `maxEnvironments`. */
+	perUser: number;
 	/** How often the reaper looks at running environments. */
 	probeSeconds: number;
 }
@@ -225,6 +227,7 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 		shmMb: num(env, "SANDBOX_MACHINE_SHM_MB", 512, 64),
 		idleMinutes: num(env, "SANDBOX_MACHINE_IDLE_MINUTES", 60, 1),
 		maxEnvironments: num(env, "SANDBOX_MACHINES_MAX", 20),
+		perUser: num(env, "SANDBOX_MACHINES_PER_USER", 3, 1),
 		probeSeconds: num(env, "SANDBOX_MACHINE_PROBE_SECONDS", 60, 1),
 	};
 	// No default image: a version baked in here would go stale. The kit names it.
