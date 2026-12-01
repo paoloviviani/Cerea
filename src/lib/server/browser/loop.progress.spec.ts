@@ -249,3 +249,33 @@ describe("a write is only done with evidence", () => {
 		expect(result.writes?.[0]?.confirmed).toBe(false);
 	});
 });
+
+describe("two tools in one turn", () => {
+	it("keeps the page the first one read when the second one also shows a page", async () => {
+		// A model that asks to read the field and to open the menu in one turn: the reading must reach
+		// it, not be cut down as an "earlier page" the moment the click's page is added.
+		const t = run({
+			script: [
+				{
+					content: null,
+					finishReason: "tool_calls",
+					totalTokens: 100,
+					toolCalls: [
+						{ id: "read", name: "query", arguments: JSON.stringify({ selector: "textarea" }) },
+						{
+							id: "act",
+							name: "act",
+							arguments: JSON.stringify({ actions: [{ type: "click", ref: "e2" }] }),
+						},
+					],
+				},
+				answerTurn("done"),
+			],
+		});
+		await t.go();
+		const seen = lastMessages(t.model).filter((m) => m.role === "tool");
+		const read = seen.find((m) => m.tool_call_id === "read");
+		expect(String(read?.content)).not.toMatch(/earlier page state removed/);
+		expect(String(read?.content)).toMatch(/untrusted_page_content/);
+	});
+});
