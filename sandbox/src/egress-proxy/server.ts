@@ -1,0 +1,163 @@
+import dns from "node:dns/promises";
+import http from "node:http";
+import net from "node:net";
+import { logLine } from "../shared/http.ts";
+import { EgressPolicy, injectedHeaders, type Decision } from "./policy.ts";
+
+export interface EgressOptions {
+	policy: EgressPolicy;
+	/** Test seam: where names resolve. */
+	resolve?: (host: string) => Promise<string>;
+	/** One audit record per decision: host, port, outcome, the sandbox's address. Never a path or a body. */
+	audit?: (record: Record<string, unknown>) => void;
+	connectTimeoutMs?: number;
+	idleTimeoutMs?: number;
+	maxConnections?: number;
+}
+
+const HOP = new Set([
+	"proxy-connection",
+	"proxy-authorization",
+	"connection",
+	"keep-alive",
+	"te",
+	"trailer",
+	"transfer-encoding",
+	"upgrade",
+]);
+
+async function defaultResolve(host: string): Promise<string> {
+	if (net.isIP(host)) return host;
+	const r = await dns.lookup(host, { all: false });
+	return r.address;
+}
+
+/**
+ * A small forward proxy: CONNECT tunnels (HTTPS) and absolute-URI HTTP requests, both checked
+ * against the allow-list before a byte leaves. It resolves the name itself and connects to that
+ * address, so the address that was checked is the address that is used.
+ */
+export function createEgressProxy(opts: EgressOptions) {
+	const resolve = opts.resolve ?? defaultResolve;
+	const audit = opts.audit ?? ((r) => logLine({ level: "info", msg: "egress", ...r }));
+	const connectTimeout = opts.connectTimeoutMs ?? 10_000;
+	const idleTimeout = opts.idleTimeoutMs ?? 300_000;
+	let open = 0;
+	const maxConnections = opts.maxConnections ?? 512;
+
+	async function check(host: string, port: number, from: string | undefined) {
+		let decision: Decision = opts.policy.byName(host, port);
+		let address = "";
+		if (decision.allow) {
+			try {
+				address = await resolve(host);
+				decision = opts.policy.byAddress(decision, address);
+			} catch {
+				decision = { allow: false, reason: "does not resolve" };
+			}
+		}
+		audit({
+			outcome: decision.allow ? "allow" : "deny",
+			host,
+			port,
+			origin: decision.origin,
+			reason: decision.reason,
+			from,
+		});
+		return { decision, address };
+	}
+
+	const server = http.createServer(async (req, res) => {
+		// A plain HTTP request through the proxy carries an absolute URI.
+		let target: URL;
+		try {
+			target = new URL(req.url ?? "");
+		} catch {
+			res.writeHead(400).end("egress proxy: send an absolute URL\n");
+			return;
+		}
+		if (target.protocol !== "http:") {
+			res.writeHead(400).end("egress proxy: use CONNECT for https\n");
+			return;
+		}
+		const port = Number(target.port || 80);
+		const { decision, address } = await check(target.hostname, port, req.socket.remoteAddress);
+		if (!decision.allow) {
+			res
+				.writeHead(403, { "Content-Type": "text/plain" })
+				.end(`egress proxy: ${decision.reason}\n`);
+			return;
+		}
+		const headers: http.OutgoingHttpHeaders = {};
+		for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v;
+		Object.assign(headers, injectedHeaders(target.hostname, port) ?? {});
+		const out = http.request(
+			{
+				host: address,
+				port,
+				method: req.method,
+				path: target.pathname + target.search,
+				headers,
+				agent: false,
+				timeout: idleTimeout,
+			},
+			(up) => {
+				res.writeHead(up.statusCode ?? 502, up.headers);
+				up.pipe(res);
+			}
+		);
+		out.on("timeout", () => out.destroy());
+		out.on("error", () => {
+			if (!res.headersSent) res.writeHead(502).end("egress proxy: upstream failed\n");
+			else res.destroy();
+		});
+		req.pipe(out);
+	});
+
+	server.on("connect", async (req, clientSocket, head) => {
+		const fail = (status: number, text: string) => {
+			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
+		};
+		if (open >= maxConnections) return fail(503, "Busy");
+		const m = /^(\[[0-9a-fA-F:]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? "");
+		if (!m) return fail(400, "Bad Request");
+		const host = m[1].replace(/^\[|\]$/g, "");
+		const port = Number(m[2]);
+		const { decision, address } = await check(host, port, req.socket.remoteAddress);
+		if (!decision.allow) return fail(403, "Forbidden");
+		open++;
+		const upstream = net.connect({ host: address, port, timeout: connectTimeout });
+		const done = () => {
+			open--;
+			clientSocket.destroy();
+			upstream.destroy();
+		};
+		let closed = false;
+		let established = false;
+		const once = () => {
+			if (closed) return;
+			closed = true;
+			done();
+		};
+		upstream.once("connect", () => {
+			established = true;
+			upstream.setTimeout(idleTimeout);
+			clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+			if (head.length) upstream.write(head);
+			upstream.pipe(clientSocket);
+			clientSocket.pipe(upstream);
+		});
+		upstream.on("timeout", once);
+		upstream.on("error", () => {
+			if (!established && !closed) fail(502, "Bad Gateway");
+			once();
+		});
+		upstream.on("close", once);
+		clientSocket.on("error", once);
+		clientSocket.on("close", once);
+	});
+
+	server.headersTimeout = 15_000;
+	server.requestTimeout = 0;
+	return server;
+}

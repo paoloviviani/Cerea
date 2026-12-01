@@ -1,5 +1,16 @@
 import { isSliceName } from "../shared/slice.ts";
-import { LABEL_INSTANCE, LABEL_MANAGED, NAME_PREFIX, isManaged } from "../shared/labels.ts";
+import {
+	KIND_MACHINE,
+	LABEL_INSTANCE,
+	LABEL_KIND,
+	LABEL_MANAGED,
+	LABEL_OWNER,
+	LABEL_VOLUME,
+	MACHINE_HOME,
+	NAME_PREFIX,
+	VOLUME_PREFIX,
+	isManaged,
+} from "../shared/labels.ts";
 
 /**
  * What the sandbox manager may ask Docker, as a pure decision. Everything not listed is refused.
@@ -23,13 +34,30 @@ export interface PolicyConfig {
 	/** The most memory (MB) and pids a sandbox may be given (`SANDBOX_EXEC_MAX_MEMORY_MB`, `_PIDS`). Defaults 2048 and 1024. */
 	maxMemoryMb?: number;
 	maxPids?: number;
+	/**
+	 * Class P (hosted machines). `machineImages` empty means the proxy refuses every machine
+	 * (and every volume call). The runtime of a machine is not configurable here: it is `runsc`,
+	 * checked below against a literal.
+	 */
+	machineImages?: string[];
+	/** The one internal network a machine may join (its egress proxy is the only other member). */
+	machineNetwork?: string;
+	/** The most a machine may be given: MB of memory and of shm, CPUs, pids. */
+	machineMax?: { memoryMb: number; cpus: number; pids: number; shmMb: number };
+	/** The egress proxy address a machine's proxy variables must name. */
+	machineEgressProxy?: string;
 }
+
+/** The runtime of every class P container. The same literal as the manager's `P_RUNTIME`; not configurable. */
+const MACHINE_RUNTIME = "runsc";
 
 export interface PolicyDeps {
 	/** A container by id or name: its full id and labels, or null when it does not exist. */
 	containerInfo(id: string): Promise<{ id: string; labels: Record<string, string> } | null>;
 	/** The container an exec instance belongs to, or null. */
 	execContainer(execId: string): Promise<string | null>;
+	/** A volume by name: its labels, or null when it does not exist. */
+	volumeInfo(name: string): Promise<{ name: string; labels: Record<string, string> } | null>;
 }
 
 export type Verdict =
@@ -62,14 +90,26 @@ const QUERY_KEYS: Record<string, string[]> = {
 	imagePull: ["fromImage", "tag"],
 	ping: [],
 	version: [],
+	info: [],
+	volumeCreate: [],
+	volumeInspect: [],
+	volumeRemove: [],
+	volumeList: ["filters"],
 };
 
 /** Names a route, or null when the endpoint is not one the manager uses. */
 export function route(method: string, pathname: string) {
 	const p = pathname.replace(/^\/v\d+\.\d+(?=\/)/, "");
 	const isGet = method === "GET" || method === "HEAD";
+	let m0: RegExpExecArray | null;
 	if (isGet && p === "/_ping") return { name: "ping" };
 	if (method === "GET" && p === "/version") return { name: "version" };
+	if (method === "GET" && p === "/info") return { name: "info" };
+	if (method === "GET" && p === "/volumes") return { name: "volumeList" };
+	if (method === "POST" && p === "/volumes/create") return { name: "volumeCreate" };
+	m0 = /^\/volumes\/([^/]+)$/.exec(p);
+	if (m0 && method === "GET") return { name: "volumeInspect", volume: decodeURIComponent(m0[1]) };
+	if (m0 && method === "DELETE") return { name: "volumeRemove", volume: decodeURIComponent(m0[1]) };
 	if (method === "GET" && p === "/containers/json") return { name: "list" };
 	if (method === "POST" && p === "/containers/create") return { name: "create" };
 	if (method === "POST" && p === "/images/create") return { name: "imagePull" };
@@ -100,6 +140,55 @@ const CREATE_TOP = new Set([
 	"HostConfig",
 	"StopTimeout",
 ]);
+const MACHINE_TOP = new Set([
+	"Image",
+	"User",
+	"WorkingDir",
+	"Env",
+	"Labels",
+	"HostConfig",
+	"StopTimeout",
+]);
+const MACHINE_HOST = new Set([
+	"Runtime",
+	"NetworkMode",
+	"ReadonlyRootfs",
+	"CapDrop",
+	"SecurityOpt",
+	"Privileged",
+	"Init",
+	"IpcMode",
+	"Memory",
+	"MemorySwap",
+	"MemoryReservation",
+	"CpuShares",
+	"CgroupParent",
+	"NanoCpus",
+	"PidsLimit",
+	"ShmSize",
+	"Mounts",
+	"Tmpfs",
+	"Ulimits",
+]);
+/** The environment a machine may be given, by name; the proxy variables must name the egress proxy. */
+const MACHINE_ENV = new Set([
+	"HOME",
+	"TMPDIR",
+	"GALOPIN_CEREA_URL",
+	"GALOPIN_ENROL_CODE",
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"http_proxy",
+	"https_proxy",
+	"NO_PROXY",
+	"no_proxy",
+	"NODE_USE_ENV_PROXY",
+]);
+const MACHINE_TMPFS = new Set(["/tmp", "/run"]);
+const MACHINE_TMPFS_OPTIONS =
+	/^rw,nosuid,nodev,exec,size=\d{1,5}m,uid=\d{1,10},gid=\d{1,10},mode=[0-7]{3,4}$/;
+const MACHINE_VOLUME_NAME = new RegExp(`^${VOLUME_PREFIX}[a-f0-9]{24}$`);
+
 const CREATE_HOST = new Set([
 	"Runtime",
 	"NetworkMode",
@@ -126,6 +215,8 @@ export function validateCreate(body: unknown, cfg: PolicyConfig): string | null 
 	if (typeof body !== "object" || body === null || Array.isArray(body))
 		return "the body must be an object";
 	const b = body as Record<string, unknown>;
+	const kind = (b.Labels as Record<string, string> | undefined)?.[LABEL_KIND];
+	if (kind === KIND_MACHINE) return validateMachineCreate(b, cfg);
 	for (const k of Object.keys(b)) if (!CREATE_TOP.has(k)) return `${k} is not allowed in a sandbox`;
 	if (typeof b.Image !== "string" || !cfg.images.includes(b.Image))
 		return "the image is not on the allow-list";
@@ -213,6 +304,167 @@ export function validateCreate(body: unknown, cfg: PolicyConfig): string | null 
 				Object.keys(u).every((k) => k === "Name" || k === "Soft" || k === "Hard");
 			if (!ok) return `only a nofile ulimit up to ${NOFILE_CAP} is allowed`;
 		}
+	}
+	return null;
+}
+
+/**
+ * A class P (hosted machine) create body. Stricter than the manager's own spec on purpose: the
+ * runtime is the literal `runsc` whatever `cfg.runtimes` says, the network is the one internal
+ * network, the only mount is one managed volume at the home directory, and the environment is a
+ * short list of names. A machine that asks for anything else is refused here, even from a manager
+ * that has a bug or is compromised.
+ */
+export function validateMachineCreate(
+	b: Record<string, unknown>,
+	cfg: PolicyConfig
+): string | null {
+	const images = cfg.machineImages ?? [];
+	if (images.length === 0 || !cfg.machineNetwork || !cfg.machineMax) {
+		return "hosted machines are not enabled on this proxy";
+	}
+	for (const k of Object.keys(b))
+		if (!MACHINE_TOP.has(k)) return `${k} is not allowed in a hosted machine`;
+	if (typeof b.Image !== "string" || !images.includes(b.Image))
+		return "the image is not on the allow-list";
+	const labels = b.Labels as Record<string, string> | undefined;
+	if (!isManaged(labels, cfg.instance)) return "the container must carry the manager's labels";
+	if (
+		typeof labels?.[LABEL_OWNER] !== "string" ||
+		!/^[A-Za-z0-9_.:@-]{1,128}$/.test(labels[LABEL_OWNER])
+	) {
+		return "the container must name its owner";
+	}
+	const volume = labels?.[LABEL_VOLUME];
+	if (typeof volume !== "string" || !MACHINE_VOLUME_NAME.test(volume))
+		return "the container must name its volume";
+	if (typeof b.User !== "string" || !nonRootUser(b.User))
+		return "the user must be a numeric uid:gid, neither of them 0";
+	if (b.WorkingDir !== MACHINE_HOME) return `the working directory must be ${MACHINE_HOME}`;
+	const stop = b.StopTimeout;
+	if (
+		stop !== undefined &&
+		(!Number.isSafeInteger(stop) || (stop as number) < 0 || (stop as number) > 60)
+	) {
+		return "StopTimeout must be a whole number of seconds, at most 60";
+	}
+	if (!Array.isArray(b.Env) || b.Env.length > 32) return "Env must be a short list";
+	for (const e of b.Env as unknown[]) {
+		if (typeof e !== "string" || e.length > 4096) return "Env entries must be strings";
+		const eq = e.indexOf("=");
+		const name = eq < 0 ? e : e.slice(0, eq);
+		if (!MACHINE_ENV.has(name)) return `the environment variable ${name} is not allowed`;
+		if (/^(HTTPS?_PROXY|https?_proxy)$/.test(name) && e.slice(eq + 1) !== cfg.machineEgressProxy) {
+			return "the proxy variables must name the egress proxy";
+		}
+		if (name === "HOME" && e.slice(eq + 1) !== MACHINE_HOME)
+			return "HOME must be the machine's home";
+	}
+	const h = b.HostConfig as Record<string, unknown> | undefined;
+	if (typeof h !== "object" || h === null) return "HostConfig is required";
+	for (const k of Object.keys(h))
+		if (!MACHINE_HOST.has(k)) return `HostConfig.${k} is not allowed in a hosted machine`;
+	// The runtime is a literal: hosted machines never run on the host kernel, and no setting changes that.
+	if (h.Runtime !== MACHINE_RUNTIME) return "hosted machines run under runsc (gVisor) only";
+	if (h.NetworkMode !== cfg.machineNetwork) return "a hosted machine joins only the egress network";
+	if (h.ReadonlyRootfs !== true) return "the root file system must be read-only";
+	if (!Array.isArray(h.CapDrop) || !h.CapDrop.includes("ALL"))
+		return "all capabilities must be dropped";
+	if (h.Privileged !== undefined && h.Privileged !== false) return "privileged is not allowed";
+	const opts = h.SecurityOpt;
+	if (
+		!Array.isArray(opts) ||
+		opts.length !== 1 ||
+		!/^no-new-privileges(:true)?$/.test(String(opts[0]))
+	) {
+		return "SecurityOpt must be exactly no-new-privileges";
+	}
+	if (h.IpcMode !== undefined && h.IpcMode !== "private") return "IpcMode must be private";
+	const mx = cfg.machineMax;
+	const caps: Record<string, number> = {
+		Memory: mx.memoryMb * 1024 * 1024,
+		NanoCpus: Math.round(mx.cpus * 1e9),
+		PidsLimit: mx.pids,
+		ShmSize: mx.shmMb * 1024 * 1024,
+	};
+	for (const [k, cap] of Object.entries(caps)) {
+		const v = h[k];
+		if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0 || v > cap) {
+			return `${k} must be a positive whole number of at most ${cap}`;
+		}
+	}
+	if (h.MemorySwap !== h.Memory) return "swap must equal memory (none)";
+	if (h.MemoryReservation !== undefined) {
+		const r = h.MemoryReservation;
+		if (!Number.isInteger(r) || (r as number) <= 0 || (r as number) > (h.Memory as number)) {
+			return "MemoryReservation must be a positive whole number of bytes, at most Memory";
+		}
+	}
+	if (h.CpuShares !== undefined) {
+		const c = h.CpuShares;
+		const cap = Math.ceil(1024 * mx.cpus);
+		if (!Number.isInteger(c) || (c as number) < 2 || (c as number) > cap)
+			return `CpuShares must be a whole number from 2 to ${cap}`;
+	}
+	const parent = cgroupParentProblem(h.CgroupParent, cfg.cgroupParent);
+	if (parent) return parent;
+	// The one mount: the machine's own named volume at its home. No bind, no tmpfs mount, no device.
+	const mounts = h.Mounts;
+	if (!Array.isArray(mounts) || mounts.length !== 1)
+		return "a hosted machine has exactly one mount: its volume";
+	const m = mounts[0] as Record<string, unknown>;
+	const okKeys = Object.keys(m ?? {}).every((k) =>
+		["Type", "Source", "Target", "ReadOnly"].includes(k)
+	);
+	if (
+		!okKeys ||
+		m.Type !== "volume" ||
+		m.Source !== volume ||
+		m.Target !== MACHINE_HOME ||
+		(m.ReadOnly !== undefined && m.ReadOnly !== false)
+	) {
+		return "the only mount is the machine's own volume at its home";
+	}
+	const tmpfs = h.Tmpfs;
+	if (typeof tmpfs !== "object" || tmpfs === null) return "a tmpfs /tmp is required";
+	for (const [k, o] of Object.entries(tmpfs)) {
+		if (!MACHINE_TMPFS.has(k)) return `tmpfs ${k} is not allowed`;
+		if (typeof o !== "string" || !MACHINE_TMPFS_OPTIONS.test(o))
+			return `the tmpfs options for ${k} are not the manager's`;
+	}
+	if (h.Ulimits !== undefined) {
+		if (!Array.isArray(h.Ulimits)) return "Ulimits must be a list";
+		for (const u of h.Ulimits as Record<string, unknown>[]) {
+			const ok =
+				u?.Name === "nofile" &&
+				Number.isInteger(u.Soft) &&
+				Number.isInteger(u.Hard) &&
+				(u.Soft as number) > 0 &&
+				(u.Soft as number) <= NOFILE_CAP &&
+				(u.Hard as number) > 0 &&
+				(u.Hard as number) <= NOFILE_CAP &&
+				Object.keys(u).every((k) => k === "Name" || k === "Soft" || k === "Hard");
+			if (!ok) return `only a nofile ulimit up to ${NOFILE_CAP} is allowed`;
+		}
+	}
+	return null;
+}
+
+/** A volume create body: only a managed machine volume (its name, its labels, the local driver, nothing else). */
+export function validateVolumeCreate(body: unknown, cfg: PolicyConfig): string | null {
+	if (!cfg.machineImages?.length) return "hosted machines are not enabled on this proxy";
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		return "the body must be an object";
+	const b = body as Record<string, unknown>;
+	for (const k of Object.keys(b))
+		if (!["Name", "Driver", "Labels"].includes(k)) return `${k} is not allowed in a volume`;
+	if (typeof b.Name !== "string" || !MACHINE_VOLUME_NAME.test(b.Name))
+		return `the volume name must start with ${VOLUME_PREFIX}`;
+	if (b.Driver !== undefined && b.Driver !== "local")
+		return "only the local volume driver is allowed";
+	const labels = b.Labels as Record<string, string> | undefined;
+	if (!isManaged(labels, cfg.instance) || labels?.[LABEL_KIND] !== KIND_MACHINE) {
+		return "the volume must carry the manager's labels";
 	}
 	return null;
 }
@@ -330,6 +582,29 @@ export async function authorize(
 				? imageRef(url.searchParams.get("fromImage") ?? "", url.searchParams.get("tag"))
 				: (r as { image: string }).image;
 		if (!cfg.images.includes(ref)) return deny("the image is not on the allow-list");
+	}
+
+	// The daemon's info names its runtimes (the manager checks for runsc); only a proxy that
+	// serves hosted machines answers it.
+	if (r.name === "info" && !cfg.machineImages?.length) return deny("endpoint not allowed");
+	if (r.name === "volumeCreate") {
+		const problem = validateVolumeCreate(body, cfg);
+		if (problem) return deny(problem);
+	}
+	if (r.name === "volumeList") {
+		if (!cfg.machineImages?.length) return deny("hosted machines are not enabled on this proxy");
+		target = `${pathname}?${rewriteList(url.searchParams, cfg)}`;
+	}
+	const volume = (r as { volume?: string }).volume;
+	if (volume !== undefined) {
+		if (!cfg.machineImages?.length) return deny("hosted machines are not enabled on this proxy");
+		if (!MACHINE_VOLUME_NAME.test(volume)) return deny("not a sandbox manager volume");
+		const info = await deps.volumeInfo(volume);
+		if (!info) return { allow: false, status: 404, reason: "no such volume" };
+		if (!isManaged(info.labels, cfg.instance) || info.labels[LABEL_KIND] !== KIND_MACHINE) {
+			return deny("not a sandbox manager volume");
+		}
+		target = `${pathname.replace(/\/[^/]+$/, "")}/${encodeURIComponent(info.name)}`;
 	}
 
 	const container = (r as { container?: string }).container;

@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import type { ManagerConfig } from "./config.ts";
 import type { LeaseManager, ExecRequest } from "./leases.ts";
+import type { MachineManager } from "./machines.ts";
 import { BadPath } from "./paths.ts";
 import { HttpError, isRecord, parseJson, readBody, sendError, sendJson } from "../shared/http.ts";
 
@@ -14,7 +15,12 @@ export function tokenMatches(given: string, expected: string): boolean {
 
 const JSON_LIMIT = 1_048_576;
 
-export function createApi(config: ManagerConfig, leases: LeaseManager, version = "0.1.0") {
+export function createApi(
+	config: ManagerConfig,
+	leases: LeaseManager,
+	machines: MachineManager,
+	version = "0.1.0"
+) {
 	let inflight = 0;
 	let transfers = 0;
 	const authorised = (req: http.IncomingMessage): boolean => {
@@ -36,6 +42,7 @@ export function createApi(config: ManagerConfig, leases: LeaseManager, version =
 				version,
 				runtime: config.runtime,
 				machines: config.machinesEnabled,
+				machines_detail: await machines.health(),
 				sweep: leases.sweepState,
 			});
 		}
@@ -75,6 +82,26 @@ export function createApi(config: ManagerConfig, leases: LeaseManager, version =
 			res.on("close", () => inflight--);
 		}
 
+		// Class P (hosted machines): one per owner, so the owner in the header is the key.
+		if (path === "/v1/machine") {
+			if (method === "GET") return sendJson(res, 200, await machines.view(owner));
+			if (method === "DELETE") {
+				await machines.delete(owner);
+				res.writeHead(204).end();
+				return;
+			}
+		}
+		if (path === "/v1/machine/stop" && method === "POST") {
+			await machines.stop(owner);
+			return sendJson(res, 200, await machines.view(owner, false));
+		}
+		if (path === "/v1/machine/start" && method === "POST") {
+			const body = parseJson(await readBody(req, JSON_LIMIT));
+			if (!isRecord(body)) throw new HttpError(400, "bad_json", "the body must be an object");
+			await machines.start(owner, { enrolment: body.enrolment });
+			return sendJson(res, 200, await machines.view(owner, false));
+		}
+
 		if (path === "/v1/leases" && method === "POST") {
 			const body = parseJson(await readBody(req, JSON_LIMIT));
 			if (!isRecord(body)) throw new HttpError(400, "bad_json", "the body must be an object");
@@ -84,6 +111,17 @@ export function createApi(config: ManagerConfig, leases: LeaseManager, version =
 					"owner_mismatch",
 					"X-Sandbox-Owner must equal the owner in the body"
 				);
+			}
+			if (body.kind === "machine") {
+				if (body.limits !== undefined) {
+					throw new HttpError(
+						400,
+						"bad_limit",
+						"a hosted machine's limits are the operator's, not the request's"
+					);
+				}
+				const env = await machines.create({ owner, enrolment: body.enrolment });
+				return sendJson(res, 201, await machines.view(env.owner, false));
 			}
 			const lease = await leases.create({
 				kind: body.kind as "exec" | "machine",

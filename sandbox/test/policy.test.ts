@@ -31,6 +31,9 @@ const deps: PolicyDeps = {
 	async execContainer(id) {
 		return id === EXEC_MINE ? "mine" : id === EXEC_PLAIN ? "plain" : null;
 	},
+	async volumeInfo() {
+		return null;
+	},
 };
 const ask = (method: string, url: string, body?: unknown) =>
 	authorize(method, url, body, cfg, deps);

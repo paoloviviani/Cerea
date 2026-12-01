@@ -26,6 +26,31 @@ export interface Reservation {
 	cpus: number;
 }
 
+/**
+ * Class P (hosted machines, ADR 0130). Every number has a default and a ceiling the operator sets;
+ * a request never names a limit. There is no runtime setting here on purpose: class P runs under
+ * gVisor (`runsc`) and nothing in the environment can change that (see `P_RUNTIME`).
+ */
+export interface MachineSettings {
+	image: string;
+	/** The internal Docker network P containers join: the egress proxy is its only way out. */
+	network: string;
+	/** Where P containers send HTTP(S): the egress proxy's address on that network. */
+	egressProxyUrl: string;
+	user: string;
+	memoryMb: number;
+	cpus: number;
+	pids: number;
+	/** Soft cap on the volume: reported, and a start is refused above it (a local volume has no hard cap). */
+	diskMb: number;
+	shmMb: number;
+	/** Stopped (volume kept) after this long with no galopin activity. */
+	idleMinutes: number;
+	maxEnvironments: number;
+	/** How often the reaper looks at running environments. */
+	probeSeconds: number;
+}
+
 export interface ManagerConfig {
 	token: string;
 	host: string;
@@ -56,7 +81,17 @@ export interface ManagerConfig {
 	maxFileTransfers: number;
 	reapIntervalSeconds: number;
 	auditLog: string;
+	machines: MachineSettings;
 }
+
+/**
+ * The runtime of every class P container. A constant, not a setting: `SANDBOX_RUNTIME` and
+ * `SANDBOX_ALLOW_RUNC` apply to class E only, and no environment variable, test or debug flag
+ * reaches this value. The socket proxy checks it again.
+ */
+export const P_RUNTIME = "runsc";
+
+export const DEFAULT_MACHINE_IMAGE = "ghcr.io/paoloviviani/galopin-hosted:0.68.0";
 
 type Env = Record<string, string | undefined>;
 
@@ -179,6 +214,27 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 			"SANDBOX_CGROUP_PARENT must be the name of a systemd slice, such as cerea-sandbox.slice (letters, digits, _ . - and a .slice ending)"
 		);
 	}
+	const instance = (env.SANDBOX_INSTANCE || "cerea").trim();
+	const machines: MachineSettings = {
+		image: (env.SANDBOX_MACHINE_IMAGE || DEFAULT_MACHINE_IMAGE).trim(),
+		network: (env.SANDBOX_MACHINES_NETWORK || `${instance}_sandbox-machines`).trim(),
+		egressProxyUrl: (env.SANDBOX_EGRESS_PROXY_URL || "http://sandbox-egress:3128").trim(),
+		user: "1000:1000",
+		memoryMb: num(env, "SANDBOX_MACHINE_MEMORY_MB", 4096, 512),
+		cpus: num(env, "SANDBOX_MACHINE_CPUS", 2, 0.1),
+		pids: num(env, "SANDBOX_MACHINE_PIDS", 1024, 64),
+		diskMb: num(env, "SANDBOX_MACHINE_DISK_MB", 10_240, 256),
+		shmMb: num(env, "SANDBOX_MACHINE_SHM_MB", 512, 64),
+		idleMinutes: num(env, "SANDBOX_MACHINE_IDLE_MINUTES", 60, 1),
+		maxEnvironments: num(env, "SANDBOX_MACHINES_MAX", 20),
+		probeSeconds: num(env, "SANDBOX_MACHINE_PROBE_SECONDS", 60, 1),
+	};
+	if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(machines.network)) {
+		throw new ConfigError("SANDBOX_MACHINES_NETWORK is not a Docker network name");
+	}
+	if (!/^https?:\/\/[^\s/]+$/.test(machines.egressProxyUrl)) {
+		throw new ConfigError("SANDBOX_EGRESS_PROXY_URL must be http://host:port");
+	}
 	const dockerUrl = env.SANDBOX_DOCKER_URL || "http://sandbox-socket-proxy:2375";
 	return {
 		token,
@@ -187,7 +243,7 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 		docker: env.SANDBOX_DOCKER_SOCKET
 			? { socketPath: env.SANDBOX_DOCKER_SOCKET }
 			: { url: dockerUrl },
-		instance: (env.SANDBOX_INSTANCE || "cerea").trim(),
+		instance,
 		runtime,
 		allowRunc,
 		machinesEnabled: flag(env, "SANDBOX_MACHINES_ENABLED"),
@@ -207,5 +263,6 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 		maxFileTransfers: num(env, "SANDBOX_MAX_FILE_TRANSFERS", 4),
 		reapIntervalSeconds: num(env, "SANDBOX_REAP_INTERVAL_SECONDS", 15),
 		auditLog: env.SANDBOX_AUDIT_LOG ?? "/var/lib/sandbox/audit.jsonl",
+		machines,
 	};
 }

@@ -2,6 +2,7 @@ import { loadConfig, ConfigError } from "./config.ts";
 import { FileAudit } from "./audit.ts";
 import { DockerClient } from "./docker.ts";
 import { LeaseManager } from "./leases.ts";
+import { MachineManager } from "./machines.ts";
 import { createApi } from "./api.ts";
 import { logLine } from "../shared/http.ts";
 
@@ -28,19 +29,38 @@ async function main() {
 			msg: "SANDBOX_WARM_POOL_SIZE is reserved: the warm pool arrives with step 2, it is ignored now",
 		});
 	}
-	if (config.machinesEnabled) {
-		logLine({
-			level: "warn",
-			msg: "SANDBOX_MACHINES_ENABLED=true, but hosted machines are not built yet: machine leases answer 501",
-		});
-	}
 	const docker = new DockerClient(config.docker);
-	const leases = new LeaseManager({
-		config,
-		docker,
-		audit: new FileAudit(config.auditLog),
-		requireSweep: true,
-	});
+	const audit = new FileAudit(config.auditLog);
+	const leases = new LeaseManager({ config, docker, audit, requireSweep: true });
+
+	const machines = new MachineManager({ config, docker, audit });
+	// Hosted machines outlive the manager: read them back from Docker's labels, never remove them.
+	void (async () => {
+		for (let attempt = 1; attempt <= 30 && !machines.ready; attempt++) {
+			try {
+				const n = await machines.adopt();
+				logLine({ level: "info", msg: "hosted machines adopted", count: n });
+			} catch (err) {
+				if (attempt === 30) {
+					logLine({ level: "error", msg: "adopting hosted machines failed", error: String(err) });
+				} else {
+					await new Promise((r) => setTimeout(r, 2000));
+				}
+			}
+		}
+	})();
+	if (config.machinesEnabled) {
+		void machines.runscRegistered().then((ok) =>
+			logLine(
+				ok
+					? { level: "info", msg: "hosted machines on: runsc is registered" }
+					: {
+							level: "error",
+							msg: "SANDBOX_MACHINES_ENABLED=true but runsc is not registered with Docker: hosted machines refuse to start (they never fall back to runc)",
+						}
+			)
+		);
+	}
 
 	// A previous run's containers are not ours to keep: their leases are gone. The socket proxy may
 	// still be starting, so ask a few times before giving up.
@@ -67,7 +87,12 @@ async function main() {
 		config.reapIntervalSeconds * 1000
 	);
 	reaper.unref();
-	const server = createApi(config, leases);
+	const machineReaper = setInterval(
+		() => void machines.reap().catch(() => {}),
+		config.machines.probeSeconds * 1000
+	);
+	machineReaper.unref();
+	const server = createApi(config, leases, machines);
 	server.listen(config.port, config.host, () =>
 		logLine({
 			level: "info",
@@ -80,6 +105,7 @@ async function main() {
 	);
 	const stop = () => {
 		clearInterval(reaper);
+		clearInterval(machineReaper);
 		server.close();
 		void leases.shutdown().finally(() => process.exit(0));
 	};

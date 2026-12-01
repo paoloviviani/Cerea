@@ -1,4 +1,10 @@
-import type { ContainerInfo, DockerApi, ExecOptions, ExecResult } from "../src/manager/docker.ts";
+import type {
+	ContainerInfo,
+	DockerApi,
+	ExecOptions,
+	ExecResult,
+	VolumeInfo,
+} from "../src/manager/docker.ts";
 import { loadConfig } from "../src/manager/config.ts";
 
 export const TOKEN = "unit-test-token-0123456789";
@@ -26,14 +32,48 @@ export class FakeDocker implements DockerApi {
 	/** When set, an exec / an inspect waits for it. */
 	holdExec: Promise<void> | null = null;
 	holdInspect: Promise<void> | null = null;
+	volumes = new Map<string, VolumeInfo>();
+	runtimeList = ["runc", "runsc"];
+	stopped: string[] = [];
+	/** Answers for execs by the first word of their command, e.g. `stat`. */
+	execAnswers: Record<string, Partial<ExecResult>> = {};
 	private n = 0;
 
+	async runtimes() {
+		return this.runtimeList;
+	}
+	async stop(id: string) {
+		this.stopped.push(id);
+		const c = this.containers.get(id);
+		if (c) c.State = { Running: false };
+	}
+	async createVolume(name: string, labels: Record<string, string>) {
+		this.volumes.set(name, { Name: name, Labels: labels });
+	}
+	async inspectVolume(name: string) {
+		return this.volumes.get(name) ?? null;
+	}
+	async removeVolume(name: string) {
+		this.volumes.delete(name);
+	}
+	async listVolumes(filters: string[]) {
+		return [...this.volumes.values()].filter((v) =>
+			filters.every((f) => {
+				const [k, val] = f.split("=");
+				return v.Labels?.[k] === val;
+			})
+		);
+	}
 	async ensureImage() {}
 	async createContainer(name: string, spec: Record<string, unknown>) {
 		if (this.failCreate) throw new Error("unknown or invalid runtime name: runsc");
 		const id = `c${++this.n}`;
 		this.created.push({ name, spec });
-		this.containers.set(id, { Id: id, Config: { Labels: spec.Labels as Record<string, string> } });
+		this.containers.set(id, {
+			Id: id,
+			Config: { Labels: spec.Labels as Record<string, string>, Env: spec.Env as string[] },
+			State: { Running: true },
+		});
 		return id;
 	}
 	/** Replaces a container's labels, as if it had lost them. */
@@ -65,6 +105,7 @@ export class FakeDocker implements DockerApi {
 	async exec(_id: string, o: ExecOptions): Promise<ExecResult> {
 		if (this.holdExec) await this.holdExec;
 		this.execs.push(o);
+		const answer = this.execAnswers[o.cmd[0]] ?? {};
 		return {
 			exitCode: 0,
 			stdout: Buffer.from("ok\n"),
@@ -74,6 +115,7 @@ export class FakeDocker implements DockerApi {
 			stillRunning: false,
 			durationMs: 5,
 			...this.nextExec,
+			...answer,
 		};
 	}
 }
