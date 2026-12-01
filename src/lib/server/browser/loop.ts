@@ -715,6 +715,8 @@ export function fenceInline(text: string): string {
 }
 
 const MAX_TOOL_TEXT = 8_000;
+/** How many reads (extract, query) stay in the conversation in full. */
+const MAX_KEPT_READS = 4;
 const clip = (text: string, max = MAX_TOOL_TEXT) =>
 	text.length > max ? `${text.slice(0, max)}\n…(truncated)` : text;
 const short = (text: string, max: number) =>
@@ -1051,6 +1053,8 @@ async function runInner(
 	const messages: ChatCompletionMessageParam[] = [
 		{ role: "system", content: systemPrompt(budgets, request.language) },
 	];
+	/** Tool messages that carry what the model asked to read (extract, query), oldest first. */
+	const readMessages: Array<{ index: number; head: string }> = [];
 	/** The first message index of the model's current round: pages at or after it are not cut down yet. */
 	let roundFloor = 0;
 	/** Indexes of tool messages that carry page state, oldest first: only the newest keeps it. */
@@ -1192,7 +1196,7 @@ async function runInner(
 	};
 
 	/** Page state into a tool message, older page states compacted away. */
-	const pushToolMessage = (callId: string, head: string, page?: string) => {
+	const pushToolMessage = (callId: string, head: string, page?: string, keep = false) => {
 		const index = messages.length;
 		// A read of the page after a write is the only place its value can be checked.
 		if (page && readingTool) {
@@ -1204,7 +1208,19 @@ async function runInner(
 			tool_call_id: callId,
 			content: clip(page ? `${head}\n${page}` : head),
 		});
-		if (page) {
+		if (page && keep) {
+			// What the model asked to read (extract, query) is data it may need later, on another page
+			// (copy this text there): it is not cut down with the page states, only the oldest few go.
+			readMessages.push({ index, head });
+			while (readMessages.length > MAX_KEPT_READS) {
+				const old = readMessages.shift();
+				if (old)
+					messages[old.index] = {
+						...(messages[old.index] as { role: "tool"; tool_call_id: string; content: string }),
+						content: `${old.head}\n[an earlier read was removed; read it again if you need it]`,
+					};
+			}
+		} else if (page) {
 			// Pages from an earlier round are cut down to the newest. Those the model asked for in this
 			// very round (extract and act in one turn) stay: it asked for both, and an answer it never
 			// sees is one it makes up.
@@ -2063,7 +2079,8 @@ async function runInner(
 			pushToolMessage(
 				callId,
 				"",
-				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 7_000), result.note)
+				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 7_000), result.note),
+				true
 			);
 		} catch (err) {
 			if (err instanceof Stop) throw err;
@@ -2105,7 +2122,8 @@ async function runInner(
 			pushToolMessage(
 				callId,
 				"",
-				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 6_000), result.note)
+				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 6_000), result.note),
+				true
 			);
 		} catch (err) {
 			if (err instanceof Stop) throw err;
