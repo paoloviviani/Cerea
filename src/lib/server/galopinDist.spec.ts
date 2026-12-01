@@ -163,7 +163,13 @@ describe("install.sh", () => {
 		expect(VIBE_LOCK_SHA256).toMatch(/^[0-9a-f]{64}$/);
 		// every package by hash, wheels only (no build step runs), no config of the user's
 		expect(script).toContain("--require-hashes --no-deps --only-binary :all:");
-		expect(script).toContain("uv --no-config venv");
+		// relocatable first (uv >= 0.2.31), a plain venv when an older uv rejects the flag
+		expect(script).toContain(
+			'uv --no-config venv --quiet --relocatable --python ">=3.12,<3.14" "$tmp/vibe-venv"'
+		);
+		expect(script).toContain(
+			'uv --no-config venv --quiet --python ">=3.12,<3.14" "$tmp/vibe-venv"'
+		);
 		expect(script).toContain(`= "${VIBE_VERSION}" ]`);
 		// galopin's own directory: never over a Vibe the user installed themselves
 		expect(script).toContain('"$dir/galopin-vibe/venv"');

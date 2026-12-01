@@ -107,7 +107,14 @@ if [ "$engine" = vibe ] && [ -n "$dovibe" ]; then
 	got=$(sha256 "$tmp/vibe-requirements.txt")
 	[ "$got" = "@VIBE_LOCK_SHA256@" ] || fail "checksum mismatch for vibe-requirements.txt (expected @VIBE_LOCK_SHA256@, got $got); Mistral Vibe not installed"
 	# --no-config: a uv.toml of the user's must not redirect the index or the Python.
-	uv --no-config venv --quiet --python ">=3.12,<3.14" "$tmp/vibe-venv" || fail "could not create a Python 3.12 or 3.13 environment for Mistral Vibe (uv fetches one when none is installed)"
+	# --relocatable (uv 0.2.31 or newer; entry points robust to symlinks from 0.4.21): the venv is built here
+	# and moved to $dir/galopin-vibe/venv below; without it its console scripts keep a shebang naming this
+	# staging path. galopin run and launch go through the venv's python and never use those scripts, so an
+	# older uv that lacks the flag falls back to a plain venv.
+	uv --no-config venv --quiet --relocatable --python ">=3.12,<3.14" "$tmp/vibe-venv" 2>/dev/null || {
+		rm -rf "$tmp/vibe-venv"
+		uv --no-config venv --quiet --python ">=3.12,<3.14" "$tmp/vibe-venv" || fail "could not create a Python 3.12 or 3.13 environment for Mistral Vibe (uv fetches one when none is installed)"
+	}
 	uv --no-config pip install --quiet --python "$tmp/vibe-venv/bin/python" --require-hashes --no-deps --only-binary :all: -r "$tmp/vibe-requirements.txt" || fail "could not install Mistral Vibe @VIBE_VERSION@ (hashes are checked; wheels only); not installed"
 	# never report success for an install that cannot run here
 	[ "$("$tmp/vibe-venv/bin/python" -c 'import vibe; print(vibe.__version__)' 2>/dev/null)" = "@VIBE_VERSION@" ] || fail "the Mistral Vibe install does not run on this computer; not installed"
