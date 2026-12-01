@@ -64,6 +64,15 @@ drives `opencode` and connects to Cerea over WSS.
    update. Reading logs or status is fine.
 9. `paoloviviani/cerea-deploy` is **archived** (the kit moved into `kit/` at
    v0.5.0). Never push there.
+10. **GitHub issues are always up to date.** The owner's rule, 2026-12-01.
+    Every piece of open work that has an issue is reflected there: say on the
+    issue when work starts (with the branch or PR), link the PR that fixes it
+    (`Fixes #N`), and close it when it ships, with the release that carries it.
+    An issue that has shipped is never left open. The backlog
+    (`ai-stack/reports/backlog.md`) may hold more than the issues, but never
+    less: every open issue has a backlog row that links it, checked whenever
+    the backlog is updated (`gh issue list --state open`). On 2026-12-01 four
+    open issues had no row, one of them (#281) shipped a month earlier.
 
 ## 3. Where things are
 
