@@ -28,7 +28,7 @@ import {
 	type BrowserAction,
 	type BrowserRuntime,
 	type DownloadResult,
-	MAX_UPLOAD_BYTES,
+	DEFAULT_MAX_FILE_BYTES,
 	type RuntimeCode,
 	type SnapshotElement,
 	type Tab,
@@ -45,6 +45,7 @@ import {
 import { scopeKey, scopeOrigin } from "./siteScope";
 import { sanitizeText, stripFence } from "./sanitize";
 import { makeGrant } from "./grants";
+import { overLimit, pullFile, pushFile } from "./fileTransfer";
 import { redactSecretSegments } from "./windowRegistry";
 import { decide, type Ceiling, type Decision } from "./policy";
 import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
@@ -403,7 +404,18 @@ export interface LoopDeps {
 	vision?: boolean;
 	observer?: LoopObserver;
 	/** Store captured files in the conversation. Absent: downloads are reported, not kept. */
-	saveDownloads?: (files: DownloadResult["files"]) => Promise<BrowseFile[]>;
+	saveDownloads?: (
+		files: DownloadResult["files"],
+		/** Pulls one listed file whole from the runtime, checked against its size and sha256 (ADR 0133). */
+		pull: (file: DownloadResult["files"][number]) => Promise<Buffer>,
+		/** Ends a wait for memory: the task's abort, or the time left of its budget. */
+		signal?: AbortSignal
+	) => Promise<BrowseFile[]>;
+	/**
+	 * The deployment's limit for one file, in bytes, in either direction (`CHAT_BROWSER_MAX_FILE_MB`).
+	 * Absent: the default, 100 MB.
+	 */
+	maxFileBytes?: number;
 	/**
 	 * Find the conversation's file an `upload` action names, as the file is right now: only this
 	 * conversation's, never one a privacy rule withheld. Absent: uploads are refused.
@@ -1011,6 +1023,7 @@ async function runInner(
 	shared: { adopted: Set<string> }
 ): Promise<BrowseResult> {
 	const { runtime, observer, budgets } = deps;
+	const maxFileBytes = deps.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
 	const now = deps.now ?? Date.now;
 	const startedAt = now();
 	let waitedMs = 0;
@@ -1632,23 +1645,31 @@ async function runInner(
 			issued,
 			act: (a, grants) =>
 				guarded(() => {
-					// The bytes of an upload travel only on this call, never in the approval or the step.
+					// The bytes of an upload cross only now, after the approval, and in chunks on their own
+					// calls: never in the approval, the step or the `act` call (ADR 0133).
 					const bytes = a.type === "upload" ? uploadBytes.get(a) : undefined;
-					const wire =
-						a.type === "upload" && a.attach && bytes
-							? { ...a, attach: { ...a.attach, base64: bytes.toString("base64") } }
-							: a;
-					return runtime.act([wire], grants, deps.signal).then(
-						(out) => {
-							recordTrace(a, out);
-							return out;
-						},
-						(err: unknown) => {
-							if (!deps.signal?.aborted)
-								recordTrace(a, { error: err instanceof Error ? err.message : String(err) });
-							throw err;
-						}
-					);
+					const stage = async (): Promise<BrowserAction> => {
+						if (a.type !== "upload" || !a.attach || !bytes) return a;
+						const fileId = await pushFile(
+							runtime,
+							{ name: a.attach.name, size: a.attach.size, sha256: a.attach.sha256, bytes },
+							deps.signal
+						);
+						return { ...a, attach: { ...a.attach, fileId } };
+					};
+					return stage()
+						.then((wire) => runtime.act([wire], grants, deps.signal))
+						.then(
+							(out) => {
+								recordTrace(a, out);
+								return out;
+							},
+							(err: unknown) => {
+								if (!deps.signal?.aborted)
+									recordTrace(a, { error: err instanceof Error ? err.message : String(err) });
+								throw err;
+							}
+						);
 				}),
 		});
 
@@ -1725,10 +1746,10 @@ async function runInner(
 							error: "the conversation's files could not be read",
 						}))
 					: ({ ok: false, error: "uploads are not available here" } as UploadResolution);
-				if (!resolved.ok || resolved.bytes.byteLength > MAX_UPLOAD_BYTES) {
+				if (!resolved.ok || resolved.bytes.byteLength > maxFileBytes) {
 					const why = !resolved.ok
 						? resolved.error
-						: `the file is ${resolved.bytes.byteLength.toLocaleString("en-US")} bytes, over the ${MAX_UPLOAD_BYTES.toLocaleString("en-US")} byte limit for an upload`;
+						: `not sent: ${overLimit(resolved.bytes.byteLength, maxFileBytes)}`;
 					recordStep({
 						action: asked,
 						page: currentTitle || undefined,
@@ -2157,10 +2178,23 @@ async function runInner(
 				note: "not saved: no action you approved produced it",
 			});
 		}
-		const readable = approved.filter((f) => f.base64 !== undefined);
-		const skipped = approved.filter((f) => f.base64 === undefined);
+		// A file with an id is pulled in chunks; one with inline bytes is from a runtime older than ADR 0133.
+		const readable = approved.filter((f) => f.id !== undefined || f.base64 !== undefined);
+		const skipped = approved.filter((f) => f.id === undefined && f.base64 === undefined);
 		const saved =
-			deps.saveDownloads && readable.length > 0 ? await deps.saveDownloads(readable) : [];
+			deps.saveDownloads && readable.length > 0
+				? await deps.saveDownloads(
+						readable,
+						(file) => pullFile(runtime, file, maxFileBytes, deps.signal),
+						// Waiting for memory is active time: it counts against the task's budget.
+						deps.signal
+							? AbortSignal.any([
+									deps.signal,
+									AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs())),
+								])
+							: AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs()))
+					)
+				: [];
 		for (const file of saved) files.push(file);
 		for (const file of skipped) {
 			files.push({

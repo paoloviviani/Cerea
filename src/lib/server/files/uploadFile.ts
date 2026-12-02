@@ -71,6 +71,13 @@ export interface UploadOptions {
 	 * as one a browser downloaded.
 	 */
 	skipTranscription?: boolean;
+	/**
+	 * The most bytes the caller accepts, in place of the 30 MB attachment limit: the browser's file
+	 * limit (an operator's setting, 100 MB by default). A document or recording is still held to
+	 * `MAX_ATTACHMENT_BYTES` (30 MB, the attachment limit): the limit is the same cap as chat uploads,
+	 * not a limit of the reader, which runs on the stored attachment.
+	 */
+	maxBytes?: number;
 }
 
 /**
@@ -132,7 +139,30 @@ export async function writeAttachment(
 	tag?: AttachmentTag,
 	options?: UploadOptions
 ): Promise<MessageFile> {
-	let buffer = await file.arrayBuffer();
+	return writeAttachmentBytes(
+		{ name: file.name, type: file.type },
+		await file.arrayBuffer(),
+		ownerKey,
+		token,
+		tag,
+		options
+	);
+}
+
+/**
+ * `writeAttachment` for bytes already in memory: a caller that has the file as one buffer (the
+ * browser's download, pulled in chunks) hands it over without making a `File` of it, which would
+ * copy it twice more.
+ */
+export async function writeAttachmentBytes(
+	file: { name: string; type: string },
+	bytes: ArrayBuffer,
+	ownerKey: string,
+	token?: string,
+	tag?: AttachmentTag,
+	options?: UploadOptions
+): Promise<MessageFile> {
+	let buffer = bytes;
 
 	// What the bytes are decides everything (`classifyUpload`): text of any
 	// extension, a document, audio or an image. Any other binary is refused.
@@ -156,9 +186,19 @@ export async function writeAttachment(
 
 	// The size limit follows what the bytes are, not what the client declared:
 	// a 24 MB PDF sent as `audio/mpeg` is a PDF, and a PDF is capped at the 30 MB attachment limit.
-	if (!audio && buffer.byteLength > maxAttachmentBytesFor(mime)) {
+	const limit = options?.maxBytes ?? maxAttachmentBytesFor(mime);
+	if (!audio && buffer.byteLength > limit) {
 		throw new AttachmentTooLargeError(
-			`${file.name} is too large: files are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB.`
+			`${file.name} is too large: files are limited to ${Math.floor(limit / 1024 / 1024)} MB.`
+		);
+	}
+	if (
+		options?.maxBytes !== undefined &&
+		(audio || isExtractableDocument(mime)) &&
+		buffer.byteLength > MAX_ATTACHMENT_BYTES
+	) {
+		throw new AttachmentTooLargeError(
+			`${file.name} is a ${audio ? "recording" : "document"} of ${(buffer.byteLength / 1024 / 1024).toFixed(1)} MB, over the ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB attachment limit.`
 		);
 	}
 

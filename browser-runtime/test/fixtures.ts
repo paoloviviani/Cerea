@@ -14,6 +14,8 @@ export interface Hits {
 	paths: string[];
 	bigClosed?: boolean;
 	streamSent?: number;
+	endlessSent?: number;
+	endlessClosed?: boolean;
 }
 
 export interface Fixtures {
@@ -143,6 +145,13 @@ function handleSpa(
 	}
 	res.writeHead(404);
 	res.end("not found");
+}
+
+/** The MiB number `n` of the deterministic big files: the same bytes every time, different per MiB. */
+export function sizedChunk(n: number): Buffer {
+	const chunk = Buffer.alloc(1024 * 1024, n % 251);
+	chunk.writeUInt32BE(n, 0);
+	return chunk;
 }
 
 export async function startFixtures(): Promise<Fixtures> {
@@ -698,6 +707,64 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 <button type="button" onclick="for(let i=0;i<7;i++){setTimeout(()=>{${blob("auto" + "'+i+'" + ".txt")}},i*120)}">Spam</button>`
 				)
 			);
+		}
+		if (p === "/downloads3") {
+			return send(
+				200,
+				page(
+					"Downloads 3",
+					`<h1>Downloads 3</h1>
+<a href="/files/sized.bin?mb=30" download>Thirty megabytes</a>
+<a href="/files/sized.bin?mb=60" download>Sixty megabytes</a>
+<a href="/files/sized.bin?mb=101" download>Over the limit</a>
+<a href="/files/endless.bin" download>Endless</a>`
+				)
+			);
+		}
+		if (p === "/files/sized.bin") {
+			// A deterministic file of `mb` MiB (no Content-Length for the 101: the cap is the counter's).
+			const mb = Number(url.searchParams.get("mb") ?? "1");
+			const headers: Record<string, string> = {
+				"content-type": "application/octet-stream",
+				"content-disposition": 'attachment; filename="sized.bin"',
+			};
+			if (mb !== 101) headers["content-length"] = String(mb * 1024 * 1024);
+			res.writeHead(200, headers);
+			if (req.method === "HEAD") return void res.end();
+			let sent = 0;
+			const pump = () => {
+				while (sent < mb) {
+					if (res.destroyed) return;
+					const ok = res.write(sizedChunk(sent));
+					sent += 1;
+					if (!ok) return void res.once("drain", pump);
+				}
+				res.end();
+			};
+			pump();
+			return;
+		}
+		if (p === "/files/endless.bin") {
+			res.writeHead(200, {
+				"content-type": "application/octet-stream",
+				"content-disposition": 'attachment; filename="endless.bin"',
+			});
+			if (req.method === "HEAD") return void res.end();
+			let sent = 0;
+			const chunk = Buffer.alloc(1024 * 1024, 5);
+			const pump = () => {
+				if (res.destroyed) return;
+				sent += 1;
+				hits.endlessSent = sent;
+				// Paced (about 100 MiB/s at most): unpaced, how much is sent before the cancel lands depends on
+				// how loaded the machine is, which made the bound in bigfiles.test.ts flaky.
+				const next = () => setTimeout(pump, 10);
+				if (res.write(chunk)) next();
+				else res.once("drain", next);
+			};
+			res.on("close", () => (hits.endlessClosed = true));
+			pump();
+			return;
 		}
 		if (p === "/files/big.bin") {
 			res.writeHead(200, {

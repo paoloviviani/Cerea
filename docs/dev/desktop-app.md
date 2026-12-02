@@ -721,9 +721,12 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   `<runtime's private directory>/<guid>` (the directory passed `downloadDirOk` and
   `downloadDirSafe` when the runtime set it, so a page-chosen name never reaches a path), never
   opens it, and the runtime hands it to Cerea through `download`, where it becomes a conversation
-  file. The runtime's own on-disk name is cut to 100 characters of the page's name. The practical
-  size limit is what one `download` result can carry, about 2.7 MB (`DOWNLOAD_WIRE_BUDGET`, the
-  result travels twice); a larger file is reported as not saved, with the reason.
+  file. A download is listed by id, size and sha256 and read by Cerea in chunks of at most 3 MiB
+  (`file_read`, ADR 0133); the size limit is the deployment's (`CHAT_BROWSER_MAX_FILE_MB`, 100 MB by
+  default), and a larger file is reported as not saved, with its size and the limit. The runtime
+  watches the folder while the browser saves, and cancels a download that passes the limit
+  (`Browser.cancelDownload`, which the bridge now carries out); the app itself also cancels any
+  download past 1 GiB (`MAX_DOWNLOAD_BYTES` in `cdpBridge.ts`), whatever the runtime asks.
 - **Uploads from a chat into the panel** (draft ADR 0127). The `upload` action carries the file;
   the runtime stages it in `<private folder>/upload-<n>/<name>` and sets it with
   `DOM.setFileInputFiles` (or answers the page's own chooser, `Page.setInterceptFileChooserDialog`).
@@ -732,10 +735,19 @@ data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 
   user, the file a regular file of the user, no links); every other path, `..` and a file drop stay
   refused. The runtime watches for the page's own chooser only while an `act` runs, so interception
   is off between actions and while the user drives (the app releases the debugger): the user's
-  click opens the native chooser. The window browser's request cap is 256 KiB for every call but
-  `act`, which may carry the file (`MAX_ACT_REQUEST_CHARS`, also in the preload). The staged copy is
+  click opens the native chooser. The file goes to the runtime in chunks: the window browser's
+  request cap is 256 KiB for every call but `file_write`, which carries one chunk of at most 3 MiB
+  as base64 (`MAX_CHUNK_REQUEST_CHARS`, also in the preload), and file chunks have their own rate
+  limit (120 in ten seconds) apart from other calls (40). The runtime connects to the panel with
+  `isLocal: true`: without it Playwright takes the browser for one on another machine and sends an
+  upload as bytes, rebuilt by script inside the page and refused above 50 MB, which the upload
+  smoke of a 30 MB file showed; with it the file is named by path and `DOM.setFileInputFiles` does
+  the rest. The staged copy is
   removed at the end of the task, not after the action (a form submit is usually a later action).
-  The smoke uploads into the fake server's form through the field and through the page's chooser.
+  The smoke uploads into the fake server's form through the field and through the page's chooser, and
+  moves a 30 MB file each way through the window channel (the page, the preload, the main process, the
+  runtime and the real panel), byte for byte, with a download over the limit and a file one byte
+  over it refused.
 - **The runtime's page is the shown tab.** `Target.createTarget` activates the tab it makes (a
   background tab has no room in the panel, so its page has no viewport and a click on it fails
   with "element is outside of the viewport"). A tab the user or a page opens is not activated.

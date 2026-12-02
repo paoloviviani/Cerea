@@ -362,16 +362,26 @@ export function handleWindowMessage(window: BrowserWindow, raw: string): boolean
 	};
 	const bytesOf = Buffer.byteLength(raw);
 	if (bytesOf > MAX_WINDOW_MESSAGE_BYTES) return offend();
+	// A chunk of a file the window was asked for (`file_read`, ADR 0133) is an answer to a call this
+	// process made, one answer per call, and the calls are sequential: a 100 MB file is about 34 answers
+	// of 4 MiB, more than the byte budget below allows in a minute. Such an answer is bounded by the
+	// call that asked for it, so it does not count against the window's budget; every other message does.
+	const answersChunk = (() => {
+		const id = /^\{"jsonrpc":"2\.0","id":"(c[0-9a-f]{20})"/.exec(raw.slice(0, 64))?.[1];
+		return id !== undefined && entry.pending.get(id)?.tool === "file_read";
+	})();
 	// Inbound budget per window: messages per 10 s and bytes per minute. Past it the window is closed.
 	const now = Date.now();
-	entry.recent = entry.recent.filter(([t]) => now - t < 60_000);
-	entry.recent.push([now, bytesOf]);
-	const inTen = entry.recent.filter(([t]) => now - t < 10_000).length;
-	const bytes = entry.recent.reduce((n, [, b]) => n + b, 0);
-	if (inTen > MAX_MESSAGES_PER_10S || bytes > MAX_BYTES_PER_MINUTE) {
-		entry.transport.close(4429, "too many messages");
-		dropEntry(entry, "it sent more than a window may");
-		return false;
+	if (!answersChunk) {
+		entry.recent = entry.recent.filter(([t]) => now - t < 60_000);
+		entry.recent.push([now, bytesOf]);
+		const inTen = entry.recent.filter(([t]) => now - t < 10_000).length;
+		const bytes = entry.recent.reduce((n, [, b]) => n + b, 0);
+		if (inTen > MAX_MESSAGES_PER_10S || bytes > MAX_BYTES_PER_MINUTE) {
+			entry.transport.close(4429, "too many messages");
+			dropEntry(entry, "it sent more than a window may");
+			return false;
+		}
 	}
 	let json: unknown;
 	try {

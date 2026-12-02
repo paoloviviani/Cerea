@@ -7,14 +7,14 @@
  * narrows what the page can ask, and is not the only guard.
  *
  * The page's JavaScript is not trusted with more than strings: `send` takes one JSON string, and
- * the messages that come back are strings too. The most it takes is what an `act` call carrying a
- * file for an upload needs; the main process then holds every call but `act` to 256 KiB
+ * the messages that come back are strings too. The most it takes is what one `file_write` chunk of
+ * an upload needs (ADR 0133); the main process then holds every other call to 256 KiB
  * (`parsePageMessage`).
  */
 import { contextBridge, ipcRenderer } from "electron";
 
-// `MAX_ACT_REQUEST_CHARS` of windowBrowser.ts (the preload is a separate bundle and imports nothing).
-const MAX_CHARS = Math.ceil((2_775_000 * 4) / 3) + 64 * 1024;
+// `MAX_CHUNK_REQUEST_CHARS` of windowBrowser.ts (the preload is a separate bundle and imports nothing).
+const MAX_CHARS = Math.ceil((3 * 1024 * 1024 * 4) / 3) + 64 * 1024;
 const origin = process.argv.find((a) => a.startsWith("--cerea-origin="))?.slice(15) ?? "";
 
 const base = process.argv.find((a) => a.startsWith("--cerea-base="))?.slice(13) ?? "";

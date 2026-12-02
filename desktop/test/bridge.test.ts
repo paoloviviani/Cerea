@@ -3,6 +3,7 @@ import {
 	whoamiNonce,
 	BridgeRouter,
 	CdpBridge,
+	MAX_DOWNLOAD_BYTES,
 	type DownloadEvent,
 	type Json,
 	type PageTarget,
@@ -75,6 +76,10 @@ class FakeHost implements TargetHost {
 	onTargetCrashed(cb: (id: string) => void) {
 		this.crashed.push(cb);
 		return () => {};
+	}
+	cancelled: string[] = [];
+	cancelDownload(guid: string) {
+		this.cancelled.push(guid);
 	}
 	downloadCbs: ((d: DownloadEvent) => void)[] = [];
 	onDownload(cb: (d: DownloadEvent) => void) {
@@ -742,6 +747,34 @@ describe("two runtimes on one panel", () => {
 				params: { guid: "g1", totalBytes: 100, receivedBytes: 100, state: "completed" },
 			},
 		]);
+	});
+
+	it("cancels a download the runtime asks to cancel, and one that passes the app's own ceiling", async () => {
+		const { host, call } = rig();
+		await call("Target.setAutoAttach", { autoAttach: true, flatten: true });
+		await call("Browser.cancelDownload", { guid: "g1", browserContextId: "x" });
+		expect(host.cancelled).toEqual(["g1"]);
+		let report: (
+			received: number,
+			total: number,
+			state: "inProgress" | "completed" | "canceled"
+		) => void = () => {};
+		for (const cb of host.downloadCbs) {
+			cb({
+				guid: "g2",
+				url: "https://site.example/endless",
+				suggestedFilename: "endless.bin",
+				frameId: "F1",
+				progress: (cb2) => {
+					report = cb2;
+				},
+			});
+		}
+		report(10, 0, "inProgress");
+		expect(host.cancelled).toEqual(["g1"]);
+		// An endless stream (no announced size) is stopped when what arrived passes 1 GiB.
+		report(MAX_DOWNLOAD_BYTES + 1, 0, "inProgress");
+		expect(host.cancelled).toEqual(["g1", "g2"]);
 	});
 
 	it("hands a page a file only if it is the runtime's own staged upload copy", async () => {

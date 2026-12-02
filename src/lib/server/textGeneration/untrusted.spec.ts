@@ -112,6 +112,7 @@ function everyBuiltin(): BuiltinTool[] {
 			machines: [{ id: "a".repeat(24), name: "Laptop" }],
 			settings: {
 				enabled: true,
+				maxFileBytes: 100 * 1024 * 1024,
 				model: "",
 				budgets: { maxSteps: 5, maxTokens: 10_000, maxSeconds: 60 },
 				rules: { allow: [], deny: [] },

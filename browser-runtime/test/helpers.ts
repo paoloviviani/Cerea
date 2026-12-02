@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +21,7 @@ import {
 	type ExtractResult,
 	type Snapshot,
 	type SnapshotElement,
+	FILE_CHUNK_BYTES,
 } from "../src/contract.ts";
 import { createToolHandler } from "../src/server.ts";
 import { BrowserSession, type SessionOptions } from "../src/session.ts";
@@ -44,6 +47,17 @@ export interface Rig {
 	signed(digest: string, index?: number, id?: string): ApprovalGrant;
 	useTabGrant(tab: { id: string; url: string; title: string }, index?: number): ApprovalGrant;
 	download(): Promise<DownloadResult>;
+	/** Reads a listed download whole through `file_read`, as Cerea does, and checks size and sha256. */
+	pull(file: DownloadResult["files"][number]): Promise<Buffer>;
+	/**
+	 * Stages bytes through `file_write`, as Cerea does; returns the `attach` for an upload action
+	 * (with `fileId`, no inline bytes). `over` replaces fields of the attach (to lie about them).
+	 */
+	push(
+		name: string,
+		bytes: Buffer,
+		over?: { sha256?: string; size?: number }
+	): Promise<{ name: string; mime: string; size: number; sha256: string; fileId: string }>;
 	extract(args?: unknown): Promise<ExtractResult>;
 	goto(path: string): Promise<SnapshotX>;
 	ref(snap: SnapshotX, role: string, name: string): string;
@@ -132,6 +146,53 @@ export async function rig(
 				await handler("act", { actions, ...(approvals ? { approvals } : {}) })
 			),
 		download: async () => parse(downloadResultSchema, await handler("download", {})),
+		pull: async (file) => {
+			assert.ok(file.id, `no id: ${JSON.stringify(file)}`);
+			const parts: Buffer[] = [];
+			let offset = 0;
+			for (;;) {
+				const res = await handler("file_read", {
+					id: file.id,
+					offset,
+					length: FILE_CHUNK_BYTES,
+				});
+				if (res.isError)
+					throw new Error(`file_read: ${(res.content[0] as { text?: string })?.text}`);
+				const chunk = JSON.parse((res.content[0] as { text: string }).text) as {
+					base64: string;
+					eof: boolean;
+				};
+				const bytes = Buffer.from(chunk.base64, "base64");
+				parts.push(bytes);
+				offset += bytes.length;
+				if (chunk.eof) break;
+			}
+			const all = Buffer.concat(parts);
+			assert.equal(all.length, file.size);
+			assert.equal(createHash("sha256").update(all).digest("hex"), file.sha256);
+			return all;
+		},
+		push: async (name, bytes, over = {}) => {
+			const id = randomBytes(16).toString("hex");
+			const sha256 = over.sha256 ?? createHash("sha256").update(bytes).digest("hex");
+			const size = over.size ?? bytes.length;
+			let offset = 0;
+			do {
+				const part = bytes.subarray(offset, offset + FILE_CHUNK_BYTES);
+				const res = await handler("file_write", {
+					id,
+					name,
+					size,
+					sha256,
+					offset,
+					data: part.toString("base64"),
+				});
+				if (res.isError)
+					throw new Error(`file_write: ${(res.content[0] as { text?: string })?.text}`);
+				offset += part.length;
+			} while (offset < bytes.length);
+			return { name, mime: "application/octet-stream", size, sha256, fileId: id };
+		},
 		tabs: async () => parse(tabsResultSchema, await handler("tabs", {})),
 		signed(digest, index = 0, id = `approval-${Math.random().toString(36).slice(2)}`) {
 			const exp = Date.now() + 60_000;

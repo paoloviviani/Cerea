@@ -8,7 +8,7 @@ import {
 	type MessageBrowseUpdate,
 } from "$lib/types/MessageUpdate";
 import type { BrowseMachine } from "$lib/server/browser/availability";
-import { MAX_UPLOAD_BYTES, type BrowserRuntime } from "$lib/server/browser/contract";
+import type { BrowserRuntime } from "$lib/server/browser/contract";
 import type { UploadResolution } from "$lib/server/browser/loop";
 import { resolveConversationFile } from "$lib/server/textGeneration/mcp/fileReferences";
 import {
@@ -503,10 +503,18 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			const runtime =
 				params.runtimeFor?.(machine) ??
 				(inApp
-					? new McpBrowserRuntime(windowCall(inApp), windowKeepAlive(inApp))
+					? new McpBrowserRuntime(
+							windowCall(inApp),
+							windowKeepAlive(inApp),
+							params.settings.maxFileBytes
+						)
 					: new McpBrowserRuntime(
 							mcpRuntimeCall({ userId: params.userId?.toString() ?? "", deviceId: machine.id }),
-							mcpRuntimeKeepAlive({ userId: params.userId?.toString() ?? "", deviceId: machine.id })
+							mcpRuntimeKeepAlive({
+								userId: params.userId?.toString() ?? "",
+								deviceId: machine.id,
+							}),
+							params.settings.maxFileBytes
 						));
 
 			const sink = ctx.elicitationSink;
@@ -584,12 +592,22 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 				keptEntry && !(params.unattended && keptEntry.lent) ? keptEntry.token : undefined;
 
 			const saveDownloads = ctx.conversationId
-				? (files: Parameters<typeof saveBrowserDownloads>[0]) =>
-						saveBrowserDownloads(files, {
-							conversationId: ctx.conversationId as ObjectId,
-							token: params.token,
-							emitFile: (update) => sink?.emit(update),
-						})
+				? (
+						files: Parameters<typeof saveBrowserDownloads>[0],
+						pull: Parameters<typeof saveBrowserDownloads>[2],
+						signal?: AbortSignal
+					) =>
+						saveBrowserDownloads(
+							files,
+							{
+								conversationId: ctx.conversationId as ObjectId,
+								token: params.token,
+								emitFile: (update) => sink?.emit(update),
+								maxBytes: params.settings.maxFileBytes,
+								signal,
+							},
+							pull
+						)
 				: undefined;
 
 			const resolveUpload = ctx.conversationId
@@ -597,7 +615,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 						const found = await resolveConversationFile(
 							file,
 							{ conversationId: ctx.conversationId as ObjectId, messageId: ctx.messageId },
-							{ maxBytes: MAX_UPLOAD_BYTES }
+							{ maxBytes: params.settings.maxFileBytes }
 						);
 						return found.ok
 							? {
@@ -644,6 +662,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 						vision: params.settings.model ? false : params.chatModelSeesImages === true,
 						observer,
 						saveDownloads,
+						maxFileBytes: params.settings.maxFileBytes,
 						...(resolveUpload ? { resolveUpload } : {}),
 						signal: ctx.abortSignal,
 						machineName: machine.name,

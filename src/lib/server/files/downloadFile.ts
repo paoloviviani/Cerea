@@ -49,12 +49,19 @@ async function lookup(
 
 export async function downloadFile(
 	sha256: string,
-	convId: Conversation["_id"] | string
-): Promise<MessageFile & { type: "base64" }> {
+	convId: Conversation["_id"] | string,
+	/**
+	 * `raw`: the bytes come back as `bytes` (one Buffer) and `value` is empty. The base64 text is a
+	 * second, larger copy a caller that wants the bytes (a file sent to a page, up to 100 MB) does not
+	 * need to pay for. The checks are the same.
+	 */
+	options?: { raw?: boolean }
+): Promise<MessageFile & { type: "base64"; bytes?: Buffer }> {
 	const file = await lookup(sha256, convId);
 	const mime = file.metadata.mime as string;
 	const buffer = await collections.blobStore.read("files", file.id);
 
+	if (options?.raw) return { type: "base64", name: file.filename, value: "", mime, bytes: buffer };
 	return { type: "base64", name: file.filename, value: buffer.toString("base64"), mime };
 }
 

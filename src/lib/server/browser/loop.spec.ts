@@ -20,7 +20,7 @@ import {
 	type LoopDeps,
 	type LoopStep,
 } from "./loop";
-import { BrowserRuntimeError, MAX_UPLOAD_BYTES } from "./contract";
+import { BrowserRuntimeError, DEFAULT_MAX_FILE_BYTES, FILE_CHUNK_BYTES } from "./contract";
 import { createHash } from "node:crypto";
 
 const shop = (): FakePage[] => [
@@ -2233,20 +2233,52 @@ describe("runBrowseLoop: uploads", () => {
 		expect(told).toContain("privacy rule");
 	});
 
-	it("refuses a file over the upload limit, without asking", async () => {
+	it("refuses a file over the deployment's limit, without asking and without sending a byte", async () => {
 		const ap = approveAll();
+		const limit = 5 * 1024 * 1024;
 		const { deps, runtime, model } = setup({
 			start: "apply",
 			script: [upload(), answerTurn("Too large.")],
 			approver: ap.approve,
 			deps: {
-				resolveUpload: async () => found({ bytes: Buffer.alloc(MAX_UPLOAD_BYTES + 1) }),
+				maxFileBytes: limit,
+				resolveUpload: async () => found({ bytes: Buffer.alloc(limit + 1) }),
 			},
 		});
 		await runBrowseLoop({ goal: "attach" }, deps);
 		expect(ap.asks).toEqual([]);
 		expect(runtime.uploaded).toEqual([]);
-		expect(toolTexts(model.requests[1].messages).join("\n")).toContain("byte limit");
+		expect(runtime.chunks).toEqual([]);
+		const told = toolTexts(model.requests[1].messages).join("\n");
+		expect(told).toContain("5.1 MB is over this deployment's 5 MB limit");
+	});
+
+	it("sends a file the size of the limit, after the approval and in chunks, never in the act call", async () => {
+		const ap = approveAll();
+		const size = 7 * 1024 * 1024 + 123;
+		const bytes = Buffer.alloc(size, 7);
+		const { deps, runtime } = setup({
+			start: "apply",
+			script: [upload(), answerTurn("Sent.")],
+			approver: ap.approve,
+			deps: { maxFileBytes: size, resolveUpload: async () => found({ bytes }) },
+		});
+		await runBrowseLoop({ goal: "attach" }, deps);
+		expect(ap.asks).toHaveLength(1);
+		expect(runtime.uploaded).toHaveLength(1);
+		expect(runtime.uploaded[0].bytes.equals(bytes)).toBe(true);
+		const writes = runtime.chunks.filter((c) => c.tool === "file_write");
+		expect(writes.length).toBe(Math.ceil(size / FILE_CHUNK_BYTES));
+		expect(Math.max(...writes.map((c) => c.length))).toBeLessThanOrEqual(FILE_CHUNK_BYTES);
+		// The act call carried the file's id and no bytes.
+		const act = runtime.calls.find((c) => c.tool === "act");
+		expect(act).toBeDefined();
+		expect(JSON.stringify(act?.args)).not.toContain("base64");
+		expect(JSON.stringify(act?.args)).toContain("fileId");
+	});
+
+	it("the default limit is 100 MB", () => {
+		expect(DEFAULT_MAX_FILE_BYTES).toBe(100 * 1024 * 1024);
 	});
 
 	it("is not available where the chat has no files to take it from", async () => {

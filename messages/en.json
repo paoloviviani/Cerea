@@ -2225,6 +2225,8 @@
 	"admin.browser.budgets.tokens": "Tokens",
 	"admin.browser.budgets.seconds": "Seconds",
 	"admin.browser.budgets.hint": "A task that reaches a limit stops and returns what it has. The time spent waiting for a user's approval does not count.",
+	"admin.browser.files.label": "Largest file (MB)",
+	"admin.browser.files.hint": "The largest file the browser may download into a chat or upload from it. A document or recording over 30 MB, the attachment limit for chat uploads, is still not kept.",
 	"admin.browser.sites.allow.label": "Sites that need no approval",
 	"admin.browser.sites.allow.hint": "One site per line, for example shop.example.com or *.example.com. On these sites, actions that commit run without asking.",
 	"admin.browser.sites.deny.label": "Sites the browser may not use",
