@@ -26,6 +26,7 @@ import {
 	createBrowseTool,
 	modelFacingResult,
 	modelTakesImages,
+	BROWSE_TEMPERATURE,
 	openAiComplete,
 } from "./browseTool";
 import { getEnabledBuiltinTools } from "./index";
@@ -862,12 +863,13 @@ describe("openAiComplete", () => {
 		usage: { total_tokens: 321 },
 	};
 
-	function deps(create: ReturnType<typeof vi.fn>) {
+	function deps(create: ReturnType<typeof vi.fn>, sampling: { temperature?: number } = {}) {
 		return {
 			openai: { chat: { completions: { create } } },
 			completionBase: {
 				model: "chat-model",
-				temperature: 0.2,
+				temperature: 0.9,
+				...sampling,
 				max_tokens: 900,
 				tools: [{ type: "function" }],
 				tool_choice: "auto",
@@ -893,7 +895,7 @@ describe("openAiComplete", () => {
 		expect(options.headers.Authorization).toBe("Bearer user-token");
 		expect(options.headers["x-pystino-tag"]).toBe("turn:m1");
 		expect(options.headers["x-bill-to"]).toBe("org-1");
-		expect(request).toMatchObject({ model: "chat-model", stream: false, temperature: 0.2 });
+		expect(request).toMatchObject({ model: "chat-model", stream: false, temperature: 0.9 });
 		expect(request.tools).toBeUndefined();
 		expect(request.tool_choice).toBeUndefined();
 		expect(result).toEqual({
@@ -910,9 +912,23 @@ describe("openAiComplete", () => {
 		await complete({ messages: [], tools: [{ type: "function", function: { name: "act" } }] });
 		const [request] = create.mock.calls[0] as unknown as [Record<string, unknown>];
 		expect(request.model).toBe("browser-model");
-		expect(request.temperature).toBeUndefined();
+		expect(request.temperature).toBe(BROWSE_TEMPERATURE);
 		expect(request.max_tokens).toBeUndefined();
 		expect(request.tool_choice).toBe("auto");
+	});
+
+	it("samples at 0.2 for a model with no temperature of its own, and keeps one it has", async () => {
+		expect(BROWSE_TEMPERATURE).toBe(0.2);
+		const bare = vi.fn(async () => turn);
+		await openAiComplete(
+			deps(bare, { temperature: undefined }),
+			"chat-model",
+			true
+		)({ messages: [] });
+		expect((bare.mock.calls[0] as unknown as [Record<string, unknown>])[0].temperature).toBe(0.2);
+		const own = vi.fn(async () => turn);
+		await openAiComplete(deps(own, { temperature: 0.7 }), "chat-model", true)({ messages: [] });
+		expect((own.mock.calls[0] as unknown as [Record<string, unknown>])[0].temperature).toBe(0.7);
 	});
 });
 

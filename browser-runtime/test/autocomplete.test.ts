@@ -43,6 +43,18 @@ describe("autocomplete", () => {
 		assert.match(after.text, /combobox "Flying from" value="Torino \(TRN\)"/, after.text);
 	});
 
+	it("a combobox is typed into key by key, so a line break or a tab in the text is refused", async () => {
+		const snap = await r.goto("/flights");
+		const from = r.ref(snap, "combobox", "Flying from");
+		for (const text of ["Tor\nino", "Tor\tino"]) {
+			const res = await r.act([{ type: "fill", ref: from, text }]);
+			assert.equal(res.results[0].ok, false, JSON.stringify(res));
+			assert.match(res.results[0].error ?? "", /typed into key by key.*line breaks or tabs/);
+		}
+		const after = await r.snapshot();
+		assert.doesNotMatch(after.text, /combobox "Flying from" value="Tor/, "nothing was typed");
+	});
+
 	it("a combobox is not submitted with Enter, even with submit: true", async () => {
 		const snap = await r.goto("/flights");
 		const from = r.ref(snap, "combobox", "Flying from");

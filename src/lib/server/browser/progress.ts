@@ -151,6 +151,22 @@ export class RepeatGuard {
 }
 
 /**
+ * Enter (a fill that submits, or the key) that changed nothing on the page but the field it was
+ * typed in: the page did not take it. A picker that shows a month is the case that cost a task its
+ * steps: typing the month and pressing Enter leaves the form as it was, and the field then reads
+ * like the month was switched. `ref` is the field (absent for a bare key press: nothing may have changed).
+ */
+export function enterChangedNothing(c: ChangeInfo, ref: string | undefined): boolean {
+	if (c.navigated || c.added.length > 0 || c.removed.length > 0) return false;
+	if (c.textAdded.length > 0 || c.textRemoved.length > 0) return false;
+	return c.changed.every((line) => ref !== undefined && line.startsWith(`[${ref}]`));
+}
+
+/** What the model is told when Enter changed nothing: say how to tell, and what to try. */
+export const ENTER_CHANGED_NOTHING =
+	"Enter changed nothing on the page except this field's own text. A picker or list (a month, a date) is not set by typing and Enter: click the field, click the option you want, then check that the page changed (the field's value and what the form below it shows).";
+
+/**
  * A task that goes round in a circle: a short run of actions (click the field, choose a value, copy,
  * go back, paste ...) done again and again with the page in the same state each time round. The
  * single-action `RepeatGuard` cannot see it, because other actions come in between. This one

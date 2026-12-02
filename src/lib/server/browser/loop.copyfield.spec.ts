@@ -127,3 +127,44 @@ describe("a task that goes round in a circle", () => {
 		expect(result.stopped_reason).toBeUndefined();
 	});
 });
+
+describe("a picker that is typed into", () => {
+	it("is told that Enter changed nothing but the field, for a fill and for the key", async () => {
+		const t = run([
+			act({ type: "fill", ref: "e2", text: "November-2026", submit: true }),
+			act({ type: "press", key: "Enter", ref: "e2" }),
+			answerTurn("done"),
+		]);
+		await t.go();
+		const seen = toolTexts(t.model.requests[t.model.requests.length - 1].messages).join("\n");
+		expect(seen.match(/Enter changed nothing on the page except this field/g)).toHaveLength(2);
+		expect(seen).toMatch(/click the field, click the option you want/);
+	});
+
+	it("is not told so when Enter changed something else on the page", async () => {
+		// The search box reveals a result list: the page took the Enter.
+		const t = run(
+			[act({ type: "fill", ref: "e6", text: "x", submit: true }), answerTurn("done")],
+			[
+				{
+					ref: "e6",
+					role: "textbox",
+					name: "Search",
+					value: "",
+					onFill: { reveal: [{ ref: "e9", role: "option", name: "Results", value: "" }] },
+				},
+			]
+		);
+		await t.go();
+		const seen = toolTexts(t.model.requests[t.model.requests.length - 1].messages).join("\n");
+		expect(seen).not.toMatch(/Enter changed nothing/);
+	});
+
+	it("asks the model, when a task runs out of road, which route worked and which did not", async () => {
+		const round = [act(click("e3")), act(click("e4"))];
+		const t = run([...round, ...round, ...round, ...round, ...round, answerTurn("done")]);
+		await t.go();
+		const last = t.model.requests[t.model.requests.length - 1].messages.at(-1);
+		expect(JSON.stringify(last)).toMatch(/which route worked/);
+	});
+});

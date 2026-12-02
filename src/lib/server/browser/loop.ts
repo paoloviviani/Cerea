@@ -53,9 +53,11 @@ import { safeScreenshot, type Approver } from "./approvals";
 import type { BrowserBudgets } from "./settings";
 import {
 	CycleGuard,
+	ENTER_CHANGED_NOTHING,
 	RepeatGuard,
 	WriteTracker,
 	changeKind,
+	enterChangedNothing,
 	describeChange,
 	fingerprint,
 	plainLine,
@@ -1996,6 +1998,13 @@ async function runInner(
 					const said = guard.note();
 					if (said) lines.push(`   (${said})`);
 				}
+				// Enter that left the page as it was: said, so a picker typed into is not taken for switched.
+				if (
+					((action.type === "fill" && action.submit) ||
+						(action.type === "press" && normalizeKey(action.key).kind === "enter")) &&
+					enterChangedNothing(lastChange, wantedRef)
+				)
+					lines.push(`   → ${ENTER_CHANGED_NOTHING}`);
 				const rec = isWriteCommit(action, c)
 					? writes.commit(askedSentence, before.lines, moved)
 					: undefined;
@@ -2754,8 +2763,8 @@ async function runInner(
 							role: "user",
 							content:
 								reason === "stalled"
-									? "You were repeating the same steps without getting anywhere, so the task is stopped. Do not call tools. Report in a few sentences what is done, what is not, and what blocked you (what you tried and what the page did instead)."
-									: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, what is done and what is still missing, and what blocked you, in a few sentences.`,
+									? "You were repeating the same steps without getting anywhere, so the task is stopped. Do not call tools. Report in a few sentences what is done, what is not, which route worked (the steps that changed the page the way you meant) and which did not (what you tried and what the page did instead)."
+									: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, what is done and what is still missing, which route worked (the steps that changed the page the way you meant) and which did not, in a few sentences.`,
 						},
 					],
 					maxTokens: FINAL_CALL_MAX_TOKENS,

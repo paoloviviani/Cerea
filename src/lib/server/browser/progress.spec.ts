@@ -5,6 +5,7 @@ import {
 	WriteTracker,
 	changeKind,
 	describeChange,
+	enterChangedNothing,
 	fingerprint,
 	looksLikeSuccess,
 	type ChangeInfo,
@@ -190,5 +191,34 @@ describe("CycleGuard", () => {
 		]);
 		g.reset();
 		expect(feed(g, [["a", "b"]])).toBeUndefined();
+	});
+});
+
+describe("enterChangedNothing", () => {
+	const none = {
+		navigated: false,
+		url: "",
+		added: [],
+		removed: [],
+		changed: [],
+		textAdded: [],
+		textRemoved: [],
+	};
+	it("is true when nothing changed, or only the field typed in", () => {
+		expect(enterChangedNothing(none, "e2")).toBe(true);
+		expect(enterChangedNothing(none, undefined)).toBe(true);
+		expect(enterChangedNothing({ ...none, changed: ['[e2] textbox value="Nov"'] }, "e2")).toBe(
+			true
+		);
+	});
+	it("is false when the page took the Enter", () => {
+		expect(enterChangedNothing({ ...none, navigated: true }, "e2")).toBe(false);
+		expect(enterChangedNothing({ ...none, added: ["Results"] }, "e2")).toBe(false);
+		expect(enterChangedNothing({ ...none, removed: ["Form"] }, "e2")).toBe(false);
+		expect(enterChangedNothing({ ...none, textAdded: ["Saved"] }, "e2")).toBe(false);
+		expect(enterChangedNothing({ ...none, changed: ['[e5] textbox value="x"'] }, "e2")).toBe(false);
+		expect(enterChangedNothing({ ...none, changed: ['[e2] textbox value="x"'] }, undefined)).toBe(
+			false
+		);
 	});
 });

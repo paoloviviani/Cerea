@@ -134,6 +134,16 @@ function singleLine(text: string, max: number): string {
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/**
+ * The browsing agent's sampling temperature. A browser step is a tool call that must match the page
+ * (a ref, a key, a field's text), where a lower temperature keeps a model on one route instead of
+ * trying another each round. A constant, not a setting. A model whose configuration carries its own
+ * temperature (`parameters.temperature`, which the chat sends) keeps that one: the operator chose it for
+ * that model. The chat path has no list of models that refuse a temperature (the gateway drops it for
+ * the ones it knows), so none is kept here either.
+ */
+export const BROWSE_TEMPERATURE = 0.2;
+
 /** The model call, through the gateway with the user's own token, like every sub-agent's. */
 export function openAiComplete(
 	deps: NestedAgentDeps,
@@ -148,6 +158,7 @@ export function openAiComplete(
 		const request = {
 			...rest,
 			model,
+			temperature: typeof rest.temperature === "number" ? rest.temperature : BROWSE_TEMPERATURE,
 			stream: false,
 			messages,
 			...(tools && tools.length > 0 ? { tools, tool_choice: "auto" as const } : {}),
@@ -254,7 +265,7 @@ export function modelFacingResult(result: BrowseResult): Record<string, unknown>
 					...(BLOCKED_BY_EFFORT.has(stopped_reason)
 						? {
 								do_not_retry:
-									"The browser did not get the goal done. Do not start the same task again by the same route: say what was done and what was not (the result and `trace` show it), what blocked it, and ask the user how to continue (another way, or doing the last step themselves).",
+									"The browser did not get the goal done. Do not start the same task again by the same route: say what was done and what was not (the result and `trace` show it), which way of doing a step worked and which did not (do not suggest a way the result says failed, and do not swap a way that worked for one that did not), and ask the user how to continue (another way, or doing the last step themselves).",
 							}
 						: {}),
 				}
