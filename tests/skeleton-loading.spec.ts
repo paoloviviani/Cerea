@@ -502,6 +502,42 @@ for (const vp of VIEWPORTS) {
 				updatedAt: now,
 			});
 			await watchSkeletons(page, "knowledge-detail");
+			// The rule under test is "an answer inside SKELETON_DELAY_MS shows no skeleton", so the
+			// answer must be inside it whatever the machine is doing. The page's requests (base,
+			// documents, billing groups) are answered by the page itself, in `fetch`: neither the
+			// server and gateway nor a `page.route` round trip to this (equally starved) test process
+			// is on the path, and their speed on a loaded CI runner is not what this test is about.
+			const base = {
+				id: String(baseId),
+				created_at: Math.floor(now.getTime() / 1000),
+				name: "Handbook",
+				description: "",
+				file_counts: { in_progress: 0, completed: 0, failed: 0, total: 0 },
+				dimensions: null,
+				embedding_model: "test-embedding",
+				owned: true,
+				role: "owner",
+			};
+			await page.addInitScript((base) => {
+				const real = window.fetch.bind(window);
+				const json = (body: unknown) =>
+					new Response(JSON.stringify(body), {
+						headers: { "content-type": "application/json" },
+					});
+				window.fetch = (input, init) => {
+					const url = new URL(
+						typeof input === "string" || input instanceof URL ? input : input.url,
+						location.href
+					);
+					if (!/\/api\/v2\/gateway\//.test(url.pathname)) return real(input, init);
+					if (url.pathname.endsWith(`/vector_stores/${base.id}`))
+						return Promise.resolve(json(base));
+					if (url.pathname.endsWith(`/vector_stores/${base.id}/files`))
+						return Promise.resolve(json({ data: [] }));
+					if (url.pathname.endsWith("/billing/groups")) return Promise.resolve(json({ data: [] }));
+					return real(input, init);
+				};
+			}, base);
 			await page.goto(`${E2E_APP_BASE}/knowledge/${baseId}`);
 			await expect(page.getByText("Handbook").first()).toBeVisible();
 			await page.waitForTimeout(600);
