@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 8c497c505cea8a30f78a303303db6fedf54f53a3f4e9b34de6963e92ac597d68
+// cerea-browser runtime 0.1.0; source-hash: 0e6ed2d520a70db6d22eb1593b2b85623770875224ac2b0ba00badc1b6cbb246
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -27842,7 +27842,26 @@ var BrowserSession = class {
     if (told !== void 0) this.setFileLimit(told);
     return this.transfer.write(request);
   }
+  /** Captures in flight, by kind (attributed to an action or not): they count against the caps below. */
+  capturing = { attributed: 0, unattributed: 0 };
   async capture(download) {
+    let held;
+    try {
+      await this.captureOne(download, (attributed) => {
+        const kind = attributed ? "attributed" : "unattributed";
+        const listed = this.downloads.filter((d) => d.actionIndex !== void 0 === attributed);
+        if (listed.length + this.capturing[kind] >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+          return false;
+        }
+        this.capturing[kind] += 1;
+        held = kind;
+        return true;
+      });
+    } finally {
+      if (held) this.capturing[held] -= 1;
+    }
+  }
+  async captureOne(download, reserve) {
     const name = safeFileName(download.suggestedFilename());
     const limit = this.fileLimit;
     const epoch = this.taskEpoch;
@@ -27853,8 +27872,7 @@ var BrowserSession = class {
     const origin = this.claim(download);
     const attributed = origin.actionIndex !== void 0;
     const note = (entry) => this.downloads.push({ name, mime, ...origin, ...entry });
-    const room = this.downloads.filter((d) => d.actionIndex !== void 0 === attributed).length;
-    if (room >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+    if (!reserve(attributed)) {
       if (attributed) note({ size: 0, skipped: "too many files captured at once" });
       void download.cancel().catch(() => {
       });
