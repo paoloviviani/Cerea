@@ -355,8 +355,9 @@ The cloud host runs `kit/sandbox/compose.yaml` with `SANDBOX_MACHINES_ENABLED=tr
 (unless it serves code execution too), and `SANDBOX_EGRESS_ALWAYS` naming the chat's public `host:port`
 (`docs/sandboxes.md`, "Cloud environments on another host").
 
-An install from before 0.70 with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` keeps working: the chat reads
-that as cloud environments on the same manager, and the next `./configure` writes `CLOUD_ENVIRONMENTS=local`.
+`SANDBOX_MACHINES_ENABLED` is only the manager's own switch (derived by `./configure` from `CLOUD_ENVIRONMENTS=local`)
+and the chat no longer reads it: if you turned cloud environments on in 0.69.1, run
+`./configure --cloud-environments local` (until then they are off and `./configure --check` says so).
 
 - **gVisor is mandatory.** They always run under `runsc`; there is no runc fallback and `SANDBOX_ALLOW_RUNC` does not
   apply. Without `runsc`, `./configure` leaves them off and the manager refuses to start one.

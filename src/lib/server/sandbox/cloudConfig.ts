@@ -8,20 +8,16 @@
  * | CLOUD_MANAGER_URL      | the manager's address; the same as SANDBOX_MANAGER_URL when one manager serves both |
  * | CLOUD_MANAGER_TOKEN    | that manager's service token                                           |
  *
- * Old installs (before ADR 0134) have no CLOUD_ENVIRONMENTS: `SANDBOX_MACHINES_ENABLED=true` with a
- * working SANDBOX manager then means "cloud environments on that same manager", with a deprecation
- * note in the start-up log. Nothing is migrated on disk: the live `.env` keeps working unchanged.
+ * `SANDBOX_MACHINES_ENABLED` is the manager's own variable and means nothing to the chat (ADR 0134
+ * dropped it as the chat's switch, the day after it shipped): set without CLOUD_ENVIRONMENTS it only
+ * produces a warning at start, and cloud environments stay off.
  */
-import type { SandboxSettings } from "./config";
-
 export type CloudMode = "off" | "local" | "remote";
 
 export interface CloudConfig {
 	mode: Exclude<CloudMode, "off">;
 	url: string;
 	token: string;
-	/** True when the settings came from the pre-ADR-0134 switch (SANDBOX_MACHINES_ENABLED). */
-	legacy: boolean;
 }
 
 export interface CloudSettings {
@@ -34,12 +30,11 @@ export interface CloudSettings {
 
 type Env = Record<string, string | undefined>;
 
-/** `sandbox` is the already parsed SANDBOX* triple, used only for the legacy fallback. */
-export function parseCloudSettings(env: Env, sandbox: SandboxSettings): CloudSettings {
+export function parseCloudSettings(env: Env): CloudSettings {
 	const raw = (env.CLOUD_ENVIRONMENTS ?? "").trim().toLowerCase();
 	const url = (env.CLOUD_MANAGER_URL ?? "").trim().replace(/\/+$/, "");
 	const token = (env.CLOUD_MANAGER_TOKEN ?? "").trim();
-	const legacySwitch = (env.SANDBOX_MACHINES_ENABLED ?? "").trim().toLowerCase() === "true";
+	const retired = (env.SANDBOX_MACHINES_ENABLED ?? "").trim().toLowerCase() === "true";
 	const problems: string[] = [];
 
 	if (raw === "") {
@@ -48,21 +43,10 @@ export function parseCloudSettings(env: Env, sandbox: SandboxSettings): CloudSet
 				"CLOUD_ENVIRONMENTS is not set but CLOUD_MANAGER_URL or CLOUD_MANAGER_TOKEN is: cloud environments stay off"
 			);
 		}
-		if (legacySwitch) {
-			if (!sandbox.config) {
-				problems.push(
-					"SANDBOX_MACHINES_ENABLED=true needs a working SANDBOX manager, or CLOUD_ENVIRONMENTS with its own manager: cloud environments stay off"
-				);
-			} else {
-				problems.push(
-					"SANDBOX_MACHINES_ENABLED=true on the chat is deprecated: using the SANDBOX manager for cloud environments; run ./configure --cloud-environments local to set CLOUD_ENVIRONMENTS"
-				);
-				return {
-					config: { ...sandbox.config, legacy: true },
-					mode: sandbox.config.mode,
-					problems,
-				};
-			}
+		if (retired) {
+			problems.push(
+				"SANDBOX_MACHINES_ENABLED is no longer read by the chat (it is the manager's own switch): cloud environments stay off. Run ./configure --cloud-environments local (or set CLOUD_ENVIRONMENTS, CLOUD_MANAGER_URL and CLOUD_MANAGER_TOKEN)"
+			);
 		}
 		return { config: null, mode: "off", problems };
 	}
@@ -91,5 +75,5 @@ export function parseCloudSettings(env: Env, sandbox: SandboxSettings): CloudSet
 		);
 	}
 	if (problems.length > 0) return { config: null, mode, problems };
-	return { config: { mode, url, token, legacy: false }, mode, problems };
+	return { config: { mode, url, token }, mode, problems };
 }

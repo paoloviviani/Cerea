@@ -14,7 +14,7 @@ vi.mock("$env/dynamic/private", () => ({
 vi.mock("$app/paths", () => ({ base: "/chat" }));
 vi.mock("$lib/server/sandbox/cloudBoot", () => ({
 	cloudSettings: () => ({
-		config: state.manager ? { mode: "local", url: "http://m", token: "t", legacy: false } : null,
+		config: state.manager ? { mode: "local", url: "http://m", token: "t" } : null,
 		mode: state.manager ? "local" : "off",
 		problems: [],
 	}),

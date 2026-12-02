@@ -17,10 +17,11 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
   `remote`. `kit/sandbox/` (the standalone host) serves cloud environments alone with
   `SANDBOX_MACHINES_ENABLED=true` and `SANDBOX_EXEC_ENABLED=false`; its `SANDBOX_EGRESS_ALWAYS` must name the
   chat's public address. `--cloud-environments on` still works and means `local`. Draft ADR 0134.
-  **Migration:** nothing to do. An `.env` with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` and no
-  `CLOUD_ENVIRONMENTS` still works (the chat logs `[cloud] ... deprecated` once at start and uses the `SANDBOX`
-  manager); the next `./configure` run writes `CLOUD_ENVIRONMENTS=local` and the same manager. An install with cloud
-  environments off changes nothing.
+  **Migration:** the 0.69.1 switch is dropped, not migrated. If you turned cloud environments on in 0.69.1
+  (`SANDBOX_MACHINES_ENABLED=true`), run `./configure --cloud-environments local`; until then they are off, the chat
+  logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the
+  manager's own variable (set by `./configure`, or by hand in `kit/sandbox`). An install with cloud environments off
+  changes nothing.
 
 ## v0.69.1 — 2026-12-01
 

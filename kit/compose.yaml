@@ -603,15 +603,14 @@ services:
       SANDBOX: ${SANDBOX:-off}
       SANDBOX_MANAGER_URL: ${SANDBOX_MANAGER_URL:-}
       SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
-      # Cloud environments (ADR 0130; off unless SANDBOX_MACHINES_ENABLED=true). The two addresses are
+      # Cloud environments (ADR 0130, 0134; off unless CLOUD_ENVIRONMENTS is local or remote). The two addresses are
       # the ones a container reaches through the egress proxy, on `machines-edge`: the chat and the
       # gateway by their service names, never the public address (no hairpin, no TLS to trust).
       # Their own switch, manager address and token (ADR 0134), independent of SANDBOX above. When both
-      # are local they name the same manager. SANDBOX_MACHINES_ENABLED stays for installs from before.
+      # are local they name the same manager. SANDBOX_MACHINES_ENABLED is the manager's own switch, not the chat's.
       CLOUD_ENVIRONMENTS: ${CLOUD_ENVIRONMENTS:-}
       CLOUD_MANAGER_URL: ${CLOUD_MANAGER_URL:-}
       CLOUD_MANAGER_TOKEN: ${CLOUD_MANAGER_TOKEN:-}
-      SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
       SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
       CLOUD_ENV_CEREA_URL: ${CLOUD_ENV_CEREA_URL:-http://chat:3000}
       CLOUD_ENV_GATEWAY_URL: ${CLOUD_ENV_GATEWAY_URL:-http://gateway:8000/v1}

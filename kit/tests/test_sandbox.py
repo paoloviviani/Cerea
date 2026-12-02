@@ -474,9 +474,10 @@ class CloudEnvironments(Deploy):
         self.assertEqual([e for e in report.errors if "MACHINES" in e or "EGRESS" in e or "CLOUD" in e], [])
         self.assertTrue(any("cloud environments: local" in n for n in report.notes))
         self.assertTrue(any("pypi.org" in n for n in report.notes))
-        # the old switch alone, with sandboxes off: a half-on switch is an error
-        bad = check(dict(build().values, SANDBOX_MACHINES_ENABLED="true", CLOUD_ENVIRONMENTS=""))
-        self.assertTrue(any("SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local" in e for e in bad.errors))
+        # the old switch alone: an error with the fix, whatever SANDBOX is
+        for sandbox in ({}, {"sandbox": "local"}):
+            bad = check(dict(build(**sandbox).values, SANDBOX_MACHINES_ENABLED="true", CLOUD_ENVIRONMENTS=""))
+            self.assertTrue(any("without CLOUD_ENVIRONMENTS" in e and "--cloud-environments local" in e for e in bad.errors), bad.errors)
         # a bad egress entry is named
         worse = check(dict(values, SANDBOX_EGRESS_ALLOW="ok.org,http://nope"))
         self.assertTrue(any("http://nope" in e for e in worse.errors))
@@ -649,22 +650,21 @@ class CloudDecoupled(Deploy):
         for name, values in cases.items():
             self.assertTrue(cloud_errors(values), name)
 
-    def test_an_install_from_before_keeps_working_and_is_migrated(self):
-        # SANDBOX=local + SANDBOX_MACHINES_ENABLED=true and no CLOUD_ENVIRONMENTS, as 0.69 wrote it.
-        old = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true")
-        for key in ("CLOUD_ENVIRONMENTS", "CLOUD_MANAGER_URL", "CLOUD_MANAGER_TOKEN", "SANDBOX_EXEC_ENABLED", "SANDBOX_LOCAL_MANAGER_TOKEN"):
-            old.pop(key, None)
+    def test_the_switch_of_0_69_1_is_dropped_not_migrated(self):
+        # SANDBOX=local + SANDBOX_MACHINES_ENABLED=true and no CLOUD_ENVIRONMENTS, as 0.69.1 wrote it.
+        old = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true", CLOUD_ENVIRONMENTS="")
         report = check(old)
-        self.assertEqual([e for e in report.errors if "CLOUD" in e or "MACHINES" in e], [])
-        self.assertTrue(any("from before 0.70" in n for n in report.notes))
-        migrated = cfg.build(answers(), old, TEMPLATE)
-        values = migrated.values
-        self.assertEqual(values["CLOUD_ENVIRONMENTS"], "local")
-        self.assertEqual(values["CLOUD_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
-        self.assertEqual(values["CLOUD_MANAGER_TOKEN"], old["SANDBOX_MANAGER_TOKEN"])
-        self.assertEqual(values["SANDBOX_MANAGER_TOKEN"], old["SANDBOX_MANAGER_TOKEN"])
-        self.assertEqual(values["SANDBOX_MACHINES_ENABLED"], "true")
-        self.assertEqual(cloud_errors(values), [])
+        self.assertTrue(any("without CLOUD_ENVIRONMENTS" in e and "./configure --cloud-environments local" in e for e in report.errors))
+        # a plain ./configure run neither migrates it nor clears it: --check keeps saying so
+        again = cfg.build(answers(), old, TEMPLATE)
+        self.assertEqual(again.values.get("CLOUD_ENVIRONMENTS", ""), "")
+        self.assertEqual(again.values["SANDBOX_MACHINES_ENABLED"], "true")
+        self.assertTrue(any("no longer read" in n for n in again.notes))
+        self.assertTrue(cloud_errors(again.values))
+        # the fix command works
+        fixed = cfg.build(answers(cloud_environments="local"), old, TEMPLATE)
+        self.assertEqual(fixed.values["CLOUD_ENVIRONMENTS"], "local")
+        self.assertEqual(cloud_errors(fixed.values), [])
 
     def test_a_remote_setup_does_not_leave_public_addresses_behind_when_switched_to_local(self):
         with mock.patch.dict("os.environ", {"CLOUD_TOKEN": self.TOKEN}):
@@ -679,6 +679,8 @@ class CloudDecoupled(Deploy):
         chat = service(COMPOSE, "chat")
         for want in ("CLOUD_ENVIRONMENTS: ${CLOUD_ENVIRONMENTS:-}", "CLOUD_MANAGER_URL:", "CLOUD_MANAGER_TOKEN:"):
             self.assertIn(want, chat)
+        # the manager's own switch is not the chat's
+        self.assertNotIn("SANDBOX_MACHINES_ENABLED: ", chat)
         manager = service(COMPOSE, "sandbox-manager")
         self.assertIn("SANDBOX_MANAGER_TOKEN: ${SANDBOX_LOCAL_MANAGER_TOKEN:-${SANDBOX_MANAGER_TOKEN:-}}", manager)
         for text in (COMPOSE, STANDALONE):
@@ -759,9 +761,10 @@ class CloudComposeRules(unittest.TestCase):
                 self.assertIn("SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128", service(text, name))
         self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_EGRESS_IP=''$")
 
-    def test_the_machines_switch_reaches_the_proxy_the_manager_and_the_chat_and_defaults_off(self):
-        for name in ("sandbox-socket-proxy", "sandbox-manager", "chat"):
+    def test_the_machines_switch_reaches_the_proxy_and_the_manager_not_the_chat_and_defaults_off(self):
+        for name in ("sandbox-socket-proxy", "sandbox-manager"):
             self.assertIn("SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}", service(COMPOSE, name))
+        self.assertNotIn("SANDBOX_MACHINES_ENABLED: ", service(COMPOSE, "chat"))
         self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_EGRESS_ALLOW=''$")
         self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_MACHINES_ENABLED=''$")
         for var in re.findall(r"\$\{((?:SANDBOX_MACHINE|SANDBOX_EGRESS|CLOUD_ENV)[A-Z_]*)[:-]", COMPOSE):

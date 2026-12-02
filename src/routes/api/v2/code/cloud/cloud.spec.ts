@@ -50,7 +50,6 @@ vi.mock("$lib/server/sandbox/cloudBoot", () => ({
 			mode: "remote",
 			url: "http://manager.test",
 			token: "manager-token-0123456789",
-			legacy: false,
 		},
 		mode: "remote",
 		problems: [],

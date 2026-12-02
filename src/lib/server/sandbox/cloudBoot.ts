@@ -1,7 +1,6 @@
 import { env } from "$env/dynamic/private";
 import { logger } from "$lib/server/logger";
 import { SandboxClient } from "./client";
-import { sandboxSettings } from "./boot";
 import { parseCloudSettings, type CloudSettings } from "./cloudConfig";
 
 /**
@@ -11,15 +10,12 @@ import { parseCloudSettings, type CloudSettings } from "./cloudConfig";
  * point at one manager simply has two settings that name the same address.
  */
 export function cloudSettings(): CloudSettings {
-	return parseCloudSettings(
-		{
-			CLOUD_ENVIRONMENTS: env.CLOUD_ENVIRONMENTS,
-			CLOUD_MANAGER_URL: env.CLOUD_MANAGER_URL,
-			CLOUD_MANAGER_TOKEN: env.CLOUD_MANAGER_TOKEN,
-			SANDBOX_MACHINES_ENABLED: env.SANDBOX_MACHINES_ENABLED,
-		},
-		sandboxSettings()
-	);
+	return parseCloudSettings({
+		CLOUD_ENVIRONMENTS: env.CLOUD_ENVIRONMENTS,
+		CLOUD_MANAGER_URL: env.CLOUD_MANAGER_URL,
+		CLOUD_MANAGER_TOKEN: env.CLOUD_MANAGER_TOKEN,
+		SANDBOX_MACHINES_ENABLED: env.SANDBOX_MACHINES_ENABLED,
+	});
 }
 
 /** One line at start: `[cloud] off`, or the manager's health. A mix is a warning, never half-on. */

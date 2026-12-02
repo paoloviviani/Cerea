@@ -42,9 +42,11 @@ the ones an operator is most likely to want on another host.
    is local, and when only cloud environments are local the manager runs with `SANDBOX_EXEC_ENABLED=false` on a token
    of its own (`SANDBOX_LOCAL_MANAGER_TOKEN`), because `SANDBOX_MANAGER_TOKEN` may name another host's manager. The
    standalone host kit (`kit/sandbox/`) is reused for the cloud host rather than duplicated.
-6. **Compatibility.** An `.env` with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` and no `CLOUD_ENVIRONMENTS`
-   keeps working: the chat then treats it as `local` on the `SANDBOX` manager, logs a deprecation note at start, and
-   the next `./configure` writes the new settings. An install with cloud environments off needs nothing.
+6. **The old switch is dropped, not migrated** (owner, 2026-12-02: cloud environments shipped only in v0.69.1, off by
+   default, so nothing real depends on it). `SANDBOX_MACHINES_ENABLED` is only the manager's own variable. The chat does
+   not read it as a switch: set without `CLOUD_ENVIRONMENTS` it logs one warning at start naming
+   `./configure --cloud-environments local` and cloud environments stay off. `./configure` does not migrate it and
+   `--check` reports it as an error with that command.
 
 ## Consequences
 

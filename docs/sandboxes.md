@@ -450,9 +450,10 @@ instance, never a duplicate. All of these work:
 | Cloud environments alone            | `--cloud-environments local` (the manager here runs with code execution off) or `remote`                               | as above                                                                                  |
 | Code execution alone                | `--sandbox local` or `remote`                                                                                          | as before (machines off)                                                                  |
 
-An old `.env` with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` keeps working: the chat uses the
-`SANDBOX` manager for cloud environments and logs a deprecation note at start; the next `./configure` writes
-`CLOUD_ENVIRONMENTS=local`. At start the chat logs `[cloud] off`, `[cloud] manager healthy` or a warning that
+`SANDBOX_MACHINES_ENABLED` is the **manager's** own switch (`./configure` sets it from
+`CLOUD_ENVIRONMENTS=local`; on a standalone host you set it by hand). The chat no longer reads it: if you turned
+cloud environments on in 0.69.1 with `SANDBOX_MACHINES_ENABLED=true`, run `./configure --cloud-environments local`;
+until then they are off, the chat logs one warning at start, and `./configure --check` reports an error. At start the chat logs `[cloud] off`, `[cloud] manager healthy` or a warning that
 says what disagrees (a mixed or incomplete setting is treated as off, never half on).
 
 ### Cloud environments on another host

@@ -1591,21 +1591,16 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         if cloud not in CLOUD_MODES:
             raise ConfigError(f"--cloud-environments is one of {', '.join(CLOUD_MODES)} (on means local), got {answers.cloud_environments!r}")
     elif not cloud and values.get("SANDBOX_MACHINES_ENABLED") == "true":
-        # An install from before ADR 0134: SANDBOX=local plus SANDBOX_MACHINES_ENABLED=true meant cloud
-        # environments on the same manager. Write that down as the new settings.
-        if sandbox == "local":
-            cloud = "local"
-            notes.append(
-                "cloud environments: SANDBOX_MACHINES_ENABLED=true is now CLOUD_ENVIRONMENTS=local "
-                "(same manager; nothing changes for users)"
-            )
-        else:
-            notes.append(
-                "SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local: cloud environments stay off "
-                "(./configure --cloud-environments local, or remote --cloud-url URL --cloud-token-env VAR)"
-            )
+        # The old switch (0.69.1) is dropped, not migrated: left as it is, and --check says it is an error.
+        notes.append(
+            "SANDBOX_MACHINES_ENABLED=true without CLOUD_ENVIRONMENTS is no longer read by the chat: cloud "
+            "environments are off. Run ./configure --cloud-environments local (or remote ...)"
+        )
+        cloud = "unset"
     cloud = cloud or "off"
-    if cloud == "local":
+    if cloud == "unset":
+        pass
+    elif cloud == "local":
         values["SANDBOX_MACHINES_ENABLED"] = "true"
         values["CLOUD_MANAGER_URL"] = SANDBOX_ENDPOINT
         if sandbox == "local":
@@ -1649,7 +1644,8 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         else:
             values["CLOUD_MANAGER_URL"] = ""
             values["CLOUD_MANAGER_TOKEN"] = ""
-    values["CLOUD_ENVIRONMENTS"] = "" if cloud == "off" and not values.get("CLOUD_ENVIRONMENTS") else cloud
+    if cloud != "unset":
+        values["CLOUD_ENVIRONMENTS"] = "" if cloud == "off" and not values.get("CLOUD_ENVIRONMENTS") else cloud
     # The sandbox profile runs the one manager when either class is local here.
     if sandbox == "local" or cloud == "local":
         if "sandbox" not in profiles:
@@ -2604,17 +2600,12 @@ def check_values(values: dict, report: Report) -> None:
     if cloud not in ("", *CLOUD_MODES):
         report.errors.append(f"CLOUD_ENVIRONMENTS='{cloud}' is not one of {', '.join(CLOUD_MODES)}")
     elif cloud == "" and machines == "true":
-        # Before ADR 0134: the chat still reads it (same manager as SANDBOX), configure migrates it.
-        if mode == "local":
-            report.notes.append(
-                "SANDBOX_MACHINES_ENABLED=true without CLOUD_ENVIRONMENTS (an install from before 0.70): the chat "
-                "treats it as cloud environments on the SANDBOX manager; ./configure --cloud-environments local writes the new settings"
-            )
-        else:
-            report.errors.append(
-                "SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local and CLOUD_ENVIRONMENTS is not set: "
-                "run ./configure --cloud-environments local (or remote), or --cloud-environments off"
-            )
+        # The switch of 0.69.1: no longer read by the chat, never migrated silently.
+        report.errors.append(
+            "SANDBOX_MACHINES_ENABLED=true without CLOUD_ENVIRONMENTS: the chat no longer reads it (it is the "
+            "manager's own switch), so cloud environments are off. Run ./configure --cloud-environments local "
+            "(or remote --cloud-url URL --cloud-token-env VAR), or --cloud-environments off to clear it"
+        )
     elif cloud == "local":
         if "sandbox" not in profiles:
             report.errors.append("CLOUD_ENVIRONMENTS=local but the sandbox profile is off: run ./configure --cloud-environments local")
@@ -2668,7 +2659,7 @@ def check_values(values: dict, report: Report) -> None:
             )
         if machines == "true" and cloud == "off":
             report.errors.append("CLOUD_ENVIRONMENTS=off but SANDBOX_MACHINES_ENABLED=true: the manager here would host them")
-    if cloud == "local" or (cloud == "" and machines == "true" and mode == "local"):
+    if cloud == "local":
         if values.get("SANDBOX_ALLOW_RUNC") == "true":
             report.notes.append(
                 "SANDBOX_ALLOW_RUNC=true applies to code execution only: cloud environments always run under runsc"
