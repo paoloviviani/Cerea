@@ -5,7 +5,7 @@
  */
 
 import type { ExtractResult } from "./contract.ts";
-import { clean, cleanMultiline } from "./sanitize.ts";
+import { clean, cleanMultiline, cleanValue } from "./sanitize.ts";
 
 export type ExtractMode = "auto" | "tables" | "lists" | "text";
 
@@ -33,6 +33,8 @@ export interface RawExtract {
 	tables: RawTable[];
 	lists: RawList[];
 	text: string;
+	/** The text is a field's value (a textarea, an input, a select), read as it is. */
+	isField?: boolean;
 	rootTag: string;
 }
 
@@ -135,21 +137,21 @@ export function pageExtract(
 		}
 	}
 	let text = "";
+	let isField = false;
 	if (opts.mode === "text" || (opts.mode === "auto" && !opts.whole)) {
 		// A field's text is its value (a textarea's innerText is only what it started with), never a
 		// password's or a hidden field's.
 		const field = root as HTMLInputElement;
 		const tag = root.tagName.toLowerCase();
 		const type = tag === "input" ? (field.type || "text").toLowerCase() : "";
-		text =
+		isField =
 			tag === "textarea" ||
 			tag === "select" ||
-			(tag === "input" && !["password", "hidden", "file"].includes(type))
-				? String(field.value ?? "")
-				: txt(root);
+			(tag === "input" && !["password", "hidden", "file"].includes(type));
+		text = isField ? String(field.value ?? "") : txt(root);
 		text = text.slice(0, opts.maxText * 2);
 	}
-	return { tables, lists, text, rootTag: root.tagName.toLowerCase() };
+	return { tables, lists, text, isField, rootTag: root.tagName.toLowerCase() };
 }
 
 /** Header names made unique and never empty, so each row can be an object. */
@@ -187,7 +189,11 @@ export function shapeExtract(
 				: l.items.map((i) => clean(i, 2000));
 		return { items, ...(l.total > items.length ? { truncated: l.total - items.length } : {}) };
 	});
-	const text = wantText ? cleanMultiline(raw.text, opts.maxText) : "";
+	const text = wantText
+		? raw.isField
+			? cleanValue(raw.text, opts.maxText)
+			: cleanMultiline(raw.text, opts.maxText)
+		: "";
 	return { tables, lists, ...(text ? { text } : {}) };
 }
 

@@ -31,6 +31,7 @@ export type CommitReason =
 	| "new-domain"
 	| "unknown-element"
 	| "bad-url"
+	| "clipboard"
 	| "user-tab"
 	| "upload";
 
@@ -199,7 +200,7 @@ const SAFE_NAMED = new Set([
 	"pagedown",
 ]);
 
-export type KeyKind = "enter" | "space" | "safe" | "unknown";
+export type KeyKind = "enter" | "space" | "safe" | "clipboard" | "unknown";
 
 /**
  * A key press as Cerea reads it, failing closed. Aliases fold (`\n`, `\r`, `Return`,
@@ -242,8 +243,11 @@ export function normalizeKey(raw: string): {
 		return { key: "enter", modified, kind: "enter" };
 	}
 	const shortcut = modifiers.some((m) => SHORTCUT_MODIFIER.test(m.trim()));
+	// Copy, cut and paste use the user's own clipboard, which every app on the machine shares:
+	// not available (the policy refuses them with a reason, the runtime again).
+	if (isClipboardShortcut(modifiers, lower)) return { key: lower, modified, kind: "clipboard" };
 	if (shortcut && isEditShortcut(modifiers, lower)) {
-		const mutates = ["x", "z", "y"].includes(lower);
+		const mutates = ["z", "y"].includes(lower);
 		return { key: lower, modified, kind: "safe", ...(mutates ? { mutates: true as const } : {}) };
 	}
 	if (last === " " || lower === "space" || lower === "spacebar") {
@@ -259,9 +263,28 @@ export function normalizeKey(raw: string): {
 }
 
 /**
- * Select all, copy, cut, undo and redo (Ctrl or Meta + A, C, X, Z, Y, and + Shift with Z): they
- * edit or select in the field and send nothing. Paste is not here: it would put the user's
- * clipboard into the page.
+ * Copy, cut and paste, in every spelling a keyboard has: Ctrl or Meta + C, X, V, Ctrl+Insert,
+ * Shift+Insert, Shift+Delete. They go through the user's own clipboard (the app's panel shares
+ * the computer's), so a paste would put whatever the user copied last into the page and a copy
+ * would replace it. A page's text is read with `extract` and written with `fill` instead.
+ */
+export function isClipboardShortcut(modifiers: string[], key: string): boolean {
+	const names = modifiers.map((m) => m.trim().toLowerCase());
+	if (names.length === 0) return false;
+	if (key === "insert") return names.every((m) => m === "shift" || EDIT_MODIFIER.test(m));
+	if (key === "delete") return names.length === 1 && names[0] === "shift";
+	if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
+	if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
+	return ["c", "x", "v"].includes(key);
+}
+
+/** What the model is told when it asks for a clipboard shortcut. */
+export const CLIPBOARD_REFUSAL =
+	"Copy, cut and paste are not available in this browser: the clipboard is the user's own and is shared with their other apps. Read a field's whole text with extract (its ref) or query, and write it with fill; read the field again afterwards to check it.";
+
+/**
+ * Select all, undo and redo (Ctrl or Meta + A, Z, Y, and + Shift with Z): they select or edit in
+ * the field and send nothing. Copy, cut and paste are `isClipboardShortcut`.
  */
 function isEditShortcut(modifiers: string[], key: string): boolean {
 	const names = modifiers.map((m) => m.trim().toLowerCase());
@@ -269,7 +292,7 @@ function isEditShortcut(modifiers: string[], key: string): boolean {
 	if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
 	if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
 	if (shift) return key === "z";
-	return ["a", "c", "x", "z", "y"].includes(key);
+	return ["a", "z", "y"].includes(key);
 }
 
 function resolveUrl(url: string, base: string): URL | undefined {
@@ -349,6 +372,7 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			return action.submit ? submitClass(ctx.element, ctx.currentUrl) : { class: "input" };
 		case "press": {
 			const { kind, modified, mutates } = normalizeKey(action.key);
+			if (kind === "clipboard") return { class: "commit", reason: "clipboard" };
 			if (kind === "unknown") return { class: "commit", reason: "unknown-element" };
 			const typing = (role: string) =>
 				role === "textbox" || role === "searchbox" || role === "combobox";
@@ -406,7 +430,7 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			const el = ctx.element;
 			if (!el) return { class: "commit", reason: "unknown-element" };
 			if (el.download) return { class: "commit", reason: "download" };
-			if (el.href) {
+			if (el.href && !isInertScriptHref(el.href)) {
 				const target = resolveUrl(el.href, ctx.currentUrl);
 				if (
 					target &&
@@ -443,6 +467,17 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			return { class: "read" };
 		}
 	}
+}
+
+/**
+ * The dead link of single-page apps: `href="javascript:void(0)"` (or `javascript:;`, `javascript:`,
+ * `javascript:undefined`, `javascript:false`) on the toggle of an "Actions" menu or a tab. It holds
+ * no code and opens no address: a click runs the page's own handler, like on any button, and the
+ * name and form rules judge it. A `javascript:` address with code in it (`javascript:alert(1)`)
+ * is still refused, and so is navigating to any `javascript:` address.
+ */
+export function isInertScriptHref(href: string): boolean {
+	return /^\s*javascript:\s*(?:void\s*(?:\(\s*0?\s*\)|0)|undefined|false)?\s*;?\s*$/i.test(href);
 }
 
 function isWebUrl(url: URL): boolean {

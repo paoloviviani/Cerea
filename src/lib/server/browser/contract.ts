@@ -190,17 +190,20 @@ export const uploadAttachmentSchema = z.object({
 });
 export type UploadAttachment = z.infer<typeof uploadAttachmentSchema>;
 
+/** Everything but the control characters: a line break and a tab are text in a field. */
+// eslint-disable-next-line no-control-regex
+const FILL_TEXT = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
+
 export const browserActionSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("click"), ref: z.string().min(1).max(64) }),
 	z.object({
 		type: z.literal("fill"),
 		ref: z.string().min(1).max(64),
-		// No line breaks or control characters: Enter is a separate `press`, which is classified.
-		text: z
-			.string()
-			.max(5000)
-			// eslint-disable-next-line no-control-regex
-			.regex(/^[^\u0000-\u001f\u007f]*$/, "text without line breaks or control characters"),
+		// Line breaks and tabs are text (a textarea's value is many lines), and `fill` sets a value
+		// without pressing a key. Any other control character is refused. Enter, as a key, is a
+		// separate `press`, which is classified; a field that is typed into key by key (an
+		// autocomplete) takes no line break or tab at all.
+		text: z.string().max(5000).regex(FILL_TEXT, "text without control characters"),
 		/** Press Enter after typing. */
 		submit: z.boolean().optional(),
 	}),

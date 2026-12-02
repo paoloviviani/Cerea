@@ -77,8 +77,10 @@ leaving the site, or an element the browser could not read. A button that is onl
 symbol (an expand chevron `⌄`, an arrow, a menu `⋯`, an icon with no text) does not ask:
 it only shows or hides what the page already has, unless it submits a form, is titled
 with a commit verb ("Delete"), leads to another site or downloads (ADR 0131). Addresses that are
-not web pages (`javascript:`, `file:`, `data:`, `blob:`) are always refused, never
-asked about. The names are
+not web pages (`file:`, `data:`, `blob:`, `mailto:`, and a `javascript:` address given to navigate to)
+are always refused, never asked about. A link whose address is only `javascript:void(0)` (or `javascript:;`: the usual
+toggle of an "Actions" menu in a single-page app, with no code in it) is not an address: it is clicked like any button
+and judged by its name. The names are
 matched broadly on purpose: a "Remove filter" button asks too. Commits ask even
 when your other tools are set to always allow.
 
@@ -86,7 +88,19 @@ A blank page is no way around this: opening `about:blank` is refused, and from a
 with no site every move is judged against the last real site of the task (only the
 task's own first move to its start address is exempt). Enter or Space on anything
 that is not a place to type counts as a click on it. Typed text may not contain line
-breaks (Enter is a separate key press, which is classified).
+breaks that are not text. Typed text may hold line breaks and tabs (a text area takes many
+lines; setting a value presses no key), but not other control characters; Enter, as a key,
+is a separate press, which is classified. In a field typed into key by key (an autocomplete
+list) a line break or a tab is refused.
+
+**The clipboard is not available.** Copy, cut and paste (Control or Meta with C, X or V,
+Control+Insert, Shift+Insert, Shift+Delete) are refused, with no card and in every mode: on a Mac
+the page shares the clipboard of every app, so a paste would put whatever you copied last into
+the page and a copy would replace it. The agent is told so, and told to read a field with `extract`
+(or `query`) and write it with `fill`. Select all and undo (`Control+a`, `Control+z`) are sent as
+Control or Command, whichever the computer uses, so they work on a Mac too.
+**Enter in a field** asks when it could send what was typed (a chat box, a form with a submit); it is
+asked once per field in a task, not again for the same key in the same field.
 
 Each action is classified on the page it will run on: a batch is run one action
 at a time, with a fresh look at the page in between.
@@ -341,15 +355,15 @@ or on macOS with `brew install node`. Check it with `node --version`. The macOS
 Administration, Assistant, **Browser use**. With `ENABLE_CONFIG_MANAGER` off,
 set the variables instead (a saved value overrides the variable).
 
-| Setting                       | Variable                   | Default                  | Meaning                                                                         |
-| ----------------------------- | -------------------------- | ------------------------ | ------------------------------------------------------------------------------- |
-| Allow browser use             | `CHAT_BROWSER_ENABLED`     | off                      | The `browse` tool exists. Only exactly `true` turns it on.                      |
-| Browser model                 | `CHAT_BROWSER_MODEL`       | the chat's own model     | The model the browsing agent runs on, called with the user's own token.         |
-| Steps                         | `CHAT_BROWSER_MAX_STEPS`   | 25 (1 to 100)            | Model rounds one task may take.                                                 |
-| Tokens                        | `CHAT_BROWSER_MAX_TOKENS`  | 200000 (5000 to 2000000) | Tokens one task may spend, all requests summed.                                 |
-| Seconds                       | `CHAT_BROWSER_MAX_SECONDS` | 300 (10 to 3600)         | Wall time. The time spent waiting for an approval does not count.               |
-| Sites that need no approval   | `CHAT_BROWSER_SITES_ALLOW` | none                     | Hosts where commit actions run without asking. One per line or comma-separated. |
-| Sites the browser may not use | `CHAT_BROWSER_SITES_DENY`  | none                     | Hosts the browser refuses to open or act on.                                    |
+| Setting                       | Variable                   | Default                  | Meaning                                                                                                                                                                 |
+| ----------------------------- | -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allow browser use             | `CHAT_BROWSER_ENABLED`     | off                      | The `browse` tool exists. Only exactly `true` turns it on.                                                                                                              |
+| Browser model                 | `CHAT_BROWSER_MODEL`       | the chat's own model     | The model the browsing agent runs on, called with the user's own token. Pick one that takes images: it then sees screenshots of the page, otherwise it reads text only. |
+| Steps                         | `CHAT_BROWSER_MAX_STEPS`   | 25 (1 to 100)            | Model rounds one task may take.                                                                                                                                         |
+| Tokens                        | `CHAT_BROWSER_MAX_TOKENS`  | 200000 (5000 to 2000000) | Tokens one task may spend, all requests summed.                                                                                                                         |
+| Seconds                       | `CHAT_BROWSER_MAX_SECONDS` | 300 (10 to 3600)         | Wall time. The time spent waiting for an approval does not count.                                                                                                       |
+| Sites that need no approval   | `CHAT_BROWSER_SITES_ALLOW` | none                     | Hosts where commit actions run without asking. One per line or comma-separated.                                                                                         |
+| Sites the browser may not use | `CHAT_BROWSER_SITES_DENY`  | none                     | Hosts the browser refuses to open or act on.                                                                                                                            |
 
 If the user's answer comes after the page changed, the browser looks again first and
 runs nothing that is no longer what was approved. A task that loses its hold on the
@@ -416,6 +430,19 @@ leaves for another site.
 - **Pictures.** With a model that sees images, the agent gets one screenshot after each look at
   or change to the page: the viewport, at most 1280 pixels wide, with each control's ref drawn on
   it. Only the latest one stays in the conversation. Without image support it stays text.
+  Whether it sees pictures follows the model that runs the agent: the browser model when one is
+  set (its own image support, as the model list says), the chat's model otherwise. The task's card
+  says which ("Looks at screenshots of the page" or "Reads the page as text only"), and the result
+  the chat model reads says the same, so a text-only agent's checks are not taken for more.
+- **Copying a field.** There is no clipboard. The agent reads the source with `extract {ref}` (the
+  value as it is: tabs, blank lines and line ends kept, up to 20000 characters), changes the page by
+  choosing the new value, fills the target with that text and reads the target back. A picker
+  (a month, a date) is changed by clicking its option; typing into it changes nothing, and a
+  read-only field says so at once.
+- **Going in circles.** A task that repeats the same round of 2 to 12 actions three times with the
+  page unchanged each time is stopped with its reason ("It kept repeating the same steps"), and so is
+  a task that runs out of steps: the result tells the chat model to say what was done and what
+  blocked it, and to ask you, not to start the same task again.
 - **A trace for the assistant.** The result the chat model reads carries `trace`: the last 12
   actions the browser really ran (action, target, whether it worked, the page it ended on), with
   counts, from the browser's own records. The assistant is told to check the agent's summary

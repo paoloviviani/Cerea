@@ -45,6 +45,20 @@ export function cleanMultiline(input: unknown, max = 20_000): string {
 	return text;
 }
 
+/**
+ * A field's value as it is: the same safety as `cleanMultiline` (invisible characters, the content
+ * fence) but nothing else touched, so a text copied from one field into another keeps its tabs,
+ * runs of spaces, blank lines and line ends. A value longer than `max` ends with an ellipsis.
+ */
+export function cleanValue(input: unknown, max = 20_000): string {
+	if (input === undefined || input === null) return "";
+	const text = String(input)
+		.replace(/\r\n?/g, "\n")
+		.replace(INVISIBLE, (c) => (c === "\n" || c === "\t" ? c : ""))
+		.replace(FENCE, `‹$1$2`);
+	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
 /** A value as one quoted token on a line of the snapshot. */
 export function quote(text: string): string {
 	return JSON.stringify(text);

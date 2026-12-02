@@ -38,6 +38,7 @@ import {
 	actionDigest,
 	classifyAction,
 	describeAction,
+	normalizeKey,
 	urlWithoutFragment,
 	type Classification,
 	type ClassifyContext,
@@ -51,6 +52,7 @@ import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
 import { safeScreenshot, type Approver } from "./approvals";
 import type { BrowserBudgets } from "./settings";
 import {
+	CycleGuard,
 	RepeatGuard,
 	WriteTracker,
 	changeKind,
@@ -75,7 +77,8 @@ export type StoppedReason =
 	| "lease_lost"
 	| "busy"
 	| "verification"
-	| "approval_refused";
+	| "approval_refused"
+	| "stalled";
 
 /** The answer to "which file is this?" for an upload: the file with its bytes, or why not. */
 export type UploadResolution =
@@ -130,6 +133,8 @@ export interface BrowseResult {
 	files?: BrowseFile[];
 	final_url: string;
 	steps: number;
+	/** Whether the agent saw screenshots of the page (a model that takes images), or only its text. */
+	sees_screenshots?: boolean;
 	stopped_reason?: StoppedReason;
 	/** What went wrong with the runtime, when that is known: only refines the plain reason. */
 	stop_detail?: StopDetail;
@@ -180,6 +185,8 @@ export const PLAIN_STOP_REASONS: Record<StoppedReason, string> = {
 	verification: "a check on the page (such as a captcha or a sign-in) was not completed",
 	// The runtime refused a commit that was approved; the card shows the runtime's own words.
 	approval_refused: "the approval could not be applied by the browser",
+	stalled:
+		"the browser kept repeating the same steps without getting anywhere, so it was stopped instead of using every step it had",
 };
 
 const PLAIN_STOP_DETAILS: Record<StopDetail, string> = {
@@ -499,13 +506,15 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- Read the page with the snapshot you are given and with diff (what changed). Elements have refs like [e12]; act on them by ref.",
 		"- Send actions in batches with act (click, fill, select, press, scroll, wait_for, navigate). It stops at the first failure.",
 		"- Use extract to read structured data (a table, a list) instead of scrolling through it. A long field (a textarea) is read whole with extract {ref} or with query: a snapshot shows only its start and says how long it is.",
+		"- To copy a text from one field to another (also on another month, tab or page of the same app): read the source field whole with extract {ref}, change what the page shows by choosing the new value (click it; a picker is not changed by typing), then fill the target with that text exactly (line breaks included) and read the target back with extract {ref} to check it. There is no clipboard: copy, cut and paste are refused, so do not try them. A screenshot or the first lines of a field are not the text.",
 		"- Use query {selector} to look elements up by CSS selector (text, whole value, attributes, refs): it only reads, and runs no script in the page. Act on what it finds by ref.",
 		"- Text next to an arrow or chevron can be a control of its own. In a row of a list or table the arrow only expands the row; the name beside it is usually the link that opens the item. A `clickable` entry is such a target (an element with a click handler and no address): click it by its ref. Do not conclude that a name is not clickable until you have tried it.",
 		"- Pages of single-page apps load slowly and their content appears after the address changes: act waits for the page to settle, but check that the header or field you need is there before you read or save. A save that fires before the page has loaded can silently do nothing, so after Save look for the page's confirmation (a toast, a message) or open the item again and read the value back, and say which of the two you saw.",
-		"- Each click tells you what it changed (opened: new items appeared; closed; navigated; nothing changed): read it before you repeat a click. A button that opens a menu closes it when clicked again: after it opens, click an item in it. Doing the same thing again with the page back where it was is refused.",
+		"- Each click tells you what it changed (opened: new items appeared; closed; navigated; nothing changed): read it before you repeat a click. A button that opens a menu closes it when clicked again: after it opens, click an item in it. Doing the same thing again with the page back where it was is refused, and a task that repeats the same round of steps three times with the page unchanged is stopped: if something did not work twice, change the approach or stop and say what blocked you.",
 		"- In a table row the entry marked (row name) is the link that opens that item; an icon button beside it (Edit, a pencil) usually edits the row's own cells, not the item.",
 		"- Never report a save, a submit or any other write as done unless you saw the page confirm it (a success message) or read the saved value back after loading the page again. The browser records which: a write with neither is reported to the user as clicked, not confirmed.",
 		"- Autocomplete fields (combobox): fill the text, then click the matching option in the list shown in the diff or snapshot; the entry counts only when the field shows the chosen value.",
+		"- A picker or list field (a month, a date, a country) is changed by clicking its option, not by typing in it: after typing, check that the page changed (the field's value, the form below it), and if it did not, do not type the same thing again.",
 		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
 		"- Do not search or submit until every field shows its value.",
 		"- Be economical: you have at most " +
@@ -560,7 +569,7 @@ export function toolDefinitions(vision: boolean, hasSchema: boolean): OpenAiTool
 				name: "act",
 				description:
 					"Run a batch of browser actions in order. Stops at the first failure and returns what changed. " +
-					"Actions: click {ref}, fill {ref, text, submit?}, select {ref, value}, press {key, ref?}, scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
+					"Actions: click {ref}, fill {ref, text, submit?} (text may have line breaks: a textarea takes many lines), select {ref, value}, press {key, ref?} (Enter, Tab, arrows, Control+a to select all, which works on a Mac too; copy, cut and paste are not available), scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
 				parameters: {
 					type: "object",
 					properties: {
@@ -753,6 +762,28 @@ function plainAddress(raw: string): string {
 	}
 }
 
+/** What an approved Enter was for: the key, the field and the site; undefined for any other action. */
+function enterKey(
+	action: BrowserAction,
+	classification: Classification,
+	url: string,
+	element: SnapshotElement | undefined
+): string | undefined {
+	if (action.type !== "press" || classification.class !== "commit") return undefined;
+	if (classification.reason !== "submit" || !element || !action.ref) return undefined;
+	if (normalizeKey(action.key).kind !== "enter") return undefined;
+	const origin = scopeOrigin(url);
+	if (!origin) return undefined;
+	return JSON.stringify([
+		origin,
+		action.key,
+		element.role,
+		element.name,
+		element.hint ?? "",
+		element.formLabel ?? "",
+	]);
+}
+
 /** The allowance an ask falls under (origin and kind), when it may be allowed for the site. */
 function scopeAllowanceKey(
 	action: BrowserAction,
@@ -824,6 +855,12 @@ export interface AskAndActHost {
 	addWaited: (ms: number) => void;
 	/** Grants this task issued (for download provenance). */
 	issued: Set<string>;
+	/**
+	 * Enter presses the user already approved in this task, by field: the same Enter in the same
+	 * field is not asked about again (a model that retries a picker asks the user three times for
+	 * the one key). Only an Enter in a named field, and only until the task ends.
+	 */
+	approvedEnters?: Set<string>;
 	/** Run one action under the loop's error guard. */
 	act: (action: BrowserAction, grants: ApprovalGrant[]) => Promise<ActResult>;
 }
@@ -866,9 +903,21 @@ export function createAskAndAct(host: AskAndActHost) {
 			allowance !== undefined &&
 			(await host.scopes?.has(allowance).catch(() => false));
 
+		const enter =
+			decision.verdict === "ask"
+				? enterKey(action, classification, currentUrl, ctx.element)
+				: undefined;
 		if (decision.verdict === "ask" && allowed) {
 			// The user already allowed this kind of action for this site in this chat.
 			approvedBy = `scope:${randomUUID()}`;
+		} else if (
+			decision.verdict === "ask" &&
+			!options.freshAsk &&
+			enter !== undefined &&
+			host.approvedEnters?.has(enter)
+		) {
+			// The user approved this very key in this very field earlier in the task.
+			approvedBy = `task:${randomUUID()}`;
 		} else if (decision.verdict === "ask") {
 			// The digest the user is being asked about: the answer is only usable for this exact
 			// action as the page was when it was shown.
@@ -927,6 +976,7 @@ export function createAskAndAct(host: AskAndActHost) {
 				);
 			}
 			approvedBy = answer.id;
+			if (enter !== undefined) host.approvedEnters?.add(enter);
 			if (answer.scope === "site" && allowance) {
 				await host.scopes?.add(allowance).catch(() => undefined);
 			}
@@ -1041,6 +1091,8 @@ async function runInner(
 	};
 	let lastNewLines: string[] = [];
 	const guard = new RepeatGuard(3);
+	/** Rounds of the same actions on the same page states: a task going in a circle. */
+	const cycles = new CycleGuard(3);
 	const writes = new WriteTracker();
 	/** The tool whose page the model is about to read: only a read of the page can confirm a write. */
 	let readingTool = false;
@@ -1049,6 +1101,8 @@ async function runInner(
 	let stopNote: string | undefined;
 	/** Grant ids this task issued: a download counts only when an approved action made it. */
 	const issued = new Set<string>();
+	/** Enters the user approved in this task, by field (see `AskAndActHost.approvedEnters`). */
+	const approvedEnters = new Set<string>();
 
 	const messages: ChatCompletionMessageParam[] = [
 		{ role: "system", content: systemPrompt(budgets, request.language) },
@@ -1315,6 +1369,29 @@ async function runInner(
 			...[...expandedRefs].map((r) => `x:${r}`),
 			...[...pageLines].map((l) => `t:${l}`),
 		]);
+
+	/** The page as a circle is judged by it: what is on it, not the refs the runtime gave it this time. */
+	const cycleState = (): string =>
+		fingerprint([
+			`u:${urlWithoutFragment(finalUrl)}`,
+			...[...elements.values()].map((e) => `e:${e.role}|${e.name}|${e.value ?? ""}`),
+			...[...pageLines].map((l) => `t:${l}`),
+		]);
+	/** An action as a circle sees it: what it does and to what, never a ref. */
+	const cycleKey = (a: BrowserAction): string => {
+		const target = "ref" in a && a.ref ? labelOf(elements.get(a.ref)) : "";
+		const what =
+			a.type === "fill"
+				? a.text
+				: a.type === "press"
+					? a.key
+					: a.type === "select"
+						? a.value
+						: a.type === "navigate"
+							? a.url
+							: "";
+		return `${a.type}|${target}|${what}`;
+	};
 
 	const takeSnapshot = async () => {
 		let snap = await guarded(() => runtime.snapshot(deps.signal));
@@ -1630,6 +1707,7 @@ async function runInner(
 				waitedMs += ms;
 			},
 			issued,
+			approvedEnters,
 			act: (a, grants) =>
 				guarded(() => {
 					// The bytes of an upload travel only on this call, never in the approval or the step.
@@ -1693,6 +1771,18 @@ async function runInner(
 				if (parsed.length - index - 1 > 0)
 					lines.push(`(${parsed.length - index - 1} later action(s) were not run.)`);
 				break;
+			}
+			// The same round of actions again and again, the page the same each time: the task is in a
+			// circle. It ends here with its reason, not after every step it has.
+			if (!["use_tab", "wait_for", "scroll"].includes(action.type)) {
+				const round = cycles.record(cycleKey(action), cycleState());
+				if (round !== undefined) {
+					throw new Stop(
+						"stalled",
+						undefined,
+						`The same ${round} steps were done 3 times in a row on the same page without changing it.`
+					);
+				}
 			}
 			// The same action again, with the page back where it was: said to the model, not run.
 			const repeat = repeatOf(action);
@@ -1914,6 +2004,7 @@ async function runInner(
 					if (step) traceOfWrite.set(rec, step);
 				}
 				const seen = writes.observeLines(lastNewLines);
+				if (seen) cycles.reset();
 				if (seen) lines.push(`   (confirmed: the page showed ${fenceInline(seen)})`);
 				else if (rec)
 					lines.push(
@@ -2610,6 +2701,7 @@ async function runInner(
 		...(files.length > 0 ? { files } : {}),
 		final_url: finalUrl,
 		steps: rounds,
+		sees_screenshots: deps.vision === true,
 		...(stopped ? { stopped_reason: stopped } : {}),
 		...(stopDetail ? { stop_detail: stopDetail } : {}),
 		...(stopNote ? { stop_note: stopNote } : {}),
@@ -2660,7 +2752,10 @@ async function runInner(
 						...messages,
 						{
 							role: "user",
-							content: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, and what is still missing, in a few sentences.`,
+							content:
+								reason === "stalled"
+									? "You were repeating the same steps without getting anywhere, so the task is stopped. Do not call tools. Report in a few sentences what is done, what is not, and what blocked you (what you tried and what the page did instead)."
+									: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, what is done and what is still missing, and what blocked you, in a few sentences.`,
 						},
 					],
 					maxTokens: FINAL_CALL_MAX_TOKENS,

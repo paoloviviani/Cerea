@@ -1112,6 +1112,7 @@ describe("plain stop reasons", () => {
 			"busy",
 			"verification",
 			"approval_refused",
+			"stalled",
 		] as const;
 		expect(Object.keys(PLAIN_STOP_REASONS).sort()).toEqual([...reasons].sort());
 		for (const reason of reasons) {

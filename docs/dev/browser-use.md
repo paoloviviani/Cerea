@@ -101,3 +101,24 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   reason and log it at warn level with the conversation id; `placeholderResult` is what a replay uses when
   nothing could be written. An older runtime has no `query`: the loop's call fails as a tool error the
   model reads.
+- **Copying a long field, circles, and the clipboard (2026-12-02 report).** `fill` text may hold
+  line breaks and tabs (`browserActionSchema`; other control characters are still refused, and
+  `typeAutocomplete`, which types key by key, refuses them too). `extract {ref}` on a field returns
+  the value as it is (`cleanValue`: the same safety as `cleanMultiline`, no whitespace collapsing).
+  Copy, cut and paste are `kind: "clipboard"` in `normalizeKey`, a commit with reason `clipboard`
+  that `policy.ts` denies with `CLIPBOARD_REFUSAL`; the runtime refuses them too, with no grant
+  that could cover them. `platformKey` (`keys.ts`) sends select all, undo and redo as
+  `ControlOrMeta+`: on a Mac, Playwright maps `Control+a` to "move to the start of the line"
+  (`macEditingCommands`) and has no entry for Control+C or V. A click on an inert `javascript:` link (`void(0)`, `;`: `isInertScriptHref`) is not
+  a bad address; one with code in it, and a navigate to any, still is. `CycleGuard` (`progress.ts`) stops a
+  task whose last three rounds of 2 to 12 actions are identical on identical page states
+  (`stalled`, with `stop_note`); `modelFacingResult` adds `do_not_retry` for `max_steps`,
+  `max_tokens`, `max_time` and `stalled`. An approved Enter is remembered per field for the task
+  (`approvedEnters` in `createAskAndAct`). The `/copy` fixture (`browser-runtime/test/copyFixture.ts`,
+  `?len=`, `?max=`, `?picker=text`, `?actions=js`) reproduces the report; `loop.copyfield.spec.ts`
+  and `copyfield.test.ts` hold the tests.
+- **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
+  capability (`modelTakesImages`: the model list's `multimodal` and not `toolImagesOff`) when
+  `CHAT_BROWSER_MODEL` is set, else the chat's. Before 2026-12-02 a configured browser model was
+  always text-only (`vision: false`). The card (`MessageBrowseUpdate.vision`) and the result
+  (`page_view`, `BrowseResult.sees_screenshots`) say which.

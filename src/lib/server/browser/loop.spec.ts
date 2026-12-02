@@ -1686,10 +1686,10 @@ describe("N1 and N2: no stepping stone, no Enter around the click rules", () => 
 		expect(ap.asks.map((a) => a.reason)).toEqual(["verb"]);
 	});
 
-	it("rejects typed text with a line break before it reaches the runtime", async () => {
+	it("rejects typed text with a control character before it reaches the runtime", async () => {
 		const { deps, runtime, model } = setup({
 			script: [
-				callTurn("act", { actions: [{ type: "fill", ref: "e1", text: "a\nb" }] }),
+				callTurn("act", { actions: [{ type: "fill", ref: "e1", text: "a\u001bb" }] }),
 				answerTurn("no"),
 			],
 		});

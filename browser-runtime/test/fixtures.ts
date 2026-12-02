@@ -5,6 +5,7 @@
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { copyHtml, newCopyState, type CopyState } from "./copyFixture.ts";
 import { SPA_HTML, SPA_PROJECTS, newSpaState, type SpaState } from "./spaFixture.ts";
 
 export interface Hits {
@@ -24,6 +25,8 @@ export interface Fixtures {
 	hits: Hits;
 	/** The timesheet app under `/spa` (see `spaFixture.ts`). */
 	spa: SpaState;
+	/** The month-to-month copy page under `/copy` (see `copyFixture.ts`). */
+	copy: CopyState;
 	close(): Promise<void>;
 }
 
@@ -148,6 +151,7 @@ function handleSpa(
 export async function startFixtures(): Promise<Fixtures> {
 	const hits: Hits = { posts: [], uploads: [], paths: [] };
 	const spa = newSpaState();
+	const copy = newCopyState();
 	let port = 0;
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://x");
@@ -157,6 +161,34 @@ export async function startFixtures(): Promise<Fixtures> {
 		};
 		hits.paths.push(`${req.method} ${url.pathname}`);
 		if (url.pathname.startsWith("/spa")) return handleSpa(req, res, url, spa);
+		if (url.pathname === "/copy") {
+			return send(
+				200,
+				copyHtml(
+					Number(url.searchParams.get("len") ?? 1000),
+					Number(url.searchParams.get("max") ?? 1000),
+					{
+						picker: url.searchParams.get("picker") === "text" ? "text" : "readonly",
+						actions: url.searchParams.get("actions") === "js" ? "js" : "button",
+					}
+				)
+			);
+		}
+		if (url.pathname === "/copy/api/save" && req.method === "POST") {
+			const chunks: Buffer[] = [];
+			req.on("data", (c: Buffer) => chunks.push(c));
+			req.on("end", () => {
+				const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+					month: string;
+					description: string;
+				};
+				copy.saved.set(body.month, body.description);
+				copy.saves.push(body);
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end("{}");
+			});
+			return;
+		}
 		if (req.method === "POST") {
 			const chunks: Buffer[] = [];
 			req.on("data", (c: Buffer) => chunks.push(c));
@@ -786,6 +818,7 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 		other: `http://localhost:${port}`,
 		hits,
 		spa,
+		copy,
 		close: () =>
 			new Promise<void>((ok) => {
 				server.closeAllConnections();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	CycleGuard,
 	RepeatGuard,
 	WriteTracker,
 	changeKind,
@@ -130,5 +131,64 @@ describe("fingerprint", () => {
 		expect(fingerprint(["a", "b"])).toBe(fingerprint(["b", "a"]));
 		expect(fingerprint(["a", "b"])).not.toBe(fingerprint(["a", "c"]));
 		expect(fingerprint([])).not.toBe(fingerprint(["a"]));
+	});
+});
+
+describe("CycleGuard", () => {
+	const feed = (guard: CycleGuard, rounds: string[][], state = "s") => {
+		let out: number | undefined;
+		for (const round of rounds) for (const key of round) out = guard.record(key, state) ?? out;
+		return out;
+	};
+	it("sees a round of two actions done three times on the same page", () => {
+		const g = new CycleGuard(3);
+		expect(
+			feed(g, [
+				["a", "b"],
+				["a", "b"],
+			])
+		).toBeUndefined();
+		expect(g.record("a", "s")).toBeUndefined();
+		expect(g.record("b", "s")).toBe(2);
+	});
+	it("sees a long round (the copy task's ten steps)", () => {
+		const round = [
+			"month",
+			"oct",
+			"field",
+			"ctrl+a",
+			"ctrl+c",
+			"month",
+			"nov",
+			"field",
+			"ctrl+a",
+			"ctrl+v",
+		];
+		expect(feed(new CycleGuard(3), [round, round, round])).toBe(10);
+	});
+	it("does not see a circle when the page state moved on", () => {
+		const g = new CycleGuard(3);
+		const states = ["1", "2", "3"];
+		let seen: number | undefined;
+		for (const state of states) for (const key of ["a", "b"]) seen = g.record(key, state) ?? seen;
+		expect(seen).toBeUndefined();
+	});
+	it("does not see one when the actions differ round to round", () => {
+		expect(
+			feed(new CycleGuard(3), [
+				["a", "b"],
+				["a", "c"],
+				["a", "b"],
+			])
+		).toBeUndefined();
+	});
+	it("forgets after a reset", () => {
+		const g = new CycleGuard(3);
+		feed(g, [
+			["a", "b"],
+			["a", "b"],
+		]);
+		g.reset();
+		expect(feed(g, [["a", "b"]])).toBeUndefined();
 	});
 });

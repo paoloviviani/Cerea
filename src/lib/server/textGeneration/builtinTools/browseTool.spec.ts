@@ -75,6 +75,8 @@ function build(options: {
 	userText?: string;
 	approve2?: boolean;
 	keptStore?: ReturnType<typeof memoryKeptStore>;
+	chatSeesImages?: boolean;
+	modelSeesImages?: (modelId: string) => Promise<boolean>;
 }) {
 	const runtime = options.runtime ?? new FakeBrowserRuntime(pages());
 	const model = scriptedModel(options.script);
@@ -94,6 +96,8 @@ function build(options: {
 			memoryChoiceStore({ devices: { [laptop.id]: "Laptop", [desk.id]: "Desk" } }),
 		asker: options.asker,
 		keptStore: options.keptStore,
+		chatModelSeesImages: options.chatSeesImages,
+		...(options.modelSeesImages ? { modelSeesImages: options.modelSeesImages } : {}),
 		remember: async (_user, conversation, device) => {
 			remembered.push([conversation, device]);
 		},
@@ -234,6 +238,66 @@ describe("browse: the chat model's tool", () => {
 		expect(t.asks).toEqual(['Click "Pay €120" on shop.example.com']);
 		expect(waitingSeen).toBe(true);
 		expect(browseUpdates(t.updates).at(-1)?.status).toBe("done");
+	});
+
+	describe("whether the browsing agent sees screenshots", () => {
+		const toolNames = (t: ReturnType<typeof build>) =>
+			(t.model.requests[0]?.tools ?? []).map((tool) => tool.function.name);
+
+		it("follows the configured browsing model's own capability, not the chat's", async () => {
+			const seen: string[] = [];
+			const t = build({
+				script: [answerTurn("done")],
+				settings: settings({ model: "vision-model" }),
+				chatSeesImages: false,
+				modelSeesImages: async (id) => {
+					seen.push(id);
+					return true;
+				},
+			});
+			const out = await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(seen).toEqual(["vision-model"]);
+			expect(toolNames(t)).toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(true);
+			const body = JSON.parse((out as { resultText: string }).resultText);
+			expect(body.page_view).toMatch(/saw screenshots/);
+		});
+
+		it("is text only, and says so, when the configured model takes no images", async () => {
+			const t = build({
+				script: [answerTurn("done")],
+				settings: settings({ model: "text-model" }),
+				chatSeesImages: true,
+				modelSeesImages: async () => false,
+			});
+			const out = await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(toolNames(t)).not.toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(false);
+			const body = JSON.parse((out as { resultText: string }).resultText);
+			expect(body.page_view).toMatch(/text only/);
+		});
+
+		it("follows the chat's model when no browsing model is set", async () => {
+			const t = build({ script: [answerTurn("done")], chatSeesImages: true });
+			await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(toolNames(t)).toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(true);
+		});
+	});
+
+	it("tells the chat model not to retry blindly when the agent ran out of road", async () => {
+		const t = build({
+			script: [
+				callTurn("snapshot", {}),
+				callTurn("snapshot", {}),
+				(req) => (req.tools ? callTurn("snapshot", {}) : answerTurn("partial")),
+			],
+			settings: settings({ budgets: { maxSteps: 2, maxTokens: 100_000, maxSeconds: 300 } }),
+		});
+		const out = await t.tool.execute({ goal: "look" }, t.ctx);
+		const body = JSON.parse((out as { resultText: string }).resultText);
+		expect(body.do_not_retry).toMatch(/Do not start the same task again by the same route/);
+		expect(body.do_not_retry).toMatch(/ask the user/);
 	});
 
 	it("ends the card stopped, with the reason, when a budget runs out", async () => {

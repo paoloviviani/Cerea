@@ -150,6 +150,47 @@ export class RepeatGuard {
 	}
 }
 
+/**
+ * A task that goes round in a circle: a short run of actions (click the field, choose a value, copy,
+ * go back, paste ...) done again and again with the page in the same state each time round. The
+ * single-action `RepeatGuard` cannot see it, because other actions come in between. This one
+ * looks at the whole sequence: the last `repeats` rounds are the same actions on the same page
+ * states, for a round of 2 to `maxPeriod` actions. Then the task is not getting anywhere and
+ * stops, with its reason, instead of using every step it has.
+ */
+export class CycleGuard {
+	private seq: Array<{ key: string; state: string }> = [];
+
+	constructor(
+		readonly repeats = 3,
+		readonly maxPeriod = 12
+	) {}
+
+	/** Records an action about to run on a page in this state; the length of the round when it is a circle. */
+	record(key: string, state: string): number | undefined {
+		this.seq.push({ key, state });
+		const keep = this.repeats * this.maxPeriod;
+		if (this.seq.length > keep) this.seq.splice(0, this.seq.length - keep);
+		const n = this.seq.length;
+		for (let period = 2; period <= this.maxPeriod; period += 1) {
+			if (n < this.repeats * period) break;
+			let same = true;
+			for (let i = n - 1; i >= n - (this.repeats - 1) * period && same; i -= 1) {
+				const a = this.seq[i];
+				const b = this.seq[i - period];
+				same = a.key === b.key && a.state === b.state;
+			}
+			if (same) return period;
+		}
+		return undefined;
+	}
+
+	/** A write that went through, or a fill that changed a field: the task is making headway. */
+	reset(): void {
+		this.seq = [];
+	}
+}
+
 const FAILURE =
 	/\b(not (been )?(saved|updated|sent|submitted)|fail(ed|ure)?|error|unable|could ?n[o']t|cannot|can't|invalid|denied|unsuccessful)\b/i;
 const SUCCESS =
