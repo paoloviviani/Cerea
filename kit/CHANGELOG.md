@@ -58,6 +58,15 @@ Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cer
   logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the
   manager's own variable (set by `./configure`, or by hand in `kit/sandbox`). An install with cloud environments off
   changes nothing.
+- **GitLab as the identity provider: `galopin enroll` works on a computer with a browser.** It failed with a redirect URI
+  error, because a GitLab application accepts only exactly registered redirect URIs and galopin's loopback sign-in uses
+  an ephemeral port. `./configure` now writes `OIDC_MACHINE_FLOW='device'` for a GitLab issuer (unless you set
+  `loopback` or `device` yourself), and `./configure --check` warns when it is `auto` or `loopback`; re-run
+  `./configure` once on an existing GitLab install. Computers that read the flow from Cerea are fixed by that alone.
+  galopin itself also prefers the device flow on GitLab, when its device endpoint is derived (`--loopback` still forces
+  the browser flow): computers get that with the **galopin update** (the Upgrade button, or the usual command), and the
+  Cerea Desktop app (its Sign-in pane on "Automatic" passes no flag, so galopin's own rule applies, and it bundles galopin)
+  with its next build; the `configure` part alone (Cerea telling galopin `device`) covers the app at once.
 
 ## v0.69.1 — 2026-12-01
 

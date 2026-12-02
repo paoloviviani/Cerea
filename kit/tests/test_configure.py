@@ -1681,6 +1681,62 @@ class TestDeviceFlowCheck(unittest.TestCase):
         self.assertIsNone(cfg.device_flow_problem({}))
 
 
+class TestGitlabMachineFlow(unittest.TestCase):
+    """A GitLab application accepts only registered redirect URIs, so galopin's loopback flow never
+    matches: configure writes OIDC_MACHINE_FLOW='device' for a GitLab issuer, and --check warns otherwise."""
+
+    GITLAB = {"issuer": "https://gitlab.example.org",
+              "authorization_endpoint": "https://gitlab.example.org/oauth/authorize",
+              "grant_types_supported": ["authorization_code", "device_code"]}
+    OTHER = {"issuer": "https://id.example.org", "authorization_endpoint": "https://id.example.org/auth",
+             "device_authorization_endpoint": "https://id.example.org/device",
+             "grant_types_supported": ["authorization_code", "urn:ietf:params:oauth:grant-type:device_code"]}
+    EXT = dict(idp="external", oidc_issuer="https://gitlab.example.org",
+               oidc_console_client_secret="a", oidc_chat_client_secret="b", agents=True)
+
+    def make(self, discovery, existing=None, **kw):
+        return cfg.build(answers(**dict(self.EXT, **kw)), existing or {}, TEMPLATE, discovery)
+
+    def test_is_gitlab(self):
+        self.assertTrue(cfg.is_gitlab(self.GITLAB))
+        self.assertFalse(cfg.is_gitlab(self.OTHER))
+        self.assertFalse(cfg.is_gitlab(None))
+        # an issuer that advertises its device endpoint is not treated as GitLab even with a Doorkeeper path
+        self.assertFalse(cfg.is_gitlab(dict(self.GITLAB, device_authorization_endpoint="https://gitlab.example.org/d")))
+
+    def test_a_gitlab_issuer_gets_the_device_flow(self):
+        r = self.make(self.GITLAB)
+        self.assertEqual(r.values["OIDC_MACHINE_FLOW"], "device")
+        self.assertTrue(any("GitLab" in n for n in r.notes))
+
+    def test_other_issuers_keep_auto(self):
+        self.assertEqual(self.make(self.OTHER).values["OIDC_MACHINE_FLOW"], "auto")
+        self.assertEqual(self.make(None).values["OIDC_MACHINE_FLOW"], "auto")
+
+    def test_an_explicit_choice_is_kept_and_a_rerun_applies_it(self):
+        first = dict(self.make(self.OTHER).values)
+        for explicit in ("loopback", "device"):
+            kept = self.make(self.GITLAB, dict(first, OIDC_MACHINE_FLOW=explicit))
+            self.assertEqual(kept.values["OIDC_MACHINE_FLOW"], explicit)
+        # an install configured before this fix, re-run: auto becomes device
+        again = self.make(self.GITLAB, first)
+        self.assertEqual(again.values["OIDC_MACHINE_FLOW"], "device")
+
+    def test_check_warns_for_auto_and_loopback_only_on_gitlab(self):
+        values = dict(self.make(self.GITLAB).values)
+
+        def warnings(flow, discovery):
+            report = cfg.Report()
+            with mock.patch.object(cfg, "fetch_discovery", return_value=discovery):
+                cfg.check_scopes(dict(values, OIDC_MACHINE_FLOW=flow), report)
+            return [w for w in report.warnings if "GitLab" in w]
+
+        for flow in ("auto", "loopback", ""):
+            self.assertTrue(warnings(flow, self.GITLAB), flow)
+        self.assertEqual(warnings("device", self.GITLAB), [])
+        self.assertEqual(warnings("auto", self.OTHER), [])
+
+
 class TestMachineClientId(Deploy):
     """galopin's client id: asked, followed from the chat client, and checked."""
 
