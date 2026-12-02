@@ -4,13 +4,13 @@
 #
 #   on the chat host:   ./configure --sandbox remote --sandbox-url https://sandbox.example.org \
 #                         --sandbox-token-env SANDBOX_MANAGER_TOKEN
-#   on this host:       cp .env.example .env && $EDITOR .env      # set the token (openssl rand -hex 32)
-#                       docker compose up -d
+#   on this host:       ./configure                  # writes .env (mode 0600), mints the token, prints the line above
+#                       ./configure --check && docker compose up -d
 #
 # One manager, two classes, each with its own switch (ADR 0134): code execution (SANDBOX_EXEC_ENABLED,
 # on unless `false`) and cloud environments (SANDBOX_MACHINES_ENABLED, off unless `true`). One host can
-# serve both, or either alone: for cloud environments only, set SANDBOX_MACHINES_ENABLED=true and
-# SANDBOX_EXEC_ENABLED=false, and point the chat at it with ./configure --cloud-environments remote.
+# serve both, or either alone: for cloud environments only, run ./configure --cloud-host --cloud-egress-always CHAT_HOST:443
+# (SANDBOX_MACHINES_ENABLED=true and SANDBOX_EXEC_ENABLED=false), and point the chat at it with ./configure --cloud-environments remote.
 #
 # Needs Docker with the gVisor runtime (runsc) registered; see docs/sandboxes.md. The manager is
 # never open: every call but /v1/health needs the token, and it listens on SANDBOX_BIND
