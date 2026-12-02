@@ -1589,8 +1589,13 @@ after a successful enroll), and the gateway on every `/v1` call (Pystino 0.4.2).
 GitLab's discovery lists the device grant but does not advertise its device
 endpoint. galopin uses `<issuer>/oauth/authorize_device`, GitLab's, and says
 so (`note: the identity provider does not advertise a device endpoint; using
-…`); a headless box needs no `--loopback`. For any other provider that leaves
-the endpoint out, name it with `--device-endpoint URL`.
+…`); a headless box needs no `--loopback`. A GitLab application accepts only
+the redirect URIs registered on it exactly, and galopin's loopback sign-in uses an
+ephemeral port, so on GitLab `enroll` uses the device flow **even on a computer
+with a browser** (`--loopback` still forces the browser flow); `./configure` sets
+`OIDC_MACHINE_FLOW='device'` for a GitLab issuer, and `--check` warns when it is
+`auto` or `loopback`. For any other provider that leaves the endpoint out, name
+it with `--device-endpoint URL`.
 
 A computer enrolled before `enroll` recorded the path has no `opencode_config` in
 its credential file, and `run` says so on stderr: the supervised opencode may

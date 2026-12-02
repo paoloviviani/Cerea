@@ -5,6 +5,18 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **GitLab as the identity provider: `galopin enroll` works on a computer with a browser.** It failed with a redirect URI
+  error, because a GitLab application accepts only exactly registered redirect URIs and galopin's loopback sign-in uses
+  an ephemeral port. `./configure` now writes `OIDC_MACHINE_FLOW='device'` for a GitLab issuer (unless you set
+  `loopback` or `device` yourself), and `./configure --check` warns when it is `auto` or `loopback`; re-run
+  `./configure` once on an existing GitLab install. Computers that read the flow from Cerea are fixed by that alone.
+  galopin itself also prefers the device flow on GitLab, when its device endpoint is derived (`--loopback` still forces
+  the browser flow): computers get that with the **galopin update** (the Upgrade button, or the usual command), and the
+  Cerea Desktop app (its Sign-in pane on "Automatic" passes no flag, so galopin's own rule applies, and it bundles galopin)
+  with its next build; the `configure` part alone (Cerea telling galopin `device`) covers the app at once.
+
 ## v0.69.1 — 2026-12-01
 
 v0.69.0 was tagged but never published: the new `galopin-hosted` image's smoke step ran its checks through the image's entrypoint. This release is v0.69.0's content with that workflow fixed.

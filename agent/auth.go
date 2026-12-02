@@ -167,7 +167,7 @@ func authLogin(ctx context.Context, opts *authCommandOptions) error {
 		return err
 	}
 	if useDevice {
-		fmt.Fprintln(os.Stderr, "no usable browser here — signing in with the device code flow.")
+		fmt.Fprintln(os.Stderr, deviceFlowAnnouncement(doc))
 	}
 	tokens, err := signIn(ctx, doc, rec.ClientID, useDevice, defaultDeviceHooks())
 	if err != nil {

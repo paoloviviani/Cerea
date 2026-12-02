@@ -10,6 +10,21 @@ import {
 
 describe("galopin command lines", () => {
 	const addr = "https://cerea.example.org/chat";
+	it("passes no sign-in flag on Automatic, so galopin's own auto rule (device on GitLab) applies", () => {
+		for (const o of [
+			{ agent: true },
+			{ agent: true, flow: "auto" as const },
+			{ agent: false, flow: "auto" as const },
+		]) {
+			const a = enrollArgs(addr, o);
+			expect(a).not.toContain("--device");
+			expect(a).not.toContain("--loopback");
+		}
+		// only an explicit pick becomes a flag
+		expect(enrollArgs(addr, { agent: true, flow: "loopback" })).toContain("--loopback");
+		expect(enrollArgs(addr, { agent: true, flow: "device" })).toContain("--device");
+	});
+
 	it("pairs connectors-only by default", () => {
 		expect(enrollArgs(addr, { agent: false })).toEqual([
 			"enroll",

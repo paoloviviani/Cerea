@@ -413,6 +413,16 @@ def device_flow_problem(discovery: dict | None) -> str | None:
     return None
 
 
+def is_gitlab(discovery: dict | None) -> bool:
+    """True for a GitLab (Doorkeeper) issuer: no advertised device endpoint, one derived from a
+    Doorkeeper-shaped authorization_endpoint (the rule galopin's enroll uses to say "GitLab's").
+    A GitLab application accepts only the redirect URIs registered on it exactly, so galopin's loopback
+    flow (an ephemeral port) can never match: machines there must use the device flow."""
+    if not discovery or discovery.get("device_authorization_endpoint"):
+        return False
+    return device_endpoint(discovery) is not None
+
+
 def device_endpoint(discovery: dict | None) -> str | None:
     """Where galopin posts its device authorization request, as galopin works it out.
 
@@ -1977,6 +1987,14 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
                     f"(requesting {values['OIDC_SCOPES']}). Group features then depend on the IdP "
                     "putting a groups claim in its tokens anyway (see OIDC_GROUPS_CLAIM)"
                 )
+        # galopin on a GitLab issuer: the loopback redirect never matches a registered URI, so the machines
+        # sign in with the device flow. An explicit `loopback` or `device` stays as the operator set it.
+        if is_gitlab(discovery) and (values.get("OIDC_MACHINE_FLOW") or "auto") == "auto":
+            values["OIDC_MACHINE_FLOW"] = "device"
+            notes.append(
+                "the issuer is GitLab: OIDC_MACHINE_FLOW='device' (a GitLab application cannot register galopin's "
+                "loopback redirect, which uses an ephemeral port); machines sign in with a link and a code"
+            )
         values.setdefault("OIDC_KIND", "generic")
         if idp_changed and values.get("OIDC_KIND") == "authelia":
             values["OIDC_KIND"] = "generic"
@@ -2681,6 +2699,12 @@ def check_scopes(values: dict, report: Report) -> None:
     if discovery is None:
         report.warnings.append(f"could not read {issuer}/.well-known/openid-configuration from here")
         return
+    if is_gitlab(discovery) and (values.get("OIDC_MACHINE_FLOW") or "auto") in ("auto", "loopback"):
+        report.warnings.append(
+            f"the issuer is GitLab and OIDC_MACHINE_FLOW is '{values.get('OIDC_MACHINE_FLOW') or 'auto'}': a GitLab "
+            "application accepts only registered redirect URIs, so galopin enroll on a computer with a browser fails "
+            "with a redirect URI error. Set it: ./configure --set OIDC_MACHINE_FLOW=device"
+        )
     listed = supported_scopes(discovery)
     if listed is None:
         report.notes.append("the issuer's discovery lists no scopes_supported: scopes not checked")
@@ -3444,11 +3468,13 @@ def cmd_configure(args, root: Path) -> int:
     discovery = None
     pre_notes: list[str] = []
     issuer = (answers.oidc_issuer or existing.get("OIDC_ISSUER", "")).strip()
-    if answers.idp == "external" and not args.offline and issuer.startswith("https://"):
+    rerun_external = answers.idp is None and existing.get("OIDC_KIND") not in (None, "", "authelia")
+    if (answers.idp == "external" or rerun_external) and not args.offline and issuer.startswith("https://"):
         # Fetched for the scopes answer and the device-flow check alike; the
         # scopes question keeps working when the operator named them by hand.
+        # A re-run without --idp only reads it (GitLab's machine flow), never asks about agents.
         discovery = fetch_discovery(issuer)
-        problem = device_flow_problem(discovery)
+        problem = device_flow_problem(discovery) if answers.idp == "external" else None
         if problem:
             if interactive:
                 print(f"note: {problem}.")
