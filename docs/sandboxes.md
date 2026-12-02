@@ -161,18 +161,18 @@ SANDBOX_MANAGER_TOKEN=... ./configure --sandbox remote --sandbox-url https://san
 `kit/sandbox/.env` (created from `.env.example`, mode 0600) and never touches the full stack's `kit/.env`, Docker or
 `daemon.json`. It keeps what you set and the token on a re-run. It reads no token from the command line.
 
-| Option                                    | Sets                                                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `--exec on\|off`                          | `SANDBOX_EXEC_ENABLED`: code execution (on unless `off`)                                                      |
-| `--cloud-environments on\|off`            | `SANDBOX_MACHINES_ENABLED`: cloud environments (needs `runsc` and `--cloud-egress-always`)                    |
-| `--cloud-host`                            | the preset: code execution off, cloud environments on (see below)                                             |
-| `--bind ADDR`, `--port N`                 | `SANDBOX_BIND`, `SANDBOX_PORT` (default `127.0.0.1:8080`)                                                     |
-| `--docker-gid N`                          | `SANDBOX_DOCKER_GID` (default: read from the Docker socket)                                                   |
-| `--cloud-egress-always HOST:PORT,...`     | `SANDBOX_EGRESS_ALWAYS`: the chat and the gateway as seen from this host                                      |
-| `--cloud-egress-allow HOSTS\|starter`     | `SANDBOX_EGRESS_ALLOW`: registries and git hosts, as on the chat host                                         |
-| `--cloud-per-user N`                      | `SANDBOX_MACHINES_PER_USER`                                                                                   |
-| `--rotate-token`                          | mint a new token (shown once; tell every chat host pointing here)                                             |
-| `--check`                                 | what is wrong, all at once: token, both classes off, egress, `runsc`, a public bind, subnet clash, image pins |
+| Option                                | Sets                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--exec on\|off`                      | `SANDBOX_EXEC_ENABLED`: code execution (on unless `off`)                                                      |
+| `--cloud-environments on\|off`        | `SANDBOX_MACHINES_ENABLED`: cloud environments (needs `runsc` and `--cloud-egress-always`)                    |
+| `--cloud-host`                        | the preset: code execution off, cloud environments on (see below)                                             |
+| `--bind ADDR`, `--port N`             | `SANDBOX_BIND`, `SANDBOX_PORT` (default `127.0.0.1:8080`)                                                     |
+| `--docker-gid N`                      | `SANDBOX_DOCKER_GID` (default: read from the Docker socket)                                                   |
+| `--cloud-egress-always HOST:PORT,...` | `SANDBOX_EGRESS_ALWAYS`: the chat and the gateway as seen from this host                                      |
+| `--cloud-egress-allow HOSTS\|starter` | `SANDBOX_EGRESS_ALLOW`: registries and git hosts, as on the chat host                                         |
+| `--cloud-per-user N`                  | `SANDBOX_MACHINES_PER_USER`                                                                                   |
+| `--rotate-token`                      | mint a new token (shown once; tell every chat host pointing here)                                             |
+| `--check`                             | what is wrong, all at once: token, both classes off, egress, `runsc`, a public bind, subnet clash, image pins |
 
 The token is minted (32 random bytes) the first time and printed once with the exact command for the chat host.
 Without `runsc` registered, cloud environments stay off (code execution may use `runc` only with the existing
@@ -475,13 +475,13 @@ The sandbox manager is one component with two classes, each switched on its own:
 `CLOUD_ENVIRONMENTS` with `CLOUD_MANAGER_URL` and `_TOKEN`). When both name the same manager it is one
 instance, never a duplicate. All of these work:
 
-| Layout                              | Chat host                                                                                                              | Manager host(s)                                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Both on the chat host (one manager) | `--sandbox local --cloud-environments local`                                                                           | none: the `sandbox` profile runs one manager with both classes                            |
-| Both on one other host              | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/configure --cloud-environments on --cloud-egress-always HOST:PORT`           |
-| Split: each class on its own host   | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2`                                 | host 2: `kit/sandbox/configure --cloud-host --cloud-egress-always HOST:PORT`              |
-| Cloud environments alone            | `--cloud-environments local` (the manager here runs with code execution off) or `remote`                               | as above                                                                                  |
-| Code execution alone                | `--sandbox local` or `remote`                                                                                          | as before (machines off)                                                                  |
+| Layout                              | Chat host                                                                                                              | Manager host(s)                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Both on the chat host (one manager) | `--sandbox local --cloud-environments local`                                                                           | none: the `sandbox` profile runs one manager with both classes                  |
+| Both on one other host              | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/configure --cloud-environments on --cloud-egress-always HOST:PORT` |
+| Split: each class on its own host   | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2`                                 | host 2: `kit/sandbox/configure --cloud-host --cloud-egress-always HOST:PORT`    |
+| Cloud environments alone            | `--cloud-environments local` (the manager here runs with code execution off) or `remote`                               | as above                                                                        |
+| Code execution alone                | `--sandbox local` or `remote`                                                                                          | as before (machines off)                                                        |
 
 A standalone manager host has one of three roles, each one command in `kit/sandbox/`: **code execution only**
 (`./configure`), **cloud environments only** (`./configure --cloud-host --cloud-egress-always HOST:PORT`) or
