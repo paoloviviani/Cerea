@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: d75a6a1bfe40baadfe7ecf76ba61ce2ba623b83b6de191feb8ed1d8c8cadc34c
+// cerea-browser runtime 0.1.0; source-hash: 023482763dd88ada3a57609bf13bcf8202f6f1bb7db0e417c24a51d2414eb1d8
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -23866,7 +23866,7 @@ var browserActionSchema = external_exports.discriminatedUnion("type", [
     // without pressing a key. Any other control character is refused. Enter, as a key, is a
     // separate `press`, which is classified; a field that is typed into key by key (an
     // autocomplete) takes no line break or tab at all.
-    text: external_exports.string().max(5e3).regex(FILL_TEXT, "text without control characters"),
+    text: external_exports.string().max(1e4).regex(FILL_TEXT, "text without control characters"),
     /** Press Enter after typing. */
     submit: external_exports.boolean().optional()
   }),
