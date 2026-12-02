@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 0e6ed2d520a70db6d22eb1593b2b85623770875224ac2b0ba00badc1b6cbb246
+// cerea-browser runtime 0.1.0; source-hash: 3e4d6a84032a7f1b640e9d9762dd6ce28340b7cfa7edd90e13f831dfef7abc2a
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -23625,6 +23625,11 @@ function cleanMultiline(input, max = 2e4) {
   if (text.length > max) text = `${text.slice(0, max - 1)}\u2026`;
   return text;
 }
+function cleanValue(input, max = 2e4) {
+  if (input === void 0 || input === null) return "";
+  const text = String(input).replace(/\r\n?/g, "\n").replace(INVISIBLE, (c) => c === "\n" || c === "	" ? c : "").replace(FENCE, `\u2039$1$2`);
+  return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+}
 function quote(text) {
   return JSON.stringify(text);
 }
@@ -23860,13 +23865,17 @@ var uploadAttachmentSchema = external_exports.object({
    */
   fileId: external_exports.string().regex(/^[0-9a-f]{32}$/).optional()
 });
+var FILL_TEXT = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
 var browserActionSchema = external_exports.discriminatedUnion("type", [
   external_exports.object({ type: external_exports.literal("click"), ref: external_exports.string().min(1).max(64) }),
   external_exports.object({
     type: external_exports.literal("fill"),
     ref: external_exports.string().min(1).max(64),
-    // No line breaks or control characters: Enter is a separate `press`, which is classified.
-    text: external_exports.string().max(5e3).regex(/^[^\u0000-\u001f\u007f]*$/, "text without line breaks or control characters"),
+    // Line breaks and tabs are text (a textarea's value is many lines), and `fill` sets a value
+    // without pressing a key. Any other control character is refused. Enter, as a key, is a
+    // separate `press`, which is classified; a field that is typed into key by key (an
+    // autocomplete) takes no line break or tab at all.
+    text: external_exports.string().max(1e4).regex(FILL_TEXT, "text without control characters"),
     /** Press Enter after typing. */
     submit: external_exports.boolean().optional()
   }),
@@ -25161,8 +25170,9 @@ function normalizeKey(raw) {
     return { key: "enter", modified, kind: "enter" };
   }
   const shortcut = modifiers.some((m) => SHORTCUT_MODIFIER.test(m.trim()));
+  if (isClipboardShortcut(modifiers, lower)) return { key: lower, modified, kind: "clipboard" };
   if (shortcut && isEditShortcut(modifiers, lower)) {
-    const mutates = ["x", "z", "y"].includes(lower);
+    const mutates = ["z", "y"].includes(lower);
     return { key: lower, modified, kind: "safe", ...mutates ? { mutates: true } : {} };
   }
   if (last === " " || lower === "space" || lower === "spacebar") {
@@ -25174,13 +25184,23 @@ function normalizeKey(raw) {
   if ([...last].length === 1) return { key: last, modified, kind: "safe" };
   return unknown2();
 }
+function isClipboardShortcut(modifiers, key) {
+  const names = modifiers.map((m) => m.trim().toLowerCase());
+  if (names.length === 0) return false;
+  if (key === "insert") return names.every((m) => m === "shift" || EDIT_MODIFIER.test(m));
+  if (key === "delete") return names.length === 1 && names[0] === "shift";
+  if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
+  if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
+  return ["c", "x", "v"].includes(key);
+}
+var CLIPBOARD_REFUSAL = "Copy, cut and paste are not available in this browser: the clipboard is the user's own and is shared with their other apps. Read a field's whole text with extract (its ref) or query, and write it with fill; read the field again afterwards to check it.";
 function isEditShortcut(modifiers, key) {
   const names = modifiers.map((m) => m.trim().toLowerCase());
   const shift = names.includes("shift");
   if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
   if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
   if (shift) return key === "z";
-  return ["a", "c", "x", "z", "y"].includes(key);
+  return ["a", "z", "y"].includes(key);
 }
 function resolveUrl(url, base) {
   try {
@@ -25229,6 +25249,7 @@ function classifyAction(action, ctx) {
       return action.submit ? submitClass(ctx.element, ctx.currentUrl) : { class: "input" };
     case "press": {
       const { kind, modified, mutates } = normalizeKey(action.key);
+      if (kind === "clipboard") return { class: "commit", reason: "clipboard" };
       if (kind === "unknown") return { class: "commit", reason: "unknown-element" };
       const typing = (role) => role === "textbox" || role === "searchbox" || role === "combobox";
       if (kind === "safe") {
@@ -25270,7 +25291,7 @@ function classifyAction(action, ctx) {
       const el = ctx.element;
       if (!el) return { class: "commit", reason: "unknown-element" };
       if (el.download) return { class: "commit", reason: "download" };
-      if (el.href) {
+      if (el.href && !isInertScriptHref(el.href)) {
         const target = resolveUrl(el.href, ctx.currentUrl);
         if (target && !isWebUrl(target) && !(target.protocol === "about:" && target.pathname === "blank")) {
           return { class: "commit", reason: "bad-url" };
@@ -25292,6 +25313,9 @@ function classifyAction(action, ctx) {
       return { class: "read" };
     }
   }
+}
+function isInertScriptHref(href) {
+  return /^\s*javascript:\s*(?:void\s*(?:\(\s*0?\s*\)|0)|undefined|false)?\s*;?\s*$/i.test(href);
 }
 function isWebUrl(url) {
   return url.protocol === "http:" || url.protocol === "https:";
@@ -25612,14 +25636,16 @@ function pageExtract(root, opts) {
     }
   }
   let text = "";
+  let isField = false;
   if (opts.mode === "text" || opts.mode === "auto" && !opts.whole) {
     const field = root;
     const tag = root.tagName.toLowerCase();
     const type = tag === "input" ? (field.type || "text").toLowerCase() : "";
-    text = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type) ? String(field.value ?? "") : txt(root);
+    isField = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type);
+    text = isField ? String(field.value ?? "") : txt(root);
     text = text.slice(0, opts.maxText * 2);
   }
-  return { tables, lists, text, rootTag: root.tagName.toLowerCase() };
+  return { tables, lists, text, isField, rootTag: root.tagName.toLowerCase() };
 }
 function headerNames(headers, width) {
   const seen = /* @__PURE__ */ new Map();
@@ -25647,7 +25673,7 @@ function shapeExtract(raw, opts, wantText) {
     const items = l.kind === "definitions" ? l.definitions.map((d) => clean(`${d.term}: ${d.definition}`, 2e3)) : l.items.map((i) => clean(i, 2e3));
     return { items, ...l.total > items.length ? { truncated: l.total - items.length } : {} };
   });
-  const text = wantText ? cleanMultiline(raw.text, opts.maxText) : "";
+  const text = wantText ? raw.isField ? cleanValue(raw.text, opts.maxText) : cleanMultiline(raw.text, opts.maxText) : "";
   return { tables, lists, ...text ? { text } : {} };
 }
 function pageQuery(args) {
@@ -25713,6 +25739,17 @@ function pageQuery(args) {
 // src/keys.ts
 function playwrightKey(key) {
   return key === " " ? "Space" : key.replace(/\+ $/, "+Space").replace(/^ $/, "Space");
+}
+var EDIT_KEYS = /* @__PURE__ */ new Set(["a", "z", "y"]);
+var EDIT_MODIFIER2 = /^(control|ctrl|meta|cmd|command|mod)$/i;
+function platformKey(key) {
+  const parts = playwrightKey(key).split("+");
+  if (parts.length < 2) return playwrightKey(key);
+  const base = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  if (!EDIT_KEYS.has(base.toLowerCase())) return playwrightKey(key);
+  if (!mods.some((m) => EDIT_MODIFIER2.test(m))) return playwrightKey(key);
+  return [...mods.filter((m) => !EDIT_MODIFIER2.test(m)), "ControlOrMeta", base].join("+");
 }
 
 // src/clickables.ts
@@ -28510,6 +28547,9 @@ url: about:blank
   async runOne(action, index, approvals) {
     try {
       if (action.type === "use_tab") return await this.useTab(action.tab, index, approvals);
+      if (action.type === "press" && normalizeKey(action.key).kind === "clipboard") {
+        return { ok: false, error: CLIPBOARD_REFUSAL };
+      }
       const page = await this.ensure();
       if (action.type === "press" && !action.ref) {
         const inside = await Promise.race([
@@ -28568,7 +28608,7 @@ url: about:blank
           };
         }
       }
-      if (action.type === "click" && element?.href) {
+      if (action.type === "click" && element?.href && !isInertScriptHref(element.href)) {
         const target = (() => {
           try {
             return new URL(element.href, page.url());
@@ -28843,6 +28883,10 @@ url: about:blank
    * is never pressed in such a field, even for a submit.
    */
   async typeAutocomplete(page, locator, action) {
+    if (/[\n\r\t]/.test(action.text))
+      throw new ToolError(
+        "That field is typed into key by key (it offers a list), so the text cannot hold line breaks or tabs. Type one line, then choose from its list."
+      );
     await locator.click({ timeout: ACTION_TIMEOUT_MS });
     const focused = await locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)).catch(() => false);
     if (!focused)
@@ -28938,10 +28982,25 @@ url: about:blank
       case "fill": {
         const locator = this.target(page, action.ref);
         if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
+        const state = await locator.evaluate(
+          (el) => ({
+            off: el.disabled === true,
+            readonly: el.readOnly === true
+          }),
+          void 0,
+          { timeout: 2e3 }
+        ).catch(() => null);
+        if (state?.off) throw new ToolError("That field is disabled: it cannot be typed into.");
+        if (state?.readonly)
+          throw new ToolError(
+            "That field is read-only: it cannot be typed into. If it is a picker, click it and choose an option from the list it opens."
+          );
         const before = await readField(locator);
         await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
         await sleep(100);
-        const check2 = await fieldCheck(locator, action.text, before);
+        let check2 = await fieldCheck(locator, action.text, before);
+        if (check2 === "" && before && !before.password && before.value === action.text)
+          check2 = "\u26A0 the field already showed exactly this text, so typing it changed nothing. To change what the page shows, choose another value from the field's list";
         if (action.submit) {
           await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
           await this.settle(page);
@@ -28960,10 +29019,10 @@ url: about:blank
       }
       case "press": {
         if (action.ref)
-          await this.target(page, action.ref).press(playwrightKey(action.key), {
+          await this.target(page, action.ref).press(platformKey(action.key), {
             timeout: ACTION_TIMEOUT_MS
           });
-        else await page.keyboard.press(playwrightKey(action.key));
+        else await page.keyboard.press(platformKey(action.key));
         await sleep(100);
         await this.settle(page);
         return `pressed ${clean(action.key, 32)}`;
