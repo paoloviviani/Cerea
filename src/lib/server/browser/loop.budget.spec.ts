@@ -33,7 +33,7 @@ function run(script: ScriptedTurn[], extra: Partial<LoopDeps> = {}) {
 		budgets: { maxSteps: 40, maxTokens: 500_000, maxSeconds: 300 },
 		...extra,
 	};
-	return { model, go: () => runBrowseLoop({ goal: "look" }, deps) };
+	return { runtime, model, go: () => runBrowseLoop({ goal: "look" }, deps) };
 }
 const click = () => callTurn("act", { actions: [{ type: "click", ref: "e1" }] });
 
@@ -108,5 +108,47 @@ describe("the time budget of a browser that reads screenshots", () => {
 		const result = await t.go();
 		expect(result.stopped_reason).toBe("max_time");
 		expect(result.result).toMatch(/Time budget: 390 seconds \(300 seconds plus 30%/);
+	});
+});
+
+describe("pictures for a model that sees images", () => {
+	const taken = async (script: ScriptedTurn[]) => {
+		const t = run(script, { vision: true });
+		await t.go();
+		return { count: t.runtime.calls.filter((c) => c.tool === "screenshot").length };
+	};
+
+	it("takes one at the first view, and one after an act that ran", async () => {
+		const a = await taken([callTurn("snapshot", {}), answerTurn("x")]);
+		expect(a.count).toBe(1);
+		const b = await taken([callTurn("snapshot", {}), click(), answerTurn("x")]);
+		expect(b.count).toBe(2);
+	});
+
+	it("takes none after a read-only round or a snapshot that shows no change", async () => {
+		const t = await taken([
+			callTurn("snapshot", {}),
+			callTurn("extract", {}),
+			callTurn("query", { selector: "button" }),
+			callTurn("snapshot", {}),
+			callTurn("diff", {}),
+			answerTurn("x"),
+		]);
+		expect(t.count).toBe(1);
+	});
+
+	it("takes none for an act that was refused before it ran", async () => {
+		const t = await taken([
+			callTurn("snapshot", {}),
+			callTurn("act", { actions: [{ type: "press", key: "Control+v", ref: "e1" }] }),
+			answerTurn("x"),
+		]);
+		expect(t.count).toBe(1);
+	});
+
+	it("tells a vision model it can ask for a picture, and a text model nothing about it", () => {
+		const b = { maxSteps: 40, maxTokens: 200_000, maxSeconds: 300 };
+		expect(systemPrompt(b, undefined, true)).toMatch(/call screenshot when you need/);
+		expect(systemPrompt(b)).not.toMatch(/call screenshot when you need/);
 	});
 });

@@ -500,7 +500,7 @@ export function languageLine(language?: string): string {
 	);
 }
 
-export function systemPrompt(budgets: BrowserBudgets, language?: string): string {
+export function systemPrompt(budgets: BrowserBudgets, language?: string, vision = false): string {
 	return [
 		"You operate a web browser for a user, to reach one goal, and then report what you found or did.",
 		"Do exactly the goal you are given and nothing else: it is the user's latest request. Never continue, repeat or complete a task from an earlier conversation or an earlier browsing task, and do not go on to a next step the goal does not name (a goal to open a page ends once the page is open).",
@@ -520,6 +520,11 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- A picker or list field (a month, a date, a country) is changed by clicking its option, not by typing in it. Typing a name into it changes only the text in that field, not the page: the switch happened only when the form below it shows other content (a text that was there is gone, or a field that was empty is filled). Read that back before you go on; if it did not change, click the field and choose the option, and do not type the same thing again.",
 		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
 		"- Do not search or submit until every field shows its value.",
+		...(vision
+			? [
+					"- You get a screenshot after a round that changed the page, not after a read; call screenshot when you need to see the page again.",
+				]
+			: []),
 		"- Be economical: you have at most " +
 			`${budgets.maxSteps} steps and about ${Math.round(budgets.maxSeconds / 60)} minutes.`,
 		"",
@@ -1114,7 +1119,7 @@ async function runInner(
 	const approvedEnters = new Set<string>();
 
 	const messages: ChatCompletionMessageParam[] = [
-		{ role: "system", content: systemPrompt(budgets, request.language) },
+		{ role: "system", content: systemPrompt(budgets, request.language, deps.vision === true) },
 	];
 	/** Tool messages that carry what the model asked to read (extract, query), oldest first. */
 	const readMessages: Array<{ index: number; head: string }> = [];
@@ -2045,6 +2050,7 @@ async function runInner(
 			/** After the action settled and the page was read again: what it did, repeats, and writes. */
 			const afterAction = (c: Classification, askedSentence: string) => {
 				const moved = before.url !== finalUrl;
+				viewAfterRound = true;
 				if (action.type === "fill") writes.noteFill(action.text, stateSignature(action.ref));
 				if (action.type === "navigate" || moved) writes.noteLoad();
 				// A click, a choice or an address that changed the page (another month, tab or view) is a
@@ -2442,6 +2448,7 @@ async function runInner(
 		}
 		pushToolMessage(callId, "Screenshot attached.");
 		pushView(shot, wanted);
+		if (!wanted) lastViewState = pageState();
 	};
 
 	/**
@@ -2450,11 +2457,24 @@ async function runInner(
 	 * other message). Best effort: a runtime that cannot draw one costs nothing.
 	 */
 	let viewAfterRound = false;
+	/** The page state at the last picture (this one or one asked for): a look that shows the same needs no new one. */
+	let lastViewState: string | undefined;
+	/** A snapshot or diff was read this round: it gets a picture only if what it showed changed. */
+	let lookedAtPage = false;
 	const attachView = async () => {
-		if (!deps.vision || !viewAfterRound) return;
+		if (!deps.vision) return;
+		// A round that only read (extract, query) or looked and saw no change leaves the page as the last
+		// picture showed it; the first round always gets one.
+		const needed =
+			viewAfterRound ||
+			lastViewState === undefined ||
+			(lookedAtPage && pageState() !== lastViewState);
 		viewAfterRound = false;
+		lookedAtPage = false;
+		if (!needed) return;
 		try {
 			const shot = await takeView();
+			lastViewState = pageState();
 			if (shot) pushView(shot);
 		} catch (err) {
 			if (err instanceof Stop) throw err;
@@ -2716,8 +2736,12 @@ async function runInner(
 			let roundDidWork = false;
 			for (const call of turn.toolCalls) {
 				if (call.name === "act") roundDidWork ||= !onlyLooksAgain(call.arguments, finalUrl);
-				if (["snapshot", "diff", "act", "query"].includes(call.name)) viewAfterRound = true;
-				if (call.name === "screenshot") viewAfterRound = false;
+				// Only a look that shows a change gets a picture; an act that ran something does (afterAction).
+				if (["snapshot", "diff"].includes(call.name)) lookedAtPage = true;
+				if (call.name === "screenshot") {
+					viewAfterRound = false;
+					lookedAtPage = false;
+				}
 				checkBudgets();
 				let args: Record<string, unknown> = {};
 				try {

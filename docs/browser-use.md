@@ -430,8 +430,9 @@ leaves for another site.
   no request in flight, no change to the page for a moment, at most 8 seconds) before the agent
   looks again, so a save is not fired at a page that is still loading. After Save the agent
   confirms it persisted: the page's confirmation, or a re-read of the saved value.
-- **Pictures.** With a model that sees images, the agent gets one screenshot after each look at
-  or change to the page: the viewport, at most 1280 pixels wide, with each control's ref drawn on
+- **Pictures.** With a model that sees images, the agent gets one screenshot at the first view and after each round that
+  changed the page (an action ran, or a snapshot or diff showed a change; not after a plain read such as
+  `extract` or `query`); it asks for another with `screenshot`. The viewport, at most 1280 pixels wide, with each control's ref drawn on
   it. Only the latest one stays in the conversation. Without image support it stays text.
   Whether it sees pictures follows the model that runs the agent: the browser model when one is
   set (its own image support, as the model list says), the chat's model otherwise. The task's card

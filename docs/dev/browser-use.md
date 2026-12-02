@@ -152,6 +152,9 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   run nothing. `effectiveBudgets` (`loop.ts`) multiplies `maxSeconds` by 1.3 (rounded up to 10 s: 300
   becomes 390) when the agent reads screenshots, a saved value included; an empty model reply is asked
   again once (`emptyReplies`), then `EmptyAnswer` stops the task as `model_error` with a `stop_note`.
+  The automatic picture (`attachView`) is taken at the first view, after any round in which an action ran
+  (`afterAction`), and after a snapshot or diff only when `pageState()` differs from the state at the last
+  picture (`lastViewState`, also set by an on-demand `screenshot`); `extract` and `query` rounds get none.
   `loop.fromread.spec.ts` and `loop.budget.spec.ts` hold the tests.
   `loop.copyverify.spec.ts` and the `WriteTracker` cases of `progress.spec.ts` hold the tests.
 - **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
