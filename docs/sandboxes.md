@@ -442,13 +442,13 @@ The sandbox manager is one component with two classes, each switched on its own:
 `CLOUD_ENVIRONMENTS` with `CLOUD_MANAGER_URL` and `_TOKEN`). When both name the same manager it is one
 instance, never a duplicate. All of these work:
 
-| Layout | Chat host | Manager host(s) |
-| --- | --- | --- |
-| Both on the chat host (one manager) | `--sandbox local --cloud-environments local` | none: the `sandbox` profile runs one manager with both classes |
-| Both on one other host | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true` |
-| Split: each class on its own host | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2` | host 2: `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false` |
-| Cloud environments alone | `--cloud-environments local` (the manager here runs with code execution off) or `remote` | as above |
-| Code execution alone | `--sandbox local` or `remote` | as before (machines off) |
+| Layout                              | Chat host                                                                                                              | Manager host(s)                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Both on the chat host (one manager) | `--sandbox local --cloud-environments local`                                                                           | none: the `sandbox` profile runs one manager with both classes                            |
+| Both on one other host              | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`                                       |
+| Split: each class on its own host   | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2`                                 | host 2: `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false` |
+| Cloud environments alone            | `--cloud-environments local` (the manager here runs with code execution off) or `remote`                               | as above                                                                                  |
+| Code execution alone                | `--sandbox local` or `remote`                                                                                          | as before (machines off)                                                                  |
 
 An old `.env` with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` keeps working: the chat uses the
 `SANDBOX` manager for cloud environments and logs a deprecation note at start; the next `./configure` writes
