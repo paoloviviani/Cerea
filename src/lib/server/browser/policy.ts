@@ -16,7 +16,7 @@
  * Nobody to ask (a scheduled run) refuses a commit that no allow-list covers.
  */
 
-import type { ActionClass, Classification } from "./classifier";
+import { CLIPBOARD_REFUSAL, type ActionClass, type Classification } from "./classifier";
 import { matchesAny, type SiteRules } from "./siteRules";
 
 export type Ceiling = "plan" | "ask" | "allow";
@@ -53,6 +53,10 @@ export function decide(ctx: DecideContext): Decision {
 	// covers it: the runtime refuses it too.
 	if (classification.reason === "bad-url") {
 		return { verdict: "deny", reason: "Only http and https addresses may be opened." };
+	}
+	// Copy, cut and paste are never available, asked or not (the user's own clipboard).
+	if (classification.reason === "clipboard") {
+		return { verdict: "deny", reason: CLIPBOARD_REFUSAL };
 	}
 	if (matchesAny(currentHost, rules.deny) || matchesAny(target, rules.deny)) {
 		const site = matchesAny(target, rules.deny) ? target : currentHost;

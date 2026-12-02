@@ -90,6 +90,7 @@
 		lease_lost: m["chat.browse.stopped.lease_lost"](),
 		busy: m["chat.browse.stopped.busy"](),
 		verification: m["chat.browse.stopped.verification"](),
+		stalled: m["chat.browse.stopped.stalled"](),
 	};
 	const stopNote = $derived.by(() => {
 		const reason = update.stoppedReason;
@@ -205,6 +206,11 @@
 					{update.where.kind === "window"
 						? m["chat.browse.where_window"]()
 						: m["chat.browse.where_computer"]({ computer: update.where.name })}
+				</span>
+			{/if}
+			{#if update.vision !== undefined}
+				<span class="text-xs text-gray-500 dark:text-gray-400" data-testid="browse-vision">
+					{update.vision ? m["chat.browse.sees_screenshots"]() : m["chat.browse.sees_text"]()}
 				</span>
 			{/if}
 			{#if stepCount > 0}

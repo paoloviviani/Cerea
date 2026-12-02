@@ -23,8 +23,11 @@ import {
 } from "playwright-core";
 import { watchControl, type Watch } from "./controlWatch.ts";
 import {
+	CLIPBOARD_REFUSAL,
 	actionDigest,
 	classifyAction,
+	isInertScriptHref,
+	normalizeKey,
 	siteOf,
 	urlWithoutFragment,
 	type ClassifyContext,
@@ -62,7 +65,7 @@ import {
 	type RawExtract,
 	type RawQuery,
 } from "./extract.ts";
-import { playwrightKey } from "./keys.ts";
+import { platformKey } from "./keys.ts";
 import {
 	CLICKABLE_REF,
 	collectClickables,
@@ -2420,6 +2423,10 @@ export class BrowserSession {
 	): Promise<ActionResult> {
 		try {
 			if (action.type === "use_tab") return await this.useTab(action.tab, index, approvals);
+			if (action.type === "press" && normalizeKey(action.key).kind === "clipboard") {
+				// Never sent, whatever the grant: the clipboard is the user's own.
+				return { ok: false, error: CLIPBOARD_REFUSAL };
+			}
 			const page = await this.ensure();
 			if (action.type === "press" && !action.ref) {
 				// Keys go to whatever has focus: if that is a human-verification widget, it is the user's.
@@ -2491,7 +2498,7 @@ export class BrowserSession {
 			}
 
 			// A link whose target is not a web address is refused whatever the grant.
-			if (action.type === "click" && element?.href) {
+			if (action.type === "click" && element?.href && !isInertScriptHref(element.href)) {
 				const target = (() => {
 					try {
 						return new URL(element.href, page.url());
@@ -2827,6 +2834,11 @@ export class BrowserSession {
 		locator: Locator,
 		action: { text: string; submit?: boolean }
 	): Promise<string> {
+		// Typed key by key, a line break would press Enter and a tab would press Tab.
+		if (/[\n\r\t]/.test(action.text))
+			throw new ToolError(
+				"That field is typed into key by key (it offers a list), so the text cannot hold line breaks or tabs. Type one line, then choose from its list."
+			);
 		await locator.click({ timeout: ACTION_TIMEOUT_MS });
 		// A click can move focus elsewhere (a field that hands focus on): keys then go to that
 		// other element, so nothing is typed here.
@@ -2937,11 +2949,31 @@ export class BrowserSession {
 			case "fill": {
 				const locator = this.target(page, action.ref);
 				if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
+				const state = await locator
+					.evaluate(
+						(el) => ({
+							off: (el as HTMLInputElement).disabled === true,
+							readonly: (el as HTMLInputElement).readOnly === true,
+						}),
+						undefined,
+						{ timeout: 2_000 }
+					)
+					.catch(() => null);
+				if (state?.off) throw new ToolError("That field is disabled: it cannot be typed into.");
+				if (state?.readonly)
+					throw new ToolError(
+						"That field is read-only: it cannot be typed into. If it is a picker, click it and choose an option from the list it opens."
+					);
 				const before = await readField(locator);
 				await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
 				// A field can run script on input; the page may have moved on.
 				await sleep(100);
-				const check = await fieldCheck(locator, action.text, before);
+				let check = await fieldCheck(locator, action.text, before);
+				// Typing what the field already shows changes nothing: a picker that shows its month
+				// is not switched by typing the month's name, and the page stays as it was.
+				if (check === "" && before && !before.password && before.value === action.text)
+					check =
+						"⚠ the field already showed exactly this text, so typing it changed nothing. To change what the page shows, choose another value from the field's list";
 				if (action.submit) {
 					await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
 					await this.settle(page);
@@ -2960,10 +2992,10 @@ export class BrowserSession {
 			}
 			case "press": {
 				if (action.ref)
-					await this.target(page, action.ref).press(playwrightKey(action.key), {
+					await this.target(page, action.ref).press(platformKey(action.key), {
 						timeout: ACTION_TIMEOUT_MS,
 					});
-				else await page.keyboard.press(playwrightKey(action.key));
+				else await page.keyboard.press(platformKey(action.key));
 				await sleep(100);
 				await this.settle(page);
 				return `pressed ${clean(action.key, 32)}`;

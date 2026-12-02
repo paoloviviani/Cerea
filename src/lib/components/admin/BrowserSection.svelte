@@ -30,7 +30,7 @@
 
 	let enabled = $state(false);
 	let model = $state("");
-	let maxSteps = $state(25);
+	let maxSteps = $state(40);
 	let maxTokens = $state(200000);
 	let maxSeconds = $state(300);
 	let maxFileMb = $state(100);

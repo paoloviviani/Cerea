@@ -5,6 +5,19 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Browser use: the step budget defaults to 40 (was 25).** A copy or a month-to-month task needs the
+  steps. Only the default changes: an instance that saved 25 keeps 25; set 40 in Administration →
+  Browser use (or leave `CHAT_BROWSER_MAX_STEPS` empty on an instance that never saved one, which now means 40).
+  Tokens (200000) and seconds (300) are unchanged.
+- **Browser use: one `fill` takes 10000 characters (was 5000)**, and a copied text counts as done only when
+  the agent read the target field back whole after switching to it and saving; a success message alone is
+  reported as "Not verified". A task that has saved and verified a copy is told to finish.
+- **Browser use: copy by reference, a longer time budget with screenshots, empty answers.** The agent can fill a
+  field with the exact value of a field it read (`from: "read N"`) instead of retyping it; the seconds budget is
+  30% longer when the agent reads screenshots (300 becomes 390); an empty model reply is asked again once.
+
 ## v0.69.2 — 2026-12-02
 
 Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.

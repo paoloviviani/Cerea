@@ -180,6 +180,34 @@ describe("the browse card", () => {
 		);
 	});
 
+	it("says whether the agent looks at screenshots or reads the page as text only", async () => {
+		const open = async (vision: boolean | undefined) => {
+			cleanup();
+			const { baseElement } = render(BrowseCard, { update: state({ vision }) });
+			click(baseElement.querySelector("button[aria-expanded]"));
+			await Promise.resolve();
+			await new Promise((r) => setTimeout(r, 30));
+			return q(baseElement, "browse-vision")?.textContent?.trim();
+		};
+		expect(await open(true)).toBe("Looks at screenshots of the page");
+		expect(await open(false)).toBe("Reads the page as text only: its model takes no images");
+		expect(await open(undefined)).toBeUndefined();
+	});
+
+	it("says why a task that went round in a circle was stopped", () => {
+		const { baseElement } = render(BrowseCard, {
+			update: state({ status: "stopped", stoppedReason: "stalled", activity: undefined }),
+			tool: [result(JSON.stringify({ result: "Stuck.", stopped_reason: "stalled" }))],
+		});
+		click(baseElement.querySelector("button[aria-expanded]"));
+		return new Promise<void>((resolve) =>
+			setTimeout(() => {
+				expect(q(baseElement, "browse-stop-note")?.textContent).toContain("repeating the same");
+				resolve();
+			}, 30)
+		);
+	});
+
 	it("shows a failure from the call", () => {
 		const { baseElement } = render(BrowseCard, {
 			update: state({ status: "failed", activity: undefined }),

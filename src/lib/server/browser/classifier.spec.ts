@@ -544,16 +544,16 @@ const rows: Row[] = [
 		expect: "input",
 	},
 	{
-		label: "Control+v pastes the user's clipboard: asks",
+		label: "Control+v pastes the user's clipboard: never available",
 		action: { type: "press", key: "Control+v" },
 		expect: "commit",
-		reason: "unknown-element",
+		reason: "clipboard",
 	},
 	{
-		label: "Shift+Insert pastes: asks",
+		label: "Shift+Insert pastes: never available",
 		action: { type: "press", key: "Shift+Insert" },
 		expect: "commit",
-		reason: "unknown-element",
+		reason: "clipboard",
 	},
 	{
 		label: "Control+Alt+a is not select all",
@@ -851,16 +851,50 @@ const rows: Row[] = [
 		reason: "verb",
 	},
 	{
-		label: "Control+x with a text field named is field editing",
+		label: "Control+x cuts to the clipboard: never available",
 		action: { type: "press", key: "Control+x", ref: "e1" },
 		element: el({ role: "textbox", name: "Notes" }),
-		expect: "input",
+		expect: "commit",
+		reason: "clipboard",
 	},
 	{
-		label: "Control+x with no field named fails closed",
-		action: { type: "press", key: "Control+x" },
+		label: "Control+z with no field named fails closed",
+		action: { type: "press", key: "Control+z" },
 		expect: "commit",
 		reason: "unknown-element",
+	},
+	{
+		label: "a click on an anchor whose href is javascript:void(0) is a read, as on any control",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Actions", href: "javascript:void(0)" }),
+		expect: "read",
+	},
+	{
+		label: "an inert javascript:; link is a read too",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Menu", href: "javascript:;" }),
+		expect: "read",
+	},
+	{
+		label: "a javascript: link with code in it is still refused",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Actions", href: "javascript:void(deleteAll())" }),
+		expect: "commit",
+		reason: "bad-url",
+	},
+	{
+		label: "a javascript: link named Delete still asks, by its name",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Delete", href: "javascript:void(0)" }),
+		expect: "commit",
+		reason: "verb",
+	},
+	{
+		label: "a link to a file: address is still refused",
+		action: { type: "click", ref: "e1" },
+		element: el({ role: "link", name: "Open", href: "file:///etc/passwd" }),
+		expect: "commit",
+		reason: "bad-url",
 	},
 	{
 		label: "Control+z on a button fails closed",
@@ -870,9 +904,10 @@ const rows: Row[] = [
 		reason: "unknown-element",
 	},
 	{
-		label: "Control+c needs no field",
+		label: "Control+c copies to the clipboard: never available",
 		action: { type: "press", key: "Control+c" },
-		expect: "input",
+		expect: "commit",
+		reason: "clipboard",
 	},
 	{
 		label: "an unlabelled submit button of a POST form is a commit",
@@ -1027,9 +1062,6 @@ describe("keys fail closed", () => {
 			"\u00a0",
 			"F5",
 			"Foo",
-			"Control+V",
-			"Meta+v",
-			"Shift+Insert",
 			"Control+Alt+A",
 			"Control+Shift+A",
 			"Control+Shift+Y",
@@ -1039,12 +1071,26 @@ describe("keys fail closed", () => {
 			expect(normalizeKey(key).kind, JSON.stringify(key)).toBe("unknown");
 		}
 	});
-	it("reads select all, copy, cut, undo and redo as field editing", () => {
+	it("reads copy, cut and paste, in every spelling, as the clipboard", () => {
+		for (const key of [
+			"Control+c",
+			"Meta+c",
+			"Ctrl+x",
+			"Control+V",
+			"Meta+v",
+			"ControlOrMeta+v",
+			"Shift+Insert",
+			"Control+Insert",
+			"Shift+Delete",
+		]) {
+			expect(normalizeKey(key).kind, key).toBe("clipboard");
+		}
+		expect(normalizeKey("Insert").kind).not.toBe("clipboard");
+	});
+	it("reads select all, undo and redo as field editing", () => {
 		for (const key of [
 			"Control+a",
 			"Control+A",
-			"Meta+c",
-			"Ctrl+x",
 			"Control+z",
 			"Meta+y",
 			"Control+Shift+Z",
@@ -1059,14 +1105,23 @@ describe("keys fail closed", () => {
 		expect(normalizeKey("Shift++").kind).toBe("safe");
 		expect(normalizeKey("Shift+a")).toMatchObject({ kind: "safe", modified: true });
 	});
-	it("rejects typed text that holds a line break or a control character (L4)", () => {
-		for (const text of ["a\nb", "a\r", "\u0000", "x\u001b[2J", "tab\there"]) {
+	it("rejects typed text that holds a control character other than a line break or a tab (L4)", () => {
+		for (const text of ["\u0000", "x\u001b[2J", "a\u0008", "\u007f"]) {
 			expect(
 				browserActionSchema.safeParse({ type: "fill", ref: "e1", text }).success,
 				JSON.stringify(text)
 			).toBe(false);
 		}
-		for (const text of ["", "hello world", "résumé €120", "a'b\"c"]) {
+		// A textarea's value is many lines: `fill` sets it without pressing a key.
+		for (const text of [
+			"",
+			"hello world",
+			"résumé €120",
+			"a'b\"c",
+			"a\nb",
+			"a\r\nb",
+			"tab\there",
+		]) {
 			expect(browserActionSchema.safeParse({ type: "fill", ref: "e1", text }).success, text).toBe(
 				true
 			);

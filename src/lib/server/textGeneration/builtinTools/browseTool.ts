@@ -96,6 +96,11 @@ export interface BrowseToolParams {
 	unattended?: boolean;
 	/** The chat's model sees pictures; the browser model is that model unless one is set. */
 	chatModelSeesImages?: boolean;
+	/**
+	 * Whether a model takes images, by its id: the browsing model is judged by its own capability
+	 * (default: the model list's `multimodal`, with the tool-images switch), never by the chat's.
+	 */
+	modelSeesImages?: (modelId: string) => Promise<boolean>;
 	/** The user's language (the chat's locale code), for the report. */
 	language?: string;
 	/** Where the page a task leaves open is remembered; the default is the machine's row. */
@@ -129,6 +134,16 @@ function singleLine(text: string, max: number): string {
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/**
+ * The browsing agent's sampling temperature. A browser step is a tool call that must match the page
+ * (a ref, a key, a field's text), where a lower temperature keeps a model on one route instead of
+ * trying another each round. A constant, not a setting. A model whose configuration carries its own
+ * temperature (`parameters.temperature`, which the chat sends) keeps that one: the operator chose it for
+ * that model. The chat path has no list of models that refuse a temperature (the gateway drops it for
+ * the ones it knows), so none is kept here either.
+ */
+export const BROWSE_TEMPERATURE = 0.2;
+
 /** The model call, through the gateway with the user's own token, like every sub-agent's. */
 export function openAiComplete(
 	deps: NestedAgentDeps,
@@ -143,6 +158,7 @@ export function openAiComplete(
 		const request = {
 			...rest,
 			model,
+			temperature: typeof rest.temperature === "number" ? rest.temperature : BROWSE_TEMPERATURE,
 			stream: false,
 			messages,
 			...(tools && tools.length > 0 ? { tools, tool_choice: "auto" as const } : {}),
@@ -169,6 +185,22 @@ export function openAiComplete(
 	};
 }
 
+/**
+ * Whether the browsing agent may be sent screenshots, for a model: it takes images. The browse loop
+ * sends each screenshot as a user message with an image, never inside a tool result, so the model's
+ * "tool images" switch (`toolImagesOff`, about pictures in tool turns such as `look_doc`) does not
+ * apply: a model that takes images but not tool images still sees the page.
+ */
+export function modelTakesImages(model: { multimodal?: boolean } | undefined, force?: boolean) {
+	return Boolean(force ?? model?.multimodal);
+}
+
+/** The same for the configured browsing model, found by id or name in the model list. */
+async function configuredModelTakesImages(modelId: string): Promise<boolean> {
+	const { models } = await import("$lib/server/models");
+	return modelTakesImages(models.find((m) => m.id === modelId || m.name === modelId));
+}
+
 function validStartUrl(raw: string): string | undefined {
 	try {
 		const url = new URL(raw);
@@ -189,12 +221,36 @@ function cardStatus(result: BrowseResult): MessageBrowseUpdate["status"] {
  * What the chat model reads: a plain reason and an instruction, never the internal code or the
  * step count (those go to the logs and the card's details only).
  */
+/** Stops where the agent ran out of road rather than being stopped by the user or a fault: a blind retry would run out again. */
+const BLOCKED_BY_EFFORT: ReadonlySet<StoppedReason> = new Set([
+	"max_steps",
+	"max_tokens",
+	"max_time",
+	"stalled",
+]);
+
 export function modelFacingResult(result: BrowseResult): Record<string, unknown> {
-	const { stopped_reason, stop_detail, stop_note, steps: _steps, hint, ...rest } = result;
+	const {
+		stopped_reason,
+		stop_detail,
+		stop_note,
+		steps: _steps,
+		hint,
+		sees_screenshots,
+		...rest
+	} = result;
 	void _steps;
 	const unconfirmed = (result.writes ?? []).filter((w) => !w.confirmed);
 	return {
 		...rest,
+		// How the browser looked at the page: a text-only agent cannot check what is only visible.
+		...(sees_screenshots === undefined
+			? {}
+			: {
+					page_view: sees_screenshots
+						? "The browsing agent saw screenshots of the page as well as its text."
+						: "The browsing agent saw the page as text only (its model takes no images), so what is only visible (a picture, a colour, a layout) was not checked.",
+				}),
 		// A save the browser clicked but never saw go through: the user hears that, not "saved".
 		...(unconfirmed.length > 0
 			? {
@@ -206,6 +262,12 @@ export function modelFacingResult(result: BrowseResult): Record<string, unknown>
 					stopped: `Not finished: ${plainStopReason(stopped_reason, stop_detail)}.`,
 					tell_the_user:
 						"Tell the user in plain words what stopped the task. Do not mention internal codes or step counts.",
+					...(BLOCKED_BY_EFFORT.has(stopped_reason)
+						? {
+								do_not_retry:
+									"The browser did not get the goal done. Do not start the same task again by the same route: say what was done and what was not (the result and `trace` show it), which way of doing a step worked and which did not (do not suggest a way the result says failed, and do not swap a way that worked for one that did not), and ask the user how to continue (another way, or doing the last step themselves).",
+							}
+						: {}),
 				}
 			: {}),
 		// The runtime's own words for why an approval was refused (for example: the app's browser
@@ -497,6 +559,13 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			const chatModel = turnDeps?.completionBase.model ?? "";
 			const model = params.settings.model || chatModel;
 			const sameModel = model === chatModel;
+			// A dedicated browsing model sees images only if it takes them itself; with none set the
+			// agent is the chat's model and follows it.
+			const vision = params.settings.model
+				? await (params.modelSeesImages ?? configuredModelTakesImages)(params.settings.model).catch(
+						() => false
+					)
+				: params.chatModelSeesImages === true;
 			const complete = params.completeFor
 				? params.completeFor(turnDeps as NestedAgentDeps, model, sameModel)
 				: openAiComplete(turnDeps as NestedAgentDeps, model, sameModel);
@@ -544,6 +613,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 					uuid: ctx.uuid,
 					goal: singleLine(goal, 200),
 					model,
+					vision,
 					where: where ?? { kind: "computer", name: machine.name },
 					status: waitingOn || driving ? "waiting" : status,
 					...(status === "running" && !waitingOn && !driving && activity ? { activity } : {}),
@@ -659,7 +729,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 						ceiling: params.ceiling,
 						unattended: params.unattended,
 						budgets: params.settings.budgets,
-						vision: params.settings.model ? false : params.chatModelSeesImages === true,
+						vision,
 						observer,
 						saveDownloads,
 						maxFileBytes: params.settings.maxFileBytes,

@@ -447,6 +447,12 @@ describe("runBrowseLoop: page text is untrusted", () => {
 		expect(prompt).toContain("Never enter passwords");
 	});
 
+	it("says a typed picker is not a switched page, and what shows the switch", () => {
+		const prompt = systemPrompt(budgets);
+		expect(prompt).toContain("changes only the text in that field, not the page");
+		expect(prompt).toContain("the switch happened only when the form below it shows other content");
+	});
+
 	it("says how to finish autocomplete fields and date pickers", () => {
 		const prompt = systemPrompt(budgets);
 		expect(prompt).toContain("Autocomplete fields (combobox)");
@@ -1686,10 +1692,10 @@ describe("N1 and N2: no stepping stone, no Enter around the click rules", () => 
 		expect(ap.asks.map((a) => a.reason)).toEqual(["verb"]);
 	});
 
-	it("rejects typed text with a line break before it reaches the runtime", async () => {
+	it("rejects typed text with a control character before it reaches the runtime", async () => {
 		const { deps, runtime, model } = setup({
 			script: [
-				callTurn("act", { actions: [{ type: "fill", ref: "e1", text: "a\nb" }] }),
+				callTurn("act", { actions: [{ type: "fill", ref: "e1", text: "a\u001bb" }] }),
 				answerTurn("no"),
 			],
 		});

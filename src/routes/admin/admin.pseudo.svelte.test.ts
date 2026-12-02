@@ -104,7 +104,7 @@ describe("Administration, in the pseudo-locale", () => {
 			"/admin/browser": {
 				enabled: false,
 				model: null,
-				max_steps: 25,
+				max_steps: 40,
 				max_tokens: 200000,
 				max_seconds: 300,
 				max_file_mb: 100,
