@@ -17,7 +17,6 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Browser use: copy by reference, a longer time budget with screenshots, empty answers.** The agent can fill a
   field with the exact value of a field it read (`from: "read N"`) instead of retyping it; the seconds budget is
   30% longer when the agent reads screenshots (300 becomes 390); an empty model reply is asked again once.
-
 - **`./configure --sandbox-host` and `--cloud-host`: the standalone sandbox host is configured, not hand-edited.**
   `kit/sandbox/configure` (a thin wrapper for `../configure --sandbox-host`) writes `kit/sandbox/.env` from its
   `.env.example` at mode 0600, mints the manager token once and prints it with the exact command for the chat host
