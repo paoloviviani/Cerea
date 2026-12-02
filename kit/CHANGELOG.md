@@ -17,6 +17,10 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
   `remote`. `kit/sandbox/` (the standalone host) serves cloud environments alone with
   `SANDBOX_MACHINES_ENABLED=true` and `SANDBOX_EXEC_ENABLED=false`; its `SANDBOX_EGRESS_ALWAYS` must name the
   chat's public address. `--cloud-environments on` still works and means `local`. Draft ADR 0134.
+  New operator opt-in for a manager behind a self-signed certificate: `./configure --sandbox-tls-insecure on` and
+  `--cloud-tls-insecure on` (`SANDBOX_MANAGER_TLS_INSECURE`, `CLOUD_MANAGER_TLS_INSECURE`, exactly `true`; remote
+  managers on https only). It skips certificate verification for the chat's connection to that manager alone, warns at every start and in
+  `--check`, and does not protect the token from interception.
   **Migration:** the 0.69.1 switch is dropped, not migrated. If you turned cloud environments on in 0.69.1
   (`SANDBOX_MACHINES_ENABLED=true`), run `./configure --cloud-environments local`; until then they are off, the chat
   logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the

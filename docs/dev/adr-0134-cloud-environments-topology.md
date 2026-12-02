@@ -48,6 +48,14 @@ the ones an operator is most likely to want on another host.
    `./configure --cloud-environments local` and cloud environments stay off. `./configure` does not migrate it and
    `--check` reports it as an error with that command.
 
+7. **A self-signed manager certificate is an operator opt-in, per class** (owner, 2026-12-02):
+   `SANDBOX_MANAGER_TLS_INSECURE` and `CLOUD_MANAGER_TLS_INSECURE`, exactly `true`, https URLs only, process
+   environment only. The skip is a dedicated undici dispatcher on that client's requests; `NODE_TLS_REJECT_UNAUTHORIZED`
+   and every other outbound call (gateway, OIDC, MCP) are untouched, and the containers' connections to Cerea and the
+   gateway are out of scope. It is loud (a warning at each start, a warning in `./configure --check`) and it does not
+   protect the bearer token from interception; a verifiable certificate or plain http on a trusted private network is
+   the alternative.
+
 ## Consequences
 
 - No new image and no second component; a deployment that wants two instances runs the one image twice.

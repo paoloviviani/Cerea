@@ -14,6 +14,7 @@ export function cloudSettings(): CloudSettings {
 		CLOUD_ENVIRONMENTS: env.CLOUD_ENVIRONMENTS,
 		CLOUD_MANAGER_URL: env.CLOUD_MANAGER_URL,
 		CLOUD_MANAGER_TOKEN: env.CLOUD_MANAGER_TOKEN,
+		CLOUD_MANAGER_TLS_INSECURE: env.CLOUD_MANAGER_TLS_INSECURE,
 		SANDBOX_MACHINES_ENABLED: env.SANDBOX_MACHINES_ENABLED,
 	});
 }
@@ -27,8 +28,13 @@ export function logCloudAtBoot(): void {
 		if (settings.problems.length === 0) logger.info("[cloud] off");
 		return;
 	}
-	const { mode, url, token } = settings.config;
-	new SandboxClient({ url, token })
+	const { mode, url, token, tlsInsecure } = settings.config;
+	if (tlsInsecure) {
+		logger.warn(
+			`[cloud] TLS verification is off for the manager at ${new URL(url).host}: the token can be read by anyone who can intercept this network`
+		);
+	}
+	new SandboxClient({ url, token, tlsInsecure })
 		.health()
 		.then((h) =>
 			logger.info(

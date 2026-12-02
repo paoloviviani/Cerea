@@ -675,6 +675,42 @@ class CloudDecoupled(Deploy):
         self.assertEqual(self.env()["CLOUD_ENV_GATEWAY_URL"], "")
         self.assertEqual(self.env()["CLOUD_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
 
+    def test_tls_insecure_is_remote_only_per_class_and_loud_in_check(self):
+        with mock.patch.dict("os.environ", {"MGR_TOKEN": self.TOKEN}):
+            code, _, err = self.run_cli(*self.args(
+                "--sandbox", "remote", "--sandbox-url", self.URL, "--sandbox-token-env", "MGR_TOKEN",
+                "--sandbox-tls-insecure", "on",
+                "--cloud-environments", "remote", "--cloud-url", self.URL, "--cloud-token-env", "MGR_TOKEN",
+            ))
+            self.assertEqual(code, 0, err)
+            env = self.env()
+            self.assertEqual((env["SANDBOX_MANAGER_TLS_INSECURE"], env["CLOUD_MANAGER_TLS_INSECURE"]), ("true", ""))
+            self.assertTrue(any("SANDBOX_MANAGER_TLS_INSECURE=true" in w for w in check(env).warnings))
+            self.assertEqual([e for e in check(env).errors if "TLS" in e], [])
+            code, _, err = self.run_cli(*self.args("--cloud-tls-insecure", "on"))
+            self.assertEqual(code, 0, err)
+            env = self.env()
+            self.assertEqual((env["SANDBOX_MANAGER_TLS_INSECURE"], env["CLOUD_MANAGER_TLS_INSECURE"]), ("true", "true"))
+            self.assertEqual(len([w for w in check(env).warnings if "TLS_INSECURE=true" in w]), 2)
+            code, _, err = self.run_cli(*self.args("--sandbox-tls-insecure", "off", "--cloud-tls-insecure", "off"))
+            env = self.env()
+            self.assertEqual((env["SANDBOX_MANAGER_TLS_INSECURE"], env["CLOUD_MANAGER_TLS_INSECURE"]), ("", ""))
+        # local: refused, and --check errors on a hand-set flag
+        with self.runsc():
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--sandbox-tls-insecure", "on"))
+            self.assertNotEqual(code, 0)
+            self.assertIn("needs a remote manager", err)
+            code, _, err = self.run_cli(*self.args("--cloud-environments", "local", "--cloud-tls-insecure", "on"))
+            self.assertNotEqual(code, 0)
+            self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "local"))
+        local = self.env()
+        for key in ("SANDBOX_MANAGER_TLS_INSECURE", "CLOUD_MANAGER_TLS_INSECURE"):
+            self.assertTrue(any(key in e for e in check(dict(local, **{key: "true"})).errors), key)
+            self.assertTrue(any(key in e for e in check(dict(local, **{key: "yes"})).errors), key)
+        # a remote manager on plain http: the flag does nothing, and --check says so
+        http = dict(build(sandbox="remote", sandbox_url="http://s.example.org", sandbox_token="t" * 32).values, SANDBOX_MANAGER_TLS_INSECURE="true")
+        self.assertTrue(any("not https" in e for e in check(http).errors))
+
     def test_the_compose_files_carry_the_new_settings(self):
         chat = service(COMPOSE, "chat")
         for want in ("CLOUD_ENVIRONMENTS: ${CLOUD_ENVIRONMENTS:-}", "CLOUD_MANAGER_URL:", "CLOUD_MANAGER_TOKEN:"):
@@ -685,6 +721,9 @@ class CloudDecoupled(Deploy):
         self.assertIn("SANDBOX_MANAGER_TOKEN: ${SANDBOX_LOCAL_MANAGER_TOKEN:-${SANDBOX_MANAGER_TOKEN:-}}", manager)
         for text in (COMPOSE, STANDALONE):
             self.assertIn("SANDBOX_EXEC_ENABLED: ${SANDBOX_EXEC_ENABLED:-}", service(text, "sandbox-manager"))
+        for var in ("SANDBOX_MANAGER_TLS_INSECURE", "CLOUD_MANAGER_TLS_INSECURE"):
+            self.assertIn(f"{var}: ${{{var}:-}}", chat)
+            self.assertRegex(EXAMPLE, rf"(?m)^{var}=''$")
         for var in ("CLOUD_ENVIRONMENTS", "CLOUD_MANAGER_URL", "CLOUD_MANAGER_TOKEN", "SANDBOX_LOCAL_MANAGER_TOKEN", "SANDBOX_EXEC_ENABLED"):
             self.assertRegex(EXAMPLE, rf"(?m)^{var}=''$")
         self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_EXEC_ENABLED=''$")

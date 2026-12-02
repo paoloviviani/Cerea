@@ -13,6 +13,7 @@ export function sandboxSettings(): SandboxSettings {
 		SANDBOX: env.SANDBOX,
 		SANDBOX_MANAGER_URL: env.SANDBOX_MANAGER_URL,
 		SANDBOX_MANAGER_TOKEN: env.SANDBOX_MANAGER_TOKEN,
+		SANDBOX_MANAGER_TLS_INSECURE: env.SANDBOX_MANAGER_TLS_INSECURE,
 	});
 }
 
@@ -28,8 +29,13 @@ export function logSandboxAtBoot(): void {
 		if (settings.problems.length === 0) logger.info("[sandbox] off");
 		return;
 	}
-	const { mode, url, token } = settings.config;
-	new SandboxClient({ url, token })
+	const { mode, url, token, tlsInsecure } = settings.config;
+	if (tlsInsecure) {
+		logger.warn(
+			`[sandbox] TLS verification is off for the manager at ${new URL(url).host}: the token can be read by anyone who can intercept this network`
+		);
+	}
+	new SandboxClient({ url, token, tlsInsecure })
 		.health()
 		.then((h) =>
 			logger.info(

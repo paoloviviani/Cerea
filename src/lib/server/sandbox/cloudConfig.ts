@@ -7,17 +7,22 @@
  * | CLOUD_ENVIRONMENTS     | `off` (default), `local` (the manager in this compose) or `remote`     |
  * | CLOUD_MANAGER_URL      | the manager's address; the same as SANDBOX_MANAGER_URL when one manager serves both |
  * | CLOUD_MANAGER_TOKEN    | that manager's service token                                           |
+ * | CLOUD_MANAGER_TLS_INSECURE | exactly `true`: accept a self-signed certificate from the manager (https only; this client alone) |
  *
  * `SANDBOX_MACHINES_ENABLED` is the manager's own variable and means nothing to the chat (ADR 0134
  * dropped it as the chat's switch, the day after it shipped): set without CLOUD_ENVIRONMENTS it only
  * produces a warning at start, and cloud environments stay off.
  */
+import { parseTlsInsecure } from "./config";
+
 export type CloudMode = "off" | "local" | "remote";
 
 export interface CloudConfig {
 	mode: Exclude<CloudMode, "off">;
 	url: string;
 	token: string;
+	/** Operator opt-in: do not verify the manager's certificate. Off unless the URL is https and the flag is exactly `true`. */
+	tlsInsecure: boolean;
 }
 
 export interface CloudSettings {
@@ -75,5 +80,16 @@ export function parseCloudSettings(env: Env): CloudSettings {
 		);
 	}
 	if (problems.length > 0) return { config: null, mode, problems };
-	return { config: { mode, url, token }, mode, problems };
+	let tlsInsecure = parseTlsInsecure(
+		env.CLOUD_MANAGER_TLS_INSECURE,
+		"CLOUD_MANAGER_TLS_INSECURE",
+		problems
+	);
+	if (tlsInsecure && !url.startsWith("https://")) {
+		problems.push(
+			"CLOUD_MANAGER_TLS_INSECURE=true but CLOUD_MANAGER_URL is not https: the flag does nothing"
+		);
+		tlsInsecure = false;
+	}
+	return { config: { mode, url, token, tlsInsecure }, mode, problems };
 }

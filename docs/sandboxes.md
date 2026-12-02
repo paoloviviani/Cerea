@@ -171,6 +171,18 @@ or bind it to a private address (a VPN or LAN interface) and use `http://` there
 notes plain http. Every call but `GET /v1/health` needs the token, in the kit and standalone alike.
 The socket proxy never publishes a port.
 
+**A self-signed certificate.** When the proxy in front of the manager has a certificate the chat cannot verify
+(a private CA, `tls internal`), you can tell the chat to accept it for that one connection:
+`./configure --sandbox-tls-insecure on` (`SANDBOX_MANAGER_TLS_INSECURE=true`), and
+`--cloud-tls-insecure on` (`CLOUD_MANAGER_TLS_INSECURE=true`) for the cloud environments manager. It applies only to
+`--sandbox remote` / `--cloud-environments remote` with an `https://` address, only to the chat's calls to that
+manager (never the containers' calls to Cerea and the gateway, nor any other outbound call; the process's TLS
+settings are untouched), and is read from the environment only. The chat logs a warning at every start and
+`./configure --check` warns while it is on. **It only stops the connection from being refused: it does not protect
+the token from anyone who can intercept that network** (the manager's bearer token can be read and replayed). A
+certificate the chat can verify (a public one, or your CA added to the chat), or plain `http://` on a trusted
+private network, is the better answer.
+
 The same standalone kit can host [cloud environments](#cloud-environments-on-another-host), alone or beside code
 execution: `SANDBOX_EXEC_ENABLED=false` turns code execution off on that instance (a lease request then answers
 `403 exec_disabled`; `/v1/health` reports `exec`), `SANDBOX_MACHINES_ENABLED=true` turns cloud environments on.

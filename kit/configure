@@ -1263,6 +1263,9 @@ class Answers:
     cloud_environments: str | None = None
     cloud_url: str | None = None
     cloud_token: str | None = None
+    #: Accept a self-signed certificate from a remote manager: on or off (ADR 0134). None leaves it.
+    sandbox_tls_insecure: str | None = None
+    cloud_tls_insecure: str | None = None
     #: The operator's egress allow-list for cloud environments (SANDBOX_EGRESS_ALLOW). None leaves it.
     cloud_egress_allow: str | None = None
     #: How many cloud environments one user may have (SANDBOX_MACHINES_PER_USER). None leaves it.
@@ -1646,6 +1649,22 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
             values["CLOUD_MANAGER_TOKEN"] = ""
     if cloud != "unset":
         values["CLOUD_ENVIRONMENTS"] = "" if cloud == "off" and not values.get("CLOUD_ENVIRONMENTS") else cloud
+    # Accepting a self-signed certificate from a REMOTE manager, per class (the chat to manager connection only).
+    for flag, attr, key, active, option in (
+        ("sandbox", "sandbox_tls_insecure", "SANDBOX_MANAGER_TLS_INSECURE", sandbox == "remote", "--sandbox-tls-insecure"),
+        ("cloud", "cloud_tls_insecure", "CLOUD_MANAGER_TLS_INSECURE", cloud == "remote", "--cloud-tls-insecure"),
+    ):
+        wanted = getattr(answers, attr)
+        if wanted is not None and wanted not in ("on", "off"):
+            raise ConfigError(f"{option} is on or off")
+        if wanted == "on" and not active:
+            raise ConfigError(f"{option} on needs a remote manager ({'--sandbox' if flag == 'sandbox' else '--cloud-environments'} remote)")
+        if wanted is not None:
+            values[key] = "true" if wanted == "on" else ""
+        elif not active:
+            values[key] = ""
+        if values.get(key) == "true":
+            notes.append(f"{key}=true: the chat will not verify the {flag} manager's certificate; the token can be read by anyone who can intercept that network")
     # The sandbox profile runs the one manager when either class is local here.
     if sandbox == "local" or cloud == "local":
         if "sandbox" not in profiles:
@@ -2590,6 +2609,23 @@ def check_values(values: dict, report: Report) -> None:
                 "SANDBOX=off but the sandbox profile or SANDBOX_MANAGER_URL / SANDBOX_MANAGER_TOKEN are set: "
                 "run ./configure --sandbox off (or --sandbox local / remote)"
             )
+    for key, active, url_value, label in (
+        ("SANDBOX_MANAGER_TLS_INSECURE", mode == "remote", url, "SANDBOX=remote"),
+        ("CLOUD_MANAGER_TLS_INSECURE", values.get("CLOUD_ENVIRONMENTS", "") == "remote", values.get("CLOUD_MANAGER_URL", ""), "CLOUD_ENVIRONMENTS=remote"),
+    ):
+        flag = values.get(key, "")
+        if flag not in ("", "true", "false"):
+            report.errors.append(f"{key}='{flag}' is not 'true' (or empty): TLS verification stays on")
+        elif flag == "true":
+            if not active:
+                report.errors.append(f"{key}=true but {label} is not set: it applies to a remote manager only. Run ./configure --{'sandbox' if key.startswith('SANDBOX') else 'cloud'}-tls-insecure off")
+            elif not url_value.startswith("https://"):
+                report.errors.append(f"{key}=true but the manager URL is not https: the flag does nothing")
+            else:
+                report.warnings.append(
+                    f"{key}=true: the chat does not verify that manager's certificate, so the token can be read by anyone who "
+                    "can intercept this network. Use a proper certificate (or plain http on a trusted private network)"
+                )
     # Cloud environments (ADR 0130, 0134): their own switch, independent of SANDBOX. A mix is an error.
     cloud = values.get("CLOUD_ENVIRONMENTS", "")
     curl = values.get("CLOUD_MANAGER_URL", "")
@@ -3513,6 +3549,12 @@ def cmd_configure(args, root: Path) -> int:
     if args.sandbox_token_env:
         answers.sandbox_token = os.environ.get(args.sandbox_token_env, "")
         given.add("sandbox_token")
+    if args.sandbox_tls_insecure:
+        answers.sandbox_tls_insecure = args.sandbox_tls_insecure
+        given.add("sandbox_tls_insecure")
+    if args.cloud_tls_insecure:
+        answers.cloud_tls_insecure = args.cloud_tls_insecure
+        given.add("cloud_tls_insecure")
     if args.cloud_token_env:
         answers.cloud_token = os.environ.get(args.cloud_token_env, "")
         given.add("cloud_token")
@@ -3941,6 +3983,11 @@ def parser() -> argparse.ArgumentParser:
                         "needs the runsc runtime, never runc); remote uses a manager on another host "
                         "(--cloud-url, --cloud-token-env); `on` means local. Egress is Cerea and the gateway only, "
                         "plus --cloud-egress-allow (set on the host that runs the containers)")
+    o.add_argument("--sandbox-tls-insecure", dest="sandbox_tls_insecure", choices=("on", "off"),
+                   help="--sandbox remote: accept a self-signed certificate from the manager (this connection only; "
+                        "the token can be read by anyone who can intercept the network). A proper certificate is better")
+    o.add_argument("--cloud-tls-insecure", dest="cloud_tls_insecure", choices=("on", "off"),
+                   help="--cloud-environments remote: the same for the cloud environments manager")
     o.add_argument("--cloud-url", dest="cloud_url",
                    help="--cloud-environments remote: the manager's http(s):// address (it may be the same as --sandbox-url)")
     o.add_argument("--cloud-token-env", metavar="VAR",

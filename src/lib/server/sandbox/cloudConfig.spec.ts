@@ -17,6 +17,7 @@ describe("cloud environments manager settings", () => {
 			mode: "remote",
 			url: "https://cloud.example.org",
 			token: "cloud-token",
+			tlsInsecure: false,
 		});
 		expect(
 			parseCloudSettings({

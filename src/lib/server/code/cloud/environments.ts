@@ -87,7 +87,11 @@ function manager(): SandboxClient {
 			"manager_unavailable",
 			"The cloud environments manager is not configured."
 		);
-	return new SandboxClient({ url: settings.config.url, token: settings.config.token });
+	return new SandboxClient({
+		url: settings.config.url,
+		token: settings.config.token,
+		tlsInsecure: settings.config.tlsInsecure,
+	});
 }
 
 const owner = (userId: ObjectId) => userId.toHexString();
