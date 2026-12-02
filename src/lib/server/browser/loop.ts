@@ -569,7 +569,7 @@ export function toolDefinitions(vision: boolean, hasSchema: boolean): OpenAiTool
 				name: "act",
 				description:
 					"Run a batch of browser actions in order. Stops at the first failure and returns what changed. " +
-					"Actions: click {ref}, fill {ref, text, submit?} (text may have line breaks: a textarea takes many lines), select {ref, value}, press {key, ref?} (Enter, Tab, arrows, Control+a to select all, which works on a Mac too; copy, cut and paste are not available), scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
+					"Actions: click {ref}, fill {ref, text, submit?} (text may have line breaks: a textarea takes many lines; submit presses Enter after typing: in a text area that is not a chat box it adds a line break, so leave it off there), select {ref, value}, press {key, ref?} (Enter, Tab, arrows, Control+a to select all, which works on a Mac too; copy, cut and paste are not available), scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
 				parameters: {
 					type: "object",
 					properties: {
