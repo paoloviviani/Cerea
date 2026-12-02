@@ -203,7 +203,7 @@ export const browserActionSchema = z.discriminatedUnion("type", [
 		// without pressing a key. Any other control character is refused. Enter, as a key, is a
 		// separate `press`, which is classified; a field that is typed into key by key (an
 		// autocomplete) takes no line break or tab at all.
-		text: z.string().max(5000).regex(FILL_TEXT, "text without control characters"),
+		text: z.string().max(10000).regex(FILL_TEXT, "text without control characters"),
 		/** Press Enter after typing. */
 		submit: z.boolean().optional(),
 	}),

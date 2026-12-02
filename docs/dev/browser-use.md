@@ -122,6 +122,38 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   request base already carries a temperature (the model's `parameters.temperature`): the chat path has no
   list of models that refuse one, the gateway drops it for those it knows, so there is no retry here either. `loop.copyfield.spec.ts`
   and `copyfield.test.ts` hold the tests.
+  **Copies are verified, then finished (decisions of 2026-12-02).** `WriteTracker` (`progress.ts`)
+  extends the "no `saved` without proof" rule of v0.69 (C204) to a copied text: a `fill` of 20 or more
+  characters that an earlier `extract` read (`observeField`, the runtime's raw value, not the escaped
+  JSON the model reads) is a `CopyFill`. `noteSwitch` counts the page switches (a click, a choice or an
+  address that navigated or updated the page, not a commit: `epoch`). A copy is proven only by an
+  `extract` made after the fill and after its commit, in the epoch of the fill, that holds the text
+  exactly; a fill in the epoch it was read in is `sameState` and never proven (the gemma runs that typed
+  into October and claimed November). While a copy is unproven a success message does not confirm its
+  write; `writesReport` says "Not verified" and the loop appends it to every final text, including the
+  out-of-road ones, and asks the model once to read the target back before it reports. When the newest
+  write is confirmed and its copies are proven (`proofComplete`) the loop says `DONE_NOTE` once; two
+  rounds after it that only look again (`onlyLooksAgain`: reads, scrolls, waits, a navigate to the page
+  it is on) end the task with `doneReport` (a report call without tools, no `stopped_reason`). Any
+  fill, click or choice after the proof is work and starts over. A reload after the save and a read
+  in the state it makes is not counted (the epoch changed): read back before reloading. The `extract`
+  of a field is clipped at `FIELD_READ_CLIP` (the 20000-character limit, escaped), not at 6000.
+  `fill` takes 10000 characters (`browserActionSchema`; the desktop and link caps are megabytes). The
+  browse step budget defaults to 40 (`BROWSER_DEFAULTS`): a saved administration value is kept.
+  A success message still confirms a write that copied nothing (`looksLikeSuccess`, `progress.ts`); its
+  word lists are English only, while the commit-verb lists are multilingual: on a page in another
+  language no message is recognised and the write is reported as not confirmed until the value is read back.
+  **Copy by reference.** `fieldReads` (`loop.ts`, `runInner`) keeps the raw value of each `extract {ref}`
+  that returned text and of a `query` with one whole value, numbered ("Read N" in the result head),
+  at most `MAX_FIELD_READS` (8), in memory for the task. `doAct` replaces `{type: fill, from: "read N"}`
+  with the literal text before `browserActionSchema` parses it, so the runtime contract, the grant
+  binding, classification, approval and the trace see a literal fill (the trace keeps the length only);
+  an unknown or evicted number, `from` with `text`, and `from` on another action are tool errors that
+  run nothing. `effectiveBudgets` (`loop.ts`) multiplies `maxSeconds` by 1.3 (rounded up to 10 s: 300
+  becomes 390) when the agent reads screenshots, a saved value included; an empty model reply is asked
+  again once (`emptyReplies`), then `EmptyAnswer` stops the task as `model_error` with a `stop_note`.
+  `loop.fromread.spec.ts` and `loop.budget.spec.ts` hold the tests.
+  `loop.copyverify.spec.ts` and the `WriteTracker` cases of `progress.spec.ts` hold the tests.
 - **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
   capability (`modelTakesImages`: the model list's `multimodal`; the tool-images switch `toolImagesOff` does not apply, because a screenshot is a user message, never a tool result) when
   `CHAT_BROWSER_MODEL` is set, else the chat's. Before 2026-12-02 a configured browser model was

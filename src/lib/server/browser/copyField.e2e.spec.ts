@@ -99,7 +99,7 @@ const monthField = (text: string) =>
 describe.skipIf(!chromiumPath)(
 	"copy a long field from October to November (the /copy fixture)",
 	() => {
-		for (const len of [1000, 5000]) {
+		for (const len of [1000, 5000, 10000]) {
 			it(`copies ${len} characters with no clipboard, one card (Save), and reads it back`, async () => {
 				const { fx, runtime, copyText, close } = await rig();
 				const want = copyText(len);

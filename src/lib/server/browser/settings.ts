@@ -6,7 +6,7 @@
  * |----------------------------|------------------------------------------------------|-------------|
  * | CHAT_BROWSER_ENABLED       | the `browse` tool exists at all (exactly `"true"`)   | off         |
  * | CHAT_BROWSER_MODEL         | the model the browsing sub-agent runs on             | the chat's  |
- * | CHAT_BROWSER_MAX_STEPS     | model rounds one task may take                       | 25          |
+ * | CHAT_BROWSER_MAX_STEPS     | model rounds one task may take                       | 40          |
  * | CHAT_BROWSER_MAX_TOKENS    | tokens one task may spend, all requests summed       | 200 000     |
  * | CHAT_BROWSER_MAX_SECONDS   | wall time, not counting waits for an approval        | 300         |
  * | CHAT_BROWSER_SITES_ALLOW   | hosts where commit actions need no approval          | none        |
@@ -17,7 +17,7 @@ import { config } from "$lib/server/config";
 import { parseSiteList, type SiteRules } from "./siteRules";
 
 export const BROWSER_DEFAULTS = {
-	maxSteps: 25,
+	maxSteps: 40,
 	maxTokens: 200_000,
 	maxSeconds: 300,
 } as const;

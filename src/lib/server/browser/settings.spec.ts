@@ -21,7 +21,7 @@ describe("browser settings", () => {
 			budgets: { ...BROWSER_DEFAULTS },
 			rules: { allow: [], deny: [] },
 		});
-		expect(BROWSER_DEFAULTS).toEqual({ maxSteps: 25, maxTokens: 200_000, maxSeconds: 300 });
+		expect(BROWSER_DEFAULTS).toEqual({ maxSteps: 40, maxTokens: 200_000, maxSeconds: 300 });
 	});
 
 	it("is on only for exactly true", () => {
@@ -57,6 +57,6 @@ describe("browser settings", () => {
 		expect(boundedNumber("-5", "maxSeconds")).toBe(10);
 		expect(boundedNumber("abc", "maxTokens")).toBe(200_000);
 		expect(boundedNumber(undefined, "maxSeconds")).toBe(300);
-		expect(boundedNumber("", "maxSteps")).toBe(25);
+		expect(boundedNumber("", "maxSteps")).toBe(40);
 	});
 });

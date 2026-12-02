@@ -293,11 +293,11 @@ describe.skipIf(!chromiumPath)("copy a timesheet description between months (the
 			// The toggle trap was named when it happened: the click had closed the menu again.
 			expect(toggleNote).toMatch(/closed: \d+ items? went away/);
 			expect(toggleNote).toMatch(/clicked "Actions" 2× in a row: it opens and closes/);
-			// The loop saw the page's own confirmation after the Save, and says so.
+			// A copy: the page's message and the target read back whole, after the switch and the save.
 			expect(result.writes).toEqual([
-				{ action: expect.stringContaining("Save"), confirmed: true, evidence: "toast" },
+				{ action: expect.stringContaining("Save"), confirmed: true, evidence: "readback" },
 			]);
-			expect(result.result).toMatch(/Confirmed: .*Successfully saved\./);
+			expect(result.result).toMatch(/Confirmed: .*read back whole/);
 			// The runtime's own record shows the project was opened by its name.
 			expect(result.trace?.steps.some((s) => s.target?.name === "Alpha Platform")).toBe(true);
 			expect(result.trace?.steps.filter((s) => !s.ok)).toEqual([]);

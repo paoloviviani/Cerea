@@ -75,7 +75,7 @@ describe("/api/v2/admin/browser", () => {
 		expect(body).toMatchObject({
 			enabled: false,
 			model: null,
-			max_steps: 25,
+			max_steps: 40,
 			max_tokens: 200_000,
 			max_seconds: 300,
 			sites_allow: [],

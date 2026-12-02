@@ -18,7 +18,7 @@ const month = (snap: Awaited<ReturnType<Rig["snapshot"]>>) =>
 	snap.elements.find((e) => e.role === "textbox" && /-2026$/.test(e.value ?? ""))!;
 
 describe("copying a long field from one month to another, without the clipboard", () => {
-	for (const len of [1000, 5000]) {
+	for (const len of [1000, 5000, 10000]) {
 		it(`reads all ${len} characters exactly (tabs, blank lines, non-ASCII) and fills them back`, async () => {
 			let snap = await r.goto(`/copy?len=${len}&max=${len + 1000}`);
 			const want = copyText(len);
@@ -37,6 +37,15 @@ describe("copying a long field from one month to another, without the clipboard"
 			assert.equal(back.text, want, "the target reads back exactly what the source held");
 		});
 	}
+
+	it("a fill of 10001 characters is refused with the limit as the reason", async () => {
+		const snap = await r.goto(`/copy?len=1000&max=20000`);
+		const res = await r.call("act", {
+			actions: [{ type: "fill", ref: field(snap).ref, text: "x".repeat(10_001) }],
+		});
+		assert.equal(res.isError, true);
+		assert.match(res.content[0]!.text ?? "", /at most 10000 character/i);
+	});
 
 	it("a snapshot says how long a field is and where to read all of it", async () => {
 		const snap = await r.goto(`/copy?len=5000&max=6000`);

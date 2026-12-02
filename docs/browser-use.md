@@ -98,7 +98,7 @@ Control+Insert, Shift+Insert, Shift+Delete) are refused, with no card and in eve
 the page shares the clipboard of every app, so a paste would put whatever you copied last into
 the page and a copy would replace it. The agent is told so, and told to read a field with `extract`
 (or `query`) and write it with `fill`. What the agent can do instead: read a field's whole
-text (up to 20000 characters, line breaks and tabs kept) and write it into another field (up to 5000
+text (up to 20000 characters, line breaks and tabs kept) and write it into another field (up to 10000
 characters in one `fill`, so a longer text is not copied whole); what it cannot do: put anything into or
 take anything out of your clipboard, or paste from another app. Select all and undo (`Control+a`, `Control+z`) are sent as
 Control or Command, whichever the computer uses, so they work on a Mac too.
@@ -358,15 +358,15 @@ or on macOS with `brew install node`. Check it with `node --version`. The macOS
 Administration, Assistant, **Browser use**. With `ENABLE_CONFIG_MANAGER` off,
 set the variables instead (a saved value overrides the variable).
 
-| Setting                       | Variable                   | Default                  | Meaning                                                                                                                                                                 |
-| ----------------------------- | -------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Allow browser use             | `CHAT_BROWSER_ENABLED`     | off                      | The `browse` tool exists. Only exactly `true` turns it on.                                                                                                              |
-| Browser model                 | `CHAT_BROWSER_MODEL`       | the chat's own model     | The model the browsing agent runs on, called with the user's own token. Pick one that takes images: it then sees screenshots of the page, otherwise it reads text only. |
-| Steps                         | `CHAT_BROWSER_MAX_STEPS`   | 25 (1 to 100)            | Model rounds one task may take.                                                                                                                                         |
-| Tokens                        | `CHAT_BROWSER_MAX_TOKENS`  | 200000 (5000 to 2000000) | Tokens one task may spend, all requests summed.                                                                                                                         |
-| Seconds                       | `CHAT_BROWSER_MAX_SECONDS` | 300 (10 to 3600)         | Wall time. The time spent waiting for an approval does not count.                                                                                                       |
-| Sites that need no approval   | `CHAT_BROWSER_SITES_ALLOW` | none                     | Hosts where commit actions run without asking. One per line or comma-separated.                                                                                         |
-| Sites the browser may not use | `CHAT_BROWSER_SITES_DENY`  | none                     | Hosts the browser refuses to open or act on.                                                                                                                            |
+| Setting                       | Variable                   | Default                  | Meaning                                                                                                                                                                                             |
+| ----------------------------- | -------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allow browser use             | `CHAT_BROWSER_ENABLED`     | off                      | The `browse` tool exists. Only exactly `true` turns it on.                                                                                                                                          |
+| Browser model                 | `CHAT_BROWSER_MODEL`       | the chat's own model     | The model the browsing agent runs on, called with the user's own token. Pick one that takes images: it then sees screenshots of the page, otherwise it reads text only.                             |
+| Steps                         | `CHAT_BROWSER_MAX_STEPS`   | 40 (1 to 100)            | Model rounds one task may take.                                                                                                                                                                     |
+| Tokens                        | `CHAT_BROWSER_MAX_TOKENS`  | 200000 (5000 to 2000000) | Tokens one task may spend, all requests summed.                                                                                                                                                     |
+| Seconds                       | `CHAT_BROWSER_MAX_SECONDS` | 300 (10 to 3600)         | Wall time. The time spent waiting for an approval does not count. When the browsing agent reads screenshots the limit is 30% longer (300 becomes 390 seconds; the result says so when it runs out). |
+| Sites that need no approval   | `CHAT_BROWSER_SITES_ALLOW` | none                     | Hosts where commit actions run without asking. One per line or comma-separated.                                                                                                                     |
+| Sites the browser may not use | `CHAT_BROWSER_SITES_DENY`  | none                     | Hosts the browser refuses to open or act on.                                                                                                                                                        |
 
 If the user's answer comes after the page changed, the browser looks again first and
 runs nothing that is no longer what was approved. A task that loses its hold on the
@@ -441,7 +441,18 @@ leaves for another site.
   value as it is: tabs, blank lines and line ends kept, up to 20000 characters), changes the page by
   choosing the new value, fills the target with that text and reads the target back. A picker
   (a month, a date) is changed by clicking its option; typing into it changes nothing, and a
-  read-only field says so at once.
+  read-only field says so at once. A copy counts as done only when the browser saw the target
+  field read back whole, after the switch to it and after the save, holding exactly the text
+  (line breaks and trailing spaces included): the page's "Saved" message does not say which
+  month the text went to. Without that read-back the result says "Not verified". Once the save
+  and the read-back are in, the agent is told it is done, and a task that goes on reading or
+  reloading the same page is ended with its report, not left to run out of steps. One `fill`
+  takes up to 10000 characters. The agent need not retype a long value: `extract {ref}` of a field
+  gives it a read number ("read 3"), and `fill {ref, from: "read 3"}` types the exact value of that
+  read. The browser keeps the last 8 field reads of a task in memory only; a fill by reference is
+  approved and shown like a typed fill (its length, never the text).
+- **An empty answer.** If the model returns neither text nor an action, it is asked again once; a
+  second empty answer in a row stops the task ("The model returned an empty answer twice").
 - **Going in circles.** A task that repeats the same round of 2 to 12 actions three times with the
   page unchanged each time is stopped with its reason ("It kept repeating the same steps"), and so is
   a task that runs out of steps: the result tells the chat model to say what was done, which way of

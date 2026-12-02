@@ -3,6 +3,7 @@ import {
 	CycleGuard,
 	RepeatGuard,
 	WriteTracker,
+	writesReport,
 	changeKind,
 	describeChange,
 	enterChangedNothing,
@@ -220,5 +221,93 @@ describe("enterChangedNothing", () => {
 		expect(enterChangedNothing({ ...none, changed: ['[e2] textbox value="x"'] }, undefined)).toBe(
 			false
 		);
+	});
+});
+
+describe("WriteTracker: a copied text", () => {
+	const TEXT = "line one\nline two with trailing spaces   \nline three";
+	const copy = (switched: boolean) => {
+		const t = new WriteTracker();
+		t.observeField(TEXT);
+		if (switched) t.noteSwitch();
+		t.noteFill(TEXT);
+		t.commit("Click Save", [], false);
+		t.observeLines(["Successfully saved."]);
+		return t;
+	};
+
+	it("is not confirmed by a success message alone", () => {
+		const t = copy(true);
+		expect(t.records[0].confirmed).toBe(false);
+		expect(t.unprovenCopies).toHaveLength(1);
+		expect(writesReport(t.records, t.unprovenCopies)).toMatch(/Not verified: .*not read back/);
+	});
+
+	it("is confirmed by the target read back exactly after the switch and the save", () => {
+		const t = copy(true);
+		t.observeField(TEXT);
+		expect(t.records[0]).toMatchObject({ confirmed: true, evidence: "readback" });
+		expect(t.proofComplete).toBe(true);
+	});
+
+	it("is not proven by a read that differs by a trailing space, or one made before the save", () => {
+		const t = new WriteTracker();
+		t.observeField(TEXT);
+		t.noteSwitch();
+		t.noteFill(TEXT);
+		t.observeField(TEXT); // before the save
+		t.commit("Click Save", [], false);
+		t.observeLines(["Successfully saved."]);
+		t.observeField(TEXT.replace("   ", "  "));
+		expect(t.proofComplete).toBe(false);
+	});
+
+	it("is proven after a reload by a read in the same inputs as the fill, not by one in the source's", () => {
+		const t = new WriteTracker();
+		t.observeField(TEXT, "oct");
+		t.noteSwitch();
+		t.noteFill(TEXT, "nov");
+		t.commit("Click Save", [], false);
+		t.observeLines(["Successfully saved."]);
+		t.noteLoad();
+		t.noteSwitch(); // October after the reload
+		t.observeField(TEXT, "oct");
+		expect(t.proofComplete).toBe(false);
+		t.noteSwitch(); // November
+		t.observeField(TEXT, "nov");
+		expect(t.proofComplete).toBe(true);
+	});
+
+	it("is not proven by the same inputs without a reload: typing the month changes them too", () => {
+		const t = new WriteTracker();
+		t.observeField(TEXT, "oct");
+		t.noteFill(TEXT, "nov"); // the month typed in, the page not switched
+		t.commit("Click Save", [], false);
+		t.observeLines(["Successfully saved."]);
+		t.noteSwitch();
+		t.observeField(TEXT, "nov");
+		expect(t.proofComplete).toBe(false);
+	});
+
+	it("is not proven when it was typed in the state it was read from", () => {
+		const t = copy(false);
+		t.observeField(TEXT);
+		expect(t.proofComplete).toBe(false);
+		expect(writesReport(t.records, t.unprovenCopies)).toMatch(/same page state it was read from/);
+	});
+
+	it("is not proven by a read after the page switched again", () => {
+		const t = copy(true);
+		t.noteSwitch();
+		t.observeField(TEXT);
+		expect(t.proofComplete).toBe(false);
+	});
+
+	it("is not held to this when the text was never read before (a plain write)", () => {
+		const t = new WriteTracker();
+		t.noteFill(TEXT);
+		t.commit("Click Save", [], false);
+		t.observeLines(["Successfully saved."]);
+		expect(t.records[0]).toMatchObject({ confirmed: true, evidence: "toast" });
 	});
 });
