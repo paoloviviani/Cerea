@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_configure import Deploy, build, cfg  # noqa: E402
+from test_configure import TEMPLATE, Deploy, answers, build, cfg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = (ROOT / "compose.yaml").read_text(encoding="utf-8")
@@ -389,11 +389,15 @@ class CloudEnvironments(Deploy):
             self.run_cli(*self.args("--sandbox", "local"))
         self.assertEqual(self.env().get("SANDBOX_MACHINES_ENABLED", ""), "")
 
-    def test_on_needs_the_local_manager(self):
+    def test_on_without_sandboxes_runs_a_manager_for_cloud_environments_alone(self):
+        # ADR 0134: independent of --sandbox. `on` is the old spelling of `local`.
         with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
             code, _, err = self.run_cli(*self.args("--cloud-environments", "on"))
-        self.assertNotEqual(code, 0)
-        self.assertIn("--sandbox local", err)
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertEqual(env["CLOUD_ENVIRONMENTS"], "local")
+        self.assertEqual(env["SANDBOX"], "off")
+        self.assertEqual(env["SANDBOX_EXEC_ENABLED"], "false")
 
     def test_on_with_runsc_turns_the_switch_on(self):
         with mock.patch.object(cfg, "docker_runtimes", return_value={"runc", "runsc"}):
@@ -403,6 +407,7 @@ class CloudEnvironments(Deploy):
         with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
             self.run_cli(*self.args("--cloud-environments", "off"))
         self.assertEqual(self.env()["SANDBOX_MACHINES_ENABLED"], "")
+        self.assertEqual(self.env()["CLOUD_ENVIRONMENTS"], "off")
 
     def test_without_runsc_they_stay_off_and_runc_never_counts(self):
         for extra in ((), ("--sandbox", "local")):
@@ -464,14 +469,14 @@ class CloudEnvironments(Deploy):
         self.assertIn("--cloud-per-user", err)
 
     def test_check_reports_what_is_enabled(self):
-        values = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALLOW="pypi.org")
+        values = dict(build(sandbox="local", cloud_environments="local").values, SANDBOX_EGRESS_ALLOW="pypi.org")
         report = check(values)
-        self.assertEqual([e for e in report.errors if "MACHINES" in e or "EGRESS" in e], [])
-        self.assertTrue(any("cloud environments: enabled" in n for n in report.notes))
+        self.assertEqual([e for e in report.errors if "MACHINES" in e or "EGRESS" in e or "CLOUD" in e], [])
+        self.assertTrue(any("cloud environments: local" in n for n in report.notes))
         self.assertTrue(any("pypi.org" in n for n in report.notes))
-        # sandboxes off: a half-on switch is an error
-        bad = check(dict(build().values, SANDBOX_MACHINES_ENABLED="true"))
-        self.assertTrue(any("SANDBOX_MACHINES_ENABLED=true but SANDBOX is off" in e for e in bad.errors))
+        # the old switch alone, with sandboxes off: a half-on switch is an error
+        bad = check(dict(build().values, SANDBOX_MACHINES_ENABLED="true", CLOUD_ENVIRONMENTS=""))
+        self.assertTrue(any("SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local" in e for e in bad.errors))
         # a bad egress entry is named
         worse = check(dict(values, SANDBOX_EGRESS_ALLOW="ok.org,http://nope"))
         self.assertTrue(any("http://nope" in e for e in worse.errors))
@@ -480,7 +485,7 @@ class CloudEnvironments(Deploy):
         self.assertTrue(any("always run under runsc" in n for n in runc.notes))
 
     def test_check_host_reports_runsc_presence(self):
-        values = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true")
+        values = dict(build(sandbox="local", cloud_environments="local").values)
         for runtimes, want in (({"runsc"}, "runsc) is registered"), ({"runc"}, "never run without it")):
             report = cfg.Report()
             with mock.patch.object(cfg, "docker_runtimes", return_value=runtimes), mock.patch.object(
@@ -492,6 +497,196 @@ class CloudEnvironments(Deploy):
                     pass
             text = " ".join(report.errors + report.notes)
             self.assertIn(want, text)
+
+
+def cloud_errors(values: dict) -> list:
+    return [e for e in check(values).errors if "CLOUD" in e or "MACHINES" in e or "EXEC_ENABLED" in e]
+
+
+class CloudDecoupled(Deploy):
+    """ADR 0134: cloud environments have their own switch, manager address and token; one manager serves
+    either class or both, here or on another host."""
+
+    TOKEN = "t" * 32
+    URL = "https://cloud.example.org"
+
+    def args(self, *extra):
+        return (
+            "--non-interactive", "--origin", "https://chat.example.org", "--admin-email", "a@example.org",
+            *extra,
+        )
+
+    def runsc(self):
+        return mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"})
+
+    def test_topology_1_both_local_is_one_manager_with_one_token(self):
+        with self.runsc():
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "local"))
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertEqual(env["CLOUD_ENVIRONMENTS"], "local")
+        self.assertEqual(env["CLOUD_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
+        self.assertEqual(env["CLOUD_MANAGER_URL"], env["SANDBOX_MANAGER_URL"])
+        self.assertEqual(env["CLOUD_MANAGER_TOKEN"], env["SANDBOX_MANAGER_TOKEN"])
+        self.assertEqual(env["SANDBOX_MACHINES_ENABLED"], "true")
+        self.assertEqual(env["SANDBOX_EXEC_ENABLED"], "")
+        self.assertEqual(env["SANDBOX_LOCAL_MANAGER_TOKEN"], "")
+        self.assertEqual(env["COMPOSE_PROFILES"].split(",").count("sandbox"), 1)
+        self.assertEqual(cloud_errors(env), [])
+
+    def test_topology_2_one_remote_manager_for_both(self):
+        with mock.patch.dict("os.environ", {"MGR_TOKEN": self.TOKEN}):
+            code, _, err = self.run_cli(*self.args(
+                "--sandbox", "remote", "--sandbox-url", self.URL, "--sandbox-token-env", "MGR_TOKEN",
+                "--cloud-environments", "remote", "--cloud-url", self.URL, "--cloud-token-env", "MGR_TOKEN",
+            ))
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertNotIn("sandbox", env["COMPOSE_PROFILES"].split(","))
+        self.assertEqual((env["CLOUD_MANAGER_URL"], env["CLOUD_MANAGER_TOKEN"]), (self.URL, self.TOKEN))
+        self.assertEqual((env["SANDBOX_MANAGER_URL"], env["SANDBOX_MANAGER_TOKEN"]), (self.URL, self.TOKEN))
+        self.assertEqual(env["SANDBOX_MACHINES_ENABLED"], "")
+        self.assertEqual(cloud_errors(env), [])
+        self.assertEqual(sandbox_errors(env), [])
+
+    def test_topology_3_code_execution_here_cloud_environments_on_another_host(self):
+        with self.runsc(), mock.patch.dict("os.environ", {"CLOUD_TOKEN": self.TOKEN}):
+            code, _, err = self.run_cli(*self.args(
+                "--sandbox", "local", "--code-execution", "server",
+                "--cloud-environments", "remote", "--cloud-url", self.URL, "--cloud-token-env", "CLOUD_TOKEN",
+            ))
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertEqual(env["SANDBOX"], "local")
+        self.assertIn("sandbox", env["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(env["SANDBOX_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
+        self.assertEqual((env["CLOUD_MANAGER_URL"], env["CLOUD_MANAGER_TOKEN"]), (self.URL, self.TOKEN))
+        # the local manager serves code execution only: its machines switch is off, its token is not the remote's
+        self.assertEqual(env["SANDBOX_MACHINES_ENABLED"], "")
+        self.assertNotEqual(env["SANDBOX_MANAGER_TOKEN"], self.TOKEN)
+        # a hosted container on the other host reaches Cerea and the gateway by the public address
+        self.assertEqual(env["CLOUD_ENV_CEREA_URL"], "https://chat.example.org")
+        self.assertEqual(env["CLOUD_ENV_GATEWAY_URL"], "https://chat.example.org/v1")
+        self.assertEqual(cloud_errors(env), [])
+        self.assertEqual(sandbox_errors(env), [])
+
+    def test_topology_4_either_one_alone(self):
+        with self.runsc():
+            self.run_cli(*self.args("--cloud-environments", "local"))
+            env = self.env()
+            self.assertEqual((env["SANDBOX"], env["SANDBOX_EXEC_ENABLED"], env["SANDBOX_MACHINES_ENABLED"]), ("off", "false", "true"))
+            self.assertIn("sandbox", env["COMPOSE_PROFILES"].split(","))
+            self.assertEqual(env["CLOUD_MANAGER_TOKEN"], env["SANDBOX_LOCAL_MANAGER_TOKEN"])
+            self.assertEqual(env["SANDBOX_MANAGER_TOKEN"], "")
+            self.assertEqual(cloud_errors(env) + sandbox_errors(env), [])
+            # and the reverse: code execution alone, cloud environments off
+            self.run_cli(*self.args("--cloud-environments", "off", "--sandbox", "local"))
+            env = self.env()
+            self.assertEqual((env["CLOUD_ENVIRONMENTS"], env["SANDBOX_MACHINES_ENABLED"], env["SANDBOX_EXEC_ENABLED"]), ("off", "", ""))
+            self.assertEqual(env["SANDBOX_LOCAL_MANAGER_TOKEN"], "")
+            self.assertEqual(cloud_errors(env) + sandbox_errors(env), [])
+
+    def test_cloud_local_beside_a_remote_sandbox_keeps_two_tokens(self):
+        with self.runsc(), mock.patch.dict("os.environ", {"MGR_TOKEN": self.TOKEN}):
+            code, _, err = self.run_cli(*self.args(
+                "--sandbox", "remote", "--sandbox-url", self.URL, "--sandbox-token-env", "MGR_TOKEN",
+                "--cloud-environments", "local",
+            ))
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertEqual(env["SANDBOX_MANAGER_TOKEN"], self.TOKEN)
+        self.assertNotEqual(env["CLOUD_MANAGER_TOKEN"], self.TOKEN)
+        self.assertEqual(env["CLOUD_MANAGER_TOKEN"], env["SANDBOX_LOCAL_MANAGER_TOKEN"])
+        self.assertEqual(env["SANDBOX_EXEC_ENABLED"], "false")
+        self.assertEqual(cloud_errors(env) + sandbox_errors(env), [])
+
+    def test_remote_needs_a_url_and_a_token_and_never_reads_one_from_argv(self):
+        code, _, err = self.run_cli(*self.args("--cloud-environments", "remote"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("--cloud-url", err)
+        code, _, err = self.run_cli(*self.args("--cloud-environments", "remote", "--cloud-url", self.URL))
+        self.assertNotEqual(code, 0)
+        self.assertIn("--cloud-token-env", err)
+        # the token comes from a named environment variable; there is no option that takes its value
+        self.assertNotIn("--cloud-token ", Path(ROOT / "configure").read_text(encoding="utf-8"))
+
+    def test_check_refuses_compose_internal_addresses_when_remote(self):
+        with mock.patch.dict("os.environ", {"CLOUD_TOKEN": self.TOKEN}):
+            self.run_cli(*self.args("--cloud-environments", "remote", "--cloud-url", self.URL, "--cloud-token-env", "CLOUD_TOKEN"))
+        env = self.env()
+        self.assertEqual(cloud_errors(env), [])
+        for key, bad in (
+            ("CLOUD_ENV_CEREA_URL", "http://chat:3000"),
+            ("CLOUD_ENV_GATEWAY_URL", "http://gateway:8000/v1"),
+            ("CLOUD_ENV_GATEWAY_URL", "http://localhost:8000/v1"),
+            ("CLOUD_ENV_CEREA_URL", ""),
+        ):
+            errors = cloud_errors(dict(env, **{key: bad}))
+            self.assertTrue(any(key in e for e in errors), (key, bad, errors))
+        # the same names are what local wants, and fine there
+        with self.runsc():
+            self.run_cli(*self.args("--cloud-environments", "local"))
+        local = self.env()
+        self.assertEqual(local["CLOUD_ENV_CEREA_URL"], "")  # the compose default http://chat:3000 applies
+        self.assertEqual(cloud_errors(local), [])
+
+    def test_check_reports_each_mix(self):
+        with self.runsc():
+            self.run_cli(*self.args("--cloud-environments", "local"))
+        local = self.env()
+        off = dict(build().values)
+        cases = {
+            "local, profile missing": local | {"COMPOSE_PROFILES": off["COMPOSE_PROFILES"]},
+            "local, no machines switch": local | {"SANDBOX_MACHINES_ENABLED": ""},
+            "local, wrong token": local | {"CLOUD_MANAGER_TOKEN": "x" * 32},
+            "local, exec not disabled": local | {"SANDBOX_EXEC_ENABLED": ""},
+            "local, wrong url": local | {"CLOUD_MANAGER_URL": "https://elsewhere.example.org"},
+            "off, url set": off | {"CLOUD_ENVIRONMENTS": "off", "CLOUD_MANAGER_URL": "http://x:8080"},
+            "off, machines on": off | {"CLOUD_ENVIRONMENTS": "off", "SANDBOX_MACHINES_ENABLED": "true"},
+            "remote, no url": local | {"CLOUD_ENVIRONMENTS": "remote", "SANDBOX_MACHINES_ENABLED": "", "CLOUD_MANAGER_URL": ""},
+            "unknown mode": off | {"CLOUD_ENVIRONMENTS": "yes"},
+        }
+        for name, values in cases.items():
+            self.assertTrue(cloud_errors(values), name)
+
+    def test_an_install_from_before_keeps_working_and_is_migrated(self):
+        # SANDBOX=local + SANDBOX_MACHINES_ENABLED=true and no CLOUD_ENVIRONMENTS, as 0.69 wrote it.
+        old = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true")
+        for key in ("CLOUD_ENVIRONMENTS", "CLOUD_MANAGER_URL", "CLOUD_MANAGER_TOKEN", "SANDBOX_EXEC_ENABLED", "SANDBOX_LOCAL_MANAGER_TOKEN"):
+            old.pop(key, None)
+        report = check(old)
+        self.assertEqual([e for e in report.errors if "CLOUD" in e or "MACHINES" in e], [])
+        self.assertTrue(any("from before 0.70" in n for n in report.notes))
+        migrated = cfg.build(answers(), old, TEMPLATE)
+        values = migrated.values
+        self.assertEqual(values["CLOUD_ENVIRONMENTS"], "local")
+        self.assertEqual(values["CLOUD_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
+        self.assertEqual(values["CLOUD_MANAGER_TOKEN"], old["SANDBOX_MANAGER_TOKEN"])
+        self.assertEqual(values["SANDBOX_MANAGER_TOKEN"], old["SANDBOX_MANAGER_TOKEN"])
+        self.assertEqual(values["SANDBOX_MACHINES_ENABLED"], "true")
+        self.assertEqual(cloud_errors(values), [])
+
+    def test_a_remote_setup_does_not_leave_public_addresses_behind_when_switched_to_local(self):
+        with mock.patch.dict("os.environ", {"CLOUD_TOKEN": self.TOKEN}):
+            self.run_cli(*self.args("--cloud-environments", "remote", "--cloud-url", self.URL, "--cloud-token-env", "CLOUD_TOKEN"))
+        self.assertEqual(self.env()["CLOUD_ENV_GATEWAY_URL"], "https://chat.example.org/v1")
+        with self.runsc():
+            self.run_cli(*self.args("--cloud-environments", "local"))
+        self.assertEqual(self.env()["CLOUD_ENV_GATEWAY_URL"], "")
+        self.assertEqual(self.env()["CLOUD_MANAGER_URL"], cfg.SANDBOX_ENDPOINT)
+
+    def test_the_compose_files_carry_the_new_settings(self):
+        chat = service(COMPOSE, "chat")
+        for want in ("CLOUD_ENVIRONMENTS: ${CLOUD_ENVIRONMENTS:-}", "CLOUD_MANAGER_URL:", "CLOUD_MANAGER_TOKEN:"):
+            self.assertIn(want, chat)
+        manager = service(COMPOSE, "sandbox-manager")
+        self.assertIn("SANDBOX_MANAGER_TOKEN: ${SANDBOX_LOCAL_MANAGER_TOKEN:-${SANDBOX_MANAGER_TOKEN:-}}", manager)
+        for text in (COMPOSE, STANDALONE):
+            self.assertIn("SANDBOX_EXEC_ENABLED: ${SANDBOX_EXEC_ENABLED:-}", service(text, "sandbox-manager"))
+        for var in ("CLOUD_ENVIRONMENTS", "CLOUD_MANAGER_URL", "CLOUD_MANAGER_TOKEN", "SANDBOX_LOCAL_MANAGER_TOKEN", "SANDBOX_EXEC_ENABLED"):
+            self.assertRegex(EXAMPLE, rf"(?m)^{var}=''$")
+        self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_EXEC_ENABLED=''$")
+        self.assertIn("SANDBOX_EGRESS_ALWAYS", STANDALONE_EXAMPLE)
 
 
 def networks_of(text: str, name: str) -> list:

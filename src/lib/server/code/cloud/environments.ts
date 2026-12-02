@@ -13,7 +13,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
-import { sandboxSettings } from "$lib/server/sandbox/boot";
+import { cloudSettings } from "$lib/server/sandbox/cloudBoot";
 import { SandboxClient, SandboxError, type SandboxMachine } from "$lib/server/sandbox/client";
 import { recordCodeAuditRow } from "$lib/server/code/audit";
 import { dropMachineConnection, isMachineOnline } from "$lib/server/code/machines";
@@ -80,9 +80,13 @@ function newCredential(environmentId: ObjectId): { credential: string; hash: str
 }
 
 function manager(): SandboxClient {
-	const settings = sandboxSettings();
+	const settings = cloudSettings();
 	if (!settings.config)
-		throw new CloudError(503, "manager_unavailable", "The sandbox manager is not configured.");
+		throw new CloudError(
+			503,
+			"manager_unavailable",
+			"The cloud environments manager is not configured."
+		);
 	return new SandboxClient({ url: settings.config.url, token: settings.config.token });
 }
 

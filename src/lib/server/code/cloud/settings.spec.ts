@@ -5,17 +5,17 @@ const state = vi.hoisted(() => ({
 	env: {} as Record<string, string | undefined>,
 	saved: {} as Record<string, string | undefined>,
 	cfg: {} as Record<string, string | undefined>,
-	manager: true,
+	manager: false,
 }));
 
 vi.mock("$env/dynamic/private", () => ({
 	env: new Proxy({}, { get: (_t, p: string) => state.env[p] }),
 }));
 vi.mock("$app/paths", () => ({ base: "/chat" }));
-vi.mock("$lib/server/sandbox/boot", () => ({
-	sandboxSettings: () => ({
-		config: state.manager ? { mode: "local", url: "http://m", token: "t" } : null,
-		mode: "local",
+vi.mock("$lib/server/sandbox/cloudBoot", () => ({
+	cloudSettings: () => ({
+		config: state.manager ? { mode: "local", url: "http://m", token: "t", legacy: false } : null,
+		mode: state.manager ? "local" : "off",
 		problems: [],
 	}),
 }));
@@ -39,7 +39,7 @@ beforeEach(() => {
 	state.env = {};
 	state.saved = {};
 	state.cfg = {};
-	state.manager = true;
+	state.manager = false;
 });
 
 describe("cloud environments: the switches", () => {
@@ -47,23 +47,19 @@ describe("cloud environments: the switches", () => {
 		expect(cloudEnvironmentsEnabled()).toBe(false);
 		expect(cloudEnvironmentsOffReason()).toBe("not_deployed");
 	});
-	it("need exactly SANDBOX_MACHINES_ENABLED=true and a manager", () => {
-		for (const v of ["", "1", "yes", "on", "false"]) {
-			state.env.SANDBOX_MACHINES_ENABLED = v;
-			expect(machinesDeployed()).toBe(false);
-		}
-		state.env.SANDBOX_MACHINES_ENABLED = "true";
-		expect(machinesDeployed()).toBe(true);
+	it("are deployed exactly when the cloud manager settings are complete", () => {
 		state.manager = false;
 		expect(machinesDeployed()).toBe(false);
+		state.manager = true;
+		expect(machinesDeployed()).toBe(true);
 	});
 	it("the administrator's saved false turns it off; nothing the administrator saves turns it on", () => {
-		state.env.SANDBOX_MACHINES_ENABLED = "true";
+		state.manager = true;
 		expect(cloudEnvironmentsEnabled()).toBe(true);
 		state.saved.CLOUD_ENVIRONMENTS_ENABLED = "false";
 		expect(adminAllowsCloudEnvironments()).toBe(false);
 		expect(cloudEnvironmentsOffReason()).toBe("admin_off");
-		state.env.SANDBOX_MACHINES_ENABLED = "";
+		state.manager = false;
 		state.saved.CLOUD_ENVIRONMENTS_ENABLED = "true";
 		expect(cloudEnvironmentsEnabled()).toBe(false);
 	});

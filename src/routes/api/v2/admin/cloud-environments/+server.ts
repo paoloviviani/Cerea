@@ -1,6 +1,6 @@
 /**
  * Cloud environments (ADR 0130): the administrator's switch. It can turn hosted environments off
- * for the whole deployment, never on beyond the operator's own SANDBOX_MACHINES_ENABLED. Turning it
+ * for the whole deployment, never on beyond the operator's own CLOUD_ENVIRONMENTS. Turning it
  * off stops new environments and refuses starts; an environment already running keeps running until
  * it is stopped or idles out, and its owner can still delete it. Who may change it is the gateway's
  * answer (`requireAdmin`). Per group, the gateway's `code_agents` capability already decides who may

@@ -7,6 +7,11 @@
 #   on this host:       cp .env.example .env && $EDITOR .env      # set the token (openssl rand -hex 32)
 #                       docker compose up -d
 #
+# One manager, two classes, each with its own switch (ADR 0134): code execution (SANDBOX_EXEC_ENABLED,
+# on unless `false`) and cloud environments (SANDBOX_MACHINES_ENABLED, off unless `true`). One host can
+# serve both, or either alone: for cloud environments only, set SANDBOX_MACHINES_ENABLED=true and
+# SANDBOX_EXEC_ENABLED=false, and point the chat at it with ./configure --cloud-environments remote.
+#
 # Needs Docker with the gVisor runtime (runsc) registered; see docs/sandboxes.md. The manager is
 # never open: every call but /v1/health needs the token, and it listens on SANDBOX_BIND
 # (127.0.0.1 by default). Put TLS in front of it (a reverse proxy, docs/sandboxes.md has a Caddy
@@ -76,6 +81,7 @@ services:
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-runsc}
       SANDBOX_ALLOW_RUNC: ${SANDBOX_ALLOW_RUNC:-}
       SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
+      SANDBOX_EXEC_ENABLED: ${SANDBOX_EXEC_ENABLED:-}
       SANDBOX_EXEC_IMAGE: *sandbox-exec-image
       SANDBOX_CGROUP_PARENT: ${SANDBOX_CGROUP_PARENT:-}
       SANDBOX_TOTAL_MEMORY_MB: ${SANDBOX_TOTAL_MEMORY_MB:-}

@@ -606,6 +606,11 @@ services:
       # Cloud environments (ADR 0130; off unless SANDBOX_MACHINES_ENABLED=true). The two addresses are
       # the ones a container reaches through the egress proxy, on `machines-edge`: the chat and the
       # gateway by their service names, never the public address (no hairpin, no TLS to trust).
+      # Their own switch, manager address and token (ADR 0134), independent of SANDBOX above. When both
+      # are local they name the same manager. SANDBOX_MACHINES_ENABLED stays for installs from before.
+      CLOUD_ENVIRONMENTS: ${CLOUD_ENVIRONMENTS:-}
+      CLOUD_MANAGER_URL: ${CLOUD_MANAGER_URL:-}
+      CLOUD_MANAGER_TOKEN: ${CLOUD_MANAGER_TOKEN:-}
       SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
       SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
       CLOUD_ENV_CEREA_URL: ${CLOUD_ENV_CEREA_URL:-http://chat:3000}
@@ -1006,8 +1011,12 @@ services:
     command: ["node", "src/manager/main.ts"]
     restart: unless-stopped
     environment:
-      # An empty token makes the manager refuse to start.
-      SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
+      # An empty token makes the manager refuse to start. The in-compose manager's token is
+      # SANDBOX_MANAGER_TOKEN, unless SANDBOX is remote (that one names another host's manager): then
+      # ./configure gives this manager SANDBOX_LOCAL_MANAGER_TOKEN, shared with CLOUD_MANAGER_TOKEN.
+      SANDBOX_MANAGER_TOKEN: ${SANDBOX_LOCAL_MANAGER_TOKEN:-${SANDBOX_MANAGER_TOKEN:-}}
+      # One manager, two classes (ADR 0115, 0134): `false` serves cloud environments alone.
+      SANDBOX_EXEC_ENABLED: ${SANDBOX_EXEC_ENABLED:-}
       SANDBOX_INSTANCE: ${COMPOSE_PROJECT_NAME:-cerea}
       SANDBOX_DOCKER_URL: http://sandbox-socket-proxy:2375
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-runsc}

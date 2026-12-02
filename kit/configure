@@ -219,6 +219,8 @@ DOCLING_GATEWAY_TIMEOUT = "900"
 PROFILES = ("gateway", "chat", "authelia", "redaction", "documents", "fetch", "office", "rustfs", "sandbox")
 #: SANDBOX (ADR 0115): off, a manager in this compose (the `sandbox` profile), or one on another host.
 SANDBOX_MODES = ("off", "local", "remote")
+#: CLOUD_ENVIRONMENTS (ADR 0134): independent of SANDBOX; local shares the one in-compose manager.
+CLOUD_MODES = ("off", "local", "remote")
 #: Where the chat reaches the in-compose manager, on the internal `sandbox-api` network.
 SANDBOX_ENDPOINT = "http://sandbox-manager:8080"
 
@@ -1256,8 +1258,11 @@ class Answers:
     code_execution: str | None = None
     #: The numeric group that owns the Docker socket (local only); read by cmd_configure.
     sandbox_docker_gid: str | None = None
-    #: Cloud environments (ADR 0130): on or off (SANDBOX_MACHINES_ENABLED). None leaves it as it is.
+    #: Cloud environments (ADR 0130, ADR 0134): off, local (a manager in this compose), remote (a manager
+    #: on another host: cloud_url, cloud_token) or `on` (the old spelling of local). None leaves it as it is.
     cloud_environments: str | None = None
+    cloud_url: str | None = None
+    cloud_token: str | None = None
     #: The operator's egress allow-list for cloud environments (SANDBOX_EGRESS_ALLOW). None leaves it.
     cloud_egress_allow: str | None = None
     #: How many cloud environments one user may have (SANDBOX_MACHINES_PER_USER). None leaves it.
@@ -1558,8 +1563,8 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
             "CHAT_CODE_EXECUTION=server but SANDBOX is off: execute_code runs in the browser "
             "until server sandboxes are on (./configure --sandbox local|remote)"
         )
-    # Cloud environments (ADR 0130): hosted galopin containers, off unless asked for. They need the
-    # manager in this compose (`--sandbox local`) and the gVisor runtime, and never run on runc.
+    # Cloud environments (ADR 0130, 0134): hosted galopin containers, off unless asked for. Wherever
+    # their manager runs they need the gVisor runtime there, and never run on runc.
     if answers.cloud_egress_allow is not None:
         entries = []
         for e in re.split(r"[\s,]+", answers.cloud_egress_allow.strip()):
@@ -1578,23 +1583,81 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         if answers.cloud_per_user < 1:
             raise ConfigError("--cloud-per-user is a whole number from 1")
         values["SANDBOX_MACHINES_PER_USER"] = str(answers.cloud_per_user)
+    # The cloud switch (ADR 0134) is its own: off, local (the manager of this compose, shared with code
+    # execution when both are local: one instance, never two) or remote (a manager on another host).
+    cloud = values.get("CLOUD_ENVIRONMENTS") or ""
     if answers.cloud_environments is not None:
-        if answers.cloud_environments == "on":
-            if (values.get("SANDBOX") or "off") != "local":
-                raise ConfigError(
-                    "--cloud-environments on needs the manager in this compose: run ./configure --sandbox local "
-                    "first, or together with this option"
-                )
-            values["SANDBOX_MACHINES_ENABLED"] = "true"
-        elif answers.cloud_environments == "off":
-            values["SANDBOX_MACHINES_ENABLED"] = ""
+        cloud = "local" if answers.cloud_environments == "on" else answers.cloud_environments
+        if cloud not in CLOUD_MODES:
+            raise ConfigError(f"--cloud-environments is one of {', '.join(CLOUD_MODES)} (on means local), got {answers.cloud_environments!r}")
+    elif not cloud and values.get("SANDBOX_MACHINES_ENABLED") == "true":
+        # An install from before ADR 0134: SANDBOX=local plus SANDBOX_MACHINES_ENABLED=true meant cloud
+        # environments on the same manager. Write that down as the new settings.
+        if sandbox == "local":
+            cloud = "local"
+            notes.append(
+                "cloud environments: SANDBOX_MACHINES_ENABLED=true is now CLOUD_ENVIRONMENTS=local "
+                "(same manager; nothing changes for users)"
+            )
         else:
-            raise ConfigError("--cloud-environments is on or off")
-    elif (values.get("SANDBOX") or "off") == "off" and values.get("SANDBOX_MACHINES_ENABLED") == "true":
-        notes.append(
-            "SANDBOX_MACHINES_ENABLED=true but SANDBOX is off: cloud environments stay unavailable "
-            "until server sandboxes are on (./configure --sandbox local)"
-        )
+            notes.append(
+                "SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local: cloud environments stay off "
+                "(./configure --cloud-environments local, or remote --cloud-url URL --cloud-token-env VAR)"
+            )
+    cloud = cloud or "off"
+    if cloud == "local":
+        values["SANDBOX_MACHINES_ENABLED"] = "true"
+        values["CLOUD_MANAGER_URL"] = SANDBOX_ENDPOINT
+        if sandbox == "local":
+            # One manager serves both classes; it has the one token.
+            values["SANDBOX_LOCAL_MANAGER_TOKEN"] = ""
+            values["CLOUD_MANAGER_TOKEN"] = values.get("SANDBOX_MANAGER_TOKEN", "")
+            values["SANDBOX_EXEC_ENABLED"] = ""
+        else:
+            # Cloud environments alone here: the manager runs with code execution off, on a token of its
+            # own (SANDBOX_MANAGER_TOKEN may name a remote manager).
+            if not values.get("SANDBOX_LOCAL_MANAGER_TOKEN"):
+                values["SANDBOX_LOCAL_MANAGER_TOKEN"] = mint(32)
+            values["CLOUD_MANAGER_TOKEN"] = values["SANDBOX_LOCAL_MANAGER_TOKEN"]
+            values["SANDBOX_EXEC_ENABLED"] = "false"
+        if answers.sandbox_docker_gid and not values.get("SANDBOX_DOCKER_GID"):
+            values["SANDBOX_DOCKER_GID"] = answers.sandbox_docker_gid
+    else:
+        values["SANDBOX_MACHINES_ENABLED"] = ""
+        values["SANDBOX_LOCAL_MANAGER_TOKEN"] = ""
+        values["SANDBOX_EXEC_ENABLED"] = ""
+        if cloud == "remote":
+            url = (answers.cloud_url or values.get("CLOUD_MANAGER_URL") or "").strip().rstrip("/")
+            token = (answers.cloud_token or values.get("CLOUD_MANAGER_TOKEN") or "").strip()
+            if url == SANDBOX_ENDPOINT and not answers.cloud_url:
+                url = ""
+            if not answers.cloud_token and values.get("CLOUD_ENVIRONMENTS") == "local":
+                token = ""  # the in-compose manager's token is not a remote manager's
+            if not url.startswith(("http://", "https://")):
+                raise ConfigError("--cloud-environments remote needs --cloud-url (the manager's http(s):// address)")
+            if len(token) < 16:
+                raise ConfigError(
+                    "--cloud-environments remote needs the manager's token (--cloud-token-env VAR, at least 16 characters)"
+                )
+            values["CLOUD_MANAGER_URL"] = url
+            values["CLOUD_MANAGER_TOKEN"] = token
+            if url.startswith("http://"):
+                notes.append(
+                    "CLOUD_MANAGER_URL is plain http: the token crosses the network in clear; "
+                    "use https, or a private network or VPN"
+                )
+        else:
+            values["CLOUD_MANAGER_URL"] = ""
+            values["CLOUD_MANAGER_TOKEN"] = ""
+    values["CLOUD_ENVIRONMENTS"] = "" if cloud == "off" and not values.get("CLOUD_ENVIRONMENTS") else cloud
+    # The sandbox profile runs the one manager when either class is local here.
+    if sandbox == "local" or cloud == "local":
+        if "sandbox" not in profiles:
+            profiles.append("sandbox")
+    else:
+        profiles = [p for p in profiles if p != "sandbox"]
+    profiles = [p for p in PROFILES if p in profiles] + [p for p in profiles if p not in PROFILES]
+    values["COMPOSE_PROFILES"] = ",".join(dict.fromkeys(profiles))
     # The chat's renderer address follows the fetch profile. An address that
     # is not ours (a renderer elsewhere) is left alone.
     if "fetch" in profiles:
@@ -1690,6 +1753,18 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
 
     # --- origin and TLS -----------------------------------------------------------
     values["PUBLIC_ORIGIN"] = origin
+    # The addresses a hosted container is told. Beside the chat they are service names on the compose
+    # network; on another host those names do not resolve, so they are the public address and the
+    # gateway's /v1 behind the same proxy. An address the operator set by hand is kept.
+    public = values.get("PUBLIC_ORIGIN", "")
+    own = {"CLOUD_ENV_CEREA_URL": public, "CLOUD_ENV_GATEWAY_URL": f"{public}/v1" if public else ""}
+    for key, default in own.items():
+        have = values.get(key, "")
+        if cloud == "remote":
+            if not have or cloud_address_is_internal(have):
+                values[key] = default
+        elif have == default:
+            values[key] = ""  # ours from a remote setup: the compose defaults apply again
     values["TLS_MODE"] = answers.tls
     values["SITE_ADDRESS"], values["TLS_DIRECTIVE"] = site_for(answers.tls, host)
     values["DEFAULT_SNI_DIRECTIVE"] = default_sni_for(answers.tls, host)
@@ -2096,6 +2171,13 @@ CLOUD_EGRESS_STARTER = [
 ]
 
 
+def cloud_address_is_internal(address: str) -> bool:
+    """True for an address only the compose network resolves (a service name, localhost, loopback):
+    a hosted container on another host cannot reach it."""
+    host = urlsplit(address if "://" in address else f"//{address}").hostname or ""
+    return host in ("chat", "gateway", "localhost", "caddy") or host.startswith("127.") or host == "::1"
+
+
 def machines_runtime_problem() -> str | None:
     """Why cloud environments cannot run on this host, or None. Unlike code execution there is no runc
     escape hatch: SANDBOX_ALLOW_RUNC never counts here, so a host without runsc cannot host them."""
@@ -2499,7 +2581,7 @@ def check_values(values: dict, report: Report) -> None:
                 "(16+ characters): run ./configure --sandbox local"
             )
     elif mode == "remote":
-        if "sandbox" in profiles:
+        if "sandbox" in profiles and (values.get("CLOUD_ENVIRONMENTS") or "") != "local":
             report.errors.append("SANDBOX=remote but the sandbox profile is on: the manager would run here too")
         if not url.startswith(("http://", "https://")) or url == SANDBOX_ENDPOINT or len(token) < 16:
             report.errors.append(
@@ -2507,25 +2589,86 @@ def check_values(values: dict, report: Report) -> None:
                 "SANDBOX_MANAGER_TOKEN: run ./configure --sandbox remote --sandbox-url URL --sandbox-token-env VAR"
             )
     else:
-        if "sandbox" in profiles or url or token:
+        if ("sandbox" in profiles and (values.get("CLOUD_ENVIRONMENTS") or "") != "local") or url or token:
             report.errors.append(
                 "SANDBOX=off but the sandbox profile or SANDBOX_MANAGER_URL / SANDBOX_MANAGER_TOKEN are set: "
                 "run ./configure --sandbox off (or --sandbox local / remote)"
             )
-    # Cloud environments (ADR 0130): what is enabled, and what it needs.
+    # Cloud environments (ADR 0130, 0134): their own switch, independent of SANDBOX. A mix is an error.
+    cloud = values.get("CLOUD_ENVIRONMENTS", "")
+    curl = values.get("CLOUD_MANAGER_URL", "")
+    ctoken = values.get("CLOUD_MANAGER_TOKEN", "")
     machines = values.get("SANDBOX_MACHINES_ENABLED", "")
     if machines not in ("", "true", "false"):
         report.errors.append(f"SANDBOX_MACHINES_ENABLED='{machines}' is not 'true' (or empty)")
-    elif machines == "true":
-        if mode == "off":
-            report.errors.append(
-                "SANDBOX_MACHINES_ENABLED=true but SANDBOX is off: run ./configure --sandbox local "
-                "(or remote), or --cloud-environments off"
+    if cloud not in ("", *CLOUD_MODES):
+        report.errors.append(f"CLOUD_ENVIRONMENTS='{cloud}' is not one of {', '.join(CLOUD_MODES)}")
+    elif cloud == "" and machines == "true":
+        # Before ADR 0134: the chat still reads it (same manager as SANDBOX), configure migrates it.
+        if mode == "local":
+            report.notes.append(
+                "SANDBOX_MACHINES_ENABLED=true without CLOUD_ENVIRONMENTS (an install from before 0.70): the chat "
+                "treats it as cloud environments on the SANDBOX manager; ./configure --cloud-environments local writes the new settings"
             )
         else:
-            report.notes.append(
-                "cloud environments: enabled (hosted galopin in gVisor; users create one from the Agents panel)"
+            report.errors.append(
+                "SANDBOX_MACHINES_ENABLED=true but SANDBOX is not local and CLOUD_ENVIRONMENTS is not set: "
+                "run ./configure --cloud-environments local (or remote), or --cloud-environments off"
             )
+    elif cloud == "local":
+        if "sandbox" not in profiles:
+            report.errors.append("CLOUD_ENVIRONMENTS=local but the sandbox profile is off: run ./configure --cloud-environments local")
+        if machines != "true":
+            report.errors.append("CLOUD_ENVIRONMENTS=local needs SANDBOX_MACHINES_ENABLED=true (the manager's own switch): run ./configure --cloud-environments local")
+        if curl != SANDBOX_ENDPOINT or len(ctoken) < 16:
+            report.errors.append(
+                f"CLOUD_ENVIRONMENTS=local needs CLOUD_MANAGER_URL='{SANDBOX_ENDPOINT}' and a CLOUD_MANAGER_TOKEN "
+                "(16+ characters): run ./configure --cloud-environments local"
+            )
+        manager_token = values.get("SANDBOX_LOCAL_MANAGER_TOKEN") or token
+        if mode == "local" and values.get("SANDBOX_LOCAL_MANAGER_TOKEN"):
+            report.errors.append("SANDBOX_LOCAL_MANAGER_TOKEN is set with SANDBOX=local: one manager serves both and has one token")
+        elif ctoken and ctoken != manager_token:
+            report.errors.append("CLOUD_MANAGER_TOKEN is not the in-compose manager's token: run ./configure --cloud-environments local")
+        if mode != "local" and values.get("SANDBOX_EXEC_ENABLED") != "false":
+            report.errors.append(
+                "cloud environments are local and SANDBOX is not: the manager here must run with code execution off "
+                "(SANDBOX_EXEC_ENABLED=false): run ./configure --cloud-environments local"
+            )
+        report.notes.append(
+            "cloud environments: local (hosted galopin in gVisor on this host; users create one from the Agents panel)"
+            + ("; one manager serves code execution too" if mode == "local" else "; code execution is off on this manager")
+        )
+    elif cloud == "remote":
+        if machines == "true":
+            report.errors.append("CLOUD_ENVIRONMENTS=remote but SANDBOX_MACHINES_ENABLED=true: no hosted container would run here")
+        if "sandbox" in profiles and mode != "local":
+            report.errors.append("CLOUD_ENVIRONMENTS=remote but the sandbox profile is on: a manager would run here for nothing")
+        if not curl.startswith(("http://", "https://")) or curl == SANDBOX_ENDPOINT or len(ctoken) < 16:
+            report.errors.append(
+                "CLOUD_ENVIRONMENTS=remote needs CLOUD_MANAGER_URL (the cloud host's manager) and its CLOUD_MANAGER_TOKEN: "
+                "run ./configure --cloud-environments remote --cloud-url URL --cloud-token-env VAR"
+            )
+        for key in ("CLOUD_ENV_CEREA_URL", "CLOUD_ENV_GATEWAY_URL"):
+            address = values.get(key, "")
+            if not address or cloud_address_is_internal(address):
+                report.errors.append(
+                    f"{key}='{address}' is a name only this compose resolves (or empty), and the cloud environments run "
+                    "on another host: use the public address (https://...; the gateway's /v1 behind the same proxy). "
+                    "./configure --cloud-environments remote sets both"
+                )
+        if curl.startswith("http://"):
+            report.warnings.append("CLOUD_MANAGER_URL is plain http: the token crosses the network in clear")
+        report.notes.append(f"cloud environments: remote ({curl}); the cloud host's egress list is set there")
+    elif cloud == "off" or cloud == "":
+        if curl or ctoken:
+            report.errors.append(
+                "CLOUD_ENVIRONMENTS is off but CLOUD_MANAGER_URL / CLOUD_MANAGER_TOKEN are set: "
+                "run ./configure --cloud-environments off (or local / remote)"
+            )
+        if machines == "true" and cloud == "off":
+            report.errors.append("CLOUD_ENVIRONMENTS=off but SANDBOX_MACHINES_ENABLED=true: the manager here would host them")
+    if cloud == "local" or (cloud == "" and machines == "true" and mode == "local"):
         if values.get("SANDBOX_ALLOW_RUNC") == "true":
             report.notes.append(
                 "SANDBOX_ALLOW_RUNC=true applies to code execution only: cloud environments always run under runsc"
@@ -2540,8 +2683,8 @@ def check_values(values: dict, report: Report) -> None:
             "cloud environments' egress: Cerea and the gateway"
             + (f" and {allow}" if allow.strip() else " only (SANDBOX_EGRESS_ALLOW is empty: no registry or git host is reachable)")
         )
-    elif mode in ("local", "remote"):
-        report.notes.append("cloud environments: off (--cloud-environments on enables them)")
+    elif cloud in ("", "off") and mode in ("local", "remote"):
+        report.notes.append("cloud environments: off (--cloud-environments local|remote enables them)")
     parent = values.get("SANDBOX_CGROUP_PARENT", "")
     if parent and not is_slice_name(parent):
         report.errors.append(
@@ -2797,7 +2940,7 @@ def check_host(values: dict, report: Report, *, root: Path, network: bool) -> No
     if values.get("SANDBOX_MACHINES_ENABLED") == "true":
         problem = machines_runtime_problem()
         if problem:
-            report.errors.append(f"SANDBOX_MACHINES_ENABLED=true: {problem}")
+            report.errors.append(f"cloud environments are local: {problem}")
         else:
             report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
     version = compose_version()
@@ -3379,6 +3522,12 @@ def cmd_configure(args, root: Path) -> int:
     if args.sandbox_token_env:
         answers.sandbox_token = os.environ.get(args.sandbox_token_env, "")
         given.add("sandbox_token")
+    if args.cloud_token_env:
+        answers.cloud_token = os.environ.get(args.cloud_token_env, "")
+        given.add("cloud_token")
+    if args.cloud_url:
+        answers.cloud_url = args.cloud_url
+        given.add("cloud_url")
     if args.cloud_environments:
         answers.cloud_environments = args.cloud_environments
         given.add("cloud_environments")
@@ -3388,7 +3537,7 @@ def cmd_configure(args, root: Path) -> int:
     if args.cloud_per_user is not None:
         answers.cloud_per_user = args.cloud_per_user
         given.add("cloud_per_user")
-    if answers.cloud_environments == "on":
+    if answers.cloud_environments in ("on", "local"):
         problem = machines_runtime_problem()
         if problem:
             # Never half-on, and never on runc: without runsc cloud environments stay off.
@@ -3532,6 +3681,9 @@ def cmd_configure(args, root: Path) -> int:
     sandbox = values.get("SANDBOX") or "off"
     shown = {"off": "off", "local": "local (sandbox profile)", "remote": f"remote ({values.get('SANDBOX_MANAGER_URL', '')})"}
     print(f"  sandbox   {shown.get(sandbox, sandbox)}")
+    cloud = values.get("CLOUD_ENVIRONMENTS") or "off"
+    cloud_shown = {"off": "off", "local": "local (sandbox profile)", "remote": f"remote ({values.get('CLOUD_MANAGER_URL', '')})"}
+    print(f"  cloud     {cloud_shown.get(cloud, cloud)}")
     rustfs_on = "rustfs" in values["COMPOSE_PROFILES"].split(",")
     store = "s3" if values.get("CHAT_BLOB_STORE") == "s3" else "MongoDB (GridFS)"
     print(f"  files     {store}{'  (bundled RustFS)' if rustfs_on else ''}")
@@ -3791,11 +3943,17 @@ def parser() -> argparse.ArgumentParser:
                         "manager in this compose (the sandbox profile; needs the gVisor runsc runtime "
                         "registered with Docker), remote uses a manager on another host (--sandbox-url, "
                         "--sandbox-token-env), off removes both")
-    o.add_argument("--cloud-environments", dest="cloud_environments", choices=("on", "off"),
-                   help="cloud environments (ADR 0130; off by default): a user's own hosted galopin with opencode "
-                        "and a headless browser, in a gVisor container this host runs. Needs --sandbox local and "
-                        "the runsc runtime (never runc). Egress is Cerea and the gateway only, plus "
-                        "--cloud-egress-allow")
+    o.add_argument("--cloud-environments", dest="cloud_environments", choices=("on", "off", "local", "remote"),
+                   help="cloud environments (ADR 0130, 0134; off by default; independent of --sandbox): a user's own "
+                        "hosted galopin with opencode and a headless browser, in a gVisor container. local runs it on "
+                        "this host (the manager of this compose, shared with code execution when that is local too; "
+                        "needs the runsc runtime, never runc); remote uses a manager on another host "
+                        "(--cloud-url, --cloud-token-env); `on` means local. Egress is Cerea and the gateway only, "
+                        "plus --cloud-egress-allow (set on the host that runs the containers)")
+    o.add_argument("--cloud-url", dest="cloud_url",
+                   help="--cloud-environments remote: the manager's http(s):// address (it may be the same as --sandbox-url)")
+    o.add_argument("--cloud-token-env", metavar="VAR",
+                   help="--cloud-environments remote: read the manager's token from this environment variable")
     o.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
                         "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); empty clears it. "
