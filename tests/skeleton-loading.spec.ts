@@ -99,6 +99,41 @@ async function watchSkeletons(page: Page, region: string) {
 const skeletonsSeen = (page: Page) =>
 	page.evaluate(() => (window as unknown as { __skeletons: number }).__skeletons);
 
+/**
+ * Answers the page's own GET requests inside the page, in `fetch`, from the first paint on.
+ *
+ * The "fast response" specs test the rule "an answer inside SKELETON_DELAY_MS shows no skeleton",
+ * so the answer must be inside it whatever the machine is doing. Neither the real server (and
+ * gateway) nor a `page.route` round trip to the test process (starved by the same load) may be on
+ * the path: their speed on a loaded CI runner is not what those specs are about. Each answer is
+ * `[pathname pattern (a RegExp source), JSON body]`; any other request goes through untouched.
+ */
+async function answerInPage(page: Page, answers: [string, unknown][]) {
+	await page.addInitScript((answers) => {
+		const real = window.fetch.bind(window);
+		window.fetch = (input, init) => {
+			const url = new URL(
+				typeof input === "string" || input instanceof URL ? input : input.url,
+				location.href
+			);
+			const method = (
+				init?.method ?? (input instanceof Request ? input.method : "GET")
+			).toUpperCase();
+			if (method === "GET") {
+				for (const [pattern, body] of answers) {
+					if (new RegExp(pattern).test(url.pathname))
+						return Promise.resolve(
+							new Response(JSON.stringify(body), {
+								headers: { "content-type": "application/json" },
+							})
+						);
+				}
+			}
+			return real(input, init);
+		};
+	}, answers);
+}
+
 /** A fake agent computer, paired and with one session, for the /code surfaces. */
 async function connectFakeMachine(sub: string, name: string): Promise<FakeMachine> {
 	const res = await fetch(`${MOCK_OIDC_ISSUER}/__control/mint`, {
@@ -215,7 +250,28 @@ for (const vp of VIEWPORTS) {
 			const userId = await installUserSession(db, session.sessionId);
 			await seedProjects(db, userId, ["Alpha", "Bravo"]);
 			await watchSkeletons(page, "projects");
-			await delay(page, /\/api\/v2\/projects$/, 40);
+			const now = new Date().toISOString();
+			const project = (id: string, name: string) => ({
+				id,
+				name,
+				description: "",
+				instructions: "",
+				knowledgeBaseIds: [],
+				indexPastChats: false,
+				hasMemory: false,
+				retrievalLimit: 6,
+				owned: true,
+				shares: [],
+				conversationCount: 0,
+				othersCount: 0,
+				updatedAt: now,
+			});
+			await answerInPage(page, [
+				[
+					"/api/v2/projects$",
+					{ data: [project("a".repeat(24), "Alpha"), project("b".repeat(24), "Bravo")] },
+				],
+			]);
 			await page.goto(`${E2E_APP_BASE}/projects`);
 			await expect(page.getByRole("link", { name: /Alpha/ }).first()).toBeVisible();
 			await page.waitForTimeout(600);
@@ -353,14 +409,14 @@ for (const vp of VIEWPORTS) {
 			await installUserSession(db, session.sessionId);
 			await watchSkeletons(page, "application");
 			// Every request the pane waits on answers at once, so the rule is the only variable.
-			await page.route(/\/api\/v2\/user\/schedule-grant$/, (route) =>
-				route.fulfill({
-					contentType: "application/json",
-					body: JSON.stringify({ required: false }),
-				})
-			);
-			await page.route(/\/api\/v2\/debug\/config$/, (route) => route.continue());
-			await delay(page, /\/api\/v2\/user\/document-reader$/, 0);
+			await answerInPage(page, [
+				["/api/v2/user/schedule-grant$", { required: false }],
+				["/api/v2/debug/config$", {}],
+				[
+					"/api/v2/user/document-reader$",
+					{ reader_model: null, reader_models: ["test-reader"], reader_default: "test-reader" },
+				],
+			]);
 			await page.goto(`${E2E_APP_BASE}/settings/application`);
 			await expect(page.getByTestId("document-reader-setting")).toBeVisible();
 			await page.waitForTimeout(600);
@@ -502,6 +558,22 @@ for (const vp of VIEWPORTS) {
 				updatedAt: now,
 			});
 			await watchSkeletons(page, "knowledge-detail");
+			const base = {
+				id: String(baseId),
+				created_at: Math.floor(now.getTime() / 1000),
+				name: "Handbook",
+				description: "",
+				file_counts: { in_progress: 0, completed: 0, failed: 0, total: 0 },
+				dimensions: null,
+				embedding_model: "test-embedding",
+				owned: true,
+				role: "owner",
+			};
+			await answerInPage(page, [
+				[`/api/v2/gateway/vector_stores/${baseId}$`, base],
+				[`/api/v2/gateway/vector_stores/${baseId}/files$`, { data: [] }],
+				["/api/v2/gateway/billing/groups$", { data: [] }],
+			]);
 			await page.goto(`${E2E_APP_BASE}/knowledge/${baseId}`);
 			await expect(page.getByText("Handbook").first()).toBeVisible();
 			await page.waitForTimeout(600);
@@ -579,8 +651,52 @@ test.describe("agent session surfaces", () => {
 	test("transcript: a fast session open shows no skeleton", async ({ page, db, session }) => {
 		const { machine, sessionId } = await startSession(page, db, session.sessionId);
 		machine.model.transcripts.set(sessionId, seededTranscript(3));
+		// The transcript is the agent stream (an EventSource through the server to the machine), so
+		// its speed on a loaded runner is not what this test is about. The first visit records the
+		// stream's frames as the real server sent them; the second plays them back from the page
+		// itself, in the first task after the stream opens, so the answer is inside
+		// SKELETON_DELAY_MS whatever the machine is doing.
+		await page.addInitScript(() => {
+			const RealEventSource = window.EventSource;
+			const KEY = "__skeleton_stream_frames";
+			const replay = sessionStorage.getItem("__skeleton_replay") === "1";
+			const frames: { type: string; data: string }[] = replay
+				? JSON.parse(sessionStorage.getItem(KEY) ?? "[]")
+				: [];
+			class ReplayEventSource extends EventTarget {
+				readyState = 1;
+				constructor(readonly url: string) {
+					super();
+					setTimeout(() => {
+						this.dispatchEvent(new Event("open"));
+						for (const frame of frames)
+							this.dispatchEvent(new MessageEvent(frame.type, { data: frame.data }));
+					}, 0);
+				}
+				close() {
+					this.readyState = 2;
+				}
+			}
+			window.EventSource = new Proxy(RealEventSource, {
+				construct(target, args: [string | URL, EventSourceInit?]) {
+					if (!/\/code\/agents\/[^/]+\/stream/.test(String(args[0]))) return new target(...args);
+					if (replay) return new ReplayEventSource(String(args[0]));
+					const source = new target(...args);
+					for (const type of ["update", "end"])
+						source.addEventListener(type, (event) => {
+							frames.push({ type, data: (event as MessageEvent).data });
+							sessionStorage.setItem(KEY, JSON.stringify(frames));
+						});
+					return source;
+				},
+			}) as typeof EventSource;
+		});
+		const url = `${E2E_APP_BASE}/code?device=${machine.deviceId}&agent=${sessionId}`;
+		await page.goto(url);
+		await expect(page.getByText("answer 3", { exact: true })).toBeVisible({ timeout: 20_000 });
+		await page.evaluate(() => sessionStorage.setItem("__skeleton_replay", "1"));
 		await watchSkeletons(page, "transcript");
-		await page.goto(`${E2E_APP_BASE}/code?device=${machine.deviceId}&agent=${sessionId}`);
+		await page.goto(url);
 		await expect(page.getByText("answer 3", { exact: true })).toBeVisible({ timeout: 20_000 });
 		await page.waitForTimeout(600);
 		expect(await skeletonsSeen(page)).toBe(0);
