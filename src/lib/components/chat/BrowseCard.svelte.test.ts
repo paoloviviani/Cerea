@@ -182,6 +182,7 @@ describe("the browse card", () => {
 
 	it("says whether the agent looks at screenshots or reads the page as text only", async () => {
 		const open = async (vision: boolean | undefined) => {
+			cleanup();
 			const { baseElement } = render(BrowseCard, { update: state({ vision }) });
 			click(baseElement.querySelector("button[aria-expanded]"));
 			await Promise.resolve();
