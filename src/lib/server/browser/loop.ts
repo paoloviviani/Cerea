@@ -516,7 +516,7 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- In a table row the entry marked (row name) is the link that opens that item; an icon button beside it (Edit, a pencil) usually edits the row's own cells, not the item.",
 		"- Never report a save, a submit or any other write as done unless you saw the page confirm it (a success message) or read the saved value back after loading the page again. The browser records which: a write with neither is reported to the user as clicked, not confirmed.",
 		"- Autocomplete fields (combobox): fill the text, then click the matching option in the list shown in the diff or snapshot; the entry counts only when the field shows the chosen value.",
-		"- A picker or list field (a month, a date, a country) is changed by clicking its option, not by typing in it: after typing, check that the page changed (the field's value, the form below it), and if it did not, do not type the same thing again.",
+		"- A picker or list field (a month, a date, a country) is changed by clicking its option, not by typing in it. Typing a name into it changes only the text in that field, not the page: the switch happened only when the form below it shows other content (a text that was there is gone, or a field that was empty is filled). Read that back before you go on; if it did not change, click the field and choose the option, and do not type the same thing again.",
 		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
 		"- Do not search or submit until every field shows its value.",
 		"- Be economical: you have at most " +

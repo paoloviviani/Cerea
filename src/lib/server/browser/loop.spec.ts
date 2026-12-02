@@ -447,6 +447,12 @@ describe("runBrowseLoop: page text is untrusted", () => {
 		expect(prompt).toContain("Never enter passwords");
 	});
 
+	it("says a typed picker is not a switched page, and what shows the switch", () => {
+		const prompt = systemPrompt(budgets);
+		expect(prompt).toContain("changes only the text in that field, not the page");
+		expect(prompt).toContain("the switch happened only when the form below it shows other content");
+	});
+
 	it("says how to finish autocomplete fields and date pickers", () => {
 		const prompt = systemPrompt(budgets);
 		expect(prompt).toContain("Autocomplete fields (combobox)");
