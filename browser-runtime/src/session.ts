@@ -1658,7 +1658,36 @@ export class BrowserSession {
 		return this.transfer.write(request);
 	}
 
+	/** Captures in flight, by kind (attributed to an action or not): they count against the caps below. */
+	private capturing = { attributed: 0, unattributed: 0 };
+
 	private async capture(download: Download): Promise<void> {
+		let held: "attributed" | "unattributed" | undefined;
+		try {
+			await this.captureOne(download, (attributed) => {
+				// Checked and reserved in one step: a file is only listed once it is whole, so a count of the
+				// listed ones alone lets a burst of downloads that are all still running past the cap.
+				const kind = attributed ? "attributed" : "unattributed";
+				const listed = this.downloads.filter((d) => (d.actionIndex !== undefined) === attributed);
+				if (
+					listed.length + this.capturing[kind] >=
+					(attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)
+				) {
+					return false;
+				}
+				this.capturing[kind] += 1;
+				held = kind;
+				return true;
+			});
+		} finally {
+			if (held) this.capturing[held] -= 1;
+		}
+	}
+
+	private async captureOne(
+		download: Download,
+		reserve: (attributed: boolean) => boolean
+	): Promise<void> {
 		const name = safeFileName(download.suggestedFilename());
 		const limit = this.fileLimit;
 		const epoch = this.taskEpoch;
@@ -1673,8 +1702,7 @@ export class BrowserSession {
 		const attributed = origin.actionIndex !== undefined;
 		const note = (entry: Omit<Captured, "name" | "mime">) =>
 			this.downloads.push({ name, mime, ...origin, ...entry });
-		const room = this.downloads.filter((d) => (d.actionIndex !== undefined) === attributed).length;
-		if (room >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+		if (!reserve(attributed)) {
 			// Past the cap a page's own files are dropped silently: they were never going to be handed on.
 			if (attributed) note({ size: 0, skipped: "too many files captured at once" });
 			void download.cancel().catch(() => {});

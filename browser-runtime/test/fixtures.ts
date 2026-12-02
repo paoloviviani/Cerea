@@ -756,8 +756,11 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 				if (res.destroyed) return;
 				sent += 1;
 				hits.endlessSent = sent;
-				if (res.write(chunk)) setImmediate(pump);
-				else res.once("drain", pump);
+				// Paced (about 100 MiB/s at most): unpaced, how much is sent before the cancel lands depends on
+				// how loaded the machine is, which made the bound in bigfiles.test.ts flaky.
+				const next = () => setTimeout(pump, 10);
+				if (res.write(chunk)) next();
+				else res.once("drain", next);
 			};
 			res.on("close", () => (hits.endlessClosed = true));
 			pump();
