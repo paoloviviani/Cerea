@@ -6,6 +6,7 @@
  * | SANDBOX                | `off` (default), `local` (a manager in this compose) or `remote` |
  * | SANDBOX_MANAGER_URL    | the manager's address; the chat reaches it by this and nothing else |
  * | SANDBOX_MANAGER_TOKEN  | the manager's service token                                      |
+ * | SANDBOX_MANAGER_TLS_INSECURE | exactly `true`: accept a self-signed certificate from the manager (https only; this client alone) |
  *
  * `off` means no sandbox is used whatever else is set. ./configure writes the three together and
  * `./configure --check` reports a mix; this module reports the same mix at start, as a warning,
@@ -18,6 +19,8 @@ export interface SandboxConfig {
 	mode: Exclude<SandboxMode, "off">;
 	url: string;
 	token: string;
+	/** Operator opt-in: do not verify the manager's certificate. Off unless the URL is https and the flag is exactly `true`. */
+	tlsInsecure: boolean;
 }
 
 export interface SandboxSettings {
@@ -30,6 +33,19 @@ export interface SandboxSettings {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** `true` enables, empty or `false` is off, anything else is a typo: off, with a problem line. */
+export function parseTlsInsecure(
+	raw: string | undefined,
+	name: string,
+	problems: string[]
+): boolean {
+	const v = (raw ?? "").trim();
+	if (v === "true") return true;
+	if (v !== "" && v !== "false")
+		problems.push(`${name}='${v}' is not exactly true: TLS verification stays on`);
+	return false;
+}
 
 export function parseSandboxSettings(env: Env): SandboxSettings {
 	const raw = (env.SANDBOX ?? "").trim().toLowerCase();
@@ -58,5 +74,16 @@ export function parseSandboxSettings(env: Env): SandboxSettings {
 		problems.push(`SANDBOX=${mode} needs SANDBOX_MANAGER_TOKEN: sandboxes stay off`);
 	}
 	if (problems.length > 0) return { config: null, mode, problems };
-	return { config: { mode, url, token }, mode, problems };
+	let tlsInsecure = parseTlsInsecure(
+		env.SANDBOX_MANAGER_TLS_INSECURE,
+		"SANDBOX_MANAGER_TLS_INSECURE",
+		problems
+	);
+	if (tlsInsecure && !url.startsWith("https://")) {
+		problems.push(
+			"SANDBOX_MANAGER_TLS_INSECURE=true but SANDBOX_MANAGER_URL is not https: the flag does nothing"
+		);
+		tlsInsecure = false;
+	}
+	return { config: { mode, url, token, tlsInsecure }, mode, problems };
 }

@@ -13,7 +13,12 @@ describe("sandbox settings", () => {
 			SANDBOX_MANAGER_URL: "http://sandbox-manager:8080/",
 			SANDBOX_MANAGER_TOKEN: "tok",
 		});
-		expect(s.config).toEqual({ mode: "local", url: "http://sandbox-manager:8080", token: "tok" });
+		expect(s.config).toEqual({
+			mode: "local",
+			url: "http://sandbox-manager:8080",
+			token: "tok",
+			tlsInsecure: false,
+		});
 		expect(s.problems).toEqual([]);
 		expect(
 			parseSandboxSettings({

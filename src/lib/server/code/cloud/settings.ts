@@ -4,7 +4,7 @@
  *
  * | key                        | meaning                                                              |
  * |----------------------------|----------------------------------------------------------------------|
- * | SANDBOX_MACHINES_ENABLED   | the operator's switch (exactly `true`), off by default; also the manager's own |
+ * | CLOUD_ENVIRONMENTS         | the operator's switch: off (default), local or remote; with CLOUD_MANAGER_URL and _TOKEN (sandbox/cloudConfig.ts) |
  * | SANDBOX_MACHINES_PER_USER  | environments one user may have (default 3); the manager enforces it too |
  * | CLOUD_ENVIRONMENTS_ENABLED | the administrator's switch, saved in the chat's config: `false` turns it off |
  * | CLOUD_ENV_CEREA_URL        | Cerea's address as the container reaches it (default PUBLIC_ORIGIN)    |
@@ -17,14 +17,11 @@
 import { env } from "$env/dynamic/private";
 import { base } from "$app/paths";
 import { config } from "$lib/server/config";
-import { sandboxSettings } from "$lib/server/sandbox/boot";
+import { cloudSettings } from "$lib/server/sandbox/cloudBoot";
 
-/** The operator's switch: `SANDBOX_MACHINES_ENABLED=true` and a manager configured. */
+/** The operator's switch: `CLOUD_ENVIRONMENTS` local or remote with a manager address and token (or the pre-0134 SANDBOX_MACHINES_ENABLED on a working SANDBOX manager). */
 export function machinesDeployed(): boolean {
-	return (
-		(env.SANDBOX_MACHINES_ENABLED ?? "").trim().toLowerCase() === "true" &&
-		!!sandboxSettings().config
-	);
+	return !!cloudSettings().config;
 }
 
 /** The administrator's switch. On unless exactly `false` is saved. */

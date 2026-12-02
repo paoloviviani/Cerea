@@ -43,12 +43,21 @@ vi.mock("$lib/server/code/cloud/settings", () => ({
 	cloudGatewayUrl: () => "https://gateway.example.org/v1",
 	cloudEnvironmentsPerUser: () => state.perUser,
 }));
-vi.mock("$lib/server/sandbox/boot", () => ({
-	sandboxSettings: () => ({
-		config: { mode: "local", url: "http://manager.test", token: "manager-token-0123456789" },
-		mode: "local",
+// Cloud code reaches its manager through its own settings, never the code-execution sandbox's.
+vi.mock("$lib/server/sandbox/cloudBoot", () => ({
+	cloudSettings: () => ({
+		config: {
+			mode: "remote",
+			url: "http://manager.test",
+			token: "manager-token-0123456789",
+		},
+		mode: "remote",
 		problems: [],
 	}),
+	logCloudAtBoot: () => {},
+}));
+vi.mock("$lib/server/sandbox/boot", () => ({
+	sandboxSettings: () => ({ config: null, mode: "off", problems: [] }),
 	logSandboxAtBoot: () => {},
 }));
 vi.mock("$lib/server/schedules/grants", async (orig) => {
