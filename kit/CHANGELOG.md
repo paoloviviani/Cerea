@@ -5,7 +5,12 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.69.2 — 2026-12-02
+
+Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.69.2` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app and computers:** nothing to do: galopin and the desktop app are unchanged since 0.69.1.
+**If you turned cloud environments on in 0.69.1:** run `./configure --cloud-environments local` before `docker compose up -d` (see Migration below).
 
 - **Cloud environments have their own switch, manager address and token.** `./configure --cloud-environments off|local|remote`
   (`--cloud-url URL --cloud-token-env VAR` for `remote`) no longer depends on `--sandbox`: they can run on the chat
