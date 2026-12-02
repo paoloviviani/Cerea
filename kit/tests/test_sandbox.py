@@ -374,5 +374,221 @@ class ComposeRules(unittest.TestCase):
         self.assertIn("cerea-sandbox-python", release)
 
 
+class CloudEnvironments(Deploy):
+    """Cloud environments (ADR 0130): off by default, gVisor only, one door out."""
+
+    def args(self, *extra):
+        return (
+            "--non-interactive", "--origin", "https://chat.example.org", "--admin-email", "a@example.org",
+            *extra,
+        )
+
+    def test_they_are_off_by_default_and_with_sandboxes_on(self):
+        self.assertEqual(build().values.get("SANDBOX_MACHINES_ENABLED", ""), "")
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            self.run_cli(*self.args("--sandbox", "local"))
+        self.assertEqual(self.env().get("SANDBOX_MACHINES_ENABLED", ""), "")
+
+    def test_on_needs_the_local_manager(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            code, _, err = self.run_cli(*self.args("--cloud-environments", "on"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("--sandbox local", err)
+
+    def test_on_with_runsc_turns_the_switch_on(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runc", "runsc"}):
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "on"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["SANDBOX_MACHINES_ENABLED"], "true")
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            self.run_cli(*self.args("--cloud-environments", "off"))
+        self.assertEqual(self.env()["SANDBOX_MACHINES_ENABLED"], "")
+
+    def test_without_runsc_they_stay_off_and_runc_never_counts(self):
+        for extra in ((), ("--sandbox", "local")):
+            with mock.patch.object(cfg, "docker_runtimes", return_value={"runc"}):
+                code, _, err = self.run_cli(*self.args(*extra, "--cloud-environments", "on"))
+            self.assertEqual(code, 0, err)
+            self.assertIn("leaving cloud environments off", err)
+            self.assertNotEqual(self.env().get("SANDBOX_MACHINES_ENABLED"), "true")
+
+    def test_allow_runc_does_not_apply_to_them(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runc"}):
+            self.assertIsNotNone(cfg.machines_runtime_problem())
+            # the code-execution escape hatch exists, and is not consulted for machines
+            self.assertIsNone(cfg.sandbox_runtime_problem({"SANDBOX_RUNTIME": "runc", "SANDBOX_ALLOW_RUNC": "true"}))
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            self.assertIsNone(cfg.machines_runtime_problem())
+        with mock.patch.object(cfg, "docker_runtimes", return_value=None):
+            self.assertIsNotNone(cfg.machines_runtime_problem())
+
+    def test_the_egress_list_is_validated_and_stored(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-egress-allow", "http://x.org/path"))
+            self.assertNotEqual(code, 0)
+            self.assertIn("--cloud-egress-allow", err)
+            code, _, err = self.run_cli(
+                *self.args("--sandbox", "local", "--cloud-egress-allow", "registry.npmjs.org, pypi.org,*.pythonhosted.org")
+            )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "registry.npmjs.org,pypi.org,*.pythonhosted.org")
+
+    def test_the_starter_egress_list_is_a_name_the_operator_opts_into_and_is_never_the_default(self):
+        starter = "registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com,codeload.github.com,objects.githubusercontent.com"
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            # no option, no list: a fresh deployment and one that turns environments on both stay empty
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "on"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env().get("SANDBOX_EGRESS_ALLOW", ""), "")
+            self.assertEqual(",".join(cfg.CLOUD_EGRESS_STARTER), starter)
+            code, _, err = self.run_cli(*self.args("--cloud-egress-allow", "starter"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], starter)
+            # with a host of the operator's own, once each; and an empty value clears it again
+            code, _, err = self.run_cli(*self.args("--cloud-egress-allow", "starter,git.example.org:8443,pypi.org"))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], starter + ",git.example.org:8443")
+            self.run_cli(*self.args("--cloud-egress-allow", ""))
+            self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "")
+
+    def test_the_per_user_limit_is_stored_and_reaches_the_chat_and_the_manager(self):
+        self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_MACHINES_PER_USER=''$")
+        self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_MACHINES_PER_USER=''$")
+        for text, name in ((COMPOSE, "chat"), (COMPOSE, "sandbox-manager"), (STANDALONE, "sandbox-manager")):
+            self.assertIn("SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}", service(text, name))
+        code, _, err = self.run_cli(*self.args("--cloud-per-user", "2"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["SANDBOX_MACHINES_PER_USER"], "2")
+        code, _, err = self.run_cli(*self.args("--cloud-per-user", "0"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("--cloud-per-user", err)
+
+    def test_check_reports_what_is_enabled(self):
+        values = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALLOW="pypi.org")
+        report = check(values)
+        self.assertEqual([e for e in report.errors if "MACHINES" in e or "EGRESS" in e], [])
+        self.assertTrue(any("cloud environments: enabled" in n for n in report.notes))
+        self.assertTrue(any("pypi.org" in n for n in report.notes))
+        # sandboxes off: a half-on switch is an error
+        bad = check(dict(build().values, SANDBOX_MACHINES_ENABLED="true"))
+        self.assertTrue(any("SANDBOX_MACHINES_ENABLED=true but SANDBOX is off" in e for e in bad.errors))
+        # a bad egress entry is named
+        worse = check(dict(values, SANDBOX_EGRESS_ALLOW="ok.org,http://nope"))
+        self.assertTrue(any("http://nope" in e for e in worse.errors))
+        # check says runsc is the only runtime, whatever SANDBOX_ALLOW_RUNC says
+        runc = check(dict(values, SANDBOX_ALLOW_RUNC="true"))
+        self.assertTrue(any("always run under runsc" in n for n in runc.notes))
+
+    def test_check_host_reports_runsc_presence(self):
+        values = dict(build(sandbox="local").values, SANDBOX_MACHINES_ENABLED="true")
+        for runtimes, want in (({"runsc"}, "runsc) is registered"), ({"runc"}, "never run without it")):
+            report = cfg.Report()
+            with mock.patch.object(cfg, "docker_runtimes", return_value=runtimes), mock.patch.object(
+                cfg, "compose_version", return_value=(2, 30)
+            ), mock.patch.object(cfg, "_run", return_value=None):
+                try:
+                    cfg.check_host(values, report, root=ROOT, network=False)
+                except Exception:  # the compose probe is not under test
+                    pass
+            text = " ".join(report.errors + report.notes)
+            self.assertIn(want, text)
+
+
+def networks_of(text: str, name: str) -> list:
+    """The networks a service joins, from either spelling: `networks: [a, b]` or a map of them."""
+    block = service(text, name)
+    listed = re.search(r"(?m)^    networks: \[(.*)\]", block)
+    if listed:
+        return [n.strip() for n in listed.group(1).split(",") if n.strip()]
+    mapped = re.search(r"(?m)^    networks:\n((?:      .*\n|        .*\n)+)", block)
+    return re.findall(r"(?m)^      ([a-z][a-z0-9-]*):", mapped.group(1)) if mapped else []
+
+
+class CloudComposeRules(unittest.TestCase):
+    def test_the_egress_proxy_is_the_only_other_member_of_the_machines_network(self):
+        for text in (COMPOSE, STANDALONE):
+            members = [
+                n
+                for n in re.findall(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)
+                if "sandbox-machines" in networks_of(text, n)
+            ]
+            self.assertEqual(members, ["sandbox-egress"], "only the egress proxy joins the machines network")
+            block = re.search(r"^  sandbox-machines:\n((?:    .*\n)*)", text, re.MULTILINE).group(1)
+            self.assertIn("internal: true", block)
+            self.assertRegex(block, r"name: \$\{COMPOSE_PROJECT_NAME:-[a-z-]+\}_sandbox-machines")
+        # the manager, the socket proxy and the chat are not on it
+        for name in ("sandbox-manager", "sandbox-socket-proxy", "chat", "gateway"):
+            self.assertNotIn("sandbox-machines", networks_of(COMPOSE, name))
+
+    def test_the_edge_network_joins_the_chat_the_gateway_and_the_proxy_only(self):
+        members = [
+            n
+            for n in re.findall(r"^  ([a-z][a-z0-9-]*):\n", COMPOSE, re.MULTILINE)
+            if "machines-edge" in networks_of(COMPOSE, n)
+        ]
+        self.assertEqual(sorted(members), ["chat", "gateway", "sandbox-egress"])
+
+    def test_the_egress_proxy_is_boxed_off_by_default_and_denies_by_default(self):
+        for text in (COMPOSE, STANDALONE):
+            block = service(text, "sandbox-egress")
+            for want in ("read_only: true", "cap_drop: [ALL]", "no-new-privileges:true", "mem_limit:", "cpus:", "pids_limit:"):
+                self.assertIn(want, block)
+            self.assertNotIn("ports:", block)
+            self.assertNotIn("docker.sock", block)
+            self.assertIn("SANDBOX_EGRESS_ALLOW: ${SANDBOX_EGRESS_ALLOW:-}", block)
+        self.assertIn("profiles: [sandbox]", service(COMPOSE, "sandbox-egress"))
+        # the always list is the chat and the gateway by service name, nothing public
+        self.assertIn("${SANDBOX_EGRESS_ALWAYS:-chat:3000,gateway:8000}", service(COMPOSE, "sandbox-egress"))
+
+    def test_nothing_in_the_environment_can_change_the_machines_runtime(self):
+        for text in (COMPOSE, STANDALONE):
+            for name in ("sandbox-socket-proxy", "sandbox-manager"):
+                block = service(text, name)
+                self.assertNotRegex(block, r"SANDBOX_MACHINE[A-Z_]*RUNTIME", name)
+        self.assertNotRegex(EXAMPLE, r"(?m)^SANDBOX_MACHINE[A-Z_]*RUNTIME")
+
+    def test_the_proxy_and_the_manager_agree_on_the_machine_image_and_network(self):
+        for text in (COMPOSE, STANDALONE):
+            self.assertIn("SANDBOX_MACHINE_IMAGE: *sandbox-machine-image", service(text, "sandbox-socket-proxy"))
+            self.assertIn("SANDBOX_MACHINE_IMAGE: *sandbox-machine-image", service(text, "sandbox-manager"))
+            self.assertIn("galopin-hosted:${CEREA_VERSION:-", text)
+            nets = re.findall(r"SANDBOX_MACHINES_NETWORK: (.*)", service(text, "sandbox-socket-proxy") + service(text, "sandbox-manager"))
+            self.assertEqual(len(set(nets)), 1)
+
+    def test_the_egress_proxy_has_a_fixed_address_inside_the_machines_subnet(self):
+        # gVisor does not run Docker's embedded DNS: a machine reaches its proxy by address.
+        for text in (COMPOSE, STANDALONE):
+            self.assertIn("ipv4_address: ${SANDBOX_EGRESS_IP:-172.29.240.2}", service(text, "sandbox-egress"))
+            self.assertIn("subnet: ${SANDBOX_MACHINES_SUBNET:-172.29.240.0/24}", text)
+            for name in ("sandbox-socket-proxy", "sandbox-manager"):
+                self.assertIn("SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128", service(text, name))
+        self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_EGRESS_IP=''$")
+
+    def test_the_machines_switch_reaches_the_proxy_the_manager_and_the_chat_and_defaults_off(self):
+        for name in ("sandbox-socket-proxy", "sandbox-manager", "chat"):
+            self.assertIn("SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}", service(COMPOSE, name))
+        self.assertRegex(EXAMPLE, r"(?m)^SANDBOX_EGRESS_ALLOW=''$")
+        self.assertRegex(STANDALONE_EXAMPLE, r"(?m)^SANDBOX_MACHINES_ENABLED=''$")
+        for var in re.findall(r"\$\{((?:SANDBOX_MACHINE|SANDBOX_EGRESS|CLOUD_ENV)[A-Z_]*)[:-]", COMPOSE):
+            if var in ("SANDBOX_MACHINE_IMAGE",):
+                self.assertRegex(EXAMPLE, rf"(?m)^{var}=")
+                continue
+            self.assertRegex(EXAMPLE, rf"(?m)^{var}=", f"{var} is not in .env.example")
+        for var in re.findall(r"\$\{((?:SANDBOX_MACHINE|SANDBOX_EGRESS)[A-Z_]*)[:-]", STANDALONE):
+            self.assertRegex(STANDALONE_EXAMPLE, rf"(?m)^{var}=", f"{var} is not in sandbox/.env.example")
+
+    def test_the_hosted_image_is_published_and_checked_with_the_others(self):
+        workflow = (ROOT.parent / ".github" / "workflows" / "images.yml").read_text(encoding="utf-8")
+        self.assertIn("galopin-hosted:", workflow)
+        self.assertIn("file: agent/Dockerfile.hosted", workflow)
+        release = (ROOT.parent / "scripts" / "release" / "release.sh").read_text(encoding="utf-8")
+        self.assertIn("galopin-hosted", release)
+        dockerfile = (ROOT.parent / "agent" / "Dockerfile.hosted").read_text(encoding="utf-8")
+        self.assertIn("ARG GALOPIN_BASE", dockerfile)
+        self.assertRegex(dockerfile, r"(?m)^USER galopin$")
+        self.assertNotIn("docker.sock", dockerfile)
+        self.assertNotIn("VOLUME", dockerfile)
+
+
 if __name__ == "__main__":
     unittest.main()

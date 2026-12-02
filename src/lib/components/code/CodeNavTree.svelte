@@ -87,6 +87,21 @@
 	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import DeviceRunMode from "./DeviceRunMode.svelte";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
+	import CloudCreateButton from "./CloudCreateButton.svelte";
+	import CloudNotices from "./CloudNotices.svelte";
+	import CloudEnvironmentCard from "./CloudEnvironmentCard.svelte";
+	import CloudEnvironmentUpdate from "./CloudEnvironmentUpdate.svelte";
+	import CloudEnvironmentStatus from "./CloudEnvironmentStatus.svelte";
+	import CloudEnvironmentPanels from "./CloudEnvironmentPanels.svelte";
+	import {
+		cloud,
+		cloudFor,
+		startCloud,
+		stopCloud,
+		useCloudPoll,
+	} from "$lib/stores/cloudEnvironments.svelte";
+	import IconPlay from "~icons/carbon/play-filled-alt";
+	import IconStop from "~icons/carbon/stop-filled-alt";
 	import PermissionsDialog from "./PermissionsDialog.svelte";
 	import { stepOf } from "$lib/types/machineProtocol";
 	import MachineProfilesDialog from "./MachineProfilesDialog.svelte";
@@ -388,6 +403,7 @@
 	});
 	onMount(() => {
 		const stopDevicePoll = useCodeDevicePoll();
+		const stopCloudPoll = useCloudPoll();
 		void refreshTrees({ ifStale: true });
 		const stopTreePoll = visibleInterval(() => void refreshTrees(), TREE_POLL_MS);
 		const onFocus = () => {
@@ -397,12 +413,30 @@
 		window.addEventListener("focus", onFocus);
 		return () => {
 			stopDevicePoll();
+			stopCloudPoll();
 			stopTreePoll();
 			window.removeEventListener("focus", onFocus);
 		};
 	});
 
 	let actionFailure = $state<string | null>(null);
+
+	// Cloud environments (ADR 0130). An environment with a machine row is that row (state and actions
+	// under it); one without — being made, never paired, failed — is a card above the list.
+	const cloudRowIds = $derived(
+		new Set(
+			codeDeviceList.devices.flatMap((d) => (d.cloudEnvironmentId ? [d.cloudEnvironmentId] : []))
+		)
+	);
+	const cloudCards = $derived(cloud.environments.filter((e) => !cloudRowIds.has(e.id)));
+	/** A create still waiting on the server shows its own card until the server's row stands in for it. */
+	const pendingCard = $derived(
+		cloud.pending.length > 0 && !cloudCards.some((e) => e.state === "starting")
+			? cloud.pending[0]
+			: null
+	);
+	/** The cloud environment whose rename or delete form is open under its row. */
+	let cloudPanel = $state<{ id: string; kind: "rename" | "delete" } | null>(null);
 
 	async function handleConfirm(id: string) {
 		try {
@@ -524,15 +558,25 @@
 		<span class="text-xs font-semibold text-gray-400 dark:text-gray-500"
 			>{m["code.nav.devices"]()}</span
 		>
-		<button
-			class="flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
-			title={m["code.nav.pair_title"]()}
-			onclick={() => (pairingOpen = true)}
-		>
-			<IconAdd class="size-3.5" />
-			{m["code.nav.pair"]()}
-		</button>
+		<div class="flex flex-wrap items-center justify-end gap-x-0.5">
+			<button
+				class="flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+				title={m["code.nav.pair_title"]()}
+				onclick={() => (pairingOpen = true)}
+			>
+				<IconAdd class="size-3.5" />
+				{m["code.nav.pair"]()}
+			</button>
+			<CloudCreateButton />
+		</div>
 	</div>
+	<CloudNotices />
+	{#each cloudCards as env (env.id)}
+		<CloudEnvironmentCard {env} />
+	{/each}
+	{#if pendingCard}
+		<CloudEnvironmentCard env={null} pendingName={pendingCard.name} />
+	{/if}
 
 	{#if actionFailure}
 		<div
@@ -563,6 +607,7 @@
 				<IconAdd class="size-4" />
 				{m["code.nav.pair_device"]()}
 			</button>
+			<CloudCreateButton variant="empty" />
 		</div>
 	{:else}
 		{#if hasSubagents}
@@ -588,15 +633,40 @@
 			{@const deviceExpanded = isDeviceExpanded(device.id)}
 			{@const isDead = device.reenroll === "revoked"}
 			{@const online = device.online !== false}
-			{@const offline = device.status === "paired" && !isDead && !online}
+			{@const cloudEnv = cloudFor(device.cloudEnvironmentId)}
+			{@const offline = device.status === "paired" && !isDead && !online && !cloudEnv}
 			{@const expired = device.credentialState === "expired"}
 			{@const deviceMenu = `d:${device.id}`}
-			{@const dotLabel = expired
-				? m["code.nav.credential_expired"]()
-				: online
-					? m["code.nav.connected"]()
-					: m["code.nav.not_connected"]()}
+			<!-- A cloud environment's dot is its own state (the machine link can outlive a stopped
+			     container for a moment, and says nothing of one that is coming up): ready green,
+			     starting amber and pulsing, stopped grey, failed red. -->
+			{@const dotState = cloudEnv
+				? cloudEnv.state === "ready"
+					? "online"
+					: cloudEnv.state === "starting"
+						? "starting"
+						: cloudEnv.state === "failed"
+							? "failed"
+							: "offline"
+				: expired
+					? "expired"
+					: online
+						? "online"
+						: "offline"}
+			{@const dotLabel =
+				dotState === "starting"
+					? m["code.cloud.state_starting"]()
+					: dotState === "failed"
+						? m["code.cloud.error_unknown"]()
+						: cloudEnv && dotState === "offline"
+							? m["code.cloud.state_stopped"]()
+							: expired
+								? m["code.nav.credential_expired"]()
+								: online
+									? m["code.nav.connected"]()
+									: m["code.nav.not_connected"]()}
 			{@const offlineAge = formatCompactAge(device.lastSeenAt)}
+			{@const cloudBusy = cloudEnv ? cloud.busy[cloudEnv.id] : undefined}
 			<!-- The pb separates one machine's group from the next, now that
 			     the gutter under the machine row is gone. -->
 			<div class="pb-2">
@@ -654,12 +724,14 @@
 								aria-label={dotLabel}
 								title={dotLabel}
 								data-testid="device-status"
-								data-status={expired ? "expired" : online ? "online" : "offline"}
-								class="size-2 shrink-0 rounded-full {expired
+								data-status={dotState}
+								class="size-2 shrink-0 rounded-full {dotState === 'expired' || dotState === 'failed'
 									? 'bg-red-500'
-									: online
-										? 'bg-green-500'
-										: 'border border-gray-400 dark:border-gray-500'}"
+									: dotState === 'starting'
+										? 'animate-pulse bg-amber-500'
+										: dotState === 'online'
+											? 'bg-green-500'
+											: 'border border-gray-400 dark:border-gray-500'}"
 							></span>
 							<span class="min-w-0 flex-1 truncate">{device.name}</span>
 							{#if offline}
@@ -722,6 +794,11 @@
 							</DropdownMenu.Item>
 						</RowMenu>
 					{:else}
+						{#if device.cloudEnvironmentId}
+							<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="cloud-badge">
+								{m["code.cloud.badge"]()}
+							</span>
+						{/if}
 						{#if expired}
 							<span class="{s.PILL} {s.PILL_TONES.bad}" title={m["code.nav.credential_title"]()}>
 								{m["code.nav.credential_expired"]()}
@@ -780,16 +857,69 @@
 								{#if device.neverReview}<IconCheck class="size-4" />{/if}
 							</DropdownMenu.CheckboxItem>
 							<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
-							<DropdownMenu.Item
-								class={MENU_ITEM_DANGER}
-								onSelect={() => (confirmRequest = { kind: "device", device })}
-							>
-								<IconTrash class="size-4 opacity-90 dark:opacity-80" />
-								{m["code.nav.remove"]()}
-							</DropdownMenu.Item>
+							{#if cloudEnv}
+								<!-- A cloud environment: its own lifecycle. Delete replaces Remove (it
+								     removes the machine and the environment together). -->
+								{#if cloudEnv.state === "stopped"}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										disabled={!!cloudBusy || cloudEnv.note !== null}
+										data-testid="cloud-menu-start"
+										onSelect={() => void startCloud(cloudEnv.id)}
+									>
+										<IconPlay class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.cloud.start"]()}
+									</DropdownMenu.Item>
+								{:else}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										disabled={!!cloudBusy}
+										data-testid="cloud-menu-stop"
+										onSelect={() => void stopCloud(cloudEnv.id)}
+									>
+										<IconStop class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.cloud.stop"]()}
+									</DropdownMenu.Item>
+								{/if}
+								<DropdownMenu.Item
+									class={MENU_ITEM}
+									data-testid="cloud-menu-rename"
+									onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "rename" })}
+								>
+									<IconEdit class="size-4 opacity-90 dark:opacity-80" />
+									{m["code.cloud.rename"]()}
+								</DropdownMenu.Item>
+								<DropdownMenu.Item
+									class={MENU_ITEM_DANGER}
+									disabled={!!cloudBusy}
+									data-testid="cloud-menu-delete"
+									onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
+								>
+									<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+									{m["code.cloud.delete"]()}
+								</DropdownMenu.Item>
+							{:else}
+								<DropdownMenu.Item
+									class={MENU_ITEM_DANGER}
+									onSelect={() => (confirmRequest = { kind: "device", device })}
+								>
+									<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+									{m["code.nav.remove"]()}
+								</DropdownMenu.Item>
+							{/if}
 						</RowMenu>
 					{/if}
 				</div>
+				{#if cloudEnv}
+					<CloudEnvironmentStatus env={cloudEnv} />
+					{#if cloudPanel?.id === cloudEnv.id}
+						<CloudEnvironmentPanels
+							env={cloudEnv}
+							kind={cloudPanel.kind}
+							onclose={() => (cloudPanel = null)}
+						/>
+					{/if}
+				{/if}
 				{#if device.reenroll}
 					<div
 						class="mb-1.5 ml-7 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
@@ -811,8 +941,13 @@
 					</div>
 				{/if}
 				{#if device.status === "paired" && !isDead}
-					<DeviceRunMode {device} />
-					<DeviceUpgrade {device} origin={publicConfig.origin} />
+					{#if cloudEnv}
+						<!-- Not the install-it-yourself cards: its galopin is the hosted image's. -->
+						<CloudEnvironmentUpdate env={cloudEnv} agentVersion={device.agentVersion} />
+					{:else}
+						<DeviceRunMode {device} />
+						<DeviceUpgrade {device} origin={publicConfig.origin} />
+					{/if}
 				{/if}
 				{#if device.status === "paired" && !isDead && deviceExpanded}
 					<!-- No gutter here: the machine row is the group's heading and

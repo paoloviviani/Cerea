@@ -6,7 +6,7 @@ import (
 	"galopin/internal/mcpserve"
 )
 
-// The tools the MCP server offers: the same ten as the opencode route, with
+// The tools the MCP server offers: the same set as the opencode route, with
 // the same argument names and limits (the handlers parse and refuse; the
 // schemas here only tell the model the shape). Descriptions are kept in step
 // with internal/backend/opencode/tools.go by hand.
@@ -64,6 +64,12 @@ var mcpTools = []mcpserve.Tool{
 			"Between you and a session you spawned (either way) it needs no card; any other session asks the person unless this machine's rules allow it. Not for your own subagents or yourself. Limits apply (hops, rate).",
 		Schema: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","description":"The target session id, from session_list; <computerId>:<sessionId> for a session on another computer (always asks the person; the text arrives marked as a peer's)."},` +
 			`"text":{"type":"string","description":"The message."}},"required":["target","text"]}`),
+	},
+	{
+		Name:        "session_cleanup",
+		Description: "Stop and delete sessions YOU started (session_spawn, session_committee) and anything they started in turn, once their work is done and reported, so nothing is left running or cluttering the person's list. IRREVERSIBLE: a running turn is stopped, then the session and its transcript are deleted (leaves first, the target last). It needs no card inside your own spawn tree and is refused anywhere else: never yourself, your spawner, a sibling's session or any session you did not start. Delete only when you no longer need the session and its result has reached you. It does not reach sessions on another computer: those are named in the answer to clean up there. The answer lists what was stopped and deleted and what failed. Not available in Plan.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","description":"The session id to clean up, from session_list or the id session_spawn returned: a session you started, or one started below it."},` +
+			`"cascade":{"type":"boolean","description":"Default true: also clean up what the target started. false refuses when it started any."}},"required":["target"]}`),
 	},
 	{
 		Name:        "connector_list",

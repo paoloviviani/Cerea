@@ -1522,6 +1522,104 @@ func TestAgentToolsIntegration(t *testing.T) {
 			t.Errorf("report:false still reported")
 		}
 	})
+
+	t.Run("cleanup: a busy delegate is stopped and deleted with no card; a stranger and a machine deny are refused", func(t *testing.T) {
+		hub.setApprove(approveAll)
+		caller := newSession(ws1, "it-caller-cl", "")
+		stranger := newSession(ws1, "it-stranger-cl", "")
+		// The delegate's first turn is slow, so it is still running when the
+		// cleanup arrives.
+		slowRoute("child-cl first prompt")
+		route("trigger-spawn-cl", "session_spawn", spawnArgs("it-child-cl", "child-cl first prompt", "inherit"))
+		route("trigger-clean-stranger", "session_cleanup", mustJSON2(map[string]any{"target": stranger.ID}))
+		publish()
+		mark := hub.mark()
+		prompt(caller, ws1, "trigger-spawn-cl")
+		hub.toolDone(t, mark, caller.ID, "session_spawn")
+		hub.waitIdle(t, mark, caller.ID)
+		kids := allTitled("it-child-cl")
+		if len(kids) != 1 {
+			t.Fatalf("child sessions = %d, want 1", len(kids))
+		}
+		kidID := kids[0].ID
+
+		// A session the caller did not start: refused, nothing touched, no card.
+		mark = hub.mark()
+		prompt(caller, ws1, "trigger-clean-stranger")
+		part := hub.toolDone(t, mark, caller.ID, "session_cleanup")
+		if part.ToolStatus != backend.ToolFailed || !strings.Contains(part.ToolError, "not in your spawn tree") {
+			t.Fatalf("cleanup of a stranger = %s / %q / %q", part.ToolStatus, part.Output, part.ToolError)
+		}
+		hub.waitIdle(t, mark, caller.ID)
+		if len(allTitled("it-stranger-cl")) != 1 {
+			t.Fatal("a refused cleanup deleted the stranger")
+		}
+
+		// Its own busy delegate: stopped, deleted, marker gone, no card.
+		route("trigger-clean-kid", "session_cleanup", mustJSON2(map[string]any{"target": kidID}))
+		publish()
+		wasBusy := false
+		if st, _ := mat.Status(kidID); st == backend.StatusIdle {
+			t.Logf("the delegate was already idle; the stop path is covered by the unit tests")
+		} else {
+			wasBusy = true
+		}
+		mark = hub.mark()
+		prompt(caller, ws1, "trigger-clean-kid")
+		part = hub.toolDone(t, mark, caller.ID, "session_cleanup")
+		if part.ToolStatus != backend.ToolCompleted || !strings.Contains(part.Output, `"deleted":1`) {
+			t.Fatalf("cleanup = %s / %q / %q", part.ToolStatus, part.Output, part.ToolError)
+		}
+		if wasBusy && !strings.Contains(part.Output, `"stopped":1`) {
+			t.Errorf("a running delegate was not reported as stopped: %q", part.Output)
+		}
+		for _, a := range hub.asks(mark, caller.ID) {
+			t.Errorf("a cleanup inside the spawn tree raised a card: %+v", a)
+		}
+		if got := allTitled("it-child-cl"); len(got) != 0 {
+			t.Fatalf("the delegate is still listed: %+v", got)
+		}
+		if _, ok := oc.SpawnMarks()[kidID]; ok {
+			t.Error("the deleted delegate's spawn marker survived")
+		}
+		var allowed, done bool
+		for _, r := range auditRows() {
+			if r["tool"] == "session_cleanup" && r["from"] == caller.ID && r["to"] == kidID {
+				allowed = allowed || r["decision"] == "allow"
+				done = done || r["decision"] == "done"
+			}
+		}
+		if !allowed || !done {
+			t.Errorf("audit rows for the cleanup: allow %v done %v: %v", allowed, done, auditRows())
+		}
+		hub.waitIdle(t, mark, caller.ID)
+
+		// The owner's local deny of the agents class refuses it, in the tree too.
+		caller2 := newSession(ws1, "it-caller-cl2", "")
+		route("trigger-spawn-cl2", "session_spawn", spawnArgs("it-child-cl2", "child-cl2 first prompt", "inherit"))
+		publish()
+		mark = hub.mark()
+		prompt(caller2, ws1, "trigger-spawn-cl2")
+		hub.toolDone(t, mark, caller2.ID, "session_spawn")
+		hub.waitIdle(t, mark, caller2.ID)
+		kids = allTitled("it-child-cl2")
+		if len(kids) != 1 {
+			t.Fatalf("child sessions = %d, want 1", len(kids))
+		}
+		route("trigger-clean-kid2", "session_cleanup", mustJSON2(map[string]any{"target": kids[0].ID}))
+		publish()
+		setMachineRules(map[string]permrules.Action{"session_spawn": permrules.Deny})
+		defer setMachineRules(nil)
+		mark = hub.mark()
+		prompt(caller2, ws1, "trigger-clean-kid2")
+		part = hub.toolDone(t, mark, caller2.ID, "session_cleanup")
+		if part.ToolStatus != backend.ToolFailed {
+			t.Fatalf("cleanup under a machine deny = %s / %q", part.ToolStatus, part.Output)
+		}
+		if len(allTitled("it-child-cl2")) != 1 {
+			t.Fatal("the delegate was deleted under a machine deny")
+		}
+	})
 }
 
 func mustJSON2(v any) string {

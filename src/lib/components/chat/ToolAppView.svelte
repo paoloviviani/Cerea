@@ -6,7 +6,7 @@
 	import McpAppFrame from "./McpAppFrame.svelte";
 
 	/**
-	 * The MCP App page a tool call linked to (docs/dev/adr-mcp-apps.md), as its own block under the tool
+	 * The MCP App page a tool call linked to (ADR 0132), as its own block under the tool
 	 * row. It is the result the user asked for, so it does not depend on the row being open, or on the
 	 * row being visible at all (a run of rows folded into a summary shows it too). Only in a
 	 * conversation: a shared link has no way to read the stored page and keeps the text result.

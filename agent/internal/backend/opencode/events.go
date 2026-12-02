@@ -281,6 +281,16 @@ func (b *Backend) translateEvent(directory, typ string, props map[string]any) []
 		}
 		return []backend.BackendEvent{wrap(sessionID, backend.Event{Kind: backend.EventStatus, Status: s, Retry: retry})}
 
+	case queueFrame:
+		// opencode holds a prompt steered into a running turn in its inbox: show it as waiting
+		// (under the clientMessageId it was sent with) until the engine takes it.
+		w, _ := props["waiting"].([]waitingPrompt)
+		queued := make([]backend.QueuedPrompt, 0, len(w))
+		for _, p := range w {
+			queued = append(queued, backend.QueuedPrompt{ID: b.queuedID(p.inboxID), Text: p.text, Files: p.files})
+		}
+		return []backend.BackendEvent{wrap(sessionID, backend.Event{Kind: backend.EventQueue, Queued: queued})}
+
 	case "session.idle":
 		b.diffs.EndTurn(sessionID)
 		return []backend.BackendEvent{wrap(sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})}

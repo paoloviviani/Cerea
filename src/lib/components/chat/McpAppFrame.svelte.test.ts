@@ -6,7 +6,7 @@ import { setTheme } from "$lib/switchTheme";
 import type { McpAppSnapshot } from "$lib/utils/mcpApp";
 
 /**
- * The host side of an MCP App (docs/dev/adr-mcp-apps.md): the iframe's sandbox, the CSP in its
+ * The host side of an MCP App (ADR 0132): the iframe's sandbox, the CSP in its
  * document, and the official bridge answering a page that speaks the protocol. The "page" here is a
  * few lines of inline script that does what an app's SDK does (`ui/initialize`, then `initialized`) and
  * relays everything the host sends back to this window, where the tests read it.

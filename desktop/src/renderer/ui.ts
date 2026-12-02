@@ -22,6 +22,21 @@ let state: AppState | undefined;
 let candidate: ServerInfo | undefined;
 let switchCandidate: ServerInfo | undefined;
 
+/** The host of the active tab when it is a web page (what "Clear data for this site" acts on), else null. */
+function activeSiteHost(b: AppState["browser"]): string | null {
+	const t = b.tabs.find((x) => x.active);
+	if (!t) return null;
+	try {
+		const u = new URL(t.url);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+		return u.hostname.replace(/^\[|\]$/g, "").toLowerCase() || null;
+	} catch {
+		return null;
+	}
+}
+/** The host the open "Clear data" confirmation names, if one is open. */
+let clearing: string | null = null;
+
 function show(el: HTMLElement, on: boolean) {
 	el.hidden = !on;
 }
@@ -140,6 +155,15 @@ function render() {
 	// A tab that is off to the side of a long strip scrolls into view.
 	tabs.querySelector(".tab.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
 	markTabOverflow(tabs);
+	// "Clear data for this site": acts on the active web page's site; the confirmation closes when
+	// that page is gone or has moved to another site.
+	const siteHost = activeSiteHost(b);
+	$<HTMLButtonElement>("nav-clear").disabled = !siteHost;
+	if (clearing && clearing !== siteHost) clearing = null;
+	show($("clear-confirm"), clearing !== null);
+	if (clearing)
+		$("clear-text").textContent =
+			`Clear cookies and stored data for ${clearing.replace(/^www\./, "")} in this profile? You'll be signed out of it.`;
 	// No pages: say what this area is for, and nothing to go back or forward to.
 	show($("browser-empty"), b.tabs.length === 0);
 	for (const id of ["nav-back", "nav-forward", "nav-reload"])
@@ -543,6 +567,23 @@ function wire() {
 	$("nav-back").onclick = () => void call("browser:nav", { action: "back" });
 	$("nav-forward").onclick = () => void call("browser:nav", { action: "forward" });
 	$("nav-reload").onclick = () => void call("browser:nav", { action: "reload" });
+	$("nav-clear").onclick = () => {
+		const st = state;
+		clearing = st ? activeSiteHost(st.browser) : null;
+		if (st) render();
+		if (clearing) $("clear-yes").focus();
+	};
+	$("clear-no").onclick = () => {
+		clearing = null;
+		if (state) render();
+		$("nav-clear").focus();
+	};
+	$("clear-yes").onclick = () => {
+		const host = clearing;
+		clearing = null;
+		if (state) render();
+		if (host) void call("browser:clear-site", { host }).catch((err) => log(`clear: ${msg(err)}`));
+	};
 	$("panel-note-dismiss").onclick = () => void call("panel:note-dismiss");
 	$("page-reload").onclick = () => void call("browser:nav", { action: "reload" });
 	$("browser-form").onsubmit = (e) => {

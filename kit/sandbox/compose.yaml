@@ -15,8 +15,10 @@
 
 name: ${COMPOSE_PROJECT_NAME:-cerea-sandbox}
 
-x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox:${CEREA_VERSION:-0.68.0}}
-x-sandbox-exec-image: &sandbox-exec-image ${SANDBOX_EXEC_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox-python:${CEREA_VERSION:-0.68.0}}
+x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox:${CEREA_VERSION:-0.69.1}}
+x-sandbox-exec-image: &sandbox-exec-image ${SANDBOX_EXEC_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox-python:${CEREA_VERSION:-0.69.1}}
+# The cloud environments image (ADR 0130); used only when SANDBOX_MACHINES_ENABLED=true.
+x-sandbox-machine-image: &sandbox-machine-image ${SANDBOX_MACHINE_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/galopin-hosted:${CEREA_VERSION:-0.69.1}}
 
 services:
   sandbox-socket-proxy:
@@ -33,6 +35,14 @@ services:
       SANDBOX_EXEC_MAX_CPUS: ${SANDBOX_EXEC_MAX_CPUS:-}
       SANDBOX_EXEC_MAX_MEMORY_MB: ${SANDBOX_EXEC_MAX_MEMORY_MB:-}
       SANDBOX_EXEC_MAX_PIDS: ${SANDBOX_EXEC_MAX_PIDS:-}
+      SANDBOX_MACHINES_ENABLED: ${SANDBOX_MACHINES_ENABLED:-}
+      SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
+      SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea-sandbox}_sandbox-machines
+      SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128
+      SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
+      SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
+      SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
+      SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
       SANDBOX_DOCKER_SOCKET: /var/run/docker.sock
     volumes:
       - ${SANDBOX_DOCKER_SOCKET_HOST:-/var/run/docker.sock}:/var/run/docker.sock
@@ -93,6 +103,17 @@ services:
       SANDBOX_MAX_FILE_BYTES: ${SANDBOX_MAX_FILE_BYTES:-}
       SANDBOX_MAX_INFLIGHT: ${SANDBOX_MAX_INFLIGHT:-}
       SANDBOX_MAX_FILE_TRANSFERS: ${SANDBOX_MAX_FILE_TRANSFERS:-}
+      SANDBOX_MACHINE_IMAGE: *sandbox-machine-image
+      SANDBOX_MACHINES_NETWORK: ${COMPOSE_PROJECT_NAME:-cerea-sandbox}_sandbox-machines
+      SANDBOX_EGRESS_PROXY_URL: http://${SANDBOX_EGRESS_IP:-172.29.240.2}:3128
+      SANDBOX_MACHINE_MEMORY_MB: ${SANDBOX_MACHINE_MEMORY_MB:-}
+      SANDBOX_MACHINE_CPUS: ${SANDBOX_MACHINE_CPUS:-}
+      SANDBOX_MACHINE_PIDS: ${SANDBOX_MACHINE_PIDS:-}
+      SANDBOX_MACHINE_DISK_MB: ${SANDBOX_MACHINE_DISK_MB:-}
+      SANDBOX_MACHINE_SHM_MB: ${SANDBOX_MACHINE_SHM_MB:-}
+      SANDBOX_MACHINE_IDLE_MINUTES: ${SANDBOX_MACHINE_IDLE_MINUTES:-}
+      SANDBOX_MACHINES_MAX: ${SANDBOX_MACHINES_MAX:-}
+      SANDBOX_MACHINES_PER_USER: ${SANDBOX_MACHINES_PER_USER:-}
     volumes:
       - sandbox-audit:/var/lib/sandbox
     # `docker` is internal (the socket proxy's own); `default` carries the published port.
@@ -114,9 +135,49 @@ services:
       retries: 5
       start_period: 10s
 
+  # The only way out of a cloud environment (ADR 0130). Hosted machines sit on `sandbox-machines`, an
+  # internal network, and this proxy is its only other member. It answers only for a destination on its
+  # allow-list: SANDBOX_EGRESS_ALWAYS (the chat's own address and the gateway, as the machines should
+  # reach them: host:port, required with machines on) and SANDBOX_EGRESS_ALLOW (registries and git
+  # hosts you choose, empty unless set). `default` gives it the route out.
+  sandbox-egress:
+    image: *sandbox-image
+    pull_policy: ${SANDBOX_PULL_POLICY:-missing}
+    command: ["node", "src/egress-proxy/main.ts"]
+    restart: unless-stopped
+    environment:
+      SANDBOX_EGRESS_ALWAYS: ${SANDBOX_EGRESS_ALWAYS:-}
+      SANDBOX_EGRESS_ALLOW: ${SANDBOX_EGRESS_ALLOW:-}
+    # A fixed address on the machines network: gVisor does not run Docker's embedded DNS (127.0.0.11),
+    # so a hosted machine reaches its proxy by address, never by name.
+    networks:
+      sandbox-machines:
+        ipv4_address: ${SANDBOX_EGRESS_IP:-172.29.240.2}
+      default:
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${SANDBOX_EGRESS_MEM_LIMIT:-128m}
+    cpus: ${SANDBOX_EGRESS_CPUS:-0.25}
+    pids_limit: ${SANDBOX_EGRESS_PIDS:-128}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3128,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
 volumes:
   sandbox-audit:
 
 networks:
   docker:
     internal: true
+  # Where hosted machines live: no route out; the egress proxy is the only other member.
+  sandbox-machines:
+    name: ${COMPOSE_PROJECT_NAME:-cerea-sandbox}_sandbox-machines
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SANDBOX_MACHINES_SUBNET:-172.29.240.0/24}

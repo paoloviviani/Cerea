@@ -13,7 +13,7 @@ export function mcpClientCapabilities(kind: McpClientKind): ClientCapabilities {
 	if (CLIENT_INFO[kind].elicits && isElicitationEnabled()) {
 		capabilities.elicitation = { form: {}, url: {} };
 	}
-	// MCP Apps: the chat renders a tool's `ui://` page (docs/dev/adr-mcp-apps.md), so a server may
+	// MCP Apps: the chat renders a tool's `ui://` page (ADR 0132), so a server may
 	// offer UI-enabled tools. Declared here and only for a client that has a chat behind it.
 	if (CLIENT_INFO[kind].apps) {
 		capabilities.extensions = { [MCP_APP_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME] } };

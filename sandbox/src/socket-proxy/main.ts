@@ -38,13 +38,44 @@ if (!(maxMemoryMb > 0) || !(maxPids > 0)) {
 	});
 	process.exit(2);
 }
+// Class P (hosted machines): the proxy allows them only when the operator turned them on, for
+// the one machine image, on the one internal network, within the machine ceilings. There is no
+// runtime setting for them: the policy compares against the literal runsc.
+const machinesOn = (process.env.SANDBOX_MACHINES_ENABLED ?? "").trim().toLowerCase() === "true";
+const machineImage = (process.env.SANDBOX_MACHINE_IMAGE ?? "").trim();
+const machineNetwork = (
+	process.env.SANDBOX_MACHINES_NETWORK ?? `${instance}_sandbox-machines`
+).trim();
+const machineEgressProxy = (
+	process.env.SANDBOX_EGRESS_PROXY_URL ?? "http://sandbox-egress:3128"
+).trim();
+if (machinesOn && !machineImage) {
+	logLine({
+		level: "fatal",
+		msg: "SANDBOX_MACHINES_ENABLED=true but SANDBOX_MACHINE_IMAGE is empty: the proxy would refuse every machine",
+	});
+	process.exit(2);
+}
+const machinePolicy = machinesOn
+	? {
+			machineImages: [machineImage],
+			machineNetwork,
+			machineEgressProxy,
+			machineMax: {
+				memoryMb: Number(process.env.SANDBOX_MACHINE_MEMORY_MB || 4096),
+				cpus: Number(process.env.SANDBOX_MACHINE_CPUS || 2),
+				pids: Number(process.env.SANDBOX_MACHINE_PIDS || 1024),
+				shmMb: Number(process.env.SANDBOX_MACHINE_SHM_MB || 512),
+			},
+		}
+	: {};
 const runtimes = runtime === "runc" && allowRunc ? ["runc"] : ["runsc"];
 const port = Number(process.env.SANDBOX_PROXY_PORT || 2375);
 const socketPath = process.env.SANDBOX_DOCKER_SOCKET || "/var/run/docker.sock";
 
 createProxy(
 	{ socketPath },
-	{ instance, runtimes, images, cgroupParent, maxCpus, maxMemoryMb, maxPids }
+	{ instance, runtimes, images, cgroupParent, maxCpus, maxMemoryMb, maxPids, ...machinePolicy }
 ).listen(port, "0.0.0.0", () =>
 	logLine({
 		level: "info",
@@ -54,5 +85,6 @@ createProxy(
 		runtimes,
 		images: images.length,
 		cgroupParent: cgroupParent ?? null,
+		machines: machinesOn,
 	})
 );

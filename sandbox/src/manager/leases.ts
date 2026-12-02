@@ -4,7 +4,14 @@ import type { DockerApi, ExecResult } from "./docker.ts";
 import { DockerError } from "./docker.ts";
 import type { LeaseLimits, ManagerConfig, Reservation } from "./config.ts";
 import { HttpError, logLine } from "../shared/http.ts";
-import { LABEL_INSTANCE, LABEL_LEASE, LABEL_MANAGED, isManaged } from "../shared/labels.ts";
+import {
+	KIND_MACHINE,
+	LABEL_INSTANCE,
+	LABEL_KIND,
+	LABEL_LEASE,
+	LABEL_MANAGED,
+	isManaged,
+} from "../shared/labels.ts";
 import { WORKSPACE, workspaceDir, workspacePath } from "./paths.ts";
 import { containerName, execContainerSpec, leaseReservation } from "./spec.ts";
 
@@ -174,26 +181,9 @@ export class LeaseManager {
 
 	async create(req: CreateRequest, actor = "service"): Promise<Lease> {
 		if (req.kind === "machine") {
-			this.audit.write({
-				action: "lease.create",
-				outcome: "denied",
-				kind: "machine",
-				owner: req.owner,
-				actor,
-				detail: { reason: "machines" },
-			});
-			if (!this.config.machinesEnabled) {
-				throw new HttpError(
-					403,
-					"machines_disabled",
-					"hosted machines are not enabled (SANDBOX_MACHINES_ENABLED)"
-				);
-			}
-			throw new HttpError(
-				501,
-				"machines_not_implemented",
-				"hosted machines are a later phase of ADR 0115"
-			);
+			// Hosted machines are class P: a different lifecycle, volume and runtime rule. They are
+			// made by the MachineManager (machines.ts), never as an exec lease.
+			throw new HttpError(400, "bad_kind", "kind machine is handled by the machine routes");
 		}
 		if (req.kind !== "exec")
 			throw new HttpError(400, "bad_kind", 'kind must be "exec" or "machine"');
@@ -715,6 +705,8 @@ export class LeaseManager {
 		let failed: unknown = null;
 		for (const c of found) {
 			if (!isManaged(c.Config?.Labels, this.config.instance)) continue;
+			// A hosted machine outlives the manager: the MachineManager adopts it, never this sweep.
+			if (c.Config?.Labels?.[LABEL_KIND] === KIND_MACHINE) continue;
 			try {
 				await this.docker.remove(c.Id);
 			} catch (err) {

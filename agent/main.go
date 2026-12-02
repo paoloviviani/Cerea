@@ -30,6 +30,8 @@ Usage:
 Commands:
   enroll    Run the OAuth flow, pick a billing group, write opencode.json
             and store the refresh credential.
+  cloud-enroll  Enroll a hosted (cloud) environment with the one-time code Cerea
+            minted for it, with no sign-in (ADR 0130; used by the galopin-hosted image).
   auth      Sign in again without re-enrolling ('auth login', alias 'auth
             refresh') or show the credential's state ('auth status').
   serve     Local refreshing proxy shim: opencode points its baseURL here,
@@ -75,6 +77,8 @@ func main() {
 	switch os.Args[1] {
 	case "enroll":
 		err = runEnroll(os.Args[2:])
+	case "cloud-enroll":
+		err = runCloudEnroll(os.Args[2:])
 	case "auth":
 		err = runAuth(os.Args[2:])
 	case "serve":

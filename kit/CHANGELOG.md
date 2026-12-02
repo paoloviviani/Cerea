@@ -5,6 +5,25 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## v0.69.1 — 2026-12-01
+
+v0.69.0 was tagged but never published: the new `galopin-hosted` image's smoke step ran its checks through the image's entrypoint. This release is v0.69.0's content with that workflow fixed.
+
+Pins: Cerea `0.69.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.69.1` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build: `curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download the build from this release. **On computers:** update galopin (the Upgrade button, or the usual command); this brings opencode 2.4.3 and goose 1.61.1.
+
+- **Cloud environments (off by default).** A user can create up to 3 hosted coding environments (operator setting `SANDBOX_MACHINES_PER_USER`) from the Agents panel, beside Pair: galopin with opencode and headless Chromium in a gVisor container started by the sandbox manager, with its own volume, idle stop, and network only through a deny-by-default egress proxy (`./configure --cloud-environments on`, `--cloud-egress-allow starter` for npm, PyPI and GitHub). gVisor (`runsc`) is required and never falls back. Draft ADR 0130.
+- **Browser: the agent works on slow single-page apps.** It clicks links that have no address (a project name next to an expand arrow), waits for pages to settle, reads long fields in one step, keeps what it read when it moves to another page, sees when a click only opened or closed a menu, and never reports a write as saved without proof (a success message or a re-read). The chat model gets a factual trace of the clicks.
+- **Browser: approvals only for real effects.** Cards ask for commit words (pay, send, delete…), form submits, downloads, uploads, leaving the site and unreadable elements; chevrons, menus and symbol buttons no longer ask. Draft ADR 0131.
+- **Browser: an interrupted call says why** (you stopped it, a new message, the time limit, an error, a restart) instead of "interrupted before a result was recorded".
+- **Desktop panel:** "Clear data for this site" (cookies, storage and cache of one site in this profile); the pages no longer see `Electron/` in the user agent; the sign-in hint also suggests accepting the site's cookies.
+- **Agents clean up the sessions they spawned** (`session_cleanup`: stop and delete, own spawn tree only, no card). Sessions spawned on another computer are listed, not deleted. Draft ADR 0129.
+- **Agents: a message sent while the agent works shows at once as waiting** (#391); this also fixes the waiting list for Vibe and goose.
+- **Approvals: a click on "Allow once" is no longer lost** when a turn pauses on the card.
+- **galopin: opencode picks a new port if its port is taken**, instead of failing on every restart; its error output is kept in galopin's log (secrets redacted) when it fails to start.
+- **Engines:** opencode 2.4.3, goose 1.61.1. Flaky tests C147 fixed at the cause.
+
 ## v0.68.0 — 2026-12-01
 
 Pins: Cerea `0.68.0` (chat, `cerea-documents`, `galopin`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.1`.

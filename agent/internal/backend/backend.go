@@ -299,6 +299,10 @@ type ToolHost interface {
 	// SpawnMarks is every session_spawn marker the backend remembers, by
 	// child session id (a copy).
 	SpawnMarks() map[string]SpawnedBy
+	// ForgetSpawnMarks drops the spawn markers of sessions that no longer
+	// exist (session_cleanup, ADR 0129), so nothing keeps naming them as a
+	// spawner or a delegate. Unknown ids are ignored.
+	ForgetSpawnMarks(ids ...string)
 }
 
 // MCPEndpoint is one session's galopin MCP endpoint: where the agent reaches

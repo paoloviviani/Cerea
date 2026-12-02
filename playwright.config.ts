@@ -19,6 +19,11 @@ import { defineConfig, devices } from "playwright/test";
 import { MOCK_DOCUMENTS_PORT, MOCK_DOCUMENTS_SECRET } from "./tests/mock-documents.ts";
 import { MOCK_RENDERER_PORT } from "./tests/mock-renderer-port.ts";
 import {
+	MOCK_MANAGER_ORIGIN,
+	MOCK_MANAGER_PORT,
+	MOCK_MANAGER_TOKEN,
+} from "./tests/mock-sandbox-manager.ts";
+import {
 	E2E_APP_BASE,
 	E2E_APP_ORIGIN,
 	E2E_APP_PORT,
@@ -132,6 +137,16 @@ export default defineConfig({
 			// The document service (ADR 0103), mocked: the doc_edit spec drives the chat's tool through it.
 			command: `${NODE_TS} tests/mock-documents.ts`,
 			url: `http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control/health`,
+			reuseExistingServer: !isCI,
+			timeout: 30_000,
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+		{
+			// The sandbox manager's hosted-machine routes (ADR 0130), stood in by a table: the Agents panel's
+			// cloud environments spec creates, stops, starts and deletes through the app's real API.
+			command: `${NODE_TS} tests/mock-sandbox-manager.ts`,
+			url: `http://127.0.0.1:${MOCK_MANAGER_PORT}/__control/health`,
 			reuseExistingServer: !isCI,
 			timeout: 30_000,
 			stdout: "pipe",
@@ -259,6 +274,13 @@ export default defineConfig({
 				// galopin's public downloads (`{base}/galopin/*`), filled by galopin-dist.spec.ts.
 				GALOPIN_DIST_DIR: E2E_GALOPIN_DIST_DIR,
 				ALLOW_IFRAME: "true",
+				// Cloud environments (ADR 0130): the hosted-machine routes of the mock sandbox manager. Only
+				// the Agents panel's cloud spec drives them; the manager is never asked to run code
+				// (CHAT_CODE_EXECUTION stays at its default, the browser).
+				SANDBOX: "remote",
+				SANDBOX_MANAGER_URL: MOCK_MANAGER_ORIGIN,
+				SANDBOX_MANAGER_TOKEN: MOCK_MANAGER_TOKEN,
+				SANDBOX_MACHINES_ENABLED: "true",
 				// The blob store backend under test (default GridFS): CI runs
 				// tests/blob-store.spec.ts again with these pointing at an S3 server.
 				...Object.fromEntries(

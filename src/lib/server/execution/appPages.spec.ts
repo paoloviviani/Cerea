@@ -15,7 +15,7 @@ import {
 import { createHash } from "node:crypto";
 
 /**
- * The stored page of an MCP App is the card's, not the user's (docs/dev/adr-mcp-apps.md): it has its own
+ * The stored page of an MCP App is the card's, not the user's (ADR 0132): it has its own
  * caps, is pruned by connector and address, and no file route serves it.
  */
 

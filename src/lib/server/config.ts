@@ -88,10 +88,10 @@ class ConfigManager {
 	 * and falls back to the environment, which is right for most settings and
 	 * wrong for one whose clearing must stick.
 	 */
-	getSaved(key: ConfigKey): string | undefined {
+	getSaved(key: ConfigKey | ExtraConfigKeys): string | undefined {
 		if (!this.ConfigManagerEnabled) return undefined;
 		return Object.prototype.hasOwnProperty.call(this.keysFromDB, key)
-			? this.keysFromDB[key]
+			? this.keysFromDB[key as ConfigKey]
 			: undefined;
 	}
 
@@ -110,10 +110,10 @@ class ConfigManager {
 		);
 	}
 
-	async set(key: ConfigKey, value: string) {
+	async set(key: ConfigKey | ExtraConfigKeys, value: string) {
 		if (!this.ConfigManagerEnabled) throw new Error("Config manager is disabled");
 		await this.configCollection?.updateOne({ key }, { $set: { value } }, { upsert: true });
-		this.keysFromDB[key] = value;
+		this.keysFromDB[key as ConfigKey] = value;
 		await this.updateSemaphore();
 	}
 
@@ -215,6 +215,8 @@ type ExtraConfigKeys =
 	 * the dialog falls back to the browser's own origin rather than
 	 * guessing a gateway address server-side. */
 	| "CODE_GATEWAY_ORIGIN"
+	/** The administrator's switch for cloud environments (ADR 0130): exactly "false" turns them off; never turns them on beyond the operator's SANDBOX_MACHINES_ENABLED. */
+	| "CLOUD_ENVIRONMENTS_ENABLED"
 	/** Artifact share links (ADR 0120): on unless exactly "false"; the admin toggle overrides it. */
 	| "ARTIFACT_SHARING_ENABLED"
 	/** Versions kept per artifact (C122): empty or 0 = unlimited; the admin value overrides it. */

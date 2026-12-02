@@ -173,12 +173,24 @@ automated (no faked browser identity, no stealth scripts); it tells the truth, a
 
 - When a page the task is on looks like this, the browser says so (`blocked` in its reading of the
   page, with a one-sentence hint) and the task reports it instead of trying to get round it.
-  Cerea then suggests that you **sign in to the site in the desktop app's browser panel**, or take
-  over. A login there stays in the panel's profile, so the next task is let in.
+  Cerea then suggests that you **accept the site's cookies or sign in to it in the desktop app's browser
+  panel**, or take over. The agent never clicks a cookie consent on your behalf for this: the
+  hint is for you. A login there stays in the panel's profile, so the next task is let in.
 - A human check or a security interstitial still pauses the task for you, as above.
 - The desktop app's browser panel shows a one-time note about this the first time it opens on a
   profile; **Got it** dismisses it for that profile.
 - Nothing is clicked, solved or bypassed for you. The check only reads the page.
+- **Clear data for this site** (the bin button in the panel's toolbar) is for a site that stays stuck
+  on stale or blocked state, such as old cookies or a consent that went wrong. After you confirm in
+  the panel ("Clear cookies and stored data for example.com in this profile? You'll be signed out
+  of it."), the app removes that site's cookies (including the ones it shares with its parent
+  domain, such as `.example.com`), local and session storage, IndexedDB, cache storage, service
+  workers and cached files from this profile's panel, then reloads the page. Other sites, other
+  profiles and the Cerea chat window are not touched. It is your action only: the agent has no
+  tool for it.
+- The panel's pages see the usual browser user agent with the app named (`cerea-desktop/<version>`)
+  and without the `Electron/<version>` token that some sites turn away. Nothing else about the
+  browser is changed or hidden.
 
 ### The page stays open
 

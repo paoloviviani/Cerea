@@ -671,6 +671,33 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (userId) => eraseByField(collections.codeDevices, "userId", userId),
 	},
 	{
+		name: "cloudEnvironments",
+		owner: "userId",
+		mergeRule: "delete-stray",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		// One per user (ADR 0130). The stray's environment is dropped on a merge and the target's kept;
+		// the container and its volume are the manager's, removed best-effort by `deleteCloudEnvironmentFor`.
+		merge: async (stray) => {
+			const { deleteCloudEnvironmentFor } = await import("$lib/server/code/cloud/environments");
+			return deleteCloudEnvironmentFor(stray);
+		},
+		erase: async (userId) => {
+			const { deleteCloudEnvironmentFor } = await import("$lib/server/code/cloud/environments");
+			return deleteCloudEnvironmentFor(userId);
+		},
+	},
+	{
+		name: "cloudEnvTokens",
+		owner: "userId",
+		mergeRule: "delete-stray",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: async (stray) =>
+			(await collections.cloudEnvTokens.deleteMany({ userId: stray })).deletedCount ?? 0,
+		erase: (userId) => eraseByField(collections.cloudEnvTokens, "userId", userId),
+	},
+	{
 		name: "codeAudit",
 		owner: "userId",
 		mergeRule: "reassign",

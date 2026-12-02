@@ -2,7 +2,7 @@
  * Says, truthfully, when the page the task is on refuses or degrades an anonymous automated
  * browser: Google's "unusual traffic" page, a captcha frame, Cloudflare's "Just a moment..." check,
  * an HTTP 403 or 429 on the page itself. Some sites (Google services, airlines, shops) do this to
- * every browser that is not signed in; signing in to the site in the desktop browser panel, or
+ * every browser that is not signed in; accepting the site's cookies or signing in to it in the desktop browser panel, or
  * taking over, is the user's to do, so the result carries a short hint for the model to pass on.
  *
  * Read-only by design. Nothing here clicks, solves, waits out or works around anything, and it does
@@ -27,15 +27,15 @@ export interface PageFacts {
 
 const HINTS = {
 	captcha:
-		"This page asks for a human check (a captcha). Cerea does not solve it. Suggest that the user signs in to the site in the desktop browser panel, or takes over.",
+		"This page asks for a human check (a captcha). Cerea does not solve it. Suggest that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over.",
 	"unusual-traffic":
-		"Google shows its 'unusual traffic' page: it blocks anonymous automated browsers. Suggest that the user signs in to Google in the desktop browser panel, or takes over.",
+		"Google shows its 'unusual traffic' page: it blocks anonymous automated browsers. Suggest that the user accepts Google's cookies or signs in to Google in the desktop browser panel, or takes over.",
 	interstitial:
-		"The site shows a security check ('Just a moment...') before the page. Suggest that the user completes it in the desktop browser panel, or signs in to the site there, or takes over.",
+		"The site shows a security check ('Just a moment...') before the page. Suggest that the user completes it in the desktop browser panel, or accepts the site's cookies or signs in to the site there, or takes over.",
 	"http-403":
-		"The site refused the page (HTTP 403). Some sites block anonymous automated browsers: suggest that the user signs in to the site in the desktop browser panel, or takes over.",
+		"The site refused the page (HTTP 403). Some sites block anonymous automated browsers: suggest that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over.",
 	"http-429":
-		"The site says there were too many requests (HTTP 429). Suggest waiting before trying again, or that the user signs in to the site in the desktop browser panel, or takes over.",
+		"The site says there were too many requests (HTTP 429). Suggest waiting before trying again, or that the user accepts the site's cookies or signs in to the site in the desktop browser panel, or takes over.",
 } as const;
 
 export type BlockedKind = keyof typeof HINTS;

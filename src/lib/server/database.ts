@@ -69,6 +69,7 @@ import type { CodeSessionConnectorsRow } from "$lib/types/CodeSessionConnectors"
 import type { ProjectAgentProfileRow } from "$lib/types/ProjectAgentProfileRow";
 import type { ProjectDocument } from "$lib/types/ProjectDocument";
 import type { CodeAuditEntry, CodeDevice } from "$lib/types/CodeAgent";
+import type { CloudEnvironment, CloudEnvToken } from "$lib/types/CloudEnvironment";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "$lib/types/CodeRelay";
 import { config } from "$lib/server/config";
 
@@ -311,6 +312,9 @@ export class Database {
 		// only agent state this app persists: who paired what, and whether
 		// the pairing completed.
 		const codeDevices = db.collection<CodeDevice>("codeDevices");
+		// Hosted agent environments (ADR 0130): several per user, and the access tokens handed to them.
+		const cloudEnvironments = db.collection<CloudEnvironment>("cloudEnvironments");
+		const cloudEnvTokens = db.collection<CloudEnvToken>("cloudEnvTokens");
 		// What people did through /code's machine powers (ADR 0090): the
 		// explorer's raw reads and refusals, later terminals and writes.
 		// Never content. Kept 90 days.
@@ -388,6 +392,8 @@ export class Database {
 			withheldDownloadTokens,
 			localConnectorOauth,
 			codeDevices,
+			cloudEnvironments,
+			cloudEnvTokens,
 			codeAudit,
 			codeRelayTickets,
 			codeRelayLedger,
@@ -445,6 +451,8 @@ export class Database {
 			withheldDownloadTokens,
 			localConnectorOauth,
 			codeDevices,
+			cloudEnvironments,
+			cloudEnvTokens,
 			codeAudit,
 			codeRelayTickets,
 			codeRelayLedger,
@@ -1200,6 +1208,30 @@ export class Database {
 		codeDevices
 			.createIndex({ userId: 1, machineId: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating unique index for codeDevices by machineId"));
+
+		// Several cloud environments per user, each in its own slot (unique per user, so the per-user
+		// limit holds under a race); the one-time code and the credential are found by hash.
+		cloudEnvironments
+			.createIndex({ userId: 1, createdAt: 1 })
+			.catch((e) => logger.error(e, "Error creating index for cloudEnvironments by userId"));
+		cloudEnvironments
+			.createIndex(
+				{ userId: 1, slot: 1 },
+				{ unique: true, partialFilterExpression: { slot: { $exists: true } } }
+			)
+			.catch((e) => logger.error(e, "Error creating unique slot index for cloudEnvironments"));
+		cloudEnvironments
+			.createIndex({ "enrolment.codeHash": 1 }, { sparse: true })
+			.catch((e) => logger.error(e, "Error creating index for cloudEnvironments by code"));
+		cloudEnvTokens
+			.createIndex({ tokenHash: 1, environmentId: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for cloudEnvTokens by hash"));
+		cloudEnvTokens
+			.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
+			.catch((e) => logger.error(e, "Error creating TTL index for cloudEnvTokens"));
+		cloudEnvTokens
+			.createIndex({ environmentId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for cloudEnvTokens by environment"));
 
 		await blobStore.ensureIndexes();
 	}

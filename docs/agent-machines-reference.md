@@ -50,7 +50,7 @@ option, and the list of computers waiting for confirmation, work the same.
 | Control                                        | What it adds to the printed command                                                                                                                                                                                                                                                                | Default | Use it when                                                                                                                |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
 | **Use a project's own opencode setup** (amber) | `--allow-project-config`                                                                                                                                                                                                                                                                           | off     | the computer opens repositories you trust, and you want their own opencode setup to load                                   |
-| **Install opencode**                           | the served installer fetches the opencode release galopin is tested against (2.4.1) from opencode's GitHub releases and checks its sha256 against the one recorded in the Cerea repository before installing it into `~/.opencode/bin` (`install.sh \| sh -s -- --with-opencode`), before `enroll` | off     | the computer is fresh and does not have opencode (the agent runs it as its coding engine); leave it off if it is installed |
+| **Install opencode**                           | the served installer fetches the opencode release galopin is tested against (2.4.3) from opencode's GitHub releases and checks its sha256 against the one recorded in the Cerea repository before installing it into `~/.opencode/bin` (`install.sh \| sh -s -- --with-opencode`), before `enroll` | off     | the computer is fresh and does not have opencode (the agent runs it as its coding engine); leave it off if it is installed |
 
 **The computer has no limits of its own** (ADR 0109). What a session may do is its Plan · Ask · Allow · Auto word in the composer (and, for Auto, the rows in Workspace → Agents; with no decision model the Reviewer choice is disabled and the sheet says "Auto: no reviewer decision model defined, falling back to Ask"), plus a fixed floor in galopin. The dialog prints no limit flag; `enroll` still accepts the retired `--limit`, `--permission-max` and `--permission-rule` for one more release, ignores them and warns.
 
@@ -1074,10 +1074,11 @@ sets the rest explicitly).
 ### Sessions that talk to sessions
 
 A session's model can start another session on the same computer (`session_spawn`),
-send a message to one (`session_send`) or read what one has said (`session_read`).
+send a message to one (`session_send`), read what one has said (`session_read`) or
+clean up the ones it started (`session_cleanup`).
 All are on by default and turned off
 with `--no-agent-tools` at enroll (or `galopin policy set --no-agent-tools`
-later), which installs no tool into the backend at all. There are four of them (`session_profiles` and `session_committee` are described under [Delegate profiles](#delegate-profiles) and [Recipes and the committee](#recipes-and-the-committee)):
+later), which installs no tool into the backend at all. There are five of them (`session_profiles` and `session_committee` are described under [Delegate profiles](#delegate-profiles) and [Recipes and the committee](#recipes-and-the-committee)):
 
 - `session_list` reads the computer's sessions and needs no approval.
 - `session_read` returns another session's most recent **user and assistant
@@ -1092,6 +1093,19 @@ later), which installs no tool into the backend at all. There are four of them (
 - `session_send` sends a message to an existing session. Its card shows the
   **target** session, the **full message** and the **hop** (how many agent
   sends deep this chain is).
+- `session_cleanup` **stops and deletes** a session the calling session started,
+  and by default every session that one started in turn (leaves first, the target
+  last). It cannot be undone: a running turn is stopped, then the session and its
+  transcript are deleted, because the engines have no archive. It raises **no
+  card** inside the caller's own spawn tree, and refuses everything else: the
+  calling session itself, the session that started it, a sibling's session, any
+  session you started yourself, and any session another computer started. Plan
+  refuses it, and so does a local `--deny agents`. Its answer lists what was
+  stopped and deleted and what failed (a session whose own delegate could not
+  be cleaned up is left in place, so asking again finishes the job), and the
+  transcript shows a "Cleaned up" card with the same list. A session an agent
+  started on **another computer** is not touched (the relay carries no delete): the
+  answer names it as "not cleaned up from here; clean it up there".
 
 Whether a spawn or send asks is decided from the asking session's **effective
 rules as galopin composes them** (the agent's, then the session's: the computer's
@@ -1192,7 +1206,11 @@ marked as coming from another agent session, and the target's transcript shows
 it as a distinct "From agent" bubble with a link back to the sender. The same
 steering applies to your own messages: with a turn running, the composer's
 **Send** sits beside **Stop** (its chevron is stop-and-send), and slash
-commands are still refused mid-turn.
+commands are still refused mid-turn. A steering message you send does not vanish
+while the agent finishes its step: it shows above the composer as **Waiting for the
+agent to finish**, with a cancel button, and becomes a normal message in the
+transcript the moment the agent takes it. Cancelling it before then withdraws it
+for good; a reload keeps it listed.
 
 What this means, plainly: where a computer's rules allow `session_send` (or a
 session was granted it), a
@@ -1343,7 +1361,7 @@ that merit that.
 ### Coordination tools over MCP
 
 opencode gets galopin's coordination tools (`session_list`, `session_read`,
-`session_spawn`, `session_send`, `session_profiles`, `session_committee` and the
+`session_spawn`, `session_send`, `session_cleanup`, `session_profiles`, `session_committee` and the
 `schedule_*` tools) as custom tools it loads from a directory galopin owns. An
 **ACP agent** (Gemini CLI, Claude Code, Codex through an adapter, and so on)
 cannot load those, so galopin offers the same tools to it as an **MCP server**
@@ -1491,7 +1509,7 @@ in `agent/`.
 
 **Prerequisite:** `opencode` on the PATH, at the release galopin is tested
 against (currently 2.3.0; the one place it is written is
-`agent/packaging/opencode-version`): `npm i -g @opencode/cli@2.4.1` (the opencode 2 package: `opencode-ai` is the 1.x line), or the pairing dialog's **Install opencode**
+`agent/packaging/opencode-version`): `npm i -g @opencode/cli@2.4.3` (the opencode 2 package: `opencode-ai` is the 1.x line), or the pairing dialog's **Install opencode**
 option, which has the served installer download that release and verify its
 sha256 (recorded in `agent/packaging/opencode-sha256`) before installing it. A newer
 opencode usually works, but it can change something galopin relies on; a daily

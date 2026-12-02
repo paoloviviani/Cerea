@@ -65,8 +65,42 @@ const healthSchema = z.object({
 	version: z.string().nullish(),
 	runtime: z.string().nullish(),
 	machines: z.boolean().nullish(),
+	/** Class P (hosted machines): whether runsc is registered, and whether the manager has read its machines. */
+	machines_detail: z
+		.object({
+			enabled: z.boolean().nullish(),
+			runtime: z.string().nullish(),
+			runsc_registered: z.boolean().nullish(),
+			environments: z.number().nullish(),
+			ready: z.boolean().nullish(),
+		})
+		.nullish(),
 });
 export type SandboxHealth = z.infer<typeof healthSchema>;
+
+const machineSchema = z.object({
+	id: z.string(),
+	kind: z.literal("machine"),
+	owner: z.string(),
+	state: z.enum(["running", "stopped"]),
+	runtime: z.string().nullish(),
+	created_at: z.string().nullish(),
+	started_at: z.string().nullish(),
+	enrolment_in_env: z.boolean().nullish(),
+	idle_stop_minutes: z.number().nullish(),
+	idle_seconds: z.number().nullish(),
+	limits: z
+		.object({
+			memory_mb: z.number().nullish(),
+			cpus: z.number().nullish(),
+			pids: z.number().nullish(),
+			disk_mb: z.number().nullish(),
+		})
+		.nullish(),
+	usage: z.object({ disk_mb: z.number().nullish() }).nullish(),
+});
+/** A hosted machine (class P) as the manager reports it. */
+export type SandboxMachine = z.infer<typeof machineSchema>;
 
 const managerLimitsSchema = z.object({
 	cpus: z.number().nullish(),
@@ -202,6 +236,65 @@ export class SandboxClient {
 			await this.send("GET", "/v1/limits", { timeoutMs: 5_000 }),
 			managerLimitsSchema
 		);
+	}
+
+	/** Class P: a hosted machine for the owner, named by Cerea's environment id, started with a one-time enrolment code when it is new. */
+	async createMachine(
+		owner: string,
+		environment: string,
+		enrolment?: { code: string; url: string }
+	): Promise<SandboxMachine> {
+		return this.parsed(
+			await this.send("POST", "/v1/leases", {
+				json: { kind: "machine", owner, environment, ...(enrolment ? { enrolment } : {}) },
+				owner,
+				timeoutMs: 900_000,
+			}),
+			machineSchema
+		);
+	}
+
+	/** Every hosted machine of the owner, in one call. */
+	async machines(owner: string): Promise<SandboxMachine[]> {
+		const res = await this.parsed(
+			await this.send("GET", "/v1/machines", { owner, timeoutMs: 30_000 }),
+			z.object({ machines: z.array(machineSchema) })
+		);
+		return res.machines;
+	}
+
+	async machine(owner: string, id: string): Promise<SandboxMachine> {
+		return this.parsed(
+			await this.send("GET", `/v1/machines/${id}`, { owner, timeoutMs: 30_000 }),
+			machineSchema
+		);
+	}
+
+	async stopMachine(owner: string, id: string): Promise<SandboxMachine> {
+		return this.parsed(
+			await this.send("POST", `/v1/machines/${id}/stop`, { owner, json: {}, timeoutMs: 120_000 }),
+			machineSchema
+		);
+	}
+
+	async startMachine(
+		owner: string,
+		id: string,
+		enrolment?: { code: string; url: string }
+	): Promise<SandboxMachine> {
+		return this.parsed(
+			await this.send("POST", `/v1/machines/${id}/start`, {
+				owner,
+				json: enrolment ? { enrolment } : {},
+				timeoutMs: 900_000,
+			}),
+			machineSchema
+		);
+	}
+
+	/** Removes the container and the volume. */
+	async deleteMachine(owner: string, id: string): Promise<void> {
+		await this.send("DELETE", `/v1/machines/${id}`, { owner, timeoutMs: 120_000 });
 	}
 
 	async lease(request: {

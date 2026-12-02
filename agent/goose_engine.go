@@ -39,8 +39,8 @@ const (
 	// goose's provider id for galopin's proxy, in the engine's own config and
 	// in the user's (galopin goose setup).
 	gooseProviderID = "galopin"
-	// The ACP agent modes: approve asks before every tool call, chat has no
-	// tools. Every other mode skips asks and is hidden (acp Config.HiddenModes).
+	// The ACP agent modes: approve asks before every tool call (goose 1.60
+	// removed chat mode). Every other mode skips asks and is hidden (acp Config.HiddenModes).
 	gooseModeApprove = "approve"
 )
 
