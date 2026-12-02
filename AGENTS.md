@@ -448,7 +448,7 @@ class P runs under `runsc` only and nothing (env, test, debug flag) may change t
 socket proxy or `./configure`; its only network is the egress proxy's allow-list; the container gets a
 one-time code and then an environment credential, never an IdP token, password or session cookie; a
 handed-out access token is accepted on the machine link only for its own machine id and user.
-`SANDBOX_MACHINES_ENABLED` (operator, env only) is the outer switch, the administrator's saved
+`CLOUD_ENVIRONMENTS` = off|local|remote with `CLOUD_MANAGER_URL`/`_TOKEN` (operator, env only; ADR 0134, `src/lib/server/sandbox/cloudConfig.ts`) is the outer switch and the chat's own manager config: cloud code never reads `sandboxSettings()`, and one manager serves either class or both (the manager's `SANDBOX_EXEC_ENABLED` and `SANDBOX_MACHINES_ENABLED`); an old `SANDBOX_MACHINES_ENABLED=true` on a working `SANDBOX` manager still counts, with a deprecation log. The administrator's saved
 `CLOUD_ENVIRONMENTS_ENABLED=false` can turn it off. The three container calls (`/api/v2/code/cloud/{enrol,token,revoke}`)
 are sessionless and listed in the login wall's exemptions. User docs: [docs/sandboxes.md](docs/sandboxes.md).
 

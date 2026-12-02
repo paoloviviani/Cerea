@@ -171,6 +171,10 @@ or bind it to a private address (a VPN or LAN interface) and use `http://` there
 notes plain http. Every call but `GET /v1/health` needs the token, in the kit and standalone alike.
 The socket proxy never publishes a port.
 
+The same standalone kit can host [cloud environments](#cloud-environments-on-another-host), alone or beside code
+execution: `SANDBOX_EXEC_ENABLED=false` turns code execution off on that instance (a lease request then answers
+`403 exec_disabled`; `/v1/health` reports `exec`), `SANDBOX_MACHINES_ENABLED=true` turns cloud environments on.
+
 ## How the host is protected
 
 - **The Docker socket is mounted by one service.** The socket proxy has it; the manager and
@@ -419,19 +423,74 @@ hosted agent machines and the default-deny egress proxy they need (a later phase
     and Plan / Ask / Allow. It is **off by
     default**. The design, and what is left for later, are in ADR 0130 (class P of ADR 0115).
 
+Cloud environments have **their own switch, manager address and token**, independent of code
+execution (`--sandbox`): you can have either, both, on this host or on another.
+
 ```sh
-./configure --sandbox local --cloud-environments on
+./configure --cloud-environments local     # on this host (needs runsc); `on` is the old spelling
 ./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
 ./configure --cloud-egress-allow starter   # or: npm, PyPI and GitHub in one word (off unless you ask)
 docker compose up -d
 ./configure --check      # says whether runsc is registered and what is enabled
 ```
 
+### Where they run
+
+The sandbox manager is one component with two classes, each switched on its own: code execution
+(`SANDBOX_EXEC_ENABLED`, on unless `false`) and cloud environments (`SANDBOX_MACHINES_ENABLED`, off unless
+`true`). The chat has a setting for each (`SANDBOX` with `SANDBOX_MANAGER_URL` and `_TOKEN`; and
+`CLOUD_ENVIRONMENTS` with `CLOUD_MANAGER_URL` and `_TOKEN`). When both name the same manager it is one
+instance, never a duplicate. All of these work:
+
+| Layout | Chat host | Manager host(s) |
+| --- | --- | --- |
+| Both on the chat host (one manager) | `--sandbox local --cloud-environments local` | none: the `sandbox` profile runs one manager with both classes |
+| Both on one other host | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true` |
+| Split: each class on its own host | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2` | host 2: `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false` |
+| Cloud environments alone | `--cloud-environments local` (the manager here runs with code execution off) or `remote` | as above |
+| Code execution alone | `--sandbox local` or `remote` | as before (machines off) |
+
+An old `.env` with `SANDBOX=local` and `SANDBOX_MACHINES_ENABLED=true` keeps working: the chat uses the
+`SANDBOX` manager for cloud environments and logs a deprecation note at start; the next `./configure` writes
+`CLOUD_ENVIRONMENTS=local`. At start the chat logs `[cloud] off`, `[cloud] manager healthy` or a warning that
+says what disagrees (a mixed or incomplete setting is treated as off, never half on).
+
+### Cloud environments on another host
+
+Run the manager for them on a machine of their own when the containers should not share a host with the
+chat (more CPU, a different trust zone). A hosted container reaches only Cerea, the gateway and the hosts you
+allow, through the egress proxy; with the host apart from the chat, **the chat's public address is the only
+way back**: the containers are told `CLOUD_ENV_CEREA_URL` (your origin) and `CLOUD_ENV_GATEWAY_URL` (your origin
+plus `/v1`, behind the same proxy; the gateway's own port listens on loopback only and stays that way).
+
+```sh
+# on the cloud host (Docker with runsc registered)
+git clone https://github.com/paoloviviani/Cerea && cd Cerea/kit/sandbox     # or ./get-kit.sh
+cp .env.example .env && chmod 600 .env
+# set SANDBOX_MANAGER_TOKEN (openssl rand -hex 32), SANDBOX_MACHINES_ENABLED=true, SANDBOX_EXEC_ENABLED=false,
+# SANDBOX_EGRESS_ALWAYS='chat.example.org:443'  (the chat's public host:port), and optionally SANDBOX_EGRESS_ALLOW
+docker compose up -d
+
+# on the chat host
+CLOUD_MANAGER_TOKEN=... ./configure --cloud-environments remote --cloud-url https://cloud.example.org --cloud-token-env CLOUD_MANAGER_TOKEN
+docker compose up -d
+./configure --check
+```
+
+TLS and the token work as for [a separate sandbox host](#a-separate-sandbox-host): the manager listens on
+`SANDBOX_BIND:SANDBOX_PORT`, has no TLS of its own, and every call but `GET /v1/health` needs the token.
+`./configure --check` on the chat host refuses `remote` while `CLOUD_ENV_CEREA_URL` or `CLOUD_ENV_GATEWAY_URL`
+is a name only the compose network resolves (`chat`, `gateway`, `localhost`). `SANDBOX_EGRESS_ALWAYS` on the cloud
+host is `host:port` of the chat's public address (443 behind TLS); a private address is allowed there (the
+deployment is often on the same network), unlike the registries you list in `SANDBOX_EGRESS_ALLOW`.
+The pairing of an environment with Cerea, the gateway access and Delete (which removes the container and the volume
+**on the cloud host**) work the same as on the chat host.
+
 What you decide, and what is fixed:
 
 - **gVisor is not optional.** A cloud environment always runs under `runsc`. There is no setting, test or
   debug flag for another runtime and no fallback to `runc`; `SANDBOX_ALLOW_RUNC` applies to code
-  execution only. If the daemon has no `runsc`, `./configure` leaves cloud environments off and the manager
+  execution only. If the daemon has no `runsc` (on the host that runs them), `./configure` leaves cloud environments off and the manager
   refuses to start one (`runsc_unavailable`).
 - **The network is one door.** The container's only network is an internal one with no route out, shared
   with `sandbox-egress`, a deny-by-default proxy. It always allows Cerea and the gateway. Everything else is
@@ -459,7 +518,7 @@ What you decide, and what is fixed:
   again first.
 - **Switching it off.** The administrator can turn cloud environments off for the deployment
   (`PUT /api/v2/admin/cloud-environments`, `{"enabled": false}`); the operator's switch
-  (`SANDBOX_MACHINES_ENABLED`) is the outer one. Who may use coding agents at all (a group) is the
+  (`CLOUD_ENVIRONMENTS`, with the manager's `SANDBOX_MACHINES_ENABLED`) is the outer one. Who may use coding agents at all (a group) is the
   gateway's `code_agents` capability, which covers cloud environments too.
 
 The images: `galopin-hosted` (published with each release, built on `galopin`) and `cerea-sandbox` (the
