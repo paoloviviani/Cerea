@@ -95,12 +95,16 @@ const defaultDeps: ServerBackendDeps = {
 	sessions() {
 		const settings = sandboxSettings().config;
 		if (!settings) return null;
-		const key = `${settings.url}\n${settings.token}`;
+		const key = `${settings.url}\n${settings.token}\n${settings.tlsInsecure}`;
 		if (cached?.key !== key) {
 			cached = {
 				key,
 				sessions: new SandboxSessions(
-					new SandboxClient({ url: settings.url, token: settings.token })
+					new SandboxClient({
+						url: settings.url,
+						token: settings.token,
+						tlsInsecure: settings.tlsInsecure,
+					})
 				),
 			};
 		}

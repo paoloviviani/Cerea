@@ -324,17 +324,40 @@ document at a time**: a second one waits up to a minute and is then read by the
 default reader (the response's `fallback_reason` says `docling busy`), so a
 large scan delays other Docling uploads, not the stack.
 
-### Cloud environments (`sandbox` profile, off by default)
+### Cloud environments (their own switch, off by default)
 
-A user's own hosted galopin with opencode and a headless browser, in a gVisor container this host runs
+A user's own hosted galopin with opencode and a headless browser, in a gVisor container
 (ADR 0130). They appear in the Agents panel as one more computer, with the same approvals and Plan / Ask / Allow.
+Their switch, manager address and token are their own (ADR 0134), independent of `--sandbox` (code execution):
+`CLOUD_ENVIRONMENTS` in `.env`, set with `./configure`.
 
 ```
-./configure --sandbox local --cloud-environments on
-./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
+./configure --cloud-environments local      # on this host: the manager of this compose (needs runsc)
+./configure --cloud-environments remote --cloud-url https://cloud.example.org --cloud-token-env CLOUD_MANAGER_TOKEN
+./configure --cloud-environments off
+./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional, on the host that runs them
 docker compose up -d
 ./configure --check      # says whether runsc is registered and what is enabled
 ```
+
+One manager serves both classes (code execution and cloud environments), and each class has its own switch, so
+any of these work: both on the chat host (one manager instance, the default when both are `local`); both on one
+other host (`--sandbox remote` and `--cloud-environments remote` with the same URL and token); code execution on
+one manager and cloud environments on another; either alone. With `local` and `--sandbox` not `local`, the manager
+in this compose runs with code execution off (`SANDBOX_EXEC_ENABLED=false`), on a token of its own
+(`SANDBOX_LOCAL_MANAGER_TOKEN`); `local` beside `--sandbox local` is one manager with one token.
+
+`remote` stores the manager's URL and token (the token from an environment variable, never from the command line)
+and tells the containers to reach Cerea and the gateway through this stack's public address
+(`CLOUD_ENV_CEREA_URL`, `CLOUD_ENV_GATEWAY_URL` = `<origin>` and `<origin>/v1`, behind the same proxy): the service
+names `chat` and `gateway` do not resolve on another host, and `./configure --check` refuses them with `remote`.
+The cloud host runs `kit/sandbox/compose.yaml` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false`
+(unless it serves code execution too), and `SANDBOX_EGRESS_ALWAYS` naming the chat's public `host:port`
+(`docs/sandboxes.md`, "Cloud environments on another host").
+
+`SANDBOX_MACHINES_ENABLED` is only the manager's own switch (derived by `./configure` from `CLOUD_ENVIRONMENTS=local`)
+and the chat no longer reads it: if you turned cloud environments on in 0.69.1, run
+`./configure --cloud-environments local` (until then they are off and `./configure --check` says so).
 
 - **gVisor is mandatory.** They always run under `runsc`; there is no runc fallback and `SANDBOX_ALLOW_RUNC` does not
   apply. Without `runsc`, `./configure` leaves them off and the manager refuses to start one.

@@ -62,6 +62,8 @@ export interface ManagerConfig {
 	runtime: string;
 	allowRunc: boolean;
 	machinesEnabled: boolean;
+	/** Class E (`execute_code` leases) on this instance. On unless `SANDBOX_EXEC_ENABLED=false` (ADR 0134). */
+	execEnabled: boolean;
 	execImage: string;
 	user: string;
 	defaults: LeaseLimits;
@@ -115,6 +117,13 @@ function flag(env: Env, key: string): boolean {
 }
 
 export class ConfigError extends Error {}
+
+function execEnabled(env: Env): boolean {
+	const raw = (env.SANDBOX_EXEC_ENABLED ?? "").trim().toLowerCase();
+	if (raw === "" || raw === "true") return true;
+	if (raw === "false") return false;
+	throw new ConfigError("SANDBOX_EXEC_ENABLED must be true or false (empty means true)");
+}
 
 export function loadConfig(env: Env = process.env): ManagerConfig {
 	const token = env.SANDBOX_MANAGER_TOKEN ?? "";
@@ -254,6 +263,9 @@ export function loadConfig(env: Env = process.env): ManagerConfig {
 		runtime,
 		allowRunc,
 		machinesEnabled: flag(env, "SANDBOX_MACHINES_ENABLED"),
+		// On by default (every existing install keeps it); only an explicit `false` turns it off, so an
+		// instance can serve cloud environments alone. A mistyped value is refused, not read as on.
+		execEnabled: execEnabled(env),
 		execImage: (env.SANDBOX_EXEC_IMAGE || DEFAULT_EXEC_IMAGE).trim(),
 		user: env.SANDBOX_USER || "65534:65534",
 		defaults,

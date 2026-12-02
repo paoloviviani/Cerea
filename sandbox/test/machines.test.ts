@@ -576,3 +576,45 @@ async function serve(s: Awaited<ReturnType<typeof ready>>) {
 		});
 	return { call, close: () => server.close() };
 }
+
+describe("per-class switches (ADR 0134): one manager can serve either class or both", () => {
+	it("code execution is on unless SANDBOX_EXEC_ENABLED=false; a typo is refused", () => {
+		assert.equal(testConfig({}).execEnabled, true);
+		assert.equal(testConfig({ SANDBOX_EXEC_ENABLED: "true" }).execEnabled, true);
+		assert.equal(testConfig({ SANDBOX_EXEC_ENABLED: "false" }).execEnabled, false);
+		assert.throws(() => testConfig({ SANDBOX_EXEC_ENABLED: "no" }), /SANDBOX_EXEC_ENABLED/);
+	});
+	it("a machines-only instance refuses execute_code leases and still hosts machines", async () => {
+		const s = await ready({ SANDBOX_EXEC_ENABLED: "false" });
+		const api = await serve(s);
+		try {
+			const lease = await api.call("POST", "/v1/leases", { kind: "exec", owner: "u1" });
+			assert.equal(lease.status, 403);
+			assert.match(JSON.stringify(await lease.json()), /exec_disabled/);
+			assert.equal((await api.call("GET", "/v1/limits")).status, 403);
+			const health = (await (await api.call("GET", "/v1/health")).json()) as any;
+			assert.equal(health.exec, false);
+			assert.equal(health.machines, true);
+			const made = await api.call("POST", "/v1/leases", {
+				kind: "machine",
+				owner: "u1",
+				environment: E1,
+				enrolment: ENROL,
+			});
+			assert.equal(made.status, 201);
+			assert.equal(s.docker.created.length, 1);
+		} finally {
+			api.close();
+		}
+	});
+	it("an exec-only instance (machines off) still leases execute_code sandboxes", async () => {
+		const s = setup({ SANDBOX_MACHINES_ENABLED: "" });
+		const api = await serve(s as any);
+		try {
+			const lease = await api.call("POST", "/v1/leases", { kind: "exec", owner: "u1" });
+			assert.equal(lease.status, 201);
+		} finally {
+			api.close();
+		}
+	});
+});
