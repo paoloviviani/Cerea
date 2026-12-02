@@ -651,8 +651,52 @@ test.describe("agent session surfaces", () => {
 	test("transcript: a fast session open shows no skeleton", async ({ page, db, session }) => {
 		const { machine, sessionId } = await startSession(page, db, session.sessionId);
 		machine.model.transcripts.set(sessionId, seededTranscript(3));
+		// The transcript is the agent stream (an EventSource through the server to the machine), so
+		// its speed on a loaded runner is not what this test is about. The first visit records the
+		// stream's frames as the real server sent them; the second plays them back from the page
+		// itself, in the first task after the stream opens, so the answer is inside
+		// SKELETON_DELAY_MS whatever the machine is doing.
+		await page.addInitScript(() => {
+			const RealEventSource = window.EventSource;
+			const KEY = "__skeleton_stream_frames";
+			const replay = sessionStorage.getItem("__skeleton_replay") === "1";
+			const frames: { type: string; data: string }[] = replay
+				? JSON.parse(sessionStorage.getItem(KEY) ?? "[]")
+				: [];
+			class ReplayEventSource extends EventTarget {
+				readyState = 1;
+				constructor(readonly url: string) {
+					super();
+					setTimeout(() => {
+						this.dispatchEvent(new Event("open"));
+						for (const frame of frames)
+							this.dispatchEvent(new MessageEvent(frame.type, { data: frame.data }));
+					}, 0);
+				}
+				close() {
+					this.readyState = 2;
+				}
+			}
+			window.EventSource = new Proxy(RealEventSource, {
+				construct(target, args: [string | URL, EventSourceInit?]) {
+					if (!/\/code\/agents\/[^/]+\/stream/.test(String(args[0]))) return new target(...args);
+					if (replay) return new ReplayEventSource(String(args[0]));
+					const source = new target(...args);
+					for (const type of ["update", "end"])
+						source.addEventListener(type, (event) => {
+							frames.push({ type, data: (event as MessageEvent).data });
+							sessionStorage.setItem(KEY, JSON.stringify(frames));
+						});
+					return source;
+				},
+			}) as typeof EventSource;
+		});
+		const url = `${E2E_APP_BASE}/code?device=${machine.deviceId}&agent=${sessionId}`;
+		await page.goto(url);
+		await expect(page.getByText("answer 3", { exact: true })).toBeVisible({ timeout: 20_000 });
+		await page.evaluate(() => sessionStorage.setItem("__skeleton_replay", "1"));
 		await watchSkeletons(page, "transcript");
-		await page.goto(`${E2E_APP_BASE}/code?device=${machine.deviceId}&agent=${sessionId}`);
+		await page.goto(url);
 		await expect(page.getByText("answer 3", { exact: true })).toBeVisible({ timeout: 20_000 });
 		await page.waitForTimeout(600);
 		expect(await skeletonsSeen(page)).toBe(0);
