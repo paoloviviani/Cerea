@@ -97,7 +97,10 @@ list) a line break or a tab is refused.
 Control+Insert, Shift+Insert, Shift+Delete) are refused, with no card and in every mode: on a Mac
 the page shares the clipboard of every app, so a paste would put whatever you copied last into
 the page and a copy would replace it. The agent is told so, and told to read a field with `extract`
-(or `query`) and write it with `fill`. Select all and undo (`Control+a`, `Control+z`) are sent as
+(or `query`) and write it with `fill`. What the agent can do instead: read a field's whole
+text (up to 20000 characters, line breaks and tabs kept) and write it into another field (up to 5000
+characters in one `fill`, so a longer text is not copied whole); what it cannot do: put anything into or
+take anything out of your clipboard, or paste from another app. Select all and undo (`Control+a`, `Control+z`) are sent as
 Control or Command, whichever the computer uses, so they work on a Mac too.
 **Enter in a field** asks when it could send what was typed (a chat box, a form with a submit); it is
 asked once per field in a task, not again for the same key in the same field.
@@ -441,8 +444,16 @@ leaves for another site.
   read-only field says so at once.
 - **Going in circles.** A task that repeats the same round of 2 to 12 actions three times with the
   page unchanged each time is stopped with its reason ("It kept repeating the same steps"), and so is
-  a task that runs out of steps: the result tells the chat model to say what was done and what
-  blocked it, and to ask you, not to start the same task again.
+  a task that runs out of steps: the result tells the chat model to say what was done, which way of
+  doing a step worked and which did not, and to ask you, not to start the same task again by the
+  same route.
+- **Typing into a picker.** If the agent types a value into a field and presses Enter and the page
+  changes nothing but that field (a month picker that only takes a click on its option), the result
+  says so, so the agent does not take the field's new text for a switched page. It is told to click
+  the field, click the option, and check that the form below it changed.
+- **Temperature.** The browsing agent asks its model for temperature 0.2, so a step stays on one
+  route instead of trying another each round. A model that has its own temperature in its
+  configuration keeps that one. It is a fixed value, not a setting.
 - **A trace for the assistant.** The result the chat model reads carries `trace`: the last 12
   actions the browser really ran (action, target, whether it worked, the page it ended on), with
   counts, from the browser's own records. The assistant is told to check the agent's summary

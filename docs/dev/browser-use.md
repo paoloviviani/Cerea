@@ -115,7 +115,12 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   (`stalled`, with `stop_note`); `modelFacingResult` adds `do_not_retry` for `max_steps`,
   `max_tokens`, `max_time` and `stalled`. An approved Enter is remembered per field for the task
   (`approvedEnters` in `createAskAndAct`). The `/copy` fixture (`browser-runtime/test/copyFixture.ts`,
-  `?len=`, `?max=`, `?picker=text`, `?actions=js`) reproduces the report; `loop.copyfield.spec.ts`
+  `?len=`, `?max=`, `?picker=text`, `?actions=js`) reproduces the report; `enterChangedNothing` (`progress.ts`) makes
+  the loop tell the model that an Enter changed nothing but the field (the `picker=text` case, where typing
+  and Enter leave the form as it was); the report prompts for a task that ran out of road ask which route
+  worked and which did not. `BROWSE_TEMPERATURE` (`browseTool.ts`, 0.2) is set in `openAiComplete` unless the
+  request base already carries a temperature (the model's `parameters.temperature`): the chat path has no
+  list of models that refuse one, the gateway drops it for those it knows, so there is no retry here either. `loop.copyfield.spec.ts`
   and `copyfield.test.ts` hold the tests.
 - **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
   capability (`modelTakesImages`: the model list's `multimodal`; the tool-images switch `toolImagesOff` does not apply, because a screenshot is a user message, never a tool result) when
