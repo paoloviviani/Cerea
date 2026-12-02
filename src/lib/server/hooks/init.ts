@@ -30,6 +30,7 @@ import { adminTokenManager } from "$lib/server/adminToken";
 import { MetricsServer } from "$lib/server/metrics";
 import { logExecutionBackendAtBoot } from "$lib/server/codeExecution/backend";
 import { logSandboxAtBoot } from "$lib/server/sandbox/boot";
+import { logCloudAtBoot } from "$lib/server/sandbox/cloudBoot";
 import { probeSandboxHealth } from "$lib/server/codeExecution/sandboxHealth";
 
 export async function initServer(): Promise<void> {
@@ -47,6 +48,7 @@ export async function initServer(): Promise<void> {
 	logger.info({ mode }, "[models] Model mode");
 	logExecutionBackendAtBoot();
 	logSandboxAtBoot();
+	logCloudAtBoot();
 	// So `execute_code` knows from the first turn whether the server sandbox is usable.
 	void probeSandboxHealth();
 

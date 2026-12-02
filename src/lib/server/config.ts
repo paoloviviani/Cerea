@@ -215,7 +215,7 @@ type ExtraConfigKeys =
 	 * the dialog falls back to the browser's own origin rather than
 	 * guessing a gateway address server-side. */
 	| "CODE_GATEWAY_ORIGIN"
-	/** The administrator's switch for cloud environments (ADR 0130): exactly "false" turns them off; never turns them on beyond the operator's SANDBOX_MACHINES_ENABLED. */
+	/** The administrator's switch for cloud environments (ADR 0130): exactly "false" turns them off; never turns them on beyond the operator's CLOUD_ENVIRONMENTS. */
 	| "CLOUD_ENVIRONMENTS_ENABLED"
 	/** Artifact share links (ADR 0120): on unless exactly "false"; the admin toggle overrides it. */
 	| "ARTIFACT_SHARING_ENABLED"

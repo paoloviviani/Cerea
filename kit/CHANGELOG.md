@@ -5,6 +5,28 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Cloud environments have their own switch, manager address and token.** `./configure --cloud-environments off|local|remote`
+  (`--cloud-url URL --cloud-token-env VAR` for `remote`) no longer depends on `--sandbox`: they can run on the chat
+  host, on a separate host, on the same manager as code execution or on another one, or alone. New `.env` settings:
+  `CLOUD_ENVIRONMENTS`, `CLOUD_MANAGER_URL`, `CLOUD_MANAGER_TOKEN`; the manager gets `SANDBOX_EXEC_ENABLED`
+  (code execution on unless `false`), and `SANDBOX_LOCAL_MANAGER_TOKEN` when the in-compose manager serves
+  cloud environments while `SANDBOX` is not `local`. `remote` points the containers at your public address
+  (`CLOUD_ENV_CEREA_URL`, `CLOUD_ENV_GATEWAY_URL`); `./configure --check` refuses the compose-internal names with
+  `remote`. `kit/sandbox/` (the standalone host) serves cloud environments alone with
+  `SANDBOX_MACHINES_ENABLED=true` and `SANDBOX_EXEC_ENABLED=false`; its `SANDBOX_EGRESS_ALWAYS` must name the
+  chat's public address. `--cloud-environments on` still works and means `local`. Draft ADR 0134.
+  New operator opt-in for a manager behind a self-signed certificate: `./configure --sandbox-tls-insecure on` and
+  `--cloud-tls-insecure on` (`SANDBOX_MANAGER_TLS_INSECURE`, `CLOUD_MANAGER_TLS_INSECURE`, exactly `true`; remote
+  managers on https only). It skips certificate verification for the chat's connection to that manager alone, warns at every start and in
+  `--check`, and does not protect the token from interception.
+  **Migration:** the 0.69.1 switch is dropped, not migrated. If you turned cloud environments on in 0.69.1
+  (`SANDBOX_MACHINES_ENABLED=true`), run `./configure --cloud-environments local`; until then they are off, the chat
+  logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the
+  manager's own variable (set by `./configure`, or by hand in `kit/sandbox`). An install with cloud environments off
+  changes nothing.
+
 ## v0.69.1 — 2026-12-01
 
 v0.69.0 was tagged but never published: the new `galopin-hosted` image's smoke step ran its checks through the image's entrypoint. This release is v0.69.0's content with that workflow fixed.

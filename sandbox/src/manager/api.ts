@@ -42,6 +42,7 @@ export function createApi(
 				version,
 				runtime: config.runtime,
 				machines: config.machinesEnabled,
+				exec: config.execEnabled,
 				machines_detail: await machines.health(),
 				sweep: leases.sweepState,
 			});
@@ -52,6 +53,9 @@ export function createApi(
 		// token (health stays public and says nothing about capacity), no owner needed, and only
 		// plain numbers: never a path, image, token or runtime detail.
 		if (method === "GET" && path === "/v1/limits") {
+			if (!config.execEnabled) {
+				throw new HttpError(403, "exec_disabled", "code execution is not enabled on this manager");
+			}
 			return sendJson(res, 200, {
 				cpus: config.defaults.cpus,
 				memoryMb: config.defaults.memoryMb,
@@ -132,6 +136,9 @@ export function createApi(
 					enrolment: body.enrolment,
 				});
 				return sendJson(res, 201, await machines.view(env.owner, env.id, false));
+			}
+			if (!config.execEnabled) {
+				throw new HttpError(403, "exec_disabled", "code execution is not enabled on this manager");
 			}
 			const lease = await leases.create({
 				kind: body.kind as "exec" | "machine",
