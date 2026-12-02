@@ -44,7 +44,8 @@ describe("copying a long field from one month to another, without the clipboard"
 			actions: [{ type: "fill", ref: field(snap).ref, text: "x".repeat(10_001) }],
 		});
 		assert.equal(res.isError, true);
-		assert.match(res.content[0]!.text ?? "", /at most 10000 character/i);
+		const first = res.content[0]!;
+		assert.match(first.type === "text" ? first.text : "", /at most 10000 character/i);
 	});
 
 	it("a snapshot says how long a field is and where to read all of it", async () => {
