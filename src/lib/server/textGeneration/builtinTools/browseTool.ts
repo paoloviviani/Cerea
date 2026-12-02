@@ -174,11 +174,20 @@ export function openAiComplete(
 	};
 }
 
-/** Whether the configured model takes images: the model list's own answer, by id or name. */
-async function modelTakesImages(modelId: string): Promise<boolean> {
+/**
+ * Whether the browsing agent may be sent screenshots, for a model: it takes images. The browse loop
+ * sends each screenshot as a user message with an image, never inside a tool result, so the model's
+ * "tool images" switch (`toolImagesOff`, about pictures in tool turns such as `look_doc`) does not
+ * apply: a model that takes images but not tool images still sees the page.
+ */
+export function modelTakesImages(model: { multimodal?: boolean } | undefined, force?: boolean) {
+	return Boolean(force ?? model?.multimodal);
+}
+
+/** The same for the configured browsing model, found by id or name in the model list. */
+async function configuredModelTakesImages(modelId: string): Promise<boolean> {
 	const { models } = await import("$lib/server/models");
-	const found = models.find((m) => m.id === modelId || m.name === modelId);
-	return Boolean(found?.multimodal) && !found?.toolImagesOff;
+	return modelTakesImages(models.find((m) => m.id === modelId || m.name === modelId));
 }
 
 function validStartUrl(raw: string): string | undefined {
@@ -542,7 +551,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			// A dedicated browsing model sees images only if it takes them itself; with none set the
 			// agent is the chat's model and follows it.
 			const vision = params.settings.model
-				? await (params.modelSeesImages ?? modelTakesImages)(params.settings.model).catch(
+				? await (params.modelSeesImages ?? configuredModelTakesImages)(params.settings.model).catch(
 						() => false
 					)
 				: params.chatModelSeesImages === true;

@@ -118,7 +118,7 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   `?len=`, `?max=`, `?picker=text`, `?actions=js`) reproduces the report; `loop.copyfield.spec.ts`
   and `copyfield.test.ts` hold the tests.
 - **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
-  capability (`modelTakesImages`: the model list's `multimodal` and not `toolImagesOff`) when
+  capability (`modelTakesImages`: the model list's `multimodal`; the tool-images switch `toolImagesOff` does not apply, because a screenshot is a user message, never a tool result) when
   `CHAT_BROWSER_MODEL` is set, else the chat's. Before 2026-12-02 a configured browser model was
-  always text-only (`vision: false`). The card (`MessageBrowseUpdate.vision`) and the result
+  always text-only (`vision: false`), and a chat model that took images but had tool images switched off was text-only too. The card (`MessageBrowseUpdate.vision`) and the result
   (`page_view`, `BrowseResult.sees_screenshots`) say which.

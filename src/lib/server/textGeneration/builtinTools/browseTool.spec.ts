@@ -25,6 +25,7 @@ import {
 	BROWSE_TOOL_NAME,
 	createBrowseTool,
 	modelFacingResult,
+	modelTakesImages,
 	openAiComplete,
 } from "./browseTool";
 import { getEnabledBuiltinTools } from "./index";
@@ -275,6 +276,17 @@ describe("browse: the chat model's tool", () => {
 			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(false);
 			const body = JSON.parse((out as { resultText: string }).resultText);
 			expect(body.page_view).toMatch(/text only/);
+		});
+
+		it("needs only image input: a model with its tool images switched off still sees the page", () => {
+			// The loop sends a screenshot as a user message, never inside a tool result.
+			const noToolImages = { multimodal: true, toolImagesOff: true };
+			expect(modelTakesImages(noToolImages)).toBe(true);
+			expect(modelTakesImages({ multimodal: false })).toBe(false);
+			expect(modelTakesImages(undefined)).toBe(false);
+			// The chat's own image switch for this turn wins over the listing.
+			expect(modelTakesImages({ multimodal: false }, true)).toBe(true);
+			expect(modelTakesImages({ multimodal: true }, false)).toBe(false);
 		});
 
 		it("follows the chat's model when no browsing model is set", async () => {

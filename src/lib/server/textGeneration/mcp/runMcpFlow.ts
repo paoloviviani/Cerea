@@ -61,6 +61,7 @@ import {
 import { stripThink } from "$lib/utils/stripThink";
 import { getEnabledBuiltinTools, isNestedAgentTool, shouldSkipMcpFlow } from "../builtinTools";
 import { ARTIFACT_TOOL_NAME } from "../builtinTools/artifactTool";
+import { modelTakesImages } from "../builtinTools/browseTool";
 import { artifactsEnabledForTurn, artifactsModeForTurn, type ArtifactsMode } from "../artifacts";
 import { extractArtifactDraft } from "./artifactDraft";
 import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
@@ -466,7 +467,7 @@ export async function* runMcpFlow({
 					ceiling: ceilingOf(toolApprovalPolicy),
 					unattended: Boolean(locals?.scheduledRun),
 					language: locals?.locale,
-					chatModelSeesImages: Boolean(forceMultimodal ?? model.multimodal) && !model.toolImagesOff,
+					chatModelSeesImages: modelTakesImages(model, forceMultimodal),
 					userId: locals?.user?._id,
 					token: turnToken,
 					// The user's own words: the only thing a `machine` hint may be checked against.
