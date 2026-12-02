@@ -6,7 +6,8 @@
  * Memory: the file is held once on this side. A download is assembled into one buffer of the size
  * the runtime reported (its hash is computed as the chunks arrive, so nothing is read twice); an
  * upload is cut into views of the buffer the conversation's file was read into, one base64 string
- * at a time.
+ * at a time. The bytes a download holds are counted in a process-wide budget (`byteBudget.ts`) by
+ * its caller, from before the buffer exists until the store has written it.
  */
 
 import { createHash, randomBytes } from "node:crypto";

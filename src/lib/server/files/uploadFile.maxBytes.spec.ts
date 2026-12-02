@@ -1,7 +1,7 @@
 /**
  * The browser's file limit (ADR 0133) replaces the 30 MB attachment limit for what a browser
- * downloads into a chat, up to the operator's setting; a document is still held to 30 MB, because
- * the reader and the privacy rules work up to that size and a file they could not check is not kept.
+ * downloads into a chat, up to the operator's setting; a document or recording is still held to
+ * 30 MB, the attachment limit (the same cap as chat uploads).
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -70,7 +70,7 @@ describe("writeAttachmentBytes with a maxBytes of the caller's", () => {
 		expect(atLimit).toMatchObject({ type: "hash", name: "at.txt" });
 	});
 
-	it("still holds a document to 30 MB: the reader and the privacy rules work up to that size", async () => {
+	it("still holds a document to 30 MB: the attachment limit", async () => {
 		const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(31 * MB, 0x20)]);
 		const err = await writeAttachmentBytes(
 			{ name: "huge.pdf", type: "application/pdf" },
@@ -81,7 +81,7 @@ describe("writeAttachmentBytes with a maxBytes of the caller's", () => {
 			{ skipTranscription: true, maxBytes: 100 * MB }
 		).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(AttachmentTooLargeError);
-		expect((err as Error).message).toMatch(/document of 31\.0 MB.*privacy rules.*30 MB/);
+		expect((err as Error).message).toMatch(/document of 31\.0 MB.*attachment limit/);
 		const stored = await collections.blobStore.find("files", {
 			filename: { $regex: "^conv-pdf-" },
 		});

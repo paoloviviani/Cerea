@@ -73,9 +73,9 @@ export interface UploadOptions {
 	skipTranscription?: boolean;
 	/**
 	 * The most bytes the caller accepts, in place of the 30 MB attachment limit: the browser's file
-	 * limit (an operator's setting, 100 MB by default). A document the reader and the privacy rules
-	 * would have to read is still held to `MAX_ATTACHMENT_BYTES`: they work up to that size, and a
-	 * file is not kept that they could not check.
+	 * limit (an operator's setting, 100 MB by default). A document or recording is still held to
+	 * `MAX_ATTACHMENT_BYTES` (30 MB, the attachment limit): the limit is the same cap as chat uploads,
+	 * not a limit of the reader, which runs on the stored attachment.
 	 */
 	maxBytes?: number;
 }
@@ -198,7 +198,7 @@ export async function writeAttachmentBytes(
 		buffer.byteLength > MAX_ATTACHMENT_BYTES
 	) {
 		throw new AttachmentTooLargeError(
-			`${file.name} is a ${audio ? "recording" : "document"} of ${(buffer.byteLength / 1024 / 1024).toFixed(1)} MB, and a ${audio ? "recording" : "document"} is read, and checked by the privacy rules, only up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB.`
+			`${file.name} is a ${audio ? "recording" : "document"} of ${(buffer.byteLength / 1024 / 1024).toFixed(1)} MB, over the ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB attachment limit.`
 		);
 	}
 

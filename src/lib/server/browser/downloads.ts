@@ -20,6 +20,7 @@ import { safeFileName, savedNote, notSavedNote } from "$lib/server/mcp/resultFil
 import { MessageUpdateType, type MessageFileUpdate } from "$lib/types/MessageUpdate";
 import { DEFAULT_MAX_FILE_BYTES, type DownloadResult } from "./contract";
 import { overLimit } from "./fileTransfer";
+import { browserFileMemory, fileMemoryBudget } from "./byteBudget";
 import type { BrowseFile } from "./loop";
 
 export interface SaveDownloadsContext {
@@ -30,6 +31,13 @@ export interface SaveDownloadsContext {
 	emitFile?: (update: MessageFileUpdate) => void;
 	/** The deployment's limit for one file (bytes); the default, 100 MB, when absent. */
 	maxBytes?: number;
+	/**
+	 * Ends the wait for memory (the task's abort and the time left): a file that waits is not saved
+	 * when this fires, and nothing is held for it.
+	 */
+	signal?: AbortSignal;
+	/** Test seam: the process-wide byte budget (default: the real one). */
+	budget?: typeof browserFileMemory;
 	/** Test seam. */
 	attach?: typeof writeAttachmentBytes;
 }
@@ -47,7 +55,9 @@ export async function saveBrowserDownloads(
 	ctx: SaveDownloadsContext,
 	/**
 	 * Pulls one listed file whole from the runtime, checked against its size and sha256 (ADR 0133).
-	 * One file at a time: only one file's bytes are in memory while it is stored.
+	 * One file at a time per task, and the bytes of every file in flight in this process are held
+	 * under one budget (`byteBudget.ts`): a pull waits for room, and the room is given back once the
+	 * file is stored (or failed).
 	 */
 	pull?: (file: DownloadResult["files"][number]) => Promise<Buffer>
 ): Promise<BrowseFile[]> {
@@ -77,6 +87,43 @@ export async function saveBrowserDownloads(
 			});
 			continue;
 		}
+		// Room for the buffer first (an inline file is already in memory: it is not counted).
+		let release: (() => void) | undefined;
+		if (file.base64 === undefined) {
+			try {
+				release = await (ctx.budget ?? browserFileMemory).acquire(
+					announced,
+					fileMemoryBudget(maxBytes),
+					ctx.signal
+				);
+			} catch (err) {
+				out.push({
+					name,
+					size: file.size,
+					saved: false,
+					note: notSavedNote(
+						ctx.signal?.aborted
+							? "stopped while waiting for memory"
+							: err instanceof Error
+								? err.message
+								: "it did not arrive"
+					),
+				});
+				continue;
+			}
+		}
+		try {
+			out.push(await pullAndStore(file, name));
+		} finally {
+			release?.();
+		}
+	}
+	return out;
+
+	async function pullAndStore(
+		file: DownloadResult["files"][number],
+		name: string
+	): Promise<BrowseFile> {
 		let bytes: Buffer;
 		try {
 			if (file.base64 !== undefined) bytes = Buffer.from(file.base64, "base64");
@@ -84,13 +131,12 @@ export async function saveBrowserDownloads(
 			else throw new Error("the file cannot be read from the browser here");
 		} catch (err) {
 			logger.warn({ err: String(err), name }, "browse_download_not_pulled");
-			out.push({
+			return {
 				name,
 				size: file.size,
 				saved: false,
 				note: notSavedNote(err instanceof Error ? err.message : "it did not arrive"),
-			});
-			continue;
+			};
 		}
 		try {
 			const attached = await attach(
@@ -111,29 +157,27 @@ export async function saveBrowserDownloads(
 				});
 			}
 			if (attached.withheld) {
-				out.push({
+				return {
 					name,
 					size: bytes.byteLength,
 					saved: false,
 					note: `[a file named ${name} was downloaded and is withheld: ${withheldMessage(attached.withheld)}]`,
-				});
-				continue;
+				};
 			}
-			out.push({
+			return {
 				name,
 				size: bytes.byteLength,
 				saved: true,
 				note: savedNote(name, bytes.byteLength),
-			});
+			};
 		} catch (err) {
 			logger.warn({ err: String(err), name }, "browse_download_not_saved");
-			out.push({
+			return {
 				name,
 				size: bytes.byteLength,
 				saved: false,
 				note: notSavedNote(err instanceof Error ? err.message : "the store failed"),
-			});
+			};
 		}
 	}
-	return out;
 }

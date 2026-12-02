@@ -407,7 +407,9 @@ export interface LoopDeps {
 	saveDownloads?: (
 		files: DownloadResult["files"],
 		/** Pulls one listed file whole from the runtime, checked against its size and sha256 (ADR 0133). */
-		pull: (file: DownloadResult["files"][number]) => Promise<Buffer>
+		pull: (file: DownloadResult["files"][number]) => Promise<Buffer>,
+		/** Ends a wait for memory: the task's abort, or the time left of its budget. */
+		signal?: AbortSignal
 	) => Promise<BrowseFile[]>;
 	/**
 	 * The deployment's limit for one file, in bytes, in either direction (`CHAT_BROWSER_MAX_FILE_MB`).
@@ -2181,8 +2183,16 @@ async function runInner(
 		const skipped = approved.filter((f) => f.id === undefined && f.base64 === undefined);
 		const saved =
 			deps.saveDownloads && readable.length > 0
-				? await deps.saveDownloads(readable, (file) =>
-						pullFile(runtime, file, maxFileBytes, deps.signal)
+				? await deps.saveDownloads(
+						readable,
+						(file) => pullFile(runtime, file, maxFileBytes, deps.signal),
+						// Waiting for memory is active time: it counts against the task's budget.
+						deps.signal
+							? AbortSignal.any([
+									deps.signal,
+									AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs())),
+								])
+							: AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs()))
 					)
 				: [];
 		for (const file of saved) files.push(file);

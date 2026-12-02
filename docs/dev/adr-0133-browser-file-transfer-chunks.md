@@ -82,12 +82,13 @@ page's Browser use section, the kit's `.env.example` and `compose.yaml`, the def
   a hostile caller cannot make the user's disk the limit. The runtime applies it while the browser
   saves (below), when it stages a chunk, and when it lists a file.
 
-A **document or recording over 30 MB is still not kept** whatever the setting. The document reader
-and the privacy pipelines (ADR 0113) work on attachments up to 30 MB (`MAX_ATTACHMENT_BYTES`), and a
-file they could not check must not be stored as if they had. The user is told: "a document of 41 MB
-is read, and checked by the privacy rules, only up to 30 MB". Text, images and other kinds the
-attachment store accepts follow the setting. This deliberately keeps the privacy guarantee over the
-size: raising the limit never admits an unchecked document.
+A **document or recording over 30 MB is still not kept** whatever the setting: 30 MB is the attachment
+limit (`MAX_ATTACHMENT_BYTES`), the same cap chat uploads and the agent store share, and the
+browser's file limit does not raise it for those two kinds. It is a size cap, not a measure of what
+the document reader or the privacy checks can handle: both run on the stored attachment, so a file
+that is not stored is never read or checked. The user is told: "a document of 41 MB is over the
+30 MB attachment limit". Text, images and other kinds the attachment store accepts follow the
+setting.
 
 ### Every hop
 
@@ -175,7 +176,7 @@ staged copies) and no script of the runtime's runs in the page.
 6. **A flood on the window channel.** Chunk calls and their answers are exempt only when they are the
    answer to a call Cerea made; the desktop app counts chunk calls in a bucket of their own so a big file
    does not use up the 40 calls a window may make; any other traffic is budgeted as before.
-7. **Privacy.** A document or recording over 30 MB is refused (above). A file a privacy rule withheld
+7. **Attachment limit.** A document or recording over 30 MB (the attachment limit) is refused (above). A file a privacy rule withheld
    stays withheld, and is never uploaded: the resolution rule of ADR 0127 is unchanged.
 
 Not covered: what a site does with a file the user approved sending; a download that is already
@@ -193,8 +194,8 @@ whole and within the limit but is the wrong file; the time a 100 MB transfer tak
   connector's allowed tools until `galopin browser enable` is run again (the release notes say so).
 - The inline upload form (`attach.base64`, up to 2,775,000 bytes) stays in the runtime for a caller
   that sends it, and the desktop app no longer relays an `act` that large; no Cerea sends it.
-- The operator can set the limit from 1 to 1024 MB; a document over 30 MB is the one thing the
-  setting cannot raise.
+- The operator can set the limit from 1 to 1024 MB; a document or recording over the 30 MB
+  attachment limit is the one thing the setting cannot raise.
 - ADR 0127's statements that the upload limit is about 2.7 MB, that `act` carries the file and that
   the window browser raises the request cap for `act` are superseded by this record.
 

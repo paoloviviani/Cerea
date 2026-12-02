@@ -41,8 +41,8 @@ page at a given address. Browser use _acts_.
   Audio downloads are not transcribed. A file can be as large as the deployment's limit (100 MB
   unless the administrator changed it, see Settings); a larger one is listed as not saved, with
   its size and the limit ("not saved: 101 MB is over this deployment's 100 MB limit"). A document or
-  recording over 30 MB is not kept even under that limit: the document reader and the privacy
-  rules work up to that size, and a file they could not check is not stored. This holds in the desktop app's browser too: you
+  recording over 30 MB is not kept even under that limit: 30 MB is the attachment limit, the same
+  as for chat uploads. This holds in the desktop app's browser too: you
   approve the click on the download link, and the file appears in the chat's files. Uploads work
   there too, with the same approval (see the next point).
 - **Uploads send one file of this chat to a website, and always ask you.** Name the file in

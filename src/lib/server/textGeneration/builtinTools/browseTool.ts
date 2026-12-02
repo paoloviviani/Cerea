@@ -594,7 +594,8 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 			const saveDownloads = ctx.conversationId
 				? (
 						files: Parameters<typeof saveBrowserDownloads>[0],
-						pull: Parameters<typeof saveBrowserDownloads>[2]
+						pull: Parameters<typeof saveBrowserDownloads>[2],
+						signal?: AbortSignal
 					) =>
 						saveBrowserDownloads(
 							files,
@@ -603,6 +604,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 								token: params.token,
 								emitFile: (update) => sink?.emit(update),
 								maxBytes: params.settings.maxFileBytes,
+								signal,
 							},
 							pull
 						)

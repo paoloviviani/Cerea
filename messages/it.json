@@ -2259,7 +2259,7 @@
 	"admin.browser.budgets.seconds": "Secondi",
 	"admin.browser.budgets.hint": "Un'attività che raggiunge un limite si ferma e restituisce ciò che ha. Il tempo passato ad aspettare l'approvazione di un utente non conta.",
 	"admin.browser.files.label": "File più grande (MB)",
-	"admin.browser.files.hint": "Il file più grande che il browser può scaricare in una chat o caricare da essa. Un documento o una registrazione oltre 30 MB non viene comunque conservato: il lettore e le regole di privacy funzionano fino a quella dimensione.",
+	"admin.browser.files.hint": "Il file più grande che il browser può scaricare in una chat o caricare da essa. Un documento o una registrazione oltre 30 MB, il limite degli allegati come per i caricamenti in chat, non viene comunque conservato.",
 	"admin.browser.sites.allow.label": "Siti che non richiedono approvazione",
 	"admin.browser.sites.allow.hint": "Un sito per riga, ad esempio shop.example.com o *.example.com. Su questi siti le azioni che impegnano vengono eseguite senza chiedere.",
 	"admin.browser.sites.deny.label": "Siti che il browser non può usare",
