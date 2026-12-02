@@ -351,9 +351,9 @@ in this compose runs with code execution off (`SANDBOX_EXEC_ENABLED=false`), on 
 and tells the containers to reach Cerea and the gateway through this stack's public address
 (`CLOUD_ENV_CEREA_URL`, `CLOUD_ENV_GATEWAY_URL` = `<origin>` and `<origin>/v1`, behind the same proxy): the service
 names `chat` and `gateway` do not resolve on another host, and `./configure --check` refuses them with `remote`.
-The cloud host runs `kit/sandbox/compose.yaml` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false`
-(unless it serves code execution too), and `SANDBOX_EGRESS_ALWAYS` naming the chat's public `host:port`
-(`docs/sandboxes.md`, "Cloud environments on another host").
+The cloud host runs `kit/sandbox/compose.yaml`, set up with `kit/sandbox/configure --cloud-host --cloud-egress-always
+CHAT_HOST:443` (`SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false`, `SANDBOX_EGRESS_ALWAYS` naming the chat's
+public `host:port`; `docs/sandboxes.md`, "Cloud environments on another host").
 
 `SANDBOX_MACHINES_ENABLED` is only the manager's own switch (derived by `./configure` from `CLOUD_ENVIRONMENTS=local`)
 and the chat no longer reads it: if you turned cloud environments on in 0.69.1, run
@@ -383,8 +383,9 @@ docker compose up -d
 mints `SANDBOX_MANAGER_TOKEN`. It first checks `docker info` for the `runsc` runtime and, if it is
 not registered, leaves `SANDBOX=off` and says why; `./configure` never touches the Docker
 daemon's configuration. `remote` keeps the profile off and stores a manager's URL and token: the
-manager runs on another host from `kit/sandbox/compose.yaml` (its own `.env.example`; TLS in front of
-it or a private address). The chat reads `SANDBOX`, `SANDBOX_MANAGER_URL` and `SANDBOX_MANAGER_TOKEN`
+manager runs on another host from `kit/sandbox/compose.yaml`, configured by `kit/sandbox/configure`
+(`./configure --sandbox-host`: it writes `kit/sandbox/.env`, mints the token and prints the chat-host command;
+`--cloud-host` is the preset for a cloud-environments-only host; TLS in front of it or a private address). The chat reads `SANDBOX`, `SANDBOX_MANAGER_URL` and `SANDBOX_MANAGER_TOKEN`
 and reaches the manager only through them. A mix (the profile on while `SANDBOX=off`, a missing
 token, and so on) is an error from `./configure --check` and a warning in the chat's log, and the
 chat treats it as off. Limits for the services and for each sandbox, and what N sandboxes cost,

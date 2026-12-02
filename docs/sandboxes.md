@@ -149,13 +149,34 @@ CPU, or a different trust zone. `kit/sandbox/` has a standalone compose with its
 ```sh
 # on the sandbox host
 git clone https://github.com/paoloviviani/Cerea && cd Cerea/kit/sandbox     # or ./get-kit.sh
-cp .env.example .env && chmod 600 .env
-# set SANDBOX_MANAGER_TOKEN (openssl rand -hex 32) and, if needed, SANDBOX_BIND, SANDBOX_DOCKER_GID
+./configure                  # writes kit/sandbox/.env, mints the token, prints the command for the chat host
+./configure --check          # token, runsc, bind address, egress, image pins
 docker compose up -d
 
-# on the chat host
+# on the chat host: the command ./configure printed (the token is shown once)
 SANDBOX_MANAGER_TOKEN=... ./configure --sandbox remote --sandbox-url https://sandbox.example.org --sandbox-token-env SANDBOX_MANAGER_TOKEN
 ```
+
+`kit/sandbox/configure` is `../configure --sandbox-host`: the same tool in a second mode that works on
+`kit/sandbox/.env` (created from `.env.example`, mode 0600) and never touches the full stack's `kit/.env`, Docker or
+`daemon.json`. It keeps what you set and the token on a re-run. It reads no token from the command line.
+
+| Option                                    | Sets                                                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--exec on\|off`                          | `SANDBOX_EXEC_ENABLED`: code execution (on unless `off`)                                                      |
+| `--cloud-environments on\|off`            | `SANDBOX_MACHINES_ENABLED`: cloud environments (needs `runsc` and `--cloud-egress-always`)                    |
+| `--cloud-host`                            | the preset: code execution off, cloud environments on (see below)                                             |
+| `--bind ADDR`, `--port N`                 | `SANDBOX_BIND`, `SANDBOX_PORT` (default `127.0.0.1:8080`)                                                     |
+| `--docker-gid N`                          | `SANDBOX_DOCKER_GID` (default: read from the Docker socket)                                                   |
+| `--cloud-egress-always HOST:PORT,...`     | `SANDBOX_EGRESS_ALWAYS`: the chat and the gateway as seen from this host                                      |
+| `--cloud-egress-allow HOSTS\|starter`     | `SANDBOX_EGRESS_ALLOW`: registries and git hosts, as on the chat host                                         |
+| `--cloud-per-user N`                      | `SANDBOX_MACHINES_PER_USER`                                                                                   |
+| `--rotate-token`                          | mint a new token (shown once; tell every chat host pointing here)                                             |
+| `--check`                                 | what is wrong, all at once: token, both classes off, egress, `runsc`, a public bind, subnet clash, image pins |
+
+The token is minted (32 random bytes) the first time and printed once with the exact command for the chat host.
+Without `runsc` registered, cloud environments stay off (code execution may use `runc` only with the existing
+development-only flags, which `./configure` never sets).
 
 The manager listens on `SANDBOX_BIND:SANDBOX_PORT` (default `127.0.0.1:8080`). It has no TLS of
 its own and the token is a bearer secret, so either put a TLS reverse proxy in front of it on
@@ -184,7 +205,7 @@ certificate the chat can verify (a public one, or your CA added to the chat), or
 private network, is the better answer.
 
 The same standalone kit can host [cloud environments](#cloud-environments-on-another-host), alone or beside code
-execution: `SANDBOX_EXEC_ENABLED=false` turns code execution off on that instance (a lease request then answers
+execution (`./configure --cloud-host`, or `--cloud-environments on`): `SANDBOX_EXEC_ENABLED=false` (`--exec off`) turns code execution off on that instance (a lease request then answers
 `403 exec_disabled`; `/v1/health` reports `exec`), `SANDBOX_MACHINES_ENABLED=true` turns cloud environments on.
 
 ## How the host is protected
@@ -457,13 +478,17 @@ instance, never a duplicate. All of these work:
 | Layout                              | Chat host                                                                                                              | Manager host(s)                                                                           |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Both on the chat host (one manager) | `--sandbox local --cloud-environments local`                                                                           | none: the `sandbox` profile runs one manager with both classes                            |
-| Both on one other host              | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`                                       |
-| Split: each class on its own host   | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2`                                 | host 2: `kit/sandbox/` with `SANDBOX_MACHINES_ENABLED=true`, `SANDBOX_EXEC_ENABLED=false` |
+| Both on one other host              | `--sandbox remote --sandbox-url U --sandbox-token-env T --cloud-environments remote --cloud-url U --cloud-token-env T` | `kit/sandbox/configure --cloud-environments on --cloud-egress-always HOST:PORT`           |
+| Split: each class on its own host   | e.g. `--sandbox local --cloud-environments remote --cloud-url U2 --cloud-token-env T2`                                 | host 2: `kit/sandbox/configure --cloud-host --cloud-egress-always HOST:PORT`              |
 | Cloud environments alone            | `--cloud-environments local` (the manager here runs with code execution off) or `remote`                               | as above                                                                                  |
 | Code execution alone                | `--sandbox local` or `remote`                                                                                          | as before (machines off)                                                                  |
 
+A standalone manager host has one of three roles, each one command in `kit/sandbox/`: **code execution only**
+(`./configure`), **cloud environments only** (`./configure --cloud-host --cloud-egress-always HOST:PORT`) or
+**both** (`./configure --cloud-environments on --cloud-egress-always HOST:PORT`).
+
 `SANDBOX_MACHINES_ENABLED` is the **manager's** own switch (`./configure` sets it from
-`CLOUD_ENVIRONMENTS=local`; on a standalone host you set it by hand). The chat no longer reads it: if you turned
+`CLOUD_ENVIRONMENTS=local`; on a standalone host `kit/sandbox/configure --cloud-environments on|off` sets it). The chat no longer reads it: if you turned
 cloud environments on in 0.69.1 with `SANDBOX_MACHINES_ENABLED=true`, run `./configure --cloud-environments local`;
 until then they are off, the chat logs one warning at start, and `./configure --check` reports an error. At start the chat logs `[cloud] off`, `[cloud] manager healthy` or a warning that
 says what disagrees (a mixed or incomplete setting is treated as off, never half on).
@@ -479,16 +504,22 @@ plus `/v1`, behind the same proxy; the gateway's own port listens on loopback on
 ```sh
 # on the cloud host (Docker with runsc registered)
 git clone https://github.com/paoloviviani/Cerea && cd Cerea/kit/sandbox     # or ./get-kit.sh
-cp .env.example .env && chmod 600 .env
-# set SANDBOX_MANAGER_TOKEN (openssl rand -hex 32), SANDBOX_MACHINES_ENABLED=true, SANDBOX_EXEC_ENABLED=false,
-# SANDBOX_EGRESS_ALWAYS='chat.example.org:443'  (the chat's public host:port), and optionally SANDBOX_EGRESS_ALLOW
+./configure --cloud-host --cloud-egress-always chat.example.org:443   # the chat's public host:port; add --cloud-egress-allow starter if you want npm, PyPI, GitHub
+./configure --check
 docker compose up -d
 
-# on the chat host
+# on the chat host: the command ./configure printed (the token is shown once)
 CLOUD_MANAGER_TOKEN=... ./configure --cloud-environments remote --cloud-url https://cloud.example.org --cloud-token-env CLOUD_MANAGER_TOKEN
 docker compose up -d
 ./configure --check
 ```
+
+`--cloud-host` is `--sandbox-host` with code execution off and cloud environments on. It asks for
+`--cloud-egress-always` on a terminal and refuses without it otherwise, and it requires `runsc` (cloud environments
+never run without it, so a host without it gets an error and no `.env`). `./configure --check` there also checks that
+`SANDBOX_EGRESS_ALWAYS` is a public `host:port` rather than a compose-internal name, that `SANDBOX_EGRESS_IP` lies
+inside `SANDBOX_MACHINES_SUBNET` and that subnet clashes with no Docker network, and warns when
+`SANDBOX_MACHINES_MAX` x `SANDBOX_MACHINE_MEMORY_MB` is more than the host's memory.
 
 TLS and the token work as for [a separate sandbox host](#a-separate-sandbox-host): the manager listens on
 `SANDBOX_BIND:SANDBOX_PORT`, has no TLS of its own, and every call but `GET /v1/health` needs the token.

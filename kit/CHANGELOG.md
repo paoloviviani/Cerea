@@ -5,6 +5,22 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **`./configure --sandbox-host` and `--cloud-host`: the standalone sandbox host is configured, not hand-edited.**
+  `kit/sandbox/configure` (a thin wrapper for `../configure --sandbox-host`) writes `kit/sandbox/.env` from its
+  `.env.example` at mode 0600, mints the manager token once and prints it with the exact command for the chat host
+  (`--sandbox remote ...` and/or `--cloud-environments remote --cloud-url ... --cloud-token-env CLOUD_MANAGER_TOKEN`);
+  a re-run keeps the token and your edits, `--rotate-token` mints a new one. Options: `--exec on|off`,
+  `--cloud-environments on|off`, `--bind`, `--port`, `--docker-gid` (read from the Docker socket by default),
+  `--cloud-egress-always HOST:PORT,...` (required with cloud environments), `--cloud-egress-allow`, `--cloud-per-user`.
+  `--cloud-host` is the preset for a host that serves cloud environments alone (code execution off, cloud environments
+  on; needs `runsc`). `--check` in this mode reports a missing or short token, both classes off, cloud environments
+  without `SANDBOX_EGRESS_ALWAYS` or `runsc`, a bind on a public address (the manager has no TLS), a subnet that clashes
+  with a Docker network, an egress address outside its subnet, machine limits beyond the host's memory, and image pins
+  that differ from the kit's. It never touches `kit/.env`, restarts Docker or edits `daemon.json`. `./configure --check`
+  or `--set` in a kit that has only `sandbox/.env` now points at `--sandbox-host` instead of "no .env".
+
 ## v0.69.2 — 2026-12-02
 
 Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.

@@ -1569,19 +1569,7 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
     # Cloud environments (ADR 0130, 0134): hosted galopin containers, off unless asked for. Wherever
     # their manager runs they need the gVisor runtime there, and never run on runc.
     if answers.cloud_egress_allow is not None:
-        entries = []
-        for e in re.split(r"[\s,]+", answers.cloud_egress_allow.strip()):
-            # "starter" is a name for a short list (never the default): it stands for the hosts in place.
-            for host in (CLOUD_EGRESS_STARTER if e == "starter" else [e]):
-                if host and host not in entries:
-                    entries.append(host)
-        for entry in entries:
-            if not EGRESS_ENTRY_RE.match(entry):
-                raise ConfigError(
-                    f"--cloud-egress-allow: '{entry}' is not host, host:port or *.suffix "
-                    "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443)"
-                )
-        values["SANDBOX_EGRESS_ALLOW"] = ",".join(entries)
+        values["SANDBOX_EGRESS_ALLOW"] = ",".join(parse_egress_allow(answers.cloud_egress_allow))
     if answers.cloud_per_user is not None:
         if answers.cloud_per_user < 1:
             raise ConfigError("--cloud-per-user is a whole number from 1")
@@ -2184,6 +2172,23 @@ CLOUD_EGRESS_STARTER = [
     "registry.npmjs.org", "pypi.org", "files.pythonhosted.org",
     "github.com", "codeload.github.com", "objects.githubusercontent.com",
 ]
+
+
+def parse_egress_allow(text: str) -> list:
+    """--cloud-egress-allow's list: comma or space separated, `starter` expanded in place, each entry validated."""
+    entries = []
+    for e in re.split(r"[\s,]+", text.strip()):
+        # "starter" is a name for a short list (never the default): it stands for the hosts in place.
+        for host in (CLOUD_EGRESS_STARTER if e == "starter" else [e]):
+            if host and host not in entries:
+                entries.append(host)
+    for entry in entries:
+        if not EGRESS_ENTRY_RE.match(entry):
+            raise ConfigError(
+                f"--cloud-egress-allow: '{entry}' is not host, host:port or *.suffix "
+                "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443)"
+            )
+    return entries
 
 
 def cloud_address_is_internal(address: str) -> bool:
@@ -3924,6 +3929,407 @@ def cmd_check(args, root: Path) -> int:
     return 0 if report.ok else 1
 
 
+# --- the standalone sandbox host (kit/sandbox) ------------------------------------
+# `./configure --sandbox-host` is this same tool on kit/sandbox/.env: the manager that serves code
+# execution and/or cloud environments (ADR 0115, 0134) on a host of its own. `--cloud-host` is the preset for
+# a host that serves cloud environments alone. It never touches kit/.env and never changes Docker.
+
+SANDBOX_HOST_HEADER = """\
+# Written by ./configure --sandbox-host. This host's one configuration file; every key is explained in
+# .env.example. Edit it by hand or re-run ./configure --sandbox-host (which keeps the token and your edits),
+# then: ./configure --sandbox-host --check && docker compose up -d
+# Mode 0600: it holds the manager's token."""
+
+SANDBOX_HOST_OPTIONS = ("exec_enabled", "bind", "port", "docker_gid", "cloud_egress_always", "rotate_token")
+EGRESS_ALWAYS_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:([0-9]{1,5})$", re.IGNORECASE)
+
+
+@dataclass
+class SandboxHostOpts:
+    cloud_host: bool = False
+    exec_enabled: str | None = None  # on | off
+    cloud: str | None = None  # on | off
+    bind: str | None = None
+    port: int | None = None
+    docker_gid: str | None = None
+    egress_always: str | None = None
+    egress_allow: str | None = None
+    per_user: int | None = None
+    rotate_token: bool = False
+
+
+def parse_egress_always(text: str, label: str) -> list:
+    """SANDBOX_EGRESS_ALWAYS: host:port entries naming the chat and the gateway as a container on THIS host reaches them."""
+    entries = [e for e in re.split(r"[\s,]+", text.strip()) if e]
+    if not entries:
+        raise ConfigError(f"{label} is empty")
+    for entry in entries:
+        match = EGRESS_ALWAYS_RE.match(entry)
+        if not match or not 1 <= int(match.group(2)) <= 65535:
+            raise ConfigError(f"{label}: '{entry}' is not host:port (for example cerea.example.org:443)")
+        if cloud_address_is_internal(entry):
+            raise ConfigError(
+                f"{label}: '{entry}' is a name only the chat's own compose resolves (or loopback): a container on "
+                "this host cannot reach it. Use the chat's public address, as seen from here"
+            )
+    return entries
+
+
+def build_sandbox_host(o: SandboxHostOpts, existing: dict, *, machines_problem: str | None = None,
+                       exec_problem: str | None = None, socket_gid: str | None = None) -> tuple:
+    """(values, notes, minted): kit/sandbox/.env after these options. Only what an option names changes;
+    the token is minted when absent (or on --rotate-token) and is otherwise kept."""
+    values = dict(existing)
+    notes: list[str] = []
+    for key, default in (("COMPOSE_PROJECT_NAME", "cerea-sandbox"), ("SANDBOX_BIND", "127.0.0.1"), ("SANDBOX_PORT", "8080")):
+        values.setdefault(key, default)
+    exec_choice, cloud = o.exec_enabled, o.cloud
+    if o.cloud_host:
+        # The preset: this host serves cloud environments alone, unless the options say otherwise.
+        exec_choice = exec_choice or "off"
+        cloud = cloud or "on"
+    if exec_choice is not None:
+        values["SANDBOX_EXEC_ENABLED"] = "false" if exec_choice == "off" else ""
+    if o.egress_always is not None:
+        values["SANDBOX_EGRESS_ALWAYS"] = ",".join(parse_egress_always(o.egress_always, "--cloud-egress-always"))
+    if cloud == "off":
+        values["SANDBOX_MACHINES_ENABLED"] = ""
+    elif cloud == "on":
+        if not values.get("SANDBOX_EGRESS_ALWAYS"):
+            raise ConfigError(
+                "cloud environments need --cloud-egress-always HOST:PORT[,HOST:PORT]: the chat's public address "
+                "and the gateway's /v1 host as a container on this host reaches them, "
+                "for example --cloud-egress-always cerea.example.org:443"
+            )
+        if machines_problem:
+            if o.cloud_host:
+                raise ConfigError(f"--cloud-host needs the gVisor runtime: {machines_problem}")
+            notes.append(f"{machines_problem}\nleaving cloud environments off")
+            values["SANDBOX_MACHINES_ENABLED"] = ""
+        else:
+            values["SANDBOX_MACHINES_ENABLED"] = "true"
+    if values.get("SANDBOX_MACHINES_ENABLED") == "true" and not values.get("SANDBOX_EGRESS_ALWAYS"):
+        raise ConfigError("cloud environments are on but SANDBOX_EGRESS_ALWAYS is empty: pass --cloud-egress-always HOST:PORT")
+    if o.egress_allow is not None:
+        values["SANDBOX_EGRESS_ALLOW"] = ",".join(parse_egress_allow(o.egress_allow))
+    if o.per_user is not None:
+        if o.per_user < 1:
+            raise ConfigError("--cloud-per-user is a whole number from 1")
+        values["SANDBOX_MACHINES_PER_USER"] = str(o.per_user)
+    if o.bind is not None:
+        try:
+            ipaddress.ip_address(o.bind)
+        except ValueError:
+            raise ConfigError(f"--bind is an IP address (127.0.0.1, or a private interface), got {o.bind!r}") from None
+        values["SANDBOX_BIND"] = o.bind
+    if o.port is not None:
+        if not 1 <= o.port <= 65535:
+            raise ConfigError("--port is a number from 1 to 65535")
+        values["SANDBOX_PORT"] = str(o.port)
+    if o.docker_gid is not None:
+        if not o.docker_gid.isdigit():
+            raise ConfigError("--docker-gid is the numeric group id that owns the Docker socket (stat -c %g /var/run/docker.sock)")
+        values["SANDBOX_DOCKER_GID"] = o.docker_gid
+    elif not values.get("SANDBOX_DOCKER_GID") and socket_gid:
+        values["SANDBOX_DOCKER_GID"] = socket_gid
+    minted = False
+    if o.rotate_token or not values.get("SANDBOX_MANAGER_TOKEN"):
+        values["SANDBOX_MANAGER_TOKEN"] = mint(32)
+        minted = True
+    exec_on = values.get("SANDBOX_EXEC_ENABLED", "") != "false"
+    cloud_on = values.get("SANDBOX_MACHINES_ENABLED") == "true"
+    if not exec_on and not cloud_on:
+        notes.append("both classes are off: this manager would serve nothing (--exec on, or --cloud-environments on)")
+    if exec_on and exec_problem:
+        notes.append(f"code execution: {exec_problem}")
+    return values, notes, minted
+
+
+def host_memory_mb() -> int | None:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def docker_network_subnets() -> list | None:
+    """[(network name, subnet)] of every Docker network here, or None when Docker cannot be asked."""
+    listed = _run(["docker", "network", "ls", "-q"], timeout=30)
+    if not listed or listed.returncode != 0:
+        return None
+    ids = listed.stdout.split()
+    if not ids:
+        return []
+    proc = _run(["docker", "network", "inspect", "--format", "{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}", *ids], timeout=30)
+    if not proc or proc.returncode != 0:
+        return None
+    found = []
+    for line in proc.stdout.splitlines():
+        name, *subnets = line.split()
+        for sub in subnets:
+            try:
+                found.append((name, ipaddress.ip_network(sub, strict=False)))
+            except ValueError:
+                pass
+    return found
+
+
+def check_sandbox_host_values(values: dict, report: Report, *, root: Path, probe_host: bool) -> None:
+    token = values.get("SANDBOX_MANAGER_TOKEN", "")
+    if not token:
+        report.errors.append("SANDBOX_MANAGER_TOKEN is empty: the manager refuses to start. Run ./configure --sandbox-host (it mints one)")
+    elif len(token) < 16:
+        report.errors.append("SANDBOX_MANAGER_TOKEN is shorter than 16 characters: ./configure --sandbox-host --rotate-token mints a new one")
+    exec_on = values.get("SANDBOX_EXEC_ENABLED", "") != "false"
+    cloud_on = values.get("SANDBOX_MACHINES_ENABLED", "") == "true"
+    if values.get("SANDBOX_EXEC_ENABLED", "") not in ("", "true", "false"):
+        report.errors.append(f"SANDBOX_EXEC_ENABLED='{values['SANDBOX_EXEC_ENABLED']}' is not true or false (or empty)")
+    if values.get("SANDBOX_MACHINES_ENABLED", "") not in ("", "true", "false"):
+        report.errors.append(f"SANDBOX_MACHINES_ENABLED='{values['SANDBOX_MACHINES_ENABLED']}' is not true or false (or empty)")
+    if not exec_on and not cloud_on:
+        report.errors.append(
+            "both classes are off (SANDBOX_EXEC_ENABLED=false, SANDBOX_MACHINES_ENABLED not true): this manager serves "
+            "nothing. ./configure --sandbox-host --exec on, or --cloud-environments on"
+        )
+    bind = values.get("SANDBOX_BIND", "") or "127.0.0.1"
+    try:
+        ip = ipaddress.ip_address(bind)
+    except ValueError:
+        report.errors.append(f"SANDBOX_BIND='{bind}' is not an IP address")
+    else:
+        if ip.is_unspecified or ip.is_global:
+            report.errors.append(
+                f"SANDBOX_BIND={bind} listens on an address anyone may reach, and the manager has no TLS of its own: the "
+                "token would cross the network in clear. Bind 127.0.0.1 behind a TLS reverse proxy, or a private "
+                "address (a VPN or LAN interface): ./configure --sandbox-host --bind ADDR"
+            )
+    port = values.get("SANDBOX_PORT", "") or "8080"
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        report.errors.append(f"SANDBOX_PORT='{port}' is not a port number")
+    if exec_on:
+        runc = values.get("SANDBOX_RUNTIME") == "runc" and values.get("SANDBOX_ALLOW_RUNC") == "true"
+        if runc:
+            report.warnings.append("SANDBOX_ALLOW_RUNC=true: code-execution sandboxes share this host's kernel (development and tests only)")
+    if cloud_on:
+        if values.get("SANDBOX_ALLOW_RUNC") == "true":
+            report.warnings.append("SANDBOX_ALLOW_RUNC=true applies to code execution only: cloud environments always run under runsc")
+        always = values.get("SANDBOX_EGRESS_ALWAYS", "")
+        if not always.strip():
+            report.errors.append(
+                "cloud environments are on but SANDBOX_EGRESS_ALWAYS is empty: they could reach nothing, not even the chat. "
+                "./configure --sandbox-host --cloud-egress-always CHAT_HOST:443"
+            )
+        else:
+            try:
+                parse_egress_always(always, "SANDBOX_EGRESS_ALWAYS")
+            except ConfigError as exc:
+                report.errors.append(str(exc))
+        try:
+            parse_egress_allow(values.get("SANDBOX_EGRESS_ALLOW", ""))
+        except ConfigError as exc:
+            report.errors.append(str(exc).replace("--cloud-egress-allow", "SANDBOX_EGRESS_ALLOW"))
+        subnet_text = values.get("SANDBOX_MACHINES_SUBNET") or "172.29.240.0/24"
+        egress_text = values.get("SANDBOX_EGRESS_IP") or "172.29.240.2"
+        subnet = None
+        try:
+            subnet = ipaddress.ip_network(subnet_text, strict=True)
+            egress_ip = ipaddress.ip_address(egress_text)
+            if egress_ip not in subnet:
+                report.errors.append(
+                    f"SANDBOX_EGRESS_IP={egress_text} is outside SANDBOX_MACHINES_SUBNET={subnet_text}: change both together"
+                )
+            elif egress_ip in (subnet.network_address, subnet.broadcast_address, subnet.network_address + 1):
+                report.errors.append(f"SANDBOX_EGRESS_IP={egress_text} is the network's own or its gateway's address: use another one in the subnet")
+        except ValueError:
+            report.errors.append(
+                f"SANDBOX_MACHINES_SUBNET='{subnet_text}' / SANDBOX_EGRESS_IP='{egress_text}' are not a network and an address inside it"
+            )
+        per_user = values.get("SANDBOX_MACHINES_PER_USER", "")
+        if per_user and not (per_user.isdigit() and int(per_user) >= 1):
+            report.errors.append(f"SANDBOX_MACHINES_PER_USER='{per_user}' is a whole number from 1")
+
+        def number(key: str, default: int) -> int:
+            raw = values.get(key, "")
+            return int(raw) if raw.isdigit() and int(raw) > 0 else default
+
+        each, most, cpus = number("SANDBOX_MACHINE_MEMORY_MB", 4096), number("SANDBOX_MACHINES_MAX", 20), None
+        try:
+            cpus = float(values.get("SANDBOX_MACHINE_CPUS") or 2)
+        except ValueError:
+            report.errors.append(f"SANDBOX_MACHINE_CPUS='{values['SANDBOX_MACHINE_CPUS']}' is not a number")
+        memory = host_memory_mb()
+        if memory is not None and each * most > memory:
+            report.warnings.append(
+                f"SANDBOX_MACHINES_MAX={most} x SANDBOX_MACHINE_MEMORY_MB={each} is {each * most} MB, more than this host's "
+                f"{memory} MB: they are caps, so it works until enough run at once, then the kernel kills processes. "
+                "Lower SANDBOX_MACHINES_MAX or the memory"
+            )
+        if memory is not None and each > memory:
+            report.errors.append(f"SANDBOX_MACHINE_MEMORY_MB={each} is more than this host's {memory} MB")
+        if cpus is not None and os.cpu_count() and cpus > os.cpu_count():
+            report.warnings.append(f"SANDBOX_MACHINE_CPUS={cpus:g} is more than this host's {os.cpu_count()} cores")
+        if probe_host and subnet is not None:
+            project = values.get("COMPOSE_PROJECT_NAME") or "cerea-sandbox"
+            others = docker_network_subnets()
+            if others is None:
+                report.notes.append("could not list Docker networks: the cloud environments' subnet was not compared with them")
+            else:
+                for name, net in others:
+                    if name != f"{project}_sandbox-machines" and net.version == subnet.version and net.overlaps(subnet):
+                        report.errors.append(
+                            f"SANDBOX_MACHINES_SUBNET={subnet_text} overlaps the Docker network {name} ({net}): "
+                            "set SANDBOX_MACHINES_SUBNET and SANDBOX_EGRESS_IP to a free range together"
+                        )
+    pin = compose_pin(root / "sandbox", "CEREA_VERSION")
+    kit_pin = compose_pin(root, "CEREA_VERSION") if (root / "compose.yaml").is_file() else ""
+    if pin and kit_pin and pin != kit_pin:
+        report.warnings.append(f"sandbox/compose.yaml pins Cerea {pin} but this kit's compose.yaml pins {kit_pin}: the kit is half upgraded")
+    if values.get("CEREA_VERSION") and values["CEREA_VERSION"] != pin:
+        report.warnings.append(f"CEREA_VERSION={values['CEREA_VERSION']} overrides the {pin} that sandbox/compose.yaml pins")
+    for key in ("SANDBOX_IMAGE", "SANDBOX_EXEC_IMAGE", "SANDBOX_MACHINE_IMAGE"):
+        tag = values.get(key, "").rpartition(":")[2]
+        if values.get(key) and ":" in values[key] and tag != pin:
+            report.warnings.append(f"{key} is tagged {tag}, but this kit's compose.yaml pins Cerea {pin}: the manager and its images should match")
+    if probe_host:
+        if cloud_on:
+            problem = machines_runtime_problem()
+            if problem:
+                report.errors.append(f"cloud environments are on: {problem}")
+            else:
+                report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
+        if exec_on:
+            problem = sandbox_runtime_problem(values)
+            if problem:
+                report.errors.append(f"code execution: {problem}")
+    served = " and ".join(n for n, on in (("code execution", exec_on), ("cloud environments", cloud_on)) if on)
+    report.notes.append(f"serves: {served or 'nothing'}")
+
+
+def check_sandbox_host(root: Path, *, probe_host: bool = True) -> Report:
+    report = Report()
+    env_path = root / "sandbox" / ".env"
+    if not env_path.is_file():
+        report.errors.append(f"no {env_path}: run ./configure --sandbox-host first")
+        return report
+    try:
+        values = load_env(env_path)
+    except ConfigError as exc:
+        report.errors.append(str(exc))
+        return report
+    mode = stat.S_IMODE(env_path.stat().st_mode)
+    if mode & 0o077:
+        report.warnings.append(f"sandbox/.env is mode {oct(mode)}; it holds the manager's token: chmod 600 sandbox/.env")
+    check_sandbox_host_values(values, report, root=root, probe_host=probe_host)
+    return report
+
+
+def chat_host_commands(values: dict, token: str) -> list:
+    """What to run on the chat host, token included: shown once, when the token is minted."""
+    bind, port = values.get("SANDBOX_BIND", "127.0.0.1"), values.get("SANDBOX_PORT", "8080")
+    try:
+        private = not ipaddress.ip_address(bind).is_global and not ipaddress.ip_address(bind).is_loopback \
+            and not ipaddress.ip_address(bind).is_unspecified
+    except ValueError:
+        private = False
+    url = f"http://{bind}:{port}" if private else "https://sandbox.example.org"
+    out = []
+    if values.get("SANDBOX_EXEC_ENABLED", "") != "false":
+        out.append(f"SANDBOX_MANAGER_TOKEN={token} ./configure --sandbox remote --sandbox-url {url} "
+                   "--sandbox-token-env SANDBOX_MANAGER_TOKEN")
+    if values.get("SANDBOX_MACHINES_ENABLED") == "true":
+        out.append(f"CLOUD_MANAGER_TOKEN={token} ./configure --cloud-environments remote --cloud-url {url} "
+                   "--cloud-token-env CLOUD_MANAGER_TOKEN")
+    return out
+
+
+def sandbox_host_opts(args) -> SandboxHostOpts:
+    cloud = args.cloud_environments
+    if cloud == "remote":
+        raise ConfigError("--cloud-environments remote is for the chat host; here use on or off")
+    return SandboxHostOpts(
+        cloud_host=bool(args.cloud_host), exec_enabled=args.exec_enabled,
+        cloud=None if cloud is None else ("off" if cloud == "off" else "on"),
+        bind=args.bind, port=args.port, docker_gid=args.docker_gid, egress_always=args.cloud_egress_always,
+        egress_allow=args.cloud_egress_allow, per_user=args.cloud_per_user, rotate_token=bool(args.rotate_token),
+    )
+
+
+def cmd_sandbox_host(args, root: Path) -> int:
+    sdir = root / "sandbox"
+    if not (sdir / "compose.yaml").is_file() or not (sdir / ".env.example").is_file():
+        print(f"configure: no sandbox/compose.yaml and sandbox/.env.example in {root}: this is not a kit with the sandbox host", file=sys.stderr)
+        return 2
+    if args.check:
+        report = check_sandbox_host(root, probe_host=not args.offline)
+        for line in report.errors:
+            print(f"ERROR  {line}")
+        for line in report.warnings:
+            print(f"WARN   {line}")
+        for line in report.notes:
+            print(f"note   {line}")
+        print("ok" if report.ok else f"{len(report.errors)} error(s)")
+        return 0 if report.ok else 1
+    env_path = sdir / ".env"
+    existing = load_env(env_path) if env_path.exists() else {}
+    opts = sandbox_host_opts(args)
+    wants_cloud = opts.cloud == "on" or opts.cloud_host
+    if wants_cloud and opts.egress_always is None and not existing.get("SANDBOX_EGRESS_ALWAYS"):
+        if not args.non_interactive and sys.stdin.isatty():
+            print("Cloud environments reach the chat and the gateway through this host's egress proxy: give their public\n"
+                  "address(es) as a container here sees them, host:port, comma-separated (the gateway's /v1 may share the chat's).")
+            opts.egress_always = ask("Chat and gateway address(es)", validate=lambda v: parse_egress_always(v, "address"))
+    socket_gid = None
+    try:
+        socket_gid = str(Path(existing.get("SANDBOX_DOCKER_SOCKET_HOST") or "/var/run/docker.sock").stat().st_gid)
+    except OSError:
+        pass
+    template = (sdir / ".env.example").read_text(encoding="utf-8")
+    try:
+        values, notes, minted = build_sandbox_host(
+            opts, existing,
+            machines_problem=machines_runtime_problem() if wants_cloud else None,
+            exec_problem=sandbox_runtime_problem(existing),
+            socket_gid=socket_gid,
+        )
+        text = render(template, values, SANDBOX_HOST_HEADER)
+    except ConfigError as exc:
+        print(f"configure: {exc}", file=sys.stderr)
+        return 2
+    if existing and parse_env(text) == existing:
+        print(f"{env_path} is already up to date; nothing written")
+    else:
+        try:
+            saved, problem = write_env_verified(env_path, text, sdir, keep_backup=bool(existing))
+        except OSError as exc:
+            print(f"configure: could not write {env_path}: {exc.strerror or type(exc).__name__}; the .env is unchanged", file=sys.stderr)
+            return 1
+        if problem:
+            print(f"configure: the .env this would write cannot be used ({problem}); nothing was changed", file=sys.stderr)
+            return 2
+        print(f"wrote {env_path} (mode {stat.S_IMODE(env_path.stat().st_mode):04o})" + (f"; the previous one is {saved}" if saved else ""))
+    for note in notes:
+        print(f"note: {note}")
+    exec_on = values.get("SANDBOX_EXEC_ENABLED", "") != "false"
+    cloud_on = values.get("SANDBOX_MACHINES_ENABLED") == "true"
+    print()
+    print(f"  listens          {values['SANDBOX_BIND']}:{values['SANDBOX_PORT']}")
+    print(f"  code execution   {'on' if exec_on else 'off'}")
+    print(f"  cloud environments  {'on' if cloud_on else 'off'}" + (f"   (egress: {values['SANDBOX_EGRESS_ALWAYS']})" if cloud_on else ""))
+    if minted:
+        print()
+        print(f"The manager's token (stored in {env_path}, mode 0600; shown this once). On the chat host, run:")
+        for line in chat_host_commands(values, values["SANDBOX_MANAGER_TOKEN"]):
+            print(f"  {line}")
+    else:
+        print("  token            kept (--rotate-token mints a new one)")
+    print()
+    print("next, in kit/sandbox/: ./configure --check && docker compose up -d")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="./configure",
@@ -3940,6 +4346,16 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--break-glass", action="store_true",
         help="recover admin access: switch to the bundled Authelia and grant --admin-email",
+    )
+    mode.add_argument(
+        "--sandbox-host", dest="sandbox_host", action="store_true",
+        help="configure the standalone sandbox host (kit/sandbox/.env: the manager for code execution and/or cloud "
+             "environments on a host of its own, ADR 0134) instead of this kit's .env. With --check it checks that file",
+    )
+    mode.add_argument(
+        "--cloud-host", dest="cloud_host", action="store_true",
+        help="--sandbox-host for a host that serves cloud environments alone: code execution off, cloud environments on "
+             "(needs --cloud-egress-always, and the gVisor runtime: it never runs without it)",
     )
     mode.add_argument("--dir", help=argparse.SUPPRESS)
 
@@ -4006,6 +4422,20 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--sandbox-url", dest="sandbox_url", help="--sandbox remote: the manager's http(s):// address")
     o.add_argument("--sandbox-token-env", metavar="VAR",
                    help="--sandbox remote: read the manager's token from this environment variable")
+    h = p.add_argument_group("--sandbox-host / --cloud-host only (kit/sandbox/.env)")
+    h.add_argument("--exec", dest="exec_enabled", choices=("on", "off"),
+                   help="code execution on this manager (SANDBOX_EXEC_ENABLED; on unless off). "
+                        "Cloud environments are --cloud-environments on|off")
+    h.add_argument("--bind", help="the address the manager listens on (SANDBOX_BIND; default 127.0.0.1: put a TLS proxy "
+                                  "in front, or use a private address)")
+    h.add_argument("--port", type=int, help="the manager's port (SANDBOX_PORT; default 8080)")
+    h.add_argument("--docker-gid", dest="docker_gid",
+                   help="the numeric group that owns the Docker socket (default: read from the socket)")
+    h.add_argument("--cloud-egress-always", dest="cloud_egress_always", metavar="HOST:PORT[,...]",
+                   help="cloud environments: the chat's public address and the gateway's /v1 host, as a container on "
+                        "this host reaches them (SANDBOX_EGRESS_ALWAYS; required when they are on)")
+    h.add_argument("--rotate-token", dest="rotate_token", action="store_true",
+                   help="mint a new manager token (shown once; every chat host pointing here must be told)")
     o.add_argument("--office-preview", dest="office", action=argparse.BooleanOptionalAction, default=None,
                    help="Office documents as PDF previews, and the convert_document tool, through Gotenberg "
                         "(the office profile; off by default); --no-office-preview removes it")
@@ -4078,7 +4508,18 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list | None = None) -> int:
     args = parser().parse_args(argv)
     root = Path(args.dir).resolve() if args.dir else ROOT
+    host_only = [f"--{a.replace('_', '-')}" for a in SANDBOX_HOST_OPTIONS if getattr(args, a, None) not in (None, False)]
+    if host_only and not (args.sandbox_host or args.cloud_host):
+        print(f"configure: {host_only[0].replace('--exec-enabled', '--exec')} is for the standalone sandbox host: "
+              "add --sandbox-host (or --cloud-host)", file=sys.stderr)
+        return 2
     try:
+        if args.sandbox_host or args.cloud_host:
+            return cmd_sandbox_host(args, root)
+        if not (root / ".env").exists() and (root / "sandbox" / ".env").exists() and (args.check or args.set or args.unset):
+            print(f"configure: no .env in {root}, but sandbox/.env exists: for the standalone sandbox host run "
+                  "./configure --sandbox-host (add --check to check it)", file=sys.stderr)
+            return 2
         if args.break_glass:
             return cmd_break_glass(args, root)
         if args.check:
