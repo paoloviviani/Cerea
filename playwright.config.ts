@@ -277,10 +277,13 @@ export default defineConfig({
 				// Cloud environments (ADR 0130): the hosted-machine routes of the mock sandbox manager. Only
 				// the Agents panel's cloud spec drives them; the manager is never asked to run code
 				// (CHAT_CODE_EXECUTION stays at its default, the browser).
+				// Their own switch and manager settings (ADR 0134); the code-execution ones stay too.
 				SANDBOX: "remote",
 				SANDBOX_MANAGER_URL: MOCK_MANAGER_ORIGIN,
 				SANDBOX_MANAGER_TOKEN: MOCK_MANAGER_TOKEN,
-				SANDBOX_MACHINES_ENABLED: "true",
+				CLOUD_ENVIRONMENTS: "remote",
+				CLOUD_MANAGER_URL: MOCK_MANAGER_ORIGIN,
+				CLOUD_MANAGER_TOKEN: MOCK_MANAGER_TOKEN,
 				// The blob store backend under test (default GridFS): CI runs
 				// tests/blob-store.spec.ts again with these pointing at an S3 server.
 				...Object.fromEntries(

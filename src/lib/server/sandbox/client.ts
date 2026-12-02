@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { Agent, fetch as undiciFetch } from "undici";
 
 export type LeaseKind = "exec" | "machine";
 
@@ -134,10 +135,25 @@ export class SandboxError extends Error {
 	}
 }
 
+/**
+ * A fetch that does not verify the server's certificate, for ONE client: a dedicated undici
+ * dispatcher passed on each request. It never touches NODE_TLS_REJECT_UNAUTHORIZED or any global
+ * TLS setting, so every other outbound call keeps verifying.
+ */
+export function insecureTlsFetch(): typeof fetch {
+	const dispatcher = new Agent({ connect: { rejectUnauthorized: false } });
+	return ((input: string, init?: RequestInit) =>
+		undiciFetch(input, { ...(init as object), dispatcher } as Parameters<
+			typeof undiciFetch
+		>[1]) as unknown as Promise<Response>) as unknown as typeof fetch;
+}
+
 export interface SandboxClientOptions {
 	url: string;
 	token: string;
 	fetch?: typeof fetch;
+	/** Operator opt-in (SANDBOX_MANAGER_TLS_INSECURE / CLOUD_MANAGER_TLS_INSECURE): accept a self-signed certificate from this manager, https only. */
+	tlsInsecure?: boolean;
 	/** Added to a call's own time limit for the HTTP timeout. */
 	slackMs?: number;
 }
@@ -153,7 +169,9 @@ export class SandboxClient {
 	constructor(options: SandboxClientOptions) {
 		this.url = options.url.replace(/\/+$/, "");
 		this.token = options.token;
-		this.fetchImpl = options.fetch ?? fetch;
+		this.fetchImpl =
+			options.fetch ??
+			(options.tlsInsecure && this.url.startsWith("https://") ? insecureTlsFetch() : fetch);
 		this.slackMs = options.slackMs ?? 10_000;
 	}
 

@@ -24,7 +24,11 @@ export function probeSandboxHealth(): Promise<boolean> {
 		state = { ok: false, at: Date.now() };
 		return Promise.resolve(false);
 	}
-	const client = new SandboxClient({ url: settings.config.url, token: settings.config.token });
+	const client = new SandboxClient({
+		url: settings.config.url,
+		token: settings.config.token,
+		tlsInsecure: settings.config.tlsInsecure,
+	});
 	probing ??= client
 		.health()
 		.then((h) => h.status === "ok")
