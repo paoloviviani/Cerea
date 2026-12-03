@@ -43,7 +43,7 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   the task ends, or ten minutes after it was saved. The operator's limit travels with every `act` and
   `file_write` (`McpBrowserRuntime`'s `maxFileBytes`); the runtime clamps it to a 1 GiB ceiling.
   `file_read` answers as one text block (a JSON result is otherwise sent twice, which would not fit
-  the link's 8 MiB). Every hop's cap is in `docs/dev/adr-0133-browser-file-transfer-chunks.md`.
+  the link's 8 MiB). Every hop's cap is in ADR 0133.
 - **Downloads** are written as conversation attachments first (`writeAttachment`: where the privacy
   pipelines read a document and mark a withheld one), then stored as deliverables so the document
   tools and the sandbox see them. A withheld file is never stored as a deliverable.
