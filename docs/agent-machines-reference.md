@@ -488,6 +488,33 @@ the like. `.env` files are shown (add `--file-deny '.env' --file-deny '.env.*'` 
 boundary against the agent, which can read any file. The flags that turn it
 off or extend the list are in [The computer policy](#the-computer-policy).
 
+### Searching files and seeing changes as they happen
+
+The Files pane has a search button (and **Ctrl+P**, **⌘P** on a Mac) that opens
+**Go to file**: type a few letters of a path and pick the file. **Search in
+files** (**Ctrl+Shift+F**, **⌘⇧F**) looks for text in every file of the
+workspace, with **Aa** for matching case, **.\*** for a regular expression and a
+box to limit the files (`*.ts`, `src/**`); the hits are grouped by file, and a
+click opens the file at that line. On a phone the search fills the pane.
+
+Both follow the same rules as browsing: they need the explorer on (not
+`--no-files`), they look only at files git does not ignore (in a folder that is
+not a git work tree, the `.gitignore` files in it are read the same way), and
+they never show a file on the deny list, a binary file, a file over 1 MiB or
+anything outside the workspace. A search gives up after 5 seconds and says the
+results are partial. They need a galopin that reports `fileSearch`; with an
+older one the buttons say **Update galopin on this computer to search.**
+
+With a galopin that reports `fileWatch`, the folder list and the open file
+follow the computer by themselves: when an agent (or anything else) writes a
+file, the Files pane lists it again and re-reads the open file, with no
+refresh and no polling. galopin watches only the folders the pane shows, only
+while the pane is visible and the link is up, and lets go when you close it. If
+you have **unsaved edits** in a file that then changes on disk, nothing is read
+over them: the pane asks **Keep mine** (your next save goes over the new
+version) or **Load theirs** (your edits are dropped). An older galopin keeps the
+refresh button and the refresh at the end of each turn.
+
 ### Saving files
 
 The explorer is also a minimal editor for text files, when three things allow

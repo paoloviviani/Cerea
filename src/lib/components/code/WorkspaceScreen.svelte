@@ -36,6 +36,8 @@
 		folderDownloadAllowed,
 		fileSaveBlock,
 		fileUploadAllowed,
+		fileSearchAllowed,
+		fileWatchAllowed,
 	} from "$lib/utils/codeFiles";
 	import { formatCompactAge } from "$lib/utils/relativeTime";
 	import * as s from "$lib/components/overlay/styles";
@@ -273,6 +275,8 @@
 					downloadable={fileDownloadAllowed(device)}
 					folderDownloadable={folderDownloadAllowed(device)}
 					uploadable={fileUploadAllowed(saveBlocked, device)}
+					searchable={fileSearchAllowed(device)}
+					watchable={fileWatchAllowed(device)}
 				/>
 			</SidePane>
 		{:else if workspace && sidePane.open && sidePane.view === "terminal" && terminalOffered}

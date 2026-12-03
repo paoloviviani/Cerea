@@ -5,6 +5,13 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+**On computers:** update galopin for search and live refresh (the Upgrade button, or the usual command). Cerea works with an older galopin: the controls are there and say what to do.
+
+- **The Files pane can search (ADR 0135).** A search button, Ctrl+P / ⌘P (**Go to file**) and Ctrl+Shift+F / ⌘⇧F (**Search in files**: case, regular expression, a file filter; hits grouped by file, a click opens the file at the line; on a phone it fills the pane). It skips files git ignores, binary files, files over 1 MiB and the computer's deny list, like browsing. **Needs the galopin update**: an older galopin shows "Update galopin on this computer to search."
+- **The Files pane follows the computer by itself.** The folder list and the open file refresh when an agent writes a file, with no polling and only while the pane is visible. A file with unsaved edits that changed on disk asks **Keep mine** or **Load theirs**. **Needs the galopin update** (`fileWatch`); an older galopin keeps the refresh button and the refresh after each turn.
+
 ## v0.70.1 — 2026-12-03
 
 Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.

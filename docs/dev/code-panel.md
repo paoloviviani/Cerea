@@ -248,3 +248,22 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
 
 For the user-facing wording of the three layers (galopin's word, the outgoing checks, the gateway's redaction and what it
 does not cover) see `docs/agent-machines-reference.md`, "A `.env` file is not a credential store".
+
+## Search and live refresh in the Files pane (ADR 0135)
+
+`files.find` / `files.grep` (quick open and search in files) and `files.watch` /
+`files.unwatch` (+ `files.changed` notices) are machine ops like the rest of
+`files.*` (`agent/internal/files/search.go`, `watch.go`; PROTOCOL §9.3, §9.5).
+Cerea's side: `files/find` and `files/grep` on the forwarder, and one SSE route,
+`routes/api/v2/code/workspaces/[id]/files-events`, which holds the lease and
+relays `files.changed` (`subscribeWorkspaceNotices` in `machines.ts`). The
+notices are lossy and unsequenced (§9.5), so this stream has no epoch/seq cursor,
+unlike the agent stream: a reconnect re-lists. In the UI, `CodeFileSearch.svelte`
+is a sheet over the pane, `utils/codeFileWatch.ts` owns the EventSource (closed
+while the tab is hidden, backs off 2 s to 60 s, never polls), and `CodeFiles.svelte`
+decides what a change means: list the folders named again, and `checkOpenFile` the
+open file by its revision (a notice from its own save changes nothing; clean
+edits-free files are re-read; a file with unsaved edits asks). Rules that must
+hold: search honours the same policy and deny list as `files.read` and never
+leaves the workspace root; a watch exists only while the pane is visible; the
+audit rows never carry a query.

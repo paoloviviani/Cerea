@@ -28,9 +28,7 @@ travels the WebSocket. `_meta` says where it comes from:
 | `calls/`  | machine calls: `schedule.*` and `connector.*` `call` and `callres` frames, the `caller` facts, the six `callres` error codes                                                                                        |
 | `errors/` | one `res` error frame per error code (`not_found`, `invalid`, `forbidden`, `unavailable`, `backend`, `unsupported`, `conflict`, `too_large`)                                                                        |
 
-PROTOCOL.md describes ops that neither side implements yet (`files.find`, `files.grep`,
-`files.watch`, `files.unwatch`, and the `files.changed` watcher); they have no fixtures
-until one does. `session.setAutoAccept` and `session.setRules` are retired and
+`session.setAutoAccept` and `session.setRules` are retired and
 answer `unsupported`.
 
 ## Who checks what

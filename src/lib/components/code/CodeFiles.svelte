@@ -14,6 +14,14 @@
 	resolve, never silently overwritten. Leaving the file, the pane or the page
 	with unsaved edits asks first; a refresh keeps the edits and re-reads only
 	the tree.
+
+	ADR 0135: quick open (Ctrl/Cmd-P) and search in files (Ctrl/Cmd-Shift-F)
+	over the files pane (CodeFileSearch), and live refresh: while the pane is
+	visible the galopin tells Cerea what changed under the folders in view and
+	under the open file (`files.watch`), so the tree and the file follow the
+	agent without a poll. A file the person has edited and that changed on
+	disk meanwhile is a question (keep mine / load theirs), never a silent
+	overwrite either way.
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
@@ -21,6 +29,7 @@
 	import { beforeNavigate } from "$app/navigation";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import IconRenew from "~icons/carbon/renew";
+	import IconSearch from "~icons/carbon/search";
 	import IconUpload from "~icons/carbon/upload";
 	import IconDownload from "~icons/carbon/download";
 	import IconFolderAdd from "~icons/carbon/folder-add";
@@ -40,11 +49,14 @@
 	import IconLocked from "~icons/carbon/locked";
 	import CodeFileTree from "./CodeFileTree.svelte";
 	import CodeFileViewer, { type SaveOutcome } from "./CodeFileViewer.svelte";
+	import CodeFileSearch, { type SearchMode } from "./CodeFileSearch.svelte";
+	import { watchWorkspaceFiles } from "$lib/utils/codeFileWatch";
 	import {
 		CodeApiError,
 		FileConflictError,
 		listWorkspaceFiles,
 		readWorkspaceFile,
+		statWorkspaceFile,
 		workspaceFileRawUrl,
 		workspaceFileStatus,
 		uploadWorkspaceFile,
@@ -74,6 +86,12 @@
 		downloadable?: boolean;
 		/** Folders may be downloaded as a zip: the galopin has `folderDownload`. */
 		folderDownloadable?: boolean;
+		/** This galopin has `fileSearch`. False still shows the search button,
+		 * which then says to update galopin. */
+		searchable?: boolean;
+		/** This galopin has `fileWatch`: the tree and the open file refresh when
+		 * something changes. False keeps the manual refresh and the turn boundary. */
+		watchable?: boolean;
 	}
 
 	let {
@@ -85,6 +103,8 @@
 		uploadable = false,
 		downloadable = false,
 		folderDownloadable = false,
+		searchable = false,
+		watchable = false,
 	}: Props = $props();
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
@@ -109,6 +129,27 @@
 	/** What is on disk after a save answered "changed on disk": Overwrite saves
 	 * against it. */
 	let conflictRevision = $state<string | null>(null);
+
+	/** Quick open / search in files (ADR 0135). */
+	let searchOpen = $state(false);
+	let searchMode = $state<SearchMode>("files");
+	/** The line a search hit asked for, in the file it named. */
+	let goLine = $state<{ path: string; line: number; key: number } | null>(null);
+	let goLineSeq = 0;
+	/** Bumped to remount the viewer after the file was re-read under it. */
+	let viewerSeq = $state(0);
+	/** What is on disk when the open file changed there while it had unsaved edits. */
+	let externalRevision = $state<string | null>(null);
+	/** A save is in flight: its own notice must not read as someone else's edit. */
+	let savingNow = false;
+	/** Per folder, bumped when the galopin said something changed in it. */
+	let changed = $state<Record<string, number>>({});
+	/** The folders the tree shows right now (kept as a plain set; the version re-runs the watch). */
+	const shownDirs = new Set<string>();
+	let shownVersion = $state(0);
+	let stopWatch: (() => void) | null = null;
+	let watchKey = "";
+	let skipOpenRefresh = true;
 
 	/** The folder uploads go into: the last folder clicked in the tree, or the
 	 * parent of the file open ("." is the workspace folder). */
@@ -346,6 +387,7 @@
 		if (!open || !file) return "conflict";
 		const entry = open;
 		const base = overwrite ? conflictRevision : file.revision;
+		savingNow = true;
 		try {
 			const res = await writeWorkspaceFile(deviceId, workspaceId, entry.path, content, base);
 			conflictRevision = null;
@@ -368,6 +410,8 @@
 				return "conflict";
 			}
 			throw err;
+		} finally {
+			savingNow = false;
 		}
 	}
 
@@ -418,6 +462,8 @@
 		if (entry.path !== open?.path && !mayLeave()) return;
 		dirty = false;
 		conflictRevision = null;
+		externalRevision = null;
+		goLine = null;
 		open = entry;
 		uploadDir = parentOf(entry.path);
 		file = null;
@@ -444,8 +490,144 @@
 		if (!mayLeave()) return;
 		dirty = false;
 		conflictRevision = null;
+		externalRevision = null;
+		goLine = null;
 		open = null;
 	}
+
+	/** A search result: open the file, at the line when a text hit named one. */
+	async function openFound(path: string, line?: number) {
+		searchOpen = false;
+		const asked = line ? { path, line, key: ++goLineSeq } : null;
+		if (open?.path === path) {
+			goLine = asked;
+			return;
+		}
+		try {
+			const { entry } = await statWorkspaceFile(deviceId, workspaceId, path);
+			if (entry.path !== open?.path && !mayLeave()) return;
+			select(entry);
+			goLine = asked;
+		} catch (err) {
+			failure = failureMessage(err);
+		}
+	}
+
+	function openSearch(mode: SearchMode) {
+		searchMode = mode;
+		searchOpen = true;
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		if (!(event.ctrlKey || event.metaKey) || event.altKey || !searchable) return;
+		const key = event.key.toLowerCase();
+		if (key === "p" && !event.shiftKey) {
+			event.preventDefault();
+			openSearch("files");
+		} else if (key === "f" && event.shiftKey) {
+			event.preventDefault();
+			openSearch("text");
+		}
+	}
+
+	/** The galopin said something changed (ADR 0135): list the folders it named
+	 * again, the badges, and look at the open file. */
+	function onFilesChanged(change: { paths: string[]; overflow: boolean }) {
+		void loadStatus();
+		if (change.overflow) {
+			refreshKey += 1;
+			void checkOpenFile();
+			return;
+		}
+		const next = { ...changed };
+		for (const p of change.paths) {
+			const dir = parentOf(p);
+			if (shownDirs.has(dir)) next[dir] = (next[dir] ?? 0) + 1;
+		}
+		changed = next;
+		if (open && change.paths.includes(open.path)) void checkOpenFile();
+	}
+
+	/** Has the open file changed on disk since it was read? If it has no edits
+	 * it is read again; if it has, the person is asked. */
+	async function checkOpenFile() {
+		const entry = open;
+		if (!entry || entry.redacted || !file || savingNow) return;
+		let revision: string | undefined;
+		try {
+			revision = (await statWorkspaceFile(deviceId, workspaceId, entry.path)).entry.revision;
+		} catch {
+			return; // gone or unreadable: the tree shows it, the next save says so
+		}
+		if (open !== entry || !file || savingNow || !revision || revision === file.revision) return;
+		if (dirty) {
+			externalRevision = revision;
+			return;
+		}
+		await loadFile(entry);
+		viewerSeq += 1;
+	}
+
+	function keepMine() {
+		// The edits stay, and the next save goes over what is on disk now.
+		if (file && externalRevision) file = { ...file, revision: externalRevision };
+		externalRevision = null;
+	}
+
+	async function loadTheirs() {
+		externalRevision = null;
+		conflictRevision = null;
+		dirty = false;
+		if (open) await loadFile(open);
+		viewerSeq += 1;
+	}
+
+	// The edits went away some other way (Discard, a save): the file is the disk's again.
+	$effect(() => {
+		if (!dirty && externalRevision) untrack(() => void loadTheirs());
+	});
+
+	// Called from the tree's effects: it must not read what it writes.
+	function onWatchDir(dir: string, on: boolean) {
+		if (on) shownDirs.add(dir);
+		else shownDirs.delete(dir);
+		untrack(() => (shownVersion += 1));
+	}
+
+	// Watch the folders in view and the open file's, while the panel is
+	// visible (the stream itself pauses with the tab). The stream restarts when
+	// that set changes, after a short pause so a burst of expands is one.
+	$effect(() => {
+		if (!watchable) return;
+		void shownVersion;
+		const openDir = open ? parentOf(open.path) : null;
+		const timer = setTimeout(() => {
+			const dirs = new Set(shownDirs);
+			if (openDir) dirs.add(openDir);
+			const paths = [...dirs].sort().slice(0, 64);
+			if (paths.length === 0) return;
+			const key = paths.join("\n");
+			if (key === watchKey && stopWatch) return;
+			watchKey = key;
+			stopWatch?.();
+			skipOpenRefresh = true; // a deliberate restart: what is shown was just listed
+			stopWatch = watchWorkspaceFiles({
+				deviceId,
+				workspaceId,
+				paths,
+				onChange: onFilesChanged,
+				onOpen: () => {
+					if (skipOpenRefresh) skipOpenRefresh = false;
+					else untrack(refresh); // a reconnect: notices may have been missed
+				},
+			});
+		}, 300);
+		return () => clearTimeout(timer);
+	});
+	onDestroy(() => {
+		stopWatch?.();
+		stopWatch = null;
+	});
 
 	// Only the turn key re-runs this: refresh() reads and bumps its own state.
 	$effect(() => {
@@ -454,7 +636,9 @@
 	});
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="code-files">
+<svelte:window onkeydown={onKeydown} />
+
+<div class="relative flex h-full min-h-0 flex-col" data-testid="code-files">
 	<div
 		class="flex h-9 shrink-0 items-center gap-2 border-b border-gray-200 px-3 dark:border-gray-700"
 	>
@@ -547,6 +731,16 @@
 				<IconFolderAdd class="size-3.5" />
 			</button>
 		{/if}
+		<button
+			type="button"
+			class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700"
+			title={m["code.files.search_open"]()}
+			aria-label={m["code.files.search_open"]()}
+			data-testid="file-search-open"
+			onclick={() => openSearch("files")}
+		>
+			<IconSearch class="size-3.5" />
+		</button>
 		<button
 			type="button"
 			class="flex size-6 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -664,6 +858,8 @@
 				ondir={(dir) => (uploadDir = dir)}
 				{downloadable}
 				{folderDownloadable}
+				{changed}
+				onwatch={onWatchDir}
 			/>
 		</div>
 		{#if open}
@@ -711,7 +907,31 @@
 						{SAVE_BLOCKED[saveBlocked]()}
 					</p>
 				{/if}
-				{#key open.path}
+				{#if externalRevision}
+					<div
+						class="flex flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+						role="alert"
+						data-testid="file-changed-on-disk"
+					>
+						<span class="min-w-0 flex-1">
+							<span class="font-medium">{m["code.files.changed_title"]()}</span>
+							{m["code.files.changed_text"]()}
+						</span>
+						<button
+							type="button"
+							class="rounded-md border border-amber-400 px-2 py-0.5 font-medium hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+							data-testid="file-changed-keep"
+							onclick={keepMine}>{m["code.files.changed_keep"]()}</button
+						>
+						<button
+							type="button"
+							class="rounded-md border border-amber-400 px-2 py-0.5 hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+							data-testid="file-changed-load"
+							onclick={loadTheirs}>{m["code.files.changed_load"]()}</button
+						>
+					</div>
+				{/if}
+				{#key open.path + ":" + viewerSeq}
 					<CodeFileViewer
 						path={open.path}
 						content={text}
@@ -720,6 +940,8 @@
 						onsave={saveFile}
 						onreload={reloadOpen}
 						bind:dirty
+						line={goLine && goLine.path === open.path ? goLine.line : null}
+						lineKey={goLine?.key ?? 0}
 					/>
 				{/key}
 				{#if !file.eof}
@@ -745,4 +967,15 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if searchOpen}
+		<CodeFileSearch
+			{deviceId}
+			{workspaceId}
+			bind:mode={searchMode}
+			supported={searchable}
+			onopen={openFound}
+			onclose={() => (searchOpen = false)}
+		/>
+	{/if}
 </div>

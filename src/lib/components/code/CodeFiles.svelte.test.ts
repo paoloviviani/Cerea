@@ -42,6 +42,11 @@ vi.mock("$lib/codeApi", () => ({
 	listWorkspaceFiles: apiMock.listWorkspaceFiles,
 	readWorkspaceFile: apiMock.readWorkspaceFile,
 	workspaceFileStatus: apiMock.workspaceFileStatus,
+	// Search and live refresh (ADR 0135) have their own spec: CodeFilesSearchWatch.svelte.test.ts.
+	statWorkspaceFile: vi.fn(),
+	findWorkspaceFiles: vi.fn(),
+	grepWorkspaceFiles: vi.fn(),
+	workspaceFilesEventsUrl: () => "",
 	workspaceFileDownloadUrl: (_d: string, _w: string, path: string) =>
 		`/api/v2/code/v1/workspaces/ws/files/download?device=d&path=${encodeURIComponent(path)}`,
 	workspaceFileZipUrl: (_d: string, _w: string, path: string) =>

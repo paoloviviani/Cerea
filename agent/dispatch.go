@@ -45,6 +45,7 @@ type machine struct {
 	// protected is galopin's own paths and the credential stores (decide.Protected).
 	protected decide.Protected
 	files     *files.Service
+	watcher   *files.Watcher
 	terminals *terminal.Manager
 
 	mu                 sync.Mutex
@@ -101,6 +102,7 @@ func newMachine(reg *workspaces.Registry, back backend.Backend, mat *sessions.Ma
 		sessionWorkspaceID: map[string]string{},
 		channelTerminal:    map[string]string{},
 	}
+	mc.watcher = files.NewWatcher(mc.files, mc.filesChanged)
 	mc.installAgentTools()
 	mc.installPermissions()
 	return mc
@@ -259,6 +261,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opMcp(ctx, op, args)
 	case "files.list", "files.stat", "files.read", "files.status", "files.download":
 		return mc.opFiles(ctx, op, args)
+	case "files.find", "files.grep", "files.watch", "files.unwatch":
+		return mc.opFilesSearch(ctx, op, args)
 	case "files.write":
 		return mc.opFilesWrite(args)
 	case "files.upload.begin", "files.upload.chunk", "files.upload.commit", "files.upload.abort":
@@ -1849,6 +1853,66 @@ func (mc *machine) opFiles(ctx context.Context, op string, args json.RawMessage)
 		return nil, filesErr(err)
 	}
 	return res, nil
+}
+
+// opFilesSearch answers files.find, files.grep, files.watch and files.unwatch
+// (PROTOCOL.md §9.3, ADR 0135). Same gate as the explorer: `files` policy,
+// the deny list, os.Root. Search never returns a path or a line from a
+// deny-listed file; a watch never announces one.
+func (mc *machine) opFilesSearch(ctx context.Context, op string, args json.RawMessage) (any, *link.OpError) {
+	if !mc.pol.FilesAllowed() {
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to search files here")
+	}
+	var a struct {
+		WorkspaceID   string   `json:"workspaceId"`
+		Query         string   `json:"query"`
+		Pattern       string   `json:"pattern"`
+		Regex         bool     `json:"regex"`
+		CaseSensitive bool     `json:"caseSensitive"`
+		Glob          string   `json:"glob"`
+		Limit         int      `json:"limit"`
+		Paths         []string `json:"paths"`
+		WatchID       string   `json:"watchId"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	if op == "files.unwatch" {
+		mc.watcher.Unwatch(a.WatchID)
+		return map[string]any{}, nil
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	var (
+		res any
+		err error
+	)
+	switch op {
+	case "files.find":
+		res, err = mc.files.Find(ctx, w.Path, a.Query, a.Limit)
+	case "files.grep":
+		res, err = mc.files.Grep(ctx, w.Path, files.GrepOptions{Pattern: a.Pattern, Regex: a.Regex, CaseSensitive: a.CaseSensitive, Glob: a.Glob, Limit: a.Limit})
+	case "files.watch":
+		res, err = mc.watcher.Watch(w.ID, w.Path, a.WatchID, a.Paths)
+	}
+	if err != nil {
+		return nil, filesErr(err)
+	}
+	return res, nil
+}
+
+// filesChanged publishes one debounced files.changed notice (PROTOCOL.md §9.5).
+func (mc *machine) filesChanged(workspaceID string, paths []string, overflow bool) {
+	if mc.lnk == nil {
+		return
+	}
+	ev := map[string]any{"kind": "files.changed", "paths": orEmpty(paths)}
+	if overflow {
+		ev["overflow"] = true
+	}
+	_ = mc.lnk.PublishNotice(map[string]string{"workspaceId": workspaceID}, ev)
 }
 
 // opFilesWrite answers files.write, the /code editor's save (PROTOCOL.md

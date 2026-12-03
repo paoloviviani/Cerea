@@ -1,0 +1,15 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "files.unwatch"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "files.unwatch",
+		"args": {
+			"watchId": "w_7a1c"
+		}
+	}
+}
