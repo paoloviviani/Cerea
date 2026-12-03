@@ -57,6 +57,105 @@ export async function findSearchModelIds(bearer: string): Promise<string[]> {
 	}
 }
 
+/**
+ * Unified-search options (Pystino ADR 0136): `include_text`, `freshness`,
+ * `language`, `include_domains`, `exclude_domains`.
+ *
+ * Gateways before the unified-search release answer a 400 for any unknown
+ * top-level field and advertise nothing that tells them apart. So the default
+ * request stays byte-identical to the old one (`query`, `max_results`,
+ * `backend`: the old spelling, which both generations accept), and the new
+ * fields ride along only when the model asked for them. The first
+ * "Extra inputs are not permitted" refusal marks this gateway as old, the
+ * request is repeated once without them, and later requests do not send them.
+ * A gateway whose answer has the new shape (`usage` or `warnings`) is marked
+ * as new. A deliberate fallback to a known cause, not a blind retry.
+ */
+const FRESHNESS = ["day", "week", "month", "year"] as const;
+const gatewayUnifiedSearch = new Map<string, boolean>();
+
+/** For tests: forget what was learned about the gateway. */
+export function forgetSearchGatewayCapabilities(): void {
+	gatewayUnifiedSearch.clear();
+}
+
+type SearchOptions = {
+	include_text?: true;
+	freshness?: (typeof FRESHNESS)[number];
+	language?: string;
+	include_domains?: string[];
+	exclude_domains?: string[];
+};
+
+function domainList(value: unknown): string[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const list = value
+		.filter((entry): entry is string => typeof entry === "string")
+		.map((entry) => entry.trim())
+		.filter(Boolean)
+		.slice(0, 20);
+	return list.length > 0 ? list : undefined;
+}
+
+function searchOptions(parsed: Record<string, unknown>): SearchOptions {
+	const options: SearchOptions = {};
+	if (parsed.include_text === true) options.include_text = true;
+	const freshness = FRESHNESS.find((value) => value === parsed.freshness);
+	if (freshness) options.freshness = freshness;
+	if (typeof parsed.language === "string" && parsed.language.trim()) {
+		options.language = parsed.language.trim().slice(0, 35);
+	}
+	const include = domainList(parsed.include_domains);
+	if (include) options.include_domains = include;
+	const exclude = domainList(parsed.exclude_domains);
+	if (exclude) options.exclude_domains = exclude;
+	return options;
+}
+
+function isUnknownFieldRefusal(err: unknown): boolean {
+	return (
+		err instanceof GatewayCallFailed &&
+		err.status === 400 &&
+		/Extra inputs are not permitted/i.test(err.message)
+	);
+}
+
+const clip = (value: string, max: number) =>
+	value.length > max ? `${value.slice(0, max - 1)}…` : value;
+
+/**
+ * The search backend's refusal, for the model, by the envelope's `code`
+ * (ADR 0136). Fixed wording for the administrator's problems: the vendor's own
+ * message (a payment challenge, an account id) is never repeated to the model.
+ * Null: not a search-backend envelope; the caller keeps its generic handling.
+ */
+function backendFailureNotice(err: unknown): string | null {
+	if (!(err instanceof GatewayCallFailed)) return null;
+	switch (err.code) {
+		case "payment_required":
+			return "Search failed: the search backend's account needs funding. Tell the user to ask the administrator. Do not retry.";
+		case "backend_rate_limited":
+			return "Search failed: the search backend is rate limiting. Do not retry now; try again later or answer without searching.";
+		case "backend_credentials_rejected":
+			return "Search failed: the search backend rejected the gateway's credentials. Tell the user to ask the administrator. Do not retry.";
+		case "search_request_rejected":
+			return `Search failed: the backend refused this request as invalid (${clip(err.message, 300)}). Change the options or the query before searching again.`;
+		case "backend_error":
+		case "backend_challenge":
+			return "Search failed: the search backend returned an error. Try again later or answer without searching.";
+		default:
+			return null;
+	}
+}
+
+type SearchHit = {
+	title?: unknown;
+	url?: unknown;
+	snippet?: unknown;
+	text?: unknown;
+	published_at?: unknown;
+};
+
 export function createGatewaySearchBuiltins(params: {
 	token?: string;
 	/** The search backends this caller is granted, by name. */
@@ -93,6 +192,30 @@ export function createGatewaySearchBuiltins(params: {
 								type: "number",
 								description: "1-10 results. Fewer is usually enough.",
 							},
+							include_text: {
+								type: "boolean",
+								description:
+									"Also return page text per result. Costs more; only when snippets are not enough.",
+							},
+							freshness: {
+								type: "string",
+								enum: [...FRESHNESS],
+								description: "Only results from this window back from now.",
+							},
+							language: {
+								type: "string",
+								description: "Language tag, e.g. fr. Not every backend filters on it.",
+							},
+							include_domains: {
+								type: "array",
+								items: { type: "string" },
+								description: "Only these sites (up to 20), e.g. europa.eu.",
+							},
+							exclude_domains: {
+								type: "array",
+								items: { type: "string" },
+								description: "Leave out these sites (up to 20).",
+							},
 						},
 						required: ["query"],
 					},
@@ -104,35 +227,58 @@ export function createGatewaySearchBuiltins(params: {
 				`keywords over full sentences, and cite the link you used. Do not search for what this ` +
 				`conversation already established.`,
 			async execute(args) {
-				const parsed = args as {
-					query?: unknown;
-					max_results?: unknown;
-				};
+				const parsed = args as Record<string, unknown>;
 				const query = String(parsed.query ?? "").trim();
 				if (!query) return { error: "The search needs a query." };
 				if (!params.token) return { error: "No search credential for this session." };
 
 				const max = Math.min(10, Math.max(1, Number(parsed.max_results) || 5));
+				const gatewayKey = config.OPENAI_BASE_URL ?? "";
+				const asked = searchOptions(parsed);
+				const askedNames = Object.keys(asked);
+				// Known-old gateway: do not send what it would refuse.
+				const sendOptions = gatewayUnifiedSearch.get(gatewayKey) !== false;
+				let dropped: string[] = sendOptions ? [] : askedNames;
 				try {
 					// The gateway's own shape, through the unified route; the
 					// backend it ran is named back because one search never
 					// mixes backends and the citation should say which ran.
-					const answer = await gateway.post<{
-						results?: { title?: unknown; url?: unknown; snippet?: unknown }[];
-						backend?: unknown;
-					}>(params.token, "search", {
+					const base = {
 						query,
 						max_results: max,
 						...(params.backend ? { backend: params.backend } : {}),
-					});
+					};
+					type Answer = {
+						results?: SearchHit[];
+						backend?: unknown;
+						usage?: unknown;
+						warnings?: unknown;
+					};
+					let answer: Answer;
+					try {
+						answer = await gateway.post<Answer>(params.token, "search", {
+							...base,
+							...(sendOptions ? asked : {}),
+						});
+					} catch (err) {
+						if (!(sendOptions && askedNames.length > 0 && isUnknownFieldRefusal(err))) throw err;
+						gatewayUnifiedSearch.set(gatewayKey, false);
+						dropped = askedNames;
+						answer = await gateway.post<Answer>(params.token, "search", base);
+					}
+					if (answer.usage != null || answer.warnings != null) {
+						gatewayUnifiedSearch.set(gatewayKey, true);
+					}
 					const results = Array.isArray(answer.results)
 						? answer.results.flatMap((entry) => {
-								if (typeof entry.url !== "string" || !entry.url) return [];
+								if (!entry || typeof entry.url !== "string" || !entry.url) return [];
 								return [
 									{
 										title: typeof entry.title === "string" ? entry.title : "untitled",
 										url: entry.url,
 										snippet: typeof entry.snippet === "string" ? entry.snippet : "",
+										text: typeof entry.text === "string" ? entry.text : "",
+										published: typeof entry.published_at === "string" ? entry.published_at : "",
 									},
 								];
 							})
@@ -145,27 +291,48 @@ export function createGatewaySearchBuiltins(params: {
 							// A malformed vendor result is not a fetch capability.
 						}
 					}
+					const notes: string[] = [];
+					if (Array.isArray(answer.warnings)) {
+						for (const warning of answer.warnings.slice(0, 5)) {
+							if (typeof warning === "string" && warning.trim())
+								notes.push(clip(warning.trim(), 200));
+						}
+					}
+					if (dropped.length > 0) {
+						notes.push(
+							`this search gateway does not support ${dropped.join(", ")}; they were ignored`
+						);
+					}
+					const noteText = notes.length > 0 ? `\n\nNotes: ${notes.join("; ")}` : "";
 					if (results.length === 0) {
-						return { resultText: "No results. Try different keywords." };
+						return { resultText: `No results. Try different keywords.${noteText}` };
 					}
 					const backend =
 						typeof answer.backend === "string" && answer.backend ? answer.backend : "search";
 					const rendered = results
 						.map((hit, index) => {
-							const parts = [`${index + 1}. ${hit.title}`, hit.url, hit.snippet];
+							const parts = [
+								`${index + 1}. ${hit.title}`,
+								hit.url,
+								hit.published ? `Published: ${hit.published.slice(0, 10)}` : "",
+								hit.snippet,
+								hit.text ? `Page text:\n${clip(hit.text, 4000)}` : "",
+							];
 							return parts.filter(Boolean).join("\n");
 						})
 						.join("\n\n");
 					return {
-						resultText: `${rendered}\n\n(${results.length} results via ${backend})`,
+						resultText: `${rendered}\n\n(${results.length} results via ${backend})${noteText}`,
 					};
 				} catch (err) {
-					// Model-readable failure, retryable: a refused ceiling, a group
-					// with no search policy, or a degraded backend is information
-					// the model can act on ("say you could not search"), not an
-					// exception to end the turn on. The vendor's own payment
-					// challenge (an x402 answer from an unfunded account) arrives
-					// inside this message and says what it is.
+					// Model-readable failure: a refused ceiling, a group with no
+					// search policy, or a degraded backend is information the
+					// model can act on ("say you could not search"), not an
+					// exception to end the turn on. A gateway with unified
+					// search names the backend's refusal by code; an older one
+					// puts the vendor's own message in the text.
+					const notice = backendFailureNotice(err);
+					if (notice) return { error: notice };
 					const message =
 						err instanceof GatewayCallFailed ? err.message : "The search backend is unavailable.";
 					const failure = classifyGatewayError(err);

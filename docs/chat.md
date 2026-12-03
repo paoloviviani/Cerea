@@ -411,6 +411,16 @@ With none chosen, or when you are not granted the chosen one, the gateway uses
 your billing group's search policy, so the same question searches the same
 sources whoever asks it.
 
+The assistant can narrow a search when the question calls for it: results from
+the last day, week, month or year, a language, only or never certain sites, and
+the text of the pages instead of snippets alone. Results show their publication
+date when the backend knows it. Not every backend honours every option; when one
+does not, the search says so and the assistant knows the option was ignored.
+These options need a gateway with unified search (the Pystino release after 0.34.1 that ships ADR 0136); on an
+older gateway the search works as before, without them.
+If the search backend's account is unfunded or its key is rejected, the
+assistant tells you to ask the administrator instead of trying again.
+
 Whether search is on for a turn follows your setting first: if you turned it
 off, it is off everywhere. Otherwise a project that turns it off in its defaults
 keeps it off for the chats inside that project, and everything else searches.

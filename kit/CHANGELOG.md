@@ -5,6 +5,15 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Web search: freshness, language, site filters and page text.** The assistant can ask the gateway's unified search
+  (Pystino ADR 0136) for results from a time window, in a language, from or without given sites, and with page text;
+  results show their publication date and the backend's warnings (an option it could not honour). A backend that
+  is unfunded, rate limited or has its key rejected now gives the assistant a clear message and no retry. **Needs
+  Pystino at or after the release with unified search for the new options; older gateways keep working** and
+  simply ignore them (the chat notices the first refusal and stops sending them).
+
 ## v0.70.1 — 2026-12-03
 
 Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.

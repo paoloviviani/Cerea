@@ -6,7 +6,8 @@ vi.mock("$lib/server/gatewayServer", () => {
 	class GatewayCallFailed extends Error {
 		constructor(
 			readonly status: number,
-			message: string
+			message: string,
+			readonly code?: string
 		) {
 			super(message);
 			this.name = "GatewayCallFailed";
@@ -22,8 +23,12 @@ vi.mock("$lib/server/config", () => ({
 	config: { OPENAI_BASE_URL: "https://gateway.example/v1" },
 }));
 
-const { createGatewaySearchBuiltins, findSearchModelIds, WEB_SEARCH_TOOL_NAME } =
-	await import("./gatewaySearchTool");
+const {
+	createGatewaySearchBuiltins,
+	findSearchModelIds,
+	forgetSearchGatewayCapabilities,
+	WEB_SEARCH_TOOL_NAME,
+} = await import("./gatewaySearchTool");
 type BuiltinTool = import("./types").BuiltinTool;
 
 const CTX = { uuid: "call-1" } as Parameters<BuiltinTool["execute"]>[1];
@@ -44,6 +49,7 @@ const builtins = () =>
 	});
 
 beforeEach(() => {
+	forgetSearchGatewayCapabilities();
 	gatewayPostMock.mockReset();
 	gatewayPostMock.mockResolvedValue(searchAnswer);
 });
@@ -62,7 +68,16 @@ describe("createGatewaySearchBuiltins", () => {
 		};
 		// No backend enum, no depth: the group policy picks the backend and
 		// the vendor always runs its default depth.
-		expect(Object.keys(parameters.properties).sort()).toEqual(["max_results", "query"]);
+		expect(Object.keys(parameters.properties).sort()).toEqual([
+			"exclude_domains",
+			"freshness",
+			"include_domains",
+			"include_text",
+			"language",
+			"max_results",
+			"query",
+		]);
+		expect(Object.keys(parameters.properties)).not.toContain("vendor");
 
 		const outcome = await tool.execute({ query: "european cloud providers", max_results: 7 }, CTX);
 		expect(gatewayPostMock).toHaveBeenCalledWith("bearer-token", "search", {
@@ -155,6 +170,129 @@ describe("createGatewaySearchBuiltins", () => {
 
 		await tool.execute({ query: "anything" }, CTX);
 		expect(allowedFetchUrls).toEqual(new Set(["https://example.org/1", "https://example.org/2"]));
+	});
+});
+
+describe("unified search options", () => {
+	const GatewayFailed = async () => (await import("$lib/server/gatewayServer")).GatewayCallFailed;
+	const asked = {
+		query: "x",
+		include_text: true,
+		freshness: "week",
+		language: "fr",
+		include_domains: ["europa.eu", " "],
+		exclude_domains: ["spam.example"],
+	};
+
+	it("sends the options only when the model asked, and drops invalid values", async () => {
+		const [tool] = builtins() as BuiltinTool[];
+		await tool.execute(
+			{ query: "x", freshness: "decade", include_text: "yes", include_domains: [] },
+			CTX
+		);
+		expect(gatewayPostMock).toHaveBeenLastCalledWith("bearer-token", "search", {
+			query: "x",
+			max_results: 5,
+		});
+		await tool.execute(asked, CTX);
+		expect(gatewayPostMock).toHaveBeenLastCalledWith("bearer-token", "search", {
+			query: "x",
+			max_results: 5,
+			include_text: true,
+			freshness: "week",
+			language: "fr",
+			include_domains: ["europa.eu"],
+			exclude_domains: ["spam.example"],
+		});
+	});
+
+	it("falls back once on an old gateway's unknown-field 400, then stops sending them", async () => {
+		const Failed = await GatewayFailed();
+		gatewayPostMock.mockRejectedValueOnce(
+			new Failed(400, "freshness: Extra inputs are not permitted", "invalid_request")
+		);
+		const [tool] = builtins() as BuiltinTool[];
+		const first = (await tool.execute(asked, CTX)) as { resultText: string };
+		expect(gatewayPostMock).toHaveBeenCalledTimes(2);
+		expect(gatewayPostMock).toHaveBeenLastCalledWith("bearer-token", "search", {
+			query: "x",
+			max_results: 5,
+		});
+		expect(first.resultText).toContain("(2 results via exa)");
+		expect(first.resultText).toContain("does not support include_text, freshness, language");
+
+		await tool.execute(asked, CTX);
+		expect(gatewayPostMock).toHaveBeenCalledTimes(3);
+		expect(gatewayPostMock).toHaveBeenLastCalledWith("bearer-token", "search", {
+			query: "x",
+			max_results: 5,
+		});
+	});
+
+	it("does not fall back on other 400s", async () => {
+		const Failed = await GatewayFailed();
+		gatewayPostMock.mockRejectedValue(new Failed(400, "max_results: too big", "invalid_request"));
+		const [tool] = builtins() as BuiltinTool[];
+		expect(await tool.execute(asked, CTX)).toEqual({
+			error: "Search failed: max_results: too big",
+		});
+		expect(gatewayPostMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows published date and page text, tolerates nulls, and surfaces warnings", async () => {
+		gatewayPostMock.mockResolvedValue({
+			results: [
+				{
+					title: "Dated",
+					url: "https://example.org/d",
+					snippet: null,
+					text: "Full page.",
+					published_at: "2026-11-02T00:00:00.000Z",
+					score: null,
+				},
+				{ title: null, url: "https://example.org/n", snippet: "S", text: null, published_at: null },
+			],
+			model: null,
+			backend: "exa",
+			usage: { requests: 1, text_results: null },
+			warnings: ["language is not supported by exa; ignored", null, 3],
+			vendor: null,
+		});
+		const [tool] = builtins() as BuiltinTool[];
+		const out = (await tool.execute(asked, CTX)) as { resultText: string };
+		expect(out.resultText).toBe(
+			"1. Dated\nhttps://example.org/d\nPublished: 2026-11-02\nPage text:\nFull page.\n\n" +
+				"2. untitled\nhttps://example.org/n\nS\n\n(2 results via exa)\n\n" +
+				"Notes: language is not supported by exa; ignored"
+		);
+	});
+
+	it("maps each backend error code to a clear, non-leaking result", async () => {
+		const Failed = await GatewayFailed();
+		const cases: [number, string, RegExp][] = [
+			[402, "payment_required", /account needs funding.*administrator/],
+			[429, "backend_rate_limited", /rate limiting.*later/],
+			[502, "backend_credentials_rejected", /rejected.*administrator/],
+			[502, "backend_error", /returned an error/],
+			[400, "search_request_rejected", /invalid \(bad freshness for this backend\)/],
+		];
+		const [tool] = builtins() as BuiltinTool[];
+		for (const [status, code, expected] of cases) {
+			gatewayPostMock.mockReset();
+			gatewayPostMock.mockRejectedValue(
+				new Failed(
+					status,
+					code === "search_request_rejected"
+						? "bad freshness for this backend"
+						: "x402 challenge acct_SECRET pay 0xabc",
+					code
+				)
+			);
+			const out = (await tool.execute({ query: "x" }, CTX)) as { error: string };
+			expect(out.error, code).toMatch(expected);
+			expect(out.error, code).not.toMatch(/SECRET|x402|0xabc/);
+			expect(gatewayPostMock, code).toHaveBeenCalledTimes(1);
+		}
 	});
 });
 
