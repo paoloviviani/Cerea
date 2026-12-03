@@ -390,6 +390,15 @@ wins over the allow list, and a task that ends up on a denied site, however it g
 there, stops at once. An allow-listed site covers commits on it, not a commit that
 leaves for another site.
 
+### Choosing the browsing model
+
+Browsing needs a model that follows tool calls reliably and accepts images, so it can read
+screenshots. On the copy task (reading a long multi-line text from one page and filling it
+into a form field on another) measured in December 2026, DeepSeek v4.1 and DeepSeek v4.1 flash
+passed, and Gemma 4 31B passed on copies of 1,000 characters. Set `CHAT_BROWSER_MODEL` to such a
+model, or leave it empty to run on the chat's own model when that model qualifies. A model that
+does not take images reads the page as text only.
+
 ### Cost and safety
 
 - The browsing agent makes its own model calls, billed to the user like any

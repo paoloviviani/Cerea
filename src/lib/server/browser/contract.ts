@@ -503,6 +503,8 @@ export const queryResultSchema = z.object({
 				value: z.string().max(2100).optional(),
 				/** The full length of the value when it was cut. */
 				valueLength: z.number().int().nonnegative().optional(),
+				/** Present when the value was cut: how long it is in all and how to read it whole. */
+				valueNote: z.string().max(300).optional(),
 				/** href, name, type, id, title, placeholder, role, maxlength and aria-* attributes. */
 				attrs: z.record(z.string().max(300)).default({}),
 				visible: z.boolean().optional(),

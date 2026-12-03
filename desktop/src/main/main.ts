@@ -237,7 +237,7 @@ function appState(): AppState {
 			open: panelUi.open && !!cur(),
 			pane: panelUi.pane,
 			width: currentLayout().panelWidth,
-			working: control.working && !!cur(),
+			working: control.agentWorking && !!cur(),
 			note: !!cur() && cur()!.panelNoteSeen !== true,
 		},
 		version: app.getVersion(),

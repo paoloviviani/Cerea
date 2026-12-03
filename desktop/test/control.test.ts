@@ -31,6 +31,20 @@ describe("take over and hand back", () => {
 		expect(c.recentlyActive(120_000)).toBe(false);
 	});
 
+	it("the header's working state follows the take-over, while the task itself keeps running", () => {
+		let t = 1_000_000;
+		const c = new Control(() => t);
+		c.activity();
+		expect(c.agentWorking).toBe(true);
+		c.set("user");
+		expect(c.agentWorking).toBe(false);
+		expect(c.working).toBe(true);
+		c.set("agent");
+		expect(c.agentWorking).toBe(true);
+		t += 40_000;
+		expect(c.agentWorking).toBe(false);
+	});
+
 	it("tells the app when a task starts (the first sign after 30 s of quiet), not on every step", () => {
 		let t = 1_000_000;
 		const c = new Control(() => t);
