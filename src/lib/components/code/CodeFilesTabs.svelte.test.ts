@@ -327,7 +327,9 @@ describe("tabs", () => {
 	it("on a phone the changed-on-disk notice puts its buttons under the text, not beside it", async () => {
 		await page.viewport(390, 900);
 		const screen = mount();
-		await openFile(screen, "a.txt");
+		// The strip is hidden on a phone (the switcher is its stand-in), so open by the tree.
+		await screen.getByRole("button", { name: "a.txt", exact: true }).click();
+		await expect.poll(() => editorText(screen)).toContain("alpha");
 		await typeInto(screen, "mine");
 		await expect.poll(() => watch.starts.length).toBeGreaterThan(0);
 		disk["a.txt"] = { text: "the agent was here\n", revision: "a2" };
