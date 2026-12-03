@@ -208,6 +208,24 @@ describe("doc_extract", () => {
 		expect(mocks.blobs).toHaveLength(2);
 	});
 
+	it("a reader without page selection is read whole once, every page kept, later ranges from the cache", async () => {
+		mocks.find.mockResolvedValue(pdf());
+		mocks.pageCount.mockResolvedValue(12);
+		mocks.selects.mockResolvedValue(false);
+		const whole = perPage(Array.from({ length: 12 }, (_, i) => i + 1));
+		mocks.extract.mockResolvedValueOnce({ ...whole, pagesSelected: undefined });
+		const first = text(await run({ file: "scan.pdf", pages: "5-6" }));
+		expect(mocks.extract.mock.calls[0][0]).not.toHaveProperty("pages");
+		expect(first).toContain("pages 5-6 of 12");
+		expect(mocks.blobs).toHaveLength(1);
+		expect(Object.keys(mocks.blobs[0].value.pages ?? {})).toHaveLength(12);
+		// Other pages of the same file: from the cache, no reader call.
+		const later = text(await run({ file: "scan.pdf", pages: "9-10" }));
+		expect(later).toContain("text of page 9");
+		expect(later).toContain("already read, no new call");
+		expect(mocks.extract).toHaveBeenCalledTimes(1);
+	});
+
 	it("never says page 1 of 1 for a reader that returns one block: it is the whole text, paged by offset", async () => {
 		mocks.find.mockResolvedValue(pdf());
 		mocks.pageCount.mockResolvedValue(12);

@@ -257,7 +257,10 @@ limited as for uploads, and a privacy rule can refuse the read: the file is then
 refused upload (nothing reads it any more) and the assistant says so and does not retry.
 
 Reading may be billed per page, like an upload, so it is bounded. A reader that takes a page
-selection (a remote OCR model) is sent only the pages asked for, up to 40 per call; the local
+selection (a remote OCR model) is sent only the pages asked for, up to 40 per call; a remote
+reader that does not (its model card says `page_selection: false`, as Eden OCR's, which bills the
+whole document) is sent the whole document once, and every page it returns is kept, so later ranges
+of the same file cost nothing; the local
 reader reads the whole file and returns it as one text without page boundaries, which the assistant
 pages through by character. A turn reads at most 200 pages in all; past that the assistant stops and
 asks you. The text is kept for the conversation by the file's content and the reader that read it,

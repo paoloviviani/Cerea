@@ -5,6 +5,14 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Fix: OCR readers that cannot select pages (Eden OCR) are read whole, once.** `doc_extract` sent a page selection to every
+  remote OCR model; a reader that bills the whole document and refuses `pages` answered 400. The chat now reads the reader's
+  `ocr.page_selection` from its model card (absent reads as true), asks such a reader for the whole document once and keeps
+  every page, and retries once without pages if the gateway still answers `pages_not_supported`. Needs the Pystino release that
+  advertises it; older gateways behave as before.
+
 ## v0.71.0 — 2026-12-03
 
 Pins: Cerea `0.71.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.35.0`, opencode `2.4.4`, goose `1.61.1`.
