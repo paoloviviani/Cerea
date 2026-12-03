@@ -6,5 +6,5 @@
 </script>
 
 <SidePane label={m["code.view.changes_label"]()} title={m["code.view.changes"]()} expandable>
-	<AgentDiff deviceId="d" agentId="a" />
+	<AgentDiff deviceId="d" agentId="a" workspaceId={null} />
 </SidePane>

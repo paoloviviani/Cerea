@@ -8,24 +8,48 @@ import { sidePane } from "$lib/stores/sidePane.svelte";
  * Expand (ADR 0135 part 4): the review pane widens over the chat, so a laptop
  * screen gets the side-by-side view; Collapse and Escape bring it back.
  */
-const api = vi.hoisted(() => ({ getAgentDiff: vi.fn() }));
-vi.mock("$lib/codeApi", () => api);
+const api = vi.hoisted(() => ({
+	getAgentChanges: vi.fn(),
+	getReviewMarks: vi.fn(),
+	saveReviewMark: vi.fn(),
+}));
+vi.mock("$lib/codeApi", () => ({
+	CodeApiError: class CodeApiError extends Error {},
+	FileConflictError: class FileConflictError extends Error {},
+	...api,
+}));
+
+/** Opens the review's first file (the per-file view is where the layout shows). */
+async function openFirst(screen: ReturnType<typeof render>) {
+	await expect.element(screen.getByTestId("review-files")).toBeVisible();
+	screen.baseElement.querySelector<HTMLElement>('[data-testid="review-file"]')?.click();
+	await expect.element(screen.getByTestId("review-file-view")).toBeVisible();
+}
 
 beforeEach(async () => {
 	sidePane.reset();
 	sidePane.open = true;
 	sidePane.view = "diff";
-	api.getAgentDiff.mockReset();
-	api.getAgentDiff.mockResolvedValue({
-		files: [{ path: "a.ts", oldText: "const a = 1;\n", newText: "const a = 2;\n" }],
+	api.getAgentChanges.mockReset().mockResolvedValue({
+		source: "git",
+		scope: "turn",
+		running: false,
+		files: [
+			{ path: "a.ts", oldText: "const a = 1;\n", newText: "const a = 2;\n", status: "modified" },
+		],
 	});
+	api.getReviewMarks.mockReset().mockResolvedValue({ marks: {} });
+	api.saveReviewMark.mockReset().mockResolvedValue(undefined);
 });
 
 describe("Expand on the review pane", () => {
 	it("is one column at the normal width and side by side once expanded; Collapse returns", async () => {
 		await page.viewport(1440, 900);
 		const screen = render(Harness);
-		await expect.poll(() => screen.baseElement.querySelector("pre.diff-view")).not.toBeNull();
+		await openFirst(screen);
+		await expect
+			.poll(() => screen.baseElement.querySelector('[data-testid="review-hunk"]'))
+			.not.toBeNull();
 		expect(screen.baseElement.querySelector('[data-testid="diff-side-by-side"]')).toBeNull();
 		const aside = screen.getByRole("complementary", { name: "Agent changes" }).element();
 		const normal = aside.getBoundingClientRect().width;
@@ -41,7 +65,9 @@ describe("Expand on the review pane", () => {
 		await expect.element(screen.getByTestId("side-pane-expand")).toHaveTextContent("Collapse");
 
 		await screen.getByTestId("side-pane-expand").click();
-		await expect.poll(() => screen.baseElement.querySelector("pre.diff-view")).not.toBeNull();
+		await expect
+			.poll(() => screen.baseElement.querySelector('[data-testid="review-hunk"]'))
+			.not.toBeNull();
 		expect(aside.getBoundingClientRect().width).toBeCloseTo(normal, 0);
 	});
 
@@ -65,7 +91,10 @@ describe("Expand on the review pane", () => {
 	it("has no Expand on a phone, where the pane is already full screen", async () => {
 		await page.viewport(390, 800);
 		const screen = render(Harness);
-		await expect.poll(() => screen.baseElement.querySelector("pre.diff-view")).not.toBeNull();
+		await openFirst(screen);
+		await expect
+			.poll(() => screen.baseElement.querySelector('[data-testid="review-hunk"]'))
+			.not.toBeNull();
 		expect(screen.baseElement.querySelector('[data-testid="side-pane-expand"]')).toBeNull();
 	});
 });
