@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 92277f622564575ac95070db4fa98cf95b0e998d77a8a63e7cfb90e3472d3de2
+// cerea-browser runtime 0.1.0; source-hash: 3e4d6a84032a7f1b640e9d9762dd6ce28340b7cfa7edd90e13f831dfef7abc2a
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -10301,9 +10301,9 @@ var require_jpeg_js = __commonJS({
 
 // src/main.ts
 import { chmodSync as chmodSync2, mkdirSync as mkdirSync2 } from "node:fs";
-import { mkdtemp as mkdtemp2, rm as rm2 } from "node:fs/promises";
+import { mkdtemp as mkdtemp2, rm as rm3 } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium as chromium2 } from "playwright-core";
 
@@ -23625,6 +23625,11 @@ function cleanMultiline(input, max = 2e4) {
   if (text.length > max) text = `${text.slice(0, max - 1)}\u2026`;
   return text;
 }
+function cleanValue(input, max = 2e4) {
+  if (input === void 0 || input === null) return "";
+  const text = String(input).replace(/\r\n?/g, "\n").replace(INVISIBLE, (c) => c === "\n" || c === "	" ? c : "").replace(FENCE, `\u2039$1$2`);
+  return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+}
 function quote(text) {
   return JSON.stringify(text);
 }
@@ -23636,7 +23641,6 @@ function safeFileName(name) {
 // src/budget.ts
 var RESULT_LIMIT = 75e5;
 var WIRE_BUDGET = 6e6;
-var DOWNLOAD_WIRE_BUDGET = 74e5;
 var SCREENSHOT_LIMIT = 7e5;
 var bytesOf = (value) => Buffer.byteLength(JSON.stringify(value));
 var wire = (value) => bytesOf({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });
@@ -23842,22 +23846,36 @@ var diffSchema = external_exports.object({
   blocked: blockedSchema.optional(),
   truncated: external_exports.boolean().optional()
 });
-var MAX_UPLOAD_BYTES = 2775e3;
+var FILE_CHUNK_BYTES = 3 * 1024 * 1024;
+var DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+var HARD_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+var MIN_MAX_FILE_BYTES = 1024 * 1024;
+var MAX_INLINE_UPLOAD_BYTES = 2775e3;
 var uploadAttachmentSchema = external_exports.object({
   name: external_exports.string().min(1).max(255),
   mime: external_exports.string().max(128).optional(),
-  size: external_exports.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
+  size: external_exports.number().int().nonnegative().max(HARD_MAX_FILE_BYTES),
   /** Lowercase hex SHA-256 of the file's bytes. */
   sha256: external_exports.string().regex(/^[0-9a-f]{64}$/),
-  base64: external_exports.string().max(Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 8).optional()
+  /** The older way: the bytes inline, up to `MAX_INLINE_UPLOAD_BYTES`. Cerea no longer sends it. */
+  base64: external_exports.string().max(Math.ceil(MAX_INLINE_UPLOAD_BYTES * 4 / 3) + 8).optional(),
+  /**
+   * The file as staged in the runtime by `file_write` (its id). The runtime re-hashes the staged
+   * file against `sha256` before it acts; the approval binds name, size and sha256, never the id.
+   */
+  fileId: external_exports.string().regex(/^[0-9a-f]{32}$/).optional()
 });
+var FILL_TEXT = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
 var browserActionSchema = external_exports.discriminatedUnion("type", [
   external_exports.object({ type: external_exports.literal("click"), ref: external_exports.string().min(1).max(64) }),
   external_exports.object({
     type: external_exports.literal("fill"),
     ref: external_exports.string().min(1).max(64),
-    // No line breaks or control characters: Enter is a separate `press`, which is classified.
-    text: external_exports.string().max(5e3).regex(/^[^\u0000-\u001f\u007f]*$/, "text without line breaks or control characters"),
+    // Line breaks and tabs are text (a textarea's value is many lines), and `fill` sets a value
+    // without pressing a key. Any other control character is refused. Enter, as a key, is a
+    // separate `press`, which is classified; a field that is typed into key by key (an
+    // autocomplete) takes no line break or tab at all.
+    text: external_exports.string().max(1e4).regex(FILL_TEXT, "text without control characters"),
     /** Press Enter after typing. */
     submit: external_exports.boolean().optional()
   }),
@@ -24033,7 +24051,6 @@ var screenshotResultSchema = external_exports.object({
   /** Base64, without a data: prefix. */
   base64: external_exports.string()
 });
-var MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 var downloadRequestSchema = external_exports.object({ all: external_exports.boolean().optional() });
 var tabSchema = external_exports.object({
   id: external_exports.string().max(64),
@@ -24093,14 +24110,22 @@ var controlRequestSchema = external_exports.object({ wait: external_exports.bool
 var controlResultSchema = external_exports.object({
   state: external_exports.enum(["agent", "user"])
 });
+var fileIdSchema = external_exports.string().regex(/^[0-9a-f]{32}$/);
 var downloadResultSchema = external_exports.object({
   files: external_exports.array(
     external_exports.object({
       name: external_exports.string().min(1).max(255),
       mime: external_exports.string().max(128).default("application/octet-stream"),
       size: external_exports.number().int().nonnegative(),
-      /** Base64 bytes. Absent when the runtime left the file out (too large). */
-      base64: external_exports.string().max(Math.ceil(MAX_DOWNLOAD_BYTES * 4 / 3) + 8).optional(),
+      /**
+       * The file stays in the runtime's private folder under this id until Cerea has pulled it
+       * with `file_read` (or the task ends). Absent when the runtime left the file out.
+       */
+      id: fileIdSchema.optional(),
+      /** Lowercase hex SHA-256 of the file, computed by the runtime as it was saved. */
+      sha256: external_exports.string().regex(/^[0-9a-f]{64}$/).optional(),
+      /** An older runtime sent the bytes here, base64, for a file of up to 2.7 MB. Never sent now. */
+      base64: external_exports.string().max(Math.ceil(MAX_INLINE_UPLOAD_BYTES * 4 / 3) + 8).optional(),
       /** The action that produced it and the grant it ran under; absent for a file with no approved source. */
       actionIndex: external_exports.number().int().nonnegative().optional(),
       grantId: external_exports.string().max(128).optional(),
@@ -24108,6 +24133,35 @@ var downloadResultSchema = external_exports.object({
       skipped: external_exports.string().max(300).optional()
     })
   ).max(20)
+});
+var fileReadRequestSchema = external_exports.object({
+  id: fileIdSchema,
+  offset: external_exports.number().int().nonnegative(),
+  length: external_exports.number().int().positive().max(FILE_CHUNK_BYTES)
+});
+var fileChunkSchema = external_exports.object({
+  id: fileIdSchema,
+  offset: external_exports.number().int().nonnegative(),
+  /** The chunk, base64. Shorter than asked only at the end of the file. */
+  base64: external_exports.string().max(Math.ceil(FILE_CHUNK_BYTES * 4 / 3) + 8),
+  /** The chunk ends the file. */
+  eof: external_exports.boolean()
+});
+var fileWriteRequestSchema = external_exports.object({
+  id: fileIdSchema,
+  name: external_exports.string().min(1).max(255),
+  size: external_exports.number().int().nonnegative().max(HARD_MAX_FILE_BYTES),
+  sha256: external_exports.string().regex(/^[0-9a-f]{64}$/),
+  offset: external_exports.number().int().nonnegative(),
+  data: external_exports.string().max(Math.ceil(FILE_CHUNK_BYTES * 4 / 3) + 8),
+  maxFileBytes: external_exports.number().int().positive().optional()
+});
+var fileWriteResultSchema = external_exports.object({
+  id: fileIdSchema,
+  /** Bytes held so far. */
+  received: external_exports.number().int().nonnegative(),
+  /** The file is whole and its sha256 matched: it can be named by an `upload`. */
+  complete: external_exports.boolean()
 });
 
 // src/errors.ts
@@ -24253,6 +24307,24 @@ function parseQuery(raw) {
     );
   return parsed.data;
 }
+function parseFileRead(raw) {
+  const parsed = fileReadRequestSchema.safeParse(asObject(raw));
+  if (!parsed.success) {
+    throw new ToolError(
+      `file_read needs {id, offset, length}: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`
+    );
+  }
+  return parsed.data;
+}
+function parseFileWrite(raw) {
+  const parsed = fileWriteRequestSchema.safeParse(asObject(raw));
+  if (!parsed.success) {
+    throw new ToolError(
+      `file_write needs {id, name, size, sha256, offset, data}: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`
+    );
+  }
+  return parsed.data;
+}
 
 // src/server.ts
 var SERVER_NAME = "cerea-browser";
@@ -24296,6 +24368,11 @@ var TOOLS = [
       type: "object",
       properties: {
         actions: { type: "array", items: actionSchemaJson },
+        maxFileBytes: {
+          type: "integer",
+          minimum: 1,
+          description: "The most bytes of one downloaded file this deployment allows."
+        },
         approvals: {
           type: "array",
           description: "Grants for commit-class actions: {index, id, digest}.",
@@ -24358,6 +24435,36 @@ var TOOLS = [
     inputSchema: { type: "object", properties: { all: { type: "boolean" } } }
   },
   {
+    name: "file_read",
+    description: "One chunk of a file a `download` call listed (by its id): {id, offset, length} returns up to 3 MiB as base64 from offset, and eof when the file ends (the file is deleted then). Read a file front to back.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        offset: { type: "integer", minimum: 0 },
+        length: { type: "integer", minimum: 1 }
+      },
+      required: ["id", "offset", "length"]
+    }
+  },
+  {
+    name: "file_write",
+    description: "One chunk of a file for an upload action, staged in the runtime's private folder: {id, name, size, sha256, offset, data} with data base64 (up to 3 MiB). Start at offset 0 and continue where the last chunk stopped; the last one completes the file only if it hashes to sha256. The upload action then names the file by this id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        size: { type: "integer", minimum: 0 },
+        sha256: { type: "string" },
+        offset: { type: "integer", minimum: 0 },
+        data: { type: "string" },
+        maxFileBytes: { type: "integer", minimum: 1 }
+      },
+      required: ["id", "name", "size", "sha256", "offset", "data"]
+    }
+  },
+  {
     name: "end_task",
     description: "Close the pages this task opened (the profile and its logins stay); the next call opens a fresh blank page. With keep: true the active page is left open and a token to resume it is returned. A tab the user lent (use_tab) is released, never closed. Also happens after 10 minutes without a call (a kept page stays).",
     inputSchema: { type: "object", properties: { keep: { type: "boolean" } } }
@@ -24408,6 +24515,9 @@ var CRASH_REPORTED = /* @__PURE__ */ new Set([
   "screenshot",
   "download"
 ]);
+var chunkResult = (value) => ({
+  content: [{ type: "text", text: JSON.stringify(value) }]
+});
 var json2 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value
@@ -24472,7 +24582,12 @@ function createToolHandler(session2) {
           const args = asObject(rawArgs);
           const actions = parseActions(args.actions);
           const approvals = parseApprovals(args.approvals);
-          return json2(await serial(() => session2.act(actions, approvals)));
+          return json2(
+            await serial(() => {
+              if (args.maxFileBytes !== void 0) session2.setFileLimit(args.maxFileBytes);
+              return session2.act(actions, approvals);
+            })
+          );
         }
         case "extract": {
           const request = parseExtract(rawArgs);
@@ -24491,6 +24606,17 @@ function createToolHandler(session2) {
           return json2(
             await serial(() => session2.download({ all: asObject(rawArgs).all === true }))
           );
+        case "file_read": {
+          const request = parseFileRead(rawArgs);
+          return chunkResult(
+            await serial(() => session2.fileRead(request.id, request.offset, request.length))
+          );
+        }
+        case "file_write": {
+          const request = parseFileWrite(rawArgs);
+          const { maxFileBytes, ...chunk } = request;
+          return json2(await serial(() => session2.fileWrite(chunk, maxFileBytes)));
+        }
         case "end_task": {
           const keep = asObject(rawArgs).keep === true;
           return json2(
@@ -24590,7 +24716,7 @@ function serveHttp(session2, options) {
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > 1e6) req.destroy();
+      if (size > 6e6) req.destroy();
       else chunks.push(chunk);
     });
     req.on("end", () => {
@@ -24621,8 +24747,7 @@ function serveHttp(session2, options) {
 }
 
 // src/session.ts
-import { createWriteStream } from "node:fs";
-import { chmod, mkdir as mkdir2, mkdtemp, readdir, readFile as readFile2, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir as readdir2, readFile as readFile2, rm as rm2 } from "node:fs/promises";
 import { hostname as hostname3, tmpdir } from "node:os";
 
 // src/profile.ts
@@ -24761,9 +24886,7 @@ p{margin:0;opacity:.8}
 }
 
 // src/session.ts
-import { dirname as dirname3, join as join2 } from "node:path";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { dirname as dirname3, join as join3 } from "node:path";
 import {
   chromium
 } from "playwright-core";
@@ -25047,8 +25170,9 @@ function normalizeKey(raw) {
     return { key: "enter", modified, kind: "enter" };
   }
   const shortcut = modifiers.some((m) => SHORTCUT_MODIFIER.test(m.trim()));
+  if (isClipboardShortcut(modifiers, lower)) return { key: lower, modified, kind: "clipboard" };
   if (shortcut && isEditShortcut(modifiers, lower)) {
-    const mutates = ["x", "z", "y"].includes(lower);
+    const mutates = ["z", "y"].includes(lower);
     return { key: lower, modified, kind: "safe", ...mutates ? { mutates: true } : {} };
   }
   if (last === " " || lower === "space" || lower === "spacebar") {
@@ -25060,13 +25184,23 @@ function normalizeKey(raw) {
   if ([...last].length === 1) return { key: last, modified, kind: "safe" };
   return unknown2();
 }
+function isClipboardShortcut(modifiers, key) {
+  const names = modifiers.map((m) => m.trim().toLowerCase());
+  if (names.length === 0) return false;
+  if (key === "insert") return names.every((m) => m === "shift" || EDIT_MODIFIER.test(m));
+  if (key === "delete") return names.length === 1 && names[0] === "shift";
+  if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
+  if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
+  return ["c", "x", "v"].includes(key);
+}
+var CLIPBOARD_REFUSAL = "Copy, cut and paste are not available in this browser: the clipboard is the user's own and is shared with their other apps. Read a field's whole text with extract (its ref) or query, and write it with fill; read the field again afterwards to check it.";
 function isEditShortcut(modifiers, key) {
   const names = modifiers.map((m) => m.trim().toLowerCase());
   const shift = names.includes("shift");
   if (!names.every((m) => m === "shift" || EDIT_MODIFIER.test(m))) return false;
   if (!names.some((m) => EDIT_MODIFIER.test(m))) return false;
   if (shift) return key === "z";
-  return ["a", "c", "x", "z", "y"].includes(key);
+  return ["a", "z", "y"].includes(key);
 }
 function resolveUrl(url, base) {
   try {
@@ -25115,6 +25249,7 @@ function classifyAction(action, ctx) {
       return action.submit ? submitClass(ctx.element, ctx.currentUrl) : { class: "input" };
     case "press": {
       const { kind, modified, mutates } = normalizeKey(action.key);
+      if (kind === "clipboard") return { class: "commit", reason: "clipboard" };
       if (kind === "unknown") return { class: "commit", reason: "unknown-element" };
       const typing = (role) => role === "textbox" || role === "searchbox" || role === "combobox";
       if (kind === "safe") {
@@ -25156,7 +25291,7 @@ function classifyAction(action, ctx) {
       const el = ctx.element;
       if (!el) return { class: "commit", reason: "unknown-element" };
       if (el.download) return { class: "commit", reason: "download" };
-      if (el.href) {
+      if (el.href && !isInertScriptHref(el.href)) {
         const target = resolveUrl(el.href, ctx.currentUrl);
         if (target && !isWebUrl(target) && !(target.protocol === "about:" && target.pathname === "blank")) {
           return { class: "commit", reason: "bad-url" };
@@ -25178,6 +25313,9 @@ function classifyAction(action, ctx) {
       return { class: "read" };
     }
   }
+}
+function isInertScriptHref(href) {
+  return /^\s*javascript:\s*(?:void\s*(?:\(\s*0?\s*\)|0)|undefined|false)?\s*;?\s*$/i.test(href);
 }
 function isWebUrl(url) {
   return url.protocol === "http:" || url.protocol === "https:";
@@ -25240,7 +25378,7 @@ function actionDigest(action, ctx) {
 }
 
 // src/session.ts
-import { createHash as createHash2, randomBytes as randomBytes2 } from "node:crypto";
+import { createHash as createHash3, randomBytes as randomBytes3 } from "node:crypto";
 
 // src/grants.ts
 import { createHmac, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
@@ -25498,14 +25636,16 @@ function pageExtract(root, opts) {
     }
   }
   let text = "";
+  let isField = false;
   if (opts.mode === "text" || opts.mode === "auto" && !opts.whole) {
     const field = root;
     const tag = root.tagName.toLowerCase();
     const type = tag === "input" ? (field.type || "text").toLowerCase() : "";
-    text = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type) ? String(field.value ?? "") : txt(root);
+    isField = tag === "textarea" || tag === "select" || tag === "input" && !["password", "hidden", "file"].includes(type);
+    text = isField ? String(field.value ?? "") : txt(root);
     text = text.slice(0, opts.maxText * 2);
   }
-  return { tables, lists, text, rootTag: root.tagName.toLowerCase() };
+  return { tables, lists, text, isField, rootTag: root.tagName.toLowerCase() };
 }
 function headerNames(headers, width) {
   const seen = /* @__PURE__ */ new Map();
@@ -25533,7 +25673,7 @@ function shapeExtract(raw, opts, wantText) {
     const items = l.kind === "definitions" ? l.definitions.map((d) => clean(`${d.term}: ${d.definition}`, 2e3)) : l.items.map((i) => clean(i, 2e3));
     return { items, ...l.total > items.length ? { truncated: l.total - items.length } : {} };
   });
-  const text = wantText ? cleanMultiline(raw.text, opts.maxText) : "";
+  const text = wantText ? raw.isField ? cleanValue(raw.text, opts.maxText) : cleanMultiline(raw.text, opts.maxText) : "";
   return { tables, lists, ...text ? { text } : {} };
 }
 function pageQuery(args) {
@@ -25599,6 +25739,17 @@ function pageQuery(args) {
 // src/keys.ts
 function playwrightKey(key) {
   return key === " " ? "Space" : key.replace(/\+ $/, "+Space").replace(/^ $/, "Space");
+}
+var EDIT_KEYS = /* @__PURE__ */ new Set(["a", "z", "y"]);
+var EDIT_MODIFIER2 = /^(control|ctrl|meta|cmd|command|mod)$/i;
+function platformKey(key) {
+  const parts = playwrightKey(key).split("+");
+  if (parts.length < 2) return playwrightKey(key);
+  const base = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  if (!EDIT_KEYS.has(base.toLowerCase())) return playwrightKey(key);
+  if (!mods.some((m) => EDIT_MODIFIER2.test(m))) return playwrightKey(key);
+  return [...mods.filter((m) => !EDIT_MODIFIER2.test(m)), "ControlOrMeta", base].join("+");
 }
 
 // src/clickables.ts
@@ -25856,6 +26007,300 @@ function markScreenshot(plain, marks, options) {
   const marked = drawMarks(image, marks, factor);
   return encodeJpeg(marked, options.quality ?? 70);
 }
+
+// src/transfer.ts
+import { createHash as createHash2, randomBytes as randomBytes2 } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir as mkdir2, open as open2, readdir, rename as rename2, rm, stat } from "node:fs/promises";
+import { join as join2 } from "node:path";
+var KEEP_MS = 10 * 6e4;
+var MAX_STAGED = 4;
+var HELD_LIMITS = 4;
+var BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+function clampFileLimit(told) {
+  if (typeof told !== "number" || !Number.isFinite(told)) return DEFAULT_MAX_FILE_BYTES;
+  return Math.min(HARD_MAX_FILE_BYTES, Math.max(MIN_MAX_FILE_BYTES, Math.floor(told)));
+}
+var megabytes = (bytes) => `${Math.ceil(bytes / 1024 / 1024 * 10) / 10} MB`;
+var newFileId = () => randomBytes2(16).toString("hex");
+async function hashFile(path) {
+  const hash = createHash2("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk);
+    size += chunk.length;
+  }
+  return { size, sha256: hash.digest("hex") };
+}
+async function largestFile(dir) {
+  let largest = 0;
+  try {
+    for (const name of await readdir(dir)) {
+      const info = await stat(join2(dir, name)).catch(() => void 0);
+      if (info?.isFile() && info.size > largest) largest = info.size;
+    }
+  } catch {
+  }
+  return largest;
+}
+async function removeLargerThan(dir, limit) {
+  try {
+    for (const name of await readdir(dir)) {
+      const path = join2(dir, name);
+      const info = await stat(path).catch(() => void 0);
+      if (info?.isFile() && info.size > limit) await rm(path, { force: true });
+    }
+  } catch {
+  }
+}
+var FileTransfer = class {
+  /** Downloads handed to Cerea, by id, until read to the end. */
+  held = /* @__PURE__ */ new Map();
+  staged = /* @__PURE__ */ new Map();
+  seq = 0;
+  timer;
+  root;
+  limit;
+  pendingBytes;
+  now;
+  constructor(root, limit, pendingBytes, now = Date.now) {
+    this.root = root;
+    this.limit = limit;
+    this.pendingBytes = pendingBytes;
+    this.now = now;
+  }
+  // ---- downloads ---------------------------------------------------------------------------
+  /** A captured file is now Cerea's to pull. */
+  hold(id, path, size) {
+    this.held.set(id, { path, size, at: this.now() });
+    this.armSweep();
+  }
+  /** Bytes on disk for transfers: handed-out downloads, captured ones not yet handed out, staged uploads. */
+  heldBytes() {
+    let n = this.pendingBytes();
+    for (const h of this.held.values()) n += h.size;
+    for (const s of this.staged.values()) n += s.size;
+    return n;
+  }
+  /** Whether a file of `size` still fits the disk the runtime may hold at once. */
+  hasRoom(size) {
+    return this.heldBytes() + size <= this.limit() * HELD_LIMITS;
+  }
+  /**
+   * One chunk of a held file. The last chunk deletes the file: a file is read once, front to
+   * back. A read that does not continue where the file stands (past its end) is refused.
+   */
+  async read(id, offset, length) {
+    const file = this.held.get(id);
+    if (!file) throw new ToolError("No such file: it was already read, or the task ended.");
+    if (offset > file.size) throw new ToolError("That offset is past the end of the file.");
+    const want = Math.min(length, FILE_CHUNK_BYTES, file.size - offset);
+    const buffer = Buffer.alloc(want);
+    if (want > 0) {
+      let handle;
+      try {
+        handle = await open2(file.path, "r");
+        let done = 0;
+        while (done < want) {
+          const { bytesRead } = await handle.read(buffer, done, want - done, offset + done);
+          if (bytesRead === 0) break;
+          done += bytesRead;
+        }
+        if (done < want) throw new ToolError("The file on disk is shorter than it was saved.");
+      } finally {
+        await handle?.close().catch(() => {
+        });
+      }
+    }
+    const eof = offset + want >= file.size;
+    if (eof) {
+      this.held.delete(id);
+      await rm(file.path, { force: true });
+    }
+    return { id, offset, base64: buffer.toString("base64"), eof };
+  }
+  // ---- uploads -----------------------------------------------------------------------------
+  /**
+   * One chunk of an upload. The first (offset 0) opens the staged file; every later one must start
+   * where the last stopped. The chunk that reaches `size` completes it only when the bytes hash to
+   * `sha256`. A refusal or a mismatch deletes what was staged for that id.
+   */
+  async write(request) {
+    const { id } = request;
+    await this.sweep();
+    const fail2 = async (message) => {
+      await this.drop(id);
+      throw new ToolError(message);
+    };
+    const limit = this.limit();
+    if (request.size > limit) {
+      return fail2(
+        `not staged: ${megabytes(request.size)} is over this deployment's ${megabytes(limit)} limit.`
+      );
+    }
+    if (!BASE64.test(request.data)) return fail2("The chunk is not base64.");
+    const bytes = Buffer.from(request.data, "base64");
+    if (bytes.length > FILE_CHUNK_BYTES) return fail2("The chunk is larger than a chunk may be.");
+    let entry = this.staged.get(id);
+    if (!entry) {
+      if (request.offset !== 0) return fail2("That file is not being staged; start at offset 0.");
+      if (this.staged.size >= MAX_STAGED) return fail2("Too many files are being staged at once.");
+      if (!this.hasRoom(request.size)) return fail2("The runtime holds as many files as it may.");
+      const root = await this.root();
+      const dir = join2(root, `upload-${this.seq += 1}`);
+      await mkdir2(dir, { mode: 448 });
+      const name = safeFileName(request.name);
+      entry = {
+        id,
+        dir,
+        part: join2(dir, `.part-${id}`),
+        final: join2(dir, name),
+        name: request.name,
+        size: request.size,
+        sha256: request.sha256,
+        received: 0,
+        hash: createHash2("sha256"),
+        complete: false,
+        at: this.now()
+      };
+      this.staged.set(id, entry);
+      entry.handle = await open2(entry.part, "wx", 384);
+      this.armSweep();
+    } else if (entry.complete || request.size !== entry.size || request.sha256 !== entry.sha256 || request.name !== entry.name) {
+      return fail2("The chunk does not belong to the file being staged.");
+    }
+    if (request.offset !== entry.received) {
+      return fail2(`The chunk starts at ${request.offset}, the file is at ${entry.received}.`);
+    }
+    if (entry.received + bytes.length > entry.size) {
+      return fail2("The file is longer than its size says.");
+    }
+    if (bytes.length > 0) {
+      entry.hash.update(bytes);
+      try {
+        await entry.handle.write(bytes);
+      } catch (err) {
+        return fail2(`The file could not be written: ${err.message.slice(0, 100)}`);
+      }
+      entry.received += bytes.length;
+    }
+    if (entry.received < entry.size) {
+      return { id, received: entry.received, complete: false };
+    }
+    await entry.handle.close().catch(() => {
+    });
+    entry.handle = void 0;
+    if (entry.hash.digest("hex") !== entry.sha256) {
+      return fail2("The file does not match its sha256: nothing was staged.");
+    }
+    await rename2(entry.part, entry.final);
+    entry.complete = true;
+    return { id, received: entry.received, complete: true };
+  }
+  /**
+   * The staged file an `upload` names: whole, and the very file approved (name, size, sha256),
+   * re-hashed from the disk now. A file that does not check out is deleted. Returns its path.
+   */
+  async use(id, expect) {
+    const entry = this.staged.get(id);
+    if (!entry || !entry.complete) {
+      return { problem: "The file was not staged whole; nothing was chosen." };
+    }
+    if (entry.name !== expect.name || entry.size !== expect.size) {
+      await this.drop(id);
+      return { problem: "The file does not match its size; nothing was chosen." };
+    }
+    const now = await hashFile(entry.final).catch(() => void 0);
+    if (!now || now.size !== expect.size || now.sha256 !== expect.sha256) {
+      await this.drop(id);
+      return { problem: "The file does not match the one that was approved; nothing was chosen." };
+    }
+    return { path: entry.final };
+  }
+  /** A file of bytes held in memory, staged as it always was (an older Cerea sends the bytes inline). */
+  async stageBytes(name, bytes) {
+    await this.sweep();
+    const root = await this.root();
+    const id = newFileId();
+    const dir = join2(root, `upload-${this.seq += 1}`);
+    await mkdir2(dir, { mode: 448 });
+    const final = join2(dir, safeFileName(name));
+    const handle = await open2(final, "wx", 384);
+    try {
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close().catch(() => {
+      });
+    }
+    this.staged.set(id, {
+      id,
+      dir,
+      part: final,
+      final,
+      name,
+      size: bytes.length,
+      sha256: "",
+      received: bytes.length,
+      hash: createHash2("sha256"),
+      complete: true,
+      at: this.now()
+    });
+    this.armSweep();
+    return final;
+  }
+  /** How many staged uploads there are (a test reads it). */
+  stagedCount() {
+    return this.staged.size;
+  }
+  /** How many handed-out downloads wait to be read (a test reads it). */
+  heldCount() {
+    return this.held.size;
+  }
+  // ---- clean-up ----------------------------------------------------------------------------
+  async drop(id) {
+    const entry = this.staged.get(id);
+    if (!entry) return;
+    this.staged.delete(id);
+    await entry.handle?.close().catch(() => {
+    });
+    await rm(entry.dir, { recursive: true, force: true }).catch(() => {
+    });
+  }
+  /** Removes what is older than `KEEP_MS`. */
+  async sweep() {
+    const cutoff = this.now() - KEEP_MS;
+    for (const [id, h] of [...this.held]) {
+      if (h.at > cutoff) continue;
+      this.held.delete(id);
+      await rm(h.path, { force: true }).catch(() => {
+      });
+    }
+    for (const [id, s] of [...this.staged]) if (s.at <= cutoff) await this.drop(id);
+  }
+  /** The task ended (or another client took over): nothing of it stays on this machine's disk. */
+  async removeAll() {
+    clearInterval(this.timer);
+    this.timer = void 0;
+    const held = [...this.held.values()];
+    this.held.clear();
+    await Promise.all(held.map((h) => rm(h.path, { force: true }).catch(() => {
+    })));
+    await Promise.all([...this.staged.keys()].map((id) => this.drop(id)));
+  }
+  /** A timer is the backstop for a task that never ends: it sweeps, and stops when nothing is held. */
+  armSweep() {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      void this.sweep().then(() => {
+        if (this.held.size === 0 && this.staged.size === 0) {
+          clearInterval(this.timer);
+          this.timer = void 0;
+        }
+      });
+    }, 6e4);
+    this.timer.unref();
+  }
+};
 
 // src/tree.ts
 var INTERACTIVE_ROLES = /* @__PURE__ */ new Set([
@@ -26308,6 +26753,7 @@ var META_TIMEOUT_MS = 1500;
 var MAX_DOWNLOADS = 20;
 var MAX_UNATTRIBUTED = 5;
 var DOWNLOAD_STALL_MS = 2e4;
+var DOWNLOAD_POLL_MS = 50;
 var ACTION_BUDGET_MS = 3e4;
 var DEFAULT_IDLE_MS = 10 * 6e4;
 var KEPT_TTL_MS = 24 * 60 * 6e4;
@@ -26567,11 +27013,19 @@ function pageChallenge() {
     return "human-check";
   return void 0;
 }
-var UPLOAD_KEEP_MS = 10 * 6e4;
-var tooLarge = () => `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`;
+function isLoopbackEndpoint(endpoint) {
+  if (/^ws\+unix:/i.test(endpoint)) return true;
+  try {
+    const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
+    return host === "127.0.0.1" || host === "localhost" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+var tooLarge = (bytes, limit) => `${megabytes(bytes)} is over this deployment's ${megabytes(limit)} limit`;
 async function removeStaleDirs() {
   try {
-    for (const name of await readdir(tmpdir())) {
+    for (const name of await readdir2(tmpdir())) {
       const m = /^cerea-browser-(\d+)-/.exec(name);
       if (!m) continue;
       const pid = Number(m[1]);
@@ -26581,7 +27035,7 @@ async function removeStaleDirs() {
       } catch (err) {
         alive = err.code === "EPERM";
       }
-      if (!alive) await rm(join2(tmpdir(), name), { recursive: true, force: true });
+      if (!alive) await rm2(join3(tmpdir(), name), { recursive: true, force: true });
     }
   } catch {
   }
@@ -26634,9 +27088,18 @@ var BrowserSession = class {
   uploading = false;
   /** Pages that carry the chooser listener (only while an act runs: see `watchChoosers`). */
   chooserPages = /* @__PURE__ */ new Set();
-  uploadSeq = 0;
-  /** Staged upload folders (inside the private download folder), with when they were made. */
-  staged = [];
+  /**
+   * Files that cross the link in chunks (ADR 0133): held downloads and staged uploads, and the
+   * limit Cerea last told this runtime (clamped; the default until it tells).
+   */
+  fileLimit = clampFileLimit(void 0);
+  transfer = new FileTransfer(
+    () => this.privateDir(),
+    () => this.fileLimit,
+    () => this.downloads.reduce((n, d) => n + (d.path ? d.size : 0), 0)
+  );
+  /** Bumped when a task ends: a download still being saved for the old task is thrown away. */
+  taskEpoch = 0;
   starting;
   /** The browser was started (not found running) since the last task ended: `tabs` says so. */
   launchedForTask = false;
@@ -26685,7 +27148,7 @@ var BrowserSession = class {
     this.options = options;
     this.owned = new OwnedTabs(Date.now, options.readoptMs ?? 15e3);
     this.used = new UsedGrants(
-      join2(options.stateDir ?? dirname3(options.profileDir), "used-grants.json")
+      join3(options.stateDir ?? dirname3(options.profileDir), "used-grants.json")
     );
   }
   /**
@@ -26717,8 +27180,8 @@ var BrowserSession = class {
     this.touch();
     const context = await this.ensureContext();
     if (!this.active || this.active.isClosed()) {
-      const open2 = [...this.taskPages].filter((p) => !p.isClosed());
-      this.active = open2.at(-1);
+      const open3 = [...this.taskPages].filter((p) => !p.isClosed());
+      this.active = open3.at(-1);
       if (!this.active) {
         this.active = await context.newPage();
         this.fresh.add(this.active);
@@ -26734,8 +27197,8 @@ var BrowserSession = class {
   /** The task's page if it has one: a call that only looks never makes a page. */
   livePage() {
     if (this.active && !this.active.isClosed()) return this.active;
-    const open2 = [...this.taskPages].filter((p) => !p.isClosed());
-    this.active = open2.at(-1);
+    const open3 = [...this.taskPages].filter((p) => !p.isClosed());
+    this.active = open3.at(-1);
     return this.active;
   }
   touch() {
@@ -26757,13 +27220,26 @@ var BrowserSession = class {
   async newClient() {
     await this.endTask({ keep: true });
     this.acting = false;
-    this.downloads = [];
+    await this.removeTransfers();
     this.pendingDownloads.clear();
+  }
+  /**
+   * Nothing of a task's files outlives it: captured downloads not yet handed out, downloads handed
+   * out and not yet read, and staged uploads. A download still being saved is thrown away when it
+   * lands (`taskEpoch`).
+   */
+  async removeTransfers() {
+    this.taskEpoch += 1;
+    const paths = this.downloads.flatMap((d) => d.path ? [d.path] : []);
+    this.downloads = [];
+    await Promise.all(paths.map((path) => rm2(path, { force: true }).catch(() => {
+    })));
+    await this.transfer.removeAll();
   }
   async endTask(options = {}) {
     clearTimeout(this.idleTimer);
     this.launchedForTask = false;
-    await this.removeUploads();
+    await this.removeTransfers();
     this.crashNotice = void 0;
     this.owned.clear();
     this.movedNotice = void 0;
@@ -26778,7 +27254,7 @@ var BrowserSession = class {
     const adoptedKeep = !!keep && this.adopted.has(keep);
     if (keep && !keep.isClosed() && this.taskPages.has(keep) && !unused(keep) && (!adoptedKeep || lendable)) {
       this.purgeKept();
-      const token = randomBytes2(18).toString("base64url");
+      const token = randomBytes3(18).toString("base64url");
       const title = clean(await safeTitle(keep), 300);
       const url = keep.url();
       const lent = adoptedKeep && info ? info : void 0;
@@ -26918,7 +27394,7 @@ var BrowserSession = class {
       }
     }
     this.purgeKept();
-    const token = randomBytes2(18).toString("base64url");
+    const token = randomBytes3(18).toString("base64url");
     const title = clean(await safeTitle(page), 300);
     const url = page.url();
     this.kept.set(token, {
@@ -27065,11 +27541,20 @@ var BrowserSession = class {
       });
       if (this.options.branding !== false) await applyCereaProfile(profileDir2);
     }
-    this.downloadDir ??= await mkdtemp(join2(tmpdir(), `cerea-browser-${process.pid}-`));
+    await this.privateDir();
     let context;
     try {
       if (connect) {
-        const browser = await chromium.connectOverCDP(connect, { timeout: 1e4 });
+        const browser = await chromium.connectOverCDP(connect, {
+          timeout: 1e4,
+          artifactsDir: this.downloadDir,
+          // A browser on this very machine (the desktop app's panel, over its loopback bridge) shares
+          // this runtime's files: a file for an upload is named to it by path (`DOM.setFileInputFiles`,
+          // which the app only accepts for the runtime's own staged copies), never sent as bytes and
+          // rebuilt by script inside the page, which Playwright does for a browser it believes is
+          // elsewhere, and only up to 50 MB.
+          isLocal: isLoopbackEndpoint(connect)
+        });
         const first = browser.contexts()[0];
         if (!first) {
           await browser.close().catch(() => {
@@ -27088,7 +27573,10 @@ var BrowserSession = class {
           }
         });
       } else {
-        context = await chromium.launchPersistentContext(profileDir2, launchOptions(this.options));
+        context = await chromium.launchPersistentContext(profileDir2, {
+          ...launchOptions(this.options),
+          downloadsPath: this.downloadDir
+        });
       }
     } catch (err) {
       if (connect) {
@@ -27295,7 +27783,7 @@ var BrowserSession = class {
   async panelId(page) {
     if (this.options.panelId) return this.options.panelId(page);
     if (!this.cdpBrowser || !this.controlWatch) return void 0;
-    const nonce = randomBytes2(9).toString("base64url");
+    const nonce = randomBytes3(9).toString("base64url");
     const answer = new Promise((resolve) => {
       const timer = setTimeout(() => resolve(void 0), 2e3);
       timer.unref();
@@ -27373,72 +27861,121 @@ var BrowserSession = class {
     if (!m) return void 0;
     return `the page was moved while the user had the browser: it was ${clean(m.from, 300)}, it is now ${clean(m.to, 300)}`;
   }
+  /** The runtime's private folder (0700, `cerea-browser-<pid>-*`), made when first needed. */
+  async privateDir() {
+    this.downloadDir ??= await mkdtemp(join3(tmpdir(), `cerea-browser-${process.pid}-`));
+    return this.downloadDir;
+  }
+  /** The most bytes of one file, as Cerea said it (the operator's setting), clamped to the hard ceiling. */
+  setFileLimit(told) {
+    this.fileLimit = clampFileLimit(told);
+  }
+  /** One chunk of a held download (`file_read`). */
+  fileRead(id, offset, length) {
+    return this.transfer.read(id, offset, length);
+  }
+  /** One chunk of a staged upload (`file_write`). */
+  fileWrite(request, told) {
+    if (told !== void 0) this.setFileLimit(told);
+    return this.transfer.write(request);
+  }
+  /** Captures in flight, by kind (attributed to an action or not): they count against the caps below. */
+  capturing = { attributed: 0, unattributed: 0 };
   async capture(download) {
+    let held;
+    try {
+      await this.captureOne(download, (attributed) => {
+        const kind = attributed ? "attributed" : "unattributed";
+        const listed = this.downloads.filter((d) => d.actionIndex !== void 0 === attributed);
+        if (listed.length + this.capturing[kind] >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+          return false;
+        }
+        this.capturing[kind] += 1;
+        held = kind;
+        return true;
+      });
+    } finally {
+      if (held) this.capturing[held] -= 1;
+    }
+  }
+  async captureOne(download, reserve) {
     const name = safeFileName(download.suggestedFilename());
-    const dir = this.downloadDir;
-    const path = join2(dir, `${this.downloadSeq += 1}-${name.slice(-100)}`);
+    const limit = this.fileLimit;
+    const epoch = this.taskEpoch;
+    const dir = await this.privateDir();
     const extension = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
     const seen = this.contentTypes.get(download.url()) ?? await this.announced(download.url());
     const mime = seen?.type ?? MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
     const origin = this.claim(download);
     const attributed = origin.actionIndex !== void 0;
     const note = (entry) => this.downloads.push({ name, mime, ...origin, ...entry });
-    const room = this.downloads.filter((d) => d.actionIndex !== void 0 === attributed).length;
-    if (room >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+    if (!reserve(attributed)) {
       if (attributed) note({ size: 0, skipped: "too many files captured at once" });
       void download.cancel().catch(() => {
       });
       return;
     }
-    if (seen?.length !== void 0 && seen.length > MAX_DOWNLOAD_BYTES) {
-      note({ size: seen.length, skipped: tooLarge() });
+    if (seen?.length !== void 0 && seen.length > limit) {
+      note({ size: seen.length, skipped: tooLarge(seen.length, limit) });
       void download.cancel().catch(() => {
       });
       return;
     }
-    let bytes = 0;
-    try {
-      const readable = await download.createReadStream();
-      if (!readable) {
-        const failure2 = await download.failure();
-        note({ size: 0, skipped: `the download failed: ${clean(failure2 ?? "no data", 100)}` });
-        return;
-      }
-      const counter = new Transform({
-        transform(chunk, _enc, done) {
-          bytes += chunk.length;
-          done(bytes > MAX_DOWNLOAD_BYTES ? new Error("too large") : null, chunk);
-        }
-      });
-      const stall = new AbortController();
-      let timer = setTimeout(() => stall.abort(), DOWNLOAD_STALL_MS);
-      counter.on("data", () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => stall.abort(), DOWNLOAD_STALL_MS);
-      });
-      try {
-        await pipeline(readable, counter, createWriteStream(path, { mode: 384 }), {
-          signal: stall.signal
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch (err) {
-      await rm(path, { force: true });
-      if (bytes > MAX_DOWNLOAD_BYTES) {
-        note({ size: bytes, skipped: tooLarge() });
-        void download.cancel().catch(() => {
-        });
-      } else {
-        note({ size: 0, skipped: `the download failed: ${firstLine(err, 100)}` });
-      }
-      void download.delete().catch(() => {
+    if (seen?.length !== void 0 && !this.transfer.hasRoom(seen.length)) {
+      note({ size: seen.length, skipped: "too many files held at once" });
+      void download.cancel().catch(() => {
       });
       return;
     }
-    await download.delete().catch(() => {
+    const watched = { over: 0, room: false, stalled: false };
+    let lastSize = 0;
+    let lastGrowth = Date.now();
+    const watch = setInterval(() => {
+      if (epoch !== this.taskEpoch) return void download.cancel().catch(() => {
+      });
+      void largestFile(dir).then((size) => {
+        if (size > limit) watched.over = size;
+        else if (!this.transfer.hasRoom(size)) watched.room = true;
+        else if (size > lastSize) {
+          lastSize = size;
+          lastGrowth = Date.now();
+        } else if (Date.now() - lastGrowth > DOWNLOAD_STALL_MS) watched.stalled = true;
+        if (watched.over || watched.room || watched.stalled) void download.cancel().catch(() => {
+        });
+      });
+    }, DOWNLOAD_POLL_MS);
+    let path = null;
+    let failure2 = "";
+    try {
+      path = await download.path();
+    } catch (err) {
+      path = null;
+      failure2 = firstLine(err, 100);
+    } finally {
+      clearInterval(watch);
+    }
+    const gone = async (skipped, size = 0) => {
+      note({ size, skipped });
+      if (path) await rm2(path, { force: true });
+      void download.delete().catch(() => {
+      });
+      await removeLargerThan(dir, limit);
+    };
+    if (watched.over) return gone(tooLarge(watched.over, limit), watched.over);
+    if (watched.room) return gone("too many files held at once");
+    if (watched.stalled) return gone("the download failed: the server stopped sending");
+    if (!path) return gone(`the download failed: ${clean(failure2 || "no data", 100)}`);
+    const saved = await hashFile(path).catch(() => void 0);
+    if (!saved) return gone("the download failed: the file could not be read");
+    if (saved.size > limit) return gone(tooLarge(saved.size, limit), saved.size);
+    if (!this.transfer.hasRoom(saved.size)) return gone("too many files held at once", saved.size);
+    if (epoch !== this.taskEpoch) {
+      await rm2(path, { force: true });
+      return;
+    }
+    await chmod(path, 384).catch(() => {
     });
-    note({ size: bytes, path });
+    note({ size: saved.size, path, id: newFileId(), sha256: saved.sha256 });
   }
   async announced(url) {
     if (!/^https?:/i.test(url) || !this.context) return void 0;
@@ -27496,7 +28033,7 @@ var BrowserSession = class {
     else if (context) await Promise.race([context.close().catch(() => {
     }), sleep(5e3)]);
     if (this.downloadDir)
-      await rm(this.downloadDir, { recursive: true, force: true }).catch(() => {
+      await rm2(this.downloadDir, { recursive: true, force: true }).catch(() => {
       });
     this.downloadDir = void 0;
   }
@@ -27785,46 +28322,55 @@ url: about:blank
     for (const page of this.chooserPages) page.off("filechooser", this.onFileChooser);
     this.chooserPages.clear();
   }
-  /** What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is. */
-  uploadProblem(action) {
+  /**
+   * What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is.
+   * A staged file (`fileId`) is hashed again from the disk here; the older inline bytes are hashed
+   * from the message. Either way it happens before the approval is looked at, so a refused upload
+   * spends nothing.
+   */
+  async uploadProblem(action) {
     const attach = action.attach;
+    if (attach?.fileId) {
+      if (attach.size > this.fileLimit) {
+        return `Not sent: ${tooLarge(attach.size, this.fileLimit)}.`;
+      }
+      const used = await this.transfer.use(attach.fileId, {
+        name: attach.name,
+        size: attach.size,
+        sha256: attach.sha256
+      });
+      return "problem" in used ? used.problem : void 0;
+    }
     if (!attach?.base64) return "No file came with the upload action; nothing was chosen.";
-    if (attach.size > MAX_UPLOAD_BYTES) {
-      return `The file is larger than ${MAX_UPLOAD_BYTES} bytes, the most one upload can carry.`;
+    if (attach.size > MAX_INLINE_UPLOAD_BYTES) {
+      return `The file is larger than ${MAX_INLINE_UPLOAD_BYTES} bytes, the most one inline upload can carry.`;
     }
     const bytes = Buffer.from(attach.base64, "base64");
     if (bytes.byteLength !== attach.size)
       return "The file does not match its size; nothing was chosen.";
-    if (createHash2("sha256").update(bytes).digest("hex") !== attach.sha256) {
+    if (createHash3("sha256").update(bytes).digest("hex") !== attach.sha256) {
       return "The file does not match the one that was approved; nothing was chosen.";
     }
     return void 0;
   }
   /**
-   * A copy of the file in a folder of its own inside the runtime's private folder, under the
-   * file's own name (that name is what the page's form sends). The page reads the file when it
-   * submits, which can be in a later action, so the copy stays until the task ends (or, failing
-   * that, a few minutes).
+   * The path of the file an approved upload puts into the page: the staged file, hashed once more
+   * right before it is used, or (an older Cerea) a copy of the inline bytes in a folder of its
+   * own, under the file's own name (that name is what the page's form sends). The page reads the
+   * file when it submits, which can be in a later action, so it stays until the task ends (or,
+   * failing that, a few minutes).
    */
-  async stageUpload(name, bytes) {
-    const root = this.downloadDir;
-    if (!root) throw new ToolError("The browser's private folder is not ready.");
-    const now = Date.now();
-    const old = this.staged.filter((x) => now - x.at > UPLOAD_KEEP_MS);
-    this.staged = this.staged.filter((x) => !old.includes(x));
-    await Promise.all(old.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {
-    })));
-    const dir = join2(root, `upload-${this.uploadSeq += 1}`);
-    await mkdir2(dir, { mode: 448 });
-    this.staged.push({ dir, at: now });
-    const path = join2(dir, safeFileName(name));
-    await writeFile(path, bytes, { mode: 384, flag: "wx" });
-    return path;
-  }
-  async removeUploads() {
-    const all = this.staged.splice(0);
-    await Promise.all(all.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {
-    })));
+  async uploadPath(attach) {
+    if (attach.fileId) {
+      const used = await this.transfer.use(attach.fileId, {
+        name: attach.name,
+        size: attach.size,
+        sha256: attach.sha256
+      });
+      if ("problem" in used) throw new ToolError(used.problem);
+      return used.path;
+    }
+    return this.transfer.stageBytes(attach.name, Buffer.from(attach.base64, "base64"));
   }
   // ---- act -------------------------------------------------------------------------------
   /** The element a ref names right now, as Cerea would have it in its snapshot. */
@@ -28001,6 +28547,9 @@ url: about:blank
   async runOne(action, index, approvals) {
     try {
       if (action.type === "use_tab") return await this.useTab(action.tab, index, approvals);
+      if (action.type === "press" && normalizeKey(action.key).kind === "clipboard") {
+        return { ok: false, error: CLIPBOARD_REFUSAL };
+      }
       const page = await this.ensure();
       if (action.type === "press" && !action.ref) {
         const inside = await Promise.race([
@@ -28059,7 +28608,7 @@ url: about:blank
           };
         }
       }
-      if (action.type === "click" && element?.href) {
+      if (action.type === "click" && element?.href && !isInertScriptHref(element.href)) {
         const target = (() => {
           try {
             return new URL(element.href, page.url());
@@ -28078,7 +28627,7 @@ url: about:blank
         }
       }
       if (action.type === "upload") {
-        const problem = this.uploadProblem(action);
+        const problem = await this.uploadProblem(action);
         if (problem) return { ok: false, error: problem };
       }
       const classified = classifyAction(action, ctx);
@@ -28334,6 +28883,10 @@ url: about:blank
    * is never pressed in such a field, even for a submit.
    */
   async typeAutocomplete(page, locator, action) {
+    if (/[\n\r\t]/.test(action.text))
+      throw new ToolError(
+        "That field is typed into key by key (it offers a list), so the text cannot hold line breaks or tabs. Type one line, then choose from its list."
+      );
     await locator.click({ timeout: ACTION_TIMEOUT_MS });
     const focused = await locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)).catch(() => false);
     if (!focused)
@@ -28368,7 +28921,7 @@ url: about:blank
         throw new ToolError("use_tab is not an action on a page.");
       case "upload": {
         const attach = action.attach;
-        const path = await this.stageUpload(attach.name, Buffer.from(attach.base64, "base64"));
+        const path = await this.uploadPath(attach);
         const target = this.target(page, action.ref);
         this.uploading = true;
         try {
@@ -28429,10 +28982,25 @@ url: about:blank
       case "fill": {
         const locator = this.target(page, action.ref);
         if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
+        const state = await locator.evaluate(
+          (el) => ({
+            off: el.disabled === true,
+            readonly: el.readOnly === true
+          }),
+          void 0,
+          { timeout: 2e3 }
+        ).catch(() => null);
+        if (state?.off) throw new ToolError("That field is disabled: it cannot be typed into.");
+        if (state?.readonly)
+          throw new ToolError(
+            "That field is read-only: it cannot be typed into. If it is a picker, click it and choose an option from the list it opens."
+          );
         const before = await readField(locator);
         await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
         await sleep(100);
-        const check2 = await fieldCheck(locator, action.text, before);
+        let check2 = await fieldCheck(locator, action.text, before);
+        if (check2 === "" && before && !before.password && before.value === action.text)
+          check2 = "\u26A0 the field already showed exactly this text, so typing it changed nothing. To change what the page shows, choose another value from the field's list";
         if (action.submit) {
           await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
           await this.settle(page);
@@ -28451,10 +29019,10 @@ url: about:blank
       }
       case "press": {
         if (action.ref)
-          await this.target(page, action.ref).press(playwrightKey(action.key), {
+          await this.target(page, action.ref).press(platformKey(action.key), {
             timeout: ACTION_TIMEOUT_MS
           });
-        else await page.keyboard.press(playwrightKey(action.key));
+        else await page.keyboard.press(platformKey(action.key));
         await sleep(100);
         await this.settle(page);
         return `pressed ${clean(action.key, 32)}`;
@@ -28669,14 +29237,13 @@ url: about:blank
     const give = this.downloads.filter((d) => request.all || d.actionIndex !== void 0);
     const files = [];
     const taken = /* @__PURE__ */ new Set();
-    let base64Total = 0;
     for (const file of give) {
       const origin = {
         ...file.actionIndex !== void 0 ? { actionIndex: file.actionIndex } : {},
         ...file.grantId ? { grantId: file.grantId } : {}
       };
       if (files.length >= MAX_DOWNLOADS) break;
-      if (file.skipped || !file.path) {
+      if (file.skipped || !file.path || !file.id || !file.sha256) {
         taken.add(file);
         files.push({
           name: file.name,
@@ -28687,51 +29254,16 @@ url: about:blank
         });
         continue;
       }
-      if (file.size > MAX_DOWNLOAD_BYTES) {
-        taken.add(file);
-        files.push({
-          name: file.name,
-          mime: file.mime,
-          size: file.size,
-          skipped: `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`,
-          ...origin
-        });
-        await rm(file.path, { force: true });
-        continue;
-      }
-      if (Math.ceil(file.size / 3) * 4 * 2 > DOWNLOAD_WIRE_BUDGET) {
-        taken.add(file);
-        files.push({
-          name: file.name,
-          mime: file.mime,
-          size: file.size,
-          skipped: `too large to return over the link (${file.size} bytes; the limit is about ${Math.floor(DOWNLOAD_WIRE_BUDGET / 8 * 3)})`,
-          ...origin
-        });
-        await rm(file.path, { force: true });
-        continue;
-      }
-      const bytes = await readFile2(file.path);
-      const entry = {
+      taken.add(file);
+      this.transfer.hold(file.id, file.path, file.size);
+      files.push({
         name: file.name,
         mime: file.mime,
-        size: bytes.byteLength,
-        base64: bytes.toString("base64"),
+        size: file.size,
+        id: file.id,
+        sha256: file.sha256,
         ...origin
-      };
-      if (wire({ files: [...files, entry] }) > DOWNLOAD_WIRE_BUDGET) {
-        files.push({
-          name: file.name,
-          mime: file.mime,
-          size: file.size,
-          skipped: "too large for one result; call download again",
-          ...origin
-        });
-        continue;
-      }
-      taken.add(file);
-      files.push(entry);
-      await rm(file.path, { force: true });
+      });
     }
     this.downloads = this.downloads.filter((d) => !taken.has(d));
     return { files };
@@ -28877,7 +29409,7 @@ if (values.http !== void 0) {
   await serveStdio(session);
 }
 async function selfTest(executablePath, channel) {
-  const profile = await mkdtemp2(join3(tmpdir2(), "cerea-browser-selftest-"));
+  const profile = await mkdtemp2(join4(tmpdir2(), "cerea-browser-selftest-"));
   try {
     for (const sandbox of [true, false]) {
       try {
@@ -28904,6 +29436,6 @@ async function selfTest(executablePath, channel) {
     }
     return 1;
   } finally {
-    await rm2(profile, { recursive: true, force: true });
+    await rm3(profile, { recursive: true, force: true });
   }
 }

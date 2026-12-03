@@ -58,4 +58,5 @@ jobs:
       - name: get-kit.sh parses and passes shellcheck
         run: |
           sh -n get-kit.sh
-          shellcheck get-kit.sh
+          sh -n sandbox/configure
+          shellcheck get-kit.sh sandbox/configure

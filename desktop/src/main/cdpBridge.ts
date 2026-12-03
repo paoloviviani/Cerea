@@ -37,6 +37,9 @@ export interface PageTarget {
 	title(): string;
 }
 
+/** The ceiling the app enforces on one download (the runtime's `HARD_MAX_FILE_BYTES`: 1 GiB). */
+export const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024;
+
 export interface DownloadEvent {
 	guid: string;
 	url: string;
@@ -66,6 +69,8 @@ export interface TargetHost {
 	/** Where a download goes (the runtime asks for a directory); null refuses downloads. */
 	setDownloadDir(dir: string | null): void;
 	onDownload(cb: (d: DownloadEvent) => void): () => void;
+	/** Stops a download the host is saving (by the guid it announced) and deletes what it wrote. */
+	cancelDownload?(guid: string): void;
 	/** The window's size, for `Browser.getWindowForTarget`. */
 	bounds(): { left: number; top: number; width: number; height: number };
 }
@@ -291,6 +296,11 @@ class Connection {
 		this.out({ method: "Target.targetDestroyed", params: { targetId: id } });
 	}
 
+	/**
+	 * The most bytes the app lets one download reach, whatever the runtime asks: the runtime watches
+	 * the folder and cancels a file at the operator's limit, and this is the backstop that does not
+	 * depend on it (a page cannot fill the disk of a runtime that is slow, wedged or gone).
+	 */
 	private onDownload(d: DownloadEvent): void {
 		this.out({
 			method: "Browser.downloadWillBegin",
@@ -301,12 +311,15 @@ class Connection {
 				suggestedFilename: d.suggestedFilename,
 			},
 		});
-		d.progress((received, total, state) =>
+		d.progress((received, total, state) => {
+			if (state === "inProgress" && (received > MAX_DOWNLOAD_BYTES || total > MAX_DOWNLOAD_BYTES)) {
+				this.host.cancelDownload?.(d.guid);
+			}
 			this.out({
 				method: "Browser.downloadProgress",
 				params: { guid: d.guid, totalBytes: total, receivedBytes: received, state },
-			})
-		);
+			});
+		});
 	}
 
 	private async onMessage(data: string): Promise<void> {
@@ -482,8 +495,11 @@ class Connection {
 			}
 			case "Browser.getWindowForTarget":
 				return { windowId: 1, bounds: { ...this.host.bounds(), windowState: "normal" } };
-			case "Browser.setWindowBounds":
 			case "Browser.cancelDownload":
+				// The runtime stops a download that passed its limit (or that nobody waits for).
+				if (typeof params.guid === "string") this.host.cancelDownload?.(params.guid);
+				return {};
+			case "Browser.setWindowBounds":
 				return {};
 			case "Browser.close":
 				this.transport.close();

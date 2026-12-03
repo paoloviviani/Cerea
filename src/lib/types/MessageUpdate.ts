@@ -445,6 +445,8 @@ export interface MessageBrowseUpdate {
 	goal: string;
 	/** The model the sub-agent runs on. */
 	model: string;
+	/** The agent sees screenshots of the page (its model takes images); false: the page as text only. */
+	vision?: boolean;
 	status: BrowseStatus;
 	/** Where the browser is: this desktop app's own (ADR 0122), or one of the user's computers. */
 	where?: { kind: "window" } | { kind: "computer"; name: string };

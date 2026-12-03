@@ -60,6 +60,9 @@ describe("the Cerea view's preload", () => {
 		(b.send as (j: unknown) => void)({ not: "text" });
 		(b.send as (j: unknown) => void)("x".repeat(5 * 1024 * 1024));
 		expect(sent).toEqual([["winbrowser:send", '{"jsonrpc":"2.0"}']]);
+		// One chunk of a file (3 MiB as base64, 4 MiB of text) passes; a call the old way (a whole file) does not.
+		(b.send as (j: unknown) => void)("y".repeat(4_200_000));
+		expect(sent.length).toBe(2);
 		const got: string[] = [];
 		const off = (b.onMessage as (cb: (j: string) => void) => () => void)((j) => got.push(j));
 		handlers["winbrowser:message"]({}, "hello");

@@ -5,6 +5,7 @@
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { copyHtml, newCopyState, type CopyState } from "./copyFixture.ts";
 import { SPA_HTML, SPA_PROJECTS, newSpaState, type SpaState } from "./spaFixture.ts";
 
 export interface Hits {
@@ -14,6 +15,8 @@ export interface Hits {
 	paths: string[];
 	bigClosed?: boolean;
 	streamSent?: number;
+	endlessSent?: number;
+	endlessClosed?: boolean;
 }
 
 export interface Fixtures {
@@ -24,6 +27,8 @@ export interface Fixtures {
 	hits: Hits;
 	/** The timesheet app under `/spa` (see `spaFixture.ts`). */
 	spa: SpaState;
+	/** The month-to-month copy page under `/copy` (see `copyFixture.ts`). */
+	copy: CopyState;
 	close(): Promise<void>;
 }
 
@@ -145,9 +150,17 @@ function handleSpa(
 	res.end("not found");
 }
 
+/** The MiB number `n` of the deterministic big files: the same bytes every time, different per MiB. */
+export function sizedChunk(n: number): Buffer {
+	const chunk = Buffer.alloc(1024 * 1024, n % 251);
+	chunk.writeUInt32BE(n, 0);
+	return chunk;
+}
+
 export async function startFixtures(): Promise<Fixtures> {
 	const hits: Hits = { posts: [], uploads: [], paths: [] };
 	const spa = newSpaState();
+	const copy = newCopyState();
 	let port = 0;
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? "/", "http://x");
@@ -157,6 +170,34 @@ export async function startFixtures(): Promise<Fixtures> {
 		};
 		hits.paths.push(`${req.method} ${url.pathname}`);
 		if (url.pathname.startsWith("/spa")) return handleSpa(req, res, url, spa);
+		if (url.pathname === "/copy") {
+			return send(
+				200,
+				copyHtml(
+					Number(url.searchParams.get("len") ?? 1000),
+					Number(url.searchParams.get("max") ?? 1000),
+					{
+						picker: url.searchParams.get("picker") === "text" ? "text" : "readonly",
+						actions: url.searchParams.get("actions") === "js" ? "js" : "button",
+					}
+				)
+			);
+		}
+		if (url.pathname === "/copy/api/save" && req.method === "POST") {
+			const chunks: Buffer[] = [];
+			req.on("data", (c: Buffer) => chunks.push(c));
+			req.on("end", () => {
+				const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+					month: string;
+					description: string;
+				};
+				copy.saved.set(body.month, body.description);
+				copy.saves.push(body);
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end("{}");
+			});
+			return;
+		}
 		if (req.method === "POST") {
 			const chunks: Buffer[] = [];
 			req.on("data", (c: Buffer) => chunks.push(c));
@@ -699,6 +740,64 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 				)
 			);
 		}
+		if (p === "/downloads3") {
+			return send(
+				200,
+				page(
+					"Downloads 3",
+					`<h1>Downloads 3</h1>
+<a href="/files/sized.bin?mb=30" download>Thirty megabytes</a>
+<a href="/files/sized.bin?mb=60" download>Sixty megabytes</a>
+<a href="/files/sized.bin?mb=101" download>Over the limit</a>
+<a href="/files/endless.bin" download>Endless</a>`
+				)
+			);
+		}
+		if (p === "/files/sized.bin") {
+			// A deterministic file of `mb` MiB (no Content-Length for the 101: the cap is the counter's).
+			const mb = Number(url.searchParams.get("mb") ?? "1");
+			const headers: Record<string, string> = {
+				"content-type": "application/octet-stream",
+				"content-disposition": 'attachment; filename="sized.bin"',
+			};
+			if (mb !== 101) headers["content-length"] = String(mb * 1024 * 1024);
+			res.writeHead(200, headers);
+			if (req.method === "HEAD") return void res.end();
+			let sent = 0;
+			const pump = () => {
+				while (sent < mb) {
+					if (res.destroyed) return;
+					const ok = res.write(sizedChunk(sent));
+					sent += 1;
+					if (!ok) return void res.once("drain", pump);
+				}
+				res.end();
+			};
+			pump();
+			return;
+		}
+		if (p === "/files/endless.bin") {
+			res.writeHead(200, {
+				"content-type": "application/octet-stream",
+				"content-disposition": 'attachment; filename="endless.bin"',
+			});
+			if (req.method === "HEAD") return void res.end();
+			let sent = 0;
+			const chunk = Buffer.alloc(1024 * 1024, 5);
+			const pump = () => {
+				if (res.destroyed) return;
+				sent += 1;
+				hits.endlessSent = sent;
+				// Paced (about 100 MiB/s at most): unpaced, how much is sent before the cancel lands depends on
+				// how loaded the machine is, which made the bound in bigfiles.test.ts flaky.
+				const next = () => setTimeout(pump, 10);
+				if (res.write(chunk)) next();
+				else res.once("drain", next);
+			};
+			res.on("close", () => (hits.endlessClosed = true));
+			pump();
+			return;
+		}
 		if (p === "/files/big.bin") {
 			res.writeHead(200, {
 				"content-type": "application/octet-stream",
@@ -786,6 +885,7 @@ document.getElementById('box').insertAdjacentHTML('afterbegin','<a href=&quot;/f
 		other: `http://localhost:${port}`,
 		hits,
 		spa,
+		copy,
 		close: () =>
 			new Promise<void>((ok) => {
 				server.closeAllConnections();

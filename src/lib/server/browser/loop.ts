@@ -28,7 +28,7 @@ import {
 	type BrowserAction,
 	type BrowserRuntime,
 	type DownloadResult,
-	MAX_UPLOAD_BYTES,
+	DEFAULT_MAX_FILE_BYTES,
 	type RuntimeCode,
 	type SnapshotElement,
 	type Tab,
@@ -38,6 +38,7 @@ import {
 	actionDigest,
 	classifyAction,
 	describeAction,
+	normalizeKey,
 	urlWithoutFragment,
 	type Classification,
 	type ClassifyContext,
@@ -45,15 +46,20 @@ import {
 import { scopeKey, scopeOrigin } from "./siteScope";
 import { sanitizeText, stripFence } from "./sanitize";
 import { makeGrant } from "./grants";
+import { overLimit, pullFile, pushFile } from "./fileTransfer";
 import { redactSecretSegments } from "./windowRegistry";
 import { decide, type Ceiling, type Decision } from "./policy";
 import { hostOf, matchesAny, siteOf, type SiteRules } from "./siteRules";
 import { safeScreenshot, type Approver } from "./approvals";
 import type { BrowserBudgets } from "./settings";
 import {
+	CycleGuard,
+	ENTER_CHANGED_NOTHING,
 	RepeatGuard,
 	WriteTracker,
+	COPY_MIN_LENGTH,
 	changeKind,
+	enterChangedNothing,
 	describeChange,
 	fingerprint,
 	plainLine,
@@ -75,7 +81,8 @@ export type StoppedReason =
 	| "lease_lost"
 	| "busy"
 	| "verification"
-	| "approval_refused";
+	| "approval_refused"
+	| "stalled";
 
 /** The answer to "which file is this?" for an upload: the file with its bytes, or why not. */
 export type UploadResolution =
@@ -130,6 +137,8 @@ export interface BrowseResult {
 	files?: BrowseFile[];
 	final_url: string;
 	steps: number;
+	/** Whether the agent saw screenshots of the page (a model that takes images), or only its text. */
+	sees_screenshots?: boolean;
 	stopped_reason?: StoppedReason;
 	/** What went wrong with the runtime, when that is known: only refines the plain reason. */
 	stop_detail?: StopDetail;
@@ -180,6 +189,8 @@ export const PLAIN_STOP_REASONS: Record<StoppedReason, string> = {
 	verification: "a check on the page (such as a captcha or a sign-in) was not completed",
 	// The runtime refused a commit that was approved; the card shows the runtime's own words.
 	approval_refused: "the approval could not be applied by the browser",
+	stalled:
+		"the browser kept repeating the same steps without getting anywhere, so it was stopped instead of using every step it had",
 };
 
 const PLAIN_STOP_DETAILS: Record<StopDetail, string> = {
@@ -403,7 +414,18 @@ export interface LoopDeps {
 	vision?: boolean;
 	observer?: LoopObserver;
 	/** Store captured files in the conversation. Absent: downloads are reported, not kept. */
-	saveDownloads?: (files: DownloadResult["files"]) => Promise<BrowseFile[]>;
+	saveDownloads?: (
+		files: DownloadResult["files"],
+		/** Pulls one listed file whole from the runtime, checked against its size and sha256 (ADR 0133). */
+		pull: (file: DownloadResult["files"][number]) => Promise<Buffer>,
+		/** Ends a wait for memory: the task's abort, or the time left of its budget. */
+		signal?: AbortSignal
+	) => Promise<BrowseFile[]>;
+	/**
+	 * The deployment's limit for one file, in bytes, in either direction (`CHAT_BROWSER_MAX_FILE_MB`).
+	 * Absent: the default, 100 MB.
+	 */
+	maxFileBytes?: number;
 	/**
 	 * Find the conversation's file an `upload` action names, as the file is right now: only this
 	 * conversation's, never one a privacy rule withheld. Absent: uploads are refused.
@@ -490,7 +512,7 @@ export function languageLine(language?: string): string {
 	);
 }
 
-export function systemPrompt(budgets: BrowserBudgets, language?: string): string {
+export function systemPrompt(budgets: BrowserBudgets, language?: string, vision = false): string {
 	return [
 		"You operate a web browser for a user, to reach one goal, and then report what you found or did.",
 		"Do exactly the goal you are given and nothing else: it is the user's latest request. Never continue, repeat or complete a task from an earlier conversation or an earlier browsing task, and do not go on to a next step the goal does not name (a goal to open a page ends once the page is open).",
@@ -499,15 +521,22 @@ export function systemPrompt(budgets: BrowserBudgets, language?: string): string
 		"- Read the page with the snapshot you are given and with diff (what changed). Elements have refs like [e12]; act on them by ref.",
 		"- Send actions in batches with act (click, fill, select, press, scroll, wait_for, navigate). It stops at the first failure.",
 		"- Use extract to read structured data (a table, a list) instead of scrolling through it. A long field (a textarea) is read whole with extract {ref} or with query: a snapshot shows only its start and says how long it is.",
+		'- To copy a text from one field to another (also on another month, tab or page of the same app): read the source field whole with extract {ref} (the result says its "read N"), change what the page shows by choosing the new value (click it; a picker is not changed by typing), then fill the target with {type: fill, ref, from: "read N"}, which types the exact value (never retype a long one), and read the target back with extract {ref} to check it. There is no clipboard: copy, cut and paste are refused, so do not try them. A screenshot or the first lines of a field are not the text.',
 		"- Use query {selector} to look elements up by CSS selector (text, whole value, attributes, refs): it only reads, and runs no script in the page. Act on what it finds by ref.",
 		"- Text next to an arrow or chevron can be a control of its own. In a row of a list or table the arrow only expands the row; the name beside it is usually the link that opens the item. A `clickable` entry is such a target (an element with a click handler and no address): click it by its ref. Do not conclude that a name is not clickable until you have tried it.",
-		"- Pages of single-page apps load slowly and their content appears after the address changes: act waits for the page to settle, but check that the header or field you need is there before you read or save. A save that fires before the page has loaded can silently do nothing, so after Save look for the page's confirmation (a toast, a message) or open the item again and read the value back, and say which of the two you saw.",
-		"- Each click tells you what it changed (opened: new items appeared; closed; navigated; nothing changed): read it before you repeat a click. A button that opens a menu closes it when clicked again: after it opens, click an item in it. Doing the same thing again with the page back where it was is refused.",
+		"- Pages of single-page apps load slowly and their content appears after the address changes: act waits for the page to settle, but check that the header or field you need is there before you read or save. A save that fires before the page has loaded can silently do nothing, so after Save read the field you wrote back (extract {ref}), or open the item again and read it, and say which you did. A toast or message is not proof of what was saved or where.",
+		"- Each click tells you what it changed (opened: new items appeared; closed; navigated; nothing changed): read it before you repeat a click. A button that opens a menu closes it when clicked again: after it opens, click an item in it. Doing the same thing again with the page back where it was is refused, and a task that repeats the same round of steps three times with the page unchanged is stopped: if something did not work twice, change the approach or stop and say what blocked you.",
 		"- In a table row the entry marked (row name) is the link that opens that item; an icon button beside it (Edit, a pencil) usually edits the row's own cells, not the item.",
-		"- Never report a save, a submit or any other write as done unless you saw the page confirm it (a success message) or read the saved value back after loading the page again. The browser records which: a write with neither is reported to the user as clicked, not confirmed.",
+		"- Never report a save, a submit or any other write as done on a success message alone: it does not say what was saved or where. Read the value you wrote back from the page (extract {ref}, or after loading the page again). The browser records what it saw: a write it could not confirm is reported to the user as clicked, not confirmed. A copy is only done when you switched to the target, saved, and then read the target field back with extract {ref} holding exactly the text. When it holds exactly the text you wrote, you are done: report it and do not read or reload it again.",
 		"- Autocomplete fields (combobox): fill the text, then click the matching option in the list shown in the diff or snapshot; the entry counts only when the field shows the chosen value.",
+		"- A picker or list field (a month, a date, a country) is changed by clicking its option, not by typing in it. Typing a name into it changes only the text in that field, not the page: the switch happened only when the form below it shows other content (a text that was there is gone, or a field that was empty is filled). Read that back before you go on; if it did not change, click the field and choose the option, and do not type the same thing again.",
 		"- Date pickers: click the day(s), then the confirm button (Done, Fine or OK); check that the field shows the dates.",
 		"- Do not search or submit until every field shows its value.",
+		...(vision
+			? [
+					"- You get a screenshot after a round that changed the page, not after a read; call screenshot when you need to see the page again.",
+				]
+			: []),
 		"- Be economical: you have at most " +
 			`${budgets.maxSteps} steps and about ${Math.round(budgets.maxSeconds / 60)} minutes.`,
 		"",
@@ -560,7 +589,7 @@ export function toolDefinitions(vision: boolean, hasSchema: boolean): OpenAiTool
 				name: "act",
 				description:
 					"Run a batch of browser actions in order. Stops at the first failure and returns what changed. " +
-					"Actions: click {ref}, fill {ref, text, submit?}, select {ref, value}, press {key, ref?}, scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
+					"Actions: click {ref}, fill {ref, text | from, submit?} (text may have line breaks: a textarea takes many lines; `from` is \"read N\", a field you read with extract {ref} or query, whose exact value is typed: use it to copy a value, never retype a long one; submit presses Enter after typing: in a text area that is not a chat box it adds a line break, so leave it off there), select {ref, value}, press {key, ref?} (Enter, Tab, arrows, Control+a to select all, which works on a Mac too; copy, cut and paste are not available), scroll {direction, amount?}, wait_for {text? | ms?}, navigate {url}, use_tab {tab} (work in a tab of the user's, from tabs; they are asked first), upload {ref, file} (put a file of the conversation, by the path the task names, such as /mnt/data/invoice.pdf, into a file field: ref is the file input or the button that opens the page's own file chooser; the user is asked first, every time).",
 				parameters: {
 					type: "object",
 					properties: {
@@ -587,6 +616,7 @@ export function toolDefinitions(vision: boolean, hasSchema: boolean): OpenAiTool
 									ref: STR,
 									file: STR,
 									text: STR,
+									from: STR,
 									value: STR,
 									key: STR,
 									url: STR,
@@ -715,6 +745,10 @@ export function fenceInline(text: string): string {
 }
 
 const MAX_TOOL_TEXT = 8_000;
+/** How many field reads a task keeps whole for `fill {from}`. */
+const MAX_FIELD_READS = 8;
+/** An extract that returns a field's text: the field is read whole (up to 20000 characters, escaped). */
+const FIELD_READ_CLIP = 44_000;
 /** How many reads (extract, query) stay in the conversation in full. */
 const MAX_KEPT_READS = 4;
 const clip = (text: string, max = MAX_TOOL_TEXT) =>
@@ -751,6 +785,28 @@ function plainAddress(raw: string): string {
 	} catch {
 		return raw;
 	}
+}
+
+/** What an approved Enter was for: the key, the field and the site; undefined for any other action. */
+function enterKey(
+	action: BrowserAction,
+	classification: Classification,
+	url: string,
+	element: SnapshotElement | undefined
+): string | undefined {
+	if (action.type !== "press" || classification.class !== "commit") return undefined;
+	if (classification.reason !== "submit" || !element || !action.ref) return undefined;
+	if (normalizeKey(action.key).kind !== "enter") return undefined;
+	const origin = scopeOrigin(url);
+	if (!origin) return undefined;
+	return JSON.stringify([
+		origin,
+		action.key,
+		element.role,
+		element.name,
+		element.hint ?? "",
+		element.formLabel ?? "",
+	]);
 }
 
 /** The allowance an ask falls under (origin and kind), when it may be allowed for the site. */
@@ -824,6 +880,12 @@ export interface AskAndActHost {
 	addWaited: (ms: number) => void;
 	/** Grants this task issued (for download provenance). */
 	issued: Set<string>;
+	/**
+	 * Enter presses the user already approved in this task, by field: the same Enter in the same
+	 * field is not asked about again (a model that retries a picker asks the user three times for
+	 * the one key). Only an Enter in a named field, and only until the task ends.
+	 */
+	approvedEnters?: Set<string>;
 	/** Run one action under the loop's error guard. */
 	act: (action: BrowserAction, grants: ApprovalGrant[]) => Promise<ActResult>;
 }
@@ -866,9 +928,21 @@ export function createAskAndAct(host: AskAndActHost) {
 			allowance !== undefined &&
 			(await host.scopes?.has(allowance).catch(() => false));
 
+		const enter =
+			decision.verdict === "ask"
+				? enterKey(action, classification, currentUrl, ctx.element)
+				: undefined;
 		if (decision.verdict === "ask" && allowed) {
 			// The user already allowed this kind of action for this site in this chat.
 			approvedBy = `scope:${randomUUID()}`;
+		} else if (
+			decision.verdict === "ask" &&
+			!options.freshAsk &&
+			enter !== undefined &&
+			host.approvedEnters?.has(enter)
+		) {
+			// The user approved this very key in this very field earlier in the task.
+			approvedBy = `task:${randomUUID()}`;
 		} else if (decision.verdict === "ask") {
 			// The digest the user is being asked about: the answer is only usable for this exact
 			// action as the page was when it was shown.
@@ -927,6 +1001,7 @@ export function createAskAndAct(host: AskAndActHost) {
 				);
 			}
 			approvedBy = answer.id;
+			if (enter !== undefined) host.approvedEnters?.add(enter);
 			if (answer.scope === "site" && allowance) {
 				await host.scopes?.add(allowance).catch(() => undefined);
 			}
@@ -1010,7 +1085,9 @@ async function runInner(
 	deps: LoopDeps,
 	shared: { adopted: Set<string> }
 ): Promise<BrowseResult> {
-	const { runtime, observer, budgets } = deps;
+	const { runtime, observer } = deps;
+	const budgets = effectiveBudgets(deps.budgets, deps.vision === true);
+	const maxFileBytes = deps.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
 	const now = deps.now ?? Date.now;
 	const startedAt = now();
 	let waitedMs = 0;
@@ -1041,6 +1118,8 @@ async function runInner(
 	};
 	let lastNewLines: string[] = [];
 	const guard = new RepeatGuard(3);
+	/** Rounds of the same actions on the same page states: a task going in a circle. */
+	const cycles = new CycleGuard(3);
 	const writes = new WriteTracker();
 	/** The tool whose page the model is about to read: only a read of the page can confirm a write. */
 	let readingTool = false;
@@ -1049,9 +1128,11 @@ async function runInner(
 	let stopNote: string | undefined;
 	/** Grant ids this task issued: a download counts only when an approved action made it. */
 	const issued = new Set<string>();
+	/** Enters the user approved in this task, by field (see `AskAndActHost.approvedEnters`). */
+	const approvedEnters = new Set<string>();
 
 	const messages: ChatCompletionMessageParam[] = [
-		{ role: "system", content: systemPrompt(budgets, request.language) },
+		{ role: "system", content: systemPrompt(budgets, request.language, deps.vision === true) },
 	];
 	/** Tool messages that carry what the model asked to read (extract, query), oldest first. */
 	const readMessages: Array<{ index: number; head: string }> = [];
@@ -1196,7 +1277,13 @@ async function runInner(
 	};
 
 	/** Page state into a tool message, older page states compacted away. */
-	const pushToolMessage = (callId: string, head: string, page?: string, keep = false) => {
+	const pushToolMessage = (
+		callId: string,
+		head: string,
+		page?: string,
+		keep = false,
+		max = MAX_TOOL_TEXT
+	) => {
 		const index = messages.length;
 		// A read of the page after a write is the only place its value can be checked.
 		if (page && readingTool) {
@@ -1206,7 +1293,7 @@ async function runInner(
 		messages.push({
 			role: "tool",
 			tool_call_id: callId,
-			content: clip(page ? `${head}\n${page}` : head),
+			content: clip(page ? `${head}\n${page}` : head, max),
 		});
 		if (page && keep) {
 			// What the model asked to read (extract, query) is data it may need later, on another page
@@ -1315,6 +1402,54 @@ async function runInner(
 			...[...expandedRefs].map((r) => `x:${r}`),
 			...[...pageLines].map((l) => `t:${l}`),
 		]);
+
+	/**
+	 * What the page's inputs say, apart from long texts and the field named (a copy's source and
+	 * target): the month, tab or view a form is on. After a reload it tells the target from the source.
+	 */
+	const stateSignature = (exceptRef?: string): string =>
+		fingerprint(
+			[...elements.values()]
+				.filter(
+					(e) =>
+						e.ref !== exceptRef &&
+						[
+							"textbox",
+							"searchbox",
+							"combobox",
+							"spinbutton",
+							"tab",
+							"radio",
+							"checkbox",
+							"switch",
+						].includes(e.role) &&
+						(e.value ?? "").length < COPY_MIN_LENGTH
+				)
+				.map((e) => `${e.role}|${e.name}|${e.value ?? ""}`)
+		);
+
+	/** The page as a circle is judged by it: what is on it, not the refs the runtime gave it this time. */
+	const cycleState = (): string =>
+		fingerprint([
+			`u:${urlWithoutFragment(finalUrl)}`,
+			...[...elements.values()].map((e) => `e:${e.role}|${e.name}|${e.value ?? ""}`),
+			...[...pageLines].map((l) => `t:${l}`),
+		]);
+	/** An action as a circle sees it: what it does and to what, never a ref. */
+	const cycleKey = (a: BrowserAction): string => {
+		const target = "ref" in a && a.ref ? labelOf(elements.get(a.ref)) : "";
+		const what =
+			a.type === "fill"
+				? a.text
+				: a.type === "press"
+					? a.key
+					: a.type === "select"
+						? a.value
+						: a.type === "navigate"
+							? a.url
+							: "";
+		return `${a.type}|${target}|${what}`;
+	};
 
 	const takeSnapshot = async () => {
 		let snap = await guarded(() => runtime.snapshot(deps.signal));
@@ -1561,10 +1696,34 @@ async function runInner(
 		const parsed: BrowserAction[] = [];
 		for (const raw of list) {
 			// `attach` is Cerea's to fill in from the conversation's files; whatever the model sent is dropped.
-			const item =
+			let item =
 				raw && typeof raw === "object" && (raw as { type?: unknown }).type === "upload"
 					? { ...(raw as Record<string, unknown>), attach: undefined }
 					: raw;
+			if (item && typeof item === "object" && "from" in item) {
+				const { from, ...rest } = item as Record<string, unknown>;
+				if (rest.type !== "fill") {
+					pushToolMessage(callId, "Error: `from` is only for fill. Nothing was run.");
+					return;
+				}
+				if (typeof rest.text === "string") {
+					pushToolMessage(
+						callId,
+						"Error: give a fill either text or from, not both. Nothing was run."
+					);
+					return;
+				}
+				const n = /^(?:read\s*)?(\d+)$/i.exec(typeof from === "string" ? from.trim() : "")?.[1];
+				const kept = n ? fieldReads.find((r) => r.n === Number(n)) : undefined;
+				if (!kept) {
+					pushToolMessage(
+						callId,
+						`Error: there is no ${fenceInline(typeof from === "string" ? from : "read")} (only the last ${MAX_FIELD_READS} field reads are kept, and a read is kept for this task only). Read the field again with extract {ref}, then fill from the new read. Nothing was run.`
+					);
+					return;
+				}
+				item = { ...rest, text: kept.value };
+			}
 			const result = browserActionSchema.safeParse(item);
 			if (!result.success) {
 				pushToolMessage(
@@ -1630,25 +1789,34 @@ async function runInner(
 				waitedMs += ms;
 			},
 			issued,
+			approvedEnters,
 			act: (a, grants) =>
 				guarded(() => {
-					// The bytes of an upload travel only on this call, never in the approval or the step.
+					// The bytes of an upload cross only now, after the approval, and in chunks on their own
+					// calls: never in the approval, the step or the `act` call (ADR 0133).
 					const bytes = a.type === "upload" ? uploadBytes.get(a) : undefined;
-					const wire =
-						a.type === "upload" && a.attach && bytes
-							? { ...a, attach: { ...a.attach, base64: bytes.toString("base64") } }
-							: a;
-					return runtime.act([wire], grants, deps.signal).then(
-						(out) => {
-							recordTrace(a, out);
-							return out;
-						},
-						(err: unknown) => {
-							if (!deps.signal?.aborted)
-								recordTrace(a, { error: err instanceof Error ? err.message : String(err) });
-							throw err;
-						}
-					);
+					const stage = async (): Promise<BrowserAction> => {
+						if (a.type !== "upload" || !a.attach || !bytes) return a;
+						const fileId = await pushFile(
+							runtime,
+							{ name: a.attach.name, size: a.attach.size, sha256: a.attach.sha256, bytes },
+							deps.signal
+						);
+						return { ...a, attach: { ...a.attach, fileId } };
+					};
+					return stage()
+						.then((wire) => runtime.act([wire], grants, deps.signal))
+						.then(
+							(out) => {
+								recordTrace(a, out);
+								return out;
+							},
+							(err: unknown) => {
+								if (!deps.signal?.aborted)
+									recordTrace(a, { error: err instanceof Error ? err.message : String(err) });
+								throw err;
+							}
+						);
 				}),
 		});
 
@@ -1694,6 +1862,18 @@ async function runInner(
 					lines.push(`(${parsed.length - index - 1} later action(s) were not run.)`);
 				break;
 			}
+			// The same round of actions again and again, the page the same each time: the task is in a
+			// circle. It ends here with its reason, not after every step it has.
+			if (!["use_tab", "wait_for", "scroll"].includes(action.type)) {
+				const round = cycles.record(cycleKey(action), cycleState());
+				if (round !== undefined) {
+					throw new Stop(
+						"stalled",
+						undefined,
+						`The same ${round} steps were done 3 times in a row on the same page without changing it.`
+					);
+				}
+			}
 			// The same action again, with the page back where it was: said to the model, not run.
 			const repeat = repeatOf(action);
 			if (!repeat) {
@@ -1725,10 +1905,10 @@ async function runInner(
 							error: "the conversation's files could not be read",
 						}))
 					: ({ ok: false, error: "uploads are not available here" } as UploadResolution);
-				if (!resolved.ok || resolved.bytes.byteLength > MAX_UPLOAD_BYTES) {
+				if (!resolved.ok || resolved.bytes.byteLength > maxFileBytes) {
 					const why = !resolved.ok
 						? resolved.error
-						: `the file is ${resolved.bytes.byteLength.toLocaleString("en-US")} bytes, over the ${MAX_UPLOAD_BYTES.toLocaleString("en-US")} byte limit for an upload`;
+						: `not sent: ${overLimit(resolved.bytes.byteLength, maxFileBytes)}`;
 					recordStep({
 						action: asked,
 						page: currentTitle || undefined,
@@ -1891,8 +2071,17 @@ async function runInner(
 			/** After the action settled and the page was read again: what it did, repeats, and writes. */
 			const afterAction = (c: Classification, askedSentence: string) => {
 				const moved = before.url !== finalUrl;
-				if (action.type === "fill") writes.noteFill(action.text);
+				viewAfterRound = true;
+				if (action.type === "fill") writes.noteFill(action.text, stateSignature(action.ref));
 				if (action.type === "navigate" || moved) writes.noteLoad();
+				// A click, a choice or an address that changed the page (another month, tab or view) is a
+				// switch: a copy is checked against the state it was typed in.
+				if (
+					!isWriteCommit(action, c) &&
+					["click", "select", "navigate"].includes(action.type) &&
+					(moved || ["navigated", "updated"].includes(changeKind(lastChange)))
+				)
+					writes.noteSwitch();
 				const again = repeatOf(action);
 				if (again) {
 					const info: ChangeInfo = {
@@ -1906,6 +2095,13 @@ async function runInner(
 					const said = guard.note();
 					if (said) lines.push(`   (${said})`);
 				}
+				// Enter that left the page as it was: said, so a picker typed into is not taken for switched.
+				if (
+					((action.type === "fill" && action.submit) ||
+						(action.type === "press" && normalizeKey(action.key).kind === "enter")) &&
+					enterChangedNothing(lastChange, wantedRef)
+				)
+					lines.push(`   → ${ENTER_CHANGED_NOTHING}`);
 				const rec = isWriteCommit(action, c)
 					? writes.commit(askedSentence, before.lines, moved)
 					: undefined;
@@ -1914,10 +2110,15 @@ async function runInner(
 					if (step) traceOfWrite.set(rec, step);
 				}
 				const seen = writes.observeLines(lastNewLines);
+				if (seen) cycles.reset();
 				if (seen) lines.push(`   (confirmed: the page showed ${fenceInline(seen)})`);
+				else if (rec?.seen)
+					lines.push(
+						`   (the page showed ${fenceInline(rec.seen)}, but a message does not say where the copied text went. Now read the target field back with extract {ref} and compare it with the text you wrote, before you reload or leave the page: a reload can discard what the page only held in the browser.)`
+					);
 				else if (rec)
 					lines.push(
-						"   (not confirmed yet: the page showed no success message. Before you report it done, look for the page's own confirmation, or load the page again and read the saved value back.)"
+						"   (not confirmed yet: the page showed no success message. Before you report it done, read the value you wrote back with extract {ref}, or load the page again and read it.)"
 					);
 			};
 
@@ -2069,6 +2270,16 @@ async function runInner(
 			const result = await guarded(() =>
 				runtime.query({ selector, ...(limit ? { limit } : {}) }, deps.signal)
 			);
+			// A value the lookup returned whole (up to 2000 characters) is a read of that field.
+			for (const m of result.matches) {
+				if (m.value && (m.valueLength === undefined || m.valueLength === m.value.length))
+					writes.observeField(m.value, stateSignature());
+			}
+			const whole = result.matches.filter(
+				(m) => m.value && (m.valueLength === undefined || m.valueLength === m.value.length)
+			);
+			const onlyValue = result.matches.length === 1 ? whole[0]?.value : undefined;
+			const readId = onlyValue ? keepFieldRead(onlyValue) : undefined;
 			// What the lookup found can be acted on: its refs are the page's own.
 			updateStep(step, {
 				action: "Look up elements on the page",
@@ -2078,7 +2289,7 @@ async function runInner(
 			});
 			pushToolMessage(
 				callId,
-				"",
+				readId ? readHead(readId, onlyValue?.length ?? 0) : "",
 				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 7_000), result.note),
 				true
 			);
@@ -2119,11 +2330,22 @@ async function runInner(
 				state: "ok",
 				note: "read",
 			});
+			// A field read whole is the only exact read-back of a copied text.
+			if (result.text) writes.observeField(result.text, stateSignature(extractRequest.ref));
+			const readId = extractRequest.ref && result.text ? keepFieldRead(result.text) : undefined;
+			// A field's whole text is what the model must copy from: cut only past the runtime's own
+			// 20000-character limit (JSON escapes line breaks, so it is longer than the text).
 			pushToolMessage(
 				callId,
-				"",
-				showPage(finalUrl, currentTitle, clip(JSON.stringify(result), 6_000), result.note),
-				true
+				readId ? readHead(readId, result.text?.length ?? 0) : "",
+				showPage(
+					finalUrl,
+					currentTitle,
+					clip(JSON.stringify(result), result.text ? FIELD_READ_CLIP : 6_000),
+					result.note
+				),
+				true,
+				result.text ? FIELD_READ_CLIP + 1_000 : MAX_TOOL_TEXT
 			);
 		} catch (err) {
 			if (err instanceof Stop) throw err;
@@ -2157,10 +2379,23 @@ async function runInner(
 				note: "not saved: no action you approved produced it",
 			});
 		}
-		const readable = approved.filter((f) => f.base64 !== undefined);
-		const skipped = approved.filter((f) => f.base64 === undefined);
+		// A file with an id is pulled in chunks; one with inline bytes is from a runtime older than ADR 0133.
+		const readable = approved.filter((f) => f.id !== undefined || f.base64 !== undefined);
+		const skipped = approved.filter((f) => f.id === undefined && f.base64 === undefined);
 		const saved =
-			deps.saveDownloads && readable.length > 0 ? await deps.saveDownloads(readable) : [];
+			deps.saveDownloads && readable.length > 0
+				? await deps.saveDownloads(
+						readable,
+						(file) => pullFile(runtime, file, maxFileBytes, deps.signal),
+						// Waiting for memory is active time: it counts against the task's budget.
+						deps.signal
+							? AbortSignal.any([
+									deps.signal,
+									AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs())),
+								])
+							: AbortSignal.timeout(Math.max(1, budgets.maxSeconds * 1000 - activeMs()))
+					)
+				: [];
 		for (const file of saved) files.push(file);
 		for (const file of skipped) {
 			files.push({
@@ -2247,6 +2482,7 @@ async function runInner(
 		}
 		pushToolMessage(callId, "Screenshot attached.");
 		pushView(shot, wanted);
+		if (!wanted) lastViewState = pageState();
 	};
 
 	/**
@@ -2255,11 +2491,24 @@ async function runInner(
 	 * other message). Best effort: a runtime that cannot draw one costs nothing.
 	 */
 	let viewAfterRound = false;
+	/** The page state at the last picture (this one or one asked for): a look that shows the same needs no new one. */
+	let lastViewState: string | undefined;
+	/** A snapshot or diff was read this round: it gets a picture only if what it showed changed. */
+	let lookedAtPage = false;
 	const attachView = async () => {
-		if (!deps.vision || !viewAfterRound) return;
+		if (!deps.vision) return;
+		// A round that only read (extract, query) or looked and saw no change leaves the page as the last
+		// picture showed it; the first round always gets one.
+		const needed =
+			viewAfterRound ||
+			lastViewState === undefined ||
+			(lookedAtPage && pageState() !== lastViewState);
 		viewAfterRound = false;
+		lookedAtPage = false;
+		if (!needed) return;
 		try {
 			const shot = await takeView();
+			lastViewState = pageState();
 			if (shot) pushView(shot);
 		} catch (err) {
 			if (err instanceof Stop) throw err;
@@ -2289,6 +2538,26 @@ async function runInner(
 	const toolSpecs = toolDefinitions(deps.vision === true, request.outputSchema !== undefined);
 	let finalText: string | undefined;
 	let askedToVerify = false;
+	/** Said once the saved copy was read back exactly; then reads and reloads of the same page are redundant. */
+	let toldItIsDone = false;
+	let redundantRounds = 0;
+	/**
+	 * The exact values of the fields the task read (extract {ref}, a query of one field), by read
+	 * number: `fill` may take one by `from` instead of typing it again. In memory for this task only;
+	 * the model sees at most a clipped copy, and only the length of a value is ever shown or logged.
+	 */
+	const fieldReads: Array<{ n: number; value: string }> = [];
+	let readNumber = 0;
+	const keepFieldRead = (value: string): number => {
+		readNumber += 1;
+		fieldReads.push({ n: readNumber, value });
+		while (fieldReads.length > MAX_FIELD_READS) fieldReads.shift();
+		return readNumber;
+	};
+	const readHead = (n: number, length: number) =>
+		`Read ${n}: this field's exact value (${length} characters) is kept; fill it elsewhere with {"type":"fill","ref":...,"from":"read ${n}"}.`;
+	/** Empty replies in a row (no text, no call). */
+	let emptyReplies = 0;
 
 	try {
 		observer?.activity?.("Opening the browser");
@@ -2441,6 +2710,7 @@ async function runInner(
 				throw new ModelFailure(err instanceof Error ? err.message : String(err));
 			}
 			spentTokens += tokensRead(turn);
+			if (turn.toolCalls.length > 0 || (turn.content ?? "").trim()) emptyReplies = 0;
 
 			if (turn.toolCalls.length === 0) {
 				const text = (turn.content ?? "").trim();
@@ -2452,15 +2722,31 @@ async function runInner(
 					rounds += 1;
 					continue;
 				}
+				if (!text) {
+					// An empty reply (no text, no call) is not an answer: asked again once, then the task stops.
+					if (emptyReplies >= 1) throw new EmptyAnswer("the model returned an empty answer twice");
+					emptyReplies += 1;
+					rounds += 1;
+					continue;
+				}
 				// A write the loop has not seen go through is not reported as done: once, the model is
 				// asked to check (a confirmation on the page, or the value read back after loading it).
 				const open = writes.unconfirmed;
-				if (text && open.length > 0 && !askedToVerify && rounds < budgets.maxSteps - 1) {
+				const copies = writes.unprovenCopies;
+				if (
+					text &&
+					(open.length > 0 || copies.length > 0) &&
+					!askedToVerify &&
+					rounds < budgets.maxSteps - 1
+				) {
 					askedToVerify = true;
 					messages.push({ role: "assistant", content: text });
 					messages.push({
 						role: "user",
-						content: `Before you report: ${open.map((r) => r.action).join("; ")} was clicked, but the page has not confirmed it. Check now: look at the page for its own confirmation message, or load the page again (navigate to its address) and read the saved value back with query or extract. Then report. If you still cannot confirm it, say plainly that it was clicked and not confirmed.`,
+						content:
+							copies.length > 0
+								? `Before you report: a copied text is not shown to be in its target. A success message is not proof of where it was saved. Now: make sure the page shows the target (the month, tab or page the text is for; click it if it does not), read the target field whole with extract {ref}, and compare it with the text you meant to write. If it is the text, report it done; if the field is empty or holds something else, fill it again and save. If you cannot show it, say plainly that it is not verified.`
+								: `Before you report: ${open.map((r) => r.action).join("; ")} was clicked, but the page has not confirmed it. Check now: look at the page for its own confirmation message, or load the page again (navigate to its address) and read the saved value back with query or extract. Then report. If you still cannot confirm it, say plainly that it was clicked and not confirmed.`,
 					});
 					rounds += 1;
 					continue;
@@ -2481,9 +2767,15 @@ async function runInner(
 			});
 
 			roundFloor = messages.length;
+			let roundDidWork = false;
 			for (const call of turn.toolCalls) {
-				if (["snapshot", "diff", "act", "query"].includes(call.name)) viewAfterRound = true;
-				if (call.name === "screenshot") viewAfterRound = false;
+				if (call.name === "act") roundDidWork ||= !onlyLooksAgain(call.arguments, finalUrl);
+				// Only a look that shows a change gets a picture; an act that ran something does (afterAction).
+				if (["snapshot", "diff"].includes(call.name)) lookedAtPage = true;
+				if (call.name === "screenshot") {
+					viewAfterRound = false;
+					lookedAtPage = false;
+				}
 				checkBudgets();
 				let args: Record<string, unknown> = {};
 				try {
@@ -2546,6 +2838,24 @@ async function runInner(
 				if (denied && deps.unattended) throw new Stop("denied", deniedDetail);
 			}
 			await attachView();
+			// The save went through and the copy was read back exactly: the work is done. Said once; a
+			// model that goes on reading and reloading the same page is then asked for its report.
+			if (!writes.proofComplete) {
+				toldItIsDone = false;
+				redundantRounds = 0;
+			} else if (!toldItIsDone) {
+				toldItIsDone = true;
+				redundantRounds = 0;
+				messages.push({ role: "user", content: DONE_NOTE });
+			} else if (roundDidWork) {
+				redundantRounds = 0;
+			} else {
+				redundantRounds += 1;
+				if (redundantRounds >= 2) {
+					finalText = await doneReport();
+					break;
+				}
+			}
 		}
 	} catch (err) {
 		if (err instanceof Stop) {
@@ -2554,6 +2864,7 @@ async function runInner(
 			stopNote = err.note;
 		} else if (err instanceof ModelFailure) {
 			stopped = "model_error";
+			if (err instanceof EmptyAnswer) stopNote = "The model returned an empty answer twice.";
 			observer?.activity?.(short(err.message, 80));
 		} else if (err instanceof BrowserRuntimeError) {
 			const stop = runtimeStop(err);
@@ -2567,9 +2878,15 @@ async function runInner(
 		finalText = await partialReport(stopped);
 	}
 
+	if (stopped === "max_time") {
+		finalText =
+			`${finalText ?? ""}\n\nTime budget: ${budgets.maxSeconds} seconds${budgets.maxSeconds !== deps.budgets.maxSeconds ? ` (${deps.budgets.maxSeconds} seconds plus 30% because the browser reads screenshots)` : ""}.`.trim();
+	}
+
 	// What the loop itself saw of each write, after the agent's report: the report cannot overrule it.
-	if (writes.records.length > 0) {
-		finalText = `${finalText ?? ""}\n\n${writesReport(writes.records)}`.trim();
+	if (writes.records.length > 0 || writes.unprovenCopies.length > 0) {
+		finalText =
+			`${finalText ?? ""}\n\n${writesReport(writes.records, writes.unprovenCopies)}`.trim();
 	}
 
 	// The data the task asked for: mapped onto the schema by the model from what it read. The
@@ -2610,6 +2927,7 @@ async function runInner(
 		...(files.length > 0 ? { files } : {}),
 		final_url: finalUrl,
 		steps: rounds,
+		sees_screenshots: deps.vision === true,
 		...(stopped ? { stopped_reason: stopped } : {}),
 		...(stopDetail ? { stop_detail: stopDetail } : {}),
 		...(stopNote ? { stop_note: stopNote } : {}),
@@ -2637,6 +2955,30 @@ async function runInner(
 			: AbortSignal.timeout(FINAL_CALL_MS);
 	}
 
+	/** The task is done and shown to be: a report without tools, so no step is spent checking it again. */
+	async function doneReport(): Promise<string> {
+		const fallback = "The text was copied, saved, and read back from the target field exactly.";
+		try {
+			const turn = await deps.complete(
+				{
+					messages: [
+						...messages,
+						{
+							role: "user",
+							content: `${DONE_NOTE} Do not call tools. Report in a few sentences what you did.`,
+						},
+					],
+					maxTokens: FINAL_CALL_MAX_TOKENS,
+				},
+				finalSignal()
+			);
+			const text = (turn.content ?? "").trim();
+			return text ? text : fallback;
+		} catch {
+			return fallback;
+		}
+	}
+
 	async function partialReport(reason: StoppedReason): Promise<string> {
 		const fallback = (
 			`Stopped early: ${plainStopReason(reason, stopDetail)}. ` +
@@ -2660,7 +3002,10 @@ async function runInner(
 						...messages,
 						{
 							role: "user",
-							content: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, and what is still missing, in a few sentences.`,
+							content:
+								reason === "stalled"
+									? "You were repeating the same steps without getting anywhere, so the task is stopped. Do not call tools. Report in a few sentences what is done, what is not, which route worked (the steps that changed the page the way you meant) and which did not (what you tried and what the page did instead)."
+									: `The ${reason === "max_time" ? "time" : reason === "max_tokens" ? "token" : "step"} budget is spent. Do not call tools. Report what you found or did so far, what is done and what is still missing, which route worked (the steps that changed the page the way you meant) and which did not, in a few sentences.`,
 						},
 					],
 					maxTokens: FINAL_CALL_MAX_TOKENS,
@@ -2676,3 +3021,38 @@ async function runInner(
 }
 
 class ModelFailure extends Error {}
+class EmptyAnswer extends ModelFailure {}
+
+/** A model that reads screenshots takes about twice as long per step: its time budget is 30% longer. */
+export const VISION_TIME_FACTOR = 1.3;
+export function effectiveBudgets(budgets: BrowserBudgets, vision: boolean): BrowserBudgets {
+	if (!vision) return budgets;
+	return { ...budgets, maxSeconds: Math.ceil((budgets.maxSeconds * VISION_TIME_FACTOR) / 10) * 10 };
+}
+
+const DONE_NOTE =
+	"Verified by the browser: the save went through and the target field reads back exactly the text you wrote, after the switch to it. The work is done. If the goal asked for nothing more, report it now; do not read, reload or check it again.";
+
+const sameAddress = (a: string, b: string): boolean => {
+	try {
+		const x = new URL(a);
+		const y = new URL(b);
+		return x.origin === y.origin && x.pathname === y.pathname && x.search === y.search;
+	} catch {
+		return false;
+	}
+};
+
+/** An act that only reloads the page it is on, scrolls or waits: it looks again and changes nothing. */
+function onlyLooksAgain(rawArgs: string, here: string): boolean {
+	try {
+		const actions = (JSON.parse(rawArgs || "{}") as { actions?: unknown }).actions;
+		if (!Array.isArray(actions)) return false;
+		return actions.every((a: { type?: string; url?: string }) => {
+			if (a?.type === "scroll" || a?.type === "wait_for") return true;
+			return a?.type === "navigate" && typeof a.url === "string" && sameAddress(a.url, here);
+		});
+	} catch {
+		return false;
+	}
+}

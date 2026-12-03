@@ -35,6 +35,8 @@ export const RUNTIME_TOOLS = [
 	"query",
 	"screenshot",
 	"download",
+	"file_read",
+	"file_write",
 	"tabs",
 	"resume",
 	"open",
@@ -166,12 +168,36 @@ export type Diff = z.infer<typeof diffSchema>;
 // ----- actions ----------------------------------------------------------------------------
 
 /**
- * The most bytes of one file an `upload` action carries. It is what one `download` result can
- * carry (the runtime's `DOWNLOAD_WIRE_BUDGET` of 7.4 MB, which a result spends twice, as base64:
- * 7_400_000 / 8 * 3 = 2_775_000), so a file that comes down the link also goes up it. Both
- * directions are bound by the same wire, and a test in the runtime keeps this equal to that budget.
+ * How files cross the link (ADR 0133). A file's bytes never travel inside a tool result or inside
+ * the `act` call the model's step is built from: they move in chunks, one call each, over the same
+ * channel the runtime is already called on (`file_read` for a download, `file_write` for an upload),
+ * and the call that names the file carries only its id, name, size and sha256.
+ *
+ * `FILE_CHUNK_BYTES` is the most raw bytes one chunk carries. As base64 it is 4 MiB, one copy on the
+ * wire (a chunk result is sent as a single text block), which fits what every hop takes: the link's
+ * 8 MiB message, the desktop window's per-call cap for chunk calls, the 24 MiB window message.
  */
-export const MAX_UPLOAD_BYTES = 2_775_000;
+export const FILE_CHUNK_BYTES = 3 * 1024 * 1024;
+
+/** The operator's default for the most bytes of one file in either direction (100 MB; a MB is 1024 * 1024 bytes, as everywhere in Cerea). */
+export const DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+/**
+ * The most a runtime accepts whatever it is told: the operator's setting is clamped to this, so a
+ * typo or a hostile caller cannot fill a user's disk. It is also the largest `size` the contract
+ * allows an attachment to name.
+ */
+export const HARD_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+
+/** The least an operator's limit can be. */
+export const MIN_MAX_FILE_BYTES = 1024 * 1024;
+
+/**
+ * Before ADR 0133 a file travelled inside the `act` call as base64, and no more than this many
+ * bytes (what one download result could carry). A runtime still accepts that form for a Cerea that
+ * has not been updated; this Cerea never sends it.
+ */
+export const MAX_INLINE_UPLOAD_BYTES = 2_775_000;
 
 /**
  * The file an `upload` action puts into a page's file field, as Cerea resolved it just before the
@@ -184,27 +210,39 @@ export const MAX_UPLOAD_BYTES = 2_775_000;
 export const uploadAttachmentSchema = z.object({
 	name: z.string().min(1).max(255),
 	mime: z.string().max(128).optional(),
-	size: z.number().int().nonnegative().max(MAX_UPLOAD_BYTES),
+	size: z.number().int().nonnegative().max(HARD_MAX_FILE_BYTES),
 	/** Lowercase hex SHA-256 of the file's bytes. */
 	sha256: z.string().regex(/^[0-9a-f]{64}$/),
+	/** The older way: the bytes inline, up to `MAX_INLINE_UPLOAD_BYTES`. Cerea no longer sends it. */
 	base64: z
 		.string()
-		.max(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 8)
+		.max(Math.ceil((MAX_INLINE_UPLOAD_BYTES * 4) / 3) + 8)
+		.optional(),
+	/**
+	 * The file as staged in the runtime by `file_write` (its id). The runtime re-hashes the staged
+	 * file against `sha256` before it acts; the approval binds name, size and sha256, never the id.
+	 */
+	fileId: z
+		.string()
+		.regex(/^[0-9a-f]{32}$/)
 		.optional(),
 });
 export type UploadAttachment = z.infer<typeof uploadAttachmentSchema>;
+
+/** Everything but the control characters: a line break and a tab are text in a field. */
+// eslint-disable-next-line no-control-regex
+const FILL_TEXT = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
 
 export const browserActionSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("click"), ref: z.string().min(1).max(64) }),
 	z.object({
 		type: z.literal("fill"),
 		ref: z.string().min(1).max(64),
-		// No line breaks or control characters: Enter is a separate `press`, which is classified.
-		text: z
-			.string()
-			.max(5000)
-			// eslint-disable-next-line no-control-regex
-			.regex(/^[^\u0000-\u001f\u007f]*$/, "text without line breaks or control characters"),
+		// Line breaks and tabs are text (a textarea's value is many lines), and `fill` sets a value
+		// without pressing a key. Any other control character is refused. Enter, as a key, is a
+		// separate `press`, which is classified; a field that is typed into key by key (an
+		// autocomplete) takes no line break or tab at all.
+		text: z.string().max(10000).regex(FILL_TEXT, "text without control characters"),
 		/** Press Enter after typing. */
 		submit: z.boolean().optional(),
 	}),
@@ -498,9 +536,6 @@ export interface ScreenshotOptions {
 	maxWidth?: number;
 }
 
-/** The most bytes of one captured file Cerea takes from the runtime. */
-export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
-
 /**
  * `download` returns, by default, only the files that have provenance (an action of this task
  * and the grant it ran under). `all` asks for every captured file; Cerea never sets it.
@@ -614,6 +649,9 @@ export type ControlResult = z.infer<typeof controlResultSchema>;
 /** The longest one `control({wait:true})` call may take. */
 export const CONTROL_WAIT_MS = 25_000;
 
+/** An id the runtime gives a file it holds (a completed download, or a staged upload): 128 random bits. */
+export const fileIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+
 export const downloadResultSchema = z.object({
 	files: z
 		.array(
@@ -621,10 +659,20 @@ export const downloadResultSchema = z.object({
 				name: z.string().min(1).max(255),
 				mime: z.string().max(128).default("application/octet-stream"),
 				size: z.number().int().nonnegative(),
-				/** Base64 bytes. Absent when the runtime left the file out (too large). */
+				/**
+				 * The file stays in the runtime's private folder under this id until Cerea has pulled it
+				 * with `file_read` (or the task ends). Absent when the runtime left the file out.
+				 */
+				id: fileIdSchema.optional(),
+				/** Lowercase hex SHA-256 of the file, computed by the runtime as it was saved. */
+				sha256: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional(),
+				/** An older runtime sent the bytes here, base64, for a file of up to 2.7 MB. Never sent now. */
 				base64: z
 					.string()
-					.max(Math.ceil((MAX_DOWNLOAD_BYTES * 4) / 3) + 8)
+					.max(Math.ceil((MAX_INLINE_UPLOAD_BYTES * 4) / 3) + 8)
 					.optional(),
 				/** The action that produced it and the grant it ran under; absent for a file with no approved source. */
 				actionIndex: z.number().int().nonnegative().optional(),
@@ -636,3 +684,46 @@ export const downloadResultSchema = z.object({
 		.max(20),
 });
 export type DownloadResult = z.infer<typeof downloadResultSchema>;
+
+/** `file_read {id, offset, length}`: up to `FILE_CHUNK_BYTES` of a held file, from `offset`. */
+export const fileReadRequestSchema = z.object({
+	id: fileIdSchema,
+	offset: z.number().int().nonnegative(),
+	length: z.number().int().positive().max(FILE_CHUNK_BYTES),
+});
+export type FileReadRequest = z.infer<typeof fileReadRequestSchema>;
+export const fileChunkSchema = z.object({
+	id: fileIdSchema,
+	offset: z.number().int().nonnegative(),
+	/** The chunk, base64. Shorter than asked only at the end of the file. */
+	base64: z.string().max(Math.ceil((FILE_CHUNK_BYTES * 4) / 3) + 8),
+	/** The chunk ends the file. */
+	eof: z.boolean(),
+});
+export type FileChunk = z.infer<typeof fileChunkSchema>;
+
+/**
+ * `file_write`: one chunk of a file Cerea stages for an upload. Every chunk names the file (id,
+ * name, size, sha256) so the runtime keeps no negotiation: the first chunk (offset 0) opens the
+ * staged file, later ones must continue exactly where the last stopped, and the chunk that reaches
+ * `size` closes it only if the bytes hash to `sha256`; otherwise the staged file is deleted.
+ * `maxFileBytes` is the operator's limit; the runtime clamps it to `HARD_MAX_FILE_BYTES`.
+ */
+export const fileWriteRequestSchema = z.object({
+	id: fileIdSchema,
+	name: z.string().min(1).max(255),
+	size: z.number().int().nonnegative().max(HARD_MAX_FILE_BYTES),
+	sha256: z.string().regex(/^[0-9a-f]{64}$/),
+	offset: z.number().int().nonnegative(),
+	data: z.string().max(Math.ceil((FILE_CHUNK_BYTES * 4) / 3) + 8),
+	maxFileBytes: z.number().int().positive().optional(),
+});
+export type FileWriteRequest = z.infer<typeof fileWriteRequestSchema>;
+export const fileWriteResultSchema = z.object({
+	id: fileIdSchema,
+	/** Bytes held so far. */
+	received: z.number().int().nonnegative(),
+	/** The file is whole and its sha256 matched: it can be named by an `upload`. */
+	complete: z.boolean(),
+});
+export type FileWriteResult = z.infer<typeof fileWriteResultSchema>;

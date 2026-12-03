@@ -204,7 +204,7 @@ describe("act", () => {
 		assert.equal(r.fx.hits.posts.length, posts);
 	});
 
-	it("lets select-all and the like through, asks for a paste, and reads Enter by what it would do", async () => {
+	it("lets select-all and the like through, refuses the clipboard, and reads Enter by what it would do", async () => {
 		const snap = await r.goto("/meta");
 		const first = r.ref(snap, "textbox", "First");
 		const lone = r.ref(snap, "textbox", "Lone");
@@ -212,15 +212,15 @@ describe("act", () => {
 		const editor = r.ref(snap, "textbox", "Message");
 		const posts = r.fx.hits.posts.length;
 		await r.act([{ type: "fill", ref: first, text: "x" }]);
-		for (const key of ["Control+a", "Meta+c", "Control+z", "Control+Shift+Z"]) {
+		for (const key of ["Control+a", "Control+z", "Control+Shift+Z"]) {
 			assert.equal((await r.act([{ type: "press", key, ref: first }])).results[0].ok, true, key);
 		}
-		for (const key of ["Control+v", "Shift+Insert"]) {
-			assert.equal(
-				(await r.act([{ type: "press", key, ref: first }])).results[0].refused,
-				"approval_required",
-				key
-			);
+		// Copy, cut and paste are never sent, whatever the grant: not an approval, a plain refusal.
+		for (const key of ["Meta+c", "Control+v", "Shift+Insert", "Control+x"]) {
+			const res = (await r.act([{ type: "press", key, ref: first }])).results[0];
+			assert.equal(res.ok, false, key);
+			assert.equal(res.refused, undefined, key);
+			assert.match(res.error ?? "", /Copy, cut and paste are not available/, key);
 		}
 		// A field of a form with no submit control only takes the key.
 		assert.equal((await r.act([{ type: "press", key: "Enter", ref: first }])).results[0].ok, true);
@@ -240,14 +240,10 @@ describe("act", () => {
 			(await r.act([{ type: "press", key: "Enter", ref: phrase }])).results[0].refused,
 			"approval_required"
 		);
-		// Cut, undo and redo need a text field named.
+		// Undo and redo need a text field named.
 		assert.equal(
-			(await r.act([{ type: "press", key: "Control+x" }])).results[0].refused,
+			(await r.act([{ type: "press", key: "Control+z" }])).results[0].refused,
 			"approval_required"
-		);
-		assert.equal(
-			(await r.act([{ type: "press", key: "Control+x", ref: first }])).results[0].ok,
-			true
 		);
 		assert.equal(r.fx.hits.posts.length, posts);
 	});

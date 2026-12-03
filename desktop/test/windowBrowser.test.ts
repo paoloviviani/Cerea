@@ -8,7 +8,7 @@ import {
 	defaultSpawn,
 	findRuntime,
 	fromCereaPage,
-	MAX_ACT_REQUEST_CHARS,
+	MAX_CHUNK_REQUEST_CHARS,
 	parsePageMessage,
 	runtimeEnv,
 	underBasePath,
@@ -61,15 +61,27 @@ describe("parsePageMessage", () => {
 		expect(parsePageMessage(42).kind).toBe("bad");
 		expect(parsePageMessage({}).kind).toBe("bad");
 	});
-	it("caps the size of a request, and lets only act carry a file for an upload", () => {
-		for (const tool of ["snapshot", "open", "extract"]) {
+	it("caps the size of a request, and lets only file_write carry a chunk of a file", () => {
+		for (const tool of ["snapshot", "open", "extract", "act", "file_read"]) {
 			const huge = call("a1", tool, { pad: "x".repeat(300 * 1024) });
 			expect(parsePageMessage(huge), tool).toMatchObject({ kind: "bad", why: "too large" });
 		}
-		const file = call("a2", "act", { pad: "x".repeat(3_700_000) });
-		expect(parsePageMessage(file)).toMatchObject({ kind: "call", name: "act" });
-		const more = call("a3", "act", { pad: "x".repeat(MAX_ACT_REQUEST_CHARS) });
+		// One chunk: 3 MiB of bytes as base64 is 4 MiB of text.
+		const chunk = call("a2", "file_write", { data: "A".repeat(4 * 1024 * 1024) });
+		expect(parsePageMessage(chunk)).toMatchObject({ kind: "call", name: "file_write" });
+		const more = call("a3", "file_write", { data: "A".repeat(MAX_CHUNK_REQUEST_CHARS) });
 		expect(parsePageMessage(more)).toMatchObject({ kind: "bad", why: "too large" });
+		// The old way, a whole file inside act, is gone.
+		const inline = call("a4", "act", { pad: "x".repeat(3_700_000) });
+		expect(parsePageMessage(inline)).toMatchObject({ kind: "bad", why: "too large" });
+	});
+	it("relays the two file tools of the runtime", () => {
+		for (const name of ["file_read", "file_write"]) {
+			expect(parsePageMessage(call("b1", name, { id: "x" }))).toMatchObject({
+				kind: "call",
+				name,
+			});
+		}
 	});
 	it("takes the window announcement only in its exact form, and never a cookie name from the page", () => {
 		expect(parsePageMessage(announce())).toEqual({ kind: "window", windowId: WID });
@@ -340,6 +352,20 @@ describe("WindowBrowser", () => {
 			},
 		});
 		expect(onTask).toHaveBeenCalledTimes(1);
+		await wb.dispose();
+	});
+	it("counts file chunks apart from other calls: a big file is many calls and none of them is refused for it", async () => {
+		const { wb, sent } = make();
+		wb.start();
+		// Past 40 calls in a window, a snapshot is refused; 100 chunks of a file are not.
+		let refused = 0;
+		for (let i = 0; i < 45; i++) wb.handleFromPage(call(`s${i}`, "snapshot"));
+		for (const m of sent) if (/slow down/.test(m)) refused += 1;
+		expect(refused).toBeGreaterThan(0);
+		const before = sent.filter((m) => /slow down/.test(m)).length;
+		for (let i = 0; i < 30; i++) wb.handleFromPage(call(`r${i}`, "file_read", { id: "x" }));
+		// A chunk call is refused here only for its own bucket (120), never for the 45 snapshots above.
+		expect(sent.filter((m) => /slow down/.test(m)).length).toBe(before);
 		await wb.dispose();
 	});
 	it("tells the app the task ended when the page's end_task call comes back, and not on other calls", async () => {

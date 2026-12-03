@@ -299,10 +299,9 @@ export async function findConversationFile(
 	let refusal: string | undefined;
 	const read = async (entry: FileVersion): Promise<{ name: string; bytes: Buffer } | undefined> => {
 		if (entry.origin === "attachment" && listing.attachment) {
-			const stored = await downloadFile(
-				listing.attachment.file.value,
-				conversationId.toString()
-			).catch((err: unknown) => {
+			const stored = await downloadFile(listing.attachment.file.value, conversationId.toString(), {
+				raw: true,
+			}).catch((err: unknown) => {
 				const refused = err as { status?: number; body?: { message?: unknown } };
 				if (refused?.status === 403 && typeof refused.body?.message === "string") {
 					refusal = refused.body.message;
@@ -310,7 +309,11 @@ export async function findConversationFile(
 				return undefined;
 			});
 			return stored
-				? { name: listing.attachment.file.name, bytes: Buffer.from(stored.value, "base64") }
+				? {
+						name: listing.attachment.file.name,
+						// `raw` hands the bytes over as they are; a reader that ignores it sends base64.
+						bytes: stored.bytes ?? Buffer.from(stored.value, "base64"),
+					}
 				: undefined;
 		}
 		const bytes = (

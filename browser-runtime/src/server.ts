@@ -25,6 +25,8 @@ import {
 import {
 	asObject,
 	parseActions,
+	parseFileRead,
+	parseFileWrite,
 	parseApprovals,
 	parseExtract,
 	parseQuery,
@@ -81,6 +83,11 @@ export const TOOLS = [
 			type: "object",
 			properties: {
 				actions: { type: "array", items: actionSchemaJson },
+				maxFileBytes: {
+					type: "integer",
+					minimum: 1,
+					description: "The most bytes of one downloaded file this deployment allows.",
+				},
 				approvals: {
 					type: "array",
 					description: "Grants for commit-class actions: {index, id, digest}.",
@@ -145,6 +152,38 @@ export const TOOLS = [
 		description:
 			"Files an act action downloaded since the last call: name, mime, size, base64 bytes, and the action index and grant id that produced each. Files the page started on its own are kept back unless all is true. Taking files clears them.",
 		inputSchema: { type: "object", properties: { all: { type: "boolean" } } },
+	},
+	{
+		name: "file_read",
+		description:
+			"One chunk of a file a `download` call listed (by its id): {id, offset, length} returns up to 3 MiB as base64 from offset, and eof when the file ends (the file is deleted then). Read a file front to back.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				id: { type: "string" },
+				offset: { type: "integer", minimum: 0 },
+				length: { type: "integer", minimum: 1 },
+			},
+			required: ["id", "offset", "length"],
+		},
+	},
+	{
+		name: "file_write",
+		description:
+			"One chunk of a file for an upload action, staged in the runtime's private folder: {id, name, size, sha256, offset, data} with data base64 (up to 3 MiB). Start at offset 0 and continue where the last chunk stopped; the last one completes the file only if it hashes to sha256. The upload action then names the file by this id.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				id: { type: "string" },
+				name: { type: "string" },
+				size: { type: "integer", minimum: 0 },
+				sha256: { type: "string" },
+				offset: { type: "integer", minimum: 0 },
+				data: { type: "string" },
+				maxFileBytes: { type: "integer", minimum: 1 },
+			},
+			required: ["id", "name", "size", "sha256", "offset", "data"],
+		},
 	},
 	{
 		name: "end_task",
@@ -212,6 +251,14 @@ const CRASH_REPORTED = new Set([
 	"screenshot",
 	"download",
 ]);
+
+/**
+ * A file chunk travels as one copy, a single text block (a JSON result is sent twice, as
+ * `structuredContent` and as text, which would not fit the link's 8 MiB for a 4 MiB chunk).
+ */
+const chunkResult = (value: object): ToolResult => ({
+	content: [{ type: "text", text: JSON.stringify(value) }],
+});
 
 const json = (value: object): ToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(value) }],
@@ -292,7 +339,12 @@ export function createToolHandler(session: BrowserSession) {
 					const args = asObject(rawArgs);
 					const actions = parseActions(args.actions);
 					const approvals = parseApprovals(args.approvals);
-					return json(await serial(() => session.act(actions, approvals)));
+					return json(
+						await serial(() => {
+							if (args.maxFileBytes !== undefined) session.setFileLimit(args.maxFileBytes);
+							return session.act(actions, approvals);
+						})
+					);
 				}
 				case "extract": {
 					const request = parseExtract(rawArgs);
@@ -311,6 +363,17 @@ export function createToolHandler(session: BrowserSession) {
 					return json(
 						await serial(() => session.download({ all: asObject(rawArgs).all === true }))
 					);
+				case "file_read": {
+					const request = parseFileRead(rawArgs);
+					return chunkResult(
+						await serial(() => session.fileRead(request.id, request.offset, request.length))
+					);
+				}
+				case "file_write": {
+					const request = parseFileWrite(rawArgs);
+					const { maxFileBytes, ...chunk } = request;
+					return json(await serial(() => session.fileWrite(chunk, maxFileBytes)));
+				}
 				case "end_task": {
 					const keep = asObject(rawArgs).keep === true;
 					return json(
@@ -433,7 +496,8 @@ export function serveHttp(session: BrowserSession, options: HttpOptions): Promis
 		let size = 0;
 		req.on("data", (chunk: Buffer) => {
 			size += chunk.length;
-			if (size > 1_000_000) req.destroy();
+			// Room for a file chunk (4 MiB of base64) and the call around it.
+			if (size > 6_000_000) req.destroy();
 			else chunks.push(chunk);
 		});
 		req.on("end", () => {

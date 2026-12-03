@@ -1,0 +1,8 @@
+#!/bin/sh
+# Configure this standalone sandbox host (./.env): the same tool as ../configure, in its --sandbox-host mode.
+#   ./configure                                   code execution on, cloud environments off
+#   ./configure --cloud-host --cloud-egress-always chat.example.org:443    cloud environments alone
+#   ./configure --check                           check .env and this host
+# All options: ../configure --help
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+exec "$here/../configure" --sandbox-host "$@"

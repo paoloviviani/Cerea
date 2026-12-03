@@ -343,6 +343,59 @@ describe("the window registry", () => {
 		expect(windowFor(user, session, WID)).toBeUndefined();
 	});
 
+	it("lets a 100 MB file come down in chunks: answers to its file_read calls are not budgeted, anything else still is", async () => {
+		const { win, t } = register();
+		const call = windowCall(win);
+		// 40 chunks of 4 MiB of base64 (160 MiB, past the 96 MiB a minute), one call after the other,
+		// the way a pull is: each answer is to a call this process made.
+		const chunk = "A".repeat(4 * 1024 * 1024);
+		for (let i = 0; i < 40; i++) {
+			const pending = call("file_read", { id: "x", offset: i, length: 1 });
+			const id = lastCall(t).id as string;
+			const body = JSON.stringify({
+				jsonrpc: "2.0",
+				id,
+				result: { content: [{ type: "text", text: chunk }] },
+			});
+			expect(handleWindowMessage(win, body)).toBe(true);
+			await pending;
+		}
+		expect(t.closes).toEqual([]);
+		expect(windowFor(user, session, WID)).toBeDefined();
+		// A message that is not such an answer still counts: the budget is as it was.
+		const big = JSON.stringify({ pad: "a".repeat(20 * 1024 * 1024) });
+		for (let i = 0; i < 6; i++) handleWindowMessage(win, big);
+		expect(t.closes.some((c) => c[0] === 4429)).toBe(true);
+	});
+
+	it("does not exempt an answer to a call that is not a file_read, nor one nobody asked for", async () => {
+		const { win, t } = register();
+		const call = windowCall(win);
+		const chunk = "A".repeat(15 * 1024 * 1024);
+		for (let i = 0; i < 8; i++) {
+			void call("snapshot", {}).catch(() => undefined);
+			const id = lastCall(t).id as string;
+			handleWindowMessage(
+				win,
+				JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: chunk }] } })
+			);
+		}
+		expect(t.closes.some((c) => c[0] === 4429)).toBe(true);
+		const other = register(transport(), { windowId: "z".repeat(32) });
+		for (let i = 0; i < 8; i++) {
+			handleWindowMessage(
+				other.win,
+				JSON.stringify({
+					jsonrpc: "2.0",
+					id: `c${"0".repeat(20)}`,
+					result: { content: [{ type: "text", text: chunk }] },
+				})
+			);
+		}
+		// An answer nobody asked for is an offence, and its bytes count: the window is closed.
+		expect(other.t.closes.length).toBeGreaterThan(0);
+	});
+
 	it("allows at most four windows per user, but lets a window replace itself", () => {
 		const ids = ["a", "b", "c", "d"].map((c) => c.repeat(32));
 		for (const id of ids) register(transport(), { windowId: id });

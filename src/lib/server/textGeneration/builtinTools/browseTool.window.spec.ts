@@ -46,6 +46,7 @@ const pages = (): FakePage[] => [
 ];
 const settings: BrowserSettings = {
 	enabled: true,
+	maxFileBytes: 100 * 1024 * 1024,
 	model: "",
 	budgets: { maxSteps: 10, maxTokens: 100_000, maxSeconds: 300 },
 	rules: { allow: [], deny: [] },

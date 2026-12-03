@@ -39,3 +39,22 @@ export function parseKey(key: string): ParsedKey {
 export function playwrightKey(key: string): string {
 	return key === " " ? "Space" : key.replace(/\+ $/, "+Space").replace(/^ $/, "Space");
 }
+
+/** Select all, undo and redo: the modifier that does them is Control, or Command on a Mac. */
+const EDIT_KEYS = new Set(["a", "z", "y"]);
+const EDIT_MODIFIER = /^(control|ctrl|meta|cmd|command|mod)$/i;
+
+/**
+ * The key as Playwright should press it. A model that writes `Control+a` means "select all",
+ * which on a Mac is `Meta+a` (there `Control+a` moves to the start of the line), so the edit
+ * shortcuts are sent as `ControlOrMeta+` and Playwright picks the one the computer uses.
+ */
+export function platformKey(key: string): string {
+	const parts = playwrightKey(key).split("+");
+	if (parts.length < 2) return playwrightKey(key);
+	const base = parts[parts.length - 1];
+	const mods = parts.slice(0, -1);
+	if (!EDIT_KEYS.has(base.toLowerCase())) return playwrightKey(key);
+	if (!mods.some((m) => EDIT_MODIFIER.test(m))) return playwrightKey(key);
+	return [...mods.filter((m) => !EDIT_MODIFIER.test(m)), "ControlOrMeta", base].join("+");
+}

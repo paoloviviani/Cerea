@@ -25,6 +25,8 @@ import {
 	BROWSE_TOOL_NAME,
 	createBrowseTool,
 	modelFacingResult,
+	modelTakesImages,
+	BROWSE_TEMPERATURE,
 	openAiComplete,
 } from "./browseTool";
 import { getEnabledBuiltinTools } from "./index";
@@ -52,6 +54,7 @@ const pages = (): FakePage[] => [
 
 const settings = (over: Partial<BrowserSettings> = {}): BrowserSettings => ({
 	enabled: true,
+	maxFileBytes: 100 * 1024 * 1024,
 	model: "",
 	budgets: { maxSteps: 10, maxTokens: 100_000, maxSeconds: 300 },
 	rules: { allow: [], deny: [] },
@@ -75,6 +78,8 @@ function build(options: {
 	userText?: string;
 	approve2?: boolean;
 	keptStore?: ReturnType<typeof memoryKeptStore>;
+	chatSeesImages?: boolean;
+	modelSeesImages?: (modelId: string) => Promise<boolean>;
 }) {
 	const runtime = options.runtime ?? new FakeBrowserRuntime(pages());
 	const model = scriptedModel(options.script);
@@ -94,6 +99,8 @@ function build(options: {
 			memoryChoiceStore({ devices: { [laptop.id]: "Laptop", [desk.id]: "Desk" } }),
 		asker: options.asker,
 		keptStore: options.keptStore,
+		chatModelSeesImages: options.chatSeesImages,
+		...(options.modelSeesImages ? { modelSeesImages: options.modelSeesImages } : {}),
 		remember: async (_user, conversation, device) => {
 			remembered.push([conversation, device]);
 		},
@@ -236,6 +243,77 @@ describe("browse: the chat model's tool", () => {
 		expect(browseUpdates(t.updates).at(-1)?.status).toBe("done");
 	});
 
+	describe("whether the browsing agent sees screenshots", () => {
+		const toolNames = (t: ReturnType<typeof build>) =>
+			(t.model.requests[0]?.tools ?? []).map((tool) => tool.function.name);
+
+		it("follows the configured browsing model's own capability, not the chat's", async () => {
+			const seen: string[] = [];
+			const t = build({
+				script: [answerTurn("done")],
+				settings: settings({ model: "vision-model" }),
+				chatSeesImages: false,
+				modelSeesImages: async (id) => {
+					seen.push(id);
+					return true;
+				},
+			});
+			const out = await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(seen).toEqual(["vision-model"]);
+			expect(toolNames(t)).toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(true);
+			const body = JSON.parse((out as { resultText: string }).resultText);
+			expect(body.page_view).toMatch(/saw screenshots/);
+		});
+
+		it("is text only, and says so, when the configured model takes no images", async () => {
+			const t = build({
+				script: [answerTurn("done")],
+				settings: settings({ model: "text-model" }),
+				chatSeesImages: true,
+				modelSeesImages: async () => false,
+			});
+			const out = await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(toolNames(t)).not.toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(false);
+			const body = JSON.parse((out as { resultText: string }).resultText);
+			expect(body.page_view).toMatch(/text only/);
+		});
+
+		it("needs only image input: a model with its tool images switched off still sees the page", () => {
+			// The loop sends a screenshot as a user message, never inside a tool result.
+			const noToolImages = { multimodal: true, toolImagesOff: true };
+			expect(modelTakesImages(noToolImages)).toBe(true);
+			expect(modelTakesImages({ multimodal: false })).toBe(false);
+			expect(modelTakesImages(undefined)).toBe(false);
+			// The chat's own image switch for this turn wins over the listing.
+			expect(modelTakesImages({ multimodal: false }, true)).toBe(true);
+			expect(modelTakesImages({ multimodal: true }, false)).toBe(false);
+		});
+
+		it("follows the chat's model when no browsing model is set", async () => {
+			const t = build({ script: [answerTurn("done")], chatSeesImages: true });
+			await t.tool.execute({ goal: "look" }, t.ctx);
+			expect(toolNames(t)).toContain("screenshot");
+			expect(browseUpdates(t.updates).at(-1)?.vision).toBe(true);
+		});
+	});
+
+	it("tells the chat model not to retry blindly when the agent ran out of road", async () => {
+		const t = build({
+			script: [
+				callTurn("snapshot", {}),
+				callTurn("snapshot", {}),
+				(req) => (req.tools ? callTurn("snapshot", {}) : answerTurn("partial")),
+			],
+			settings: settings({ budgets: { maxSteps: 2, maxTokens: 100_000, maxSeconds: 300 } }),
+		});
+		const out = await t.tool.execute({ goal: "look" }, t.ctx);
+		const body = JSON.parse((out as { resultText: string }).resultText);
+		expect(body.do_not_retry).toMatch(/Do not start the same task again by the same route/);
+		expect(body.do_not_retry).toMatch(/ask the user/);
+	});
+
 	it("ends the card stopped, with the reason, when a budget runs out", async () => {
 		const t = build({
 			script: [
@@ -328,9 +406,22 @@ describe("browse: the chat model's tool", () => {
 			{ goal: "get the invoice" },
 			{ ...t.ctx, conversationId, messageId: "m1" }
 		);
+		// The listing has no bytes (ADR 0133): an id and a sha256, and the way to pull the file; the
+		// deployment's limit goes along to the store.
 		expect(saveBrowserDownloads).toHaveBeenCalledWith(
-			[expect.objectContaining({ name: "invoice.pdf" })],
-			expect.objectContaining({ conversationId, emitFile: expect.any(Function) })
+			[
+				expect.objectContaining({
+					name: "invoice.pdf",
+					id: expect.any(String),
+					sha256: expect.any(String),
+				}),
+			],
+			expect.objectContaining({
+				conversationId,
+				emitFile: expect.any(Function),
+				maxBytes: 100 * 1024 * 1024,
+			}),
+			expect.any(Function)
 		);
 		expect(JSON.parse((out as { resultText: string }).resultText).files[0]).toMatchObject({
 			name: "invoice.pdf",
@@ -786,12 +877,13 @@ describe("openAiComplete", () => {
 		usage: { total_tokens: 321 },
 	};
 
-	function deps(create: ReturnType<typeof vi.fn>) {
+	function deps(create: ReturnType<typeof vi.fn>, sampling: { temperature?: number } = {}) {
 		return {
 			openai: { chat: { completions: { create } } },
 			completionBase: {
 				model: "chat-model",
-				temperature: 0.2,
+				temperature: 0.9,
+				...sampling,
 				max_tokens: 900,
 				tools: [{ type: "function" }],
 				tool_choice: "auto",
@@ -817,7 +909,7 @@ describe("openAiComplete", () => {
 		expect(options.headers.Authorization).toBe("Bearer user-token");
 		expect(options.headers["x-pystino-tag"]).toBe("turn:m1");
 		expect(options.headers["x-bill-to"]).toBe("org-1");
-		expect(request).toMatchObject({ model: "chat-model", stream: false, temperature: 0.2 });
+		expect(request).toMatchObject({ model: "chat-model", stream: false, temperature: 0.9 });
 		expect(request.tools).toBeUndefined();
 		expect(request.tool_choice).toBeUndefined();
 		expect(result).toEqual({
@@ -834,9 +926,23 @@ describe("openAiComplete", () => {
 		await complete({ messages: [], tools: [{ type: "function", function: { name: "act" } }] });
 		const [request] = create.mock.calls[0] as unknown as [Record<string, unknown>];
 		expect(request.model).toBe("browser-model");
-		expect(request.temperature).toBeUndefined();
+		expect(request.temperature).toBe(BROWSE_TEMPERATURE);
 		expect(request.max_tokens).toBeUndefined();
 		expect(request.tool_choice).toBe("auto");
+	});
+
+	it("samples at 0.2 for a model with no temperature of its own, and keeps one it has", async () => {
+		expect(BROWSE_TEMPERATURE).toBe(0.2);
+		const bare = vi.fn(async () => turn);
+		await openAiComplete(
+			deps(bare, { temperature: undefined }),
+			"chat-model",
+			true
+		)({ messages: [] });
+		expect((bare.mock.calls[0] as unknown as [Record<string, unknown>])[0].temperature).toBe(0.2);
+		const own = vi.fn(async () => turn);
+		await openAiComplete(deps(own, { temperature: 0.7 }), "chat-model", true)({ messages: [] });
+		expect((own.mock.calls[0] as unknown as [Record<string, unknown>])[0].temperature).toBe(0.7);
 	});
 });
 

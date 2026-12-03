@@ -35,6 +35,15 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   plain `mcpElicitations` row (no `pending`, so the answer endpoint has nothing to resume), emits
   the chat's own approval card with a `browse` payload, and polls the row like a 2025-era MCP
   prompt (`awaitAnswer`). The loop's wall clock excludes the wait. A restart mid-wait ends the task.
+- **File transfer in chunks** (draft ADR 0133, amending 0127). A download's bytes never ride in a tool
+  result: `download` lists `{id, name, mime, size, sha256}` and the file stays in the runtime's
+  private folder until Cerea has read it with `file_read {id, offset, length}` (`pullFile`: at most
+  3 MiB a call, the buffer allocated to the listed size, sha256 computed as the chunks arrive and
+  compared, nothing kept on a mismatch). The runtime deletes a file when its last chunk is read, when
+  the task ends, or ten minutes after it was saved. The operator's limit travels with every `act` and
+  `file_write` (`McpBrowserRuntime`'s `maxFileBytes`); the runtime clamps it to a 1 GiB ceiling.
+  `file_read` answers as one text block (a JSON result is otherwise sent twice, which would not fit
+  the link's 8 MiB). Every hop's cap is in `docs/dev/adr-0133-browser-file-transfer-chunks.md`.
 - **Downloads** are written as conversation attachments first (`writeAttachment`: where the privacy
   pipelines read a document and mark a withheld one), then stored as deliverables so the document
   tools and the sandbox see them. A withheld file is never stored as a deliverable.
@@ -42,11 +51,14 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   action (`deps.resolveUpload`, wired in `browseTool.ts` to `resolveConversationFile`, the lookup a
   connector's `{"$file": ...}` uses: only this conversation's files, a withheld file refused with
   the rule's own words). The result fills `attach {name, mime, size, sha256}` (the model's own
-  `attach` is dropped) and the bytes ride only on the `act` call (`uploadBytes`, by action object),
-  never in the approval, the step or the stored message. It is always commit class, reason
+  `attach` is dropped). The bytes cross only after the approval, in chunks of at most 3 MiB on the
+  runtime's own `file_write` calls (`pushFile` in `fileTransfer.ts`; draft ADR 0133), and the `act`
+  call names the staged file by `attach.fileId`: the bytes are never in the approval, the step, the
+  stored message or the `act` call. It is always commit class, reason
   `upload`: not covered by an allow list, no "allow on this site" (`scopeKey` has no key for it).
-  The digest binds `name|size|sha256`. The limit is `MAX_UPLOAD_BYTES` (what one download result
-  carries). `FakeBrowserRuntime.uploaded` records what an approved upload sent.
+  The digest binds `name|size|sha256`. The limit is the deployment's
+  (`CHAT_BROWSER_MAX_FILE_MB`, 100 MB by default, `browserSettings().maxFileBytes`), checked in the loop
+  before anything is asked and again in the runtime. `FakeBrowserRuntime.uploaded` records what an approved upload sent.
 - **Which computer (`machineChoice.ts`) and Open browser (`open.ts`, C109).** Rules, never the
   model: the conversation's computer (`Conversation.browserDeviceId`, else the device holding its
   kept page), then the user's default (`CodeDevice.browserDefault`, one per user, cleared when the
@@ -101,3 +113,64 @@ exactly `true`; user docs in `docs/browser-use.md`. What is not obvious:
   reason and log it at warn level with the conversation id; `placeholderResult` is what a replay uses when
   nothing could be written. An older runtime has no `query`: the loop's call fails as a tool error the
   model reads.
+- **Copying a long field, circles, and the clipboard (2026-12-02 report).** `fill` text may hold
+  line breaks and tabs (`browserActionSchema`; other control characters are still refused, and
+  `typeAutocomplete`, which types key by key, refuses them too). `extract {ref}` on a field returns
+  the value as it is (`cleanValue`: the same safety as `cleanMultiline`, no whitespace collapsing).
+  Copy, cut and paste are `kind: "clipboard"` in `normalizeKey`, a commit with reason `clipboard`
+  that `policy.ts` denies with `CLIPBOARD_REFUSAL`; the runtime refuses them too, with no grant
+  that could cover them. `platformKey` (`keys.ts`) sends select all, undo and redo as
+  `ControlOrMeta+`: on a Mac, Playwright maps `Control+a` to "move to the start of the line"
+  (`macEditingCommands`) and has no entry for Control+C or V. A click on an inert `javascript:` link (`void(0)`, `;`: `isInertScriptHref`) is not
+  a bad address; one with code in it, and a navigate to any, still is. `CycleGuard` (`progress.ts`) stops a
+  task whose last three rounds of 2 to 12 actions are identical on identical page states
+  (`stalled`, with `stop_note`); `modelFacingResult` adds `do_not_retry` for `max_steps`,
+  `max_tokens`, `max_time` and `stalled`. An approved Enter is remembered per field for the task
+  (`approvedEnters` in `createAskAndAct`). The `/copy` fixture (`browser-runtime/test/copyFixture.ts`,
+  `?len=`, `?max=`, `?picker=text`, `?actions=js`) reproduces the report; `enterChangedNothing` (`progress.ts`) makes
+  the loop tell the model that an Enter changed nothing but the field (the `picker=text` case, where typing
+  and Enter leave the form as it was); the report prompts for a task that ran out of road ask which route
+  worked and which did not. `BROWSE_TEMPERATURE` (`browseTool.ts`, 0.2) is set in `openAiComplete` unless the
+  request base already carries a temperature (the model's `parameters.temperature`): the chat path has no
+  list of models that refuse one, the gateway drops it for those it knows, so there is no retry here either. `loop.copyfield.spec.ts`
+  and `copyfield.test.ts` hold the tests.
+  **Copies are verified, then finished (decisions of 2026-12-02).** `WriteTracker` (`progress.ts`)
+  extends the "no `saved` without proof" rule of v0.69 (C204) to a copied text: a `fill` of 20 or more
+  characters that an earlier `extract` read (`observeField`, the runtime's raw value, not the escaped
+  JSON the model reads) is a `CopyFill`. `noteSwitch` counts the page switches (a click, a choice or an
+  address that navigated or updated the page, not a commit: `epoch`). A copy is proven only by an
+  `extract` made after the fill and after its commit, in the epoch of the fill, that holds the text
+  exactly; a fill in the epoch it was read in is `sameState` and never proven (the gemma runs that typed
+  into October and claimed November). While a copy is unproven a success message does not confirm its
+  write; `writesReport` says "Not verified" and the loop appends it to every final text, including the
+  out-of-road ones, and asks the model once to read the target back before it reports. When the newest
+  write is confirmed and its copies are proven (`proofComplete`) the loop says `DONE_NOTE` once; two
+  rounds after it that only look again (`onlyLooksAgain`: reads, scrolls, waits, a navigate to the page
+  it is on) end the task with `doneReport` (a report call without tools, no `stopped_reason`). Any
+  fill, click or choice after the proof is work and starts over. A reload after the save and a read
+  in the state it makes is not counted (the epoch changed): read back before reloading. The `extract`
+  of a field is clipped at `FIELD_READ_CLIP` (the 20000-character limit, escaped), not at 6000.
+  `fill` takes 10000 characters (`browserActionSchema`; the desktop and link caps are megabytes). The
+  browse step budget defaults to 40 (`BROWSER_DEFAULTS`): a saved administration value is kept.
+  A success message still confirms a write that copied nothing (`looksLikeSuccess`, `progress.ts`); its
+  word lists are English only, while the commit-verb lists are multilingual: on a page in another
+  language no message is recognised and the write is reported as not confirmed until the value is read back.
+  **Copy by reference.** `fieldReads` (`loop.ts`, `runInner`) keeps the raw value of each `extract {ref}`
+  that returned text and of a `query` with one whole value, numbered ("Read N" in the result head),
+  at most `MAX_FIELD_READS` (8), in memory for the task. `doAct` replaces `{type: fill, from: "read N"}`
+  with the literal text before `browserActionSchema` parses it, so the runtime contract, the grant
+  binding, classification, approval and the trace see a literal fill (the trace keeps the length only);
+  an unknown or evicted number, `from` with `text`, and `from` on another action are tool errors that
+  run nothing. `effectiveBudgets` (`loop.ts`) multiplies `maxSeconds` by 1.3 (rounded up to 10 s: 300
+  becomes 390) when the agent reads screenshots, a saved value included; an empty model reply is asked
+  again once (`emptyReplies`), then `EmptyAnswer` stops the task as `model_error` with a `stop_note`.
+  The automatic picture (`attachView`) is taken at the first view, after any round in which an action ran
+  (`afterAction`), and after a snapshot or diff only when `pageState()` differs from the state at the last
+  picture (`lastViewState`, also set by an on-demand `screenshot`); `extract` and `query` rounds get none.
+  `loop.fromread.spec.ts` and `loop.budget.spec.ts` hold the tests.
+  `loop.copyverify.spec.ts` and the `WriteTracker` cases of `progress.spec.ts` hold the tests.
+- **Screenshots follow the agent's own model.** `vision` in `browseTool.ts` is the browser model's
+  capability (`modelTakesImages`: the model list's `multimodal`; the tool-images switch `toolImagesOff` does not apply, because a screenshot is a user message, never a tool result) when
+  `CHAT_BROWSER_MODEL` is set, else the chat's. Before 2026-12-02 a configured browser model was
+  always text-only (`vision: false`), and a chat model that took images but had tool images switched off was text-only too. The card (`MessageBrowseUpdate.vision`) and the result
+  (`page_view`, `BrowseResult.sees_screenshots`) say which.

@@ -27,7 +27,8 @@ describe("downloads", () => {
 		assert.equal(got.files[0].name, "report.csv");
 		assert.equal(got.files[0].mime, "text/csv");
 		assert.equal(got.files[0].size, 8);
-		assert.equal(Buffer.from(got.files[0].base64!, "base64").toString(), "a,b\n1,2\n");
+		assert.equal(got.files[0].base64, undefined, "no bytes inside the result");
+		assert.equal((await r.pull(got.files[0])).toString(), "a,b\n1,2\n");
 		assert.equal(res.url, snap.url, "the page stays where it was");
 		assert.deepEqual((await r.download()).files, [], "taking the files clears them");
 	});
@@ -39,7 +40,7 @@ describe("downloads", () => {
 		assert.equal(res.results[0].ok, true, JSON.stringify(res));
 		const got = await r.download();
 		assert.equal(got.files[0].name, "data.bin");
-		assert.deepEqual([...Buffer.from(got.files[0].base64!, "base64")], [0, 1, 2, 3, 4, 5]);
+		assert.deepEqual([...(await r.pull(got.files[0]))], [0, 1, 2, 3, 4, 5]);
 	});
 
 	it("captures a file made by the page itself", async () => {
@@ -49,11 +50,17 @@ describe("downloads", () => {
 		// A file a script made is not an approved download: it is held back unless asked for.
 		assert.deepEqual((await r.download()).files, []);
 		const got = (await r.call("download", { all: true })).structuredContent as {
-			files: Array<{ name: string; base64: string; actionIndex?: number }>;
+			files: Array<{
+				name: string;
+				id: string;
+				size: number;
+				sha256: string;
+				actionIndex?: number;
+			}>;
 		};
 		assert.equal(got.files[0].actionIndex, undefined);
 		assert.equal(got.files[0].name, "blob.csv");
-		assert.equal(Buffer.from(got.files[0].base64!, "base64").toString(), "hello,world\n");
+		assert.equal((await r.pull(got.files[0] as never)).toString(), "hello,world\n");
 	});
 
 	it("starting a download by navigating to it is a download, not an error", async () => {
@@ -70,7 +77,7 @@ describe("downloads", () => {
 		const long = await r.act([{ type: "navigate", url: "/files/evil?long=1" }]);
 		assert.equal(long.results[0].ok, true, JSON.stringify(long));
 		const got = (await r.call("download", { all: true })).structuredContent as {
-			files: Array<{ name: string; base64?: string; skipped?: string }>;
+			files: Array<{ name: string; id: string; size: number; sha256: string; skipped?: string }>;
 		};
 		assert.equal(got.files.length, 2);
 		assert.ok(
@@ -83,7 +90,7 @@ describe("downloads", () => {
 		);
 		for (const f of got.files) {
 			assert.equal(f.skipped, undefined, JSON.stringify(f));
-			assert.equal(Buffer.from(f.base64!, "base64").toString(), "echo hi\n");
+			assert.equal((await r.pull(f as never)).toString(), "echo hi\n");
 		}
 		assert.ok(!existsSync("/tmp/evil.sh"), "nothing was written outside the download folder");
 	});

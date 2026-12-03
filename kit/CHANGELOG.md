@@ -5,6 +5,32 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Browser use: the step budget defaults to 40 (was 25).** A copy or a month-to-month task needs the
+  steps. Only the default changes: an instance that saved 25 keeps 25; set 40 in Administration →
+  Browser use (or leave `CHAT_BROWSER_MAX_STEPS` empty on an instance that never saved one, which now means 40).
+  Tokens (200000) and seconds (300) are unchanged.
+- **Browser use: one `fill` takes 10000 characters (was 5000)**, and a copied text counts as done only when
+  the agent read the target field back whole after switching to it and saving; a success message alone is
+  reported as "Not verified". A task that has saved and verified a copy is told to finish.
+- **Browser use: copy by reference, a longer time budget with screenshots, empty answers.** The agent can fill a
+  field with the exact value of a field it read (`from: "read N"`) instead of retyping it; the seconds budget is
+  30% longer when the agent reads screenshots (300 becomes 390); an empty model reply is asked again once.
+- **`./configure --sandbox-host` and `--cloud-host`: the standalone sandbox host is configured, not hand-edited.**
+  `kit/sandbox/configure` (a thin wrapper for `../configure --sandbox-host`) writes `kit/sandbox/.env` from its
+  `.env.example` at mode 0600, mints the manager token once and prints it with the exact command for the chat host
+  (`--sandbox remote ...` and/or `--cloud-environments remote --cloud-url ... --cloud-token-env CLOUD_MANAGER_TOKEN`);
+  a re-run keeps the token and your edits, `--rotate-token` mints a new one. Options: `--exec on|off`,
+  `--cloud-environments on|off`, `--bind`, `--port`, `--docker-gid` (read from the Docker socket by default),
+  `--cloud-egress-always HOST:PORT,...` (required with cloud environments), `--cloud-egress-allow`, `--cloud-per-user`.
+  `--cloud-host` is the preset for a host that serves cloud environments alone (code execution off, cloud environments
+  on; needs `runsc`). `--check` in this mode reports a missing or short token, both classes off, cloud environments
+  without `SANDBOX_EGRESS_ALWAYS` or `runsc`, a bind on a public address (the manager has no TLS), a subnet that clashes
+  with a Docker network, an egress address outside its subnet, machine limits beyond the host's memory, and image pins
+  that differ from the kit's. It never touches `kit/.env`, restarts Docker or edits `daemon.json`. `./configure --check`
+  or `--set` in a kit that has only `sandbox/.env` now points at `--sandbox-host` instead of "no .env".
+
 ## v0.69.2 — 2026-12-02
 
 Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
@@ -31,6 +57,15 @@ Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cer
   logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the
   manager's own variable (set by `./configure`, or by hand in `kit/sandbox`). An install with cloud environments off
   changes nothing.
+- **GitLab as the identity provider: `galopin enroll` works on a computer with a browser.** It failed with a redirect URI
+  error, because a GitLab application accepts only exactly registered redirect URIs and galopin's loopback sign-in uses
+  an ephemeral port. `./configure` now writes `OIDC_MACHINE_FLOW='device'` for a GitLab issuer (unless you set
+  `loopback` or `device` yourself), and `./configure --check` warns when it is `auto` or `loopback`; re-run
+  `./configure` once on an existing GitLab install. Computers that read the flow from Cerea are fixed by that alone.
+  galopin itself also prefers the device flow on GitLab, when its device endpoint is derived (`--loopback` still forces
+  the browser flow): computers get that with the **galopin update** (the Upgrade button, or the usual command), and the
+  Cerea Desktop app (its Sign-in pane on "Automatic" passes no flag, so galopin's own rule applies, and it bundles galopin)
+  with its next build; the `configure` part alone (Cerea telling galopin `device`) covers the app at once.
 
 ## v0.69.1 — 2026-12-01
 

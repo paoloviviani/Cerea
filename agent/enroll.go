@@ -742,7 +742,7 @@ func enroll(ctx context.Context, opts *enrollOptions) error {
 			strings.Join(dropped, ", "), scope)
 	}
 	if useDevice {
-		fmt.Fprintln(os.Stderr, "no usable browser here — signing in with the device code flow.")
+		fmt.Fprintln(os.Stderr, deviceFlowAnnouncement(doc))
 	}
 	tokens, err := signIn(ctx, doc, opts.clientID, useDevice, defaultDeviceHooks())
 	if err != nil {
@@ -985,9 +985,19 @@ func signIn(ctx context.Context, doc *discovery, clientID string, useDevice bool
 	return tokens, nil
 }
 
-// selectFlow picks device vs loopback. Explicit flags win; otherwise a
-// display plus an authorization endpoint means loopback, and headless means
-// the device flow — which then requires the IdP to advertise its endpoint.
+// deviceFlowAnnouncement is the line printed when the device flow is used: a missing browser, or, for
+// GitLab on a machine that has one, why the browser flow is not tried.
+func deviceFlowAnnouncement(doc *discovery) string {
+	if doc.DeviceEndpointDerived && hasDisplay() {
+		return "signing in with the device code flow (a GitLab application cannot register a loopback redirect on an ephemeral port; --loopback forces it)."
+	}
+	return "no usable browser here — signing in with the device code flow."
+}
+
+// selectFlow picks device vs loopback. Explicit flags win; otherwise a GitLab issuer (its device
+// endpoint is derived, not advertised) means the device flow, a display plus an authorization
+// endpoint means loopback, and headless means the device flow — which then requires the IdP to
+// advertise its endpoint.
 func selectFlow(doc *discovery, forceDevice, forceLoopback bool) (bool, error) {
 	switch {
 	case forceDevice:
@@ -1000,6 +1010,11 @@ func selectFlow(doc *discovery, forceDevice, forceLoopback bool) (bool, error) {
 			return false, fmt.Errorf("loopback flow requested but discovery names no authorization endpoint")
 		}
 		return false, nil
+	case doc.DeviceEndpointDerived && doc.DeviceAuthorizationEndpoint != "":
+		// GitLab (no advertised device endpoint, derived): a GitLab application accepts only the redirect
+		// URIs registered on it exactly, and the loopback flow uses an ephemeral port, so it can never
+		// match, with or without a browser. --loopback still forces it.
+		return true, nil
 	case hasDisplay() && doc.AuthorizationEndpoint != "":
 		return false, nil
 	case doc.DeviceAuthorizationEndpoint != "":

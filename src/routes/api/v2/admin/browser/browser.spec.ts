@@ -75,9 +75,11 @@ describe("/api/v2/admin/browser", () => {
 		expect(body).toMatchObject({
 			enabled: false,
 			model: null,
-			max_steps: 25,
+			max_steps: 40,
 			max_tokens: 200_000,
 			max_seconds: 300,
+			max_file_mb: 100,
+			limits: { maxFileMb: { min: 1, max: 1024 } },
 			sites_allow: [],
 			sites_deny: [],
 			configurable: true,
@@ -99,6 +101,22 @@ describe("/api/v2/admin/browser", () => {
 		expect(setMock).toHaveBeenCalledWith("CHAT_BROWSER_ENABLED", "true");
 		expect(setMock).toHaveBeenCalledWith("CHAT_BROWSER_MODEL", "tooler");
 		expect(setMock).toHaveBeenCalledWith("CHAT_BROWSER_SITES_DENY", "bank.test");
+	});
+
+	it("stores the file limit in MB, leaves it alone when an older page does not send it, and bounds it", async () => {
+		const saved = await (await PUT(put({ ...valid, max_file_mb: 250 }))).json();
+		expect(saved.max_file_mb).toBe(250);
+		expect(setMock).toHaveBeenCalledWith("CHAT_BROWSER_MAX_FILE_MB", "250");
+		setMock.mockClear();
+		// An older admin page sends no max_file_mb: what is stored stays.
+		const again = await (await PUT(put(valid))).json();
+		expect(again.max_file_mb).toBe(250);
+		expect(setMock).not.toHaveBeenCalledWith("CHAT_BROWSER_MAX_FILE_MB", expect.anything());
+		await expect(PUT(put({ ...valid, max_file_mb: 0 }))).rejects.toMatchObject({ status: 400 });
+		await expect(PUT(put({ ...valid, max_file_mb: 1025 }))).rejects.toMatchObject({
+			status: 400,
+		});
+		await expect(PUT(put({ ...valid, max_file_mb: 1.5 }))).rejects.toMatchObject({ status: 400 });
 	});
 
 	it("clears the model back to the chat's own", async () => {

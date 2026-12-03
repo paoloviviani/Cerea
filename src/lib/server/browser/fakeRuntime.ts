@@ -37,8 +37,14 @@ import {
 	BrowserRuntimeError,
 	browserActionSchema,
 	extractRequestSchema,
+	fileReadRequestSchema,
+	fileWriteRequestSchema,
+	type FileChunk,
+	type FileReadRequest,
+	type FileWriteRequest,
+	type FileWriteResult,
 } from "./contract";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { actionDigest, classifyAction } from "./classifier";
 import { verifyGrant } from "./grants";
 
@@ -106,6 +112,30 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 	readonly performed: BrowserAction[] = [];
 	/** Files an approved upload put into a field: the ref, the name and the bytes the runtime got. */
 	readonly uploaded: Array<{ ref: string; name: string; bytes: Buffer }> = [];
+	/**
+	 * The file chunks that crossed (ADR 0133), in order: `read` and `write` with the sizes of the
+	 * chunk (bytes, not base64), so a test sees that nothing travelled whole.
+	 */
+	readonly chunks: Array<{
+		tool: "file_read" | "file_write";
+		id: string;
+		offset: number;
+		length: number;
+	}> = [];
+	/** Downloads listed and not yet read to the end, by id. */
+	private readonly heldDownloads = new Map<string, Buffer>();
+	/** Uploads being staged, by id. */
+	private readonly staged = new Map<
+		string,
+		{
+			name: string;
+			size: number;
+			sha256: string;
+			parts: Buffer[];
+			received: number;
+			complete: boolean;
+		}
+	>();
 	/** How many times the task was ended, and keepalives sent. */
 	ended = 0;
 	pings = 0;
@@ -434,9 +464,12 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 				return { ok: true, outcome: "waited" };
 			case "upload": {
 				// What a runtime does: the bytes it got must be the bytes the approval named.
+				const staged = action.attach?.fileId ? this.staged.get(action.attach.fileId) : undefined;
 				const bytes = action.attach?.base64
 					? Buffer.from(action.attach.base64, "base64")
-					: undefined;
+					: staged?.complete
+						? Buffer.concat(staged.parts)
+						: undefined;
 				if (!action.attach || !bytes)
 					return { ok: false, error: "No file was sent with the upload." };
 				if (
@@ -499,16 +532,72 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 
 	async download(): Promise<DownloadResult> {
 		this.record("download", {});
-		const files = this.captured.map((file) => ({
-			name: file.name,
-			mime: file.mime,
-			size: file.content.byteLength,
-			base64: file.content.toString("base64"),
-			actionIndex: file.actionIndex,
-			...(file.grantId ? { grantId: file.grantId } : {}),
-		}));
+		const files = this.captured.map((file) => {
+			const id = randomBytes(16).toString("hex");
+			this.heldDownloads.set(id, file.content);
+			return {
+				name: file.name,
+				mime: file.mime,
+				size: file.content.byteLength,
+				id,
+				sha256: createHash("sha256").update(file.content).digest("hex"),
+				actionIndex: file.actionIndex,
+				...(file.grantId ? { grantId: file.grantId } : {}),
+			};
+		});
 		this.captured = [];
 		return { files };
+	}
+
+	async fileRead(request: FileReadRequest): Promise<FileChunk> {
+		const bytes = this.heldDownloads.get(request.id);
+		if (!bytes) throw new BrowserRuntimeError("No such file.", "tool");
+		const part = bytes.subarray(request.offset, request.offset + request.length);
+		this.chunks.push({
+			tool: "file_read",
+			id: request.id,
+			offset: request.offset,
+			length: part.length,
+		});
+		const eof = request.offset + part.length >= bytes.length;
+		if (eof) this.heldDownloads.delete(request.id);
+		return { id: request.id, offset: request.offset, base64: part.toString("base64"), eof };
+	}
+
+	async fileWrite(request: FileWriteRequest): Promise<FileWriteResult> {
+		let entry = this.staged.get(request.id);
+		if (!entry) {
+			entry = {
+				name: request.name,
+				size: request.size,
+				sha256: request.sha256,
+				parts: [],
+				received: 0,
+				complete: false,
+			};
+			this.staged.set(request.id, entry);
+		}
+		if (request.offset !== entry.received) {
+			throw new BrowserRuntimeError("The chunk is out of order.", "tool");
+		}
+		const part = Buffer.from(request.data, "base64");
+		this.chunks.push({
+			tool: "file_write",
+			id: request.id,
+			offset: request.offset,
+			length: part.length,
+		});
+		entry.parts.push(part);
+		entry.received += part.length;
+		if (entry.received >= entry.size) {
+			entry.complete =
+				createHash("sha256").update(Buffer.concat(entry.parts)).digest("hex") === entry.sha256;
+			if (!entry.complete) {
+				this.staged.delete(request.id);
+				throw new BrowserRuntimeError("The file does not match its sha256.", "tool");
+			}
+		}
+		return { id: request.id, received: entry.received, complete: entry.complete };
 	}
 
 	async tabs(options?: { deny?: string[] }): Promise<TabsResult> {
@@ -663,6 +752,10 @@ export class FakeBrowserRuntime implements BrowserRuntime {
 					}
 					case "download":
 						return json(await this.download());
+					case "file_read":
+						return json(await this.fileRead(fileReadRequestSchema.parse(args)));
+					case "file_write":
+						return json(await this.fileWrite(fileWriteRequestSchema.parse(args)));
 					case "tabs":
 						return json(await this.tabs(args.deny ? { deny: args.deny as string[] } : undefined));
 					case "resume":

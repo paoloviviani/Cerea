@@ -6,14 +6,11 @@
  * a takeover pauses the protocol operations by holding the same queue.
  */
 
-import { DOWNLOAD_WIRE_BUDGET, SCREENSHOT_LIMIT, wire } from "./budget.ts";
-import { createWriteStream } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { SCREENSHOT_LIMIT } from "./budget.ts";
+import { chmod, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { applyCereaProfile, isBlankUrl, isStartUrl, START_URL, startPageHtml } from "./profile.ts";
 import { dirname, join } from "node:path";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
 	chromium,
 	type Browser,
@@ -26,8 +23,11 @@ import {
 } from "playwright-core";
 import { watchControl, type Watch } from "./controlWatch.ts";
 import {
+	CLIPBOARD_REFUSAL,
 	actionDigest,
 	classifyAction,
+	isInertScriptHref,
+	normalizeKey,
 	siteOf,
 	urlWithoutFragment,
 	type ClassifyContext,
@@ -36,8 +36,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { hostMatches, hostOf, parseSiteList } from "./siteRules.ts";
 import { UsedGrants, checkGrant, readKey, type GrantCheck } from "./grants.ts";
 import {
-	MAX_DOWNLOAD_BYTES,
-	MAX_UPLOAD_BYTES,
+	MAX_INLINE_UPLOAD_BYTES,
 	type ActResult,
 	type ActionResult,
 	type ApprovalGrant,
@@ -53,6 +52,7 @@ import {
 	type QueryResult,
 	type Snapshot,
 	type SnapshotElement,
+	type UploadAttachment,
 } from "./contract.ts";
 import { blockedLine, classifyBlocked, pageFacts, type PageFacts } from "./blocked.ts";
 import { OwnedTabs } from "./ownedTabs.ts";
@@ -65,7 +65,7 @@ import {
 	type RawExtract,
 	type RawQuery,
 } from "./extract.ts";
-import { playwrightKey } from "./keys.ts";
+import { platformKey } from "./keys.ts";
 import {
 	CLICKABLE_REF,
 	collectClickables,
@@ -75,6 +75,15 @@ import {
 } from "./clickables.ts";
 import { decodeJpeg, markScreenshot, markable, type MarkBox } from "./marks.ts";
 import { clean, safeFileName } from "./sanitize.ts";
+import {
+	FileTransfer,
+	clampFileLimit,
+	hashFile,
+	largestFile,
+	removeLargerThan,
+	megabytes,
+	newFileId,
+} from "./transfer.ts";
 import {
 	collapse,
 	fit,
@@ -164,6 +173,8 @@ const MAX_DOWNLOADS = 20;
 const MAX_UNATTRIBUTED = 5;
 /** A download that sends nothing for this long is abandoned. */
 const DOWNLOAD_STALL_MS = 20_000;
+/** How often the folder is looked at while a download runs. */
+const DOWNLOAD_POLL_MS = 50;
 const ACTION_BUDGET_MS = 30_000;
 const DEFAULT_IDLE_MS = 10 * 60_000;
 const KEPT_TTL_MS = 24 * 60 * 60_000;
@@ -195,6 +206,9 @@ interface Captured {
 	mime: string;
 	path?: string;
 	size: number;
+	/** The id Cerea pulls it by, and its SHA-256, once it is saved. */
+	id?: string;
+	sha256?: string;
 	skipped?: string;
 	/** The action of the `act` batch that produced it, and the grant id that covered it. */
 	actionIndex?: number;
@@ -620,10 +634,23 @@ function pageChallenge(): string | undefined {
 	return undefined;
 }
 
-/** A staged upload is removed this long after it was made even if the task goes on. */
-const UPLOAD_KEEP_MS = 10 * 60_000;
+/**
+ * Whether a CDP endpoint is on this machine: a unix socket (`ws+unix://...`, how the desktop app's
+ * bridge is reached) always is, an address is when it is the loopback one.
+ */
+export function isLoopbackEndpoint(endpoint: string): boolean {
+	if (/^ws\+unix:/i.test(endpoint)) return true;
+	try {
+		const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
+		return host === "127.0.0.1" || host === "localhost" || host === "::1";
+	} catch {
+		return false;
+	}
+}
 
-const tooLarge = () => `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`;
+/** What the user reads when a file is over this deployment's limit. */
+const tooLarge = (bytes: number, limit: number) =>
+	`${megabytes(bytes)} is over this deployment's ${megabytes(limit)} limit`;
 
 /** Download folders of runtimes that died without cleaning up (`cerea-browser-<pid>-...`). */
 async function removeStaleDirs(): Promise<void> {
@@ -702,9 +729,18 @@ export class BrowserSession {
 	private uploading = false;
 	/** Pages that carry the chooser listener (only while an act runs: see `watchChoosers`). */
 	private readonly chooserPages = new Set<Page>();
-	private uploadSeq = 0;
-	/** Staged upload folders (inside the private download folder), with when they were made. */
-	private staged: Array<{ dir: string; at: number }> = [];
+	/**
+	 * Files that cross the link in chunks (ADR 0133): held downloads and staged uploads, and the
+	 * limit Cerea last told this runtime (clamped; the default until it tells).
+	 */
+	private fileLimit = clampFileLimit(undefined);
+	private readonly transfer = new FileTransfer(
+		() => this.privateDir(),
+		() => this.fileLimit,
+		() => this.downloads.reduce((n, d) => n + (d.path ? d.size : 0), 0)
+	);
+	/** Bumped when a task ends: a download still being saved for the old task is thrown away. */
+	private taskEpoch = 0;
 	private starting?: Promise<void>;
 	/** The browser was started (not found running) since the last task ended: `tabs` says so. */
 	private launchedForTask = false;
@@ -849,8 +885,21 @@ export class BrowserSession {
 	async newClient(): Promise<void> {
 		await this.endTask({ keep: true });
 		this.acting = false;
-		this.downloads = [];
+		await this.removeTransfers();
 		this.pendingDownloads.clear();
+	}
+
+	/**
+	 * Nothing of a task's files outlives it: captured downloads not yet handed out, downloads handed
+	 * out and not yet read, and staged uploads. A download still being saved is thrown away when it
+	 * lands (`taskEpoch`).
+	 */
+	private async removeTransfers(): Promise<void> {
+		this.taskEpoch += 1;
+		const paths = this.downloads.flatMap((d) => (d.path ? [d.path] : []));
+		this.downloads = [];
+		await Promise.all(paths.map((path) => rm(path, { force: true }).catch(() => {})));
+		await this.transfer.removeAll();
 	}
 
 	async endTask(
@@ -858,8 +907,8 @@ export class BrowserSession {
 	): Promise<{ closed: number; kept?: NonNullable<EndTaskResult["kept"]> }> {
 		clearTimeout(this.idleTimer);
 		this.launchedForTask = false;
-		// A file sent to a page leaves the machine's disk with the task: nothing of it outlives it.
-		await this.removeUploads();
+		// A file sent to a page, or one downloaded and not yet read, leaves the machine's disk with the task.
+		await this.removeTransfers();
 		this.crashNotice = undefined;
 		// What the task owned is forgotten with it: a later task can take back nothing of this one's.
 		this.owned.clear();
@@ -1235,11 +1284,21 @@ export class BrowserSession {
 			// Before Chrome starts, never while it runs (see profile.ts).
 			if (this.options.branding !== false) await applyCereaProfile(profileDir);
 		}
-		this.downloadDir ??= await mkdtemp(join(tmpdir(), `cerea-browser-${process.pid}-`));
+		await this.privateDir();
 		let context: BrowserContext;
 		try {
 			if (connect) {
-				const browser = await chromium.connectOverCDP(connect, { timeout: 10_000 });
+				// Downloads are saved in the private folder, where they are watched and then held (no copy).
+				const browser = await chromium.connectOverCDP(connect, {
+					timeout: 10_000,
+					artifactsDir: this.downloadDir,
+					// A browser on this very machine (the desktop app's panel, over its loopback bridge) shares
+					// this runtime's files: a file for an upload is named to it by path (`DOM.setFileInputFiles`,
+					// which the app only accepts for the runtime's own staged copies), never sent as bytes and
+					// rebuilt by script inside the page, which Playwright does for a browser it believes is
+					// elsewhere, and only up to 50 MB.
+					isLocal: isLoopbackEndpoint(connect),
+				});
 				const first = browser.contexts()[0];
 				if (!first) {
 					await browser.close().catch(() => {});
@@ -1257,7 +1316,10 @@ export class BrowserSession {
 					}
 				});
 			} else {
-				context = await chromium.launchPersistentContext(profileDir, launchOptions(this.options));
+				context = await chromium.launchPersistentContext(profileDir, {
+					...launchOptions(this.options),
+					downloadsPath: this.downloadDir,
+				});
 			}
 		} catch (err) {
 			if (connect) {
@@ -1577,11 +1639,62 @@ export class BrowserSession {
 		return `the page was moved while the user had the browser: it was ${clean(m.from, 300)}, it is now ${clean(m.to, 300)}`;
 	}
 
+	/** The runtime's private folder (0700, `cerea-browser-<pid>-*`), made when first needed. */
+	private async privateDir(): Promise<string> {
+		this.downloadDir ??= await mkdtemp(join(tmpdir(), `cerea-browser-${process.pid}-`));
+		return this.downloadDir;
+	}
+
+	/** The most bytes of one file, as Cerea said it (the operator's setting), clamped to the hard ceiling. */
+	setFileLimit(told: unknown): void {
+		this.fileLimit = clampFileLimit(told);
+	}
+
+	/** One chunk of a held download (`file_read`). */
+	fileRead(id: string, offset: number, length: number) {
+		return this.transfer.read(id, offset, length);
+	}
+
+	/** One chunk of a staged upload (`file_write`). */
+	fileWrite(request: Parameters<FileTransfer["write"]>[0], told?: unknown) {
+		if (told !== undefined) this.setFileLimit(told);
+		return this.transfer.write(request);
+	}
+
+	/** Captures in flight, by kind (attributed to an action or not): they count against the caps below. */
+	private capturing = { attributed: 0, unattributed: 0 };
+
 	private async capture(download: Download): Promise<void> {
+		let held: "attributed" | "unattributed" | undefined;
+		try {
+			await this.captureOne(download, (attributed) => {
+				// Checked and reserved in one step: a file is only listed once it is whole, so a count of the
+				// listed ones alone lets a burst of downloads that are all still running past the cap.
+				const kind = attributed ? "attributed" : "unattributed";
+				const listed = this.downloads.filter((d) => (d.actionIndex !== undefined) === attributed);
+				if (
+					listed.length + this.capturing[kind] >=
+					(attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)
+				) {
+					return false;
+				}
+				this.capturing[kind] += 1;
+				held = kind;
+				return true;
+			});
+		} finally {
+			if (held) this.capturing[held] -= 1;
+		}
+	}
+
+	private async captureOne(
+		download: Download,
+		reserve: (attributed: boolean) => boolean
+	): Promise<void> {
 		const name = safeFileName(download.suggestedFilename());
-		const dir = this.downloadDir!;
-		// The name on disk is cut short: a long page-chosen name must not outgrow the file system's limit.
-		const path = join(dir, `${(this.downloadSeq += 1)}-${name.slice(-100)}`);
+		const limit = this.fileLimit;
+		const epoch = this.taskEpoch;
+		const dir = await this.privateDir();
 		const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
 		// Playwright reports no response for a download, so its announced size and type are asked
 		// of the server with a HEAD (same cookies, short timeout); a server that will not say is
@@ -1592,61 +1705,76 @@ export class BrowserSession {
 		const attributed = origin.actionIndex !== undefined;
 		const note = (entry: Omit<Captured, "name" | "mime">) =>
 			this.downloads.push({ name, mime, ...origin, ...entry });
-		const room = this.downloads.filter((d) => (d.actionIndex !== undefined) === attributed).length;
-		if (room >= (attributed ? MAX_DOWNLOADS : MAX_UNATTRIBUTED)) {
+		if (!reserve(attributed)) {
 			// Past the cap a page's own files are dropped silently: they were never going to be handed on.
 			if (attributed) note({ size: 0, skipped: "too many files captured at once" });
 			void download.cancel().catch(() => {});
 			return;
 		}
 		// The announced size is checked before a byte is fetched; the real size while it streams.
-		if (seen?.length !== undefined && seen.length > MAX_DOWNLOAD_BYTES) {
-			note({ size: seen.length, skipped: tooLarge() });
+		if (seen?.length !== undefined && seen.length > limit) {
+			note({ size: seen.length, skipped: tooLarge(seen.length, limit) });
 			void download.cancel().catch(() => {});
 			return;
 		}
-		let bytes = 0;
-		try {
-			const readable = await download.createReadStream();
-			if (!readable) {
-				const failure = await download.failure();
-				note({ size: 0, skipped: `the download failed: ${clean(failure ?? "no data", 100)}` });
-				return;
-			}
-			const counter = new Transform({
-				transform(chunk: Buffer, _enc, done) {
-					bytes += chunk.length;
-					done(bytes > MAX_DOWNLOAD_BYTES ? new Error("too large") : null, chunk);
-				},
-			});
-			// A stream that stops sending is given up on, so a stalled server cannot hold the call.
-			const stall = new AbortController();
-			let timer = setTimeout(() => stall.abort(), DOWNLOAD_STALL_MS);
-			counter.on("data", () => {
-				clearTimeout(timer);
-				timer = setTimeout(() => stall.abort(), DOWNLOAD_STALL_MS);
-			});
-			try {
-				await pipeline(readable, counter, createWriteStream(path, { mode: 0o600 }), {
-					signal: stall.signal,
-				});
-			} finally {
-				clearTimeout(timer);
-			}
-		} catch (err) {
-			await rm(path, { force: true });
-			if (bytes > MAX_DOWNLOAD_BYTES) {
-				note({ size: bytes, skipped: tooLarge() });
-				void download.cancel().catch(() => {});
-			} else {
-				note({ size: 0, skipped: `the download failed: ${firstLine(err, 100)}` });
-			}
-			void download.delete().catch(() => {});
+		// Disk held for transfers is bounded too: a page cannot fill it with many files under the limit.
+		if (seen?.length !== undefined && !this.transfer.hasRoom(seen.length)) {
+			note({ size: seen.length, skipped: "too many files held at once" });
+			void download.cancel().catch(() => {});
 			return;
 		}
-		// The browser's own copy is not needed any more.
-		await download.delete().catch(() => {});
-		note({ size: bytes, path });
+		// The browser saves the file in the private folder under a name of its own and only reports it
+		// when it is whole, so a page that never stops would never be heard of: the folder is watched
+		// while the transfer runs, and a file that passes the limit (or the disk this runtime may hold,
+		// or stops growing) is cancelled there and then, and deleted.
+		const watched = { over: 0, room: false, stalled: false };
+		let lastSize = 0;
+		let lastGrowth = Date.now();
+		const watch = setInterval(() => {
+			if (epoch !== this.taskEpoch) return void download.cancel().catch(() => {});
+			void largestFile(dir).then((size) => {
+				if (size > limit) watched.over = size;
+				else if (!this.transfer.hasRoom(size)) watched.room = true;
+				else if (size > lastSize) {
+					lastSize = size;
+					lastGrowth = Date.now();
+				} else if (Date.now() - lastGrowth > DOWNLOAD_STALL_MS) watched.stalled = true;
+				if (watched.over || watched.room || watched.stalled) void download.cancel().catch(() => {});
+			});
+		}, DOWNLOAD_POLL_MS);
+		let path: string | null = null;
+		let failure = "";
+		try {
+			path = await download.path();
+		} catch (err) {
+			path = null;
+			failure = firstLine(err, 100);
+		} finally {
+			clearInterval(watch);
+		}
+		const gone = async (skipped: string, size = 0) => {
+			note({ size, skipped });
+			if (path) await rm(path, { force: true });
+			void download.delete().catch(() => {});
+			// What the browser wrote before the cancel landed is deleted too (it removes its own partial
+			// file as well, a moment later): anything in the folder over the limit is that.
+			await removeLargerThan(dir, limit);
+		};
+		if (watched.over) return gone(tooLarge(watched.over, limit), watched.over);
+		if (watched.room) return gone("too many files held at once");
+		if (watched.stalled) return gone("the download failed: the server stopped sending");
+		if (!path) return gone(`the download failed: ${clean(failure || "no data", 100)}`);
+		const saved = await hashFile(path).catch(() => undefined);
+		if (!saved) return gone("the download failed: the file could not be read");
+		if (saved.size > limit) return gone(tooLarge(saved.size, limit), saved.size);
+		if (!this.transfer.hasRoom(saved.size)) return gone("too many files held at once", saved.size);
+		// The task ended while this was being saved: nothing of it outlives the task.
+		if (epoch !== this.taskEpoch) {
+			await rm(path, { force: true });
+			return;
+		}
+		await chmod(path, 0o600).catch(() => {});
+		note({ size: saved.size, path, id: newFileId(), sha256: saved.sha256 });
 	}
 
 	private async announced(url: string): Promise<{ type: string; length?: number } | undefined> {
@@ -2031,12 +2159,30 @@ export class BrowserSession {
 		this.chooserPages.clear();
 	}
 
-	/** What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is. */
-	private uploadProblem(action: Extract<BrowserAction, { type: "upload" }>): string | undefined {
+	/**
+	 * What Cerea sent must be what the approval named: a refusal sentence, or undefined when it is.
+	 * A staged file (`fileId`) is hashed again from the disk here; the older inline bytes are hashed
+	 * from the message. Either way it happens before the approval is looked at, so a refused upload
+	 * spends nothing.
+	 */
+	private async uploadProblem(
+		action: Extract<BrowserAction, { type: "upload" }>
+	): Promise<string | undefined> {
 		const attach = action.attach;
+		if (attach?.fileId) {
+			if (attach.size > this.fileLimit) {
+				return `Not sent: ${tooLarge(attach.size, this.fileLimit)}.`;
+			}
+			const used = await this.transfer.use(attach.fileId, {
+				name: attach.name,
+				size: attach.size,
+				sha256: attach.sha256,
+			});
+			return "problem" in used ? used.problem : undefined;
+		}
 		if (!attach?.base64) return "No file came with the upload action; nothing was chosen.";
-		if (attach.size > MAX_UPLOAD_BYTES) {
-			return `The file is larger than ${MAX_UPLOAD_BYTES} bytes, the most one upload can carry.`;
+		if (attach.size > MAX_INLINE_UPLOAD_BYTES) {
+			return `The file is larger than ${MAX_INLINE_UPLOAD_BYTES} bytes, the most one inline upload can carry.`;
 		}
 		const bytes = Buffer.from(attach.base64, "base64");
 		if (bytes.byteLength !== attach.size)
@@ -2048,29 +2194,23 @@ export class BrowserSession {
 	}
 
 	/**
-	 * A copy of the file in a folder of its own inside the runtime's private folder, under the
-	 * file's own name (that name is what the page's form sends). The page reads the file when it
-	 * submits, which can be in a later action, so the copy stays until the task ends (or, failing
-	 * that, a few minutes).
+	 * The path of the file an approved upload puts into the page: the staged file, hashed once more
+	 * right before it is used, or (an older Cerea) a copy of the inline bytes in a folder of its
+	 * own, under the file's own name (that name is what the page's form sends). The page reads the
+	 * file when it submits, which can be in a later action, so it stays until the task ends (or,
+	 * failing that, a few minutes).
 	 */
-	private async stageUpload(name: string, bytes: Buffer): Promise<string> {
-		const root = this.downloadDir;
-		if (!root) throw new ToolError("The browser's private folder is not ready.");
-		const now = Date.now();
-		const old = this.staged.filter((x) => now - x.at > UPLOAD_KEEP_MS);
-		this.staged = this.staged.filter((x) => !old.includes(x));
-		await Promise.all(old.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {})));
-		const dir = join(root, `upload-${(this.uploadSeq += 1)}`);
-		await mkdir(dir, { mode: 0o700 });
-		this.staged.push({ dir, at: now });
-		const path = join(dir, safeFileName(name));
-		await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
-		return path;
-	}
-
-	private async removeUploads(): Promise<void> {
-		const all = this.staged.splice(0);
-		await Promise.all(all.map((x) => rm(x.dir, { recursive: true, force: true }).catch(() => {})));
+	private async uploadPath(attach: UploadAttachment): Promise<string> {
+		if (attach.fileId) {
+			const used = await this.transfer.use(attach.fileId, {
+				name: attach.name,
+				size: attach.size,
+				sha256: attach.sha256,
+			});
+			if ("problem" in used) throw new ToolError(used.problem);
+			return used.path;
+		}
+		return this.transfer.stageBytes(attach.name, Buffer.from(attach.base64!, "base64"));
 	}
 
 	// ---- act -------------------------------------------------------------------------------
@@ -2283,6 +2423,10 @@ export class BrowserSession {
 	): Promise<ActionResult> {
 		try {
 			if (action.type === "use_tab") return await this.useTab(action.tab, index, approvals);
+			if (action.type === "press" && normalizeKey(action.key).kind === "clipboard") {
+				// Never sent, whatever the grant: the clipboard is the user's own.
+				return { ok: false, error: CLIPBOARD_REFUSAL };
+			}
 			const page = await this.ensure();
 			if (action.type === "press" && !action.ref) {
 				// Keys go to whatever has focus: if that is a human-verification widget, it is the user's.
@@ -2354,7 +2498,7 @@ export class BrowserSession {
 			}
 
 			// A link whose target is not a web address is refused whatever the grant.
-			if (action.type === "click" && element?.href) {
+			if (action.type === "click" && element?.href && !isInertScriptHref(element.href)) {
 				const target = (() => {
 					try {
 						return new URL(element.href, page.url());
@@ -2379,7 +2523,7 @@ export class BrowserSession {
 			}
 			if (action.type === "upload") {
 				// The bytes are checked against the digest before the approval is looked at, let alone spent.
-				const problem = this.uploadProblem(action);
+				const problem = await this.uploadProblem(action);
 				if (problem) return { ok: false, error: problem };
 			}
 			const classified = classifyAction(action, ctx);
@@ -2690,6 +2834,11 @@ export class BrowserSession {
 		locator: Locator,
 		action: { text: string; submit?: boolean }
 	): Promise<string> {
+		// Typed key by key, a line break would press Enter and a tab would press Tab.
+		if (/[\n\r\t]/.test(action.text))
+			throw new ToolError(
+				"That field is typed into key by key (it offers a list), so the text cannot hold line breaks or tabs. Type one line, then choose from its list."
+			);
 		await locator.click({ timeout: ACTION_TIMEOUT_MS });
 		// A click can move focus elsewhere (a field that hands focus on): keys then go to that
 		// other element, so nothing is typed here.
@@ -2735,7 +2884,7 @@ export class BrowserSession {
 				throw new ToolError("use_tab is not an action on a page.");
 			case "upload": {
 				const attach = action.attach!;
-				const path = await this.stageUpload(attach.name, Buffer.from(attach.base64!, "base64"));
+				const path = await this.uploadPath(attach);
 				const target = this.target(page, action.ref);
 				this.uploading = true;
 				try {
@@ -2800,11 +2949,31 @@ export class BrowserSession {
 			case "fill": {
 				const locator = this.target(page, action.ref);
 				if (await isAutocomplete(locator)) return this.typeAutocomplete(page, locator, action);
+				const state = await locator
+					.evaluate(
+						(el) => ({
+							off: (el as HTMLInputElement).disabled === true,
+							readonly: (el as HTMLInputElement).readOnly === true,
+						}),
+						undefined,
+						{ timeout: 2_000 }
+					)
+					.catch(() => null);
+				if (state?.off) throw new ToolError("That field is disabled: it cannot be typed into.");
+				if (state?.readonly)
+					throw new ToolError(
+						"That field is read-only: it cannot be typed into. If it is a picker, click it and choose an option from the list it opens."
+					);
 				const before = await readField(locator);
 				await locator.fill(action.text, { timeout: ACTION_TIMEOUT_MS });
 				// A field can run script on input; the page may have moved on.
 				await sleep(100);
-				const check = await fieldCheck(locator, action.text, before);
+				let check = await fieldCheck(locator, action.text, before);
+				// Typing what the field already shows changes nothing: a picker that shows its month
+				// is not switched by typing the month's name, and the page stays as it was.
+				if (check === "" && before && !before.password && before.value === action.text)
+					check =
+						"⚠ the field already showed exactly this text, so typing it changed nothing. To change what the page shows, choose another value from the field's list";
 				if (action.submit) {
 					await locator.press("Enter", { timeout: ACTION_TIMEOUT_MS });
 					await this.settle(page);
@@ -2823,10 +2992,10 @@ export class BrowserSession {
 			}
 			case "press": {
 				if (action.ref)
-					await this.target(page, action.ref).press(playwrightKey(action.key), {
+					await this.target(page, action.ref).press(platformKey(action.key), {
 						timeout: ACTION_TIMEOUT_MS,
 					});
-				else await page.keyboard.press(playwrightKey(action.key));
+				else await page.keyboard.press(platformKey(action.key));
 				await sleep(100);
 				await this.settle(page);
 				return `pressed ${clean(action.key, 32)}`;
@@ -3090,14 +3259,13 @@ export class BrowserSession {
 		const give = this.downloads.filter((d) => request.all || d.actionIndex !== undefined);
 		const files: DownloadResult["files"] = [];
 		const taken = new Set<(typeof give)[number]>();
-		let base64Total = 0;
 		for (const file of give) {
 			const origin = {
 				...(file.actionIndex !== undefined ? { actionIndex: file.actionIndex } : {}),
 				...(file.grantId ? { grantId: file.grantId } : {}),
 			};
 			if (files.length >= MAX_DOWNLOADS) break;
-			if (file.skipped || !file.path) {
+			if (file.skipped || !file.path || !file.id || !file.sha256) {
 				taken.add(file);
 				files.push({
 					name: file.name,
@@ -3108,55 +3276,17 @@ export class BrowserSession {
 				});
 				continue;
 			}
-			// The size was checked when the file was saved, before anything is read or encoded.
-			if (file.size > MAX_DOWNLOAD_BYTES) {
-				taken.add(file);
-				files.push({
-					name: file.name,
-					mime: file.mime,
-					size: file.size,
-					skipped: `larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB`,
-					...origin,
-				});
-				await rm(file.path, { force: true });
-				continue;
-			}
-			// The result travels twice: a file whose base64 alone is over half the budget never fits.
-			if (Math.ceil(file.size / 3) * 4 * 2 > DOWNLOAD_WIRE_BUDGET) {
-				// It can never fit one result: say so once, and let it go.
-				taken.add(file);
-				files.push({
-					name: file.name,
-					mime: file.mime,
-					size: file.size,
-					skipped: `too large to return over the link (${file.size} bytes; the limit is about ${Math.floor((DOWNLOAD_WIRE_BUDGET / 8) * 3)})`,
-					...origin,
-				});
-				await rm(file.path, { force: true });
-				continue;
-			}
-			const bytes = await readFile(file.path);
-			const entry = {
+			// Only what the file is: the bytes stay here, and Cerea pulls them in chunks with `file_read`.
+			taken.add(file);
+			this.transfer.hold(file.id, file.path, file.size);
+			files.push({
 				name: file.name,
 				mime: file.mime,
-				size: bytes.byteLength,
-				base64: bytes.toString("base64"),
+				size: file.size,
+				id: file.id,
+				sha256: file.sha256,
 				...origin,
-			};
-			if (wire({ files: [...files, entry] }) > DOWNLOAD_WIRE_BUDGET) {
-				// Fits alone, not with the others: it stays for the next call.
-				files.push({
-					name: file.name,
-					mime: file.mime,
-					size: file.size,
-					skipped: "too large for one result; call download again",
-					...origin,
-				});
-				continue;
-			}
-			taken.add(file);
-			files.push(entry);
-			await rm(file.path, { force: true });
+			});
 		}
 		this.downloads = this.downloads.filter((d) => !taken.has(d));
 		return { files };

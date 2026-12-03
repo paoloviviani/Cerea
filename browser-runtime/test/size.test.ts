@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -214,43 +215,52 @@ describe("result size", () => {
 		assert.equal(d.snapshot?.text, "page");
 	});
 
-	it("download returns what fits, keeps the rest for the next call and lets go of what never fits", async () => {
+	it("download lists a file by id, name, size and sha256 and no bytes, however big it is", async () => {
 		const dir = join(r.profile, "dl");
 		await mkdir(dir, { recursive: true });
-		const mk = async (name: string, size: number) => {
+		const mk = async (name: string, size: number, fill: number) => {
 			const path = join(dir, name);
-			await writeFile(path, Buffer.alloc(size, 7));
-			return { name, mime: "application/octet-stream", size, path, actionIndex: 0, grantId: "g" };
+			const bytes = Buffer.alloc(size, fill);
+			await writeFile(path, bytes);
+			return {
+				entry: {
+					name,
+					mime: "application/octet-stream",
+					size,
+					path,
+					id: randomBytes(16).toString("hex"),
+					sha256: createHash("sha256").update(bytes).digest("hex"),
+					actionIndex: 0,
+					grantId: "g",
+				},
+				bytes,
+			};
 		};
-		const files = [
-			await mk("a.bin", 1_500_000),
-			await mk("b.bin", 1_500_000),
-			await mk("c.bin", 4_000_000),
-		];
-		(r.session as unknown as { downloads: unknown[] }).downloads = files;
+		const a = await mk("a.bin", 1_500_000, 7);
+		const c = await mk("c.bin", 9_000_000, 9);
+		(r.session as unknown as { downloads: unknown[] }).downloads = [a.entry, c.entry];
 		const res = await r.call("download", {});
 		assert.notEqual(res.isError, true);
-		assert.ok(bytesOf(res) <= RESULT_LIMIT, `${bytesOf(res)}`);
+		assert.ok(bytesOf(res) < 5_000, `a result of only metadata: ${bytesOf(res)} bytes`);
 		const got = (
-			res.structuredContent as { files: Array<{ name: string; base64?: string; skipped?: string }> }
+			res.structuredContent as {
+				files: Array<{ name: string; id?: string; size: number; sha256?: string; base64?: string }>;
+			}
 		).files;
-		const by = Object.fromEntries(got.map((f) => [f.name, f]));
-		assert.ok(by["a.bin"].base64);
-		assert.equal(by["b.bin"].base64, undefined);
-		assert.equal(by["b.bin"].skipped, "too large for one result; call download again");
-		assert.match(by["c.bin"].skipped ?? "", /too large to return over the link/);
-		// b stays for the next call; c is gone.
-		const again = (await r.call("download", {})).structuredContent as {
-			files: Array<{ name: string; base64?: string }>;
-		};
 		assert.deepEqual(
-			again.files.map((f) => f.name),
-			["b.bin"]
+			got.map((f) => [f.name, f.size, f.id, f.sha256, f.base64]),
+			[
+				["a.bin", 1_500_000, a.entry.id, a.entry.sha256, undefined],
+				["c.bin", 9_000_000, c.entry.id, c.entry.sha256, undefined],
+			]
 		);
-		assert.ok(again.files[0].base64);
+		// Both are pulled whole, in chunks, and match.
+		assert.deepEqual(await r.pull(got[0] as never), a.bytes);
+		assert.deepEqual(await r.pull(got[1] as never), c.bytes);
 		assert.deepEqual(
 			((await r.call("download", {})).structuredContent as { files: unknown[] }).files,
-			[]
+			[],
+			"listed once"
 		);
 	});
 
@@ -318,38 +328,6 @@ describe("result size", () => {
 			"the page stays open"
 		);
 		await server.close();
-	});
-
-	it("a file of 2.5 MB comes back whole, and one that can never fit is refused cleanly", async () => {
-		const dir = join(r.profile, "dl2");
-		await mkdir(dir, { recursive: true });
-		const path = join(dir, "big.bin");
-		await writeFile(path, Buffer.alloc(2_500_000, 3));
-		(r.session as unknown as { downloads: unknown[] }).downloads = [
-			{ name: "big.bin", mime: "application/octet-stream", size: 2_500_000, path, actionIndex: 0 },
-		];
-		const res = await r.call("download", {});
-		const got = (res.structuredContent as { files: Array<{ base64?: string }> }).files;
-		assert.equal(got.length, 1);
-		assert.ok(got[0].base64);
-		assert.ok(bytesOf(res) <= RESULT_LIMIT);
-		const huge = join(dir, "huge.bin");
-		await writeFile(huge, Buffer.alloc(3_200_000, 3));
-		(r.session as unknown as { downloads: unknown[] }).downloads = [
-			{
-				name: "huge.bin",
-				mime: "application/octet-stream",
-				size: 3_200_000,
-				path: huge,
-				actionIndex: 0,
-			},
-		];
-		const refused = await r.call("download", {});
-		assert.notEqual(refused.isError, true);
-		const f = (refused.structuredContent as { files: Array<{ base64?: string; skipped?: string }> })
-			.files;
-		assert.equal(f[0].base64, undefined);
-		assert.match(f[0].skipped ?? "", /too large to return over the link/);
 	});
 
 	it("many big tables are all cut, none emptied while another keeps everything", () => {

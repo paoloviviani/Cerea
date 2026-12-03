@@ -245,3 +245,27 @@ func TestApplyDeviceEndpointOverride(t *testing.T) {
 		t.Errorf("an empty override changed the document: %+v, %v", unchanged, err)
 	}
 }
+
+// TestSelectFlowGitLab: GitLab has no advertised device endpoint (it is derived), and a GitLab
+// application accepts only exactly registered redirect URIs, so the loopback flow on an ephemeral
+// port can never match: the device flow is chosen even on a machine with a browser, and --loopback
+// still forces the loopback one. An IdP that advertises its device endpoint keeps loopback with a display.
+func TestSelectFlowGitLab(t *testing.T) {
+	t.Setenv("DISPLAY", ":0") // a machine with a browser (macOS and Windows always have one)
+	gitlab := &discovery{AuthorizationEndpoint: "https://gitlab.example.org/oauth/authorize",
+		DeviceAuthorizationEndpoint: "https://gitlab.example.org/oauth/authorize_device", DeviceEndpointDerived: true}
+	got, err := selectFlow(gitlab, false, false)
+	if err != nil || !got {
+		t.Fatalf("GitLab with a display: device = %v, err = %v; want the device flow", got, err)
+	}
+	if got, err := selectFlow(gitlab, false, true); err != nil || got {
+		t.Fatalf("--loopback on GitLab: device = %v, err = %v; want loopback", got, err)
+	}
+	advertised := &discovery{AuthorizationEndpoint: "a", DeviceAuthorizationEndpoint: "d"}
+	if got, err := selectFlow(advertised, false, false); err != nil || got {
+		t.Fatalf("an issuer that advertises its device endpoint, with a display: device = %v, err = %v; want loopback", got, err)
+	}
+	if msg := deviceFlowAnnouncement(gitlab); !strings.Contains(msg, "GitLab") {
+		t.Fatalf("announcement %q does not say why", msg)
+	}
+}

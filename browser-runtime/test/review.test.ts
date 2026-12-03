@@ -163,6 +163,8 @@ describe("downloads: size, cause and crowding", () => {
 	let r: Rig;
 	before(async () => {
 		r = await rig();
+		// The operator's limit, as Cerea tells it: 25 MB here, so the 30 MB fixture is over it.
+		r.session.setFileLimit(25 * 1024 * 1024);
 	});
 	after(() => r.close());
 
@@ -177,7 +179,7 @@ describe("downloads: size, cause and crowding", () => {
 		assert.equal(res.results[0].ok, true, JSON.stringify(res));
 		const got = await r.download();
 		assert.equal(got.files[0].name, "big.bin");
-		assert.match(got.files[0].skipped ?? "", /larger than 25 MB/);
+		assert.match(got.files[0].skipped ?? "", /is over this deployment's 25 MB limit/);
 		assert.equal(got.files[0].base64, undefined);
 		assert.equal(got.files[0].actionIndex, 0);
 	});
@@ -187,7 +189,7 @@ describe("downloads: size, cause and crowding", () => {
 		assert.equal(res.results[0].ok, true, JSON.stringify(res));
 		const got = await r.download();
 		assert.equal(got.files[0].name, "stream.bin");
-		assert.match(got.files[0].skipped ?? "", /larger than 25 MB/);
+		assert.match(got.files[0].skipped ?? "", /is over this deployment's 25 MB limit/);
 		assert.equal(got.files[0].base64, undefined);
 		// Chromium's own transfer may run on into its temporary copy (Playwright deletes it);
 		// what matters is that nothing past the cap was kept or handed on.

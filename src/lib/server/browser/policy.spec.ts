@@ -104,6 +104,17 @@ describe("decide (the Plan, Ask, Allow ceiling)", () => {
 	});
 });
 
+describe("clipboard shortcuts", () => {
+	const clipboard: Classification = { class: "commit", reason: "clipboard" };
+	it("are denied with the plain reason, never asked, under every ceiling", () => {
+		for (const ceiling of ["plan", "ask", "allow"] as const) {
+			const d = decide({ classification: clipboard, currentHost: "a.test", rules: none, ceiling });
+			expect(d).toMatchObject({ verdict: "deny" });
+			expect((d as { reason: string }).reason).toMatch(/Copy, cut and paste are not available/);
+		}
+	});
+});
+
 describe("H2: addresses that are not web pages", () => {
 	const badUrl: Classification = { class: "commit", reason: "bad-url" };
 	it("are denied, never asked, under every ceiling", () => {
