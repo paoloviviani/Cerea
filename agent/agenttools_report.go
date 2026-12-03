@@ -45,11 +45,10 @@ type delegateRec struct {
 	busy    bool // busy seen since Pending was set
 	stopped bool
 	errMsg  string
-	asked   map[string]bool
 }
 
 type reportItem struct {
-	Kind     string `json:"kind"` // report, error, approval
+	Kind     string `json:"kind"` // report, error, cancelled
 	Delegate string `json:"delegate"`
 	Title    string `json:"title"`
 	Text     string `json:"text"`
@@ -204,7 +203,7 @@ func (at *agentTools) queuedFor(spawner string) int {
 // observe is fed every materialized event (forwardEvents). It must not block.
 func (at *agentTools) observe(env sessions.Envelope) {
 	switch env.Event.Kind {
-	case backend.EventStatus, backend.EventError, backend.EventPermissionAsked:
+	case backend.EventStatus, backend.EventError:
 	case backend.EventMessage:
 		if m := env.Event.Message; m != nil && m.Role == "assistant" && m.Aborted {
 			at.noteAborted(env.SessionID, m.ID)
@@ -235,21 +234,6 @@ func (at *agentTools) observe(env sessions.Envelope) {
 			rec.errMsg = env.Event.ErrorMessage
 			if rec.errMsg == "" {
 				rec.errMsg = "the turn failed"
-			}
-		case backend.EventPermissionAsked:
-			if r := env.Event.Request; r != nil && !rec.NoReport && !rec.asked[r.ID] {
-				if rec.asked == nil {
-					rec.asked = map[string]bool{}
-				}
-				rec.asked[r.ID] = true
-				item := reportItem{Kind: "approval", Delegate: id, Title: rec.Title,
-					Text: fmt.Sprintf("%s is waiting for approval: %s (session %s). The person answers it in the panel; you cannot approve it.", rec.Title, r.Tool, id)}
-				spawner := rec.Spawner
-				rs.Queue[spawner] = append(rs.Queue[spawner], item)
-				rs.saveLocked()
-				rs.mu.Unlock()
-				at.async(func() { at.flush(spawner) })
-				return
 			}
 		}
 	}
@@ -305,7 +289,7 @@ func (at *agentTools) delegateIdle(id string) {
 		return
 	}
 	stopped, errMsg, title, spawner := rec.stopped, rec.errMsg, rec.Title, rec.Spawner
-	rec.Pending, rec.busy, rec.stopped, rec.errMsg, rec.asked = false, false, false, "", nil
+	rec.Pending, rec.busy, rec.stopped, rec.errMsg = false, false, false, ""
 	rs.saveLocked()
 	rs.mu.Unlock()
 	if stopped {

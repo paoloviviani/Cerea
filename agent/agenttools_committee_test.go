@@ -159,13 +159,13 @@ func TestCommitteeFailedAndStoppedMembersDoNotHangIt(t *testing.T) {
 	}
 }
 
-func TestCommitteeApprovalNoticesAreNotHeld(t *testing.T) {
+func TestCommitteeApprovalNoticesAreNotSent(t *testing.T) {
 	r, _ := committeeRig(t)
 	ids, _, _ := r.committee(map[string]any{"title": "Q", "question": "?", "profiles": []string{"", ""}})
 	r.ev(ids[0], backend.Event{Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: "p1", SessionID: ids[0], Tool: "bash"}})
 	got := r.toCaller()
-	if len(got) != 1 || !strings.Contains(got[0].prompt.Text, "waiting for approval") {
-		t.Fatalf("approval notice: %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("approval notice sent: %+v", got)
 	}
 }
 

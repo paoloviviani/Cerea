@@ -6,9 +6,12 @@
  * not the "execution environment unavailable" fallback.
  *
  * The warm-up is held by delaying the Pyodide runtime request. The ordinary deadline
- * passing is simulated by moving the parked row's `resumeAt` into the past just before
- * the page hides, as the sweeper would see it after the wait ran out.
+ * passing is simulated by moving the parked row's `resumeAt` a few seconds ahead just before
+ * the page hides, so the original deadline runs out while the page is "away". It is not put in
+ * the past: the sweeper (every 10 s) would claim an already-expired row before the pause signal
+ * lands, and the signal then gets a 409 and the poll below never sees an extended deadline (C166).
  */
+import { ObjectId } from "mongodb";
 import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
 
 const CODE = "print('RESUME' + 'OUT:' + str(6 * 7))";
@@ -49,15 +52,21 @@ test("a run paused in the background past the original deadline resumes and the 
 	await page.getByRole("button", { name: "Send message" }).click();
 	await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
 
+	// This conversation's own parked row (never a bare `findOne`: an older row would answer it).
+	const conversationId = new ObjectId(/conversation\/([a-f0-9]{24})/.exec(page.url())?.[1]);
+	const parkedRow = () => db.collection("parkedCalls").findOne({ kind: "code", conversationId });
+
 	const card = page.getByTestId("code-execution-card");
 	await expect(card).toBeVisible({ timeout: 60_000 });
 
-	// The ordinary deadline has run out as far as the row is concerned...
+	// The ordinary deadline is about to run out as far as the row is concerned (far enough ahead
+	// that no sweep can claim the row before the pause signal below reaches the server)...
+	const originalDeadline = Date.now() + 8_000;
 	await db
 		.collection("parkedCalls")
 		.updateOne(
-			{ kind: "code", status: "waiting" },
-			{ $set: { resumeAt: new Date(Date.now() - 1000) } }
+			{ kind: "code", status: "waiting", conversationId },
+			{ $set: { resumeAt: new Date(originalDeadline) } }
 		);
 	// ...and the page goes to the background right then.
 	await page.evaluate(() => {
@@ -72,16 +81,16 @@ test("a run paused in the background past the original deadline resumes and the 
 	await expect
 		.poll(
 			async () => {
-				const row = await db.collection("parkedCalls").findOne({ kind: "code" });
+				const row = await parkedRow();
 				return row ? row.resumeAt.getTime() - Date.now() : 0;
 			},
 			{ timeout: 15_000 }
 		)
 		.toBeGreaterThan(5 * 60_000);
 
-	// A sweep passes: the turn is still waiting.
-	await page.waitForTimeout(13_000);
-	const waiting = await db.collection("parkedCalls").findOne({ kind: "code" });
+	// The original deadline passes and a sweep runs after it (every 10 s): the turn is still waiting.
+	await page.waitForTimeout(Math.max(0, originalDeadline + 11_000 - Date.now()));
+	const waiting = await parkedRow();
 	expect(waiting?.status).toBe("waiting");
 
 	// Back in the foreground, with the runtime released.

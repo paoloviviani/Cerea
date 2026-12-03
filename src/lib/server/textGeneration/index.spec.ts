@@ -233,8 +233,11 @@ describe("textGeneration project memory", () => {
 	}
 
 	beforeEach(async () => {
-		const { collections, ready } = await import("$lib/server/database");
-		await ready;
+		// `collections` is assigned when `ready` settles: read the live binding through the module
+		// after `await ready`, never a copy destructured before it (undefined on a slow start; C208).
+		const database = await import("$lib/server/database");
+		await database.ready;
+		const collections = database.collections;
 		await collections.projects.deleteMany({ _id: { $in: [projectId, otherProjectId] } });
 		await collections.projectMemories.deleteMany({
 			projectId: { $in: [projectId, otherProjectId] },
@@ -301,7 +304,9 @@ describe("textGeneration project memory", () => {
 	});
 
 	it("comes after the personal memory block", async () => {
-		const { collections } = await import("$lib/server/database");
+		const database = await import("$lib/server/database");
+		await database.ready;
+		const collections = database.collections;
 		await collections.settings.insertOne({ userId: ownerId, memoryEnabled: true } as never);
 		await collections.memories.insertOne({
 			_id: new ObjectId(),

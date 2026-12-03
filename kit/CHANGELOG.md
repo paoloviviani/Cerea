@@ -5,6 +5,11 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Agent machines: no more "waiting for approval" notices in the parent session.** When a delegated session waits on an approval, its parent is no longer sent a message about it (the card reaches you anyway, and the parent can read the child with `session_read`). Reports and error notices are unchanged. **On computers:** update galopin.
+- **opencode 2.4.4.** galopin's pinned opencode moves from 2.4.3 to 2.4.4 (the installer and the pairing dialog's install line follow). **On computers:** update galopin, then the Install opencode step fetches 2.4.4.
+
 ## v0.70.0 — 2026-12-03
 
 Pins: Cerea `0.70.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.

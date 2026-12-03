@@ -705,3 +705,60 @@ describe("an open tool approval when the turn stops streaming", () => {
 		expect(before?.isConnected).toBe(true);
 	});
 });
+
+describe("an open question when the turn stops streaming (C170)", () => {
+	// The question's form registers the composer's card and withdraws it when it unmounts. The turn
+	// parks on the question, so `loading` drops while it is open; if the message re-draws its blocks
+	// the card vanishes and reappears, and a click landing in between is lost.
+	it("never withdraws the question from the composer's store across loading true to false", async () => {
+		const { pendingQuestions } = await import("$lib/stores/pendingQuestion");
+		const asked = {
+			type: "elicitation",
+			subtype: "request",
+			toolUuid: "u1",
+			request: {
+				elicitationId: "q-parked",
+				source: "assistant",
+				server: "",
+				mode: "form",
+				message: "",
+				fields: [
+					{ kind: "select", name: "q1", title: "Which?", options: [{ value: "A", label: "A" }] },
+				],
+			},
+		};
+		const tool = {
+			type: "tool",
+			subtype: "call",
+			uuid: "u1",
+			call: { name: "question", parameters: {} },
+		};
+		let present = false;
+		let removals = 0;
+		const unsubscribe = pendingQuestions.subscribe((list) => {
+			const now = list.some((q) => q.request.elicitationId === "q-parked");
+			if (present && !now) removals += 1;
+			present = now;
+		});
+		const screen = render(ChatMessage, {
+			message: {
+				id: "m1",
+				from: "assistant",
+				content: "Let me ask.",
+				children: [],
+				updates: [tool, asked],
+			},
+			loading: true,
+			isLast: true,
+			readOnly: false,
+		} as never);
+		await tick();
+		expect(present).toBe(true);
+		await screen.rerender({ loading: false } as never);
+		await tick();
+		await tick();
+		unsubscribe();
+		expect(removals).toBe(0);
+		expect(present).toBe(true);
+	});
+});
