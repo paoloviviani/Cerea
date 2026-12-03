@@ -407,6 +407,8 @@
 		} catch (err) {
 			if (err instanceof FileConflictError) {
 				conflictRevision = err.revision;
+				// The editor's own Reload / Overwrite bar answers it; two bars would be one too many.
+				externalRevision = null;
 				return "conflict";
 			}
 			throw err;

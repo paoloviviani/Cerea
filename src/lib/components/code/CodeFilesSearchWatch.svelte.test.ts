@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { userEvent } from "@vitest/browser/context";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { FileEntry, FilesReadResult } from "$lib/types/machineProtocol";
+import { FileConflictError } from "$lib/codeApi";
 
 /**
  * Quick open, search in files and the live refresh inside the explorer
@@ -238,6 +239,15 @@ describe("live refresh", () => {
 			await editAndChange(screen);
 			expect(api.readWorkspaceFile).toHaveBeenCalledTimes(1);
 			expect(screen.baseElement.querySelector(".cm-content")?.textContent).toBe("mine edited");
+		});
+
+		it("a save that then conflicts is answered by the editor's own bar, not two", async () => {
+			api.writeWorkspaceFile.mockRejectedValue(new FileConflictError("changed", "r2"));
+			const screen = mount({ writable: true });
+			await editAndChange(screen);
+			await screen.getByTestId("file-save").click();
+			await expect.element(screen.getByTestId("file-conflict")).toBeVisible();
+			expect(screen.baseElement.querySelector('[data-testid="file-changed-on-disk"]')).toBeNull();
 		});
 
 		it("Keep mine keeps the edits and saves over what is on disk now", async () => {
