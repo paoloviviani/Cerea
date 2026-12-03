@@ -354,5 +354,39 @@ class Hint(Host):
         self.assertNotIn("--sandbox-host", out + err)
 
 
+class HostHelp(Host):
+    """The sandbox host's command line shows and accepts only what applies on a sandbox host."""
+
+    def wrapper_help(self):
+        proc = subprocess.run([str(ROOT / "sandbox" / "configure"), "--help"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout
+
+    def test_wrapper_help_lists_only_the_host_options(self):
+        out = self.wrapper_help()
+        self.assertIn("usage: ./configure", out)
+        for opt in ("--check", "--exec", "--bind", "--port", "--docker-gid", "--cloud-host", "--cloud-environments",
+                    "--cloud-egress-always", "--cloud-egress-allow", "--cloud-per-user", "--rotate-token"):
+            self.assertIn(opt, out)
+        for gone in ("--origin", "--preset", "--idp", "--smtp-host", "Presets", "--oidc-issuer", "--tls"):
+            self.assertNotIn(gone, out)
+
+    def test_deployment_help_points_at_the_sandbox_host_without_listing_its_options(self):
+        proc = subprocess.run([str(ROOT / "configure"), "--help"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for gone in ("--exec", "--bind", "--rotate-token", "--docker-gid", "--cloud-egress-always"):
+            self.assertNotIn(gone, proc.stdout)
+        self.assertIn("kit/sandbox/configure", proc.stdout)
+
+    def test_a_deployment_option_in_host_mode_is_refused_by_name(self):
+        for argv in (["--origin", "https://x.example.org"], ["--preset=team"], ["--set", "A=1"], ["--smtp-host", "h"]):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                cfg.main(["--dir", str(self.dir), "--sandbox-host", *argv])
+            self.assertEqual(ctx.exception.code, 2, argv)
+            self.assertIn(f"{argv[0].split('=')[0]} is for the Cerea deployment's .env, not for a sandbox host", err.getvalue())
+            self.assertFalse((self.sdir / ".env").exists(), argv)
+
+
 if __name__ == "__main__":
     unittest.main()
