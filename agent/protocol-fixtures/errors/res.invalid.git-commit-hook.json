@@ -1,0 +1,22 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "M→C",
+		"op": "git.commit",
+		"errorCode": "invalid",
+		"variant": "a hook stopped the commit: details carry the reason (\"failed\" or \"timeout\") and the end of its output"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": false,
+		"error": {
+			"code": "invalid",
+			"message": "the commit did not happen: git or a hook failed (its output is below)",
+			"details": {
+				"reason": "failed",
+				"output": "style: bad"
+			}
+		}
+	}
+}

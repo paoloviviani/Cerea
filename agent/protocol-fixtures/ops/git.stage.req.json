@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "git.stage"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "git.stage",
+		"args": {
+			"workspaceId": "ws_01",
+			"paths": ["src/app.ts", "notes.txt"]
+		}
+	}
+}

@@ -4,6 +4,8 @@
 	import { fade, fly } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
 	import CarbonClose from "~icons/carbon/close";
+	import CarbonMaximize from "~icons/carbon/maximize";
+	import CarbonMinimize from "~icons/carbon/minimize";
 
 	import { sidePane, SIDE_PANE_DEFAULT_FRACTION } from "$lib/stores/sidePane.svelte";
 	import { useIsDesktop } from "$lib/utils/isDesktop.svelte";
@@ -29,9 +31,20 @@
 		 */
 		title?: string;
 		actions?: Snippet;
+		/** The pane may be expanded over the chat (desktop): the header gets an
+		 * Expand / Collapse button, and Escape collapses before it closes. */
+		expandable?: boolean;
 	}
 
-	let { label, escapeDisabled = false, children, title, actions }: Props = $props();
+	let {
+		label,
+		escapeDisabled = false,
+		children,
+		title,
+		actions,
+		expandable = false,
+	}: Props = $props();
+	let expanded = $derived(expandable && sidePane.isExpanded(sidePane.view));
 
 	/**
 	 * The shared frame every side-pane view sits in: a resizable column beside the
@@ -65,6 +78,10 @@
 		if (e.defaultPrevented) return;
 		if (e.key === "Escape" && sidePane.open && !escapeDisabled) {
 			e.preventDefault();
+			if (expanded && isDesktop.current) {
+				sidePane.setExpanded(sidePane.view, false);
+				return;
+			}
 			sidePane.close();
 		}
 	}
@@ -79,6 +96,24 @@
 	>
 		<h2 class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{heading}</h2>
 		{@render actions?.()}
+		{#if expandable && isDesktop.current}
+			<button
+				type="button"
+				class="flex h-7 flex-none items-center gap-1 rounded-lg px-2 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				aria-pressed={expanded}
+				title={expanded ? m["chat.side_pane.collapse_title"]() : m["chat.side_pane.expand_title"]()}
+				data-testid="side-pane-expand"
+				onclick={() => sidePane.toggleExpanded(sidePane.view)}
+			>
+				{#if expanded}
+					<CarbonMinimize class="size-3.5" />
+					{m["chat.side_pane.collapse"]()}
+				{:else}
+					<CarbonMaximize class="size-3.5" />
+					{m["chat.side_pane.expand"]()}
+				{/if}
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="flex size-7 flex-none items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
@@ -95,9 +130,12 @@
 	<aside
 		bind:this={asideEl}
 		class="pointer-events-auto relative z-10 my-1.5 flex h-[calc(100%-0.75rem)] flex-none flex-col overflow-hidden rounded-l-xl border border-r-0 border-gray-100 bg-linear-to-r from-page to-surface shadow-[-1px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-transparent dark:from-sidebar dark:to-page dark:shadow-none"
-		style="width: {sidePane.widthPx !== null
-			? `${sidePane.widthPx}px`
-			: SIDE_PANE_DEFAULT_FRACTION}; min-width: max(20%, 300px); max-width: 80%;"
+		style={expanded
+			? "position: absolute; inset: 0.375rem 0; height: auto; margin: 0; width: auto; min-width: 0; max-width: none;"
+			: `width: ${
+					sidePane.widthPx !== null ? `${sidePane.widthPx}px` : SIDE_PANE_DEFAULT_FRACTION
+				}; min-width: max(20%, 300px); max-width: 80%;`}
+		data-expanded={expanded ? "true" : undefined}
 		aria-label={label}
 	>
 		<!-- resize handle (drag to resize, double-click to reset): an invisible
@@ -105,7 +143,9 @@
 		<div
 			role="separator"
 			aria-orientation="vertical"
-			class="group absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize transition-colors"
+			class="group absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize transition-colors {expanded
+				? 'hidden'
+				: ''}"
 			onpointerdown={onResizeStart}
 			onpointermove={onResizeMove}
 			onpointerup={onResizeEnd}

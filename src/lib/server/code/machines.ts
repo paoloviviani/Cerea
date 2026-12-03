@@ -63,6 +63,10 @@ import {
 	type FilesFindResult,
 	type FilesGrepResult,
 	type FilesWatchResult,
+	type GitStatusResult,
+	type GitDiffResult,
+	type GitBranchResult,
+	type GitCommitResult,
 	type Terminal,
 	type TerminalAttachResult,
 	type Notice,
@@ -764,6 +768,30 @@ export class MachineLink {
 	}
 	filesUnwatch(args: { watchId: string }): Promise<Record<string, never>> {
 		return this.call("files.unwatch", args);
+	}
+	/** The small git panel (§9.3, ADR 0135). Capability `git`. Reads need `files`;
+	 * stage, unstage, commit and branch create/switch need `fileWrite` too. */
+	gitStatus(args: { workspaceId: string }): Promise<GitStatusResult> {
+		return this.call("git.status", args);
+	}
+	gitDiff(args: { workspaceId: string; path: string; staged?: boolean }): Promise<GitDiffResult> {
+		return this.call("git.diff", args);
+	}
+	gitStage(args: { workspaceId: string; paths: string[] }): Promise<Record<string, never>> {
+		return this.call("git.stage", args);
+	}
+	gitUnstage(args: { workspaceId: string; paths: string[] }): Promise<Record<string, never>> {
+		return this.call("git.unstage", args);
+	}
+	gitCommit(args: { workspaceId: string; message: string }): Promise<GitCommitResult> {
+		return this.call("git.commit", args);
+	}
+	gitBranch(args: {
+		workspaceId: string;
+		action?: "list" | "create" | "switch";
+		name?: string;
+	}): Promise<GitBranchResult> {
+		return this.call("git.branch", args);
 	}
 	/** The editor's save (§9.3): atomic, at most 1 MiB, and only while the file
 	 * is still at `baseRevision` (`null`: must not exist yet). A mismatch is a

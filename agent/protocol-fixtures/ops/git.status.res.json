@@ -1,0 +1,35 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "M→C",
+		"op": "git.status"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"branch": "main",
+			"head": "3f2a9c1d5e7b8a4c6d0e1f2a3b4c5d6e7f8a9b0c",
+			"detached": false,
+			"entries": [
+				{
+					"path": "src/app.ts",
+					"x": ".",
+					"y": "M"
+				},
+				{
+					"path": "README.md",
+					"x": "M",
+					"y": "."
+				},
+				{
+					"path": "notes.txt",
+					"x": "?",
+					"y": "?"
+				}
+			],
+			"truncated": false
+		}
+	}
+}

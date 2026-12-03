@@ -21,6 +21,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onMount, untrack } from "svelte";
+	import CodeMergeView from "./CodeMergeView.svelte";
 	import IconDocument from "~icons/carbon/document";
 	import IconRenew from "~icons/carbon/renew";
 	import IconWarning from "~icons/carbon/warning-filled";
@@ -60,6 +61,10 @@
 		deleteSupported?: boolean;
 		/** "Ask about this": the quoted block for the composer. */
 		onask?: (quote: string) => void;
+		/** A file is shown side by side (CodeMergeView) when the pane is wide
+		 * enough (`SIDE_BY_SIDE_MIN`); narrower, and on a phone, it stays the
+		 * hunk listing. False keeps the listing everywhere. */
+		sideBySide?: boolean;
 	}
 
 	let {
@@ -72,7 +77,11 @@
 		saveBlocked = null,
 		deleteSupported = false,
 		onask,
+		sideBySide = true,
 	}: Props = $props();
+
+	const SIDE_BY_SIDE_MIN = 720;
+	let paneWidth = $state(0);
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
 		policy: m["code.files.save_blocked.policy"],
@@ -444,7 +453,7 @@
 		"rounded-md border border-line px-2 py-1 text-xs text-ink hover:bg-sunken disabled:opacity-50";
 </script>
 
-<div class="relative flex h-full min-h-0 flex-col">
+<div class="relative flex h-full min-h-0 flex-col" bind:clientWidth={paneWidth}>
 	<div class="scrollbar-custom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
 		{#if loading && !changes}
 			<div class={s.EMPTY}>
@@ -665,6 +674,17 @@
 					<p class={s.NOTICE}>{m["code.review.not_text"]()}</p>
 				{:else if list.length === 0}
 					<p class={s.NOTICE}>{m["code.review.no_changes"]()}</p>
+				{:else if sideBySide && paneWidth >= SIDE_BY_SIDE_MIN}
+					<div data-testid="diff-side-by-side">
+						<CodeMergeView
+							original={file.oldText}
+							modified={file.newText}
+							path={file.path}
+							layout="side"
+							originalLabel={m["code.diff.before"]()}
+							modifiedLabel={m["code.diff.after"]()}
+						/>
+					</div>
 				{:else}
 					{#each list as hunk (hunk.index)}
 						{@const done = revertedSet(file).has(hunk.index)}

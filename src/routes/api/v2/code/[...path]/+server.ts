@@ -106,6 +106,14 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 			`^v1/workspaces/${ID}/files(/(stat|content|raw|status|download|zip|find|grep))?$`
 		),
 	},
+	// The small git panel (git.*, §9.3, ADR 0135): status, a file's two sides,
+	// the branch list. Stage, unstage, commit and branch create/switch are POSTs
+	// with the editor's save gates on top.
+	{ method: "GET", pattern: new RegExp(`^v1/workspaces/${ID}/git/(status|diff|branches)$`) },
+	{
+		method: "POST",
+		pattern: new RegExp(`^v1/workspaces/${ID}/git/(stage|unstage|commit|branch)$`),
+	},
 	// The editor's save (files.write, §9.3): behind the explorer's switch,
 	// the deployment's write switch, the machine's policy and its capability.
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/files/content$`) },
@@ -434,6 +442,49 @@ async function requireFileWriteAllowed(
 	}
 }
 
+/**
+ * The git panel (PROTOCOL.md §9.3 `git.*`, ADR 0135) is live only when the
+ * explorer is on, the machine's `files` policy is on and this galopin has the
+ * `git` capability; the writes (stage, unstage, commit, branch create and
+ * switch) are also behind the save gates (deployment switch, `fileWrite`
+ * capability and policy), because they change the repository the same way a
+ * save changes a file. Refusals answer 403 with the fix and are audited.
+ */
+async function requireGitAllowed(
+	event: Parameters<typeof recordCodeAudit>[0],
+	device: CodeDevice,
+	deviceId: string,
+	workspaceId: string,
+	write: boolean
+): Promise<void> {
+	if (write) await requireFileWriteAllowed(event, device, deviceId, workspaceId);
+	else {
+		if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
+		if (device.policy?.files === "off") {
+			error(
+				403,
+				"This machine was enrolled with --no-files: re-enroll it without that flag to use git here."
+			);
+		}
+	}
+	if (device.machine?.capabilities.git !== true) {
+		await recordCodeAudit(event, { action: "git.refused", deviceId, workspaceId });
+		error(403, "galopin on this computer cannot show git yet: update it to use git here.");
+	}
+}
+
+const gitPathsSchema = z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(2000) });
+const gitCommitSchema = z.object({
+	message: z
+		.string()
+		.min(1)
+		.max(16 * 1024),
+});
+const gitBranchSchema = z.object({
+	action: z.enum(["create", "switch"]),
+	name: z.string().min(1).max(255),
+});
+
 function toSubagent(session: Session): CodeSubagent {
 	const status: CodeSubagent["status"] =
 		session.status === "error"
@@ -544,6 +595,36 @@ export const GET: RequestHandler = async (event) => {
 	// The read-only file explorer (ADR 0090, PROTOCOL.md §9): machine ops,
 	// behind the deployment switch and the machine's own policy (checked
 	// here first, and again by galopin), confined to the workspace there.
+	const gitGet = new RegExp(`^v1/workspaces/(${ID})/git/(status|diff|branches)$`).exec(path);
+	if (gitGet) {
+		const workspaceId = decodeURIComponent(gitGet[1]);
+		await requireGitAllowed(event, device, deviceId, workspaceId, false);
+		const noStore = { headers: { "Cache-Control": "private, no-store" } };
+		switch (gitGet[2]) {
+			case "status":
+				return superjsonResponse(await callOp(() => link.gitStatus({ workspaceId })), noStore);
+			case "branches":
+				return superjsonResponse(
+					await callOp(() => link.gitBranch({ workspaceId, action: "list" })),
+					noStore
+				);
+			default: {
+				const relPath = event.url.searchParams.get("path") ?? "";
+				if (!relPath || relPath.length > 4096) error(400, "Expected ?path=.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.gitDiff({
+							workspaceId,
+							path: relPath,
+							staged: event.url.searchParams.get("staged") === "true",
+						})
+					),
+					noStore
+				);
+			}
+		}
+	}
+
 	const filesMatch = new RegExp(
 		`^v1/workspaces/(${ID})/files(?:/(stat|content|raw|status|download|zip|find|grep))?$`
 	).exec(path);
@@ -1501,6 +1582,76 @@ export const POST: RequestHandler = async (event) => {
 			await audit(err.code);
 			if (err.code === "conflict") {
 				return superjsonResponse({ code: "conflict", message: err.message }, { status: 409 });
+			}
+			return callOp(() => Promise.reject(err));
+		}
+	}
+
+	// The git panel's writes (§9.3, ADR 0135). The audit row names the op and
+	// the outcome, never a path, a message or a diff.
+	const gitPost = new RegExp(`^v1/workspaces/(${ID})/git/(stage|unstage|commit|branch)$`).exec(
+		path
+	);
+	if (gitPost) {
+		const workspaceId = decodeURIComponent(gitPost[1]);
+		const op = gitPost[2];
+		await requireGitAllowed(event, device, deviceId, workspaceId, true);
+		const schema =
+			op === "commit" ? gitCommitSchema : op === "branch" ? gitBranchSchema : gitPathsSchema;
+		const parsed = schema.safeParse(body);
+		if (!parsed.success) {
+			error(
+				400,
+				op === "commit"
+					? "Expected { message }."
+					: op === "branch"
+						? "Expected { action: create|switch, name }."
+						: "Expected { paths }."
+			);
+		}
+		const audit = (outcome: string) =>
+			recordCodeAudit(event, { action: `git.${op}`, deviceId, workspaceId, outcome });
+		const noStore = { headers: { "Cache-Control": "private, no-store" } };
+		try {
+			let result: unknown;
+			if (op === "stage") {
+				result = await link.gitStage({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitPathsSchema>),
+				});
+			} else if (op === "unstage") {
+				result = await link.gitUnstage({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitPathsSchema>),
+				});
+			} else if (op === "commit") {
+				result = await link.gitCommit({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitCommitSchema>),
+				});
+			} else {
+				result = await link.gitBranch({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitBranchSchema>),
+				});
+			}
+			await audit("ok");
+			return superjsonResponse(result, noStore);
+		} catch (err) {
+			if (!(err instanceof OpError)) throw err;
+			await audit(err.code);
+			// A hook that failed or timed out: its output goes to the panel with the message.
+			const output = err.details?.output;
+			if (op === "commit" && typeof output === "string") {
+				return superjsonResponse(
+					{
+						code: err.code,
+						message: err.message,
+						reason: err.details?.reason === "timeout" ? "timeout" : "failed",
+						output,
+					},
+					{ status: 400, headers: { "Cache-Control": "private, no-store" } }
+				);
 			}
 			return callOp(() => Promise.reject(err));
 		}

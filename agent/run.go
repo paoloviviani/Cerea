@@ -610,7 +610,7 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{
 		// fileWrite: this build implements files.write; whether the owner
 		// allows it is the policy's fileWrite, reported separately.
-		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "folderDownload": true, "terminal": terminal.Supported,
+		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "folderDownload": true, "terminal": terminal.Supported,
 		// Delegate profiles (PROTOCOL.md §6): the profiles.list/set ops, with
 		// the agent tools they are for.
 		"delegateProfiles": caps.AgentTools && pol.AgentToolsAllowed(),
@@ -987,7 +987,7 @@ func buildConnectorsHello(pol policy.Policy) link.Hello {
 	h := buildHelloBase(pol)
 	h.Backends = []link.BackendInfo{}
 	h.Machine = link.MachineInfo{Mode: "connectors", Capabilities: map[string]bool{
-		"files": false, "fileSearch": false, "fileWatch": false, "fileWrite": false,
+		"files": false, "fileSearch": false, "fileWatch": false, "fileWrite": false, "git": false,
 		"terminal": false, "delegateProfiles": false, "mcp": true,
 	}}
 	h.Policy.Files = policy.FilesOff

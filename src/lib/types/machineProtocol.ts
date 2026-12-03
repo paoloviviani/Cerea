@@ -149,6 +149,8 @@ export interface Machine {
 		fileSearch?: boolean;
 		fileWatch?: boolean;
 		fileWrite?: boolean;
+		/** `git.*` work (§9.3, ADR 0135): the small git panel. Absent reads false. */
+		git?: boolean;
 		/** `files.upload.*` work (§9.3): chunked upload of any file, up to 200 MiB. */
 		fileUpload?: boolean;
 		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
@@ -822,6 +824,12 @@ export const OP_NAMES = [
 	"files.grep",
 	"files.watch",
 	"files.unwatch",
+	"git.status",
+	"git.diff",
+	"git.stage",
+	"git.unstage",
+	"git.commit",
+	"git.branch",
 	"files.write",
 	"files.delete",
 	"files.upload.begin",
@@ -960,6 +968,8 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "machine.upgrade") return 60_000;
 	// A search runs 5 s machine-side (§9.3); Cerea gives it 10 s.
 	if (op === "files.find" || op === "files.grep") return 10_000;
+	// A commit runs the repository's hooks, which galopin stops after 120 s (§9.3).
+	if (op === "git.commit") return 130_000;
 	if (op === "coord.read" || op === "coord.send" || op === "coord.spawn") return 20_000;
 	return 15_000;
 }
@@ -1422,6 +1432,40 @@ export interface FilesGrepResult {
 export interface FilesWatchResult {
 	watchId: string;
 	ttlSeconds: number;
+}
+
+/** git.status (§9.3, ADR 0135): files.status's shape for a work tree, denied files left out. */
+export interface GitStatusResult {
+	branch: string;
+	head?: string;
+	detached: boolean;
+	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
+	truncated: boolean;
+}
+
+/** git.diff: the two sides of one file as text, for a side-by-side view. */
+export interface GitDiffResult {
+	path: string;
+	base: string;
+	current: string;
+	staged: boolean;
+	binary: boolean;
+	newFile: boolean;
+	deleted: boolean;
+	baseName: "index" | "HEAD";
+}
+
+export interface GitBranchResult {
+	current: string;
+	detached: boolean;
+	branches: Array<{ name: string; current: boolean }>;
+}
+
+export interface GitCommitResult {
+	commit: string;
+	summary: string;
+	/** What the repository's hooks printed, when they printed anything. */
+	output?: string;
 }
 
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------

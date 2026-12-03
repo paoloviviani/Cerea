@@ -103,6 +103,12 @@ func (a *auditLogger) fileDelete(workspace, path, outcome string) {
 	a.write(map[string]any{"action": "files.delete", "workspace": workspace, "path": path, "outcome": outcome})
 }
 
+// gitOp records one git panel write: the workspace, the op and how it ended.
+// Never a path, a commit message or a diff.
+func (a *auditLogger) gitOp(workspace, op, outcome string) {
+	a.write(map[string]any{"action": op, "workspace": workspace, "outcome": outcome})
+}
+
 // fileUpload records one files.upload: the workspace, the folder and name,
 // the size and how it ended. Never a byte of the content.
 func (a *auditLogger) fileUpload(workspace, dir, name string, size int, outcome string) {

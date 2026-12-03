@@ -54,6 +54,7 @@
 				"fileSearch": true,
 				"fileWatch": true,
 				"fileWrite": true,
+				"git": true,
 				"fileUpload": true,
 				"fileDownload": true,
 				"fileDelete": true,

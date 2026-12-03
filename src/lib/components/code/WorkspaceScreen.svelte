@@ -38,6 +38,7 @@
 		fileUploadAllowed,
 		fileSearchAllowed,
 		fileWatchAllowed,
+		gitAllowed,
 	} from "$lib/utils/codeFiles";
 	import { formatCompactAge } from "$lib/utils/relativeTime";
 	import * as s from "$lib/components/overlay/styles";
@@ -172,7 +173,7 @@
 		/>
 	</div>
 
-	<div class="pointer-events-none flex min-h-0 flex-1">
+	<div class="pointer-events-none relative flex min-h-0 flex-1">
 		<div
 			class="pointer-events-auto scrollbar-custom min-w-0 flex-1 overflow-y-auto px-4 pt-2 pb-6"
 			data-testid="workspace-body"
@@ -266,7 +267,7 @@
 		</div>
 
 		{#if workspace && sidePane.open && sidePane.view === "files" && filesOffered}
-			<SidePane label={m["code.workspace.files_label"]()} title={m["code.view.files"]()}>
+			<SidePane label={m["code.workspace.files_label"]()} title={m["code.view.files"]()} expandable>
 				<CodeFiles
 					{deviceId}
 					{workspaceId}
@@ -277,6 +278,7 @@
 					uploadable={fileUploadAllowed(saveBlocked, device)}
 					searchable={fileSearchAllowed(device)}
 					watchable={fileWatchAllowed(device)}
+					gitCapable={gitAllowed(device)}
 				/>
 			</SidePane>
 		{:else if workspace && sidePane.open && sidePane.view === "terminal" && terminalOffered}

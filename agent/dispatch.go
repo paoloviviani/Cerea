@@ -272,6 +272,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opFilesWrite(args)
 	case "files.delete":
 		return mc.opFilesDelete(args)
+	case "git.status", "git.diff", "git.stage", "git.unstage", "git.commit", "git.branch":
+		return mc.opGit(ctx, op, args)
 	case "files.upload.begin", "files.upload.chunk", "files.upload.commit", "files.upload.abort":
 		return mc.opFilesUpload(op, args)
 	case "files.zip.begin", "files.zip.read", "files.zip.abort":
@@ -2013,6 +2015,73 @@ func (mc *machine) opFilesDelete(args json.RawMessage) (any, *link.OpError) {
 	return map[string]any{}, nil
 }
 
+// opGit answers the small git panel's ops (PROTOCOL.md §9.3 git.*, ADR 0135).
+// Reads (status, diff, the branch list) need the files policy; anything that
+// changes the repository (stage, unstage, commit, branch create and switch)
+// is a write like files.write and needs fileWrite as well. Every write is one
+// audit line: the op and the outcome, never a path, a message or a diff.
+func (mc *machine) opGit(ctx context.Context, op string, args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		WorkspaceID string   `json:"workspaceId"`
+		Path        string   `json:"path"`
+		Paths       []string `json:"paths"`
+		Staged      bool     `json:"staged"`
+		Message     string   `json:"message"`
+		Action      string   `json:"action"`
+		Name        string   `json:"name"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	write := op == "git.stage" || op == "git.unstage" || op == "git.commit" ||
+		(op == "git.branch" && (a.Action == "create" || a.Action == "switch"))
+	if !mc.pol.FilesAllowed() {
+		mc.audit.refusal(op, "files off by machine policy")
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to use git here")
+	}
+	if write && !mc.pol.FileWriteAllowed() {
+		mc.audit.refusal(op, "file write denied by machine policy")
+		return nil, opErrf("forbidden", "file saving is off on this machine: run `galopin policy set --allow-file-write` (or re-enroll without --no-file-write) to change the repository here")
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	var (
+		res any
+		err error
+	)
+	switch op {
+	case "git.status":
+		res, err = mc.files.GitStatus(ctx, w.Path)
+	case "git.diff":
+		res, err = mc.files.GitDiff(ctx, w.Path, a.Path, a.Staged)
+	case "git.stage":
+		if err = mc.files.GitStage(ctx, w.Path, a.Paths); err == nil {
+			res = map[string]any{}
+		}
+	case "git.unstage":
+		if err = mc.files.GitUnstage(ctx, w.Path, a.Paths); err == nil {
+			res = map[string]any{}
+		}
+	case "git.commit":
+		res, err = mc.files.GitCommit(ctx, w.Path, a.Message)
+	case "git.branch":
+		res, err = mc.files.GitBranch(ctx, w.Path, a.Action, a.Name)
+	}
+	if err != nil {
+		operr := filesErr(err)
+		if write {
+			mc.audit.gitOp(w.ID, op, operr.Code)
+		}
+		return nil, operr
+	}
+	if write {
+		mc.audit.gitOp(w.ID, op, "ok")
+	}
+	return res, nil
+}
+
 // opFilesUpload answers the chunked upload's ops (PROTOCOL.md §9.3):
 // files.upload.begin / .chunk / .commit / .abort. Behind the same gates as
 // files.write (files on, fileWrite on), with the same confinement and deny
@@ -2125,6 +2194,14 @@ func (mc *machine) opFilesZip(op string, args json.RawMessage) (any, *link.OpErr
 }
 
 func filesErr(err error) *link.OpError {
+	var hook *files.HookError
+	if errors.As(err, &hook) {
+		reason := "failed"
+		if hook.Timeout {
+			reason = "timeout"
+		}
+		return &link.OpError{Code: "invalid", Message: hook.Message, Details: map[string]any{"reason": reason, "output": hook.Output}}
+	}
 	var conflict *files.ConflictError
 	if errors.As(err, &conflict) {
 		return &link.OpError{

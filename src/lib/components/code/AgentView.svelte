@@ -62,6 +62,7 @@
 		fileUploadAllowed,
 		fileSearchAllowed,
 		fileWatchAllowed,
+		gitAllowed,
 	} from "$lib/utils/codeFiles";
 	import { forkableMessageIds } from "$lib/utils/codeFork";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
@@ -1631,7 +1632,7 @@
 	     composer, and the prompt box read as locked while the rest stayed
 	     responsive. The column re-enables pointer events itself; the side
 	     pane renders above and is not affected. -->
-	<div class="pointer-events-none flex min-h-0 flex-1">
+	<div class="pointer-events-none relative flex min-h-0 flex-1">
 		<ChatMessageColumn
 			{messages}
 			{loading}
@@ -1763,7 +1764,7 @@
 				<CodeTasks plan={latestTasks} />
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "diff"}
-			<SidePane label={m["code.view.changes_label"]()} title={m["code.view.changes"]()}>
+			<SidePane label={m["code.view.changes_label"]()} title={m["code.view.changes"]()} expandable>
 				{#snippet actions()}
 					<button
 						type="button"
@@ -1790,7 +1791,7 @@
 				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "files" && filesOffered && (workspace?.id ?? workspaceId)}
-			<SidePane label={m["code.view.files_label"]()} title={m["code.view.files"]()}>
+			<SidePane label={m["code.view.files_label"]()} title={m["code.view.files"]()} expandable>
 				<CodeFiles
 					{deviceId}
 					workspaceId={(workspace?.id ?? workspaceId) as string}
@@ -1808,6 +1809,7 @@
 					)}
 					searchable={fileSearchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 					watchable={fileWatchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
+					gitCapable={gitAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "terminal" && terminalOffered && !terminalVetoed && (workspace?.id ?? workspaceId)}
