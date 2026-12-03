@@ -7,8 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **Fix: the chat no longer starts before the sandbox manager answers (C200).** The `chat` service waits for a healthy
-  `sandbox-manager` when the `sandbox` profile is on (`depends_on` with `required: false`, so it is skipped when SANDBOX is
+- **Fix: the chat no longer starts before the sandbox manager answers (C200).** The `chat` service starts after the
+  `sandbox-manager` container (`service_started`, never gated on its health) when the `sandbox` profile is on (`depends_on` with `required: false`, so it is skipped when SANDBOX is
   off or remote). If the manager is still not answering at start, the chat keeps probing in the background (1 s doubling to
   30 s, for five minutes) and switches `execute_code` to the server as soon as it answers, so an upgrade no longer needs a chat
   restart. The cloud manager's start-up check retries the same way. The start-up log says "waiting for the sandbox manager"

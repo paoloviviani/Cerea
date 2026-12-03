@@ -686,10 +686,11 @@ services:
       authelia:
         condition: service_healthy
         required: false
-      # A local sandbox manager starts first, so the chat's start-up probe finds it (C200). Absent
-      # when the `sandbox` profile is off (SANDBOX off or remote): `required: false` skips it then.
+      # A local sandbox manager is started first, to order the start (C200); the chat does not wait
+      # for it to be healthy (an unhealthy manager must not hold the chat back: it re-probes and
+      # falls back to the browser). Absent when the `sandbox` profile is off: `required: false`.
       sandbox-manager:
-        condition: service_healthy
+        condition: service_started
         required: false
 
   # The document service (ADR 0103): precise edits of Word, Excel and

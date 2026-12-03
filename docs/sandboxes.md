@@ -32,7 +32,7 @@ local manager on some starts: it then keeps asking the manager in the background
 every 30 s, for five minutes) and switches to the server the moment it answers, logging
 `[sandbox] the manager is answering now`, with no request and no restart needed. At start it logs
 `waiting for the sandbox manager` first and the decision once the first answer is in. The kit's chat
-service also waits for a local manager to be healthy before it starts. A call whose sandbox cannot be
+service is also started after a local manager's container (not gated on its health). A call whose sandbox cannot be
 leased is handed to the browser too, before any code has run. After the code has started there is
 no fallback: a failure is reported as the run's error.
 

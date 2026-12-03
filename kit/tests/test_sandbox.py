@@ -312,8 +312,9 @@ class ComposeRules(unittest.TestCase):
         chat = service(COMPOSE, "chat")
         self.assertRegex(
             chat,
-            r"sandbox-manager:\n\s+condition: service_healthy\n\s+required: false",
+            r"sandbox-manager:\n\s+condition: service_started\n\s+required: false",
         )
+        self.assertNotRegex(chat, r"sandbox-manager:\n\s+condition: service_healthy")
 
     def test_the_networks(self):
         self.assertEqual(re.search(r"networks: \[(.*)\]", service(COMPOSE, "sandbox-socket-proxy")).group(1), "sandbox-docker")
