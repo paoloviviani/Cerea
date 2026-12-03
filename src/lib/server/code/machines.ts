@@ -60,6 +60,13 @@ import {
 	type FilesListResult,
 	type FilesReadResult,
 	type FilesStatusResult,
+	type FilesFindResult,
+	type FilesGrepResult,
+	type FilesWatchResult,
+	type GitStatusResult,
+	type GitDiffResult,
+	type GitBranchResult,
+	type GitCommitResult,
 	type Terminal,
 	type TerminalAttachResult,
 	type Notice,
@@ -129,6 +136,10 @@ interface ConnectionState {
 	 * .state. Lossy and unsequenced by design — a listener that might have
 	 * missed one re-queries `terminal.list`. */
 	terminalNoticeListeners: Map<string, Set<(notice: Notice) => void>>;
+	/** `files.changed` notices, per workspace (§9.5): the file explorer's live
+	 * refresh. Lossy like every notice; a listener that might have missed one
+	 * re-lists what it shows. */
+	workspaceNoticeListeners: Map<string, Set<(notice: Notice) => void>>;
 	/** `hello.machine.mode` (§10.2): a connectors machine runs no coding agent. */
 	mode: MachineMode;
 	/** `hello.machine.capabilities`: what this build can do (relayed coordination among it). */
@@ -696,6 +707,12 @@ export class MachineLink {
 	sessionDiff(args: { sessionId: string }): Promise<{ files: FileDiff[] }> {
 		return this.call("session.diff", args);
 	}
+	/** What the agent changed in one turn (§6 session.changes); capability
+	 * `sessionChanges`, anything else answers `unsupported`. The raw answer: the route
+	 * parses it with `sessionChangesResultSchema`. */
+	sessionChanges(args: { sessionId: string; messageId?: string }): Promise<unknown> {
+		return this.call("session.changes", args);
+	}
 	sessionChildren(args: { sessionId: string }): Promise<{ sessions: Session[] }> {
 		return this.call("session.children", args);
 	}
@@ -722,6 +739,60 @@ export class MachineLink {
 	filesStatus(args: { workspaceId: string }): Promise<FilesStatusResult> {
 		return this.call("files.status", args);
 	}
+	/** Quick open (§9.3, ADR 0135). Capability `fileSearch`. */
+	filesFind(args: {
+		workspaceId: string;
+		query: string;
+		limit?: number;
+	}): Promise<FilesFindResult> {
+		return this.call("files.find", args);
+	}
+	/** Search in files (§9.3, ADR 0135). Capability `fileSearch`. */
+	filesGrep(args: {
+		workspaceId: string;
+		pattern: string;
+		regex?: boolean;
+		caseSensitive?: boolean;
+		glob?: string;
+		limit?: number;
+	}): Promise<FilesGrepResult> {
+		return this.call("files.grep", args);
+	}
+	/** A 60 s lease on the folders of `paths`; pass `watchId` to renew. Capability `fileWatch`. */
+	filesWatch(args: {
+		workspaceId: string;
+		paths: string[];
+		watchId?: string;
+	}): Promise<FilesWatchResult> {
+		return this.call("files.watch", args);
+	}
+	filesUnwatch(args: { watchId: string }): Promise<Record<string, never>> {
+		return this.call("files.unwatch", args);
+	}
+	/** The small git panel (§9.3, ADR 0135). Capability `git`. Reads need `files`;
+	 * stage, unstage, commit and branch create/switch need `fileWrite` too. */
+	gitStatus(args: { workspaceId: string }): Promise<GitStatusResult> {
+		return this.call("git.status", args);
+	}
+	gitDiff(args: { workspaceId: string; path: string; staged?: boolean }): Promise<GitDiffResult> {
+		return this.call("git.diff", args);
+	}
+	gitStage(args: { workspaceId: string; paths: string[] }): Promise<Record<string, never>> {
+		return this.call("git.stage", args);
+	}
+	gitUnstage(args: { workspaceId: string; paths: string[] }): Promise<Record<string, never>> {
+		return this.call("git.unstage", args);
+	}
+	gitCommit(args: { workspaceId: string; message: string }): Promise<GitCommitResult> {
+		return this.call("git.commit", args);
+	}
+	gitBranch(args: {
+		workspaceId: string;
+		action?: "list" | "create" | "switch";
+		name?: string;
+	}): Promise<GitBranchResult> {
+		return this.call("git.branch", args);
+	}
 	/** The editor's save (§9.3): atomic, at most 1 MiB, and only while the file
 	 * is still at `baseRevision` (`null`: must not exist yet). A mismatch is a
 	 * `conflict` whose `details.revision` is what is on disk now. */
@@ -733,6 +804,10 @@ export class MachineLink {
 		baseRevision: string | null;
 	}): Promise<{ entry: FileEntry }> {
 		return this.call("files.write", args);
+	}
+	/** The change review's delete of one file (§9.3 files.delete), against its revision. */
+	filesDelete(args: { workspaceId: string; path: string; baseRevision: string }): Promise<unknown> {
+		return this.call("files.delete", args);
 	}
 	/** The file browser's download (§9.3): up to 1 MiB of raw bytes of any file
 	 * from `offset`, as base64 in `content`; `size` is the whole file (refused
@@ -1063,6 +1138,27 @@ export function subscribeTerminalNotices(
 	};
 }
 
+/** Watchers of one workspace's `files.changed` notices (§9.5). They live with
+ * the connection: when the machine link drops they are gone, and the caller
+ * learns it from `subscribeDeviceConnection`. */
+export function subscribeWorkspaceNotices(
+	deviceId: string,
+	workspaceId: string,
+	listener: (notice: Notice) => void
+): () => void {
+	const state = registry.get(deviceId);
+	if (!state) return () => {};
+	let set = state.workspaceNoticeListeners.get(workspaceId);
+	if (!set) {
+		set = new Set();
+		state.workspaceNoticeListeners.set(workspaceId, set);
+	}
+	set.add(listener);
+	return () => {
+		set?.delete(listener);
+	};
+}
+
 /** Relays browser keystrokes to the machine on `channel` (§9.2, C→M
  * term.input). `offset` is always 0 on input frames per the wire format.
  * Returns false if the machine is offline or the send failed — the caller
@@ -1273,11 +1369,15 @@ export function acceptMachineConnection(
 			}
 			case "notice": {
 				// Machine-level and lossy (§9.5): no epoch or seq, no replay.
-				// Only terminal-scoped notices have a listener today (files.*
-				// live-watch notices are F3, not yet wired to anything).
+				// Terminal-scoped notices go to the terminal's watchers, workspace-
+				// scoped ones (files.changed, ADR 0135) to the file explorer's.
 				const terminalId = frame.scope.terminalId;
-				if (!terminalId) return;
-				const listeners = state.terminalNoticeListeners.get(terminalId);
+				const workspaceId = frame.scope.workspaceId;
+				const listeners = terminalId
+					? state.terminalNoticeListeners.get(terminalId)
+					: workspaceId
+						? state.workspaceNoticeListeners.get(workspaceId)
+						: undefined;
 				if (!listeners) return;
 				for (const listener of listeners) listener(frame.event);
 				return;
@@ -1511,6 +1611,7 @@ async function onHello(
 		rootListeners,
 		terminalChannels: new Map(),
 		terminalNoticeListeners: new Map(),
+		workspaceNoticeListeners: new Map(),
 		mode: machineMode(hello.machine),
 		machineCapabilities: hello.machine?.capabilities ?? {},
 		mcpChannels: new Map(),

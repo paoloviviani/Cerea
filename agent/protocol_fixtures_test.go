@@ -21,6 +21,7 @@ import (
 	"galopin/internal/policy"
 	"galopin/internal/protofix"
 	"galopin/internal/terminal"
+	"galopin/internal/turnchanges"
 	"galopin/internal/workspaces"
 )
 
@@ -620,6 +621,15 @@ func resultTarget(op string) any {
 		return &struct {
 			Files []backend.FileDiff `json:"files"`
 		}{}
+	case "session.changes":
+		return &struct {
+			Source    string               `json:"source"`
+			Scope     string               `json:"scope"`
+			Since     int64                `json:"since"`
+			Running   bool                 `json:"running"`
+			Files     []turnchanges.Change `json:"files"`
+			Truncated bool                 `json:"truncated,omitempty"`
+		}{}
 	case "session.attachment":
 		return &struct {
 			Mime string `json:"mime"`
@@ -658,7 +668,7 @@ func resultTarget(op string) any {
 		return &struct {
 			Received int64 `json:"received"`
 		}{}
-	case "files.upload.abort", "files.zip.abort":
+	case "files.upload.abort", "files.zip.abort", "files.delete":
 		return &struct{}{}
 	case "files.zip.begin":
 		return &files.ZipInfo{}
@@ -668,6 +678,24 @@ func resultTarget(op string) any {
 		return &files.ReadResult{}
 	case "files.status":
 		return &files.StatusResult{}
+	case "files.find":
+		return &files.FindResult{}
+	case "files.grep":
+		return &files.GrepResult{}
+	case "files.watch":
+		return &files.WatchResult{}
+	case "git.status":
+		return &files.GitStatusResult{}
+	case "git.diff":
+		return &files.GitDiffResult{}
+	case "git.stage", "git.unstage":
+		return &struct{}{}
+	case "git.commit":
+		return &files.GitCommitResult{}
+	case "git.branch":
+		return &files.GitBranchResult{}
+	case "files.unwatch":
+		return &struct{}{}
 	case "terminal.list":
 		return &struct {
 			Terminals []terminal.Snapshot `json:"terminals"`
@@ -807,8 +835,8 @@ func checkNotice(t *testing.T, f protofix.Fixture) {
 	}
 	_ = json.Unmarshal(n.Event, &kind)
 	if kind.Kind == "files.changed" {
-		// The watcher that would send it is not built (PROTOCOL.md §9.3
-		// files.watch); the shape is pinned here and in Cerea's schema.
+		// Sent by the watcher behind files.watch (internal/files/watch.go,
+		// via machine.filesChanged); the shape is pinned here and in Cerea's schema.
 		var c struct {
 			Kind     string   `json:"kind"`
 			Paths    []string `json:"paths"`
@@ -1007,6 +1035,9 @@ func (b *fxStubBackend) Subscribe(context.Context) (<-chan backend.BackendEvent,
 // real git repo to branch from.
 var reqExceptions = map[string]string{
 	"ops/workspace.create.req.worktree.json": "needs a real git repository to branch from",
+	"ops/git.status.req.json":                "the rig's workspace is a plain folder: the git ops refuse it by design (git_dispatch_test.go runs them on real repositories)",
+	"ops/git.diff.req.json":                  "same: a plain folder is no repository",
+	"ops/git.branch.req.json":                "same: a plain folder is no repository",
 	"ops/workspace.archive.req.json":         "removeWorktree on a plain directory is refused by design (the rig's workspace is no worktree)",
 }
 

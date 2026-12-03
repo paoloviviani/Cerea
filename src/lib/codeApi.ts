@@ -14,9 +14,15 @@
 
 import type {
 	FileEntry,
+	FilesFindResult,
+	FilesGrepResult,
 	FilesListResult,
 	FilesReadResult,
 	FilesStatusResult,
+	GitBranchResult,
+	GitCommitResult,
+	GitDiffResult,
+	GitStatusResult,
 	PendingPermission,
 	PendingQuestion,
 	PermissionMode,
@@ -41,6 +47,7 @@ import type {
 	CodeCommand,
 	CodeDirectory,
 	CodeFileChange,
+	CodeChanges,
 	CodeProviderMode,
 	CodeProviderModel,
 	CodeSubagent,
@@ -577,6 +584,188 @@ export async function workspaceFileStatus(
 	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/status", {})));
 }
 
+/** One file's entry (its `revision` among it): what the editor compares to
+ * learn whether a file changed on disk without reading it. */
+export async function statWorkspaceFile(
+	deviceId: string,
+	workspaceId: string,
+	path: string
+): Promise<{ entry: FileEntry }> {
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/stat", { path })));
+}
+
+/** Quick open (files.find, ADR 0135): paths best match first. A galopin that
+ * predates `fileSearch` answers 403 (`CodeApiError.status`). */
+export async function findWorkspaceFiles(
+	deviceId: string,
+	workspaceId: string,
+	query: string,
+	signal?: AbortSignal
+): Promise<FilesFindResult> {
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/find", { q: query }), { signal }));
+}
+
+export interface GrepOptions {
+	regex?: boolean;
+	caseSensitive?: boolean;
+	/** Only files matching this glob ("*.ts", "src/**"). */
+	glob?: string;
+}
+
+/** Search in files (files.grep, ADR 0135): matching lines, in path order. */
+export async function grepWorkspaceFiles(
+	deviceId: string,
+	workspaceId: string,
+	query: string,
+	options: GrepOptions = {},
+	signal?: AbortSignal
+): Promise<FilesGrepResult> {
+	const params: Record<string, string> = { q: query };
+	if (options.regex) params.regex = "true";
+	if (options.caseSensitive) params.case = "true";
+	if (options.glob) params.glob = options.glob;
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/grep", params), { signal }));
+}
+
+/** The live-refresh stream (ADR 0135): server-sent `changed` events naming
+ * the paths that changed under the folders of `paths`. Not `filesUrl`: its
+ * own route, since it is a stream, not a request. */
+export function workspaceFilesEventsUrl(
+	deviceId: string,
+	workspaceId: string,
+	paths: string[]
+): string {
+	const query = new URLSearchParams({ device: deviceId });
+	for (const p of paths) query.append("path", p);
+	return `${root()}/workspaces/${encodeURIComponent(workspaceId)}/files-events?${query}`;
+}
+
+/** Deletes a file against the revision read (files.delete, §9.3): the change review's revert of a
+ * file the agent created. A changed or missing file is a FileConflictError and nothing is removed. */
+export async function deleteWorkspaceFile(
+	deviceId: string,
+	workspaceId: string,
+	path: string,
+	baseRevision: string
+): Promise<void> {
+	const response = await fetch(filesUrl(deviceId, workspaceId, "/delete", {}), {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ path, baseRevision }),
+	});
+	if (response.status === 409) {
+		throw new FileConflictError("The file changed on disk.", null);
+	}
+	await unwrap(response);
+}
+
+// -- The small git panel (git.*, §9.3, ADR 0135) ----------------------------------
+
+function gitUrl(
+	deviceId: string,
+	workspaceId: string,
+	sub: string,
+	params: Record<string, string> = {}
+) {
+	const query = new URLSearchParams({ device: deviceId, ...params });
+	return `${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/git/${sub}?${query}`;
+}
+
+async function gitPost<T>(url: string, body: unknown): Promise<T> {
+	return unwrap(
+		await fetch(url, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		})
+	);
+}
+
+/** Changed, staged and untracked files plus the branch. A folder that is not a
+ * git repository answers 400 with a plain message; a galopin without the `git`
+ * capability answers 403 (`CodeApiError.status`). */
+export async function gitStatus(deviceId: string, workspaceId: string): Promise<GitStatusResult> {
+	return unwrap(await fetch(gitUrl(deviceId, workspaceId, "status")));
+}
+
+/** The two sides of one file as text: the index against the working file, or
+ * (`staged`) HEAD against the index. */
+export async function gitDiff(
+	deviceId: string,
+	workspaceId: string,
+	path: string,
+	staged: boolean
+): Promise<GitDiffResult> {
+	return unwrap(
+		await fetch(gitUrl(deviceId, workspaceId, "diff", { path, staged: String(staged) }))
+	);
+}
+
+export async function gitBranches(deviceId: string, workspaceId: string): Promise<GitBranchResult> {
+	return unwrap(await fetch(gitUrl(deviceId, workspaceId, "branches")));
+}
+
+export async function gitStage(deviceId: string, workspaceId: string, paths: string[]) {
+	return gitPost<Record<string, never>>(gitUrl(deviceId, workspaceId, "stage"), { paths });
+}
+
+export async function gitUnstage(deviceId: string, workspaceId: string, paths: string[]) {
+	return gitPost<Record<string, never>>(gitUrl(deviceId, workspaceId, "unstage"), { paths });
+}
+
+/** A commit that did not happen because a hook failed or ran too long:
+ * `output` is the end of what git and the hooks printed. */
+export class GitCommitError extends Error {
+	constructor(
+		message: string,
+		readonly reason: "failed" | "timeout",
+		readonly output: string
+	) {
+		super(message);
+		this.name = "GitCommitError";
+	}
+}
+
+/** Commits what is staged; the repository's hooks run (a failing one throws a `GitCommitError`). */
+export async function gitCommit(
+	deviceId: string,
+	workspaceId: string,
+	message: string
+): Promise<GitCommitResult> {
+	const response = await fetch(gitUrl(deviceId, workspaceId, "commit"), {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ message }),
+	});
+	if (response.status === 400) {
+		const text = await response.clone().text();
+		try {
+			const body = superjson.parse<{ message?: string; reason?: string; output?: string }>(text);
+			if (body && typeof body.output === "string") {
+				throw new GitCommitError(
+					body.message ?? "The commit did not happen.",
+					body.reason === "timeout" ? "timeout" : "failed",
+					body.output
+				);
+			}
+		} catch (err) {
+			if (err instanceof GitCommitError) throw err;
+			/* not ours: the generic error below */
+		}
+	}
+	return unwrap(response);
+}
+
+/** Creates a branch from HEAD and switches to it, or switches to an existing one. */
+export async function gitSwitchBranch(
+	deviceId: string,
+	workspaceId: string,
+	action: "create" | "switch",
+	name: string
+): Promise<GitBranchResult> {
+	return gitPost(gitUrl(deviceId, workspaceId, "branch"), { action, name });
+}
+
 /** An image served as itself (raster types only, sandboxed). */
 export function workspaceFileRawUrl(deviceId: string, workspaceId: string, path: string): string {
 	return filesUrl(deviceId, workspaceId, "/raw", { path });
@@ -599,6 +788,62 @@ export async function getAgentDiff(
 	return unwrap(
 		await fetch(
 			`${root()}/v1/agents/${encodeURIComponent(agentId)}/diff?device=${encodeURIComponent(deviceId)}`
+		)
+	);
+}
+
+/** One file's Keep/Revert marks (stored per user by Cerea, so they follow the user). */
+export interface CodeReviewMark {
+	pair: string;
+	kept: boolean;
+	deleted: boolean;
+	keptHunks: string[];
+	reverted: string[];
+}
+
+/** The marks of one reviewed turn ("session" for the whole session), by file path. */
+export async function getReviewMarks(
+	deviceId: string,
+	agentId: string,
+	turn: string
+): Promise<{ marks: Record<string, CodeReviewMark> }> {
+	return unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}&turn=${encodeURIComponent(turn)}`
+		)
+	);
+}
+
+export async function saveReviewMark(
+	deviceId: string,
+	agentId: string,
+	turn: string,
+	path: string,
+	mark: CodeReviewMark
+): Promise<void> {
+	await unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ turn, path, ...mark }),
+			}
+		)
+	);
+}
+
+/** What the agent changed in one turn (the turn holding `messageId`), or, with none, since the
+ * machine first saw the session. */
+export async function getAgentChanges(
+	deviceId: string,
+	agentId: string,
+	messageId?: string
+): Promise<CodeChanges> {
+	const q = messageId ? `&messageId=${encodeURIComponent(messageId)}` : "";
+	return unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/changes?device=${encodeURIComponent(deviceId)}${q}`
 		)
 	);
 }

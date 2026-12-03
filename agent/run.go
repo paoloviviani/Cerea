@@ -447,6 +447,8 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	// process group, SIGKILL 5s later if it hasn't gone, and this blocks
 	// (bounded) until every one of them has actually exited, so a caller
 	// that waits for run to return knows the process groups are gone too.
+	mc.watcher.DropAll()
+	mc.turns().Close() // the turn snapshots' temporary indexes
 	mc.terminals.CloseAll(false)
 	closeCtx, cancelClose := context.WithTimeout(context.Background(), 6*time.Second)
 	_ = mc.terminals.WaitAllClosed(closeCtx)
@@ -608,7 +610,7 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{
 		// fileWrite: this build implements files.write; whether the owner
 		// allows it is the policy's fileWrite, reported separately.
-		"files": true, "fileSearch": false, "fileWatch": false, "fileWrite": true, "fileUpload": true, "fileDownload": true, "folderDownload": true, "terminal": terminal.Supported,
+		"files": true, "fileSearch": true, "fileWatch": true, "fileWrite": true, "git": true, "fileUpload": true, "fileDownload": true, "fileDelete": true, "folderDownload": true, "terminal": terminal.Supported,
 		// Delegate profiles (PROTOCOL.md §6): the profiles.list/set ops, with
 		// the agent tools they are for.
 		"delegateProfiles": caps.AgentTools && pol.AgentToolsAllowed(),
@@ -618,6 +620,8 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		"relayedCoordination": caps.AgentTools,
 		// Local MCP connectors (§10.2): run sets it when an mcp.json exists.
 		"mcp": false,
+		// session.changes (PROTOCOL.md §6): what the agent changed in a turn.
+		"sessionChanges": true,
 	}}
 	return h
 }
@@ -983,7 +987,7 @@ func buildConnectorsHello(pol policy.Policy) link.Hello {
 	h := buildHelloBase(pol)
 	h.Backends = []link.BackendInfo{}
 	h.Machine = link.MachineInfo{Mode: "connectors", Capabilities: map[string]bool{
-		"files": false, "fileSearch": false, "fileWatch": false, "fileWrite": false,
+		"files": false, "fileSearch": false, "fileWatch": false, "fileWrite": false, "git": false,
 		"terminal": false, "delegateProfiles": false, "mcp": true,
 	}}
 	h.Policy.Files = policy.FilesOff

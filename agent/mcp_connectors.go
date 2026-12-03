@@ -114,6 +114,10 @@ func (mc *machine) HandleMcp(channelID string, message json.RawMessage) {
 // LinkDown implements link.McpHandler: the link dropped, so every channel
 // closes (PROTOCOL.md §10.6).
 func (mc *machine) LinkDown() {
+	// Watches belong to the link: Cerea re-creates the ones it still wants.
+	if mc.watcher != nil {
+		mc.watcher.DropAll()
+	}
 	if mc.mcp != nil {
 		mc.mcp.LinkDown()
 	}

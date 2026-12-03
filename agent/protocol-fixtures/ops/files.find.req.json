@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "files.find"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "files.find",
+		"args": {
+			"workspaceId": "ws_01",
+			"query": "disp",
+			"limit": 50
+		}
+	}
+}

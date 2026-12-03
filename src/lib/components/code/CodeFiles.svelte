@@ -14,6 +14,28 @@
 	resolve, never silently overwritten. Leaving the file, the pane or the page
 	with unsaved edits asks first; a refresh keeps the edits and re-reads only
 	the tree.
+
+	ADR 0135: quick open (Ctrl/Cmd-P) and search in files (Ctrl/Cmd-Shift-F)
+	over the files pane (CodeFileSearch), and live refresh: while the pane is
+	visible the galopin tells Cerea what changed under the folders in view and
+	under the open file (`files.watch`), so the tree and the file follow the
+	agent without a poll. A file the person has edited and that changed on
+	disk meanwhile is a question (keep mine / load theirs), never a silent
+	overwrite either way.
+
+	ADR 0135 part 4: several files are open at once, as tabs (CodeFileTabs;
+	a compact switcher on a phone). The tab being shown keeps its state in the
+	variables below (`open`, `file`, `text`, `dirty`, ...); leaving it (another
+	tab, the tree, the git panel) stores that state, unsaved text included, in
+	its record, and showing it again restores it (the editor starts on the
+	unsaved text). The records live in `stores/codeFileTabs`, so a switch to
+	the chat and back keeps them. The live-refresh and conflict rules above
+	apply per tab: the watch covers every open file's folder, a clean tab that
+	changed on disk is read again when it is shown, a tab with unsaved edits
+	that changed gets the keep-mine / load-theirs question. Closing a tab with
+	unsaved edits asks in the page (save, don't save, keep editing). The
+	Changes button swaps the pane for CodeGitPanel; the files stay mounted
+	underneath.
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
@@ -21,6 +43,7 @@
 	import { beforeNavigate } from "$app/navigation";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import IconRenew from "~icons/carbon/renew";
+	import IconSearch from "~icons/carbon/search";
 	import IconUpload from "~icons/carbon/upload";
 	import IconDownload from "~icons/carbon/download";
 	import IconFolderAdd from "~icons/carbon/folder-add";
@@ -40,11 +63,18 @@
 	import IconLocked from "~icons/carbon/locked";
 	import CodeFileTree from "./CodeFileTree.svelte";
 	import CodeFileViewer, { type SaveOutcome } from "./CodeFileViewer.svelte";
+	import CodeFileSearch, { type SearchMode } from "./CodeFileSearch.svelte";
+	import CodeFileTabs from "./CodeFileTabs.svelte";
+	import CodeGitPanel from "./CodeGitPanel.svelte";
+	import IconBranch from "~icons/carbon/branch";
+	import { recallTabs, rememberTabs, tabsKey, type FileTab } from "$lib/stores/codeFileTabs";
+	import { watchWorkspaceFiles } from "$lib/utils/codeFileWatch";
 	import {
 		CodeApiError,
 		FileConflictError,
 		listWorkspaceFiles,
 		readWorkspaceFile,
+		statWorkspaceFile,
 		workspaceFileRawUrl,
 		workspaceFileStatus,
 		uploadWorkspaceFile,
@@ -74,6 +104,16 @@
 		downloadable?: boolean;
 		/** Folders may be downloaded as a zip: the galopin has `folderDownload`. */
 		folderDownloadable?: boolean;
+		/** This galopin has `fileSearch`. False still shows the search button,
+		 * which then says to update galopin. */
+		searchable?: boolean;
+		/** This galopin has `fileWatch`: the tree and the open file refresh when
+		 * something changes. False keeps the manual refresh and the turn boundary. */
+		watchable?: boolean;
+		/** "Ask about this": selected lines of the open file go to the composer. */
+		onask?: (path: string, from: number, to: number, text: string) => void;
+		/** This galopin has `git`: the Changes button works (else it says to update). */
+		gitCapable?: boolean;
 	}
 
 	let {
@@ -85,6 +125,10 @@
 		uploadable = false,
 		downloadable = false,
 		folderDownloadable = false,
+		searchable = false,
+		watchable = false,
+		onask,
+		gitCapable = false,
 	}: Props = $props();
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
@@ -109,6 +153,45 @@
 	/** What is on disk after a save answered "changed on disk": Overwrite saves
 	 * against it. */
 	let conflictRevision = $state<string | null>(null);
+
+	/** The open files (ADR 0135 part 4). The tab shown keeps its live state in the
+	 * variables above; its record here is brought up to date when it is left. */
+	const tabsId = untrack(() => tabsKey(deviceId, workspaceId));
+	let tabs = $state<FileTab[]>([]);
+	/** The unsaved text of the file shown, bound out of its editor. */
+	let liveDraft = $state<string | null>(null);
+	/** The unsaved text a tab had when it was left: the editor starts on it. */
+	let resumeDraft = $state<string | null>(null);
+	/** The path of the tab whose close is waiting for an answer, and what went wrong with a save. */
+	let closeAsk = $state<{ path: string; error: string | null; saving: boolean } | null>(null);
+	/** The git panel is shown instead of the files. */
+	let gitOpen = $state(false);
+	let gitRefreshKey = $state(0);
+	/** The first refresh must not read a restored tab's file over its unsaved text. */
+	let skipFirstReload = false;
+
+	/** Quick open / search in files (ADR 0135). */
+	let searchOpen = $state(false);
+	let searchMode = $state<SearchMode>("files");
+	/** The line a search hit asked for, in the file it named. */
+	let goLine = $state<{ path: string; line: number; key: number } | null>(null);
+	let goLineSeq = 0;
+	/** Bumped to remount the viewer after the file was re-read under it. */
+	let viewerSeq = $state(0);
+	/** What is on disk when the open file changed there while it had unsaved edits. */
+	let externalRevision = $state<string | null>(null);
+	/** Counts the starts and ends of saves: a stat taken across one is stale. */
+	let saveSeq = 0;
+	/** A save is in flight: its own notice must not read as someone else's edit. */
+	let savingNow = false;
+	/** Per folder, bumped when the galopin said something changed in it. */
+	let changed = $state<Record<string, number>>({});
+	/** The folders the tree shows right now (kept as a plain set; the version re-runs the watch). */
+	const shownDirs = new Set<string>();
+	let shownVersion = $state(0);
+	let stopWatch: (() => void) | null = null;
+	let watchKey = "";
+	let skipOpenRefresh = true;
 
 	/** The folder uploads go into: the last folder clicked in the tree, or the
 	 * parent of the file open ("." is the workspace folder). */
@@ -321,9 +404,119 @@
 					: null
 	);
 
-	/** Asks before unsaved edits are dropped; true when there are none. */
+	/** Some file, shown or not, holds unsaved edits. */
+	function anyUnsaved(): boolean {
+		return dirty || tabs.some((t) => t.path !== open?.path && t.draft !== null);
+	}
+
+	/** Asks before the pane or the page is left with unsaved edits (the
+	 * browser's own question: this one cannot be a page dialog). True when
+	 * there are none. */
 	function mayLeave(): boolean {
-		return !dirty || confirm(m["code.files.edit.leave_confirm"]());
+		return !anyUnsaved() || confirm(m["code.files.edit.leave_confirm"]());
+	}
+
+	/** Stores what the shown tab holds into its record. */
+	function snapshotActive() {
+		if (!open) return;
+		const path = open.path;
+		const tab = tabs.find((t) => t.path === path);
+		if (!tab) return;
+		tab.entry = open;
+		tab.file = file ? { ...file } : null;
+		tab.text = text;
+		tab.draft = dirty ? liveDraft : null;
+		tab.externalRevision = externalRevision;
+	}
+
+	function persistTabs() {
+		snapshotActive();
+		rememberTabs(tabsId, { tabs: $state.snapshot(tabs) as FileTab[], active: open?.path ?? null });
+	}
+
+	/** Shows a tab: its stored state comes back, unsaved text and all. */
+	function showTab(tab: FileTab) {
+		open = tab.entry;
+		file = tab.file ? { ...tab.file } : null;
+		text = tab.text;
+		resumeDraft = tab.draft;
+		liveDraft = tab.draft;
+		dirty = false;
+		externalRevision = tab.externalRevision;
+		conflictRevision = null;
+		goLine = null;
+		failure = null;
+		uploadDir = parentOf(tab.path);
+		viewerSeq += 1;
+		if (tab.entry.redacted) return;
+		if (!tab.file) void loadFile(tab.entry);
+		else void checkOpenFile(); // it may have changed while another tab was shown, or the pane was away
+	}
+
+	function activate(path: string) {
+		if (open?.path === path) return;
+		snapshotActive();
+		const tab = tabs.find((t) => t.path === path);
+		if (!tab) return;
+		showTab(tab);
+		persistTabs();
+	}
+
+	/** Closing a tab with unsaved edits asks first, in the page. */
+	function closeTab(path: string) {
+		const tab = tabs.find((t) => t.path === path);
+		if (!tab) return;
+		snapshotActive();
+		const unsaved = open?.path === path ? dirty : tab.draft !== null;
+		if (unsaved) {
+			activate(path);
+			closeAsk = { path, error: null, saving: false };
+			return;
+		}
+		dropTab(path);
+	}
+
+	function dropTab(path: string) {
+		closeAsk = null;
+		const index = tabs.findIndex((t) => t.path === path);
+		if (index < 0) return;
+		const wasShown = open?.path === path;
+		tabs = tabs.filter((t) => t.path !== path);
+		if (wasShown) {
+			dirty = false;
+			liveDraft = null;
+			resumeDraft = null;
+			conflictRevision = null;
+			externalRevision = null;
+			const next = tabs[Math.min(index, tabs.length - 1)];
+			if (next) showTab(next);
+			else {
+				open = null;
+				file = null;
+				text = "";
+			}
+		}
+		persistTabs();
+	}
+
+	async function saveAndClose() {
+		const ask = closeAsk;
+		if (!ask || ask.saving || open?.path !== ask.path || liveDraft === null) return;
+		closeAsk = { ...ask, error: null, saving: true };
+		try {
+			const outcome = await saveFile(liveDraft, false);
+			if (outcome === "conflict") {
+				closeAsk = { ...ask, saving: false, error: m["code.tabs.close_conflict"]() };
+				return;
+			}
+			dropTab(ask.path);
+		} catch (err) {
+			closeAsk = {
+				...ask,
+				saving: false,
+				error: err instanceof Error ? err.message : m["code.files.edit.save_failed"](),
+			};
+		}
 	}
 
 	$effect(() => {
@@ -331,9 +524,24 @@
 	});
 	onDestroy(() => {
 		if (sidePane.filesLeaveGuard === mayLeave) sidePane.filesLeaveGuard = null;
+		persistTabs();
 	});
+
+	// The tabs this workspace had when the pane was last left (a switch to the
+	// chat and back): show the one that was shown, with its unsaved text.
+	{
+		const kept = recallTabs(tabsId);
+		if (kept.tabs.length > 0) {
+			tabs = kept.tabs;
+			const shown = kept.tabs.find((t) => t.path === kept.active);
+			if (shown) {
+				skipFirstReload = true;
+				showTab(shown);
+			}
+		}
+	}
 	beforeNavigate((navigation) => {
-		if (!dirty) return;
+		if (!anyUnsaved()) return;
 		// A reload or a closed tab can only get the browser's own question.
 		if (navigation.willUnload) {
 			navigation.cancel();
@@ -346,9 +554,15 @@
 		if (!open || !file) return "conflict";
 		const entry = open;
 		const base = overwrite ? conflictRevision : file.revision;
+		savingNow = true;
+		saveSeq += 1;
 		try {
 			const res = await writeWorkspaceFile(deviceId, workspaceId, entry.path, content, base);
 			conflictRevision = null;
+			// What was on disk when a notice was looked at is not what is there now:
+			// the file is ours. A left-over "changed on disk" would turn the editor
+			// into a re-read of the file as soon as the edits are saved.
+			externalRevision = null;
 			if (open === entry && file) {
 				const size = new TextEncoder().encode(content).length;
 				file = {
@@ -365,9 +579,14 @@
 		} catch (err) {
 			if (err instanceof FileConflictError) {
 				conflictRevision = err.revision;
+				// The editor's own Reload / Overwrite bar answers it; two bars would be one too many.
+				externalRevision = null;
 				return "conflict";
 			}
 			throw err;
+		} finally {
+			savingNow = false;
+			saveSeq += 1;
 		}
 	}
 
@@ -414,16 +633,26 @@
 		return err instanceof Error ? err.message : m["code.files.could_not_read"]();
 	}
 
+	/** A file picked in the tree or found by a search: its tab is shown, made if there is none. */
 	function select(entry: FileEntry) {
-		if (entry.path !== open?.path && !mayLeave()) return;
-		dirty = false;
-		conflictRevision = null;
-		open = entry;
-		uploadDir = parentOf(entry.path);
-		file = null;
-		text = "";
-		if (entry.redacted) return;
-		void loadFile(entry);
+		const existing = tabs.find((t) => t.path === entry.path);
+		if (existing) {
+			if (open?.path === entry.path) return;
+			activate(entry.path);
+			return;
+		}
+		snapshotActive();
+		const tab: FileTab = {
+			path: entry.path,
+			entry,
+			file: null,
+			text: "",
+			draft: null,
+			externalRevision: null,
+		};
+		tabs = [...tabs, tab];
+		showTab(tabs[tabs.length - 1]);
+		persistTabs();
 	}
 
 	function refresh() {
@@ -431,7 +660,9 @@
 		void loadStatus();
 		// Unsaved edits stay: the editor is not re-read under them. A save
 		// still finds out about a change on disk (the revision check).
-		if (open && !open.redacted && !dirty) void loadFile(open);
+		if (skipFirstReload) skipFirstReload = false;
+		else if (open && !open.redacted && !dirty) void loadFile(open);
+		gitRefreshKey += 1;
 	}
 
 	/** The conflict's Reload: the file as it is on disk now. */
@@ -440,12 +671,189 @@
 		if (open) await loadFile(open);
 	}
 
+	/** Back to the tree: the file's tab stays, with its unsaved text. */
 	function back() {
-		if (!mayLeave()) return;
+		snapshotActive();
+		persistTabs();
 		dirty = false;
+		liveDraft = null;
+		resumeDraft = null;
 		conflictRevision = null;
+		externalRevision = null;
+		goLine = null;
 		open = null;
+		file = null;
+		text = "";
 	}
+
+	/** A search result: open the file, at the line when a text hit named one. */
+	async function openFound(path: string, line?: number) {
+		searchOpen = false;
+		gitOpen = false;
+		const asked = line ? { path, line, key: ++goLineSeq } : null;
+		if (open?.path === path) {
+			goLine = asked;
+			return;
+		}
+		try {
+			const { entry } = await statWorkspaceFile(deviceId, workspaceId, path);
+			select(entry);
+			goLine = asked;
+		} catch (err) {
+			failure = failureMessage(err);
+		}
+	}
+
+	function openSearch(mode: SearchMode) {
+		searchMode = mode;
+		searchOpen = true;
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		if (!(event.ctrlKey || event.metaKey) || event.altKey || !searchable) return;
+		const key = event.key.toLowerCase();
+		if (key === "p" && !event.shiftKey) {
+			event.preventDefault();
+			openSearch("files");
+		} else if (key === "f" && event.shiftKey) {
+			event.preventDefault();
+			openSearch("text");
+		}
+	}
+
+	/** The galopin said something changed (ADR 0135): list the folders it named
+	 * again, the badges, and look at the open file. */
+	function onFilesChanged(change: { paths: string[]; overflow: boolean }) {
+		void loadStatus();
+		gitRefreshKey += 1;
+		if (change.overflow) {
+			refreshKey += 1;
+			void checkOpenFile();
+			for (const tab of tabs) if (tab.path !== open?.path) void checkBackgroundTab(tab.path);
+			return;
+		}
+		for (const p of change.paths) {
+			if (p !== open?.path && tabs.some((t) => t.path === p)) void checkBackgroundTab(p);
+		}
+		const next = { ...changed };
+		for (const p of change.paths) {
+			const dir = parentOf(p);
+			if (shownDirs.has(dir)) next[dir] = (next[dir] ?? 0) + 1;
+		}
+		changed = next;
+		if (open && change.paths.includes(open.path)) void checkOpenFile();
+	}
+
+	/** Has the open file changed on disk since it was read? If it has no edits
+	 * it is read again; if it has, the person is asked. */
+	async function checkOpenFile() {
+		const entry = open;
+		// A save conflicted: the editor's own Reload / Overwrite bar is the question.
+		if (!entry || entry.redacted || !file || savingNow || conflictRevision !== null) return;
+		const seen = saveSeq;
+		let revision: string | undefined;
+		try {
+			revision = (await statWorkspaceFile(deviceId, workspaceId, entry.path)).entry.revision;
+		} catch {
+			return; // gone or unreadable: the tree shows it, the next save says so
+		}
+		// A save began or ended meanwhile: what was read may be from before it.
+		if (seen !== saveSeq || conflictRevision !== null) return;
+		if (open !== entry || !file || savingNow || !revision || revision === file.revision) return;
+		if (dirty) {
+			externalRevision = revision;
+			return;
+		}
+		await loadFile(entry);
+		viewerSeq += 1;
+	}
+
+	/** A tab that is not shown changed on disk? A clean one forgets what it read
+	 * (it is read again when shown); one with unsaved edits is marked, and asks
+	 * its keep-mine / load-theirs question when shown. */
+	async function checkBackgroundTab(path: string) {
+		const tab = tabs.find((t) => t.path === path);
+		if (!tab || !tab.file || tab.entry.redacted) return;
+		let revision: string | undefined;
+		try {
+			revision = (await statWorkspaceFile(deviceId, workspaceId, path)).entry.revision;
+		} catch {
+			return;
+		}
+		const now = tabs.find((t) => t.path === path);
+		if (!now || open?.path === path || !now.file || !revision || revision === now.file.revision)
+			return;
+		if (now.draft !== null) now.externalRevision = revision;
+		else {
+			now.file = null;
+			now.text = "";
+		}
+		persistTabs();
+	}
+
+	function keepMine() {
+		// The edits stay, and the next save goes over what is on disk now.
+		if (file && externalRevision) file = { ...file, revision: externalRevision };
+		externalRevision = null;
+	}
+
+	async function loadTheirs() {
+		externalRevision = null;
+		conflictRevision = null;
+		dirty = false;
+		liveDraft = null;
+		resumeDraft = null;
+		if (open) await loadFile(open);
+		viewerSeq += 1;
+	}
+
+	// The edits went away some other way (Discard, a save): the file is the disk's again.
+	$effect(() => {
+		if (!dirty && externalRevision) untrack(() => void loadTheirs());
+	});
+
+	// Called from the tree's effects: it must not read what it writes.
+	function onWatchDir(dir: string, on: boolean) {
+		if (on) shownDirs.add(dir);
+		else shownDirs.delete(dir);
+		untrack(() => (shownVersion += 1));
+	}
+
+	// Watch the folders in view and the open file's, while the panel is
+	// visible (the stream itself pauses with the tab). The stream restarts when
+	// that set changes, after a short pause so a burst of expands is one.
+	$effect(() => {
+		if (!watchable) return;
+		void shownVersion;
+		// Every open file's folder, not only the shown one's: a tab behind the shown one is kept honest too.
+		const tabDirs = tabs.map((t) => parentOf(t.path));
+		const timer = setTimeout(() => {
+			const dirs = new Set(shownDirs);
+			for (const dir of tabDirs) dirs.add(dir);
+			const paths = [...dirs].sort().slice(0, 64);
+			if (paths.length === 0) return;
+			const key = paths.join("\n");
+			if (key === watchKey && stopWatch) return;
+			watchKey = key;
+			stopWatch?.();
+			skipOpenRefresh = true; // a deliberate restart: what is shown was just listed
+			stopWatch = watchWorkspaceFiles({
+				deviceId,
+				workspaceId,
+				paths,
+				onChange: onFilesChanged,
+				onOpen: () => {
+					if (skipOpenRefresh) skipOpenRefresh = false;
+					else untrack(refresh); // a reconnect: notices may have been missed
+				},
+			});
+		}, 300);
+		return () => clearTimeout(timer);
+	});
+	onDestroy(() => {
+		stopWatch?.();
+		stopWatch = null;
+	});
 
 	// Only the turn key re-runs this: refresh() reads and bumps its own state.
 	$effect(() => {
@@ -454,7 +862,9 @@
 	});
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="code-files">
+<svelte:window onkeydown={onKeydown} />
+
+<div class="relative flex h-full min-h-0 flex-col" data-testid="code-files">
 	<div
 		class="flex h-9 shrink-0 items-center gap-2 border-b border-gray-200 px-3 dark:border-gray-700"
 	>
@@ -549,6 +959,29 @@
 		{/if}
 		<button
 			type="button"
+			class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700 {gitOpen
+				? 'bg-gray-100 dark:bg-gray-700'
+				: ''}"
+			title={m["code.git.open"]()}
+			aria-label={m["code.git.open"]()}
+			aria-pressed={gitOpen}
+			data-testid="git-open"
+			onclick={() => (gitOpen = !gitOpen)}
+		>
+			<IconBranch class="size-3.5" />
+		</button>
+		<button
+			type="button"
+			class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700"
+			title={m["code.files.search_open"]()}
+			aria-label={m["code.files.search_open"]()}
+			data-testid="file-search-open"
+			onclick={() => openSearch("files")}
+		>
+			<IconSearch class="size-3.5" />
+		</button>
+		<button
+			type="button"
 			class="flex size-6 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
 			title={m["code.files.refresh"]()}
 			aria-label={m["code.files.refresh_label"]()}
@@ -635,9 +1068,45 @@
 		</ul>
 	{/if}
 
+	{#if tabs.length > 0 && !gitOpen}
+		<CodeFileTabs
+			tabs={tabs.map((t) => ({
+				path: t.path,
+				name: t.entry.name,
+				dirty: open?.path === t.path ? dirty : t.draft !== null,
+			}))}
+			active={open?.path ?? null}
+			onselect={activate}
+			onclose={closeTab}
+		/>
+	{/if}
+
+	{#if gitOpen}
+		<div class="min-h-0 flex-1">
+			<CodeGitPanel
+				{deviceId}
+				{workspaceId}
+				capable={gitCapable}
+				{writable}
+				blockedNote={saveBlocked ? SAVE_BLOCKED[saveBlocked]() : null}
+				refreshKey={gitRefreshKey}
+				onopenfile={(path) => {
+					gitOpen = false;
+					void openFound(path);
+				}}
+				onchanged={() => {
+					refreshKey += 1;
+					void loadStatus();
+					void checkOpenFile();
+					for (const tab of tabs) if (tab.path !== open?.path) void checkBackgroundTab(tab.path);
+				}}
+			/>
+		</div>
+	{/if}
+
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="relative min-h-0 flex-1 overflow-auto"
+		class="relative min-h-0 flex-1 overflow-auto {gitOpen ? 'hidden' : ''}"
 		ondragover={onDragOver}
 		ondragleave={() => (dragging = false)}
 		ondrop={onDrop}
@@ -664,6 +1133,8 @@
 				ondir={(dir) => (uploadDir = dir)}
 				{downloadable}
 				{folderDownloadable}
+				{changed}
+				onwatch={onWatchDir}
 			/>
 		</div>
 		{#if open}
@@ -711,7 +1182,35 @@
 						{SAVE_BLOCKED[saveBlocked]()}
 					</p>
 				{/if}
-				{#key open.path}
+				{#if externalRevision}
+					<!-- Narrow: the text takes the whole width and the buttons sit under it
+					     (beside it they squeezed the text into a column on a phone). -->
+					<div
+						class="flex flex-col gap-2 border-b border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 sm:flex-row sm:items-center dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+						role="alert"
+						data-testid="file-changed-on-disk"
+					>
+						<span class="min-w-0 sm:flex-1">
+							<span class="font-medium">{m["code.files.changed_title"]()}</span>
+							{m["code.files.changed_text"]()}
+						</span>
+						<span class="flex shrink-0 gap-2">
+							<button
+								type="button"
+								class="rounded-md border border-amber-400 px-2 py-0.5 font-medium hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+								data-testid="file-changed-keep"
+								onclick={keepMine}>{m["code.files.changed_keep"]()}</button
+							>
+							<button
+								type="button"
+								class="rounded-md border border-amber-400 px-2 py-0.5 hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+								data-testid="file-changed-load"
+								onclick={loadTheirs}>{m["code.files.changed_load"]()}</button
+							>
+						</span>
+					</div>
+				{/if}
+				{#key open.path + ":" + viewerSeq}
 					<CodeFileViewer
 						path={open.path}
 						content={text}
@@ -719,7 +1218,12 @@
 						{readOnlyReason}
 						onsave={saveFile}
 						onreload={reloadOpen}
+						{onask}
 						bind:dirty
+						bind:draftOut={liveDraft}
+						resume={resumeDraft}
+						line={goLine && goLine.path === open.path ? goLine.line : null}
+						lineKey={goLine?.key ?? 0}
 					/>
 				{/key}
 				{#if !file.eof}
@@ -745,4 +1249,59 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if closeAsk}
+		{@const name = tabs.find((t) => t.path === closeAsk?.path)?.entry.name ?? ""}
+		<div
+			class="absolute inset-0 z-30 flex items-end justify-center bg-black/30 p-3 sm:items-center"
+			data-testid="tab-close-prompt"
+		>
+			<div
+				class="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-lg dark:border-gray-600 dark:bg-gray-800"
+				role="alertdialog"
+				aria-modal="true"
+				aria-labelledby="tab-close-title"
+			>
+				<p id="tab-close-title" class="font-medium">{m["code.tabs.close_title"]({ name })}</p>
+				<p class="mt-1 text-xs text-gray-500">{m["code.tabs.close_text"]()}</p>
+				{#if closeAsk.error}
+					<p class="mt-2 text-xs text-red-600 dark:text-red-400" role="alert">{closeAsk.error}</p>
+				{/if}
+				<div class="mt-3 flex flex-wrap justify-end gap-2">
+					<button
+						type="button"
+						class="rounded-md border border-gray-200 px-3 py-1 hover:bg-gray-50 max-sm:min-h-10 dark:border-gray-600 dark:hover:bg-gray-700"
+						data-testid="tab-close-cancel"
+						onclick={() => (closeAsk = null)}>{m["code.tabs.close_keep"]()}</button
+					>
+					<button
+						type="button"
+						class="rounded-md border border-gray-200 px-3 py-1 hover:bg-gray-50 max-sm:min-h-10 dark:border-gray-600 dark:hover:bg-gray-700"
+						data-testid="tab-close-discard"
+						disabled={closeAsk.saving}
+						onclick={() => closeAsk && dropTab(closeAsk.path)}
+						>{m["code.tabs.close_discard"]()}</button
+					>
+					<button
+						type="button"
+						class="rounded-md border border-gray-300 px-3 py-1 font-medium hover:bg-gray-50 disabled:opacity-50 max-sm:min-h-10 dark:border-gray-500 dark:hover:bg-gray-700"
+						data-testid="tab-close-save"
+						disabled={closeAsk.saving || !writable}
+						onclick={saveAndClose}>{m["code.tabs.close_save"]()}</button
+					>
+				</div>
+			</div>
+		</div>
+	{/if}
+
+	{#if searchOpen}
+		<CodeFileSearch
+			{deviceId}
+			{workspaceId}
+			bind:mode={searchMode}
+			supported={searchable}
+			onopen={openFound}
+			onclose={() => (searchOpen = false)}
+		/>
+	{/if}
 </div>

@@ -22,6 +22,7 @@ import (
 	"galopin/internal/policy"
 	"galopin/internal/sessions"
 	"galopin/internal/terminal"
+	"galopin/internal/turnchanges"
 	"galopin/internal/workspaces"
 )
 
@@ -45,7 +46,12 @@ type machine struct {
 	// protected is galopin's own paths and the credential stores (decide.Protected).
 	protected decide.Protected
 	files     *files.Service
+	watcher   *files.Watcher
 	terminals *terminal.Manager
+	// turnRec records each turn's workspace snapshots for session.changes
+	// (changes_dispatch.go); made on first use.
+	turnsOnce sync.Once
+	turnRec   *turnchanges.Tracker
 
 	mu                 sync.Mutex
 	sessionWorkspaceID map[string]string // sessionID -> workspace registry id
@@ -101,6 +107,7 @@ func newMachine(reg *workspaces.Registry, back backend.Backend, mat *sessions.Ma
 		sessionWorkspaceID: map[string]string{},
 		channelTerminal:    map[string]string{},
 	}
+	mc.watcher = files.NewWatcher(mc.files, mc.filesChanged)
 	mc.installAgentTools()
 	mc.installPermissions()
 	return mc
@@ -259,8 +266,14 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opMcp(ctx, op, args)
 	case "files.list", "files.stat", "files.read", "files.status", "files.download":
 		return mc.opFiles(ctx, op, args)
+	case "files.find", "files.grep", "files.watch", "files.unwatch":
+		return mc.opFilesSearch(ctx, op, args)
 	case "files.write":
 		return mc.opFilesWrite(args)
+	case "files.delete":
+		return mc.opFilesDelete(args)
+	case "git.status", "git.diff", "git.stage", "git.unstage", "git.commit", "git.branch":
+		return mc.opGit(ctx, op, args)
 	case "files.upload.begin", "files.upload.chunk", "files.upload.commit", "files.upload.abort":
 		return mc.opFilesUpload(op, args)
 	case "files.zip.begin", "files.zip.read", "files.zip.abort":
@@ -316,6 +329,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opSessionHistory(ctx, args)
 	case "session.diff":
 		return mc.opSessionDiff(ctx, args)
+	case "session.changes":
+		return mc.opSessionChanges(ctx, args)
 	case "session.children":
 		return mc.opSessionChildren(ctx, args)
 	case "session.revert":
@@ -616,6 +631,11 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 	if operr != nil {
 		return nil, operr
 	}
+	// The workspace as the turn finds it, before the engine can touch it
+	// (session.changes); bounded, and best effort.
+	snapCtx, cancelSnap := context.WithTimeout(ctx, 5*time.Second)
+	mc.beginTurn(snapCtx, a.SessionID, dir)
+	cancelSnap()
 	// Cancellation notes held since the person's Stop ride with this prompt.
 	preface, held := mc.takeHeldFor(a.SessionID)
 	err := mc.back.Prompt(ctx, dir, a.SessionID, backend.Prompt{
@@ -743,6 +763,7 @@ func (mc *machine) opSessionDelete(ctx context.Context, args json.RawMessage) (a
 	if err := mc.back.DeleteSession(ctx, dir, a.SessionID); err != nil {
 		return nil, backendErr(err)
 	}
+	mc.turns().Forget(a.SessionID)
 	return map[string]any{}, nil
 }
 
@@ -1851,6 +1872,66 @@ func (mc *machine) opFiles(ctx context.Context, op string, args json.RawMessage)
 	return res, nil
 }
 
+// opFilesSearch answers files.find, files.grep, files.watch and files.unwatch
+// (PROTOCOL.md §9.3, ADR 0135). Same gate as the explorer: `files` policy,
+// the deny list, os.Root. Search never returns a path or a line from a
+// deny-listed file; a watch never announces one.
+func (mc *machine) opFilesSearch(ctx context.Context, op string, args json.RawMessage) (any, *link.OpError) {
+	if !mc.pol.FilesAllowed() {
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to search files here")
+	}
+	var a struct {
+		WorkspaceID   string   `json:"workspaceId"`
+		Query         string   `json:"query"`
+		Pattern       string   `json:"pattern"`
+		Regex         bool     `json:"regex"`
+		CaseSensitive bool     `json:"caseSensitive"`
+		Glob          string   `json:"glob"`
+		Limit         int      `json:"limit"`
+		Paths         []string `json:"paths"`
+		WatchID       string   `json:"watchId"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	if op == "files.unwatch" {
+		mc.watcher.Unwatch(a.WatchID)
+		return map[string]any{}, nil
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	var (
+		res any
+		err error
+	)
+	switch op {
+	case "files.find":
+		res, err = mc.files.Find(ctx, w.Path, a.Query, a.Limit)
+	case "files.grep":
+		res, err = mc.files.Grep(ctx, w.Path, files.GrepOptions{Pattern: a.Pattern, Regex: a.Regex, CaseSensitive: a.CaseSensitive, Glob: a.Glob, Limit: a.Limit})
+	case "files.watch":
+		res, err = mc.watcher.Watch(w.ID, w.Path, a.WatchID, a.Paths)
+	}
+	if err != nil {
+		return nil, filesErr(err)
+	}
+	return res, nil
+}
+
+// filesChanged publishes one debounced files.changed notice (PROTOCOL.md §9.5).
+func (mc *machine) filesChanged(workspaceID string, paths []string, overflow bool) {
+	if mc.lnk == nil {
+		return
+	}
+	ev := map[string]any{"kind": "files.changed", "paths": orEmpty(paths)}
+	if overflow {
+		ev["overflow"] = true
+	}
+	_ = mc.lnk.PublishNotice(map[string]string{"workspaceId": workspaceID}, ev)
+}
+
 // opFilesWrite answers files.write, the /code editor's save (PROTOCOL.md
 // §9.3). The read side's confinement holds (os.Root, the deny list, no
 // symlink followed), behind a second gate: the fileWrite policy, on by
@@ -1899,6 +1980,106 @@ func (mc *machine) opFilesWrite(args json.RawMessage) (any, *link.OpError) {
 	}
 	mc.audit.fileWrite(w.ID, a.Path, size, operr.Code)
 	return nil, operr
+}
+
+// opFilesDelete answers files.delete (PROTOCOL.md §9.3): the change review's
+// revert of a file the agent created. The same two gates as files.write (files
+// on, fileWrite on), the same confinement and deny list, one audit line.
+func (mc *machine) opFilesDelete(args json.RawMessage) (any, *link.OpError) {
+	if !mc.pol.FilesAllowed() {
+		mc.audit.refusal("files.delete", "files off by machine policy")
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to delete files here")
+	}
+	if !mc.pol.FileWriteAllowed() {
+		mc.audit.refusal("files.delete", "file write denied by machine policy")
+		return nil, opErrf("forbidden", "file saving is off on this machine: run `galopin policy set --allow-file-write` (or re-enroll without --no-file-write) to delete files here")
+	}
+	var a struct {
+		WorkspaceID  string  `json:"workspaceId"`
+		Path         string  `json:"path"`
+		BaseRevision *string `json:"baseRevision"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	if err := mc.files.Delete(w.Path, a.Path, a.BaseRevision); err != nil {
+		operr := filesErr(err)
+		mc.audit.fileDelete(w.ID, a.Path, operr.Code)
+		return nil, operr
+	}
+	mc.audit.fileDelete(w.ID, a.Path, "ok")
+	return map[string]any{}, nil
+}
+
+// opGit answers the small git panel's ops (PROTOCOL.md §9.3 git.*, ADR 0135).
+// Reads (status, diff, the branch list) need the files policy; anything that
+// changes the repository (stage, unstage, commit, branch create and switch)
+// is a write like files.write and needs fileWrite as well. Every write is one
+// audit line: the op and the outcome, never a path, a message or a diff.
+func (mc *machine) opGit(ctx context.Context, op string, args json.RawMessage) (any, *link.OpError) {
+	var a struct {
+		WorkspaceID string   `json:"workspaceId"`
+		Path        string   `json:"path"`
+		Paths       []string `json:"paths"`
+		Staged      bool     `json:"staged"`
+		Message     string   `json:"message"`
+		Action      string   `json:"action"`
+		Name        string   `json:"name"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	write := op == "git.stage" || op == "git.unstage" || op == "git.commit" ||
+		(op == "git.branch" && (a.Action == "create" || a.Action == "switch"))
+	if !mc.pol.FilesAllowed() {
+		mc.audit.refusal(op, "files off by machine policy")
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to use git here")
+	}
+	if write && !mc.pol.FileWriteAllowed() {
+		mc.audit.refusal(op, "file write denied by machine policy")
+		return nil, opErrf("forbidden", "file saving is off on this machine: run `galopin policy set --allow-file-write` (or re-enroll without --no-file-write) to change the repository here")
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	var (
+		res any
+		err error
+	)
+	switch op {
+	case "git.status":
+		res, err = mc.files.GitStatus(ctx, w.Path)
+	case "git.diff":
+		res, err = mc.files.GitDiff(ctx, w.Path, a.Path, a.Staged)
+	case "git.stage":
+		if err = mc.files.GitStage(ctx, w.Path, a.Paths); err == nil {
+			res = map[string]any{}
+		}
+	case "git.unstage":
+		if err = mc.files.GitUnstage(ctx, w.Path, a.Paths); err == nil {
+			res = map[string]any{}
+		}
+	case "git.commit":
+		res, err = mc.files.GitCommit(ctx, w.Path, a.Message)
+	case "git.branch":
+		res, err = mc.files.GitBranch(ctx, w.Path, a.Action, a.Name)
+	}
+	if err != nil {
+		operr := filesErr(err)
+		if write {
+			mc.audit.gitOp(w.ID, op, operr.Code)
+		}
+		return nil, operr
+	}
+	if write {
+		mc.audit.gitOp(w.ID, op, "ok")
+	}
+	return res, nil
 }
 
 // opFilesUpload answers the chunked upload's ops (PROTOCOL.md §9.3):
@@ -2013,6 +2194,14 @@ func (mc *machine) opFilesZip(op string, args json.RawMessage) (any, *link.OpErr
 }
 
 func filesErr(err error) *link.OpError {
+	var hook *files.HookError
+	if errors.As(err, &hook) {
+		reason := "failed"
+		if hook.Timeout {
+			reason = "timeout"
+		}
+		return &link.OpError{Code: "invalid", Message: hook.Message, Details: map[string]any{"reason": reason, "output": hook.Output}}
+	}
 	var conflict *files.ConflictError
 	if errors.As(err, &conflict) {
 		return &link.OpError{

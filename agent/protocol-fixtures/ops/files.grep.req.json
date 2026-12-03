@@ -1,0 +1,20 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "files.grep"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "files.grep",
+		"args": {
+			"workspaceId": "ws_01",
+			"pattern": "opFiles",
+			"regex": false,
+			"caseSensitive": false,
+			"glob": "*.go",
+			"limit": 200
+		}
+	}
+}

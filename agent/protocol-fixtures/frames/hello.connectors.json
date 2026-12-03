@@ -22,6 +22,7 @@
 				"fileSearch": false,
 				"fileWatch": false,
 				"fileWrite": false,
+				"git": false,
 				"terminal": false,
 				"delegateProfiles": false,
 				"mcp": true

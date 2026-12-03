@@ -1,4 +1,5 @@
 import { browser } from "$app/environment";
+import { clearFileTabs } from "$lib/stores/codeFileTabs";
 import type { CodeAgentSession, CodeWorkspace } from "$lib/types/CodeAgent";
 import { listAgents, listWorkspaces } from "$lib/codeApi";
 import { reconcileById } from "$lib/utils/reconcileById";
@@ -108,6 +109,7 @@ function clearTrees(): void {
 /** Sign-out: forget every machine, workspace and session this tab learned. */
 export function clearCodePanelCache(): void {
 	clearTrees();
+	clearFileTabs();
 	clearCodeDeviceList();
 	for (const id of Object.keys(codeEnrollment)) delete codeEnrollment[id];
 	codeTreeCache.owner = null;

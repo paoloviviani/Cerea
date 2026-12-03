@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { userEvent } from "@vitest/browser/context";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { navigation } from "$lib/components/__tests__/appMocks";
+import { clearFileTabs } from "$lib/stores/codeFileTabs";
 import { sidePane } from "$lib/stores/sidePane.svelte";
 import type { FileEntry, FilesReadResult } from "$lib/types/machineProtocol";
 
@@ -42,6 +43,20 @@ vi.mock("$lib/codeApi", () => ({
 	listWorkspaceFiles: apiMock.listWorkspaceFiles,
 	readWorkspaceFile: apiMock.readWorkspaceFile,
 	workspaceFileStatus: apiMock.workspaceFileStatus,
+	// Search and live refresh (ADR 0135) have their own spec: CodeFilesSearchWatch.svelte.test.ts.
+	statWorkspaceFile: vi.fn(),
+	// The git panel has its own spec: CodeGitPanel.svelte.test.ts.
+	gitStatus: vi.fn(),
+	gitBranches: vi.fn(),
+	gitDiff: vi.fn(),
+	gitStage: vi.fn(),
+	gitUnstage: vi.fn(),
+	gitCommit: vi.fn(),
+	gitSwitchBranch: vi.fn(),
+	GitCommitError: class GitCommitError extends Error {},
+	findWorkspaceFiles: vi.fn(),
+	grepWorkspaceFiles: vi.fn(),
+	workspaceFilesEventsUrl: () => "",
 	workspaceFileDownloadUrl: (_d: string, _w: string, path: string) =>
 		`/api/v2/code/v1/workspaces/ws/files/download?device=d&path=${encodeURIComponent(path)}`,
 	workspaceFileZipUrl: (_d: string, _w: string, path: string) =>
@@ -109,6 +124,7 @@ async function open(screen: ReturnType<typeof render>, name: string) {
 }
 
 beforeEach(() => {
+	clearFileTabs();
 	apiMock.listWorkspaceFiles.mockReset();
 	apiMock.readWorkspaceFile.mockReset();
 	apiMock.workspaceFileStatus.mockReset();
@@ -192,7 +208,9 @@ describe("CodeFiles editor (files.write)", () => {
 		await open(screen, "notes.txt");
 		await expect.element(screen.getByTestId("file-viewer")).toBeVisible();
 		expect(screen.baseElement.querySelector('[data-testid="file-edit"]')).toBeNull();
-		expect(screen.baseElement.querySelector('[data-testid="file-editor-bar"]')).toBeNull();
+		expect(screen.baseElement.querySelector('[data-testid="file-save"]')).toBeNull();
+		// The bar stays for find and go to line, which a read-only file wants too.
+		await expect.element(screen.getByTestId("file-find")).toBeVisible();
 	});
 
 	it("edits, marks the file dirty and saves against the revision it read", async () => {
@@ -308,22 +326,25 @@ describe("CodeFiles editor (files.write)", () => {
 		expect(screen.baseElement.querySelector('[data-testid="file-edit"]')).toBeNull();
 	});
 
-	it("asks before leaving unsaved edits, and stays when told to", async () => {
+	it("asks before the pane or the page is left with unsaved edits, and stays when told to", async () => {
 		apiMock.readWorkspaceFile.mockResolvedValue(textResult("notes.txt", "hello"));
 		const confirm = vi.fn(() => false);
 		vi.stubGlobal("confirm", confirm);
 		const screen = mount(["notes.txt"], true);
 		await editNotes(screen, " unsaved");
 
-		// Back to the tree: asked, and kept.
+		// Back to the tree is no question any more: the file stays open in its
+		// tab, edits and all (ADR 0135 part 4).
 		await screen.getByRole("button", { name: "Back to files" }).click();
-		expect(confirm).toHaveBeenCalledTimes(1);
-		await expect.element(screen.getByTestId("file-dirty")).toHaveTextContent("Unsaved changes");
+		expect(confirm).not.toHaveBeenCalled();
+		await expect
+			.poll(() => screen.baseElement.querySelector('[data-testid="file-tab"][data-dirty="true"]'))
+			.not.toBeNull();
 
-		// Switching the side pane away, or closing it: asked too.
+		// Switching the side pane away, or closing it: asked, with the tab's edits.
 		sidePane.openFiles();
 		sidePane.openTasks();
-		expect(confirm).toHaveBeenCalledTimes(2);
+		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(sidePane.view).toBe("files");
 		sidePane.close();
 		expect(sidePane.open).toBe(true);
@@ -340,8 +361,8 @@ describe("CodeFiles editor (files.write)", () => {
 
 		// Told yes: it leaves.
 		confirm.mockReturnValue(true);
-		await screen.getByRole("button", { name: "Back to files" }).click();
-		await expect.element(screen.getByRole("button", { name: "notes.txt" })).toBeVisible();
+		sidePane.openTasks();
+		expect(sidePane.view).toBe("tasks");
 		sidePane.reset();
 	});
 });
@@ -606,5 +627,38 @@ describe("CodeFiles download", () => {
 		const screen = mountDownload(true);
 		await screen.getByText("a.bin").click();
 		await expect.element(screen.getByTestId("file-download-open")).toBeVisible();
+	});
+});
+
+describe("CodeFiles Ask about this", () => {
+	it("offers the selected lines, with the file and range, only when the parent takes them", async () => {
+		apiMock.workspaceFileStatus.mockResolvedValue({ isGitRepo: false, entries: [] });
+		apiMock.listWorkspaceFiles.mockResolvedValue({
+			path: ".",
+			entries: [fileEntry("notes.txt")],
+			truncated: false,
+		});
+		apiMock.readWorkspaceFile.mockResolvedValue(
+			textResult("notes.txt", "alpha one\nbeta two\ngamma three\n")
+		);
+		const onask = vi.fn();
+		const screen = render(CodeFiles, { deviceId: "d", workspaceId: "ws", onask });
+		await open(screen, "notes.txt");
+		await expect
+			.poll(() => screen.baseElement.querySelector(".cm-content")?.textContent)
+			.toContain("beta two");
+		expect(screen.baseElement.querySelector('[data-testid="file-ask-bar"]')).toBeNull();
+		// Select the second and third lines.
+		const lines = [...screen.baseElement.querySelectorAll<HTMLElement>(".cm-line")];
+		const range = document.createRange();
+		range.setStart(lines[1].firstChild as Node, 0);
+		range.setEnd(lines[2].firstChild as Node, 5);
+		const sel = document.getSelection();
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+		await expect.element(screen.getByTestId("file-ask")).toBeVisible();
+		await screen.getByTestId("file-ask").click();
+		expect(onask).toHaveBeenCalledWith("notes.txt", 2, 3, "beta two\ngamma three");
 	});
 });

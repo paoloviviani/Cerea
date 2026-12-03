@@ -60,6 +60,9 @@
 		folderDownloadAllowed,
 		fileSaveBlock,
 		fileUploadAllowed,
+		fileSearchAllowed,
+		fileWatchAllowed,
+		gitAllowed,
 	} from "$lib/utils/codeFiles";
 	import { forkableMessageIds } from "$lib/utils/codeFork";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
@@ -116,6 +119,9 @@
 	import QueuedMessages from "./QueuedMessages.svelte";
 	import AgentDialog from "./AgentDialog.svelte";
 	import AgentDiff from "./AgentDiff.svelte";
+	import { composerQuotes } from "$lib/stores/composerQuote.svelte";
+	import { codeDraftKey } from "$lib/utils/composerDraft";
+	import { quoteBlock } from "$lib/utils/diffHunks";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import RetryNotice from "./RetryNotice.svelte";
 	import SubagentCard from "./SubagentCard.svelte";
@@ -136,6 +142,7 @@
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonMessage from "$lib/components/skeleton/SkeletonMessage.svelte";
 	import IconFork from "~icons/carbon/fork";
+	import IconReview from "~icons/carbon/task-view";
 	import * as s from "$lib/components/overlay/styles";
 
 	interface Props {
@@ -1038,6 +1045,39 @@
 	// and the live stream both produce.
 	let diffRefreshKey = $state(0);
 	let diffLoading = $state(true);
+	/** The turn the Changes pane reviews (any message id of it); null: the whole session. */
+	let reviewMessageId = $state<string | null>(null);
+	/** The machine lists one turn's changes (`session.changes`). */
+	let turnReviewSupported = $derived(
+		codeDeviceList.devices.find((d) => d.id === deviceId)?.machine?.capabilities.sessionChanges ===
+			true
+	);
+	/** "Review changes" goes on the last assistant message of each finished turn. */
+	let reviewableIds = $derived.by(() => {
+		const ids = new Set<string>();
+		if (!turnReviewSupported) return ids;
+		for (const [index, message] of messages.entries()) {
+			if (message.from !== "assistant" || !message.machineMessageId) continue;
+			const next = messages[index + 1];
+			if (next && next.from !== "user") continue;
+			if (!next && sessionBusy) continue;
+			ids.add(message.id);
+		}
+		return ids;
+	});
+	function openReview(message: Message) {
+		reviewMessageId = message.machineMessageId ?? null;
+		sidePane.openDiff();
+	}
+	/** "Ask about this": the quote waits in this agent's composer; on a phone the
+	 * pane closes so the composer is in view. Nothing is sent. */
+	function askAbout(quote: string) {
+		composerQuotes.add(codeDraftKey(deviceId, agentId), quote);
+		if (narrowViewport.current) sidePane.close();
+	}
+	function askAboutFile(path: string, from: number, to: number, text: string) {
+		askAbout(quoteBlock(path, from, to, text));
+	}
 	let latestTasks = $derived(latestPlan(messages));
 	let tasksProgress = $derived(planProgress(latestTasks));
 	let sessionBusy = $derived(shownState === "running" || shownState === "waiting-permission");
@@ -1244,8 +1284,10 @@
 	}
 	function selectPane(id: PaneId) {
 		if (id === "tasks") sidePane.toggleTasks();
-		else if (id === "diff") sidePane.toggleDiff();
-		else if (id === "files") sidePane.toggleFiles();
+		else if (id === "diff") {
+			reviewMessageId = null;
+			sidePane.toggleDiff();
+		} else if (id === "files") sidePane.toggleFiles();
 		else sidePane.toggleTerminal();
 	}
 
@@ -1429,6 +1471,18 @@
      message (an optional prop/snippet pair, so chat itself stays
      unchanged) — opens this view's own HandoffDialog below. -->
 {#snippet messageActions(message: Message)}
+	{#if reviewableIds.has(message.id)}
+		<button
+			class="btn flex items-center gap-1 rounded-xs p-1 text-xs text-gray-400 hover:text-gray-500 focus:ring-0 dark:text-gray-400 dark:hover:text-gray-300"
+			title={m["code.view.review_changes_title"]()}
+			type="button"
+			data-testid="review-changes"
+			onclick={() => openReview(message)}
+		>
+			<IconReview />
+			{m["code.view.review_changes"]()}
+		</button>
+	{/if}
 	<button
 		class="btn rounded-xs p-1 text-xs text-gray-400 hover:text-gray-500 focus:ring-0 dark:text-gray-400 dark:hover:text-gray-300"
 		title={m["code.view.fork"]()}
@@ -1578,7 +1632,7 @@
 	     composer, and the prompt box read as locked while the rest stayed
 	     responsive. The column re-enables pointer events itself; the side
 	     pane renders above and is not affected. -->
-	<div class="pointer-events-none flex min-h-0 flex-1">
+	<div class="pointer-events-none relative flex min-h-0 flex-1">
 		<ChatMessageColumn
 			{messages}
 			{loading}
@@ -1710,7 +1764,7 @@
 				<CodeTasks plan={latestTasks} />
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "diff"}
-			<SidePane label={m["code.view.changes_label"]()} title={m["code.view.changes"]()}>
+			<SidePane label={m["code.view.changes_label"]()} title={m["code.view.changes"]()} expandable>
 				{#snippet actions()}
 					<button
 						type="button"
@@ -1723,16 +1777,28 @@
 						<IconRenew class="size-4 {diffLoading ? 'animate-spin' : ''}" />
 					</button>
 				{/snippet}
-				<AgentDiff {deviceId} {agentId} refreshKey={diffRefreshKey} bind:loading={diffLoading} />
+				<AgentDiff
+					{deviceId}
+					{agentId}
+					workspaceId={workspace?.id ?? workspaceId ?? null}
+					messageId={reviewMessageId}
+					refreshKey={diffRefreshKey}
+					bind:loading={diffLoading}
+					saveBlocked={fileSaveBlocked}
+					deleteSupported={codeDeviceList.devices.find((d) => d.id === deviceId)?.machine
+						?.capabilities.fileDelete === true}
+					onask={askAbout}
+				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "files" && filesOffered && (workspace?.id ?? workspaceId)}
-			<SidePane label={m["code.view.files_label"]()} title={m["code.view.files"]()}>
+			<SidePane label={m["code.view.files_label"]()} title={m["code.view.files"]()} expandable>
 				<CodeFiles
 					{deviceId}
 					workspaceId={(workspace?.id ?? workspaceId) as string}
 					turnKey={filesTurnKey}
 					writable={filesWritable}
 					saveBlocked={fileSaveBlocked}
+					onask={askAboutFile}
 					downloadable={fileDownloadAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 					folderDownloadable={folderDownloadAllowed(
 						codeDeviceList.devices.find((d) => d.id === deviceId)
@@ -1741,6 +1807,9 @@
 						fileSaveBlocked,
 						codeDeviceList.devices.find((d) => d.id === deviceId)
 					)}
+					searchable={fileSearchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
+					watchable={fileWatchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
+					gitCapable={gitAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "terminal" && terminalOffered && !terminalVetoed && (workspace?.id ?? workspaceId)}

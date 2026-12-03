@@ -5,6 +5,7 @@ go 1.24
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/modelcontextprotocol/go-sdk v1.2.0
 	golang.org/x/sys v0.33.0
 	gopkg.in/yaml.v3 v3.0.1

@@ -128,3 +128,20 @@ describe("SidePane mobile drawer", () => {
 		await expect.element(screen.getByRole("button", { name: "Reload" })).toBeVisible();
 	});
 });
+
+describe("SidePane expand", () => {
+	it("has an Expand button only when the view asks for it, and says Collapse once expanded", async () => {
+		const plain = mount({ title: "Tasks" });
+		expect(plain.container.querySelector("[data-testid='side-pane-expand']")).toBeNull();
+		plain.unmount();
+		sidePane.view = "files";
+		const screen = mount({ title: "Files", expandable: true });
+		const button = screen.getByTestId("side-pane-expand");
+		await expect.element(button).toHaveTextContent("Expand");
+		await button.click();
+		await expect.element(button).toHaveTextContent("Collapse");
+		const aside = screen.getByRole("complementary", { name: "Tasks" }).element();
+		expect((aside as HTMLElement).dataset.expanded).toBe("true");
+		expect(getComputedStyle(aside).position).toBe("absolute");
+	});
+});

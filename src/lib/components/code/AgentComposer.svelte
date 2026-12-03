@@ -72,6 +72,7 @@
 	import { stepOf, stepToWire, type PermissionStep } from "$lib/types/machineProtocol";
 	import type { CodeDeviceView } from "$lib/codeApi";
 	import { codeReauth } from "$lib/stores/codeReauth.svelte";
+	import { appendQuote, composerQuotes } from "$lib/stores/composerQuote.svelte";
 	import * as s from "$lib/components/overlay/styles";
 	import type { CodeProviderMode, CodeProviderModel } from "$lib/types/CodeAgent";
 	import { resolveActiveModel } from "$lib/utils/activeModel";
@@ -309,6 +310,17 @@
 	// restores whatever was typed there; a landed send clears it, a refused
 	// one keeps it (only the success paths empty the draft below).
 	let draftKey = $derived(codeDraftKey(deviceId, agentId));
+
+	// "Ask about this" (the change review, the file viewer) leaves a quoted block
+	// for this composer: it lands in the draft, never sent by itself.
+	$effect(() => {
+		const key = draftKey;
+		if (!composerQuotes.has(key)) return;
+		untrack(() => {
+			const quote = composerQuotes.take(key);
+			if (quote) draft = appendQuote(draft, quote);
+		});
+	});
 
 	async function submit() {
 		if (enrollmentExpired || offline) return;

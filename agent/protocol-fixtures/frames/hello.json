@@ -51,16 +51,19 @@
 		"machine": {
 			"capabilities": {
 				"files": true,
-				"fileSearch": false,
-				"fileWatch": false,
+				"fileSearch": true,
+				"fileWatch": true,
 				"fileWrite": true,
+				"git": true,
 				"fileUpload": true,
 				"fileDownload": true,
+				"fileDelete": true,
 				"folderDownload": true,
 				"terminal": true,
 				"delegateProfiles": true,
 				"mcp": true,
-				"relayedCoordination": true
+				"relayedCoordination": true,
+				"sessionChanges": true
 			},
 			"mode": "agent"
 		},

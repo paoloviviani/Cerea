@@ -488,6 +488,33 @@ the like. `.env` files are shown (add `--file-deny '.env' --file-deny '.env.*'` 
 boundary against the agent, which can read any file. The flags that turn it
 off or extend the list are in [The computer policy](#the-computer-policy).
 
+### Searching files and seeing changes as they happen
+
+The Files pane has a search button (and **Ctrl+P**, **⌘P** on a Mac) that opens
+**Go to file**: type a few letters of a path and pick the file. **Search in
+files** (**Ctrl+Shift+F**, **⌘⇧F**) looks for text in every file of the
+workspace, with **Aa** for matching case, **.\*** for a regular expression and a
+box to limit the files (`*.ts`, `src/**`); the hits are grouped by file, and a
+click opens the file at that line. On a phone the search fills the pane.
+
+Both follow the same rules as browsing: they need the explorer on (not
+`--no-files`), they look only at files git does not ignore (in a folder that is
+not a git work tree, the `.gitignore` files in it are read the same way), and
+they never show a file on the deny list, a binary file, a file over 1 MiB or
+anything outside the workspace. A search gives up after 5 seconds and says the
+results are partial. They need a galopin that reports `fileSearch`; with an
+older one the buttons say **Update galopin on this computer to search.**
+
+With a galopin that reports `fileWatch`, the folder list and the open file
+follow the computer by themselves: when an agent (or anything else) writes a
+file, the Files pane lists it again and re-reads the open file, with no
+refresh and no polling. galopin watches only the folders the pane shows, only
+while the pane is visible and the link is up, and lets go when you close it. If
+you have **unsaved edits** in a file that then changes on disk, nothing is read
+over them: the pane asks **Keep mine** (your next save goes over the new
+version) or **Load theirs** (your edits are dropped). An older galopin keeps the
+refresh button and the refresh at the end of each turn.
+
 ### Saving files
 
 The explorer is also a minimal editor for text files, when three things allow
@@ -564,6 +591,40 @@ galopin policy set --allow-file-write
 When the file browser is read-only it says which of the three allows no: the
 computer's policy (with that command), an old galopin (update it), or the
 deployment (an administrator can unset `CODE_FILE_WRITE_ENABLED=false`).
+
+### Tabs, find and replace, and a small git panel
+
+Several files can be open at once, as **tabs** above the file. A dot on a tab
+means unsaved edits; the edits stay in the tab when you show another one, go
+back to the tree, or switch to the chat and come back (they are kept in the
+page only, never written anywhere until you save). Closing a tab with unsaved
+edits asks in the page: **Save**, **Don't save** or **Keep editing**. On a
+phone the tabs are one compact switcher showing the file you are in and how many
+are open. A tab that changed on disk meanwhile follows the rules above: a
+clean one is read again when you show it, one with unsaved edits asks **Keep
+mine** or **Load theirs**.
+
+The editor has **find and replace** (Ctrl+F, ⌘F, or the search button; replace
+is there while editing), **go to line** (Ctrl+G, ⌘G, or its button), multiple
+cursors (Ctrl+click, ⌘+click; Ctrl+D, ⌘D selects the next match), bracket matching
+and closing, folding in the gutter, indentation guides, other matches of the
+selected word highlighted, and completion from the words of the open file and
+the language's own keywords (nothing leaves the page, no model is asked).
+**Compare** (the arrows button, while editing) shows your edits against the
+last save, side by side where there is room and in one column where there is not; **Expand** (on Compare and in the pane header, also for the **Changes** review pane) widens the pane over the chat so a laptop screen has room for side by side, and **Collapse** or Esc brings it back. On a phone the pane is already full screen, so there is no Expand.
+
+The **Git** button (the branch icon) opens a small git panel: the branch (switch
+to another, or **New branch** to create one from where you are and switch to it),
+the **staged** files and the other **changes** (new files among them), a file's
+differences in the same compare view, stage and unstage one file or all, and
+**Commit** with a message. A commit is made as the git user the computer is set
+up with (its `user.name` and `user.email`), and the repository's **git hooks run**, as in a terminal commit (pre-commit, commit-msg and the rest, with the workspace as their folder and no input). A hook that fails stops the commit and its output is shown in the panel so you can fix it; the commit is stopped after 2 minutes, and the panel says the hook timed out. Files a hook changed show up as changed afterwards. The panel
+never pushes, pulls or reaches a remote. Changing the repository (stage, commit,
+branches) needs the same things as saving a file, including the computer's
+`fileWrite` policy; without them the panel only shows. It needs a galopin that
+reports `git` (an older one says **Update galopin on this computer to use git
+here.**), and the workspace folder must be the top folder of a git repository
+(`.git` in it). Files on the deny list are never shown, staged or compared.
 
 ### The terminal
 

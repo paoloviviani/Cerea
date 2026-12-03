@@ -159,6 +159,15 @@ const FORWARDER_SAMPLES: Array<[string, string]> = [
 	["GET", "v1/workspaces/w1/files/zip"],
 	["GET", "v1/workspaces/w1/files/raw"],
 	["GET", "v1/workspaces/w1/files/status"],
+	["GET", "v1/workspaces/w1/files/find"],
+	["GET", "v1/workspaces/w1/files/grep"],
+	["GET", "v1/workspaces/w1/git/status"],
+	["GET", "v1/workspaces/w1/git/diff"],
+	["GET", "v1/workspaces/w1/git/branches"],
+	["POST", "v1/workspaces/w1/git/stage"],
+	["POST", "v1/workspaces/w1/git/unstage"],
+	["POST", "v1/workspaces/w1/git/commit"],
+	["POST", "v1/workspaces/w1/git/branch"],
 	["POST", "v1/workspaces/w1/files/content"],
 	["POST", "v1/workspaces/w1/files/upload/begin"],
 	["POST", "v1/workspaces/w1/files/upload/chunk"],
@@ -201,6 +210,10 @@ const FORWARDER_SAMPLES: Array<[string, string]> = [
 	["POST", "v1/agents/a1/archive"],
 	["POST", "v1/workspaces/w1/archive"],
 	["GET", "v1/agents/a1/diff"],
+	["GET", "v1/agents/a1/changes"],
+	["GET", "v1/agents/a1/review-marks"],
+	["POST", "v1/agents/a1/review-marks"],
+	["POST", "v1/workspaces/w1/files/delete"],
 	["GET", "v1/agents/a1/permission-rules"],
 	["POST", "v1/agents/a1/permission-mode"],
 	["DELETE", "v1/agents/a1/permission-approvals/x1"],
@@ -242,6 +255,7 @@ const OTHER_SAMPLES: Array<[string, string]> = [
 	["POST", "schedules/s1/run"],
 	["GET", "schedules/s1/runs"],
 	["POST", "schedules/preview"],
+	["GET", "workspaces/w1/files-events"],
 	["GET", "attachments/k1"],
 	["POST", "attachments/k1"],
 	["GET", `attachments/k1/${SHA}`],
@@ -284,6 +298,8 @@ const KNOWN_ROUTE_FILES = [
 	"../schedules/[id]/runs/+server.ts",
 	"../schedules/preview/+server.ts",
 	"../status/+server.ts",
+	// The file explorer's live-refresh stream (ADR 0135).
+	"../workspaces/[id]/files-events/+server.ts",
 ];
 
 const reached = async () => new Response("reached", { status: 200 });

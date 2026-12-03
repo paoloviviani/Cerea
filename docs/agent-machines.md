@@ -182,6 +182,13 @@ computers, each with its workspaces, each with its sessions.
   questions waiting for you, each answerable in place.
 - **Changes** opens a pane with the files the session has changed, from git
   (outside a git folder, from the edits the agent made), each with its diff.
+  **Review changes**, under a finished answer, shows just that turn's files. A
+  file opens as hunks you can **Keep** (only marks it as reviewed) or **Revert**
+  (writes the file back on the computer, only when you click it, and never over
+  a change you have not seen: a file that changed in the meantime is left
+  alone and the pane says so). Select lines and **Ask about this** puts them in
+  the message box as a quote. Revert needs saving files to be on
+  ([Saving files](agent-machines-reference.md#saving-files)).
 - **Cost and context**: the ring in the composer shows how full the model's
   context is, and its popup the session's cost and the latest turn's, as the
   gateway metered them.

@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "git.unstage"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "git.unstage",
+		"args": {
+			"workspaceId": "ws_01",
+			"paths": ["README.md"]
+		}
+	}
+}

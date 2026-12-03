@@ -59,9 +59,16 @@ import { deleteAttachments, findAttachments } from "$lib/server/files/attachment
 import { autoClassesFor } from "$lib/server/agentReview";
 import { superjsonResponse } from "$lib/server/api/utils/superjsonResponse";
 import {
+	deleteSessionReviewMarks,
+	listReviewMarks,
+	reviewMarkSchema,
+	saveReviewMark,
+} from "$lib/server/code/reviewMarks";
+import {
 	OpError,
 	delegateProfilesBody,
 	parseDelegateProfiles,
+	sessionChangesResultSchema,
 	parsePermissionRules,
 	MAX_DELEGATE_PROFILES,
 	type Command,
@@ -75,6 +82,7 @@ import {
 	type CodeAgentSession,
 	type CodeDirectory,
 	type CodeFileChange,
+	type CodeChanges,
 	type CodeProviderMode,
 	type CodeProviderModel,
 	type CodeSubagent,
@@ -94,11 +102,24 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "GET", pattern: new RegExp(`^v1/workspaces/${ID}/agents$`) },
 	{
 		method: "GET",
-		pattern: new RegExp(`^v1/workspaces/${ID}/files(/(stat|content|raw|status|download|zip))?$`),
+		pattern: new RegExp(
+			`^v1/workspaces/${ID}/files(/(stat|content|raw|status|download|zip|find|grep))?$`
+		),
+	},
+	// The small git panel (git.*, §9.3, ADR 0135): status, a file's two sides,
+	// the branch list. Stage, unstage, commit and branch create/switch are POSTs
+	// with the editor's save gates on top.
+	{ method: "GET", pattern: new RegExp(`^v1/workspaces/${ID}/git/(status|diff|branches)$`) },
+	{
+		method: "POST",
+		pattern: new RegExp(`^v1/workspaces/${ID}/git/(stage|unstage|commit|branch)$`),
 	},
 	// The editor's save (files.write, §9.3): behind the explorer's switch,
 	// the deployment's write switch, the machine's policy and its capability.
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/files/content$`) },
+	// The change review's revert of a file the agent created (files.delete, §9.3): the same
+	// gates as a save, plus the `fileDelete` capability.
+	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/files/delete$`) },
 	// The file browser's chunked upload (files.upload.*, §9.3): same gates, plus
 	// its own capability. begin / chunk (raw bytes) / commit / abort.
 	{
@@ -153,6 +174,10 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "POST", pattern: new RegExp(`^v1/agents/${ID}/archive$`) },
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/archive$`) },
 	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/diff$`) },
+	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/changes$`) },
+	// Keep and Revert marks of the change review, per user (server/code/reviewMarks.ts).
+	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/review-marks$`) },
+	{ method: "POST", pattern: new RegExp(`^v1/agents/${ID}/review-marks$`) },
 	// opencode's rules decide and the panel shows them. The reach back into
 	// them is exactly three routes: the read below, the session's blanket
 	// (`session.setPermissionMode`: Deny / Ask / Allow), and DELETE of one
@@ -367,6 +392,15 @@ async function requireTerminalAllowed(
 	}
 }
 
+/** What the search routes answer for a galopin that predates `fileSearch`. */
+const SEARCH_UNSUPPORTED =
+	"galopin on this computer cannot search files yet: update it to search files here.";
+
+function searchLimit(url: URL, fallback: number, max: number): number {
+	const n = Number(url.searchParams.get("limit") ?? fallback);
+	return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+
 /** files.write's cap (§9.3), checked here too so an oversized save never
  * crosses the machine link. */
 const MAX_FILE_WRITE_BYTES = 1024 * 1024;
@@ -408,6 +442,49 @@ async function requireFileWriteAllowed(
 	}
 }
 
+/**
+ * The git panel (PROTOCOL.md §9.3 `git.*`, ADR 0135) is live only when the
+ * explorer is on, the machine's `files` policy is on and this galopin has the
+ * `git` capability; the writes (stage, unstage, commit, branch create and
+ * switch) are also behind the save gates (deployment switch, `fileWrite`
+ * capability and policy), because they change the repository the same way a
+ * save changes a file. Refusals answer 403 with the fix and are audited.
+ */
+async function requireGitAllowed(
+	event: Parameters<typeof recordCodeAudit>[0],
+	device: CodeDevice,
+	deviceId: string,
+	workspaceId: string,
+	write: boolean
+): Promise<void> {
+	if (write) await requireFileWriteAllowed(event, device, deviceId, workspaceId);
+	else {
+		if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
+		if (device.policy?.files === "off") {
+			error(
+				403,
+				"This machine was enrolled with --no-files: re-enroll it without that flag to use git here."
+			);
+		}
+	}
+	if (device.machine?.capabilities.git !== true) {
+		await recordCodeAudit(event, { action: "git.refused", deviceId, workspaceId });
+		error(403, "galopin on this computer cannot show git yet: update it to use git here.");
+	}
+}
+
+const gitPathsSchema = z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(2000) });
+const gitCommitSchema = z.object({
+	message: z
+		.string()
+		.min(1)
+		.max(16 * 1024),
+});
+const gitBranchSchema = z.object({
+	action: z.enum(["create", "switch"]),
+	name: z.string().min(1).max(255),
+});
+
 function toSubagent(session: Session): CodeSubagent {
 	const status: CodeSubagent["status"] =
 		session.status === "error"
@@ -435,9 +512,25 @@ function toSubagent(session: Session): CodeSubagent {
 }
 
 function toFileChanges(
-	files: Array<{ path: string; before: string; after: string }>
+	files: Array<{
+		path: string;
+		before?: string | null;
+		after?: string | null;
+		status?: "added" | "modified" | "deleted";
+		binary?: boolean | null;
+		large?: boolean | null;
+		redacted?: boolean | null;
+	}>
 ): CodeFileChange[] {
-	return files.map((file) => ({ path: file.path, oldText: file.before, newText: file.after }));
+	return files.map((file) => ({
+		path: file.path,
+		oldText: file.before ?? "",
+		newText: file.after ?? "",
+		...(file.status ? { status: file.status } : {}),
+		...(file.binary ? { binary: true } : {}),
+		...(file.large ? { large: true } : {}),
+		...(file.redacted ? { redacted: true } : {}),
+	}));
 }
 
 /** The machine's Command (PROTOCOL.md §6) is the panel's shape as-is: the
@@ -502,8 +595,38 @@ export const GET: RequestHandler = async (event) => {
 	// The read-only file explorer (ADR 0090, PROTOCOL.md §9): machine ops,
 	// behind the deployment switch and the machine's own policy (checked
 	// here first, and again by galopin), confined to the workspace there.
+	const gitGet = new RegExp(`^v1/workspaces/(${ID})/git/(status|diff|branches)$`).exec(path);
+	if (gitGet) {
+		const workspaceId = decodeURIComponent(gitGet[1]);
+		await requireGitAllowed(event, device, deviceId, workspaceId, false);
+		const noStore = { headers: { "Cache-Control": "private, no-store" } };
+		switch (gitGet[2]) {
+			case "status":
+				return superjsonResponse(await callOp(() => link.gitStatus({ workspaceId })), noStore);
+			case "branches":
+				return superjsonResponse(
+					await callOp(() => link.gitBranch({ workspaceId, action: "list" })),
+					noStore
+				);
+			default: {
+				const relPath = event.url.searchParams.get("path") ?? "";
+				if (!relPath || relPath.length > 4096) error(400, "Expected ?path=.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.gitDiff({
+							workspaceId,
+							path: relPath,
+							staged: event.url.searchParams.get("staged") === "true",
+						})
+					),
+					noStore
+				);
+			}
+		}
+	}
+
 	const filesMatch = new RegExp(
-		`^v1/workspaces/(${ID})/files(?:/(stat|content|raw|status|download|zip))?$`
+		`^v1/workspaces/(${ID})/files(?:/(stat|content|raw|status|download|zip|find|grep))?$`
 	).exec(path);
 	if (filesMatch) {
 		if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
@@ -530,6 +653,47 @@ export const GET: RequestHandler = async (event) => {
 				);
 			case "status":
 				return superjsonResponse(await callOp(() => link.filesStatus({ workspaceId })));
+			case "find": {
+				// Quick open (ADR 0135): fuzzy file names. Same policy, deny list and
+				// root as the explorer, enforced by galopin; the capability is its own.
+				if (device.machine?.capabilities.fileSearch !== true) {
+					await recordCodeAudit(event, { action: "files.search.refused", deviceId, workspaceId });
+					error(403, SEARCH_UNSUPPORTED);
+				}
+				const query = (event.url.searchParams.get("q") ?? "").trim();
+				if (!query || query.length > 1000) error(400, "Expected ?q= with 1 to 1000 characters.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.filesFind({ workspaceId, query, limit: searchLimit(event.url, 50, 200) })
+					),
+					{ headers: { "Cache-Control": "private, no-store" } }
+				);
+			}
+			case "grep": {
+				// Search in files (ADR 0135): the lines are file content, so never cached.
+				if (device.machine?.capabilities.fileSearch !== true) {
+					await recordCodeAudit(event, { action: "files.search.refused", deviceId, workspaceId });
+					error(403, SEARCH_UNSUPPORTED);
+				}
+				const pattern = event.url.searchParams.get("q") ?? "";
+				if (!pattern || pattern.length > 1000)
+					error(400, "Expected ?q= with 1 to 1000 characters.");
+				const glob = event.url.searchParams.get("glob") ?? "";
+				if (glob.length > 256) error(400, "That glob is too long.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.filesGrep({
+							workspaceId,
+							pattern,
+							regex: event.url.searchParams.get("regex") === "true",
+							caseSensitive: event.url.searchParams.get("case") === "true",
+							...(glob ? { glob } : {}),
+							limit: searchLimit(event.url, 200, 1000),
+						})
+					),
+					{ headers: { "Cache-Control": "private, no-store" } }
+				);
+			}
 			case "content": {
 				const offset = Number(event.url.searchParams.get("offset") ?? 0);
 				const length = Number(event.url.searchParams.get("length") ?? 0);
@@ -960,6 +1124,59 @@ export const GET: RequestHandler = async (event) => {
 		return superjsonResponse({ files: toFileChanges(files) });
 	}
 
+	// The user's Keep/Revert marks for one reviewed turn ("session" for the whole session).
+	const marksMatch = new RegExp(`^v1/agents/(${ID})/review-marks$`).exec(path);
+	if (marksMatch) {
+		const turn = z.string().trim().min(1).max(256).safeParse(event.url.searchParams.get("turn"));
+		if (!turn.success) error(400, "Expected ?turn=.");
+		const marks = await listReviewMarks(
+			device.userId,
+			deviceId,
+			decodeURIComponent(marksMatch[1]),
+			turn.data
+		);
+		return superjsonResponse({ marks }, { headers: { "Cache-Control": "private, no-store" } });
+	}
+
+	// What the agent changed in one turn (§6 session.changes). A galopin without the
+	// capability answers the checkout's uncommitted changes, flagged `legacy`, so
+	// the review still lists files and says to update.
+	const changesMatch = new RegExp(`^v1/agents/(${ID})/changes$`).exec(path);
+	if (changesMatch) {
+		const sessionId = decodeURIComponent(changesMatch[1]);
+		const messageId = z
+			.string()
+			.trim()
+			.min(1)
+			.max(256)
+			.optional()
+			.safeParse(event.url.searchParams.get("messageId") ?? undefined);
+		if (!messageId.success) error(400, "Expected ?messageId= to be a message id.");
+		if (device.machine?.capabilities.sessionChanges !== true) {
+			const { files } = await callOp(() => link.sessionDiff({ sessionId }));
+			return superjsonResponse({
+				source: "uncommitted",
+				scope: "workspace",
+				running: false,
+				legacy: true,
+				files: toFileChanges(files),
+			});
+		}
+		const raw = await callOp(() => link.sessionChanges({ sessionId, messageId: messageId.data }));
+		const parsed = sessionChangesResultSchema.safeParse(raw);
+		if (!parsed.success) error(502, "The machine sent a change list this version cannot read.");
+		const res = parsed.data;
+		const out: CodeChanges = {
+			source: res.source,
+			scope: res.scope,
+			running: res.running === true,
+			files: toFileChanges(res.files ?? []),
+			...(res.since ? { since: res.since } : {}),
+			...(res.truncated ? { truncated: true } : {}),
+		};
+		return superjsonResponse(out);
+	}
+
 	error(404, "Not available through this endpoint.");
 };
 
@@ -1121,6 +1338,11 @@ const fileWriteSchema = z.object({
 	content: z.string().max(2 * MAX_FILE_WRITE_BYTES),
 	encoding: z.enum(["utf-8", "base64"]).default("utf-8"),
 	baseRevision: z.string().max(256).nullable(),
+});
+
+const fileDeleteSchema = z.object({
+	path: z.string().min(1).max(4096),
+	baseRevision: z.string().min(1).max(256),
 });
 
 export const POST: RequestHandler = async (event) => {
@@ -1307,6 +1529,128 @@ export const POST: RequestHandler = async (event) => {
 						revision: typeof revision === "string" ? revision : null,
 					},
 					{ status: 409 }
+				);
+			}
+			return callOp(() => Promise.reject(err));
+		}
+	}
+
+	// Save one file's review marks (replaces the row).
+	const marksSaveMatch = new RegExp(`^v1/agents/(${ID})/review-marks$`).exec(path);
+	if (marksSaveMatch) {
+		const parsed = reviewMarkSchema.safeParse(body);
+		if (!parsed.success) error(400, "Expected { turn, path, pair, kept, keptHunks, reverted }.");
+		const saved = await saveReviewMark(
+			device.userId,
+			deviceId,
+			decodeURIComponent(marksSaveMatch[1]),
+			parsed.data
+		);
+		if (!saved) error(429, "This session already holds as many review marks as it may.");
+		return superjsonResponse({ ok: true });
+	}
+
+	// Delete one file (§9.3 files.delete): a conflict is the same 409 as a save's.
+	const fileDeleteMatch = new RegExp(`^v1/workspaces/(${ID})/files/delete$`).exec(path);
+	if (fileDeleteMatch) {
+		const workspaceId = decodeURIComponent(fileDeleteMatch[1]);
+		await requireFileWriteAllowed(event, device, deviceId, workspaceId);
+		if (device.machine?.capabilities.fileDelete !== true) {
+			await recordCodeAudit(event, { action: "files.delete.refused", deviceId, workspaceId });
+			error(
+				403,
+				"galopin on this computer cannot delete files yet: update it to delete files here."
+			);
+		}
+		const parsed = fileDeleteSchema.safeParse(body);
+		if (!parsed.success) error(400, "Expected { path, baseRevision }.");
+		const { path: relPath, baseRevision } = parsed.data;
+		const audit = (outcome: string) =>
+			recordCodeAudit(event, {
+				action: "files.delete",
+				deviceId,
+				workspaceId,
+				path: relPath,
+				outcome,
+			});
+		try {
+			await link.filesDelete({ workspaceId, path: relPath, baseRevision });
+			await audit("ok");
+			return superjsonResponse({}, { headers: { "Cache-Control": "private, no-store" } });
+		} catch (err) {
+			if (!(err instanceof OpError)) throw err;
+			await audit(err.code);
+			if (err.code === "conflict") {
+				return superjsonResponse({ code: "conflict", message: err.message }, { status: 409 });
+			}
+			return callOp(() => Promise.reject(err));
+		}
+	}
+
+	// The git panel's writes (§9.3, ADR 0135). The audit row names the op and
+	// the outcome, never a path, a message or a diff.
+	const gitPost = new RegExp(`^v1/workspaces/(${ID})/git/(stage|unstage|commit|branch)$`).exec(
+		path
+	);
+	if (gitPost) {
+		const workspaceId = decodeURIComponent(gitPost[1]);
+		const op = gitPost[2];
+		await requireGitAllowed(event, device, deviceId, workspaceId, true);
+		const schema =
+			op === "commit" ? gitCommitSchema : op === "branch" ? gitBranchSchema : gitPathsSchema;
+		const parsed = schema.safeParse(body);
+		if (!parsed.success) {
+			error(
+				400,
+				op === "commit"
+					? "Expected { message }."
+					: op === "branch"
+						? "Expected { action: create|switch, name }."
+						: "Expected { paths }."
+			);
+		}
+		const audit = (outcome: string) =>
+			recordCodeAudit(event, { action: `git.${op}`, deviceId, workspaceId, outcome });
+		const noStore = { headers: { "Cache-Control": "private, no-store" } };
+		try {
+			let result: unknown;
+			if (op === "stage") {
+				result = await link.gitStage({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitPathsSchema>),
+				});
+			} else if (op === "unstage") {
+				result = await link.gitUnstage({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitPathsSchema>),
+				});
+			} else if (op === "commit") {
+				result = await link.gitCommit({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitCommitSchema>),
+				});
+			} else {
+				result = await link.gitBranch({
+					workspaceId,
+					...(parsed.data as z.infer<typeof gitBranchSchema>),
+				});
+			}
+			await audit("ok");
+			return superjsonResponse(result, noStore);
+		} catch (err) {
+			if (!(err instanceof OpError)) throw err;
+			await audit(err.code);
+			// A hook that failed or timed out: its output goes to the panel with the message.
+			const output = err.details?.output;
+			if (op === "commit" && typeof output === "string") {
+				return superjsonResponse(
+					{
+						code: err.code,
+						message: err.message,
+						reason: err.details?.reason === "timeout" ? "timeout" : "failed",
+						output,
+					},
+					{ status: 400, headers: { "Cache-Control": "private, no-store" } }
 				);
 			}
 			return callOp(() => Promise.reject(err));
@@ -2046,6 +2390,9 @@ export const DELETE: RequestHandler = async (event) => {
 	// The session is gone on the machine; what it was sent goes with it.
 	await deleteAttachments(codeAttachmentKey(device._id.toHexString(), sessionId)).catch((err) =>
 		logger.error({ err, sessionId }, "failed to delete a deleted session's attachments")
+	);
+	await deleteSessionReviewMarks(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to delete a deleted session's review marks")
 	);
 	return superjsonResponse({ ok: true });
 };

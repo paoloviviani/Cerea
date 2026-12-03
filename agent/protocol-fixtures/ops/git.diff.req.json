@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "git.diff"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "git.diff",
+		"args": {
+			"workspaceId": "ws_01",
+			"path": "src/app.ts",
+			"staged": false
+		}
+	}
+}

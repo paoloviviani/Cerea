@@ -149,10 +149,15 @@ export interface Machine {
 		fileSearch?: boolean;
 		fileWatch?: boolean;
 		fileWrite?: boolean;
+		/** `git.*` work (§9.3, ADR 0135): the small git panel. Absent reads false. */
+		git?: boolean;
 		/** `files.upload.*` work (§9.3): chunked upload of any file, up to 200 MiB. */
 		fileUpload?: boolean;
 		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
 		fileDownload?: boolean;
+		/** `files.delete` works (§9.3): removes one regular file against its revision (the change
+		 * review's revert of a file the agent created). Absent: an older galopin. */
+		fileDelete?: boolean;
 		/** `files.zip.*` work (§9.3): a folder as a streamed zip. */
 		folderDownload?: boolean;
 		terminal?: boolean;
@@ -164,6 +169,10 @@ export interface Machine {
 		 * requests (§5, §6, ADR 0121). Whether the owner allows it is the policy's
 		 * `relayedCoordination`. Absent reads false: an older galopin, local only. */
 		relayedCoordination?: boolean;
+		/** `session.changes` works (§6): what the agent changed in one turn, from
+		 * git snapshots. Absent (an older galopin): the review falls back to
+		 * `session.diff`'s uncommitted changes, and says to update galopin. */
+		sessionChanges?: boolean;
 	};
 }
 
@@ -329,6 +338,30 @@ export interface FileDiff {
 	additions: number;
 	deletions: number;
 }
+
+/** One file of a `session.changes` answer (§6). `before` and `after` are the whole text, or a
+ * marker when the file is binary, large or redacted (the flags). Every field a newer or older
+ * galopin might send null or leave out is nullish: the gateway nulls optional fields. */
+export const sessionChangeSchema = z.object({
+	path: z.string(),
+	status: z.enum(["added", "modified", "deleted"]),
+	before: z.string().nullish(),
+	after: z.string().nullish(),
+	additions: z.number().nullish(),
+	deletions: z.number().nullish(),
+	binary: z.boolean().nullish(),
+	large: z.boolean().nullish(),
+	redacted: z.boolean().nullish(),
+});
+
+export const sessionChangesResultSchema = z.object({
+	source: z.enum(["git", "events", "uncommitted"]),
+	scope: z.enum(["turn", "session", "workspace"]),
+	since: z.number().nullish(),
+	running: z.boolean().nullish(),
+	files: z.array(sessionChangeSchema).nullish(),
+	truncated: z.boolean().nullish(),
+});
 
 export interface Todo {
 	id: string;
@@ -778,6 +811,7 @@ export const OP_NAMES = [
 	"session.sync",
 	"session.history",
 	"session.diff",
+	"session.changes",
 	"session.children",
 	"session.compact",
 	"session.attachment",
@@ -786,7 +820,18 @@ export const OP_NAMES = [
 	"files.stat",
 	"files.read",
 	"files.status",
+	"files.find",
+	"files.grep",
+	"files.watch",
+	"files.unwatch",
+	"git.status",
+	"git.diff",
+	"git.stage",
+	"git.unstage",
+	"git.commit",
+	"git.branch",
 	"files.write",
+	"files.delete",
 	"files.upload.begin",
 	"files.upload.chunk",
 	"files.upload.commit",
@@ -921,6 +966,10 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "coord.list") return 5_000;
 	// machine.upgrade answers once the installer has fetched itself and detached.
 	if (op === "machine.upgrade") return 60_000;
+	// A search runs 5 s machine-side (§9.3); Cerea gives it 10 s.
+	if (op === "files.find" || op === "files.grep") return 10_000;
+	// A commit runs the repository's hooks, which galopin stops after 120 s (§9.3).
+	if (op === "git.commit") return 130_000;
 	if (op === "coord.read" || op === "coord.send" || op === "coord.spawn") return 20_000;
 	return 15_000;
 }
@@ -1357,6 +1406,66 @@ export interface FilesStatusResult {
 	head?: string;
 	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
 	truncated: boolean;
+}
+
+/** files.find (§9.3, ADR 0135): workspace-relative paths, best match first. */
+export interface FilesFindResult {
+	paths: string[];
+	truncated: boolean;
+}
+
+/** One matching line of files.grep: 1-based line and column, `text` at most 512 characters. */
+export interface GrepMatch {
+	path: string;
+	line: number;
+	column: number;
+	text: string;
+}
+
+export interface FilesGrepResult {
+	matches: GrepMatch[];
+	truncated: boolean;
+	engine: "git" | "walk" | "rg";
+}
+
+/** files.watch (§9.3): a 60 s lease, renewed by calling again with the id. */
+export interface FilesWatchResult {
+	watchId: string;
+	ttlSeconds: number;
+}
+
+/** git.status (§9.3, ADR 0135): files.status's shape for a work tree, denied files left out. */
+export interface GitStatusResult {
+	branch: string;
+	head?: string;
+	detached: boolean;
+	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
+	truncated: boolean;
+}
+
+/** git.diff: the two sides of one file as text, for a side-by-side view. */
+export interface GitDiffResult {
+	path: string;
+	base: string;
+	current: string;
+	staged: boolean;
+	binary: boolean;
+	newFile: boolean;
+	deleted: boolean;
+	baseName: "index" | "HEAD";
+}
+
+export interface GitBranchResult {
+	current: string;
+	detached: boolean;
+	branches: Array<{ name: string; current: boolean }>;
+}
+
+export interface GitCommitResult {
+	commit: string;
+	summary: string;
+	/** What the repository's hooks printed, when they printed anything. */
+	output?: string;
 }
 
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------

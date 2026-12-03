@@ -153,6 +153,41 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   live updates arrive by construction; a bespoke stack here would be a second
   thing to keep working.
 
+## The change review (backlog C221, "IDE-lite" part 2)
+
+What the agent changed in a turn, reviewable, with Keep, Revert and "Ask about this". The pieces:
+
+- **galopin `session.changes`** (`agent/changes_dispatch.go`, `agent/internal/turnchanges`; PROTOCOL.md §6; capability
+  `sessionChanges`). The prompt op (and the first `busy` of a turn galopin did not start) calls `turns().Begin`, which
+  snapshots the workspace as a git tree built in a private copy of the index (`GIT_INDEX_FILE`, `add -A`, `write-tree`),
+  seeded from the real index so only what differs is hashed. `observeEvent` feeds each event to `observeTurn`:
+  message ids go to the open turn, `idle` ends it (a second snapshot). The answer is `diff-tree` between the turn's two
+  trees, with the blobs read through `cat-file` (256 KiB cap, NUL means binary). Denied (`fileDeny`) and protected paths
+  are listed and never read. A turn is addressed by any message id it produced; with none, the session since its first
+  recorded turn. Fallbacks, by `source`: `events` (not a git work tree: the engine's `Differ`, whole session),
+  `uncommitted` (a message galopin never saw, or after a restart: `checkout.Diff` against HEAD). It never touches the
+  user's index, stash or refs; the unreachable objects are git's to gc. Steered and queued prompts join the open turn.
+  The record is in memory (64 turns per session; a snapshot is bounded to 20 s).
+- **Cerea.** `GET v1/agents/:id/changes?messageId=` (forwarder rule, the stale-session guard sample) parses the answer
+  with `sessionChangesResultSchema` (every optional field nullish: the gateway nulls them) and maps it to `CodeChanges`
+  (`types/CodeAgent.ts`). A device without `capabilities.sessionChanges` is answered from `session.diff` and flagged
+  `legacy`, which the pane turns into "update galopin"; old Cerea with a new galopin never asks the new op.
+- **UI.** `AgentDiff.svelte` is the review (list, file sheet, hunks, Keep, Revert, ask); `utils/diffHunks.ts` is the pure
+  part (hunks from `diffLines`, `applyReverts`, `quoteBlock`). `AgentView` passes the turn (`reviewMessageId`, set by
+  **Review changes** in the transcript's message actions, on the last assistant message of a finished turn) and the
+  composer's `fileSaveBlock`. Keep and the reverted hunks are marks stored per user in
+  `codeReviewMarks` (`server/code/reviewMarks.ts`; unique on user, device, session, turn, path; routes
+  `GET/POST v1/agents/:id/review-marks`; optimistic in the UI; deleted with the session, merged and erased with the
+  account through `userKeyedCollections`). Hunks are named by a stable key (`Hunk.key`: hash of position and changed
+  lines) and the file-level marks by a hash of the before/after, so a mark survives a reload and does not apply to a
+  different diff. The turn is the reviewed message's id, so two messages of one turn do not share marks.
+- **Revert** reads the file (`files.read`), compares it with what the review believes is on disk (the agent's text, or
+  what a revert wrote), and writes the rebuilt text with `files.write` and the revision read. A mismatch or a
+  `conflict` is the "changed after the review loaded" message; nothing is overwritten. A created file is reverted by `files.delete` (POST `v1/workspaces/:id/files/delete`, the write gates plus
+  `fileDelete`; in-pane confirmation, same conflict check); a deleted file is recreated (`baseRevision: null`).
+- **Ask about this.** `stores/composerQuote.svelte.ts` queues a quoted block per composer draft key; `AgentComposer`
+  appends it to its draft (never sends). The file viewer (`CodeFileViewer`) offers it for a selection too.
+
 ## Relayed coordination (ADR 0121)
 
 An agent on one of a user's computers lists, reads, messages and starts sessions on another of the same user,
@@ -248,3 +283,55 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
 
 For the user-facing wording of the three layers (galopin's word, the outgoing checks, the gateway's redaction and what it
 does not cover) see `docs/agent-machines-reference.md`, "A `.env` file is not a credential store".
+
+## Search and live refresh in the Files pane (ADR 0135)
+
+`files.find` / `files.grep` (quick open and search in files) and `files.watch` /
+`files.unwatch` (+ `files.changed` notices) are machine ops like the rest of
+`files.*` (`agent/internal/files/search.go`, `watch.go`; PROTOCOL §9.3, §9.5).
+Cerea's side: `files/find` and `files/grep` on the forwarder, and one SSE route,
+`routes/api/v2/code/workspaces/[id]/files-events`, which holds the lease and
+relays `files.changed` (`subscribeWorkspaceNotices` in `machines.ts`). The
+notices are lossy and unsequenced (§9.5), so this stream has no epoch/seq cursor,
+unlike the agent stream: a reconnect re-lists. In the UI, `CodeFileSearch.svelte`
+is a sheet over the pane, `utils/codeFileWatch.ts` owns the EventSource (closed
+while the tab is hidden, backs off 2 s to 60 s, never polls), and `CodeFiles.svelte`
+decides what a change means: list the folders named again, and `checkOpenFile` the
+open file by its revision (a notice from its own save changes nothing; clean
+edits-free files are re-read; a file with unsaved edits asks). Rules that must
+hold: search honours the same policy and deny list as `files.read` and never
+leaves the workspace root; a watch exists only while the pane is visible; the
+audit rows never carry a query.
+
+## Editor comfort, tabs and the git panel (ADR 0135 part 4)
+
+**The editor** is `CodeFileViewer.svelte`: CodeMirror 6 and its extensions are imported on first use (the chat bundle does
+not grow). The extension list is in one place: `@codemirror/search` (panel at the top, Mod-f; Mod-g is **go to line**, ours,
+not find-next, which stays F3/Enter), multiple selections, bracket matching and `closeBrackets`, `foldGutter`,
+`@replit/codemirror-indentation-markers` (the one non-official package: MIT, maintained, the only indentation-guide
+extension there is), `highlightSelectionMatches`, and `@codemirror/autocomplete` with `completeAnyWord` added through
+`EditorState.languageData` so it adds to, not replaces, the language's own sources. Looks live in `codeEditorTheme.ts`
+(Cerea's `--color-*` tokens, so dark mode follows; panel inputs 16px and buttons 36px for a phone). The search panel's
+words go through `EditorState.phrases` and the message catalogue. **Compare** and the git diff use `CodeMergeView.svelte`
+(`@codemirror/merge`): side by side from 640 px of the view's own width, else `unifiedMergeView`; `AgentDiff` can use it with
+its `sideBySide` prop.
+
+**Tabs.** `CodeFiles.svelte` keeps the _shown_ tab's state in its own variables (`open`, `file`, `text`, `dirty`,
+`externalRevision`) and the other tabs' in records (`stores/codeFileTabs.ts`, memory only, per `device:workspace`, emptied by
+`clearCodePanelCache`). `snapshotActive()` stores the shown state into its record before anything else is shown; `showTab()`
+restores it, handing the viewer the unsaved text as `resume` (the editor then opens already editing on it; undo history is
+not kept across a switch). The viewer's `draftOut` is bound back so a snapshot has the text. The watch covers every tab's
+folder; `checkBackgroundTab` marks a clean tab stale (read again when shown) and a dirty tab's `externalRevision` (asked when
+shown). Closing asks in the page (`tab-close-prompt`), never `confirm()`; only leaving the pane or the page still uses the
+browser's `confirm` (the side pane's guard is synchronous). A test that mounts `CodeFiles` must `clearFileTabs()` in
+`beforeEach`, or the previous test's tabs come back.
+
+**Git panel.** `git.*` machine ops (`agent/internal/files/git.go`, dispatch `opGit`; PROTOCOL §9.3): the machine's own `git`,
+never a shell, literal pathspecs, no remote. Reads need `files`; writes (stage, unstage, commit, branch create/switch) need
+`fileWrite` too and are audited without paths or messages. Commits run the repository's hooks like a terminal commit
+(`CommitTimeout` 120 s, stdin closed, the message in a temp file, the process group killed on timeout); a failing or
+timed-out commit is a `files.HookError`, which `filesErr` turns into `invalid` with `details {reason, output}` (the last 200
+lines / 32 KiB), and the forwarder passes the details on for the panel's hook-output block. Expand (`SidePane` `expandable`,
+`sidePane.expanded`) makes the aside absolute inside the `relative` row of `AgentView` / `WorkspaceScreen`. The forwarder routes are `git/{status,diff,branches}` (GET) and
+`git/{stage,unstage,commit,branch}` (POST), gated by `requireGitAllowed`, which adds the save gates for the writes.
+`CodeGitPanel.svelte` is a view over them; `utils/codeGit.ts` reads the status letters.

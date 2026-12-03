@@ -107,3 +107,28 @@ export function fileUploadAllowed(
 ): boolean {
 	return saveBlock === null && device?.machine?.capabilities.fileUpload === true;
 }
+
+/** Whether this galopin implements `files.find` and `files.grep` (quick open
+ * and search in files). An older one shows the controls with an update note. */
+export function fileSearchAllowed(
+	device: { machine?: { capabilities: { fileSearch?: boolean } } | null } | undefined
+): boolean {
+	return device?.machine?.capabilities.fileSearch === true;
+}
+
+/** Whether this galopin implements `files.watch`: the tree and the open file
+ * then refresh when something changes, with no polling. Without it, the
+ * explorer refreshes by hand and at each turn boundary, as before. */
+export function fileWatchAllowed(
+	device: { machine?: { capabilities: { fileWatch?: boolean } } | null } | undefined
+): boolean {
+	return device?.machine?.capabilities.fileWatch === true;
+}
+
+/** Whether this galopin implements `git.*` (the small git panel). An older one
+ * shows the panel with an update note. */
+export function gitAllowed(
+	device: { machine?: { capabilities: { git?: boolean } } | null } | undefined
+): boolean {
+	return device?.machine?.capabilities.git === true;
+}
