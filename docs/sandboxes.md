@@ -27,7 +27,12 @@ docker compose up -d
 `--code-execution browser|server|off` sets `CHAT_CODE_EXECUTION`. `server` needs `SANDBOX` to be
 `local` or `remote`; with `SANDBOX=off`, or while the manager is not answering, the chat runs the
 tool in the browser instead, **automatically**, and logs it (`[code-execution] ... code runs in the
-person's browser`, once when it starts and again when it recovers). A call whose sandbox cannot be
+person's browser`, once when it starts and again when it recovers). The chat comes up a little before a
+local manager on some starts: it then keeps asking the manager in the background (1 s, 2 s, 4 s, up to
+every 30 s, for five minutes) and switches to the server the moment it answers, logging
+`[sandbox] the manager is answering now`, with no request and no restart needed. At start it logs
+`waiting for the sandbox manager` first and the decision once the first answer is in. The kit's chat
+service also waits for a local manager to be healthy before it starts. A call whose sandbox cannot be
 leased is handed to the browser too, before any code has run. After the code has started there is
 no fallback: a failure is reported as the run's error.
 

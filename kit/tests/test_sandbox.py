@@ -306,6 +306,15 @@ class ComposeRules(unittest.TestCase):
         for name in ("sandbox-socket-proxy", "sandbox-manager"):
             self.assertIn("profiles: [sandbox]", service(COMPOSE, name))
 
+    def test_the_chat_waits_for_a_local_manager_and_does_not_need_one(self):
+        # C200: the chat came up before the manager on every upgrade. `required: false` keeps compose
+        # from failing, or starting the manager, when the sandbox profile is off.
+        chat = service(COMPOSE, "chat")
+        self.assertRegex(
+            chat,
+            r"sandbox-manager:\n\s+condition: service_healthy\n\s+required: false",
+        )
+
     def test_the_networks(self):
         self.assertEqual(re.search(r"networks: \[(.*)\]", service(COMPOSE, "sandbox-socket-proxy")).group(1), "sandbox-docker")
         self.assertEqual(

@@ -288,6 +288,26 @@ describe("class P: the enrolment code", () => {
 		// and the audit log never held the code
 		assert.ok(!JSON.stringify(s.audit.records).includes(ENROL.code));
 	});
+	it("a status read while the container is swapped still says running, never stopped", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		s.docker.execAnswers.test = { exitCode: 0 };
+		let release: () => void = () => {};
+		const gate = new Promise<void>((r) => (release = r));
+		s.docker.start = async () => {
+			await gate;
+		};
+		const settling = s.machines.settle("u1", E1);
+		// wait until the old container is gone and the new one is held at start
+		while (s.docker.created.length < 2) await new Promise((r) => setTimeout(r, 5));
+		const mid = await s.machines.view("u1", E1);
+		assert.equal(mid.state, "running");
+		assert.equal(mid.enrolment_in_env, true);
+		release();
+		assert.equal(await settling, true);
+		assert.equal((await s.machines.view("u1", E1)).state, "running");
+		assert.equal((await s.machines.view("u1", E1)).enrolment_in_env, false);
+	});
 	it("settleAll replaces only the machines that carry a code and have enrolled", async () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });

@@ -42,6 +42,10 @@ jobs:
           # The example leaves every secret empty, which compose refuses: fill them.
           sed -E "s/^([A-Z_]*(PASSWORD|SECRET|KEY|DIGEST)[A-Z_]*)=''$/\\1='ci-placeholder'/" .env.example > .env
           COMPOSE_PROFILES=gateway,chat,authelia,redaction,fetch,sandbox docker compose config -q
+          # The chat waits for the sandbox manager (`required: false`): compose must resolve, and
+          # must not pull the manager in, with the sandbox profile off (SANDBOX off or remote).
+          COMPOSE_PROFILES=gateway,chat docker compose config --services | { ! grep -q '^sandbox-manager$'; }
+          COMPOSE_PROFILES=gateway,chat docker compose config -q
           # The standalone sandbox host (kit/sandbox) resolves on its own.
           (cd sandbox && SANDBOX_MANAGER_TOKEN=ci-placeholder-token docker compose config -q)
           # The bundled object store needs its keys: ./configure --object-store mints them.
