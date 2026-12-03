@@ -43,7 +43,7 @@ describe("search results", () => {
 describe("the capabilities the explorer reads", () => {
 	it("search and watch are on only when the galopin says so", () => {
 		expect(fileSearchAllowed({ machine: { capabilities: { fileSearch: true } } })).toBe(true);
-		expect(fileSearchAllowed({ machine: { capabilities: { files: true } } })).toBe(false);
+		expect(fileSearchAllowed({ machine: { capabilities: {} } })).toBe(false);
 		expect(fileSearchAllowed(undefined)).toBe(false);
 		expect(fileWatchAllowed({ machine: { capabilities: { fileWatch: true } } })).toBe(true);
 		expect(fileWatchAllowed({ machine: null })).toBe(false);
