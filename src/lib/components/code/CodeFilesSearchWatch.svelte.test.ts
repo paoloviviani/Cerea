@@ -261,6 +261,46 @@ describe("live refresh", () => {
 			expect(screen.baseElement.querySelector('[data-testid="file-changed-on-disk"]')).toBeNull();
 		});
 
+		it("a notice that arrives after the conflict, then Overwrite: the editor stays in edit mode", async () => {
+			// The agent's write is announced after the save already conflicted; the
+			// editor's own bar is the answer, and Overwrite must not turn into "Load theirs".
+			api.statWorkspaceFile.mockResolvedValue({ entry: entry("notes.txt", "r1") });
+			api.writeWorkspaceFile.mockRejectedValueOnce(new FileConflictError("changed", "r2"));
+			api.writeWorkspaceFile.mockResolvedValue({ entry: entry("notes.txt", "r3") });
+			const screen = mount({ writable: true });
+			api.readWorkspaceFile.mockResolvedValueOnce(text("notes.txt", "mine", "r1"));
+			await screen.getByRole("button", { name: /^notes\.txt/ }).click();
+			await expect.element(screen.getByTestId("file-viewer")).toHaveTextContent("mine");
+			await screen.getByTestId("file-edit").click();
+			await expect
+				.poll(() =>
+					screen.baseElement.querySelector(".cm-content")?.getAttribute("contenteditable")
+				)
+				.toBe("true");
+			(screen.baseElement.querySelector(".cm-content") as HTMLElement).focus();
+			await userEvent.keyboard("{Control>}{End}{/Control}");
+			await userEvent.keyboard(" edited");
+			await screen.getByTestId("file-save").click();
+			await expect.element(screen.getByTestId("file-conflict")).toBeVisible();
+
+			await expect.poll(() => watch.starts.length).toBeGreaterThan(0);
+			api.statWorkspaceFile.mockResolvedValue({ entry: entry("notes.txt", "r2") });
+			const stats = api.statWorkspaceFile.mock.calls.length;
+			lastWatch().onChange({ paths: ["notes.txt"], overflow: false });
+			await expect.poll(() => api.statWorkspaceFile.mock.calls.length).toBeGreaterThan(stats);
+			await new Promise((r) => setTimeout(r, 100));
+
+			const reads = api.readWorkspaceFile.mock.calls.length;
+			await screen.getByTestId("file-conflict-overwrite").click();
+			await expect.poll(() => api.writeWorkspaceFile.mock.calls.length).toBe(2);
+			await new Promise((r) => setTimeout(r, 300));
+			expect(api.readWorkspaceFile.mock.calls.length).toBe(reads);
+			expect(screen.baseElement.querySelector(".cm-content")?.getAttribute("contenteditable")).toBe(
+				"true"
+			);
+			expect(screen.baseElement.querySelector(".cm-content")?.textContent).toBe("mine edited");
+		});
+
 		it("Keep mine keeps the edits and saves over what is on disk now", async () => {
 			api.writeWorkspaceFile.mockResolvedValue({ entry: entry("notes.txt", "r3") });
 			const screen = mount({ writable: true });

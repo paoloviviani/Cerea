@@ -180,6 +180,8 @@
 	let viewerSeq = $state(0);
 	/** What is on disk when the open file changed there while it had unsaved edits. */
 	let externalRevision = $state<string | null>(null);
+	/** Counts the starts and ends of saves: a stat taken across one is stale. */
+	let saveSeq = 0;
 	/** A save is in flight: its own notice must not read as someone else's edit. */
 	let savingNow = false;
 	/** Per folder, bumped when the galopin said something changed in it. */
@@ -553,9 +555,14 @@
 		const entry = open;
 		const base = overwrite ? conflictRevision : file.revision;
 		savingNow = true;
+		saveSeq += 1;
 		try {
 			const res = await writeWorkspaceFile(deviceId, workspaceId, entry.path, content, base);
 			conflictRevision = null;
+			// What was on disk when a notice was looked at is not what is there now:
+			// the file is ours. A left-over "changed on disk" would turn the editor
+			// into a re-read of the file as soon as the edits are saved.
+			externalRevision = null;
 			if (open === entry && file) {
 				const size = new TextEncoder().encode(content).length;
 				file = {
@@ -579,6 +586,7 @@
 			throw err;
 		} finally {
 			savingNow = false;
+			saveSeq += 1;
 		}
 	}
 
@@ -740,13 +748,17 @@
 	 * it is read again; if it has, the person is asked. */
 	async function checkOpenFile() {
 		const entry = open;
-		if (!entry || entry.redacted || !file || savingNow) return;
+		// A save conflicted: the editor's own Reload / Overwrite bar is the question.
+		if (!entry || entry.redacted || !file || savingNow || conflictRevision !== null) return;
+		const seen = saveSeq;
 		let revision: string | undefined;
 		try {
 			revision = (await statWorkspaceFile(deviceId, workspaceId, entry.path)).entry.revision;
 		} catch {
 			return; // gone or unreadable: the tree shows it, the next save says so
 		}
+		// A save began or ended meanwhile: what was read may be from before it.
+		if (seen !== saveSeq || conflictRevision !== null) return;
 		if (open !== entry || !file || savingNow || !revision || revision === file.revision) return;
 		if (dirty) {
 			externalRevision = revision;
