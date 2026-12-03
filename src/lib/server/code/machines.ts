@@ -696,6 +696,12 @@ export class MachineLink {
 	sessionDiff(args: { sessionId: string }): Promise<{ files: FileDiff[] }> {
 		return this.call("session.diff", args);
 	}
+	/** What the agent changed in one turn (§6 session.changes); capability
+	 * `sessionChanges`, anything else answers `unsupported`. The raw answer: the route
+	 * parses it with `sessionChangesResultSchema`. */
+	sessionChanges(args: { sessionId: string; messageId?: string }): Promise<unknown> {
+		return this.call("session.changes", args);
+	}
 	sessionChildren(args: { sessionId: string }): Promise<{ sessions: Session[] }> {
 		return this.call("session.children", args);
 	}

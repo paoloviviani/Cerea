@@ -5,6 +5,16 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Agent sessions: review what an agent changed (C221).** **Review changes**, under a finished answer, opens the files
+  the agent changed in that turn, as hunks with **Keep** (only marks them reviewed) and **Revert** (per file and per hunk;
+  writes the file back only when you click, and never over a file that changed since). Select lines and **Ask about this**
+  to put them in the message box as a quote. The list comes from git, snapshotted around each turn, so it works with
+  opencode, goose and Vibe alike and includes files a shell command wrote; a folder outside git shows the agent's own
+  edits for the whole session and says so. Revert follows the file-saving switches. **On computers:** update galopin (a
+  new optional `session.changes` op, advertised as `sessionChanges`); an older one keeps the whole-session Changes list.
+
 ## v0.70.1 — 2026-12-03
 
 Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.

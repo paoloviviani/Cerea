@@ -38,6 +38,9 @@
 		onreload?: () => Promise<void> | void;
 		/** True while there are edits not saved yet. */
 		dirty?: boolean;
+		/** "Ask about this": offered while lines are selected; the lines (whole,
+		 * 1-based, inclusive) and their text go to the composer. */
+		onask?: (path: string, from: number, to: number, text: string) => void;
 	}
 
 	let {
@@ -48,6 +51,7 @@
 		onsave,
 		onreload,
 		dirty = $bindable(false),
+		onask,
 	}: Props = $props();
 
 	let host = $state<HTMLDivElement>();
@@ -64,6 +68,34 @@
 	let saving = $state(false);
 	let conflict = $state(false);
 	let saveError = $state<string | null>(null);
+
+	/** The lines the selection touches, or null: what "Ask about this" would send. */
+	let asked = $state<{ from: number; to: number; text: string } | null>(null);
+	function noteSelection(state: import("@codemirror/state").EditorState) {
+		const range = state.selection.main;
+		if (range.empty) {
+			asked = null;
+			return;
+		}
+		const first = state.doc.lineAt(range.from);
+		// A selection that ends at the very start of a line did not touch it.
+		const lastPos =
+			range.to > range.from && state.doc.lineAt(range.to).from === range.to
+				? range.to - 1
+				: range.to;
+		const last = state.doc.lineAt(lastPos);
+		asked = {
+			from: first.number,
+			to: last.number,
+			text: state.doc.sliceString(first.from, last.to),
+		};
+	}
+	function ask() {
+		if (!asked) return;
+		onask?.(path, asked.from, asked.to, asked.text);
+		view?.dispatch({ selection: { anchor: view.state.selection.main.head } });
+		asked = null;
+	}
 
 	let canEdit = $derived(writable && !readOnlyReason && onsave !== undefined);
 
@@ -148,6 +180,9 @@
 					doc,
 					extensions: [
 						cmView.lineNumbers(),
+						cmView.EditorView.updateListener.of((update) => {
+							if (update.selectionSet || update.docChanged) noteSelection(update.state);
+						}),
 						cmState.EditorState.readOnly.of(!editable),
 						cmView.EditorView.editable.of(editable),
 						...(editable
@@ -271,6 +306,23 @@
 	{#if saveError}
 		<p class="px-2 py-1 text-xs text-red-600 dark:text-red-400" role="alert">{saveError}</p>
 	{/if}
+{/if}
+{#if onask && asked}
+	<div
+		class="flex items-center gap-2 border-b border-gray-200 px-2 py-1 text-xs dark:border-gray-700"
+		data-testid="file-ask-bar"
+	>
+		<span class="min-w-0 flex-1 truncate font-mono text-gray-500">
+			{asked.from === asked.to ? `${path}:${asked.from}` : `${path}:${asked.from}-${asked.to}`}
+		</span>
+		<button
+			type="button"
+			class="{BUTTON} font-medium"
+			title={m["code.review.ask_title"]()}
+			data-testid="file-ask"
+			onclick={ask}>{m["code.files.ask_selection"]()}</button
+		>
+	</div>
 {/if}
 <div
 	bind:this={host}

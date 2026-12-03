@@ -201,6 +201,7 @@ const FORWARDER_SAMPLES: Array<[string, string]> = [
 	["POST", "v1/agents/a1/archive"],
 	["POST", "v1/workspaces/w1/archive"],
 	["GET", "v1/agents/a1/diff"],
+	["GET", "v1/agents/a1/changes"],
 	["GET", "v1/agents/a1/permission-rules"],
 	["POST", "v1/agents/a1/permission-mode"],
 	["DELETE", "v1/agents/a1/permission-approvals/x1"],

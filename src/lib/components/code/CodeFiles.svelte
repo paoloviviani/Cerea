@@ -74,6 +74,8 @@
 		downloadable?: boolean;
 		/** Folders may be downloaded as a zip: the galopin has `folderDownload`. */
 		folderDownloadable?: boolean;
+		/** "Ask about this": selected lines of the open file go to the composer. */
+		onask?: (path: string, from: number, to: number, text: string) => void;
 	}
 
 	let {
@@ -85,6 +87,7 @@
 		uploadable = false,
 		downloadable = false,
 		folderDownloadable = false,
+		onask,
 	}: Props = $props();
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
@@ -719,6 +722,7 @@
 						{readOnlyReason}
 						onsave={saveFile}
 						onreload={reloadOpen}
+						{onask}
 						bind:dirty
 					/>
 				{/key}

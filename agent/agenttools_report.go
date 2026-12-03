@@ -500,6 +500,7 @@ func (at *agentTools) recover(ctx context.Context) {
 // are not installed. (run.go's forwardEvents calls it for every envelope.)
 func (mc *machine) observeEvent(env sessions.Envelope) {
 	mc.activity.touch() // an agent working is activity, whoever started it
+	mc.observeTurn(env.SessionID, env.Event)
 	if mc.agentTools != nil {
 		mc.agentTools.observe(env)
 	}

@@ -21,6 +21,7 @@ import (
 	"galopin/internal/policy"
 	"galopin/internal/protofix"
 	"galopin/internal/terminal"
+	"galopin/internal/turnchanges"
 	"galopin/internal/workspaces"
 )
 
@@ -619,6 +620,15 @@ func resultTarget(op string) any {
 	case "session.diff":
 		return &struct {
 			Files []backend.FileDiff `json:"files"`
+		}{}
+	case "session.changes":
+		return &struct {
+			Source    string               `json:"source"`
+			Scope     string               `json:"scope"`
+			Since     int64                `json:"since"`
+			Running   bool                 `json:"running"`
+			Files     []turnchanges.Change `json:"files"`
+			Truncated bool                 `json:"truncated,omitempty"`
 		}{}
 	case "session.attachment":
 		return &struct {

@@ -62,6 +62,7 @@ import {
 	OpError,
 	delegateProfilesBody,
 	parseDelegateProfiles,
+	sessionChangesResultSchema,
 	parsePermissionRules,
 	MAX_DELEGATE_PROFILES,
 	type Command,
@@ -75,6 +76,7 @@ import {
 	type CodeAgentSession,
 	type CodeDirectory,
 	type CodeFileChange,
+	type CodeChanges,
 	type CodeProviderMode,
 	type CodeProviderModel,
 	type CodeSubagent,
@@ -153,6 +155,7 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "POST", pattern: new RegExp(`^v1/agents/${ID}/archive$`) },
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/archive$`) },
 	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/diff$`) },
+	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/changes$`) },
 	// opencode's rules decide and the panel shows them. The reach back into
 	// them is exactly three routes: the read below, the session's blanket
 	// (`session.setPermissionMode`: Deny / Ask / Allow), and DELETE of one
@@ -435,9 +438,25 @@ function toSubagent(session: Session): CodeSubagent {
 }
 
 function toFileChanges(
-	files: Array<{ path: string; before: string; after: string }>
+	files: Array<{
+		path: string;
+		before?: string | null;
+		after?: string | null;
+		status?: "added" | "modified" | "deleted";
+		binary?: boolean | null;
+		large?: boolean | null;
+		redacted?: boolean | null;
+	}>
 ): CodeFileChange[] {
-	return files.map((file) => ({ path: file.path, oldText: file.before, newText: file.after }));
+	return files.map((file) => ({
+		path: file.path,
+		oldText: file.before ?? "",
+		newText: file.after ?? "",
+		...(file.status ? { status: file.status } : {}),
+		...(file.binary ? { binary: true } : {}),
+		...(file.large ? { large: true } : {}),
+		...(file.redacted ? { redacted: true } : {}),
+	}));
 }
 
 /** The machine's Command (PROTOCOL.md §6) is the panel's shape as-is: the
@@ -958,6 +977,45 @@ export const GET: RequestHandler = async (event) => {
 			link.sessionDiff({ sessionId: decodeURIComponent(diffMatch[1]) })
 		);
 		return superjsonResponse({ files: toFileChanges(files) });
+	}
+
+	// What the agent changed in one turn (§6 session.changes). A galopin without the
+	// capability answers the checkout's uncommitted changes, flagged `legacy`, so
+	// the review still lists files and says to update.
+	const changesMatch = new RegExp(`^v1/agents/(${ID})/changes$`).exec(path);
+	if (changesMatch) {
+		const sessionId = decodeURIComponent(changesMatch[1]);
+		const messageId = z
+			.string()
+			.trim()
+			.min(1)
+			.max(256)
+			.optional()
+			.safeParse(event.url.searchParams.get("messageId") ?? undefined);
+		if (!messageId.success) error(400, "Expected ?messageId= to be a message id.");
+		if (device.machine?.capabilities.sessionChanges !== true) {
+			const { files } = await callOp(() => link.sessionDiff({ sessionId }));
+			return superjsonResponse({
+				source: "uncommitted",
+				scope: "workspace",
+				running: false,
+				legacy: true,
+				files: toFileChanges(files),
+			});
+		}
+		const raw = await callOp(() => link.sessionChanges({ sessionId, messageId: messageId.data }));
+		const parsed = sessionChangesResultSchema.safeParse(raw);
+		if (!parsed.success) error(502, "The machine sent a change list this version cannot read.");
+		const res = parsed.data;
+		const out: CodeChanges = {
+			source: res.source,
+			scope: res.scope,
+			running: res.running === true,
+			files: toFileChanges(res.files ?? []),
+			...(res.since ? { since: res.since } : {}),
+			...(res.truncated ? { truncated: true } : {}),
+		};
+		return superjsonResponse(out);
 	}
 
 	error(404, "Not available through this endpoint.");

@@ -22,6 +22,7 @@ import (
 	"galopin/internal/policy"
 	"galopin/internal/sessions"
 	"galopin/internal/terminal"
+	"galopin/internal/turnchanges"
 	"galopin/internal/workspaces"
 )
 
@@ -46,6 +47,10 @@ type machine struct {
 	protected decide.Protected
 	files     *files.Service
 	terminals *terminal.Manager
+	// turnRec records each turn's workspace snapshots for session.changes
+	// (changes_dispatch.go); made on first use.
+	turnsOnce sync.Once
+	turnRec   *turnchanges.Tracker
 
 	mu                 sync.Mutex
 	sessionWorkspaceID map[string]string // sessionID -> workspace registry id
@@ -316,6 +321,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opSessionHistory(ctx, args)
 	case "session.diff":
 		return mc.opSessionDiff(ctx, args)
+	case "session.changes":
+		return mc.opSessionChanges(ctx, args)
 	case "session.children":
 		return mc.opSessionChildren(ctx, args)
 	case "session.revert":
@@ -616,6 +623,11 @@ func (mc *machine) opSessionPrompt(ctx context.Context, args json.RawMessage) (a
 	if operr != nil {
 		return nil, operr
 	}
+	// The workspace as the turn finds it, before the engine can touch it
+	// (session.changes); bounded, and best effort.
+	snapCtx, cancelSnap := context.WithTimeout(ctx, 5*time.Second)
+	mc.beginTurn(snapCtx, a.SessionID, dir)
+	cancelSnap()
 	// Cancellation notes held since the person's Stop ride with this prompt.
 	preface, held := mc.takeHeldFor(a.SessionID)
 	err := mc.back.Prompt(ctx, dir, a.SessionID, backend.Prompt{
@@ -743,6 +755,7 @@ func (mc *machine) opSessionDelete(ctx context.Context, args json.RawMessage) (a
 	if err := mc.back.DeleteSession(ctx, dir, a.SessionID); err != nil {
 		return nil, backendErr(err)
 	}
+	mc.turns().Forget(a.SessionID)
 	return map[string]any{}, nil
 }
 

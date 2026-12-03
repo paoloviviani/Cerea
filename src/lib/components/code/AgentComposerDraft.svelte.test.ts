@@ -3,6 +3,7 @@ import { page as browserPage } from "@vitest/browser/context";
 import { tick } from "svelte";
 import { renderWithApp } from "$lib/components/__tests__/renderWithApp";
 import AgentComposer from "./AgentComposer.svelte";
+import { composerQuotes } from "$lib/stores/composerQuote.svelte";
 
 // The composer's MCP stores read `$env/dynamic/public` at module scope and
 // fetch on import; no SvelteKit env or API exists in the browser project.
@@ -258,3 +259,28 @@ for (const [label, width] of [
 		});
 	});
 }
+
+describe("Ask about this (a quote left for the composer)", () => {
+	const QUOTE = "`src/a.ts:3-4`\n```\nlet x = 1;\n```\n\n";
+
+	it("lands in this agent's draft, after what is typed, and is not sent", async () => {
+		const screen = mount("d1", "a1");
+		await fill(screen, "why did you do this?");
+		composerQuotes.add(keyFor("d1", "a1"), QUOTE);
+		await vi.waitFor(() => expect(boxValue(screen)).toContain("`src/a.ts:3-4`"));
+		expect(boxValue(screen)).toBe("why did you do this?\n\n" + QUOTE);
+		expect(onsend).not.toHaveBeenCalled();
+		// Taken once: a re-render does not paste it again.
+		await tick();
+		expect(composerQuotes.has(keyFor("d1", "a1"))).toBe(false);
+	});
+
+	it("waits for the composer of its own agent", async () => {
+		const other = mount("d1", "a2");
+		composerQuotes.add(keyFor("d1", "a1"), QUOTE);
+		await tick();
+		expect(boxValue(other)).toBe("");
+		expect(composerQuotes.has(keyFor("d1", "a1"))).toBe(true);
+		composerQuotes.take(keyFor("d1", "a1"));
+	});
+});

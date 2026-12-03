@@ -41,6 +41,7 @@ import type {
 	CodeCommand,
 	CodeDirectory,
 	CodeFileChange,
+	CodeChanges,
 	CodeProviderMode,
 	CodeProviderModel,
 	CodeSubagent,
@@ -599,6 +600,21 @@ export async function getAgentDiff(
 	return unwrap(
 		await fetch(
 			`${root()}/v1/agents/${encodeURIComponent(agentId)}/diff?device=${encodeURIComponent(deviceId)}`
+		)
+	);
+}
+
+/** What the agent changed in one turn (the turn holding `messageId`), or, with none, since the
+ * machine first saw the session. */
+export async function getAgentChanges(
+	deviceId: string,
+	agentId: string,
+	messageId?: string
+): Promise<CodeChanges> {
+	const q = messageId ? `&messageId=${encodeURIComponent(messageId)}` : "";
+	return unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/changes?device=${encodeURIComponent(deviceId)}${q}`
 		)
 	);
 }

@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "C→M",
+		"op": "session.changes"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.changes",
+		"args": {
+			"sessionId": "ses_01",
+			"messageId": "msg_02"
+		}
+	}
+}

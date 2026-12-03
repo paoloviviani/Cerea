@@ -1,0 +1,37 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "M→C",
+		"op": "session.changes"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"source": "git",
+			"scope": "turn",
+			"since": 1767225600000,
+			"running": false,
+			"files": [
+				{
+					"path": "a.go",
+					"status": "modified",
+					"before": "a\n",
+					"after": "b\n",
+					"additions": 1,
+					"deletions": 1
+				},
+				{
+					"path": "logo.png",
+					"status": "added",
+					"before": "",
+					"after": "(binary file)",
+					"additions": 0,
+					"deletions": 0,
+					"binary": true
+				}
+			]
+		}
+	}
+}

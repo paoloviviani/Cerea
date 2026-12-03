@@ -447,6 +447,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	// process group, SIGKILL 5s later if it hasn't gone, and this blocks
 	// (bounded) until every one of them has actually exited, so a caller
 	// that waits for run to return knows the process groups are gone too.
+	mc.turns().Close() // the turn snapshots' temporary indexes
 	mc.terminals.CloseAll(false)
 	closeCtx, cancelClose := context.WithTimeout(context.Background(), 6*time.Second)
 	_ = mc.terminals.WaitAllClosed(closeCtx)
@@ -618,6 +619,8 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		"relayedCoordination": caps.AgentTools,
 		// Local MCP connectors (§10.2): run sets it when an mcp.json exists.
 		"mcp": false,
+		// session.changes (PROTOCOL.md §6): what the agent changed in a turn.
+		"sessionChanges": true,
 	}}
 	return h
 }

@@ -235,6 +235,144 @@ describe("the forwarder over a live machine link", () => {
 		machine.close();
 	});
 
+	describe("what the agent changed (session.changes)", () => {
+		const CHANGES = {
+			source: "git",
+			scope: "turn",
+			since: 1767225600000,
+			running: false,
+			files: [
+				{
+					path: "a.go",
+					status: "modified",
+					before: "a\n",
+					after: "b\n",
+					additions: 1,
+					deletions: 1,
+				},
+				{ path: "logo.png", status: "added", before: null, after: "(binary file)", binary: true },
+				{ path: "id_rsa", status: "added", after: "(content not shown)", redacted: true },
+			],
+		};
+
+		it("asks the machine for the turn holding messageId and maps the files for the review", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			const asked: unknown[] = [];
+			machine.onOp("session.changes", (args: unknown) => {
+				asked.push(args);
+				return CHANGES;
+			});
+
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}&messageId=msg_2`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(asked).toEqual([{ sessionId: agent.id, messageId: "msg_2" }]);
+			const body = await parse<{
+				source: string;
+				scope: string;
+				running: boolean;
+				since: number;
+				files: Array<Record<string, unknown>>;
+			}>(res);
+			expect(body).toMatchObject({
+				source: "git",
+				scope: "turn",
+				running: false,
+				since: 1767225600000,
+			});
+			expect(body.files[0]).toEqual({
+				path: "a.go",
+				oldText: "a\n",
+				newText: "b\n",
+				status: "modified",
+			});
+			// Gateway nulls and flags survive; nothing else is invented.
+			expect(body.files[1]).toMatchObject({ oldText: "", binary: true });
+			expect(body.files[2]).toMatchObject({ redacted: true, newText: "(content not shown)" });
+
+			machine.close();
+		});
+
+		it("without messageId asks for the whole session", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			const asked: unknown[] = [];
+			machine.onOp("session.changes", (args: unknown) => {
+				asked.push(args);
+				return { ...CHANGES, scope: "session" };
+			});
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(asked).toEqual([{ sessionId: agent.id }]);
+			machine.close();
+		});
+
+		it("an older galopin (no sessionChanges) is answered from session.diff and flagged legacy", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			let changesCalled = false;
+			machine.onOp("session.changes", () => {
+				changesCalled = true;
+				return CHANGES;
+			});
+			machine.onOp("session.diff", () => ({
+				files: [
+					{
+						path: "x.txt",
+						status: "modified",
+						before: "1",
+						after: "2",
+						additions: 1,
+						deletions: 1,
+					},
+				],
+			}));
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}&messageId=msg_2`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(changesCalled).toBe(false);
+			expect(await parse(res)).toMatchObject({
+				source: "uncommitted",
+				scope: "workspace",
+				legacy: true,
+				files: [{ path: "x.txt", oldText: "1", newText: "2" }],
+			});
+			machine.close();
+		});
+
+		it("refuses a change list it cannot read rather than passing it on", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			machine.onOp("session.changes", () => ({ source: "mystery", scope: "turn", files: [] }));
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(502);
+			machine.close();
+		});
+	});
+
 	describe("the read-only file explorer (ADR 0090)", () => {
 		const POLICY = { workspaceRoots: [], allowFreeModels: false };
 

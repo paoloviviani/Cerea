@@ -608,3 +608,36 @@ describe("CodeFiles download", () => {
 		await expect.element(screen.getByTestId("file-download-open")).toBeVisible();
 	});
 });
+
+describe("CodeFiles Ask about this", () => {
+	it("offers the selected lines, with the file and range, only when the parent takes them", async () => {
+		apiMock.workspaceFileStatus.mockResolvedValue({ isGitRepo: false, entries: [] });
+		apiMock.listWorkspaceFiles.mockResolvedValue({
+			path: ".",
+			entries: [fileEntry("notes.txt")],
+			truncated: false,
+		});
+		apiMock.readWorkspaceFile.mockResolvedValue(
+			textResult("notes.txt", "alpha one\nbeta two\ngamma three\n")
+		);
+		const onask = vi.fn();
+		const screen = render(CodeFiles, { deviceId: "d", workspaceId: "ws", onask });
+		await open(screen, "notes.txt");
+		await expect
+			.poll(() => screen.baseElement.querySelector(".cm-content")?.textContent)
+			.toContain("beta two");
+		expect(screen.baseElement.querySelector('[data-testid="file-ask-bar"]')).toBeNull();
+		// Select the second and third lines.
+		const lines = [...screen.baseElement.querySelectorAll<HTMLElement>(".cm-line")];
+		const range = document.createRange();
+		range.setStart(lines[1].firstChild as Node, 0);
+		range.setEnd(lines[2].firstChild as Node, 5);
+		const sel = document.getSelection();
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+		await expect.element(screen.getByTestId("file-ask")).toBeVisible();
+		await screen.getByTestId("file-ask").click();
+		expect(onask).toHaveBeenCalledWith("notes.txt", 2, 3, "beta two\ngamma three");
+	});
+});
