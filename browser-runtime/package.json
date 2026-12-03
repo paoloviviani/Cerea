@@ -19,7 +19,7 @@
 	"dependencies": {
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"jpeg-js": "0.4.4",
-		"playwright-core": "1.66.0-alpha-2026-11-09",
+		"playwright-core": "1.65.2",
 		"tldts": "7.4.26",
 		"zod": "^3.25.76"
 	},

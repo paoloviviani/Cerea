@@ -12,9 +12,11 @@ vi.mock("$lib/server/admin", async () => {
 	};
 });
 
-const { collections, ready } = await import("$lib/server/database");
+const database = await import("$lib/server/database");
+const { ready } = database;
 await ready;
-const { collections: db } = await import("$lib/server/database");
+const collections = database.collections;
+const db = database.collections;
 const { cleanupTestData, createTestConversation, createTestUser } =
 	await import("$lib/server/api/__tests__/testHelpers");
 const { testRequest } = await import("$lib/server/__tests__/testRequest");

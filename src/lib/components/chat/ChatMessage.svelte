@@ -949,13 +949,18 @@
 	// streaming branch and the finished-turn branch mount separate blocks, so
 	// without this one an expanded block snapped shut when the turn ended.
 	let thinkingOpen = $state<Record<number, boolean>>({});
-	// A turn parked on a tool approval stops streaming while its card is open. The nested summary
-	// mounts the card again, and a remount between a click's press and release drops that click
-	// (no `click` event fires), so the user's "Allow once" does nothing. The card stays where it is
-	// until it is answered.
+	// A turn parked on an approval or a question stops streaming while its card is open. The nested
+	// summary mounts the card again, and a remount between a click's press and release drops that
+	// click (no `click` event fires), so the user's "Allow once" or option does nothing. A question
+	// is worse: its form registers the composer's card on mount and withdraws it on unmount, so a
+	// remount also tears the composer card down (C170). The card stays where it is until answered.
 	let hasOpenToolApproval = $derived(
 		blocks.some(
-			(block) => block.type === "elicitation" && !!block.request.toolApproval && !block.resolved
+			(block) =>
+				block.type === "elicitation" &&
+				!block.resolved &&
+				!block.request.reviewing &&
+				(!!block.request.toolApproval || block.request.source === "assistant")
 		)
 	);
 	let isProcessStreaming = $derived.by(() => {

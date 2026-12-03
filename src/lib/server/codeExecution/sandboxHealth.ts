@@ -1,6 +1,7 @@
 import { logger } from "$lib/server/logger";
 import { sandboxSettings } from "$lib/server/sandbox/boot";
 import { SandboxClient, type SandboxLimits } from "$lib/server/sandbox/client";
+import { retryUntilTrue, type BackoffOptions } from "$lib/server/sandbox/backoff";
 
 /**
  * Whether the sandbox manager is configured and answering, as `executionBackend()` needs it: a
@@ -54,6 +55,38 @@ export function probeSandboxHealth(): Promise<boolean> {
 	return probing;
 }
 
+/** Whether a probe has finished since start: before that, "not usable" means "not known yet". */
+export function sandboxHealthKnown(): boolean {
+	return state.at > 0;
+}
+
+let stopWatch: (() => void) | null = null;
+
+/**
+ * At start: probe once, and when a configured manager does not answer (the chat often comes up a
+ * second or two before it) keep probing in the background with backoff, switching to the server the
+ * moment it answers, with no request needed. Gives up after a few minutes; the ordinary refresh
+ * (`sandboxUsable`) carries on from there. Resolves with the first probe's answer.
+ */
+export async function startSandboxHealthWatch(options: BackoffOptions = {}): Promise<boolean> {
+	stopWatch?.();
+	stopWatch = null;
+	const ok = await probeSandboxHealth();
+	if (!ok && sandboxSettings().config) {
+		stopWatch = retryUntilTrue(probeSandboxHealth, {
+			...options,
+			onRecovered: (attempts) => {
+				logger.info(
+					{ attempts },
+					"[sandbox] the manager is answering now: execute_code runs on the server"
+				);
+				options.onRecovered?.(attempts);
+			},
+		});
+	}
+	return ok;
+}
+
 /** Is the manager answering? The cached answer while it is fresh (a few seconds), else a probe. */
 export function sandboxHealthyNow(): Promise<boolean> {
 	if (Date.now() - state.at < FRESH_MS)
@@ -79,4 +112,6 @@ export function resetSandboxHealth(ok = false, at = Date.now()): void {
 	limits = null;
 	probing = null;
 	announced = null;
+	stopWatch?.();
+	stopWatch = null;
 }

@@ -1,13 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ exec: "", tool: "", usable: false }));
+const state = vi.hoisted(() => ({ exec: "", tool: "", usable: false, known: true }));
 const warn = vi.hoisted(() => vi.fn());
 
 vi.mock("./sandboxHealth", () => ({
 	sandboxUsable: () => state.usable,
+	sandboxHealthKnown: () => state.known,
 	probeSandboxHealth: async () => state.usable,
 	sandboxHealthyNow: async () => state.usable,
 	sandboxLimits: () => null,
+}));
+vi.mock("$lib/server/sandbox/boot", () => ({
+	sandboxSettings: () => ({
+		config: { mode: "local", url: "http://m", token: "t", tlsInsecure: false },
+		mode: "local",
+		problems: [],
+	}),
 }));
 vi.mock("$lib/server/logger", () => ({
 	logger: { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -40,6 +48,7 @@ beforeEach(() => {
 	state.exec = "";
 	state.tool = "true";
 	state.usable = false;
+	state.known = true;
 	warn.mockClear();
 	resetExecutionBackendWarning();
 });
@@ -79,6 +88,13 @@ describe("execution backend configuration", () => {
 		expect(createExecuteCodeBuiltin()).toHaveLength(1);
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(String(warn.mock.calls[0][0])).toContain("sandbox manager is off or not answering");
+	});
+
+	it("does not call a not-yet-answered start-up probe a fallback (C200)", () => {
+		state.exec = "server";
+		state.known = false;
+		expect(executionBackend().kind).toBe("browser");
+		expect(warn).not.toHaveBeenCalled();
 	});
 
 	it("server is the server backend while the manager answers, and falls back again when it stops", () => {

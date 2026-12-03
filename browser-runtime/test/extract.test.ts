@@ -40,6 +40,27 @@ describe("extract", () => {
 		assert.match(all.text ?? "", /Contact form/);
 	});
 
+	it("query says when it cut a long value, and how to read it whole", async () => {
+		await r.goto("/form");
+		await r.session.withPage((p) =>
+			p.evaluate(() => {
+				document.body.insertAdjacentHTML(
+					"beforeend",
+					`<textarea name=long>${"x".repeat(2500)}</textarea><textarea name=short>short</textarea>`
+				);
+			})
+		);
+		const long = await r.session.query({ selector: "textarea[name=long]" });
+		assert.equal(long.matches[0].value?.length, 2000);
+		assert.equal(long.matches[0].valueLength, 2500);
+		assert.match(
+			long.matches[0].valueNote ?? "",
+			/2500 characters in all; extract with .* reads the whole value/
+		);
+		const short = await r.session.query({ selector: "textarea[name=short]" });
+		assert.equal(short.matches[0].valueNote, undefined);
+	});
+
 	it("takes the contract's request, bare or nested under schema, and tolerates strings", async () => {
 		await r.goto("/list");
 		const bare = await r.extract({ mode: "tables" });

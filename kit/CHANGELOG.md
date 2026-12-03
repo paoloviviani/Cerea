@@ -5,6 +5,22 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Fix: the chat no longer starts before the sandbox manager answers (C200).** The `chat` service starts after the
+  `sandbox-manager` container (`service_started`, never gated on its health) when the `sandbox` profile is on (`depends_on` with `required: false`, so it is skipped when SANDBOX is
+  off or remote). If the manager is still not answering at start, the chat keeps probing in the background (1 s doubling to
+  30 s, for five minutes) and switches `execute_code` to the server as soon as it answers, so an upgrade no longer needs a chat
+  restart. The cloud manager's start-up check retries the same way. The start-up log says "waiting for the sandbox manager"
+  instead of claiming code runs in the browser before the first probe has finished.
+- **Fix: a new cloud environment no longer flashes "stopped" (C210).** While the manager swapped the enrolment container for a
+  plain one, it reported the environment as stopped, which the chat showed as idle-stopped between starting and ready.
+- **Browser use: a long field value says so.** Reading elements by selector now says when it cut a field's value at 2,000 characters, with its full length and that extracting with the element's ref reads it whole (as the page snapshot already did).
+- **Browser use: a chat turn starts at most three browse tasks.** After that the tool answers that it was already tried and the model asks you how to continue, instead of launching the same task again.
+- **Browser runtime: Playwright 1.65.2.** The runtime (galopin's bundle and the desktop app) moves from a 1.66 alpha build to the stable release. **Desktop app:** the header's "Browser working…" goes while you have taken over the browser, as the panel's status line does. Run `galopin browser setup` again on computers that use galopin's browser, to fetch the matching Chromium.
+- **Agent machines: no more "waiting for approval" notices in the parent session.** When a delegated session waits on an approval, its parent is no longer sent a message about it (the card reaches you anyway, and the parent can read the child with `session_read`). Reports and error notices are unchanged. **On computers:** update galopin.
+- **opencode 2.4.4.** galopin's pinned opencode moves from 2.4.3 to 2.4.4 (the installer and the pairing dialog's install line follow). **On computers:** update galopin, then the Install opencode step fetches 2.4.4.
+
 ## v0.70.0 — 2026-12-03
 
 Pins: Cerea `0.70.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.

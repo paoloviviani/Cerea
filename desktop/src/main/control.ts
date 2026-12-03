@@ -100,6 +100,15 @@ export class Control implements Gate {
 	}
 
 	/**
+	 * What the header's "Browser working…" shows: a task is running and the user has not taken over.
+	 * While the user is in control Cerea waits (the panel's status bar says so); the task is not over,
+	 * so `working` stays true for the gates that read it.
+	 */
+	get agentWorking(): boolean {
+		return this.working && this.mode !== "user";
+	}
+
+	/**
 	 * Gate: a task is running, so a second runtime is refused (`CdpBridge.connect`). Only commands
 	 * that came over the bridge count: the window browser's own `touch()` (it opens the panel before
 	 * its runtime has even connected) must not make that runtime a newcomer to refuse.
