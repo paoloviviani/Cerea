@@ -5,8 +5,90 @@
  * panel matches the rest of the app. Sizes are for a phone first: inputs are
  * 16px (iOS zooms in on anything smaller) and buttons are at least 36px tall.
  */
-import type { Extension } from "@codemirror/state";
+import { Compartment, type Extension } from "@codemirror/state";
 import type * as CmView from "@codemirror/view";
+import type * as CmLanguage from "@codemirror/language";
+import type * as OneDark from "@codemirror/theme-one-dark";
+
+/** Whether the page is in its dark theme right now (`switchTheme` keeps the class). */
+export function pageIsDark(): boolean {
+	return document.documentElement.classList.contains("dark");
+}
+
+/**
+ * Syntax colours that follow the page theme, live: CodeMirror's default style
+ * on a light page, One Dark's highlight style (colours only; the chrome stays
+ * Cerea's) on a dark one. A plugin watches the page's `dark` class (set by the
+ * theme switch, which itself follows the system setting) and swaps the style
+ * and the editor's dark flag without rebuilding the view.
+ */
+/** Search matches and the selected one: clear on both themes (an outline, not
+ * only a tint, so the selected match stands out from the others). */
+function matchTheme(cmView: typeof CmView, dark: boolean): Extension {
+	return cmView.EditorView.theme(
+		dark
+			? {
+					".cm-searchMatch": {
+						backgroundColor: "rgba(250, 204, 21, 0.4)",
+						outline: "1px solid rgba(250, 204, 21, 0.8)",
+						color: "#fff",
+					},
+					".cm-searchMatch.cm-searchMatch-selected": {
+						backgroundColor: "rgba(251, 146, 60, 0.6)",
+						outline: "2px solid rgb(253, 186, 116)",
+						color: "#fff",
+					},
+					".cm-selectionMatch": { backgroundColor: "rgba(147, 197, 253, 0.3)" },
+				}
+			: {
+					".cm-searchMatch": {
+						backgroundColor: "rgba(250, 204, 21, 0.45)",
+						outline: "1px solid rgba(202, 138, 4, 0.7)",
+					},
+					".cm-searchMatch.cm-searchMatch-selected": {
+						backgroundColor: "rgba(249, 115, 22, 0.45)",
+						outline: "2px solid rgb(234, 88, 12)",
+					},
+					".cm-selectionMatch": { backgroundColor: "rgba(59, 130, 246, 0.22)" },
+				},
+		{ dark }
+	);
+}
+
+export function themedHighlighting(
+	cmView: typeof CmView,
+	cmLanguage: typeof CmLanguage,
+	oneDark: typeof OneDark
+): Extension {
+	const compartment = new Compartment();
+	const styleFor = (dark: boolean): Extension => [
+		matchTheme(cmView, dark),
+		cmLanguage.syntaxHighlighting(
+			dark ? oneDark.oneDarkHighlightStyle : cmLanguage.defaultHighlightStyle,
+			{
+				fallback: true,
+			}
+		),
+	];
+	const watcher = cmView.ViewPlugin.fromClass(
+		class {
+			observer: MutationObserver;
+			constructor(view: CmView.EditorView) {
+				this.observer = new MutationObserver(() => {
+					view.dispatch({ effects: compartment.reconfigure(styleFor(pageIsDark())) });
+				});
+				this.observer.observe(document.documentElement, {
+					attributes: true,
+					attributeFilter: ["class", "data-theme"],
+				});
+			}
+			destroy() {
+				this.observer.disconnect();
+			}
+		}
+	);
+	return [compartment.of(styleFor(pageIsDark())), watcher];
+}
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -26,9 +108,6 @@ export function editorTheme(cmView: typeof CmView): Extension {
 			backgroundColor: "color-mix(in srgb, var(--color-ink) 7%, transparent)",
 		},
 		".cm-hit-line": { backgroundColor: "rgba(245, 158, 11, 0.25)" },
-		".cm-selectionMatch": {
-			backgroundColor: "color-mix(in srgb, var(--color-accent) 22%, transparent)",
-		},
 		"&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
 			backgroundColor: "color-mix(in srgb, var(--color-accent) 28%, transparent)",
 		},
@@ -143,8 +222,6 @@ export function editorTheme(cmView: typeof CmView): Extension {
 			color: "var(--color-ink-muted)",
 			cursor: "pointer",
 		},
-		".cm-searchMatch": { backgroundColor: "rgba(245, 158, 11, 0.3)" },
-		".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgba(245, 158, 11, 0.55)" },
 		".cm-tooltip": {
 			backgroundColor: "var(--color-surface)",
 			color: "var(--color-ink)",

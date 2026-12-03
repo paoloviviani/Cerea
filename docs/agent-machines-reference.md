@@ -611,14 +611,14 @@ and closing, folding in the gutter, indentation guides, other matches of the
 selected word highlighted, and completion from the words of the open file and
 the language's own keywords (nothing leaves the page, no model is asked).
 **Compare** (the arrows button, while editing) shows your edits against the
-last save, side by side where there is room and in one column where there is not.
+last save, side by side where there is room and in one column where there is not; **Expand** (on Compare and in the pane header, also for the **Changes** review pane) widens the pane over the chat so a laptop screen has room for side by side, and **Collapse** or Esc brings it back. On a phone the pane is already full screen, so there is no Expand.
 
 The **Git** button (the branch icon) opens a small git panel: the branch (switch
 to another, or **New branch** to create one from where you are and switch to it),
 the **staged** files and the other **changes** (new files among them), a file's
 differences in the same compare view, stage and unstage one file or all, and
 **Commit** with a message. A commit is made as the git user the computer is set
-up with (its `user.name` and `user.email`), and git hooks are not run. The panel
+up with (its `user.name` and `user.email`), and the repository's **git hooks run**, as in a terminal commit (pre-commit, commit-msg and the rest, with the workspace as their folder and no input). A hook that fails stops the commit and its output is shown in the panel so you can fix it; the commit is stopped after 2 minutes, and the panel says the hook timed out. Files a hook changed show up as changed afterwards. The panel
 never pushes, pulls or reaches a remote. Changing the repository (stage, commit,
 branches) needs the same things as saving a file, including the computer's
 `fileWrite` policy; without them the panel only shows. It needs a galopin that

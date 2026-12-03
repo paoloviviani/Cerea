@@ -16,7 +16,18 @@ const api = vi.hoisted(() => ({
 	gitCommit: vi.fn(),
 	gitSwitchBranch: vi.fn(),
 }));
-vi.mock("$lib/codeApi", () => api);
+vi.mock("$lib/codeApi", () => ({
+	...api,
+	GitCommitError: class GitCommitError extends Error {
+		constructor(
+			message: string,
+			readonly reason: "failed" | "timeout",
+			readonly output: string
+		) {
+			super(message);
+		}
+	},
+}));
 
 const STATUS = {
 	branch: "main",
@@ -175,5 +186,34 @@ describe("CodeGitPanel", () => {
 		await expect
 			.element(screen.getByTestId("git-problem"))
 			.toHaveTextContent("not a git repository");
+	});
+
+	it("shows what a hook printed when it stopped the commit, keeps the message, and tells the pane", async () => {
+		const { GitCommitError } = await import("$lib/codeApi");
+		api.gitCommit.mockRejectedValue(
+			new GitCommitError("the commit did not happen", "failed", "eslint: 2 errors\nsrc/a.ts:1 bad")
+		);
+		const { screen, onchanged } = mount();
+		await expect.element(screen.getByTestId("git-message")).toBeVisible();
+		await userEvent.fill(screen.getByTestId("git-message").element(), "My message");
+		await screen.getByTestId("git-commit").click();
+		const block = screen.getByTestId("git-hook-output");
+		await expect.element(block).toBeVisible();
+		await expect.element(block).toHaveTextContent("eslint: 2 errors");
+		await expect.element(block).toHaveTextContent("A git hook stopped the commit");
+		await expect.element(screen.getByTestId("git-message")).toHaveValue("My message");
+		// A hook may have rewritten files: the status was read again and the pane told.
+		await expect.poll(() => onchanged.mock.calls.length).toBe(1);
+		expect(api.gitStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("shows a passing hook's output after the commit", async () => {
+		api.gitCommit.mockResolvedValue({ commit: "1234567890", summary: "s", output: "lint ok" });
+		const { screen } = mount();
+		await expect.element(screen.getByTestId("git-message")).toBeVisible();
+		await userEvent.fill(screen.getByTestId("git-message").element(), "m");
+		await screen.getByTestId("git-commit").click();
+		await expect.element(screen.getByTestId("git-hook-output")).toHaveTextContent("lint ok");
+		await expect.element(screen.getByTestId("git-hook-output")).toHaveTextContent("Hook output");
 	});
 });

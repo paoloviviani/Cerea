@@ -66,7 +66,7 @@ describe("find and replace, go to line", () => {
 		expect(getComputedStyle(field).fontSize).toBe("16px");
 		const button = screen.baseElement.querySelector(".cm-search [name=next]") as HTMLElement;
 		expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
-		expect(button.textContent).toBe("next");
+		expect(button.textContent).toBe("Next");
 	});
 
 	it("goes to a line from the button, and shows the replace row only while editing", async () => {
@@ -140,5 +140,115 @@ describe("resuming a tab's unsaved text", () => {
 		await screen.getByTestId("file-save").click();
 		await expect.poll(() => onsave.mock.calls.length).toBe(1);
 		expect(onsave.mock.calls[0]).toEqual(["saved text\nplus unsaved\n", false]);
+	});
+});
+
+describe("syntax colours follow the page theme", () => {
+	const keywordColor = (screen: ReturnType<typeof render>) => {
+		const span = Array.from(screen.baseElement.querySelectorAll(".cm-line span")).find(
+			(s) => s.textContent === "const"
+		);
+		return span ? getComputedStyle(span).color : null;
+	};
+
+	it("uses a light highlight style on a light page and a dark one on a dark page, live", async () => {
+		document.documentElement.classList.remove("dark");
+		const { screen } = mount("const alpha = 1;\n", {}, "a.js", false);
+		// CodeMirror's default style: a dark purple keyword.
+		await expect.poll(() => keywordColor(screen)).toBe("rgb(119, 0, 136)");
+		document.documentElement.classList.add("dark");
+		try {
+			// One Dark's keyword (#c678dd): readable on a near-black page.
+			await expect.poll(() => keywordColor(screen)).toBe("rgb(198, 120, 221)");
+			document.documentElement.classList.remove("dark");
+			await expect.poll(() => keywordColor(screen)).toBe("rgb(119, 0, 136)");
+		} finally {
+			document.documentElement.classList.remove("dark");
+		}
+	});
+
+	it("marks search matches and the selected one clearly in the dark theme", async () => {
+		document.documentElement.classList.add("dark");
+		try {
+			const { screen } = mount("const a = 1;\nconst b = 2;\n", {}, "a.js", false);
+			await screen.getByTestId("file-find").click();
+			await expect.poll(() => screen.baseElement.querySelector(".cm-search")).not.toBeNull();
+			const field = screen.baseElement.querySelector("input[name=search]") as HTMLInputElement;
+			await userEvent.click(field);
+			await userEvent.keyboard("const{Enter}");
+			await expect
+				.poll(() => screen.baseElement.querySelectorAll(".cm-searchMatch").length)
+				.toBe(2);
+			const alpha = (el: Element) => {
+				const bg = getComputedStyle(el).backgroundColor;
+				return Number(/rgba\(.*,\s*([\d.]+)\)/.exec(bg)?.[1] ?? 1);
+			};
+			const plain = screen.baseElement.querySelector(
+				".cm-searchMatch:not(.cm-searchMatch-selected)"
+			);
+			const selected = screen.baseElement.querySelector(".cm-searchMatch-selected");
+			expect(plain && alpha(plain)).toBeGreaterThanOrEqual(0.35);
+			expect(selected && alpha(selected)).toBeGreaterThanOrEqual(0.5);
+			expect(selected && getComputedStyle(selected).outlineWidth).toBe("2px");
+		} finally {
+			document.documentElement.classList.remove("dark");
+		}
+	});
+
+	it("words the search panel in sentence case, in plain terms", async () => {
+		const { screen } = mount("a\n", {}, "a.txt", true);
+		await screen.getByTestId("file-edit").click();
+		await screen.getByTestId("file-find").click();
+		await expect.poll(() => screen.baseElement.querySelector(".cm-search")).not.toBeNull();
+		const panel = screen.baseElement.querySelector(".cm-search") as HTMLElement;
+		const text = (sel: string) => panel.querySelector(sel)?.textContent;
+		expect(text("button[name=next]")).toBe("Next");
+		expect(text("button[name=prev]")).toBe("Previous");
+		expect(text("button[name=select]")).toBe("Select all");
+		expect(text("button[name=replace]")).toBe("Replace");
+		expect(text("button[name=replaceAll]")).toBe("Replace all");
+		expect(panel.textContent).toContain("Match case");
+		expect(panel.textContent).toContain("Regular expression");
+		expect(panel.textContent).toContain("Whole word");
+		expect(panel.querySelector("input[name=search]")?.getAttribute("placeholder")).toBe("Find");
+		expect(panel.querySelector("input[name=replace]")?.getAttribute("placeholder")).toBe("Replace");
+		await screen.getByTestId("file-goto").click();
+		await expect.poll(() => screen.baseElement.querySelector(".cm-goto-line")).not.toBeNull();
+		const dialog = screen.baseElement.querySelector(".cm-goto-line") as HTMLElement;
+		expect(dialog.querySelector("label")?.textContent).toContain("Go to line");
+		expect(dialog.querySelector("button[type=submit]")?.textContent).toBe("Go");
+		expect(dialog.querySelector(".cm-dialog-close")?.getAttribute("aria-label")).toBe("Close");
+	});
+});
+
+describe("Compare: Expand", () => {
+	it("offers Expand on a desktop, which expands the Files pane, and not on a phone", async () => {
+		const { page } = await import("@vitest/browser/context");
+		const { sidePane } = await import("$lib/stores/sidePane.svelte");
+		sidePane.reset();
+		await page.viewport(1200, 800);
+		const { screen } = mount("keep\n");
+		await edit(screen);
+		await userEvent.click(screen.baseElement.querySelector(".cm-content") as HTMLElement);
+		await userEvent.keyboard("{Control>}{End}{/Control}new");
+		await screen.getByTestId("file-compare").click();
+		const expand = screen.getByTestId("file-compare-expand");
+		await expect.element(expand).toHaveTextContent("Expand");
+		await expand.click();
+		expect(sidePane.isExpanded("files")).toBe(true);
+		await expect.element(expand).toHaveTextContent("Collapse");
+		sidePane.reset();
+		screen.unmount();
+
+		await page.viewport(390, 800);
+		const phone = mount("keep\n");
+		await edit(phone.screen);
+		await userEvent.click(phone.screen.baseElement.querySelector(".cm-content") as HTMLElement);
+		await userEvent.keyboard("{Control>}{End}{/Control}new");
+		await phone.screen.getByTestId("file-compare").click();
+		await expect.element(phone.screen.getByTestId("file-compare-view")).toBeVisible();
+		expect(
+			phone.screen.baseElement.querySelector('[data-testid="file-compare-expand"]')
+		).toBeNull();
 	});
 });

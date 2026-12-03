@@ -25,6 +25,7 @@
 		gitStatus,
 		gitSwitchBranch,
 		gitUnstage,
+		GitCommitError,
 	} from "$lib/codeApi";
 	import type { GitBranchResult, GitDiffResult, GitStatusResult } from "$lib/types/machineProtocol";
 	import { gitChangeGroups, gitLetter } from "$lib/utils/codeGit";
@@ -66,6 +67,8 @@
 	let busy = $state(false);
 	let actionError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+	/** What the hooks printed: of a commit that went through, or of one they stopped. */
+	let hookOutput = $state<string | null>(null);
 	let message = $state("");
 	let newBranch = $state<string | null>(null);
 
@@ -132,6 +135,7 @@
 		busy = true;
 		actionError = null;
 		notice = null;
+		hookOutput = null;
 		try {
 			await run();
 			if (done) notice = done;
@@ -139,7 +143,10 @@
 			onchanged?.();
 		} catch (err) {
 			actionError = messageOf(err, m["code.git.action_failed"]());
+			if (err instanceof GitCommitError) hookOutput = err.output;
 			await load();
+			// A hook may have rewritten files before it failed.
+			onchanged?.();
 		} finally {
 			busy = false;
 		}
@@ -155,6 +162,7 @@
 			const res = await gitCommit(deviceId, workspaceId, text);
 			message = "";
 			notice = m["code.git.committed"]({ id: res.commit.slice(0, 7) });
+			hookOutput = res.output ? res.output : null;
 		});
 	}
 
@@ -414,6 +422,15 @@
 						data-testid="git-message"
 						bind:value={message}
 					></textarea>
+					{#if hookOutput}
+						<div data-testid="git-hook-output">
+							<p class="mb-1 text-gray-500">
+								{actionError ? m["code.git.hook_output_failed"]() : m["code.git.hook_output"]()}
+							</p>
+							<pre
+								class="max-h-48 overflow-auto rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap dark:border-gray-600 dark:bg-gray-800">{hookOutput}</pre>
+						</div>
+					{/if}
 					<div class="flex items-center gap-2">
 						<span class="min-w-0 flex-1 text-gray-500">
 							{#if actionError}

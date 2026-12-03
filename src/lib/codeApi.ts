@@ -693,12 +693,47 @@ export async function gitUnstage(deviceId: string, workspaceId: string, paths: s
 	return gitPost<Record<string, never>>(gitUrl(deviceId, workspaceId, "unstage"), { paths });
 }
 
+/** A commit that did not happen because a hook failed or ran too long:
+ * `output` is the end of what git and the hooks printed. */
+export class GitCommitError extends Error {
+	constructor(
+		message: string,
+		readonly reason: "failed" | "timeout",
+		readonly output: string
+	) {
+		super(message);
+		this.name = "GitCommitError";
+	}
+}
+
+/** Commits what is staged; the repository's hooks run (a failing one throws a `GitCommitError`). */
 export async function gitCommit(
 	deviceId: string,
 	workspaceId: string,
 	message: string
 ): Promise<GitCommitResult> {
-	return gitPost(gitUrl(deviceId, workspaceId, "commit"), { message });
+	const response = await fetch(gitUrl(deviceId, workspaceId, "commit"), {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ message }),
+	});
+	if (response.status === 400) {
+		const text = await response.clone().text();
+		try {
+			const body = superjson.parse<{ message?: string; reason?: string; output?: string }>(text);
+			if (body && typeof body.output === "string") {
+				throw new GitCommitError(
+					body.message ?? "The commit did not happen.",
+					body.reason === "timeout" ? "timeout" : "failed",
+					body.output
+				);
+			}
+		} catch (err) {
+			if (err instanceof GitCommitError) throw err;
+			/* not ours: the generic error below */
+		}
+	}
+	return unwrap(response);
 }
 
 /** Creates a branch from HEAD and switches to it, or switches to an existing one. */

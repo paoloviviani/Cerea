@@ -34,7 +34,9 @@
 	import IconCompare from "~icons/carbon/compare";
 	import IconGoTo from "~icons/carbon/arrow-down-right";
 	import CodeMergeView from "./CodeMergeView.svelte";
-	import { editorTheme } from "./codeEditorTheme";
+	import { editorTheme, themedHighlighting } from "./codeEditorTheme";
+	import { sidePane } from "$lib/stores/sidePane.svelte";
+	import { useIsDesktop } from "$lib/utils/isDesktop.svelte";
 
 	interface Props {
 		/** Workspace-relative path: picks the syntax by file name. */
@@ -97,6 +99,7 @@
 	let saved = $state<string | null>(untrack(() => (resume !== null ? content : null)));
 	/** The edits are shown against the last save instead of in the editor. */
 	let comparing = $state(false);
+	const isDesktop = useIsDesktop();
 	let saving = $state(false);
 	let conflict = $state(false);
 	let saveError = $state<string | null>(null);
@@ -167,17 +170,27 @@
 		}
 		const mine = ++token;
 		void (async () => {
-			const [cmView, cmState, cmLanguage, cmData, cmCommands, cmSearch, cmComplete, cmIndent] =
-				await Promise.all([
-					import("@codemirror/view"),
-					import("@codemirror/state"),
-					import("@codemirror/language"),
-					import("@codemirror/language-data"),
-					import("@codemirror/commands"),
-					import("@codemirror/search"),
-					import("@codemirror/autocomplete"),
-					import("@replit/codemirror-indentation-markers"),
-				]);
+			const [
+				cmView,
+				cmState,
+				cmLanguage,
+				cmData,
+				cmCommands,
+				cmSearch,
+				cmComplete,
+				cmIndent,
+				cmOneDark,
+			] = await Promise.all([
+				import("@codemirror/view"),
+				import("@codemirror/state"),
+				import("@codemirror/language"),
+				import("@codemirror/language-data"),
+				import("@codemirror/commands"),
+				import("@codemirror/search"),
+				import("@codemirror/autocomplete"),
+				import("@replit/codemirror-indentation-markers"),
+				import("@codemirror/theme-one-dark"),
+			]);
 			const description = cmLanguage.LanguageDescription.matchFilename(cmData.languages, name);
 			const language = description ? await description.load().catch(() => null) : null;
 			if (mine !== token) return;
@@ -291,7 +304,7 @@
 										...cmCommands.defaultKeymap,
 									]),
 								]),
-						cmLanguage.syntaxHighlighting(cmLanguage.defaultHighlightStyle, { fallback: true }),
+						themedHighlighting(cmView, cmLanguage, cmOneDark),
 						editorTheme(cmView),
 						...(language ? [language] : []),
 					],
@@ -445,6 +458,20 @@
 {/if}
 {#if comparing && editing}
 	<div data-testid="file-compare-view">
+		{#if isDesktop.current}
+			<div class="flex justify-end border-b border-gray-200 px-2 py-1 text-xs dark:border-gray-700">
+				<button
+					type="button"
+					class={BUTTON}
+					aria-pressed={sidePane.isExpanded("files")}
+					data-testid="file-compare-expand"
+					onclick={() => sidePane.toggleExpanded("files")}
+					>{sidePane.isExpanded("files")
+						? m["chat.side_pane.collapse"]()
+						: m["chat.side_pane.expand"]()}</button
+				>
+			</div>
+		{/if}
 		<CodeMergeView
 			original={saved ?? content}
 			modified={draft ?? content}

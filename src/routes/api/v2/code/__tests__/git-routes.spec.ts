@@ -17,7 +17,7 @@ import {
 import { testRequest, TEST_ORIGIN } from "$lib/server/__tests__/testRequest";
 import { acceptMachineConnection } from "$lib/server/code/machines";
 import type { MachinePrincipal } from "$lib/server/code/machineAuth";
-import { OpError } from "$lib/types/machineProtocol";
+import { OpError, opDeadlineMs } from "$lib/types/machineProtocol";
 import { FakeMachine, type FakeMachineOptions } from "../../../../../../tests/fake-machine";
 import { GET as forwarderGET, POST as forwarderPOST } from "../[...path]/+server";
 import { PATCH as devicesPATCH } from "../devices/+server";
@@ -355,6 +355,40 @@ describe("git writes (stage, unstage, commit, branch)", () => {
 			.find({ deviceId: new ObjectId(deviceId), action: "git.commit" })
 			.toArray();
 		expect(audited.map((a) => a.outcome)).toEqual(["invalid"]);
+		machine.close();
+	});
+
+	it("gives a commit's hook output on success, and on a hook that failed or timed out; commits get 130 s", async () => {
+		expect(opDeadlineMs("git.commit")).toBe(130_000);
+		expect(opDeadlineMs("git.stage")).toBeLessThan(130_000);
+		const machine = await connectAndPair(GIT);
+		const deviceId = machine.deviceId as string;
+		const { workspace } = await createWorkspace(deviceId);
+		let mode: "ok" | "failed" | "timeout" = "ok";
+		machine.onOp("git.commit", () => {
+			if (mode === "ok") return { commit: "abc1234", summary: "s", output: "lint ok\n" };
+			throw new OpError(
+				"invalid",
+				mode === "timeout"
+					? "the commit took longer than 120 seconds and was stopped"
+					: "the commit did not happen",
+				{ reason: mode, output: "style: bad" }
+			);
+		});
+		const ok = await post(workspace.id, deviceId, "commit", { message: "m" });
+		expect(await parse<{ output: string }>(ok)).toMatchObject({ output: "lint ok\n" });
+		for (const m of ["failed", "timeout"] as const) {
+			mode = m;
+			const res = await post(workspace.id, deviceId, "commit", { message: "m" });
+			expect(res.status).toBe(400);
+			expect(res.headers.get("cache-control")).toBe("private, no-store");
+			expect(await parse(res)).toMatchObject({ reason: m, output: "style: bad" });
+		}
+		const audited = await collections.codeAudit
+			.find({ deviceId: new ObjectId(deviceId), action: "git.commit" })
+			.toArray();
+		expect(audited.map((a) => a.outcome)).toEqual(["ok", "invalid", "invalid"]);
+		expect(JSON.stringify(audited)).not.toContain("style: bad");
 		machine.close();
 	});
 });

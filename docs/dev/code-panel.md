@@ -293,7 +293,10 @@ browser's `confirm` (the side pane's guard is synchronous). A test that mounts `
 
 **Git panel.** `git.*` machine ops (`agent/internal/files/git.go`, dispatch `opGit`; PROTOCOL §9.3): the machine's own `git`,
 never a shell, literal pathspecs, no remote. Reads need `files`; writes (stage, unstage, commit, branch create/switch) need
-`fileWrite` too and are audited without paths or messages. Commits run with `--no-verify` (a repository's hook is code a
-browser session should not start). The forwarder routes are `git/{status,diff,branches}` (GET) and
+`fileWrite` too and are audited without paths or messages. Commits run the repository's hooks like a terminal commit
+(`CommitTimeout` 120 s, stdin closed, the message in a temp file, the process group killed on timeout); a failing or
+timed-out commit is a `files.HookError`, which `filesErr` turns into `invalid` with `details {reason, output}` (the last 200
+lines / 32 KiB), and the forwarder passes the details on for the panel's hook-output block. Expand (`SidePane` `expandable`,
+`sidePane.expanded`) makes the aside absolute inside the `relative` row of `AgentView` / `WorkspaceScreen`. The forwarder routes are `git/{status,diff,branches}` (GET) and
 `git/{stage,unstage,commit,branch}` (POST), gated by `requireGitAllowed`, which adds the save gates for the writes.
 `CodeGitPanel.svelte` is a view over them; `utils/codeGit.ts` reads the status letters.

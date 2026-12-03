@@ -935,6 +935,8 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "machine.upgrade") return 60_000;
 	// A search runs 5 s machine-side (§9.3); Cerea gives it 10 s.
 	if (op === "files.find" || op === "files.grep") return 10_000;
+	// A commit runs the repository's hooks, which galopin stops after 120 s (§9.3).
+	if (op === "git.commit") return 130_000;
 	if (op === "coord.read" || op === "coord.send" || op === "coord.spawn") return 20_000;
 	return 15_000;
 }
@@ -1429,6 +1431,8 @@ export interface GitBranchResult {
 export interface GitCommitResult {
 	commit: string;
 	summary: string;
+	/** What the repository's hooks printed, when they printed anything. */
+	output?: string;
 }
 
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------

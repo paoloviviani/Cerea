@@ -351,8 +351,8 @@ veto that only `enroll` can loosen:
   `git.branch`; hello capability `git`) runs the computer's own `git` in the workspace folder (it
   must be the top of its work tree), never a shell and never a remote. Reading needs `files`;
   stage, unstage, commit and branch create/switch need `fileWrite` too, and each is one audit line
-  (op and outcome, no path or message). A commit uses the computer's own git identity and does not
-  run hooks; a deny-listed file is left out of the status and refused everywhere.
+  (op and outcome, no path or message). A commit uses the computer's own git identity and runs the repository's hooks
+  like a terminal commit (stdin closed, stopped after 120 s, output returned); a deny-listed file is left out of the status and refused everywhere.
 - **What the agent may do without asking** has two parts: a per-session
   selector in the /code composer, and a fixed floor. The machine has no limits of its own (ADR 0109).
   The selector is **Plan, Ask, Allow or Auto** (on the wire `deny`, `ask`,

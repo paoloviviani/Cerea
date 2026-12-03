@@ -2146,6 +2146,14 @@ func (mc *machine) opFilesZip(op string, args json.RawMessage) (any, *link.OpErr
 }
 
 func filesErr(err error) *link.OpError {
+	var hook *files.HookError
+	if errors.As(err, &hook) {
+		reason := "failed"
+		if hook.Timeout {
+			reason = "timeout"
+		}
+		return &link.OpError{Code: "invalid", Message: hook.Message, Details: map[string]any{"reason": reason, "output": hook.Output}}
+	}
 	var conflict *files.ConflictError
 	if errors.As(err, &conflict) {
 		return &link.OpError{

@@ -12,7 +12,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onDestroy } from "svelte";
-	import { editorTheme } from "./codeEditorTheme";
+	import { editorTheme, themedHighlighting } from "./codeEditorTheme";
 
 	interface Props {
 		/** The text on the left (or the removed lines): what it was. */
@@ -60,12 +60,13 @@
 		if (!parent || (layout === "auto" && width === 0)) return;
 		const mine = ++token;
 		void (async () => {
-			const [cmView, cmState, cmLanguage, cmData, cmMerge] = await Promise.all([
+			const [cmView, cmState, cmLanguage, cmData, cmMerge, cmOneDark] = await Promise.all([
 				import("@codemirror/view"),
 				import("@codemirror/state"),
 				import("@codemirror/language"),
 				import("@codemirror/language-data"),
 				import("@codemirror/merge"),
+				import("@codemirror/theme-one-dark"),
 			]);
 			const description = cmLanguage.LanguageDescription.matchFilename(cmData.languages, name);
 			const language = description ? await description.load().catch(() => null) : null;
@@ -73,13 +74,11 @@
 			destroy?.();
 			destroy = null;
 			parent.replaceChildren();
-			const dark = document.documentElement.classList.contains("dark");
 			const common = [
 				cmView.lineNumbers(),
 				cmState.EditorState.readOnly.of(true),
 				cmView.EditorView.editable.of(false),
-				cmView.EditorView.darkTheme.of(dark),
-				cmLanguage.syntaxHighlighting(cmLanguage.defaultHighlightStyle, { fallback: true }),
+				themedHighlighting(cmView, cmLanguage, cmOneDark),
 				editorTheme(cmView),
 				...(language ? [language] : []),
 			];

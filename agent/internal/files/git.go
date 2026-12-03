@@ -28,7 +28,28 @@ const (
 	MaxBranches = 500
 
 	gitWriteTimeout = 30 * time.Second
+
+	// MaxHookOutputLines and MaxHookOutputBytes cap what a commit reports of its
+	// hooks' output: the last lines, so the end of a failing run is there.
+	MaxHookOutputLines = 200
+	MaxHookOutputBytes = 32 << 10
 )
+
+// CommitTimeout is how long a commit, hooks included, may run before it is
+// stopped. 120 s: long enough for a usual pre-commit (a linter, a few tests),
+// short enough that a hung hook does not hold the link's op for good. A var so
+// tests can shorten it.
+var CommitTimeout = 120 * time.Second
+
+// HookError is a commit that did not happen because git or one of its hooks
+// failed or was stopped. Output is what they printed (the end of it, capped).
+type HookError struct {
+	Message string
+	Output  string
+	Timeout bool
+}
+
+func (e *HookError) Error() string { return "invalid: " + e.Message }
 
 // GitStatusResult is git.status's answer: files.status's shape for a work
 // tree, with the denied files left out.
@@ -70,6 +91,27 @@ type GitBranchResult struct {
 type GitCommitResult struct {
 	Commit  string `json:"commit"`
 	Summary string `json:"summary"`
+	// Output is what the hooks printed, when they printed anything.
+	Output string `json:"output,omitempty"`
+}
+
+// tailOutput keeps the last MaxHookOutputLines lines and MaxHookOutputBytes bytes.
+func tailOutput(s string) string {
+	s = strings.TrimRight(strings.ToValidUTF8(s, "?"), "\n")
+	lines := strings.Split(s, "\n")
+	cut := false
+	if len(lines) > MaxHookOutputLines {
+		lines, cut = lines[len(lines)-MaxHookOutputLines:], true
+	}
+	s = strings.Join(lines, "\n")
+	if len(s) > MaxHookOutputBytes {
+		s, cut = s[len(s)-MaxHookOutputBytes:], true
+		s = strings.ToValidUTF8(s, "")
+	}
+	if cut {
+		s = "…\n" + s
+	}
+	return s
 }
 
 // gitRun runs git in root without prompts or a pager. The machine's own git
@@ -312,9 +354,12 @@ func (s *Service) GitUnstage(ctx context.Context, root string, paths []string) e
 	return nil
 }
 
-// GitCommit commits what is staged. Hooks are not run (a repository's hook is
-// code a browser session should not start on this computer), and the author is
-// the machine's own git config.
+// GitCommit commits what is staged, exactly as a terminal commit would: the
+// repository's hooks run (pre-commit, commit-msg and the rest) with the
+// machine's environment and the workspace as the working directory, and the
+// author is the machine's own git config. A hook is never given input (stdin is
+// closed) and the whole commit is stopped after CommitTimeout. A failing hook
+// aborts the commit and its output comes back in a *HookError.
 func (s *Service) GitCommit(ctx context.Context, root, message string) (GitCommitResult, error) {
 	message = strings.TrimSpace(strings.ReplaceAll(message, "\r\n", "\n"))
 	if message == "" {
@@ -323,7 +368,7 @@ func (s *Service) GitCommit(ctx context.Context, root, message string) (GitCommi
 	if len(message) > MaxCommitMessage || !utf8.ValidString(message) || strings.ContainsRune(message, 0) {
 		return GitCommitResult{}, fmt.Errorf("%w: the commit message is too long or not text", ErrInvalid)
 	}
-	ctx, cancel := context.WithTimeout(ctx, gitWriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, CommitTimeout)
 	defer cancel()
 	if err := gitTop(ctx, root); err != nil {
 		return GitCommitResult{}, err
@@ -334,15 +379,46 @@ func (s *Service) GitCommit(ctx context.Context, root, message string) (GitCommi
 			return GitCommitResult{}, fmt.Errorf("%w: nothing is staged: stage a file first", ErrInvalid)
 		}
 	}
-	_, errs, err := gitRun(ctx, root, true, message+"\n", "commit", "--no-verify", "-q", "-F", "-")
+	// The message goes in a file, so that nothing is left on stdin for a hook to read.
+	f, err := os.CreateTemp("", "galopin-commit-*")
 	if err != nil {
-		if strings.Contains(strings.ToLower(errs), "nothing to commit") || strings.Contains(strings.ToLower(errs), "nothing added") {
+		return GitCommitResult{}, err
+	}
+	defer os.Remove(f.Name())
+	_, werr := f.WriteString(message + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return GitCommitResult{}, werr
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "commit", "-q", "-F", f.Name())
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true")
+	cmd.Stdin = nil // the null device
+	ownProcessGroup(cmd)
+	cmd.WaitDelay = 2 * time.Second // a child that kept the pipe open must not hold us
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	runErr := cmd.Run()
+	if runErr != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return GitCommitResult{}, &HookError{
+				Message: fmt.Sprintf("the commit took longer than %d seconds (a hook may be stuck) and was stopped", int(CommitTimeout/time.Second)),
+				Output:  tailOutput(out.String()),
+				Timeout: true,
+			}
+		}
+		low := strings.ToLower(out.String())
+		if strings.Contains(low, "nothing to commit") || strings.Contains(low, "nothing added") {
 			return GitCommitResult{}, fmt.Errorf("%w: nothing is staged: stage a file first", ErrInvalid)
 		}
-		return GitCommitResult{}, gitFail(errs, err)
+		if strings.Contains(low, "please tell me who you are") || strings.Contains(low, "empty ident") || strings.Contains(low, "unable to auto-detect email") || strings.Contains(low, "index.lock") {
+			return GitCommitResult{}, gitFail(out.String(), runErr)
+		}
+		return GitCommitResult{}, &HookError{Message: "the commit did not happen: git or a hook failed (its output is below)", Output: tailOutput(out.String())}
 	}
 	sha, _, _ := gitRun(ctx, root, false, "", "rev-parse", "HEAD")
-	return GitCommitResult{Commit: strings.TrimSpace(sha), Summary: strings.SplitN(message, "\n", 2)[0]}, nil
+	return GitCommitResult{Commit: strings.TrimSpace(sha), Summary: strings.SplitN(message, "\n", 2)[0], Output: tailOutput(out.String())}, nil
 }
 
 func gitBranches(ctx context.Context, root string) (GitBranchResult, error) {

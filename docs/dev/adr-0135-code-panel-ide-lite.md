@@ -76,6 +76,10 @@ Everything below is a CodeMirror extension, loaded with the editor on first use,
   undo history is not kept across a switch). The live-refresh and conflict rules of part 1 apply per tab: the watch covers
   every open file's folder; a clean tab that changed on disk is read again when shown; a tab with unsaved edits that
   changed asks keep mine or load theirs.
+- **Expand**: the pane header of Files and of the review pane has an **Expand** button (and the editor's Compare has one) that
+  widens the pane over the chat on desktop, with **Collapse** or Esc to return; on a phone the pane is already full screen and
+  the button is not shown. The side-by-side thresholds apply to the expanded width, so a 1440 screen gets side by side. The
+  state is kept per pane for the page's life.
 - **Side-by-side diff**: `@codemirror/merge`, one component (`CodeMergeView`) that is side by side from 640 px of its own
   width and one column (the unified merge view) below. Used by the editor's **Compare** (the edits against the last save),
   the git panel's file diff, and the review pane (`AgentDiff`, side by side from 720 px of pane width, the unified listing
@@ -100,9 +104,15 @@ Security and limits of the git ops, which are the part that needs a decision on 
 - **The same confinement as `files.read`**: a path is workspace-relative, `.git` is never named, a deny-listed file is
   refused and left out of the status, pathspecs are literal (`GIT_LITERAL_PATHSPECS`, so `*` is a file name, not a glob).
 - **The author is the computer's own git identity.** With none set, the commit is refused with a message saying so.
-- **Hooks are not run** (`commit --no-verify`). A repository hook is code, and a browser session must not start code on the
-  computer by pressing Commit; a user who wants their hooks commits in a terminal. The refusal to run them is stated in the
-  docs and the changelog.
+- **Hooks run: a commit is a commit** (owner decision of 2026-12-03, reversing the first build's `--no-verify`).
+  `git.commit` runs the repository's hooks exactly as a terminal commit would, with the machine's environment, the workspace
+  as the working directory and stdin closed (the message goes through a file, so nothing is left on stdin). This is code
+  from the repository running on the computer on a button press, which is what the owner's `git commit` in a terminal does;
+  the user who can commit here can already change the files the hooks run, and the double veto still decides who may commit
+  at all. The run is bounded: **120 s** (long enough for a usual lint or test hook, short enough not to hold the op for
+  good), after which git and its whole process group are killed and the panel says the hook timed out. A failing hook aborts
+  the commit and its output (the last 200 lines or 32 KiB) is shown in the panel; a passing hook's output comes back too.
+  Files a hook rewrote show up as changed afterwards.
 - **The workspace folder must be the top of its work tree.** A subfolder of a repository answers `invalid`, because status
   paths are relative to the repository root and would name the wrong files.
 - A non-git folder answers `invalid` with a plain message; an older galopin answers `unsupported`, and Cerea says to update

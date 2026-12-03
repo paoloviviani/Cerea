@@ -44,6 +44,7 @@ vi.mock("$lib/codeApi", () => ({
 	gitUnstage: vi.fn(),
 	gitCommit: vi.fn(),
 	gitSwitchBranch: vi.fn(),
+	GitCommitError: class GitCommitError extends Error {},
 	workspaceFileDownloadUrl: () => "",
 	workspaceFileZipUrl: () => "",
 	workspaceFileRawUrl: () => "",

@@ -82,6 +82,22 @@ class SidePaneStore {
 	 * starts at the default instead of restoring an earlier drag.
 	 */
 	widthPx = $state<number | null>(null);
+	/**
+	 * Which views are expanded over the chat (desktop only), per view and for
+	 * the life of the page: Files (the editor's Compare) and the review pane
+	 * (ADR 0135 part 4), so a laptop screen has room for a side-by-side diff.
+	 * Not persisted, like the width.
+	 */
+	expanded = $state<Record<string, boolean>>({});
+	isExpanded(view: SidePaneView): boolean {
+		return this.expanded[view] === true;
+	}
+	setExpanded(view: SidePaneView, on: boolean) {
+		this.expanded[view] = on;
+	}
+	toggleExpanded(view: SidePaneView) {
+		this.expanded[view] = !this.expanded[view];
+	}
 	/** Word wrap in the code view (persisted) */
 	codeWrap = $state(browser && localStorage.getItem("artifactPanelCodeWrap") === "true");
 	/** Code tab shows the diff vs the previous version (edit versions only) */
@@ -325,6 +341,7 @@ class SidePaneStore {
 		this.userPinnedTab = false;
 		this.diffView = true;
 		this.widthPx = null;
+		this.expanded = {};
 		this.autoOpenedKeys.clear();
 	}
 }

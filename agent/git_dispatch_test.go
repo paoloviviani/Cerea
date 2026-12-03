@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"galopin/internal/files"
+	"galopin/internal/link"
 	"galopin/internal/policy"
 	"galopin/internal/sessions"
 	"galopin/internal/workspaces"
@@ -282,5 +285,122 @@ func TestGitPanelNeverUsesARemoteOrALiteralPathspec(t *testing.T) {
 	}
 	if _, code, _ := gitCall(t, mc, "git.stage", a+`,"paths":["../x"]}`); code != "invalid" {
 		t.Errorf("a path leaving the workspace = %q", code)
+	}
+}
+
+// installHook writes an executable hook into the test repository.
+func installHook(t *testing.T, dir, name, body string) {
+	t.Helper()
+	path := filepath.Join(dir, ".git", "hooks", name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func commitCall(t *testing.T, mc *machine, ws, msg string) (string, *link.OpError) {
+	t.Helper()
+	args, _ := json.Marshal(map[string]string{"workspaceId": ws, "message": msg})
+	res, operr := mc.Handle(context.Background(), "git.commit", args)
+	if operr != nil {
+		return "", operr
+	}
+	b, _ := json.Marshal(res)
+	return string(b), nil
+}
+
+func stageMain(t *testing.T, mc *machine, ws string) {
+	t.Helper()
+	if _, code, msg := gitCall(t, mc, "git.stage", `{"workspaceId":"`+ws+`","paths":["main.go"]}`); code != "" {
+		t.Fatalf("stage: %s %s", code, msg)
+	}
+}
+
+func TestGitCommitRunsHooksLikeATerminalCommit(t *testing.T) {
+	mc, ws, dir := gitMachine(t, writable(), true)
+	stageMain(t, mc, ws)
+	// A passing hook: its output comes back, stdin is closed (cat ends at once),
+	// the cwd is the workspace, and commit-msg sees the message.
+	installHook(t, dir, "pre-commit", `cat >/dev/null; echo "lint ok in $(basename "$PWD")"`)
+	installHook(t, dir, "commit-msg", `grep -q "ship it" "$1" || { echo "message must say ship it"; exit 1; }`)
+	_, operr := commitCall(t, mc, ws, "nope")
+	if operr == nil || operr.Code != "invalid" || !strings.Contains(operr.Message, "did not happen") {
+		t.Fatalf("a failing commit-msg = %+v", operr)
+	}
+	details, _ := operr.Details.(map[string]any)
+	if details["reason"] != "failed" || !strings.Contains(details["output"].(string), "message must say ship it") {
+		t.Errorf("details = %+v, want the hook's output", details)
+	}
+	if got := gitOut(t, dir, "log", "--oneline"); strings.Count(got, "\n") != 0 {
+		t.Errorf("a refused commit made one: %q", got)
+	}
+	out, operr := commitCall(t, mc, ws, "ship it")
+	if operr != nil {
+		t.Fatalf("commit = %+v", operr)
+	}
+	if !strings.Contains(out, `"output":"lint ok in `) {
+		t.Errorf("result = %s, want the hook's output", out)
+	}
+	if got := gitOut(t, dir, "log", "-1", "--format=%s"); got != "ship it" {
+		t.Errorf("subject = %q", got)
+	}
+}
+
+func TestGitCommitFailingHookAbortsAndShowsItsOutput(t *testing.T) {
+	mc, ws, dir := gitMachine(t, writable(), true)
+	stageMain(t, mc, ws)
+	installHook(t, dir, "pre-commit", `i=1; while [ $i -le 300 ]; do echo "line $i"; i=$((i+1)); done; echo "style: bad" >&2; exit 1`)
+	_, operr := commitCall(t, mc, ws, "x")
+	if operr == nil || operr.Code != "invalid" {
+		t.Fatalf("commit = %+v", operr)
+	}
+	out := operr.Details.(map[string]any)["output"].(string)
+	// The end of the output, capped to 200 lines, with a mark that it was cut.
+	if !strings.Contains(out, "style: bad") || !strings.Contains(out, "line 300") || strings.Contains(out, "line 1\n") || !strings.HasPrefix(out, "…") {
+		t.Errorf("output not the capped tail: %q …", out[:min(len(out), 80)])
+	}
+	if n := strings.Count(out, "\n") + 1; n > files.MaxHookOutputLines+2 {
+		t.Errorf("%d lines", n)
+	}
+	// Nothing was committed, and the file is still staged for another try.
+	if got := gitOut(t, dir, "diff", "--cached", "--name-only"); got != "main.go" {
+		t.Errorf("index = %q", got)
+	}
+}
+
+func TestGitCommitHookThatRewritesAFileShowsAsChanged(t *testing.T) {
+	mc, ws, dir := gitMachine(t, writable(), true)
+	stageMain(t, mc, ws)
+	installHook(t, dir, "pre-commit", `echo "// formatted" >> main.go`)
+	if _, operr := commitCall(t, mc, ws, "x"); operr != nil {
+		t.Fatalf("commit = %+v", operr)
+	}
+	out, _, _ := gitCall(t, mc, "git.status", `{"workspaceId":"`+ws+`"}`)
+	if !strings.Contains(out, `"path":"main.go","x":".","y":"M"`) {
+		t.Errorf("status = %s, want main.go changed after the hook rewrote it", out)
+	}
+}
+
+func TestGitCommitStopsAHookThatRunsPastTheLimit(t *testing.T) {
+	old := files.CommitTimeout
+	files.CommitTimeout = 700 * time.Millisecond
+	defer func() { files.CommitTimeout = old }()
+	mc, ws, dir := gitMachine(t, writable(), true)
+	stageMain(t, mc, ws)
+	// A child that outlives the hook and keeps the pipe open: the whole group is stopped.
+	installHook(t, dir, "pre-commit", `echo "starting"; sleep 30 & sleep 30`)
+	start := time.Now()
+	_, operr := commitCall(t, mc, ws, "x")
+	if time.Since(start) > 10*time.Second {
+		t.Fatalf("took %s", time.Since(start))
+	}
+	if operr == nil || operr.Code != "invalid" || !strings.Contains(operr.Message, "was stopped") {
+		t.Fatalf("commit = %+v", operr)
+	}
+	details := operr.Details.(map[string]any)
+	if details["reason"] != "timeout" || !strings.Contains(details["output"].(string), "starting") {
+		t.Errorf("details = %+v", details)
+	}
+	if got := gitOut(t, dir, "log", "--oneline"); strings.Count(got, "\n") != 0 {
+		t.Errorf("a stopped commit made one: %q", got)
 	}
 }

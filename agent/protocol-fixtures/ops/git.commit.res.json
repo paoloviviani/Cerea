@@ -10,7 +10,8 @@
 		"ok": true,
 		"result": {
 			"commit": "9a8b7c6d5e4f30211203f4e5d6c7b8a9908f7e6d",
-			"summary": "Fix the constant"
+			"summary": "Fix the constant",
+			"output": "lint ok\n"
 		}
 	}
 }

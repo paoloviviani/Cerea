@@ -138,6 +138,18 @@ test.describe("the /code editor and git panel", () => {
 		await page.keyboard.type("unsaved line");
 		await expect(tab(page, "notes.txt").getByTestId("file-tab-dirty")).toBeVisible();
 
+		// Compare, then Expand: the pane widens over the chat and the compare is side by side.
+		await page.getByTestId("file-compare").click();
+		await expect(page.getByTestId("file-compare-view").locator(".cm-editor")).toHaveCount(1);
+		await page.getByTestId("file-compare-expand").click();
+		await expect(
+			page.getByTestId("file-compare-view").locator(".cm-mergeView .cm-editor")
+		).toHaveCount(2, { timeout: 30_000 });
+		await page.keyboard.press("Escape"); // collapses before it would close
+		await expect(page.getByTestId("file-compare-view").locator(".cm-mergeView")).toHaveCount(0);
+		await expect(page.getByTestId("code-files")).toBeVisible();
+		await page.getByTestId("file-compare").click();
+
 		// Away and back: the text is still there, and the tab is still marked.
 		await tab(page, "app.ts").getByRole("tab").click();
 		await expect(page.getByTestId("file-viewer")).toContainText("export const alpha", {
@@ -208,8 +220,19 @@ test.describe("the /code editor and git panel", () => {
 		await expect(panel.getByTestId("git-staged")).toContainText("notes.txt", { timeout: 30_000 });
 		await expect(panel.getByTestId("git-changes")).not.toContainText("notes.txt");
 		await panel.getByTestId("git-message").fill("Add a second line");
+		// A failing pre-commit hook stops the commit and its output is shown.
+		const hook = join(m.workspace, ".git", "hooks", "pre-commit");
+		writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n', { mode: 0o755 });
+		await panel.getByTestId("git-commit").click();
+		await expect(panel.getByTestId("git-hook-output")).toContainText("hook says no", {
+			timeout: 30_000,
+		});
+		expect(git(m.workspace, "log", "--oneline").split("\n")).toHaveLength(1);
+		// Fixed: the same commit goes through, and the hook's own output is shown.
+		writeFileSync(hook, '#!/bin/sh\necho "hook passed"\n', { mode: 0o755 });
 		await panel.getByTestId("git-commit").click();
 		await expect(panel.getByTestId("git-notice")).toContainText("Committed", { timeout: 30_000 });
+		await expect(panel.getByTestId("git-hook-output")).toContainText("hook passed");
 		expect(git(m.workspace, "log", "-1", "--format=%s|%an")).toBe("Add a second line|Ada E2E");
 		expect(git(m.workspace, "show", "--stat", "--format=", "HEAD")).toContain("notes.txt");
 		expect(git(m.workspace, "show", "--stat", "--format=", "HEAD")).not.toContain("added.txt");

@@ -1499,6 +1499,19 @@ export const POST: RequestHandler = async (event) => {
 		} catch (err) {
 			if (!(err instanceof OpError)) throw err;
 			await audit(err.code);
+			// A hook that failed or timed out: its output goes to the panel with the message.
+			const output = err.details?.output;
+			if (op === "commit" && typeof output === "string") {
+				return superjsonResponse(
+					{
+						code: err.code,
+						message: err.message,
+						reason: err.details?.reason === "timeout" ? "timeout" : "failed",
+						output,
+					},
+					{ status: 400, headers: { "Cache-Control": "private, no-store" } }
+				);
+			}
 			return callOp(() => Promise.reject(err));
 		}
 	}
