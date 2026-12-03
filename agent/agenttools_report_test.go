@@ -152,22 +152,21 @@ func TestOnlySpawnerStartedTurnsAreReported(t *testing.T) {
 	}
 }
 
-func TestErrorAndApprovalNotices(t *testing.T) {
+func TestErrorNoticeAndNoApprovalNotice(t *testing.T) {
 	r := reportRig(t)
 	child := r.spawn(map[string]any{})
 	r.status(child, backend.StatusBusy)
 	ask := &backend.PermissionRequest{ID: "perm1", SessionID: child, Tool: "bash"}
 	r.ev(child, backend.Event{Kind: backend.EventPermissionAsked, Request: ask})
-	r.ev(child, backend.Event{Kind: backend.EventPermissionAsked, Request: ask}) // a repeat is one notice
-	got := r.toCaller()
-	if len(got) != 1 || !strings.Contains(got[0].prompt.Text, "Fixer is waiting for approval: bash") {
-		t.Fatalf("approval notice = %+v", got)
+	r.ev(child, backend.Event{Kind: backend.EventPermissionAsked, Request: ask})
+	// C174: the card reaches the owner; the parent is not told (it can session_read).
+	if got := r.toCaller(); len(got) != 0 {
+		t.Fatalf("approval notice reached the spawner: %+v", got)
 	}
-	r.callerTurn()
 	r.ev(child, backend.Event{Kind: backend.EventError, ErrorMessage: "provider down"})
 	r.status(child, backend.StatusIdle)
-	got = r.toCaller()
-	if len(got) != 2 || !strings.Contains(got[1].prompt.Text, "provider down") || strings.Contains(got[1].prompt.Text, "Report from") {
+	got := r.toCaller()
+	if len(got) != 1 || !strings.Contains(got[0].prompt.Text, "provider down") || strings.Contains(got[0].prompt.Text, "Report from") {
 		t.Fatalf("error notice = %+v", got)
 	}
 }

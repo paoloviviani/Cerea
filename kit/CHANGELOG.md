@@ -18,6 +18,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Browser use: a long field value says so.** Reading elements by selector now says when it cut a field's value at 2,000 characters, with its full length and that extracting with the element's ref reads it whole (as the page snapshot already did).
 - **Browser use: a chat turn starts at most three browse tasks.** After that the tool answers that it was already tried and the model asks you how to continue, instead of launching the same task again.
 - **Browser runtime: Playwright 1.65.2.** The runtime (galopin's bundle and the desktop app) moves from a 1.66 alpha build to the stable release. **Desktop app:** the header's "Browser working…" goes while you have taken over the browser, as the panel's status line does. Run `galopin browser setup` again on computers that use galopin's browser, to fetch the matching Chromium.
+- **Agent machines: no more "waiting for approval" notices in the parent session.** When a delegated session waits on an approval, its parent is no longer sent a message about it (the card reaches you anyway, and the parent can read the child with `session_read`). Reports and error notices are unchanged. **On computers:** update galopin.
+- **opencode 2.4.4.** galopin's pinned opencode moves from 2.4.3 to 2.4.4 (the installer and the pairing dialog's install line follow). **On computers:** update galopin, then the Install opencode step fetches 2.4.4.
 
 ## v0.70.0 — 2026-12-03
 

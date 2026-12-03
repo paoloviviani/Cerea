@@ -169,7 +169,9 @@ async function sendMessage(
 	);
 
 	// A turn without tools is one where the deployment offers no connector.
-	const { collections } = await import("$lib/server/database");
+	const database = await import("$lib/server/database");
+	await database.ready;
+	const collections = database.collections;
 	await collections.connectorModes.updateOne(
 		{ key: "base:mock" },
 		{ $set: { mode: opts.withTools === false ? "off" : "on" } }
@@ -294,7 +296,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	// The mock server is loaded from the start of every turn (ADR 0104), as it always was.
-	const { collections } = await import("$lib/server/database");
+	const database = await import("$lib/server/database");
+	await database.ready;
+	const collections = database.collections;
 	await collections.connectorModes.updateOne(
 		{ key: "base:mock" },
 		{
@@ -310,7 +314,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	const { collections } = await import("$lib/server/database");
+	const database = await import("$lib/server/database");
+	await database.ready;
+	const collections = database.collections;
 	await collections.connectorModes.deleteMany({ key: "base:mock" });
 	await cleanupTestData();
 });
