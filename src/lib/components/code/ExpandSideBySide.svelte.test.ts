@@ -27,7 +27,7 @@ describe("Expand on the review pane", () => {
 		const screen = render(Harness);
 		await expect.poll(() => screen.baseElement.querySelector("pre.diff-view")).not.toBeNull();
 		expect(screen.baseElement.querySelector('[data-testid="diff-side-by-side"]')).toBeNull();
-		const aside = screen.getByRole("complementary", { name: "Changes" }).element();
+		const aside = screen.getByRole("complementary", { name: "Agent changes" }).element();
 		const normal = aside.getBoundingClientRect().width;
 		expect(normal).toBeLessThan(720);
 
