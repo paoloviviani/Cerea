@@ -149,6 +149,8 @@ export interface Machine {
 		fileSearch?: boolean;
 		fileWatch?: boolean;
 		fileWrite?: boolean;
+		/** `git.*` work (§9.3, ADR 0135): the small git panel. Absent reads false. */
+		git?: boolean;
 		/** `files.upload.*` work (§9.3): chunked upload of any file, up to 200 MiB. */
 		fileUpload?: boolean;
 		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
@@ -790,6 +792,12 @@ export const OP_NAMES = [
 	"files.grep",
 	"files.watch",
 	"files.unwatch",
+	"git.status",
+	"git.diff",
+	"git.stage",
+	"git.unstage",
+	"git.commit",
+	"git.branch",
 	"files.write",
 	"files.upload.begin",
 	"files.upload.chunk",
@@ -1389,6 +1397,38 @@ export interface FilesGrepResult {
 export interface FilesWatchResult {
 	watchId: string;
 	ttlSeconds: number;
+}
+
+/** git.status (§9.3, ADR 0135): files.status's shape for a work tree, denied files left out. */
+export interface GitStatusResult {
+	branch: string;
+	head?: string;
+	detached: boolean;
+	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
+	truncated: boolean;
+}
+
+/** git.diff: the two sides of one file as text, for a side-by-side view. */
+export interface GitDiffResult {
+	path: string;
+	base: string;
+	current: string;
+	staged: boolean;
+	binary: boolean;
+	newFile: boolean;
+	deleted: boolean;
+	baseName: "index" | "HEAD";
+}
+
+export interface GitBranchResult {
+	current: string;
+	detached: boolean;
+	branches: Array<{ name: string; current: boolean }>;
+}
+
+export interface GitCommitResult {
+	commit: string;
+	summary: string;
 }
 
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------

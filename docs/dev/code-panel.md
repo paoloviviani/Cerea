@@ -267,3 +267,33 @@ edits-free files are re-read; a file with unsaved edits asks). Rules that must
 hold: search honours the same policy and deny list as `files.read` and never
 leaves the workspace root; a watch exists only while the pane is visible; the
 audit rows never carry a query.
+
+## Editor comfort, tabs and the git panel (ADR 0135 part 4)
+
+**The editor** is `CodeFileViewer.svelte`: CodeMirror 6 and its extensions are imported on first use (the chat bundle does
+not grow). The extension list is in one place: `@codemirror/search` (panel at the top, Mod-f; Mod-g is **go to line**, ours,
+not find-next, which stays F3/Enter), multiple selections, bracket matching and `closeBrackets`, `foldGutter`,
+`@replit/codemirror-indentation-markers` (the one non-official package: MIT, maintained, the only indentation-guide
+extension there is), `highlightSelectionMatches`, and `@codemirror/autocomplete` with `completeAnyWord` added through
+`EditorState.languageData` so it adds to, not replaces, the language's own sources. Looks live in `codeEditorTheme.ts`
+(Cerea's `--color-*` tokens, so dark mode follows; panel inputs 16px and buttons 36px for a phone). The search panel's
+words go through `EditorState.phrases` and the message catalogue. **Compare** and the git diff use `CodeMergeView.svelte`
+(`@codemirror/merge`): side by side from 640 px of the view's own width, else `unifiedMergeView`; `AgentDiff` can use it with
+its `sideBySide` prop.
+
+**Tabs.** `CodeFiles.svelte` keeps the _shown_ tab's state in its own variables (`open`, `file`, `text`, `dirty`,
+`externalRevision`) and the other tabs' in records (`stores/codeFileTabs.ts`, memory only, per `device:workspace`, emptied by
+`clearCodePanelCache`). `snapshotActive()` stores the shown state into its record before anything else is shown; `showTab()`
+restores it, handing the viewer the unsaved text as `resume` (the editor then opens already editing on it; undo history is
+not kept across a switch). The viewer's `draftOut` is bound back so a snapshot has the text. The watch covers every tab's
+folder; `checkBackgroundTab` marks a clean tab stale (read again when shown) and a dirty tab's `externalRevision` (asked when
+shown). Closing asks in the page (`tab-close-prompt`), never `confirm()`; only leaving the pane or the page still uses the
+browser's `confirm` (the side pane's guard is synchronous). A test that mounts `CodeFiles` must `clearFileTabs()` in
+`beforeEach`, or the previous test's tabs come back.
+
+**Git panel.** `git.*` machine ops (`agent/internal/files/git.go`, dispatch `opGit`; PROTOCOL §9.3): the machine's own `git`,
+never a shell, literal pathspecs, no remote. Reads need `files`; writes (stage, unstage, commit, branch create/switch) need
+`fileWrite` too and are audited without paths or messages. Commits run with `--no-verify` (a repository's hook is code a
+browser session should not start). The forwarder routes are `git/{status,diff,branches}` (GET) and
+`git/{stage,unstage,commit,branch}` (POST), gated by `requireGitAllowed`, which adds the save gates for the writes.
+`CodeGitPanel.svelte` is a view over them; `utils/codeGit.ts` reads the status letters.

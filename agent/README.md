@@ -347,6 +347,12 @@ veto that only `enroll` can loosen:
   call, 16 leases and 256 folders in all) and send debounced `files.changed`
   notices. A watch ends with its 60 s lease, with the link, or with galopin; nothing
   ticks while none is held. Both show in the hello as `fileSearch` and `fileWatch`.
+  **The small git panel** (`git.status`, `git.diff`, `git.stage`, `git.unstage`, `git.commit`,
+  `git.branch`; hello capability `git`) runs the computer's own `git` in the workspace folder (it
+  must be the top of its work tree), never a shell and never a remote. Reading needs `files`;
+  stage, unstage, commit and branch create/switch need `fileWrite` too, and each is one audit line
+  (op and outcome, no path or message). A commit uses the computer's own git identity and does not
+  run hooks; a deny-listed file is left out of the status and refused everywhere.
 - **What the agent may do without asking** has two parts: a per-session
   selector in the /code composer, and a fixed floor. The machine has no limits of its own (ADR 0109).
   The selector is **Plan, Ask, Allow or Auto** (on the wire `deny`, `ask`,

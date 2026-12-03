@@ -1,11 +1,11 @@
 # ADR 0135 (draft): the /code panel gets IDE-lite comfort for people used to VS Code, without becoming an IDE (extends ADR 0090)
 
 - Status: **proposed**, to be moved to `ai-stack/docs/adr/0135-code-panel-ide-lite.md` by the owner.
-  Owner decision of 2026-12-03 (backlog C220). Part 1 (search and live refresh) is built with this ADR; parts 2 and 3 follow it.
+  Owner decision of 2026-12-03 (backlog C220). Part 1 (search and live refresh) is built with this ADR; part 2 (review) is a separate branch; part 3 (editor comfort, tabs, git panel) is built on top of part 1.
 - Extends: 0090 (files and a terminal on the owned machine agent, each behind a double veto). Nothing here loosens 0090's
   gates, confinement or redaction.
 - Related: 0089 (galopin and its wire protocol), 0106 (the chat drives agent sessions), 0109 (the permission model).
-- Wire spec: Cerea `agent/PROTOCOL.md` §9.3 (`files.find`, `files.grep`, `files.watch`, `files.unwatch`), §9.5 (`files.changed`), §9.6.
+- Wire spec: Cerea `agent/PROTOCOL.md` §9.3 (`files.find`, `files.grep`, `files.watch`, `files.unwatch`, `git.*`), §9.5 (`files.changed`), §9.6.
 
 ## Context
 
@@ -61,11 +61,52 @@ checkout's revert that already exist, and it is a view over what the agent did, 
 decision; the part carries its own protocol notes if it needs any. A revert is a write like any other: it needs `fileWrite`,
 respects the deny list and the root, and is audited.
 
-### 4. Editor comfort and a small git panel (later)
+### 4. Editor comfort, tabs and a small git panel (part 3, built)
 
-Tabs for open files, an unsaved marker on a tab, find and replace in the open file, go to line. Then a small git panel over
-`files.status`: branch, changed files, stage and commit, never merge or rebase tooling. These are CodeMirror features and
-thin wrappers over `git`; each is its own PR and checks for a phone layout first.
+Owner decision of 2026-12-03 (backlog C222): **stay on CodeMirror 6, no Monaco.** Monaco would be a second editor engine
+with its own workers, themes and bundle (several MB), and it is the VS Code look the panel is explicitly not trying to be.
+Everything below is a CodeMirror extension, loaded with the editor on first use, so the chat bundle does not grow.
+
+- **Find and replace, go to line**: `@codemirror/search`. Ctrl/⌘+F opens the panel (replace row while editing), Ctrl/⌘+G is
+  **go to line** (find next stays on F3 and Enter in the panel), and there are buttons for a phone. The panel is themed with
+  Cerea's tokens, with 16 px inputs and 36 px buttons, and its words come from the message catalogue.
+- **Tabs**: several open files in the Files pane, a dot for unsaved edits, a question **in the page** (save, don't save, keep
+  editing) before closing one with edits, a compact switcher on a phone. A tab keeps its unsaved text when another tab, the
+  tree or the git panel is shown, and when the pane is left for the chat and back (page memory only, never storage; the
+  undo history is not kept across a switch). The live-refresh and conflict rules of part 1 apply per tab: the watch covers
+  every open file's folder; a clean tab that changed on disk is read again when shown; a tab with unsaved edits that
+  changed asks keep mine or load theirs.
+- **Side-by-side diff**: `@codemirror/merge`, one component (`CodeMergeView`) that is side by side from 640 px of its own
+  width and one column (the unified merge view) below. Used by the editor's **Compare** (the edits against the last save),
+  the git panel's file diff, and the review pane (`AgentDiff`, side by side from 720 px of pane width, the unified listing
+  otherwise and on phones).
+- **Editing comfort**: multiple cursors, bracket matching and closing, folding, highlighted selection matches, and
+  indentation guides (`@replit/codemirror-indentation-markers`: MIT, maintained, the one package here that is not
+  CodeMirror's own, because CodeMirror has none).
+- **Completion**: `@codemirror/autocomplete` with the words of the open file (`completeAnyWord`) and whatever the language
+  support ships (keywords and the like). No network, no model, no language server.
+- **A small git panel** over six optional machine ops, `git.status`, `git.diff`, `git.stage`, `git.unstage`, `git.commit`
+  and `git.branch` (PROTOCOL §9.3, capability `git`): the branch (switch, or create from HEAD and switch), staged and
+  changed files, a file's two sides, stage and unstage, and commit with a message. Ops, not terminal commands, so the
+  panel needs no terminal, works on a phone, and each call is one confined, audited operation.
+
+Security and limits of the git ops, which are the part that needs a decision on record:
+
+- **Reads need `files`; every change needs `fileWrite` too** (stage, unstage, commit, branch create and switch), because
+  each is a write to the workspace's repository. `CODE_FILE_WRITE_ENABLED=false` in the deployment turns them off like a
+  save. A write is one audit line (op, workspace, outcome), never a path, a message or a diff.
+- **No remote, ever**: no push, pull, fetch or clone, no credential read, no prompt (`GIT_TERMINAL_PROMPT=0`). Out of
+  scope for this ADR; a remote operation would need its own.
+- **The same confinement as `files.read`**: a path is workspace-relative, `.git` is never named, a deny-listed file is
+  refused and left out of the status, pathspecs are literal (`GIT_LITERAL_PATHSPECS`, so `*` is a file name, not a glob).
+- **The author is the computer's own git identity.** With none set, the commit is refused with a message saying so.
+- **Hooks are not run** (`commit --no-verify`). A repository hook is code, and a browser session must not start code on the
+  computer by pressing Commit; a user who wants their hooks commits in a terminal. The refusal to run them is stated in the
+  docs and the changelog.
+- **The workspace folder must be the top of its work tree.** A subfolder of a repository answers `invalid`, because status
+  paths are relative to the repository root and would name the wrong files.
+- A non-git folder answers `invalid` with a plain message; an older galopin answers `unsupported`, and Cerea says to update
+  galopin without asking it.
 
 ### Out of scope
 
@@ -87,6 +128,12 @@ its own ADR.
   256 watched folders, and a lease that is not renewed disappears.
 
 ## Consequences
+
+- Part 3 adds a capability, `git`, in `hello.machine.capabilities`, and a galopin update for the git panel only; tabs, find and
+  replace, completion and the rest of the editor need no galopin update. Old Cerea with new galopin: the key is carried
+  through and ignored. New Cerea with old galopin: the git panel says to update galopin.
+- Part 3 adds four packages: `@codemirror/search`, `@codemirror/merge`, `@codemirror/autocomplete` (already a transitive
+  dependency, now direct) and `@replit/codemirror-indentation-markers`, all MIT, all loaded lazily with the editor.
 
 - A new capability pair, `fileSearch` and `fileWatch`, in `hello.machine.capabilities`. Old Cerea with new galopin: the keys
   are carried through and ignored, nothing changes. New Cerea with old galopin: the search controls say to update galopin, and

@@ -62,6 +62,7 @@
 		fileUploadAllowed,
 		fileSearchAllowed,
 		fileWatchAllowed,
+		gitAllowed,
 	} from "$lib/utils/codeFiles";
 	import { forkableMessageIds } from "$lib/utils/codeFork";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
@@ -1745,6 +1746,7 @@
 					)}
 					searchable={fileSearchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 					watchable={fileWatchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
+					gitCapable={gitAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "terminal" && terminalOffered && !terminalVetoed && (workspace?.id ?? workspaceId)}

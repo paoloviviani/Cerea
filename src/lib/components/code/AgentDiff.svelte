@@ -20,6 +20,7 @@
 	import type { CodeFileChange } from "$lib/types/CodeAgent";
 	import { diffLines, diffStats, renderDiffHtml } from "$lib/utils/artifactDiff";
 	import * as s from "$lib/components/overlay/styles";
+	import CodeMergeView from "./CodeMergeView.svelte";
 
 	interface Props {
 		deviceId: string;
@@ -27,9 +28,22 @@
 		/** Bumped by the frame's Refresh button, which lives in the pane header. */
 		refreshKey?: number;
 		loading?: boolean;
+		/** A file is shown side by side (CodeMergeView) when the pane is wide
+		 * enough (`SIDE_BY_SIDE_MIN`); narrower, and on a phone, it stays the
+		 * unified listing below. False keeps the listing everywhere. */
+		sideBySide?: boolean;
 	}
 
-	let { deviceId, agentId, refreshKey = 0, loading = $bindable(true) }: Props = $props();
+	let {
+		deviceId,
+		agentId,
+		refreshKey = 0,
+		loading = $bindable(true),
+		sideBySide = true,
+	}: Props = $props();
+
+	const SIDE_BY_SIDE_MIN = 720;
+	let paneWidth = $state(0);
 
 	let files = $state<CodeFileChange[]>([]);
 	let failure = $state<string | null>(null);
@@ -61,7 +75,7 @@
 	}
 </script>
 
-<div class="flex h-full min-h-0 flex-col">
+<div class="flex h-full min-h-0 flex-col" bind:clientWidth={paneWidth}>
 	<div class="scrollbar-custom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
 		{#if loading}
 			<div class={s.EMPTY}>
@@ -92,14 +106,27 @@
 						<span class="shrink-0 text-green-700">+{stats.added}</span>
 						<span class="shrink-0 text-red-700">−{stats.removed}</span>
 					</div>
-					<!-- eslint-disable svelte/no-at-html-tags -->
-					<!-- Safe by construction: `renderDiffHtml` escapes both sides (its
+					{#if sideBySide && paneWidth >= SIDE_BY_SIDE_MIN}
+						<div class="max-h-96 overflow-auto" data-testid="diff-side-by-side">
+							<CodeMergeView
+								original={file.oldText}
+								modified={file.newText}
+								path={file.path}
+								layout="side"
+								originalLabel={m["code.diff.before"]()}
+								modifiedLabel={m["code.diff.after"]()}
+							/>
+						</div>
+					{:else}
+						<!-- eslint-disable svelte/no-at-html-tags -->
+						<!-- Safe by construction: `renderDiffHtml` escapes both sides (its
 					     default highlighter is `escapeHtml`), so the only markup here is
 					     the diff's own spans — the same contract the artifact panel relies on. -->
-					<pre
-						class="diff-view scrollbar-custom max-h-96 overflow-auto px-4 py-3 font-mono text-xs leading-relaxed max-sm:break-all max-sm:whitespace-pre-wrap">{@html html(
-							file
-						)}</pre>
+						<pre
+							class="diff-view scrollbar-custom max-h-96 overflow-auto px-4 py-3 font-mono text-xs leading-relaxed max-sm:break-all max-sm:whitespace-pre-wrap">{@html html(
+								file
+							)}</pre>
+					{/if}
 				</div>
 			{/each}
 		{/if}

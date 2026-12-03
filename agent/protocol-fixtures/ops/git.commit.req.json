@@ -1,0 +1,16 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "git.commit"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "git.commit",
+		"args": {
+			"workspaceId": "ws_01",
+			"message": "Fix the constant"
+		}
+	}
+}

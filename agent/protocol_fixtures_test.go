@@ -674,6 +674,16 @@ func resultTarget(op string) any {
 		return &files.GrepResult{}
 	case "files.watch":
 		return &files.WatchResult{}
+	case "git.status":
+		return &files.GitStatusResult{}
+	case "git.diff":
+		return &files.GitDiffResult{}
+	case "git.stage", "git.unstage":
+		return &struct{}{}
+	case "git.commit":
+		return &files.GitCommitResult{}
+	case "git.branch":
+		return &files.GitBranchResult{}
 	case "files.unwatch":
 		return &struct{}{}
 	case "terminal.list":
@@ -1015,6 +1025,9 @@ func (b *fxStubBackend) Subscribe(context.Context) (<-chan backend.BackendEvent,
 // real git repo to branch from.
 var reqExceptions = map[string]string{
 	"ops/workspace.create.req.worktree.json": "needs a real git repository to branch from",
+	"ops/git.status.req.json":                "the rig's workspace is a plain folder: the git ops refuse it by design (git_dispatch_test.go runs them on real repositories)",
+	"ops/git.diff.req.json":                  "same: a plain folder is no repository",
+	"ops/git.branch.req.json":                "same: a plain folder is no repository",
 	"ops/workspace.archive.req.json":         "removeWorktree on a plain directory is refused by design (the rig's workspace is no worktree)",
 }
 

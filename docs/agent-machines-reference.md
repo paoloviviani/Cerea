@@ -592,6 +592,40 @@ When the file browser is read-only it says which of the three allows no: the
 computer's policy (with that command), an old galopin (update it), or the
 deployment (an administrator can unset `CODE_FILE_WRITE_ENABLED=false`).
 
+### Tabs, find and replace, and a small git panel
+
+Several files can be open at once, as **tabs** above the file. A dot on a tab
+means unsaved edits; the edits stay in the tab when you show another one, go
+back to the tree, or switch to the chat and come back (they are kept in the
+page only, never written anywhere until you save). Closing a tab with unsaved
+edits asks in the page: **Save**, **Don't save** or **Keep editing**. On a
+phone the tabs are one compact switcher showing the file you are in and how many
+are open. A tab that changed on disk meanwhile follows the rules above: a
+clean one is read again when you show it, one with unsaved edits asks **Keep
+mine** or **Load theirs**.
+
+The editor has **find and replace** (Ctrl+F, ⌘F, or the search button; replace
+is there while editing), **go to line** (Ctrl+G, ⌘G, or its button), multiple
+cursors (Ctrl+click, ⌘+click; Ctrl+D, ⌘D selects the next match), bracket matching
+and closing, folding in the gutter, indentation guides, other matches of the
+selected word highlighted, and completion from the words of the open file and
+the language's own keywords (nothing leaves the page, no model is asked).
+**Compare** (the arrows button, while editing) shows your edits against the
+last save, side by side where there is room and in one column where there is not.
+
+The **Git** button (the branch icon) opens a small git panel: the branch (switch
+to another, or **New branch** to create one from where you are and switch to it),
+the **staged** files and the other **changes** (new files among them), a file's
+differences in the same compare view, stage and unstage one file or all, and
+**Commit** with a message. A commit is made as the git user the computer is set
+up with (its `user.name` and `user.email`), and git hooks are not run. The panel
+never pushes, pulls or reaches a remote. Changing the repository (stage, commit,
+branches) needs the same things as saving a file, including the computer's
+`fileWrite` policy; without them the panel only shows. It needs a galopin that
+reports `git` (an older one says **Update galopin on this computer to use git
+here.**), and the workspace folder must be the top folder of a git repository
+(`.git` in it). Files on the deny list are never shown, staged or compared.
+
 ### The terminal
 
 `/code` can also open a real, interactive shell on the computer, but only

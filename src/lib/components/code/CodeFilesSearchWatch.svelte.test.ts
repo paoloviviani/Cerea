@@ -1,3 +1,4 @@
+import { clearFileTabs } from "$lib/stores/codeFileTabs";
 import CodeFiles from "./CodeFiles.svelte";
 import { render } from "vitest-browser-svelte";
 import { userEvent } from "@vitest/browser/context";
@@ -37,6 +38,14 @@ vi.mock("$lib/codeApi", () => ({
 	},
 	...api,
 	uploadWorkspaceFile: vi.fn(),
+	// The git panel has its own spec: CodeGitPanel.svelte.test.ts.
+	gitStatus: vi.fn(),
+	gitBranches: vi.fn(),
+	gitDiff: vi.fn(),
+	gitStage: vi.fn(),
+	gitUnstage: vi.fn(),
+	gitCommit: vi.fn(),
+	gitSwitchBranch: vi.fn(),
 	workspaceFileDownloadUrl: () => "",
 	workspaceFileZipUrl: () => "",
 	workspaceFileRawUrl: () => "",
@@ -100,6 +109,7 @@ function mount(
 }
 
 beforeEach(() => {
+	clearFileTabs();
 	for (const fn of Object.values(api)) fn.mockReset();
 	watch.starts.length = 0;
 });

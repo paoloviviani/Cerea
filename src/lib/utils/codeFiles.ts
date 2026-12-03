@@ -124,3 +124,11 @@ export function fileWatchAllowed(
 ): boolean {
 	return device?.machine?.capabilities.fileWatch === true;
 }
+
+/** Whether this galopin implements `git.*` (the small git panel). An older one
+ * shows the panel with an update note. */
+export function gitAllowed(
+	device: { machine?: { capabilities: { git?: boolean } } | null } | undefined
+): boolean {
+	return device?.machine?.capabilities.git === true;
+}

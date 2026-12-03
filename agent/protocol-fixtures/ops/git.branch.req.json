@@ -1,0 +1,15 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "git.branch"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "git.branch",
+		"args": {
+			"workspaceId": "ws_01"
+		}
+	}
+}

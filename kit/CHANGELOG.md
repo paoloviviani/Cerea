@@ -7,10 +7,13 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-**On computers:** update galopin for search and live refresh (the Upgrade button, or the usual command). Cerea works with an older galopin: the controls are there and say what to do.
+**On computers:** update galopin for search, live refresh and the git panel (the Upgrade button, or the usual command). Cerea works with an older galopin: the controls are there and say what to do.
 
 - **The Files pane can search (ADR 0135).** A search button, Ctrl+P / ⌘P (**Go to file**) and Ctrl+Shift+F / ⌘⇧F (**Search in files**: case, regular expression, a file filter; hits grouped by file, a click opens the file at the line; on a phone it fills the pane). It skips files git ignores, binary files, files over 1 MiB and the computer's deny list, like browsing. **Needs the galopin update**: an older galopin shows "Update galopin on this computer to search."
 - **The Files pane follows the computer by itself.** The folder list and the open file refresh when an agent writes a file, with no polling and only while the pane is visible. A file with unsaved edits that changed on disk asks **Keep mine** or **Load theirs**. **Needs the galopin update** (`fileWatch`); an older galopin keeps the refresh button and the refresh after each turn.
+- **The Files pane is a better editor (ADR 0135 part 4).** **Tabs**: several files open at once, a dot on a tab with unsaved edits (kept when you switch tabs or go to the chat and back), and a question in the page before closing one with unsaved edits; on a phone a compact switcher. **Find and replace** (Ctrl+F / ⌘F), **go to line** (Ctrl+G / ⌘G), multiple cursors, bracket matching and closing, folding, indentation guides, completion from the words of the open file, and **Compare** with the last save, side by side. No update of galopin needed for these.
+- **A small git panel in the Files pane.** The branch (switch or create), staged and changed files, a file's differences side by side, stage and unstage, and **Commit** with a message, as the computer's own git user; it never pushes or pulls, and changing the repository follows the computer's save policy. **Needs the galopin update** (`git`): an older galopin says "Update galopin on this computer to use git here." (`git.status`, `git.diff`, `git.stage`, `git.unstage`, `git.commit`, `git.branch`.)
+- **Fix: on a phone the "This file changed on disk" notice no longer squeezes its text** into a narrow column beside two big buttons; the buttons now sit under the text.
 
 ## v0.70.1 — 2026-12-03
 
