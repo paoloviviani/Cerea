@@ -1,0 +1,105 @@
+# Local models: embeddings and speech to text, as containers beside the kit.
+# Two independent services: copy the one you want into your compose.override.yaml
+# (or copy this file if you have no override yet; the README, "Local models",
+# has the Pystino console steps), then
+#
+#   docker compose up -d embed whisper
+#
+# Both are OpenAI-compatible and listen on the stack's own network only: no
+# host port, no API key, no proxy route. Only containers of this stack reach
+# them, so the chat and the gateway use http://embed:80/v1 and
+# http://whisper:8000/v1. Images are pinned: a restart never pulls a new
+# release. Bump them on purpose. The model volumes only cache downloads and can
+# be deleted; there is nothing to back up.
+#
+# The CPU settings below are for light use (voice notes, small corpora). For
+# anything heavier use a GPU: see the commented variants, which the kit does
+# not test.
+services:
+  # Local embeddings: Hugging Face text-embeddings-inference (Apache-2.0), CPU
+  # build, serving intfloat/multilingual-e5-small (MIT; multilingual, 384 dims,
+  # 512-token input). e5 was trained with "query: " / "passage: " prefixes on
+  # the text, which Cerea does not add: results are good without them, a little
+  # better with them. OpenAI-compatible at http://embed:80/v1/embeddings. Capped
+  # so it cannot starve the rest of the machine.
+  embed:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3
+    restart: unless-stopped
+    command: [--model-id=intfloat/multilingual-e5-small, --port=80, --max-client-batch-size=64, --auto-truncate]
+    environment:
+      HF_HOME: /data
+    volumes:
+      - embed-models:/data
+    cpus: "2"
+    mem_limit: 2g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s             # the first start downloads the model
+    # GPU variant (NOT TESTED by the kit): use the CUDA image and give the
+    # service an NVIDIA GPU (needs the NVIDIA Container Toolkit on the host),
+    # and drop the cpus/mem_limit lines above. Pick the CUDA tag that matches
+    # your GPU generation from the text-embeddings-inference README.
+    #   image: ghcr.io/huggingface/text-embeddings-inference:cuda-1.9.3
+    #   deploy:
+    #     resources:
+    #       reservations:
+    #         devices:
+    #           - driver: nvidia
+    #             count: 1
+    #             capabilities: [gpu]
+
+  # Local speech to text: speaches (MIT, formerly faster-whisper-server), CPU
+  # build, serving Systran/faster-whisper-small (multilingual) in int8.
+  # OpenAI-compatible at http://whisper:8000/v1/audio/transcriptions. The model
+  # is downloaded on first start into the volume and kept loaded. 0.9.0-rc.3 is
+  # a release candidate: it is the latest tagged release (2026-12-03) and is
+  # pinned on purpose. Capped so it cannot starve the rest of the machine.
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+    restart: unless-stopped
+    environment:
+      PRELOAD_MODELS: '["Systran/faster-whisper-small"]'
+      STT_MODEL_TTL: "-1"            # never unload the model
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__INFERENCE_DEVICE: cpu
+      # Match the 2-CPU cap: CTranslate2's default (0) starts one thread per host core.
+      WHISPER__CPU_THREADS: "2"
+      ENABLE_UI: "false"
+      LOG_LEVEL: info
+    volumes:
+      - whisper-models:/home/ubuntu/.cache/huggingface/hub
+    tmpfs:
+      - /tmp
+    cpus: "2"
+    mem_limit: 3g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s             # the first start downloads the model
+    # GPU variant (NOT TESTED by the kit): the CUDA image, an NVIDIA GPU, a
+    # larger model, float16, and no CPU cap or thread setting.
+    #   image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cuda
+    #   environment:
+    #     PRELOAD_MODELS: '["deepdml/faster-whisper-large-v3-turbo-ct2"]'
+    #     WHISPER__COMPUTE_TYPE: float16
+    #     WHISPER__INFERENCE_DEVICE: cuda
+    #   deploy:
+    #     resources:
+    #       reservations:
+    #         devices:
+    #           - driver: nvidia
+    #             count: 1
+    #             capabilities: [gpu]
+
+volumes:
+  embed-models:
+  whisper-models:

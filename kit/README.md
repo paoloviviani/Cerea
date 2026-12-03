@@ -820,6 +820,35 @@ so run only servers that need no personal credential. Personal accounts (mail,
 calendar, files) belong in [local connectors](#local-connectors), where each
 person's server runs on their own machine.
 
+### Local models (embeddings, speech to text)
+
+`tools/models/compose.override.example.yaml` has two services you can run beside
+the stack, each independent of the other: `embed` (Hugging Face
+text-embeddings-inference, Apache-2.0, serving `intfloat/multilingual-e5-small`,
+MIT) and `whisper` (speaches, MIT, serving `Systran/faster-whisper-small` in
+int8). Both are OpenAI-compatible, pinned, capped to 2 CPUs, unprivileged, and
+reachable only on the stack's network: no published port and no API key.
+`whisper` runs a release candidate (`0.9.0-rc.3`, the latest tagged release at
+the time of writing), pinned on purpose.
+
+1. Copy the services you want, and their volumes (`embed-models`,
+   `whisper-models`), into `compose.override.yaml` (or copy the example file if
+   you have no override yet), then `docker compose up -d embed whisper`. The
+   first start downloads the model; the healthcheck allows 300 s.
+2. In the Pystino console add an OpenAI-compatible provider with base URL
+   `http://embed:80/v1` (or `http://whisper:8000/v1`) and no key, then a model
+   of kind embedding (`intfloat/multilingual-e5-small`) or transcription
+   (`Systran/faster-whisper-small`) with your price. Pystino never records a
+   zero cost, so set a nominal one. e5 was trained with `query: ` / `passage: `
+   prefixes that Cerea does not add.
+
+Resources, measured on a 7-core box: `embed` uses about 840 MB of RAM idle;
+`whisper` 640 to 850 MB, and transcribes 8 s of speech in about 6.7 s warm on 2
+CPUs. That suits voice notes and is slow for long recordings. For those, or
+for larger models, use a GPU: the example has commented-out CUDA variants
+(not tested by the kit). The model volumes only cache downloads, so there is
+nothing to back up.
+
 ## Artifact share links
 
 A user can share one frozen version of an artifact by a link (the artifact panel's **Share link…**; ADR 0120), to signed-in users of this deployment or to anyone. **Signed-in links always live on the app's own origin**, at `https://<host>/s/<token>` (the visitor's normal session decides, and a visitor without one is sent to sign in and back). **Anyone's links** use the address you choose with `./configure`:

@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Fix: `kit/sandbox/configure --help` shows only the sandbox host's options.** It printed the whole deployment parser (origin, preset, IdP, SMTP, presets, about 60 options that mean nothing on a sandbox host). The host now has its own short help, a deployment-only option there is refused by name (it used to be silently accepted, and `--set`/`--unset` did nothing), and `./configure --help` in the kit no longer lists the host's options but points to `kit/sandbox/configure --help`.
+- **Local models example.** `tools/models/compose.override.example.yaml`: copy-ready `embed` (text-embeddings-inference, multilingual-e5-small) and `whisper` (speaches, faster-whisper-small, int8) services for local embeddings and speech to text, stack network only; see the README, "Local models".
 
 ## v0.70.1 — 2026-12-03
 
