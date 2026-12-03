@@ -5,8 +5,27 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.70.0 — 2026-12-03
 
+Pins: Cerea `0.70.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.70.0` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build (`curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download it from this release). **On computers:** update galopin (the Upgrade button, or the usual command), then run `galopin browser enable` once on computers that use galopin's browser, to allow the two new file-transfer tools.
+**Browser use step budget:** an instance that saved 25 steps keeps 25; set 40 in Administration → Browser use.
+
+- **Browser use: copying long, multi-line text works.** `fill` takes line breaks and tabs, and reading a field returns its exact value
+  (whitespace included), so a copy is exact. Clipboard shortcuts (copy, cut, paste) are refused with a reason and no approval card;
+  select all, undo and redo work on a Mac. An `href="javascript:…"` link (an "Actions" menu) is clicked, not refused. The same
+  Enter in the same field asks once per task. A round of actions repeated three times on the same page ends the task as "stalled",
+  and a task that runs out of road tells the chat model what worked and not to retry the same route. The browsing agent samples at
+  temperature 0.2 unless the model has its own.
+- **Browser use: screenshots.** They follow the browsing model's own image support (they no longer need the "images in tool results"
+  capability, and a configured browsing model is no longer always text-only); the Browsing card and the result say "sees screenshots"
+  or "text only". An automatic screenshot is taken only after a step that changed the page; the agent can ask for one at any time.
+- **Browser use: files up to 100 MB.** Downloads and uploads through the browser panel move in 3 MiB chunks with a checked hash,
+  instead of inside the tool result (which capped them near 2.7 MB). The limit is `CHAT_BROWSER_MAX_FILE_MB` (default 100, 1–1024),
+  also on the admin page, enforced by Cerea and the browser runtime. Documents and recordings stay under the 30 MB attachment limit
+  (the same cap as chat uploads). An endless download is now cancelled at the limit. The chat bounds how much memory in-flight
+  downloads hold (twice the limit, at least 256 MB); extra transfers wait. Draft ADR 0133.
 - **Browser use: the step budget defaults to 40 (was 25).** A copy or a month-to-month task needs the
   steps. Only the default changes: an instance that saved 25 keeps 25; set 40 in Administration →
   Browser use (or leave `CHAT_BROWSER_MAX_STEPS` empty on an instance that never saved one, which now means 40).
@@ -30,6 +49,16 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
   with a Docker network, an egress address outside its subnet, machine limits beyond the host's memory, and image pins
   that differ from the kit's. It never touches `kit/.env`, restarts Docker or edits `daemon.json`. `./configure --check`
   or `--set` in a kit that has only `sandbox/.env` now points at `--sandbox-host` instead of "no .env".
+
+- **GitLab as the identity provider: `galopin enroll` works on a computer with a browser.** It failed with a redirect URI
+  error, because a GitLab application accepts only exactly registered redirect URIs and galopin's loopback sign-in uses
+  an ephemeral port. `./configure` now writes `OIDC_MACHINE_FLOW='device'` for a GitLab issuer (unless you set
+  `loopback` or `device` yourself), and `./configure --check` warns when it is `auto` or `loopback`; re-run
+  `./configure` once on an existing GitLab install. Computers that read the flow from Cerea are fixed by that alone.
+  galopin itself also prefers the device flow on GitLab, when its device endpoint is derived (`--loopback` still forces
+  the browser flow): computers get that with the **galopin update** (the Upgrade button, or the usual command), and the
+  Cerea Desktop app (its Sign-in pane on "Automatic" passes no flag, so galopin's own rule applies, and it bundles galopin)
+  with its next build; the `configure` part alone (Cerea telling galopin `device`) covers the app at once.
 
 ## v0.69.2 — 2026-12-02
 
@@ -57,15 +86,6 @@ Pins: Cerea `0.69.2` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cer
   logs one warning at start and `./configure --check` reports an error. `SANDBOX_MACHINES_ENABLED` is now only the
   manager's own variable (set by `./configure`, or by hand in `kit/sandbox`). An install with cloud environments off
   changes nothing.
-- **GitLab as the identity provider: `galopin enroll` works on a computer with a browser.** It failed with a redirect URI
-  error, because a GitLab application accepts only exactly registered redirect URIs and galopin's loopback sign-in uses
-  an ephemeral port. `./configure` now writes `OIDC_MACHINE_FLOW='device'` for a GitLab issuer (unless you set
-  `loopback` or `device` yourself), and `./configure --check` warns when it is `auto` or `loopback`; re-run
-  `./configure` once on an existing GitLab install. Computers that read the flow from Cerea are fixed by that alone.
-  galopin itself also prefers the device flow on GitLab, when its device endpoint is derived (`--loopback` still forces
-  the browser flow): computers get that with the **galopin update** (the Upgrade button, or the usual command), and the
-  Cerea Desktop app (its Sign-in pane on "Automatic" passes no flag, so galopin's own rule applies, and it bundles galopin)
-  with its next build; the `configure` part alone (Cerea telling galopin `device`) covers the app at once.
 
 ## v0.69.1 — 2026-12-01
 
