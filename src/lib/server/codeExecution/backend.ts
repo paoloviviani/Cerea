@@ -5,7 +5,8 @@ import type { CodeExecutionOutcome } from "$lib/types/ParkedCall";
 import type { MessageUpdate } from "$lib/types/MessageUpdate";
 import { browserBackend } from "./browserBackend";
 import { serverBackend } from "./serverBackend";
-import { sandboxUsable } from "./sandboxHealth";
+import { sandboxSettings } from "$lib/server/sandbox/boot";
+import { sandboxHealthKnown, sandboxUsable } from "./sandboxHealth";
 
 /**
  * Where model-written code runs. One setting, read in this module only:
@@ -167,6 +168,9 @@ export function executionBackend(): ExecutionBackend {
 			fellBack = false;
 			return serverBackend;
 		}
+		// Before the start-up probe has answered, "not usable" only means "not heard yet": run in the
+		// browser without calling it a fallback (the probe logs what it finds).
+		if (!sandboxHealthKnown() && sandboxSettings().config) return browserBackend;
 		if (fellBack !== true) {
 			fellBack = true;
 			logger.warn(
@@ -190,6 +194,16 @@ export function serverExecutionConfigured(): boolean {
 
 /** Logged at boot so a misconfiguration shows once at start, not on someone's first turn. */
 export function logExecutionBackendAtBoot(): void {
+	// With the server backend and a manager configured, the answer is not known until the first
+	// probe finishes: say so now and log the decision after it (`logExecutionBackendDecision`).
+	if (
+		parseExecutionSetting(config.CHAT_CODE_EXECUTION) === "server" &&
+		sandboxSettings().config &&
+		!sandboxHealthKnown()
+	) {
+		logger.info("[code-execution] CHAT_CODE_EXECUTION=server: waiting for the sandbox manager");
+		return;
+	}
 	const backend = executionBackend();
 	logger.info({ backend: backend.kind }, "[code-execution] Execution backend");
 }

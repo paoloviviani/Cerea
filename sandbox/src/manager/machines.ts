@@ -40,6 +40,8 @@ export interface MachineEnv {
 	startedAt: number | null;
 	/** The running container still carries an enrolment code in its environment. */
 	enrolmentInEnv: boolean;
+	/** True while `settle` swaps the container: the machine is reported as it was, not as stopped. */
+	settling?: boolean;
 	busy: boolean;
 	/** The home's size (MB) when it was last read: at a stop, or by the reaper. A start is refused above the disk limit. */
 	lastUsageMb: number | null;
@@ -592,6 +594,9 @@ export class MachineManager {
 		if (!env || env.state !== "running" || !env.enrolmentInEnv || env.busy) return false;
 		if (!(await this.enrolled(env))) return false;
 		env.busy = true;
+		// The swap passes through "stopped" for a moment; a status read in that window must not
+		// show a freshly made environment as stopped (it read as idle-stopped, C210).
+		env.settling = true;
 		try {
 			await this.removeContainer(env);
 			await this.launch(env);
@@ -608,6 +613,7 @@ export class MachineManager {
 			return false;
 		} finally {
 			env.busy = false;
+			env.settling = false;
 		}
 		this.audit.write({
 			action: "machine.settle",
@@ -684,11 +690,11 @@ export class MachineManager {
 			id: env.id,
 			kind: KIND_MACHINE,
 			owner: env.owner,
-			state: env.state,
+			state: env.settling ? "running" : env.state,
 			runtime: P_RUNTIME,
 			created_at: new Date(env.createdAt).toISOString(),
 			started_at: env.startedAt === null ? null : new Date(env.startedAt).toISOString(),
-			enrolment_in_env: env.enrolmentInEnv,
+			enrolment_in_env: env.settling ? true : env.enrolmentInEnv,
 			idle_stop_minutes: m.idleMinutes,
 			idle_seconds: age === null ? null : Math.round(age),
 			limits: { memory_mb: m.memoryMb, cpus: m.cpus, pids: m.pids, disk_mb: m.diskMb },

@@ -31,7 +31,7 @@ import { MetricsServer } from "$lib/server/metrics";
 import { logExecutionBackendAtBoot } from "$lib/server/codeExecution/backend";
 import { logSandboxAtBoot } from "$lib/server/sandbox/boot";
 import { logCloudAtBoot } from "$lib/server/sandbox/cloudBoot";
-import { probeSandboxHealth } from "$lib/server/codeExecution/sandboxHealth";
+import { startSandboxHealthWatch } from "$lib/server/codeExecution/sandboxHealth";
 
 export async function initServer(): Promise<void> {
 	// Wait for config to be fully loaded
@@ -49,8 +49,11 @@ export async function initServer(): Promise<void> {
 	logExecutionBackendAtBoot();
 	logSandboxAtBoot();
 	logCloudAtBoot();
-	// So `execute_code` knows from the first turn whether the server sandbox is usable.
-	void probeSandboxHealth();
+	// So `execute_code` knows whether the server sandbox is usable: probe now, keep probing with
+	// backoff while a configured manager is not up yet, and log the decision once it is known.
+	void startSandboxHealthWatch()
+		.then(() => logExecutionBackendAtBoot())
+		.catch((err) => logger.warn({ err }, "[sandbox] start-up probe failed"));
 
 	logger.info("Starting server...");
 	initExitHandler();

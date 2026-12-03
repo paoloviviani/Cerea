@@ -686,6 +686,12 @@ services:
       authelia:
         condition: service_healthy
         required: false
+      # A local sandbox manager is started first, to order the start (C200); the chat does not wait
+      # for it to be healthy (an unhealthy manager must not hold the chat back: it re-probes and
+      # falls back to the browser). Absent when the `sandbox` profile is off: `required: false`.
+      sandbox-manager:
+        condition: service_started
+        required: false
 
   # The document service (ADR 0103): precise edits of Word, Excel and
   # PowerPoint files, and creation of Word, Excel, PowerPoint and PDF files, for the
