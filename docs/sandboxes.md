@@ -165,6 +165,7 @@ SANDBOX_MANAGER_TOKEN=... ./configure --sandbox remote --sandbox-url https://san
 `kit/sandbox/configure` is `../configure --sandbox-host`: the same tool in a second mode that works on
 `kit/sandbox/.env` (created from `.env.example`, mode 0600) and never touches the full stack's `kit/.env`, Docker or
 `daemon.json`. It keeps what you set and the token on a re-run. It reads no token from the command line.
+`kit/sandbox/configure --help` lists only the options below; the deployment's own (origin, preset, IdP, ...) are refused there by name.
 
 | Option                                | Sets                                                                                                          |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |

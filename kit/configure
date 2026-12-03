@@ -4361,7 +4361,9 @@ def parser() -> argparse.ArgumentParser:
         prog="./configure",
         description="Write this deployment's .env (asking only what it cannot decide), or check it.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Presets:\n" + "\n".join(f"  {n:<11} {pr.summary}" for n, pr in PRESETS.items()),
+        epilog="Presets:\n" + "\n".join(f"  {n:<11} {pr.summary}" for n, pr in PRESETS.items())
+        + "\n\nA standalone sandbox host (a manager of its own for code execution or cloud environments): "
+        "kit/sandbox/configure --help",
     )
     mode = p.add_argument_group("what to do (default: write .env)")
     mode.add_argument("--check", action="store_true", help="check .env and this host; change nothing")
@@ -4381,7 +4383,7 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--cloud-host", dest="cloud_host", action="store_true",
         help="--sandbox-host for a host that serves cloud environments alone: code execution off, cloud environments on "
-             "(needs --cloud-egress-always, and the gVisor runtime: it never runs without it)",
+             "(see kit/sandbox/configure --help)",
     )
     mode.add_argument("--dir", help=argparse.SUPPRESS)
 
@@ -4462,6 +4464,8 @@ def parser() -> argparse.ArgumentParser:
                         "this host reaches them (SANDBOX_EGRESS_ALWAYS; required when they are on)")
     h.add_argument("--rotate-token", dest="rotate_token", action="store_true",
                    help="mint a new manager token (shown once; every chat host pointing here must be told)")
+    for action in h._group_actions:  # parsed here (so a stray one gets the pointer in main()), listed by host_parser()
+        action.help = argparse.SUPPRESS
     o.add_argument("--office-preview", dest="office", action=argparse.BooleanOptionalAction, default=None,
                    help="Office documents as PDF previews, and the convert_document tool, through Gotenberg "
                         "(the office profile; off by default); --no-office-preview removes it")
@@ -4531,8 +4535,79 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+SANDBOX_HOST_EPILOG = """\
+Writes kit/sandbox/.env (mode 0600) from .env.example and keeps what is there on a re-run. The manager's token is
+minted once and printed once, with the command to run on the chat host (./configure --sandbox remote ...,
+or --cloud-environments remote ...). With no options: code execution on, cloud environments off.
+
+The manager speaks plain HTTP and listens on 127.0.0.1 unless --bind says otherwise: put a TLS proxy in front, or
+bind a private (VPN or LAN) address. Then:  ./configure --check && docker compose up -d
+"""
+
+
+def host_parser() -> argparse.ArgumentParser:
+    """The command line of the standalone sandbox host (--sandbox-host / --cloud-host): only what applies there."""
+    p = argparse.ArgumentParser(
+        prog=os.environ.get("CONFIGURE_PROG") or "configure --sandbox-host",
+        description="Configure this standalone sandbox host (kit/sandbox/.env): the manager that runs code execution "
+                    "and/or cloud environments for a Cerea chat host (ADR 0115, 0134).",
+        epilog=SANDBOX_HOST_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False,
+    )
+    p.set_defaults(sandbox_host=True, break_glass=False)
+    mode = p.add_argument_group("what to do (default: write kit/sandbox/.env)")
+    mode.add_argument("--check", action="store_true", help="check .env and this host; change nothing")
+    mode.add_argument("--offline", action="store_true", help="with --check: skip the probes of this host's network")
+    mode.add_argument("--non-interactive", action="store_true", help="ask nothing; fail on a missing answer")
+    mode.add_argument("--cloud-host", dest="cloud_host", action="store_true",
+                      help="a host that serves cloud environments alone: code execution off, cloud environments on "
+                           "(needs --cloud-egress-always, and the gVisor runtime: it never runs without it)")
+    mode.add_argument("--dir", help=argparse.SUPPRESS)
+    mode.add_argument("--sandbox-host", action="store_true", help=argparse.SUPPRESS)
+    w = p.add_argument_group("what this host serves")
+    w.add_argument("--exec", dest="exec_enabled", choices=("on", "off"),
+                   help="code execution on this manager (SANDBOX_EXEC_ENABLED; on unless off)")
+    w.add_argument("--cloud-environments", dest="cloud_environments", choices=("on", "off", "local", "remote"),
+                   metavar="{on,off}",
+                   help="cloud environments on this manager (SANDBOX_MACHINES_ENABLED; off by default; needs the "
+                        "gVisor runsc runtime, never runc)")
+    w.add_argument("--cloud-egress-always", dest="cloud_egress_always", metavar="HOST:PORT[,...]",
+                   help="cloud environments: the chat's public address and the gateway's /v1 host, as a container on "
+                        "this host reaches them (SANDBOX_EGRESS_ALWAYS; required when they are on)")
+    w.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
+                   help="cloud environments: the registries and git hosts they may reach, comma-separated "
+                        "(registry.npmjs.org,pypi.org,github.com); empty clears it. 'starter' stands for a short list ("
+                        + ",".join(CLOUD_EGRESS_STARTER) + "), alone or with other hosts. Default: none")
+    w.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
+                   help="cloud environments: how many one user may have (SANDBOX_MACHINES_PER_USER; default 3)")
+    n = p.add_argument_group("the manager")
+    n.add_argument("--bind", help="the address the manager listens on (SANDBOX_BIND; default 127.0.0.1: put a TLS proxy "
+                                  "in front, or use a private address)")
+    n.add_argument("--port", type=int, help="the manager's port (SANDBOX_PORT; default 8080)")
+    n.add_argument("--docker-gid", dest="docker_gid",
+                   help="the numeric group that owns the Docker socket (default: read from the socket)")
+    n.add_argument("--rotate-token", dest="rotate_token", action="store_true",
+                   help="mint a new manager token (shown once; every chat host pointing here must be told)")
+    return p
+
+
+def parse_host_args(argv: list) -> argparse.Namespace:
+    args, rest = host_parser().parse_known_args(argv)
+    deployment = {o for a in parser()._actions for o in a.option_strings if o.startswith("--")}
+    for item in rest:
+        name = item.split("=", 1)[0]
+        if name in deployment:
+            print(f"configure: {name} is for the Cerea deployment's .env, not for a sandbox host "
+                  "(./configure --help in kit/ lists those)", file=sys.stderr)
+        else:
+            print(f"configure: unrecognized argument {item}: see --help for a sandbox host's options", file=sys.stderr)
+        raise SystemExit(2)
+    return args
+
+
 def main(argv: list | None = None) -> int:
-    args = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    host_mode = any(a in ("--sandbox-host", "--cloud-host") for a in argv)
+    args = parse_host_args(argv) if host_mode else parser().parse_args(argv)
     root = Path(args.dir).resolve() if args.dir else ROOT
     host_only = [f"--{a.replace('_', '-')}" for a in SANDBOX_HOST_OPTIONS if getattr(args, a, None) not in (None, False)]
     if host_only and not (args.sandbox_host or args.cloud_host):

@@ -3,6 +3,8 @@
 #   ./configure                                   code execution on, cloud environments off
 #   ./configure --cloud-host --cloud-egress-always chat.example.org:443    cloud environments alone
 #   ./configure --check                           check .env and this host
-# All options: ../configure --help
+# All options: ./configure --help
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
+CONFIGURE_PROG=./configure
+export CONFIGURE_PROG
 exec "$here/../configure" --sandbox-host "$@"

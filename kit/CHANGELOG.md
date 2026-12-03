@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Fix: `kit/sandbox/configure --help` shows only the sandbox host's options.** It printed the whole deployment parser (origin, preset, IdP, SMTP, presets, about 60 options that mean nothing on a sandbox host). The host now has its own short help, a deployment-only option there is refused by name (it used to be silently accepted, and `--set`/`--unset` did nothing), and `./configure --help` in the kit no longer lists the host's options but points to `kit/sandbox/configure --help`.
+
 ## v0.70.1 — 2026-12-03
 
 Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.
