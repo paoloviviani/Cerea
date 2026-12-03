@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Local models example.** `tools/models/compose.override.example.yaml`: copy-ready `embed` (text-embeddings-inference, multilingual-e5-small) and `whisper` (speaches, faster-whisper-small, int8) services for local embeddings and speech to text, stack network only; see the README, "Local models".
+
 ## v0.70.1 — 2026-12-03
 
 Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.
