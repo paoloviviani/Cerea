@@ -140,6 +140,39 @@ describe("AgentDiff review list", () => {
 	});
 });
 
+describe("AgentDiff list at phone width", () => {
+	it("shows a short file name in full beside a status badge at 390 px", async () => {
+		const { page: browserPage } = await import("@vitest/browser/context");
+		await browserPage.viewport(390, 900);
+		// (the list is laid out for the drawer; see the width set below)
+		apiMock.getReviewMarks.mockResolvedValue({
+			marks: {
+				"a.txt": {
+					pair: pairKey(OLD, NEW),
+					kept: false,
+					deleted: false,
+					keptHunks: [],
+					reverted: [computeHunks(OLD, NEW)[0].key],
+				},
+			},
+		});
+		const screen = mount(
+			{},
+			{ files: [{ path: "a.txt", oldText: OLD, newText: NEW, status: "modified" }] }
+		);
+		// The phone's drawer is about 85% of the screen: 300px of list.
+		(screen.container as HTMLElement).style.width = "300px";
+		await expect.element(screen.getByTestId("review-file-state")).toBeVisible();
+		const name = screen.baseElement.querySelector<HTMLElement>(
+			'[data-testid="review-file-name"]'
+		) as HTMLElement;
+		expect(name.textContent).toBe("a.txt");
+		// Not cut: the name's own box shows all of its text.
+		expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+		expect(name.getBoundingClientRect().width).toBeGreaterThan(30);
+	});
+});
+
 describe("AgentDiff revert", () => {
 	it("reverts one hunk by writing the rebuilt file with the revision it read, and shows it reverted", async () => {
 		apiMock.readWorkspaceFile.mockResolvedValue(textRead(NEW, "rev9"));

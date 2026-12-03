@@ -507,15 +507,29 @@
 								type="button"
 								class="{s.card(
 									false
-								)} flex w-full items-center gap-2 px-4 py-2.5 text-left font-mono text-xs"
+								)} flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 text-left font-mono text-xs"
 								data-testid="review-file"
 								data-path={file.path}
 								onclick={() => (openPath = file.path)}
 							>
-								<IconDocument class="size-4 shrink-0 text-ink-muted" />
-								<span class="min-w-0 flex-1 truncate text-ink">{file.path}</span>
+								<!-- Narrow: the path has a line of its own (long ones wrap, the directory
+								     dimmed, the file name never cut); the status, counts and badge follow. -->
+								<span class="flex min-w-0 items-center gap-2 max-sm:basis-full sm:flex-1">
+									<IconDocument class="size-4 shrink-0 text-ink-muted" />
+									<span
+										class="min-w-0 text-ink max-sm:break-all sm:truncate"
+										data-testid="review-file-name"
+										>{#if file.path.includes("/")}<span class="text-ink-muted"
+												>{file.path.slice(0, file.path.lastIndexOf("/") + 1)}</span
+											>{file.path.slice(
+												file.path.lastIndexOf("/") + 1
+											)}{:else}{file.path}{/if}</span
+									>
+								</span>
 								{#if file.status}
-									<span class="shrink-0 text-ink-muted">{STATUS_LABEL[file.status]()}</span>
+									<span class="shrink-0 text-ink-muted max-sm:pl-6"
+										>{STATUS_LABEL[file.status]()}</span
+									>
 								{/if}
 								<span class="shrink-0 text-green-700 dark:text-green-400">+{stats.added}</span>
 								<span class="shrink-0 text-red-700 dark:text-red-400">−{stats.removed}</span>
