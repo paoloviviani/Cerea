@@ -43,7 +43,37 @@ func (s *sink) none(t *testing.T, d time.Duration) {
 	}
 }
 
-func TestWatchDebouncesAndNamesChangedPaths(t *testing.T) {
+// collect reads notices until every path in want has been announced (the
+// debounce window can end between two writes on a slow disk, so one burst may
+// arrive as two notices), and fails on a path that must never appear.
+func (s *sink) collect(t *testing.T, want []string, never ...string) []notice {
+	t.Helper()
+	seen := map[string]bool{}
+	var got []notice
+	for {
+		done := true
+		for _, p := range want {
+			if !seen[p] {
+				done = false
+			}
+		}
+		if done {
+			return got
+		}
+		n := s.next(t)
+		got = append(got, n)
+		for _, p := range n.paths {
+			seen[p] = true
+			for _, bad := range never {
+				if p == bad {
+					t.Fatalf("announced %q: %+v", p, n)
+				}
+			}
+		}
+	}
+}
+
+func TestWatchNamesChangedPathsAndNeverADeniedOne(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "src/a.txt", "1")
 	sk := newSink()
@@ -53,18 +83,36 @@ func TestWatchDebouncesAndNamesChangedPaths(t *testing.T) {
 	if err != nil || res.TTLSeconds != 60 || res.WatchID == "" {
 		t.Fatalf("watch = %+v, %v", res, err)
 	}
-	// A burst of writes is one notice.
+	write(t, root, "src/a.txt", "2")
+	write(t, root, "src/b.txt", "x")
+	write(t, root, "src/token.key", "denied") // never announced
+	write(t, root, "elsewhere/c.txt", "x")    // not watched
+	for _, n := range sk.collect(t, []string{"src/a.txt", "src/b.txt"}, "src/token.key", "elsewhere/c.txt") {
+		if n.ws != "ws1" || n.overflow {
+			t.Errorf("notice = %+v", n)
+		}
+	}
+}
+
+func TestWatchDebouncesABurstIntoOneNotice(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "src/a.txt", "1")
+	sk := newSink()
+	w := NewWatcher(New(nil), sk.emit)
+	w.deb = time.Second // a window far longer than the burst, so the test cannot race it
+	defer w.DropAll()
+	if _, err := w.Watch("ws1", root, "", []string{"src"}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 20; i++ {
 		write(t, root, "src/a.txt", string(rune('a'+i)))
 	}
 	write(t, root, "src/b.txt", "x")
-	write(t, root, "src/token.key", "denied") // never announced
-	write(t, root, "elsewhere/c.txt", "x")    // not watched
 	n := sk.next(t)
-	if n.ws != "ws1" || n.overflow || !reflect.DeepEqual(n.paths, []string{"src/a.txt", "src/b.txt"}) {
+	if n.overflow || !reflect.DeepEqual(n.paths, []string{"src/a.txt", "src/b.txt"}) {
 		t.Fatalf("notice = %+v", n)
 	}
-	sk.none(t, 400*time.Millisecond)
+	sk.none(t, 1500*time.Millisecond) // the burst was one notice, not twenty-one
 }
 
 func TestWatchAFileWatchesItsFolderAndRootIsDot(t *testing.T) {
@@ -176,18 +224,18 @@ func TestWatchLeaseExpiresAndRenewalKeepsItAlive(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "a/x", "1")
 	w := NewWatcher(New(nil), newSink().emit)
-	w.ttl = 300 * time.Millisecond
+	w.ttl = 800 * time.Millisecond // margins wide enough for a slow runner
 	defer w.DropAll()
 	r, _ := w.Watch("ws1", root, "", []string{"a"})
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond)
 	if _, err := w.Watch("ws1", root, r.WatchID, []string{"a"}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond) // 800 ms after the first call: it would have expired without the renewal
 	if w.Leases() != 1 {
 		t.Fatal("a renewed lease expired")
 	}
-	time.Sleep(400 * time.Millisecond)
+	time.Sleep(1200 * time.Millisecond)
 	if w.Leases() != 0 || w.Dirs() != 0 {
 		t.Fatalf("expired lease left leases=%d dirs=%d", w.Leases(), w.Dirs())
 	}
