@@ -569,6 +569,19 @@ describe("browse: arguments and machines", () => {
 		expect(rulesNow).toHaveBeenCalled();
 	});
 
+	it("answers that browse was already tried once a turn has started three tasks", async () => {
+		const t = build({
+			script: [answerTurn("a"), answerTurn("b"), answerTurn("c"), answerTurn("d")],
+		});
+		for (let i = 0; i < 3; i++) {
+			const ok = await t.tool.execute({ goal: `look ${i}` }, t.ctx);
+			expect(ok).not.toHaveProperty("error");
+		}
+		const out = (await t.tool.execute({ goal: "look again" }, t.ctx)) as { error: string };
+		expect(out.error).toMatch(/already been tried 3 times/);
+		expect(out.error).toMatch(/ask/);
+	});
+
 	it("is refused after the user stopped the turn", async () => {
 		const t = build({ script: [answerTurn("x")] });
 		const out = await t.tool.execute(

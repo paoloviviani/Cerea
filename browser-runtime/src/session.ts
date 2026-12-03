@@ -3112,7 +3112,23 @@ export class BrowserSession {
 		const roots = await this.modelWithClickables(page);
 		const matches = raw.matches.map((m) => {
 			const { box, ...rest } = m;
-			return { ...rest, ...refsFor(roots, box) };
+			const refs = refsFor(roots, box);
+			// The same words the snapshot uses when it cuts a value (tree.ts).
+			const cut =
+				rest.value !== undefined &&
+				rest.valueLength !== undefined &&
+				rest.valueLength > rest.value.length;
+			return {
+				...rest,
+				...refs,
+				...(cut
+					? {
+							valueNote: `${rest.valueLength} characters in all; ${
+								refs.ref ? "extract with this ref" : "extract with the ref of the element around it"
+							} reads the whole value`,
+						}
+					: {}),
+			};
 		});
 		return {
 			matches,

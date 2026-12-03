@@ -77,6 +77,14 @@ const GOAL_MAX = 4_000;
 const MAX_STEPS_SHOWN = 40;
 const MODEL_CALL_TIMEOUT_MS = 120_000;
 
+/**
+ * Browse tasks one chat turn may start (open_only calls are free). A model that has just seen a task
+ * run out of budget tends to launch it again, sometimes by a worse route; after this many the tool
+ * says so and the model asks the user. Per turn because the tool is built once per turn. One count
+ * for all goals, not one per goal: a reworded goal is the same retry.
+ */
+export const MAX_BROWSE_TASKS_PER_TURN = 3;
+
 export interface BrowseToolParams {
 	/** The user's computers with a ready browser (may be none when a window is the target). */
 	machines: BrowseMachine[];
@@ -279,6 +287,7 @@ export function modelFacingResult(result: BrowseResult): Record<string, unknown>
 
 export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTool {
 	let deps: NestedAgentDeps | undefined;
+	let tasksStarted = 0;
 	// The page the user has open in this app's browser panel (the panel is open), when this turn
 	// comes from the desktop window: the chat model is told, so "this page" is never a guess.
 	const openPage = !params.unattended ? params.window?.openPage : undefined;
@@ -401,6 +410,13 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 				outputSchema = args.output_schema as Record<string, unknown>;
 			}
 			if (!params.userId) return { error: "Browsing needs a signed-in user." };
+			if (!openOnly) {
+				if (tasksStarted >= MAX_BROWSE_TASKS_PER_TURN)
+					return {
+						error: `browse has already been tried ${MAX_BROWSE_TASKS_PER_TURN} times in this turn. Do not launch it again: tell the user what happened and ask how they want to continue.`,
+					};
+				tasksStarted += 1;
+			}
 			const conversationKey = ctx.conversationId?.toString();
 
 			// ---- which browser: rules, never the model (browser/windowTarget.ts, machineChoice.ts) ----
