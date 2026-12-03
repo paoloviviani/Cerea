@@ -5,8 +5,16 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
-## Unreleased
+## v0.70.1 — 2026-12-03
 
+Pins: Cerea `0.70.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.4`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.70.1` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. **Desktop app:** needs the new build (`curl -fsSL https://github.com/paoloviviani/Cerea/releases/latest/download/Cerea-Desktop-PREVIEW-install-macos.sh | sh` on a Mac, or download it from this release). **On computers:** update galopin (the Upgrade button, or the usual command), then run `galopin browser setup` once on computers that use galopin's browser, to fetch the Chromium that Playwright 1.65.2 needs.
+
+- **Fix: clicking an option on a question card could do nothing.** When a turn paused on a question, the chat swapped the
+  question card for a fresh copy, and a click that landed during the swap was lost (Send stayed disabled). The card now stays
+  in place until it is answered, as approval cards have since 0.69.1.
+- **Desktop app: the header no longer says "Browser working…" while you have taken over the panel.**
 - **Fix: the chat no longer starts before the sandbox manager answers (C200).** The `chat` service starts after the
   `sandbox-manager` container (`service_started`, never gated on its health) when the `sandbox` profile is on (`depends_on` with `required: false`, so it is skipped when SANDBOX is
   off or remote). If the manager is still not answering at start, the chat keeps probing in the background (1 s doubling to
