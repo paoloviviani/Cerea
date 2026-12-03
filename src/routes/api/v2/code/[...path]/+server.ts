@@ -94,7 +94,9 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "GET", pattern: new RegExp(`^v1/workspaces/${ID}/agents$`) },
 	{
 		method: "GET",
-		pattern: new RegExp(`^v1/workspaces/${ID}/files(/(stat|content|raw|status|download|zip))?$`),
+		pattern: new RegExp(
+			`^v1/workspaces/${ID}/files(/(stat|content|raw|status|download|zip|find|grep))?$`
+		),
 	},
 	// The editor's save (files.write, §9.3): behind the explorer's switch,
 	// the deployment's write switch, the machine's policy and its capability.
@@ -367,6 +369,15 @@ async function requireTerminalAllowed(
 	}
 }
 
+/** What the search routes answer for a galopin that predates `fileSearch`. */
+const SEARCH_UNSUPPORTED =
+	"galopin on this computer cannot search files yet: update it to search files here.";
+
+function searchLimit(url: URL, fallback: number, max: number): number {
+	const n = Number(url.searchParams.get("limit") ?? fallback);
+	return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+
 /** files.write's cap (§9.3), checked here too so an oversized save never
  * crosses the machine link. */
 const MAX_FILE_WRITE_BYTES = 1024 * 1024;
@@ -503,7 +514,7 @@ export const GET: RequestHandler = async (event) => {
 	// behind the deployment switch and the machine's own policy (checked
 	// here first, and again by galopin), confined to the workspace there.
 	const filesMatch = new RegExp(
-		`^v1/workspaces/(${ID})/files(?:/(stat|content|raw|status|download|zip))?$`
+		`^v1/workspaces/(${ID})/files(?:/(stat|content|raw|status|download|zip|find|grep))?$`
 	).exec(path);
 	if (filesMatch) {
 		if (!codeFilesEnabled()) error(404, "The file explorer is not turned on here.");
@@ -530,6 +541,47 @@ export const GET: RequestHandler = async (event) => {
 				);
 			case "status":
 				return superjsonResponse(await callOp(() => link.filesStatus({ workspaceId })));
+			case "find": {
+				// Quick open (ADR 0135): fuzzy file names. Same policy, deny list and
+				// root as the explorer, enforced by galopin; the capability is its own.
+				if (device.machine?.capabilities.fileSearch !== true) {
+					await recordCodeAudit(event, { action: "files.search.refused", deviceId, workspaceId });
+					error(403, SEARCH_UNSUPPORTED);
+				}
+				const query = (event.url.searchParams.get("q") ?? "").trim();
+				if (!query || query.length > 1000) error(400, "Expected ?q= with 1 to 1000 characters.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.filesFind({ workspaceId, query, limit: searchLimit(event.url, 50, 200) })
+					),
+					{ headers: { "Cache-Control": "private, no-store" } }
+				);
+			}
+			case "grep": {
+				// Search in files (ADR 0135): the lines are file content, so never cached.
+				if (device.machine?.capabilities.fileSearch !== true) {
+					await recordCodeAudit(event, { action: "files.search.refused", deviceId, workspaceId });
+					error(403, SEARCH_UNSUPPORTED);
+				}
+				const pattern = event.url.searchParams.get("q") ?? "";
+				if (!pattern || pattern.length > 1000)
+					error(400, "Expected ?q= with 1 to 1000 characters.");
+				const glob = event.url.searchParams.get("glob") ?? "";
+				if (glob.length > 256) error(400, "That glob is too long.");
+				return superjsonResponse(
+					await callOp(() =>
+						link.filesGrep({
+							workspaceId,
+							pattern,
+							regex: event.url.searchParams.get("regex") === "true",
+							caseSensitive: event.url.searchParams.get("case") === "true",
+							...(glob ? { glob } : {}),
+							limit: searchLimit(event.url, 200, 1000),
+						})
+					),
+					{ headers: { "Cache-Control": "private, no-store" } }
+				);
+			}
 			case "content": {
 				const offset = Number(event.url.searchParams.get("offset") ?? 0);
 				const length = Number(event.url.searchParams.get("length") ?? 0);

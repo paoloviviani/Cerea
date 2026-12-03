@@ -159,6 +159,8 @@ const FORWARDER_SAMPLES: Array<[string, string]> = [
 	["GET", "v1/workspaces/w1/files/zip"],
 	["GET", "v1/workspaces/w1/files/raw"],
 	["GET", "v1/workspaces/w1/files/status"],
+	["GET", "v1/workspaces/w1/files/find"],
+	["GET", "v1/workspaces/w1/files/grep"],
 	["POST", "v1/workspaces/w1/files/content"],
 	["POST", "v1/workspaces/w1/files/upload/begin"],
 	["POST", "v1/workspaces/w1/files/upload/chunk"],
@@ -242,6 +244,7 @@ const OTHER_SAMPLES: Array<[string, string]> = [
 	["POST", "schedules/s1/run"],
 	["GET", "schedules/s1/runs"],
 	["POST", "schedules/preview"],
+	["GET", "workspaces/w1/files-events"],
 	["GET", "attachments/k1"],
 	["POST", "attachments/k1"],
 	["GET", `attachments/k1/${SHA}`],
@@ -284,6 +287,8 @@ const KNOWN_ROUTE_FILES = [
 	"../schedules/[id]/runs/+server.ts",
 	"../schedules/preview/+server.ts",
 	"../status/+server.ts",
+	// The file explorer's live-refresh stream (ADR 0135).
+	"../workspaces/[id]/files-events/+server.ts",
 ];
 
 const reached = async () => new Response("reached", { status: 200 });

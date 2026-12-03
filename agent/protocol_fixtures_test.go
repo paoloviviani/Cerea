@@ -668,6 +668,14 @@ func resultTarget(op string) any {
 		return &files.ReadResult{}
 	case "files.status":
 		return &files.StatusResult{}
+	case "files.find":
+		return &files.FindResult{}
+	case "files.grep":
+		return &files.GrepResult{}
+	case "files.watch":
+		return &files.WatchResult{}
+	case "files.unwatch":
+		return &struct{}{}
 	case "terminal.list":
 		return &struct {
 			Terminals []terminal.Snapshot `json:"terminals"`
@@ -807,8 +815,8 @@ func checkNotice(t *testing.T, f protofix.Fixture) {
 	}
 	_ = json.Unmarshal(n.Event, &kind)
 	if kind.Kind == "files.changed" {
-		// The watcher that would send it is not built (PROTOCOL.md §9.3
-		// files.watch); the shape is pinned here and in Cerea's schema.
+		// Sent by the watcher behind files.watch (internal/files/watch.go,
+		// via machine.filesChanged); the shape is pinned here and in Cerea's schema.
 		var c struct {
 			Kind     string   `json:"kind"`
 			Paths    []string `json:"paths"`

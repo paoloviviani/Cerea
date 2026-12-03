@@ -337,7 +337,16 @@ veto that only `enroll` can loosen:
 - **Files**, read-only, confined to each workspace: on by default
   (`enroll --no-files` turns it off), with a secret deny list (`.env`,
   private keys, credentials files — `--file-deny GLOB` extends it,
-  `--no-default-file-deny` drops the defaults).
+  `--no-default-file-deny` drops the defaults). The same gate and deny list cover
+  **search**: `files.find` (quick open) and `files.grep` (search in files) look
+  only at files git does not ignore (`git ls-files -co --exclude-standard`, or,
+  outside a git work tree, a walk that reads each `.gitignore`), never at
+  binary files, files over 1 MiB, symlinks or a deny-listed path, and give up
+  after 5 s with what they have; and the **live refresh**: `files.watch` /
+  `files.unwatch` hold leased watches (fsnotify, folders only, at most 64 paths a
+  call, 16 leases and 256 folders in all) and send debounced `files.changed`
+  notices. A watch ends with its 60 s lease, with the link, or with galopin; nothing
+  ticks while none is held. Both show in the hello as `fileSearch` and `fileWatch`.
 - **What the agent may do without asking** has two parts: a per-session
   selector in the /code composer, and a fixed floor. The machine has no limits of its own (ADR 0109).
   The selector is **Plan, Ask, Allow or Auto** (on the wire `deny`, `ask`,

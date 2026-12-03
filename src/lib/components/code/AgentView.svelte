@@ -60,6 +60,8 @@
 		folderDownloadAllowed,
 		fileSaveBlock,
 		fileUploadAllowed,
+		fileSearchAllowed,
+		fileWatchAllowed,
 	} from "$lib/utils/codeFiles";
 	import { forkableMessageIds } from "$lib/utils/codeFork";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
@@ -1741,6 +1743,8 @@
 						fileSaveBlocked,
 						codeDeviceList.devices.find((d) => d.id === deviceId)
 					)}
+					searchable={fileSearchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
+					watchable={fileWatchAllowed(codeDeviceList.devices.find((d) => d.id === deviceId))}
 				/>
 			</SidePane>
 		{:else if sidePane.open && sidePane.view === "terminal" && terminalOffered && !terminalVetoed && (workspace?.id ?? workspaceId)}

@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§9.3",
+		"direction": "C→M",
+		"op": "files.watch"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "files.watch",
+		"args": {
+			"workspaceId": "ws_01",
+			"watchId": "w_7a1c",
+			"paths": [".", "agent"]
+		}
+	}
+}

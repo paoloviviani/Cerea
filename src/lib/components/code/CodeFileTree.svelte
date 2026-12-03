@@ -36,6 +36,12 @@
 		downloadable?: boolean;
 		/** Each folder has a Download as zip link (the galopin has `folderDownload`). */
 		folderDownloadable?: boolean;
+		/** Per folder, bumped when the galopin reported a change in it (live
+		 * refresh, ADR 0135): that folder alone is listed again. */
+		changed?: Record<string, number>;
+		/** Told when a folder starts or stops being shown, so the pane watches
+		 * exactly the folders in view. */
+		onwatch?: (dir: string, on: boolean) => void;
 	}
 
 	let {
@@ -50,6 +56,8 @@
 		ondir,
 		downloadable = false,
 		folderDownloadable = false,
+		changed = {},
+		onwatch,
 	}: Props = $props();
 
 	let entries = $state<FileEntry[] | null>(null);
@@ -58,7 +66,14 @@
 	let expanded = $state<Record<string, boolean>>({});
 
 	$effect(() => {
+		const dir = path;
+		onwatch?.(dir, true);
+		return () => onwatch?.(dir, false);
+	});
+
+	$effect(() => {
 		void refreshKey;
+		void changed[path];
 		const dir = path;
 		failure = null;
 		void listWorkspaceFiles(deviceId, workspaceId, dir)
@@ -190,6 +205,8 @@
 						{ondir}
 						{downloadable}
 						{folderDownloadable}
+						{changed}
+						{onwatch}
 					/>
 				{/if}
 			</li>

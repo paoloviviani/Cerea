@@ -14,6 +14,8 @@
 
 import type {
 	FileEntry,
+	FilesFindResult,
+	FilesGrepResult,
 	FilesListResult,
 	FilesReadResult,
 	FilesStatusResult,
@@ -575,6 +577,62 @@ export async function workspaceFileStatus(
 	workspaceId: string
 ): Promise<FilesStatusResult> {
 	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/status", {})));
+}
+
+/** One file's entry (its `revision` among it): what the editor compares to
+ * learn whether a file changed on disk without reading it. */
+export async function statWorkspaceFile(
+	deviceId: string,
+	workspaceId: string,
+	path: string
+): Promise<{ entry: FileEntry }> {
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/stat", { path })));
+}
+
+/** Quick open (files.find, ADR 0135): paths best match first. A galopin that
+ * predates `fileSearch` answers 403 (`CodeApiError.status`). */
+export async function findWorkspaceFiles(
+	deviceId: string,
+	workspaceId: string,
+	query: string,
+	signal?: AbortSignal
+): Promise<FilesFindResult> {
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/find", { q: query }), { signal }));
+}
+
+export interface GrepOptions {
+	regex?: boolean;
+	caseSensitive?: boolean;
+	/** Only files matching this glob ("*.ts", "src/**"). */
+	glob?: string;
+}
+
+/** Search in files (files.grep, ADR 0135): matching lines, in path order. */
+export async function grepWorkspaceFiles(
+	deviceId: string,
+	workspaceId: string,
+	query: string,
+	options: GrepOptions = {},
+	signal?: AbortSignal
+): Promise<FilesGrepResult> {
+	const params: Record<string, string> = { q: query };
+	if (options.regex) params.regex = "true";
+	if (options.caseSensitive) params.case = "true";
+	if (options.glob) params.glob = options.glob;
+	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/grep", params), { signal }));
+}
+
+/** The live-refresh stream (ADR 0135): server-sent `changed` events naming
+ * the paths that changed under the folders of `paths`. Not `filesUrl`: its
+ * own route, since it is a stream, not a request. */
+export function workspaceFilesEventsUrl(
+	deviceId: string,
+	workspaceId: string,
+	paths: string[]
+): string {
+	const query = new URLSearchParams({ device: deviceId });
+	for (const p of paths) query.append("path", p);
+	return `${root()}/workspaces/${encodeURIComponent(workspaceId)}/files-events?${query}`;
 }
 
 /** An image served as itself (raster types only, sandboxed). */

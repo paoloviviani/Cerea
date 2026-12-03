@@ -38,6 +38,10 @@
 		onreload?: () => Promise<void> | void;
 		/** True while there are edits not saved yet. */
 		dirty?: boolean;
+		/** A line to show and mark (1-based): a search hit opened the file here.
+		 * `lineKey` changes for each request, so the same line can be asked twice. */
+		line?: number | null;
+		lineKey?: number;
 	}
 
 	let {
@@ -48,6 +52,8 @@
 		onsave,
 		onreload,
 		dirty = $bindable(false),
+		line = null,
+		lineKey = 0,
 	}: Props = $props();
 
 	let host = $state<HTMLDivElement>();
@@ -55,6 +61,8 @@
 	let viewEditable = false;
 	let viewPath = "";
 	let token = 0;
+	/** Scrolls to and marks a line of the current view; set once the view exists. */
+	let reveal: ((line: number) => void) | null = null;
 
 	let editing = $state(false);
 	/** The text in the editor while editing; null when not editing. */
@@ -142,12 +150,31 @@
 			view?.destroy();
 			viewEditable = editable;
 			viewPath = name;
+			// The marked line of a search hit: one line decoration, set by an effect.
+			const setHit = cmState.StateEffect.define<number | null>();
+			const hitField = cmState.StateField.define({
+				create: () => cmView.Decoration.none,
+				update(value, tr) {
+					for (const effect of tr.effects) {
+						if (effect.is(setHit)) {
+							return effect.value === null
+								? cmView.Decoration.none
+								: cmView.Decoration.set([
+										cmView.Decoration.line({ class: "cm-hit-line" }).range(effect.value),
+									]);
+						}
+					}
+					return value.map(tr.changes);
+				},
+				provide: (field) => cmView.EditorView.decorations.from(field),
+			});
 			view = new cmView.EditorView({
 				parent,
 				state: cmState.EditorState.create({
 					doc,
 					extensions: [
 						cmView.lineNumbers(),
+						hitField,
 						cmState.EditorState.readOnly.of(!editable),
 						cmView.EditorView.editable.of(editable),
 						...(editable
@@ -183,14 +210,32 @@
 							"&": { fontSize: "12px", backgroundColor: "transparent" },
 							"&.cm-focused": { outline: "none" },
 							".cm-gutters": { backgroundColor: "transparent", border: "none" },
+							".cm-hit-line": { backgroundColor: "rgba(245, 158, 11, 0.25)" },
 							".cm-content": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
 						}),
 						...(language ? [language] : []),
 					],
 				}),
 			});
+			const built = view;
+			reveal = (target: number) => {
+				const doc = built.state.doc;
+				const at = doc.line(Math.max(1, Math.min(target, doc.lines)));
+				built.dispatch({
+					selection: { anchor: at.from },
+					effects: [setHit.of(at.from), cmView.EditorView.scrollIntoView(at.from, { y: "center" })],
+				});
+			};
+			if (line) reveal(line);
 			if (editable) view.focus();
 		})();
+	});
+
+	// A hit opened on a file already shown, or the same line asked again.
+	$effect(() => {
+		void lineKey;
+		const target = line;
+		if (target && reveal) reveal(target);
 	});
 
 	onDestroy(() => {

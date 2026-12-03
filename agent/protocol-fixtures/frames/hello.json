@@ -51,8 +51,8 @@
 		"machine": {
 			"capabilities": {
 				"files": true,
-				"fileSearch": false,
-				"fileWatch": false,
+				"fileSearch": true,
+				"fileWatch": true,
 				"fileWrite": true,
 				"fileUpload": true,
 				"fileDownload": true,

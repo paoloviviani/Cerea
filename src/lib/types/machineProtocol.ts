@@ -786,6 +786,10 @@ export const OP_NAMES = [
 	"files.stat",
 	"files.read",
 	"files.status",
+	"files.find",
+	"files.grep",
+	"files.watch",
+	"files.unwatch",
 	"files.write",
 	"files.upload.begin",
 	"files.upload.chunk",
@@ -921,6 +925,8 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "coord.list") return 5_000;
 	// machine.upgrade answers once the installer has fetched itself and detached.
 	if (op === "machine.upgrade") return 60_000;
+	// A search runs 5 s machine-side (§9.3); Cerea gives it 10 s.
+	if (op === "files.find" || op === "files.grep") return 10_000;
 	if (op === "coord.read" || op === "coord.send" || op === "coord.spawn") return 20_000;
 	return 15_000;
 }
@@ -1357,6 +1363,32 @@ export interface FilesStatusResult {
 	head?: string;
 	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
 	truncated: boolean;
+}
+
+/** files.find (§9.3, ADR 0135): workspace-relative paths, best match first. */
+export interface FilesFindResult {
+	paths: string[];
+	truncated: boolean;
+}
+
+/** One matching line of files.grep: 1-based line and column, `text` at most 512 characters. */
+export interface GrepMatch {
+	path: string;
+	line: number;
+	column: number;
+	text: string;
+}
+
+export interface FilesGrepResult {
+	matches: GrepMatch[];
+	truncated: boolean;
+	engine: "git" | "walk" | "rg";
+}
+
+/** files.watch (§9.3): a 60 s lease, renewed by calling again with the id. */
+export interface FilesWatchResult {
+	watchId: string;
+	ttlSeconds: number;
 }
 
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------

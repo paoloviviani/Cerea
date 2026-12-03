@@ -602,10 +602,11 @@ test.describe("owned machine agent: parity", () => {
 		await expect(page.getByTestId("file-dirty")).toHaveText("No changes", { timeout: 30_000 });
 		expect(readFileSync(notes, "utf8")).toBe("first line\nsecond line");
 
-		// The agent (here: the test) changes the file meanwhile: saving is a
+		// The agent (here: the test) changes the file after the edit began (the
+		// live refresh, ADR 0135, would show a change made before it): saving is a
 		// conflict, nothing is written, and Overwrite then saves over it.
-		writeFileSync(notes, "the agent's version\n");
 		await typeAtEnd(" (mine)");
+		writeFileSync(notes, "the agent's version\n");
 		await page.keyboard.press("ControlOrMeta+s");
 		await expect(page.getByTestId("file-conflict")).toContainText("Changed on disk.", {
 			timeout: 30_000,
@@ -616,8 +617,8 @@ test.describe("owned machine agent: parity", () => {
 		expect(readFileSync(notes, "utf8")).toBe("first line\nsecond line (mine)");
 
 		// Again, but Reload: the edits go, and the editor shows the file on disk.
-		writeFileSync(notes, "changed again\n");
 		await typeAtEnd(" dropped");
+		writeFileSync(notes, "changed again\n");
 		await page.getByTestId("file-save").click();
 		await expect(page.getByTestId("file-conflict")).toBeVisible({ timeout: 30_000 });
 		await page.getByTestId("file-conflict-reload").click();
