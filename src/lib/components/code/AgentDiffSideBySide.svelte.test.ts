@@ -8,6 +8,9 @@ const api = vi.hoisted(() => ({
 	getAgentChanges: vi.fn(),
 	getReviewMarks: vi.fn(),
 	saveReviewMark: vi.fn(),
+	readWorkspaceFile: vi.fn(),
+	writeWorkspaceFile: vi.fn(),
+	deleteWorkspaceFile: vi.fn(),
 }));
 vi.mock("$lib/codeApi", () => ({
 	CodeApiError: class CodeApiError extends Error {},
