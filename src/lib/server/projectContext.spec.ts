@@ -242,7 +242,9 @@ describe("projectContext: the five levels, in order", () => {
 	const projectId = new ObjectId();
 
 	beforeEach(async () => {
-		const { collections } = await import("$lib/server/database");
+		const database = await import("$lib/server/database");
+		await database.ready;
+		const collections = database.collections;
 		await collections.projects.deleteMany({ _id: projectId });
 		await collections.projectMemories.deleteMany({ projectId });
 		await collections.projectDocuments.deleteMany({ projectId });
@@ -289,7 +291,9 @@ describe("projectContext: the five levels, in order", () => {
 	});
 
 	async function build(user: ObjectId, forProject?: boolean) {
-		const { collections } = await import("$lib/server/database");
+		const database = await import("$lib/server/database");
+		await database.ready;
+		const collections = database.collections;
 		const project = forProject
 			? ((await collections.projects.findOne({ _id: projectId })) ?? undefined)
 			: undefined;
@@ -325,7 +329,9 @@ describe("projectContext never searches a memory base as an attached base", () =
 	it("skips a memory base found in the project's or the conversation's list", async () => {
 		const memoryOfOther = "d1d1d1d1d1d1d1d1d1d1d1d1";
 		const ordinary = "e1e1e1e1e1e1e1e1e1e1e1e1";
-		const { collections } = await import("$lib/server/database");
+		const database = await import("$lib/server/database");
+		await database.ready;
+		const collections = database.collections;
 		const other = makeProject({ name: "Other", memoryBaseId: memoryOfOther });
 		await collections.projects.insertOne(other);
 		try {
