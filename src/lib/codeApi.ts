@@ -43,6 +43,7 @@ import type {
 	CodeCommand,
 	CodeDirectory,
 	CodeFileChange,
+	CodeChanges,
 	CodeProviderMode,
 	CodeProviderModel,
 	CodeSubagent,
@@ -635,6 +636,25 @@ export function workspaceFilesEventsUrl(
 	return `${root()}/workspaces/${encodeURIComponent(workspaceId)}/files-events?${query}`;
 }
 
+/** Deletes a file against the revision read (files.delete, §9.3): the change review's revert of a
+ * file the agent created. A changed or missing file is a FileConflictError and nothing is removed. */
+export async function deleteWorkspaceFile(
+	deviceId: string,
+	workspaceId: string,
+	path: string,
+	baseRevision: string
+): Promise<void> {
+	const response = await fetch(filesUrl(deviceId, workspaceId, "/delete", {}), {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ path, baseRevision }),
+	});
+	if (response.status === 409) {
+		throw new FileConflictError("The file changed on disk.", null);
+	}
+	await unwrap(response);
+}
+
 /** An image served as itself (raster types only, sandboxed). */
 export function workspaceFileRawUrl(deviceId: string, workspaceId: string, path: string): string {
 	return filesUrl(deviceId, workspaceId, "/raw", { path });
@@ -657,6 +677,62 @@ export async function getAgentDiff(
 	return unwrap(
 		await fetch(
 			`${root()}/v1/agents/${encodeURIComponent(agentId)}/diff?device=${encodeURIComponent(deviceId)}`
+		)
+	);
+}
+
+/** One file's Keep/Revert marks (stored per user by Cerea, so they follow the user). */
+export interface CodeReviewMark {
+	pair: string;
+	kept: boolean;
+	deleted: boolean;
+	keptHunks: string[];
+	reverted: string[];
+}
+
+/** The marks of one reviewed turn ("session" for the whole session), by file path. */
+export async function getReviewMarks(
+	deviceId: string,
+	agentId: string,
+	turn: string
+): Promise<{ marks: Record<string, CodeReviewMark> }> {
+	return unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}&turn=${encodeURIComponent(turn)}`
+		)
+	);
+}
+
+export async function saveReviewMark(
+	deviceId: string,
+	agentId: string,
+	turn: string,
+	path: string,
+	mark: CodeReviewMark
+): Promise<void> {
+	await unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ turn, path, ...mark }),
+			}
+		)
+	);
+}
+
+/** What the agent changed in one turn (the turn holding `messageId`), or, with none, since the
+ * machine first saw the session. */
+export async function getAgentChanges(
+	deviceId: string,
+	agentId: string,
+	messageId?: string
+): Promise<CodeChanges> {
+	const q = messageId ? `&messageId=${encodeURIComponent(messageId)}` : "";
+	return unwrap(
+		await fetch(
+			`${root()}/v1/agents/${encodeURIComponent(agentId)}/changes?device=${encodeURIComponent(deviceId)}${q}`
 		)
 	);
 }

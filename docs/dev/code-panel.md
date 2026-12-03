@@ -153,6 +153,41 @@ before?}` ahead of `historyDone`; without the capability (an older galopin,
   live updates arrive by construction; a bespoke stack here would be a second
   thing to keep working.
 
+## The change review (backlog C221, "IDE-lite" part 2)
+
+What the agent changed in a turn, reviewable, with Keep, Revert and "Ask about this". The pieces:
+
+- **galopin `session.changes`** (`agent/changes_dispatch.go`, `agent/internal/turnchanges`; PROTOCOL.md §6; capability
+  `sessionChanges`). The prompt op (and the first `busy` of a turn galopin did not start) calls `turns().Begin`, which
+  snapshots the workspace as a git tree built in a private copy of the index (`GIT_INDEX_FILE`, `add -A`, `write-tree`),
+  seeded from the real index so only what differs is hashed. `observeEvent` feeds each event to `observeTurn`:
+  message ids go to the open turn, `idle` ends it (a second snapshot). The answer is `diff-tree` between the turn's two
+  trees, with the blobs read through `cat-file` (256 KiB cap, NUL means binary). Denied (`fileDeny`) and protected paths
+  are listed and never read. A turn is addressed by any message id it produced; with none, the session since its first
+  recorded turn. Fallbacks, by `source`: `events` (not a git work tree: the engine's `Differ`, whole session),
+  `uncommitted` (a message galopin never saw, or after a restart: `checkout.Diff` against HEAD). It never touches the
+  user's index, stash or refs; the unreachable objects are git's to gc. Steered and queued prompts join the open turn.
+  The record is in memory (64 turns per session; a snapshot is bounded to 20 s).
+- **Cerea.** `GET v1/agents/:id/changes?messageId=` (forwarder rule, the stale-session guard sample) parses the answer
+  with `sessionChangesResultSchema` (every optional field nullish: the gateway nulls them) and maps it to `CodeChanges`
+  (`types/CodeAgent.ts`). A device without `capabilities.sessionChanges` is answered from `session.diff` and flagged
+  `legacy`, which the pane turns into "update galopin"; old Cerea with a new galopin never asks the new op.
+- **UI.** `AgentDiff.svelte` is the review (list, file sheet, hunks, Keep, Revert, ask); `utils/diffHunks.ts` is the pure
+  part (hunks from `diffLines`, `applyReverts`, `quoteBlock`). `AgentView` passes the turn (`reviewMessageId`, set by
+  **Review changes** in the transcript's message actions, on the last assistant message of a finished turn) and the
+  composer's `fileSaveBlock`. Keep and the reverted hunks are marks stored per user in
+  `codeReviewMarks` (`server/code/reviewMarks.ts`; unique on user, device, session, turn, path; routes
+  `GET/POST v1/agents/:id/review-marks`; optimistic in the UI; deleted with the session, merged and erased with the
+  account through `userKeyedCollections`). Hunks are named by a stable key (`Hunk.key`: hash of position and changed
+  lines) and the file-level marks by a hash of the before/after, so a mark survives a reload and does not apply to a
+  different diff. The turn is the reviewed message's id, so two messages of one turn do not share marks.
+- **Revert** reads the file (`files.read`), compares it with what the review believes is on disk (the agent's text, or
+  what a revert wrote), and writes the rebuilt text with `files.write` and the revision read. A mismatch or a
+  `conflict` is the "changed after the review loaded" message; nothing is overwritten. A created file is reverted by `files.delete` (POST `v1/workspaces/:id/files/delete`, the write gates plus
+  `fileDelete`; in-pane confirmation, same conflict check); a deleted file is recreated (`baseRevision: null`).
+- **Ask about this.** `stores/composerQuote.svelte.ts` queues a quoted block per composer draft key; `AgentComposer`
+  appends it to its draft (never sends). The file viewer (`CodeFileViewer`) offers it for a selection too.
+
 ## Relayed coordination (ADR 0121)
 
 An agent on one of a user's computers lists, reads, messages and starts sessions on another of the same user,

@@ -338,6 +338,31 @@ export interface CodeFileChange {
 	/** Unified presentation: the before and after the diff viewer aligns. */
 	oldText: string;
 	newText: string;
+	status?: "added" | "modified" | "deleted";
+	/** Set when the text is a marker, not the file: nothing to diff or revert. */
+	binary?: boolean;
+	large?: boolean;
+	redacted?: boolean;
+}
+
+/**
+ * What the agent changed (`GET v1/agents/{id}/changes`, PROTOCOL.md §6
+ * `session.changes`). `source` says where the files came from, and the
+ * review says so: "git" (snapshots around the turn), "events" (the engine's
+ * own edit record, whole session, a workspace outside git) or "uncommitted"
+ * (against the last commit: a turn the machine did not see, or an older
+ * galopin, `legacy`).
+ */
+export interface CodeChanges {
+	source: "git" | "events" | "uncommitted";
+	scope: "turn" | "session" | "workspace";
+	/** When the compared snapshot was taken (unix ms), for "since …". */
+	since?: number;
+	running: boolean;
+	files: CodeFileChange[];
+	truncated?: boolean;
+	/** galopin on this computer has no `session.changes`: update it for per-turn review. */
+	legacy?: boolean;
 }
 
 /**

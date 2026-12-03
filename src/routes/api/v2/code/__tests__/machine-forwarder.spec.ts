@@ -24,7 +24,11 @@ import { acceptMachineConnection } from "$lib/server/code/machines";
 import type { MachinePrincipal } from "$lib/server/code/machineAuth";
 import { FakeMachine, type FakeMachineOptions } from "../../../../../../tests/fake-machine";
 import { OpError } from "$lib/types/machineProtocol";
-import { GET as forwarderGET, POST as forwarderPOST } from "../[...path]/+server";
+import {
+	DELETE as forwarderDELETE,
+	GET as forwarderGET,
+	POST as forwarderPOST,
+} from "../[...path]/+server";
 import { PATCH as devicesPATCH } from "../devices/+server";
 import { GET as streamGET } from "../agents/[id]/stream/+server";
 
@@ -233,6 +237,233 @@ describe("the forwarder over a live machine link", () => {
 		expect(compactArgs).toEqual([{ sessionId: agent.id }]);
 
 		machine.close();
+	});
+
+	describe("review marks (Keep and Revert, per user)", () => {
+		const mark = (over: Record<string, unknown> = {}) => ({
+			turn: "msg_2",
+			path: "a.txt",
+			pair: "p1",
+			kept: true,
+			deleted: false,
+			keptHunks: ["h1"],
+			reverted: ["h2"],
+			...over,
+		});
+		const post = (deviceId: string, agentId: string, body: unknown) =>
+			forwarder(
+				forwarderPOST,
+				`/api/v2/code/v1/agents/${agentId}/review-marks?device=${deviceId}`,
+				{ method: "POST", body: JSON.stringify(body), locals: user.locals }
+			);
+		const get = (deviceId: string, agentId: string, turn: string) =>
+			forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agentId}/review-marks?device=${deviceId}&turn=${turn}`,
+				{ locals: user.locals }
+			);
+
+		it("saves a file's marks and returns them on a fresh load, per turn, replacing the row", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			expect((await post(deviceId, agent.id, mark())).status).toBe(200);
+			expect((await post(deviceId, agent.id, mark({ reverted: ["h2", "h3"] }))).status).toBe(200);
+			expect((await post(deviceId, agent.id, mark({ turn: "msg_9", path: "b.txt" }))).status).toBe(
+				200
+			);
+			const res = await get(deviceId, agent.id, "msg_2");
+			expect(await parse<{ marks: Record<string, unknown> }>(res)).toEqual({
+				marks: {
+					"a.txt": {
+						pair: "p1",
+						kept: true,
+						deleted: false,
+						keptHunks: ["h1"],
+						reverted: ["h2", "h3"],
+					},
+				},
+			});
+			expect(
+				Object.keys((await parse<{ marks: object }>(await get(deviceId, agent.id, "msg_9"))).marks)
+			).toEqual(["b.txt"]);
+			machine.close();
+		});
+
+		it("are the user's own: another user sees none, and bad bodies are refused", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			await post(deviceId, agent.id, mark());
+			const other = await createTestUser();
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/review-marks?device=${deviceId}&turn=msg_2`,
+				{ locals: other.locals }
+			);
+			expect(res.status).toBeGreaterThanOrEqual(400); // not their device
+			expect(await collections.codeReviewMarks.countDocuments({ userId: user.user._id })).toBe(1);
+			expect((await post(deviceId, agent.id, { turn: "t" })).status).toBe(400);
+			expect((await post(deviceId, agent.id, mark({ kept: "yes" }))).status).toBe(400);
+			machine.close();
+		});
+
+		it("are deleted with the session", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			await post(deviceId, agent.id, mark());
+			machine.onOp("session.delete", () => ({}));
+			const res = await forwarder(
+				forwarderDELETE,
+				`/api/v2/code/v1/agents/${agent.id}?device=${deviceId}`,
+				{ method: "DELETE", locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(await collections.codeReviewMarks.countDocuments({ userId: user.user._id })).toBe(0);
+			machine.close();
+		});
+	});
+
+	describe("what the agent changed (session.changes)", () => {
+		const CHANGES = {
+			source: "git",
+			scope: "turn",
+			since: 1767225600000,
+			running: false,
+			files: [
+				{
+					path: "a.go",
+					status: "modified",
+					before: "a\n",
+					after: "b\n",
+					additions: 1,
+					deletions: 1,
+				},
+				{ path: "logo.png", status: "added", before: null, after: "(binary file)", binary: true },
+				{ path: "id_rsa", status: "added", after: "(content not shown)", redacted: true },
+			],
+		};
+
+		it("asks the machine for the turn holding messageId and maps the files for the review", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			const asked: unknown[] = [];
+			machine.onOp("session.changes", (args: unknown) => {
+				asked.push(args);
+				return CHANGES;
+			});
+
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}&messageId=msg_2`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(asked).toEqual([{ sessionId: agent.id, messageId: "msg_2" }]);
+			const body = await parse<{
+				source: string;
+				scope: string;
+				running: boolean;
+				since: number;
+				files: Array<Record<string, unknown>>;
+			}>(res);
+			expect(body).toMatchObject({
+				source: "git",
+				scope: "turn",
+				running: false,
+				since: 1767225600000,
+			});
+			expect(body.files[0]).toEqual({
+				path: "a.go",
+				oldText: "a\n",
+				newText: "b\n",
+				status: "modified",
+			});
+			// Gateway nulls and flags survive; nothing else is invented.
+			expect(body.files[1]).toMatchObject({ oldText: "", binary: true });
+			expect(body.files[2]).toMatchObject({ redacted: true, newText: "(content not shown)" });
+
+			machine.close();
+		});
+
+		it("without messageId asks for the whole session", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			const asked: unknown[] = [];
+			machine.onOp("session.changes", (args: unknown) => {
+				asked.push(args);
+				return { ...CHANGES, scope: "session" };
+			});
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(asked).toEqual([{ sessionId: agent.id }]);
+			machine.close();
+		});
+
+		it("an older galopin (no sessionChanges) is answered from session.diff and flagged legacy", async () => {
+			const machine = await connectAndPair();
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			let changesCalled = false;
+			machine.onOp("session.changes", () => {
+				changesCalled = true;
+				return CHANGES;
+			});
+			machine.onOp("session.diff", () => ({
+				files: [
+					{
+						path: "x.txt",
+						status: "modified",
+						before: "1",
+						after: "2",
+						additions: 1,
+						deletions: 1,
+					},
+				],
+			}));
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}&messageId=msg_2`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(200);
+			expect(changesCalled).toBe(false);
+			expect(await parse(res)).toMatchObject({
+				source: "uncommitted",
+				scope: "workspace",
+				legacy: true,
+				files: [{ path: "x.txt", oldText: "1", newText: "2" }],
+			});
+			machine.close();
+		});
+
+		it("refuses a change list it cannot read rather than passing it on", async () => {
+			const machine = await connectAndPair({ machine: { capabilities: { sessionChanges: true } } });
+			const deviceId = machine.deviceId as string;
+			const { workspace } = await createWorkspace(machine, deviceId);
+			const { agent } = await createSession(machine, deviceId, workspace.id);
+			machine.onOp("session.changes", () => ({ source: "mystery", scope: "turn", files: [] }));
+			const res = await forwarder(
+				forwarderGET,
+				`/api/v2/code/v1/agents/${agent.id}/changes?device=${deviceId}`,
+				{ locals: user.locals }
+			);
+			expect(res.status).toBe(502);
+			machine.close();
+		});
 	});
 
 	describe("the read-only file explorer (ADR 0090)", () => {
@@ -496,6 +727,86 @@ describe("the forwarder over a live machine link", () => {
 						deviceId: new ObjectId(deviceId),
 					});
 					expect(audited?.action).toBe("files.write.refused");
+					machine.close();
+				});
+			}
+		});
+
+		describe("deleting a file (files.delete, the change review)", () => {
+			const DELETABLE = {
+				machine: { capabilities: { files: true, fileWrite: true, fileDelete: true } },
+				policy: { ...POLICY, files: "read" as const, fileWrite: "allowed" as const },
+			};
+			function del(deviceId: string, workspaceId: string, body: Record<string, unknown>) {
+				return forwarder(
+					forwarderPOST,
+					`/api/v2/code/v1/workspaces/${workspaceId}/files/delete?device=${deviceId}`,
+					{ method: "POST", body: JSON.stringify(body), locals: user.locals }
+				);
+			}
+
+			it("forwards the delete against the revision and audits the path", async () => {
+				const machine = await connectAndPair(DELETABLE);
+				const deviceId = machine.deviceId as string;
+				const { workspace } = await createWorkspace(machine, deviceId);
+				const asked: unknown[] = [];
+				machine.onOp("files.delete", (args: unknown) => {
+					asked.push(args);
+					return {};
+				});
+				const res = await del(deviceId, workspace.id, { path: "c.txt", baseRevision: "1:2:3:4" });
+				expect(res.status).toBe(200);
+				expect(asked).toEqual([
+					{ workspaceId: workspace.id, path: "c.txt", baseRevision: "1:2:3:4" },
+				]);
+				const audited = await collections.codeAudit.findOne({ deviceId: new ObjectId(deviceId) });
+				expect([audited?.action, audited?.path, audited?.outcome]).toEqual([
+					"files.delete",
+					"c.txt",
+					"ok",
+				]);
+				machine.close();
+			});
+
+			it("needs a baseRevision, and answers a conflict 409", async () => {
+				const machine = await connectAndPair(DELETABLE);
+				const deviceId = machine.deviceId as string;
+				const { workspace } = await createWorkspace(machine, deviceId);
+				machine.onOp("files.delete", () => {
+					throw new OpError("conflict", "the file changed on disk since it was read", {});
+				});
+				expect((await del(deviceId, workspace.id, { path: "c.txt" })).status).toBe(400);
+				const res = await del(deviceId, workspace.id, { path: "c.txt", baseRevision: "x" });
+				expect(res.status).toBe(409);
+				expect(await parse(res)).toMatchObject({ code: "conflict" });
+				machine.close();
+			});
+
+			for (const [label, options, flag] of [
+				[
+					"a galopin without files.delete",
+					{ ...DELETABLE, machine: { capabilities: { files: true, fileWrite: true } } },
+					"update it to delete",
+				],
+				[
+					"a machine enrolled with --no-file-write",
+					{ ...DELETABLE, policy: { ...DELETABLE.policy, fileWrite: "denied" as const } },
+					"policy set --allow-file-write",
+				],
+			] as const) {
+				it(`refuses, naming the fix, on ${label}`, async () => {
+					const machine = await connectAndPair(options as FakeMachineOptions);
+					const deviceId = machine.deviceId as string;
+					const { workspace } = await createWorkspace(machine, deviceId);
+					let forwarded = false;
+					machine.onOp("files.delete", () => {
+						forwarded = true;
+						return {};
+					});
+					const res = await del(deviceId, workspace.id, { path: "c.txt", baseRevision: "x" });
+					expect(res.status).toBe(403);
+					expect(await res.text()).toContain(flag);
+					expect(forwarded).toBe(false);
 					machine.close();
 				});
 			}

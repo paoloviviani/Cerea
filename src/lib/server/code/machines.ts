@@ -703,6 +703,12 @@ export class MachineLink {
 	sessionDiff(args: { sessionId: string }): Promise<{ files: FileDiff[] }> {
 		return this.call("session.diff", args);
 	}
+	/** What the agent changed in one turn (§6 session.changes); capability
+	 * `sessionChanges`, anything else answers `unsupported`. The raw answer: the route
+	 * parses it with `sessionChangesResultSchema`. */
+	sessionChanges(args: { sessionId: string; messageId?: string }): Promise<unknown> {
+		return this.call("session.changes", args);
+	}
 	sessionChildren(args: { sessionId: string }): Promise<{ sessions: Session[] }> {
 		return this.call("session.children", args);
 	}
@@ -770,6 +776,10 @@ export class MachineLink {
 		baseRevision: string | null;
 	}): Promise<{ entry: FileEntry }> {
 		return this.call("files.write", args);
+	}
+	/** The change review's delete of one file (§9.3 files.delete), against its revision. */
+	filesDelete(args: { workspaceId: string; path: string; baseRevision: string }): Promise<unknown> {
+		return this.call("files.delete", args);
 	}
 	/** The file browser's download (§9.3): up to 1 MiB of raw bytes of any file
 	 * from `offset`, as base64 in `content`; `size` is the whole file (refused

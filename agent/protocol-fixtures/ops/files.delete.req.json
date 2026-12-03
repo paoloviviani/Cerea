@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "\u00a79.3",
+		"direction": "C\u2192M",
+		"op": "files.delete"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "files.delete",
+		"args": {
+			"workspaceId": "ws_01",
+			"path": "notes/new.txt",
+			"baseRevision": "801:42:120:1760000000000000000"
+		}
+	}
+}

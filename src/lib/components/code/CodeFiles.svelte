@@ -92,6 +92,8 @@
 		/** This galopin has `fileWatch`: the tree and the open file refresh when
 		 * something changes. False keeps the manual refresh and the turn boundary. */
 		watchable?: boolean;
+		/** "Ask about this": selected lines of the open file go to the composer. */
+		onask?: (path: string, from: number, to: number, text: string) => void;
 	}
 
 	let {
@@ -105,6 +107,7 @@
 		folderDownloadable = false,
 		searchable = false,
 		watchable = false,
+		onask,
 	}: Props = $props();
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
@@ -941,6 +944,7 @@
 						{readOnlyReason}
 						onsave={saveFile}
 						onreload={reloadOpen}
+						{onask}
 						bind:dirty
 						line={goLine && goLine.path === open.path ? goLine.line : null}
 						lineKey={goLine?.key ?? 0}

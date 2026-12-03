@@ -153,6 +153,9 @@ export interface Machine {
 		fileUpload?: boolean;
 		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
 		fileDownload?: boolean;
+		/** `files.delete` works (§9.3): removes one regular file against its revision (the change
+		 * review's revert of a file the agent created). Absent: an older galopin. */
+		fileDelete?: boolean;
 		/** `files.zip.*` work (§9.3): a folder as a streamed zip. */
 		folderDownload?: boolean;
 		terminal?: boolean;
@@ -164,6 +167,10 @@ export interface Machine {
 		 * requests (§5, §6, ADR 0121). Whether the owner allows it is the policy's
 		 * `relayedCoordination`. Absent reads false: an older galopin, local only. */
 		relayedCoordination?: boolean;
+		/** `session.changes` works (§6): what the agent changed in one turn, from
+		 * git snapshots. Absent (an older galopin): the review falls back to
+		 * `session.diff`'s uncommitted changes, and says to update galopin. */
+		sessionChanges?: boolean;
 	};
 }
 
@@ -329,6 +336,30 @@ export interface FileDiff {
 	additions: number;
 	deletions: number;
 }
+
+/** One file of a `session.changes` answer (§6). `before` and `after` are the whole text, or a
+ * marker when the file is binary, large or redacted (the flags). Every field a newer or older
+ * galopin might send null or leave out is nullish: the gateway nulls optional fields. */
+export const sessionChangeSchema = z.object({
+	path: z.string(),
+	status: z.enum(["added", "modified", "deleted"]),
+	before: z.string().nullish(),
+	after: z.string().nullish(),
+	additions: z.number().nullish(),
+	deletions: z.number().nullish(),
+	binary: z.boolean().nullish(),
+	large: z.boolean().nullish(),
+	redacted: z.boolean().nullish(),
+});
+
+export const sessionChangesResultSchema = z.object({
+	source: z.enum(["git", "events", "uncommitted"]),
+	scope: z.enum(["turn", "session", "workspace"]),
+	since: z.number().nullish(),
+	running: z.boolean().nullish(),
+	files: z.array(sessionChangeSchema).nullish(),
+	truncated: z.boolean().nullish(),
+});
 
 export interface Todo {
 	id: string;
@@ -778,6 +809,7 @@ export const OP_NAMES = [
 	"session.sync",
 	"session.history",
 	"session.diff",
+	"session.changes",
 	"session.children",
 	"session.compact",
 	"session.attachment",
@@ -791,6 +823,7 @@ export const OP_NAMES = [
 	"files.watch",
 	"files.unwatch",
 	"files.write",
+	"files.delete",
 	"files.upload.begin",
 	"files.upload.chunk",
 	"files.upload.commit",

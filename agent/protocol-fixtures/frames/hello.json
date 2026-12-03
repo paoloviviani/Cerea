@@ -56,11 +56,13 @@
 				"fileWrite": true,
 				"fileUpload": true,
 				"fileDownload": true,
+				"fileDelete": true,
 				"folderDownload": true,
 				"terminal": true,
 				"delegateProfiles": true,
 				"mcp": true,
-				"relayedCoordination": true
+				"relayedCoordination": true,
+				"sessionChanges": true
 			},
 			"mode": "agent"
 		},

@@ -98,6 +98,11 @@ func (a *auditLogger) fileWrite(workspace, path string, size int, outcome string
 	a.write(map[string]any{"action": "files.write", "workspace": workspace, "path": path, "bytes": size, "outcome": outcome})
 }
 
+// fileDelete records one files.delete: the path and how it ended.
+func (a *auditLogger) fileDelete(workspace, path, outcome string) {
+	a.write(map[string]any{"action": "files.delete", "workspace": workspace, "path": path, "outcome": outcome})
+}
+
 // fileUpload records one files.upload: the workspace, the folder and name,
 // the size and how it ended. Never a byte of the content.
 func (a *auditLogger) fileUpload(workspace, dir, name string, size int, outcome string) {

@@ -9,10 +9,17 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 - **Fix: `kit/sandbox/configure --help` shows only the sandbox host's options.** It printed the whole deployment parser (origin, preset, IdP, SMTP, presets, about 60 options that mean nothing on a sandbox host). The host now has its own short help, a deployment-only option there is refused by name (it used to be silently accepted, and `--set`/`--unset` did nothing), and `./configure --help` in the kit no longer lists the host's options but points to `kit/sandbox/configure --help`.
 - **Local models example.** `tools/models/compose.override.example.yaml`: copy-ready `embed` (text-embeddings-inference, multilingual-e5-small) and `whisper` (speaches, faster-whisper-small, int8) services for local embeddings and speech to text, stack network only; see the README, "Local models".
+
 **On computers:** update galopin for search and live refresh (the Upgrade button, or the usual command). Cerea works with an older galopin: the controls are there and say what to do.
 
 - **The Files pane can search (ADR 0135).** A search button, Ctrl+P / ⌘P (**Go to file**) and Ctrl+Shift+F / ⌘⇧F (**Search in files**: case, regular expression, a file filter; hits grouped by file, a click opens the file at the line; on a phone it fills the pane). It skips files git ignores, binary files, files over 1 MiB and the computer's deny list, like browsing. **Needs the galopin update**: an older galopin shows "Update galopin on this computer to search."
 - **The Files pane follows the computer by itself.** The folder list and the open file refresh when an agent writes a file, with no polling and only while the pane is visible. A file with unsaved edits that changed on disk asks **Keep mine** or **Load theirs**. **Needs the galopin update** (`fileWatch`); an older galopin keeps the refresh button and the refresh after each turn.
+- **Agent sessions: review what an agent changed (C221).** **Review changes**, under a finished answer, opens the files
+  the agent changed in that turn, as hunks with **Keep** (only marks them reviewed) and **Revert** (per file and per hunk;
+  writes the file back only when you click, and never over a file that changed since). Select lines and **Ask about this**
+  to put them in the message box as a quote. The list comes from git, snapshotted around each turn, so it works with
+  opencode, goose and Vibe alike and includes files a shell command wrote; a folder outside git shows the agent's own
+  edits for the whole session and says so. Keep and Revert marks follow you between browsers. Revert on a file the agent created deletes it (after a confirmation). Revert follows the file-saving switches. **On computers:** update galopin (new optional `session.changes` and `files.delete` ops, advertised as `sessionChanges` and `fileDelete`); an older one keeps the whole-session Changes list.
 
 ## v0.70.1 — 2026-12-03
 
