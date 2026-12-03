@@ -1,4 +1,4 @@
-// cerea-browser runtime 0.1.0; source-hash: 3e4d6a84032a7f1b640e9d9762dd6ce28340b7cfa7edd90e13f831dfef7abc2a
+// cerea-browser runtime 0.1.0; source-hash: 745644e1b9e7731176e20b3718d862db9d5997743baea607d88da2b6b07f877c
 // inlined: @hono/node-server@2.1.8 @modelcontextprotocol/sdk@1.32.2 ajv@8.20.0 ajv-formats@3.0.1 content-type@1.0.5 fast-deep-equal@3.1.3 fast-uri@3.1.9 hono@4.13.18 jpeg-js@0.4.4 json-schema-traverse@1.0.0 tldts@7.4.26 zod@3.25.76 zod-to-json-schema@3.25.2
 import { createRequire as __cr } from "node:module";
 const require = __cr(import.meta.url);
@@ -24037,6 +24037,8 @@ var queryResultSchema = external_exports.object({
       value: external_exports.string().max(2100).optional(),
       /** The full length of the value when it was cut. */
       valueLength: external_exports.number().int().nonnegative().optional(),
+      /** Present when the value was cut: how long it is in all and how to read it whole. */
+      valueNote: external_exports.string().max(300).optional(),
       /** href, name, type, id, title, placeholder, role, maxlength and aria-* attributes. */
       attrs: external_exports.record(external_exports.string().max(300)).default({}),
       visible: external_exports.boolean().optional()
@@ -29126,7 +29128,15 @@ url: about:blank
     const roots = await this.modelWithClickables(page);
     const matches = raw.matches.map((m) => {
       const { box, ...rest } = m;
-      return { ...rest, ...refsFor(roots, box) };
+      const refs = refsFor(roots, box);
+      const cut = rest.value !== void 0 && rest.valueLength !== void 0 && rest.valueLength > rest.value.length;
+      return {
+        ...rest,
+        ...refs,
+        ...cut ? {
+          valueNote: `${rest.valueLength} characters in all; ${refs.ref ? "extract with this ref" : "extract with the ref of the element around it"} reads the whole value`
+        } : {}
+      };
     });
     return {
       matches,
