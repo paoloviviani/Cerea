@@ -5,6 +5,12 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Browser use: a long field value says so.** Reading elements by selector now says when it cut a field's value at 2,000 characters, with its full length and that extracting with the element's ref reads it whole (as the page snapshot already did).
+- **Browser use: a chat turn starts at most three browse tasks.** After that the tool answers that it was already tried and the model asks you how to continue, instead of launching the same task again.
+- **Browser runtime: Playwright 1.65.2.** The runtime (galopin's bundle and the desktop app) moves from a 1.66 alpha build to the stable release. **Desktop app:** the header's "Browser working…" goes while you have taken over the browser, as the panel's status line does. Run `galopin browser setup` again on computers that use galopin's browser, to fetch the matching Chromium.
+
 ## v0.70.0 — 2026-12-03
 
 Pins: Cerea `0.70.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.34.1`, opencode `2.4.3`, goose `1.61.1`.
