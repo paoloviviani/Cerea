@@ -740,6 +740,10 @@ export class MachineLink {
 	}): Promise<{ entry: FileEntry }> {
 		return this.call("files.write", args);
 	}
+	/** The change review's delete of one file (§9.3 files.delete), against its revision. */
+	filesDelete(args: { workspaceId: string; path: string; baseRevision: string }): Promise<unknown> {
+		return this.call("files.delete", args);
+	}
 	/** The file browser's download (§9.3): up to 1 MiB of raw bytes of any file
 	 * from `offset`, as base64 in `content`; `size` is the whole file (refused
 	 * over 500 MiB) and `eof` ends the loop. */

@@ -668,7 +668,7 @@ func resultTarget(op string) any {
 		return &struct {
 			Received int64 `json:"received"`
 		}{}
-	case "files.upload.abort", "files.zip.abort":
+	case "files.upload.abort", "files.zip.abort", "files.delete":
 		return &struct{}{}
 	case "files.zip.begin":
 		return &files.ZipInfo{}

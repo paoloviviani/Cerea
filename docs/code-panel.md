@@ -234,7 +234,7 @@ not an approved shell. See
 Under the last answer of every finished turn, **Review changes** opens the Changes pane on that turn: the files the
 agent changed in it, with their added and removed lines. The **Changes** button in the panels menu shows the same
 list for the whole session. A file opens as hunks (a unified diff; on a phone, as a full-screen sheet) with
-**Keep** and **Revert** on the whole file and on each hunk. **Keep** only marks it as reviewed (in this browser);
+**Keep** and **Revert** on the whole file and on each hunk. **Keep** only marks it as reviewed (the marks are kept by Cerea, per user, so they follow you from phone to laptop and go with the session or the account);
 **Revert** writes the file back on the computer, and only when you click it. A reverted hunk stays in the list,
 marked reverted. Selecting lines in the diff (or in the Files viewer) offers **Ask about this**, which puts
 `path:lines` and the selected text into the message box as a quoted block, and never sends it.
@@ -256,8 +256,8 @@ How it works, and where it stops:
   computer's `fileWrite` policy and a galopin that has `files.write`. While any of them is off, Revert is not shown
   and the pane says why. Revert reads the file first and writes it with the revision it read (`files.write`'s
   `baseRevision`): unless the file still holds exactly what the review shows, nothing is written and the pane says the
-  file changed after the review loaded. A file the agent created cannot be reverted (a write cannot delete it), and
-  binary, over 256 KiB, deny-listed or protected files are listed without content and cannot be reverted.
+  file changed after the review loaded. **Revert on a file the agent created deletes it**, after a confirmation in the pane (`files.delete`, the `fileDelete`
+  capability, with the same gates and the same changed-since check; an older galopin says to update). Binary, over 256 KiB, deny-listed or protected files are listed without content and cannot be reverted.
 
 ### Tool images (the `toolImages` capability)
 

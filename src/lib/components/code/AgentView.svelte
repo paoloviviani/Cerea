@@ -1782,6 +1782,8 @@
 					refreshKey={diffRefreshKey}
 					bind:loading={diffLoading}
 					saveBlocked={fileSaveBlocked}
+					deleteSupported={codeDeviceList.devices.find((d) => d.id === deviceId)?.machine
+						?.capabilities.fileDelete === true}
 					onask={askAbout}
 				/>
 			</SidePane>

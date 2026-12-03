@@ -4245,7 +4245,6 @@
 	"code.review.no_changes": "Nessuna modifica di riga da mostrare (differisce solo la fine del file).",
 	"code.review.not_text": "Questo file non è testo, o è troppo grande, quindi non si può mostrare né annullare da qui.",
 	"code.review.protected": "Il contenuto di questo file non viene mostrato di proposito: il suo percorso è protetto su questo computer.",
-	"code.review.cannot_remove": "L'agente ha creato questo file. Annullarlo vorrebbe dire eliminarlo, cosa che da qui non si può fare: eliminalo sul computer.",
 	"code.review.conflict": "{path} è cambiato sul computer dopo il caricamento di questa revisione, quindi non è stato annullato nulla. Aggiorna per vedere cosa contiene ora.",
 	"code.review.revert_failed": "Impossibile annullare {path}: {error}",
 	"code.review.confirm_hint": "Nulla viene annullato finché non premi Annulla.",
@@ -4257,5 +4256,12 @@
 	"code.review.list_label": "File modificati",
 	"code.view.review_changes": "Rivedi le modifiche",
 	"code.view.review_changes_title": "Vedi i file che l'agente ha modificato in questo turno",
-	"code.files.ask_selection": "Chiedi su questo"
+	"code.files.ask_selection": "Chiedi su questo",
+	"code.review.delete_old_galopin": "Annullare un file creato dall'agente significa eliminarlo. Aggiorna galopin su questo computer per farlo da qui.",
+	"code.review.delete_confirm_label": "Conferma l'eliminazione",
+	"code.review.delete_confirm_turn": "Eliminare {path} dal computer? L'agente lo ha creato in questo turno.",
+	"code.review.delete_confirm_session": "Eliminare {path} dal computer? L'agente lo ha creato in questa sessione.",
+	"code.review.cancel": "Annulla",
+	"code.review.delete": "Elimina",
+	"code.review.marks_failed": "Impossibile salvare i tuoi segni Mantieni e Annulla. Compaiono qui, ma non ti seguiranno su un altro browser."
 }

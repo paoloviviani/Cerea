@@ -7,7 +7,7 @@
  * conflict that writes nothing; Ask about this puts a quoted block in the composer, unsent.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { test, expect, E2E_APP_BASE } from "./fixtures";
@@ -146,5 +146,30 @@ test.describe("change review", () => {
 		await page.getByTestId("review-revert-file").click();
 		await expect(page.getByTestId("review-conflict")).toContainText("changed on the computer");
 		expect(readFileSync(join(ws, "b.txt"), "utf8")).toBe("bee\nbuzz\nsomeone else was here\n");
+		// ── A file the agent created: Revert deletes it, after a confirmation ──
+		await page.getByTestId("review-back").click();
+		await page.getByTestId("review-file").filter({ hasText: "c.txt" }).click();
+		await page.getByTestId("review-revert-file").click();
+		await expect(page.getByTestId("review-delete-confirm")).toContainText(
+			"Delete c.txt from the computer? The agent created it in this turn."
+		);
+		expect(existsSync(join(ws, "c.txt"))).toBe(true); // asking deletes nothing
+		await page.getByTestId("review-delete-go").click();
+		await expect(page.getByTestId("review-open-state")).toHaveText("Reverted");
+		expect(existsSync(join(ws, "c.txt"))).toBe(false);
+
+		// ── Marks follow the user: a fresh load in a new page still shows them ──
+		await page.reload();
+		await expect(page.getByLabel("Chat messages").getByText("Edited the files.")).toBeVisible({
+			timeout: 60_000,
+		});
+		await page.getByLabel("Chat messages").getByText("Edited the files.").hover();
+		await page.getByTestId("review-changes").click();
+		await expect(page.getByTestId("review-file").filter({ hasText: "c.txt" })).toContainText(
+			"Reverted"
+		);
+		await expect(page.getByTestId("review-file").filter({ hasText: "a.txt" })).toContainText(
+			"Partly reverted"
+		);
 	});
 });

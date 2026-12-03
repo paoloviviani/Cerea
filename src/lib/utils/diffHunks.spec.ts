@@ -53,6 +53,20 @@ describe("computeHunks", () => {
 	});
 });
 
+describe("hunk keys", () => {
+	it("are stable for the same change and differ for a different one", () => {
+		const a = computeHunks(OLD, NEW);
+		const again = computeHunks(OLD, NEW);
+		expect(a.map((h) => h.key)).toEqual(again.map((h) => h.key));
+		expect(new Set(a.map((h) => h.key)).size).toBe(2);
+		// Same place, different new text: not the same hunk.
+		const other = computeHunks(OLD, NEW.replace("B", "BEE"));
+		expect(other[0].key).not.toBe(a[0].key);
+		// The untouched hunk keeps its key.
+		expect(other[1].key).toBe(a[1].key);
+	});
+});
+
 describe("applyReverts", () => {
 	it("reverts one hunk and keeps the other", () => {
 		expect(applyReverts(OLD, NEW, new Set([0]))).toBe(

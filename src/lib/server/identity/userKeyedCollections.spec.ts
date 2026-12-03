@@ -54,6 +54,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	codeRelayLedger: true, // hop and depth of sessions on a person's computers, 24 hours; deleted on merge, erased with the account
 	codeRelayEvents: true, // counters of relayed calls and cards, two hours; deleted on merge, erased with the account
 	codeSessionConnectors: true, // which connectors a coding session may use; owner-keyed, merged and erased with the account
+	codeReviewMarks: true, // Keep and Revert marks of the /code change review; owner-keyed, deleted with the session, merged and erased with the account
 	schedules: true, // a person's scheduled actions; owner-keyed, erased and merged with the account
 	agentReviewLog: true, // what the reviewer decided for a person's machines; owner-keyed, 90 days
 	agentReviewUserSettings: true, // one document per account (ADR 0109); the target's survives a merge

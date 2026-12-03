@@ -175,12 +175,16 @@ What the agent changed in a turn, reviewable, with Keep, Revert and "Ask about t
 - **UI.** `AgentDiff.svelte` is the review (list, file sheet, hunks, Keep, Revert, ask); `utils/diffHunks.ts` is the pure
   part (hunks from `diffLines`, `applyReverts`, `quoteBlock`). `AgentView` passes the turn (`reviewMessageId`, set by
   **Review changes** in the transcript's message actions, on the last assistant message of a finished turn) and the
-  composer's `fileSaveBlock`. Keep and the reverted hunks are marks in `localStorage`
-  (`cerea:review:<device>:<agent>:<turn>`), tied to a hash of the before/after so a changed diff drops them.
+  composer's `fileSaveBlock`. Keep and the reverted hunks are marks stored per user in
+  `codeReviewMarks` (`server/code/reviewMarks.ts`; unique on user, device, session, turn, path; routes
+  `GET/POST v1/agents/:id/review-marks`; optimistic in the UI; deleted with the session, merged and erased with the
+  account through `userKeyedCollections`). Hunks are named by a stable key (`Hunk.key`: hash of position and changed
+  lines) and the file-level marks by a hash of the before/after, so a mark survives a reload and does not apply to a
+  different diff. The turn is the reviewed message's id, so two messages of one turn do not share marks.
 - **Revert** reads the file (`files.read`), compares it with what the review believes is on disk (the agent's text, or
   what a revert wrote), and writes the rebuilt text with `files.write` and the revision read. A mismatch or a
-  `conflict` is the "changed after the review loaded" message; nothing is overwritten. `files.write` cannot delete, so
-  a created file is not revertable; a deleted file is recreated (`baseRevision: null`).
+  `conflict` is the "changed after the review loaded" message; nothing is overwritten. A created file is reverted by `files.delete` (POST `v1/workspaces/:id/files/delete`, the write gates plus
+  `fileDelete`; in-pane confirmation, same conflict check); a deleted file is recreated (`baseRevision: null`).
 - **Ask about this.** `stores/composerQuote.svelte.ts` queues a quoted block per composer draft key; `AgentComposer`
   appends it to its draft (never sends). The file viewer (`CodeFileViewer`) offers it for a selection too.
 

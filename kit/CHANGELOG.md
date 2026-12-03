@@ -12,8 +12,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
   writes the file back only when you click, and never over a file that changed since). Select lines and **Ask about this**
   to put them in the message box as a quote. The list comes from git, snapshotted around each turn, so it works with
   opencode, goose and Vibe alike and includes files a shell command wrote; a folder outside git shows the agent's own
-  edits for the whole session and says so. Revert follows the file-saving switches. **On computers:** update galopin (a
-  new optional `session.changes` op, advertised as `sessionChanges`); an older one keeps the whole-session Changes list.
+  edits for the whole session and says so. Keep and Revert marks follow you between browsers. Revert on a file the agent created deletes it (after a confirmation). Revert follows the file-saving switches. **On computers:** update galopin (new optional `session.changes` and `files.delete` ops, advertised as `sessionChanges` and `fileDelete`); an older one keeps the whole-session Changes list.
 
 ## v0.70.1 — 2026-12-03
 

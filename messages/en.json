@@ -4182,7 +4182,6 @@
 	"code.review.no_changes": "No line changes to show (only the end of the file differs).",
 	"code.review.not_text": "This file is not text, or is too large, so it cannot be shown or reverted here.",
 	"code.review.protected": "The content of this file is not shown on purpose: its path is protected on this computer.",
-	"code.review.cannot_remove": "The agent created this file. Reverting it would mean deleting it, which cannot be done from here: delete it on the computer.",
 	"code.review.conflict": "{path} changed on the computer after this review loaded, so nothing was reverted. Refresh to see what it holds now.",
 	"code.review.revert_failed": "Could not revert {path}: {error}",
 	"code.review.confirm_hint": "Nothing is reverted until you click Revert.",
@@ -4194,5 +4193,12 @@
 	"code.review.list_label": "Changed files",
 	"code.view.review_changes": "Review changes",
 	"code.view.review_changes_title": "See the files the agent changed in this turn",
-	"code.files.ask_selection": "Ask about this"
+	"code.files.ask_selection": "Ask about this",
+	"code.review.delete_old_galopin": "Reverting a file the agent created means deleting it. Update galopin on this computer to do that from here.",
+	"code.review.delete_confirm_label": "Confirm delete",
+	"code.review.delete_confirm_turn": "Delete {path} from the computer? The agent created it in this turn.",
+	"code.review.delete_confirm_session": "Delete {path} from the computer? The agent created it in this session.",
+	"code.review.cancel": "Cancel",
+	"code.review.delete": "Delete",
+	"code.review.marks_failed": "Could not save your Keep and Revert marks. They show here, but will not follow you to another browser."
 }

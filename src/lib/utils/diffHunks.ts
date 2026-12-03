@@ -25,6 +25,9 @@ export interface HunkLine {
 export interface Hunk {
 	/** Stable within one before/after pair: the hunk's position among the changes. */
 	index: number;
+	/** Names the hunk across reloads and browsers: a hash of its position and changed lines. A
+	 * different change, even at the same place, has a different key. */
+	key: string;
 	/** First and last changed line in the NEW file (1-based); a pure deletion
 	 * sits between two lines and reports the line before it as both. */
 	newStart: number;
@@ -101,6 +104,9 @@ export function computeHunks(oldText: string, newText: string): Hunk[] {
 		const oldLast = dels.at(-1)?.oldLine ?? oldFirst;
 		return {
 			index,
+			key: hashText(
+				`${oldFirst}:${newFirst}\u0000${slice.map((l) => (l.type === "add" ? "+" : "-") + l.text).join("\n")}`
+			),
 			newStart: newFirst,
 			newEnd: newLast,
 			oldStart: oldFirst,
@@ -147,15 +153,20 @@ export function applyReverts(
 	return out.join("\n") + (newText.endsWith("\n") ? "\n" : "");
 }
 
-/** A short stable hash of a before/after pair, to tell whether stored review
- * marks still describe the same change. */
-export function pairKey(oldText: string, newText: string): string {
+/** A short stable hash (FNV-1a) of a text. */
+export function hashText(text: string): string {
 	let h = 0x811c9dc5;
-	for (const ch of `${oldText}\u0000${newText}`) {
+	for (const ch of text) {
 		h ^= ch.codePointAt(0) ?? 0;
 		h = Math.imul(h, 0x01000193) >>> 0;
 	}
 	return h.toString(36);
+}
+
+/** A short stable hash of a before/after pair, to tell whether stored review
+ * marks still describe the same change. */
+export function pairKey(oldText: string, newText: string): string {
+	return hashText(`${oldText}\u0000${newText}`);
 }
 
 /** The text `Ask about this` puts in the composer: the file and line range, then

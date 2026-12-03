@@ -30,9 +30,13 @@
 	import {
 		CodeApiError,
 		FileConflictError,
+		deleteWorkspaceFile,
 		getAgentChanges,
+		getReviewMarks,
 		readWorkspaceFile,
+		saveReviewMark,
 		writeWorkspaceFile,
+		type CodeReviewMark,
 	} from "$lib/codeApi";
 	import type { CodeChanges, CodeFileChange } from "$lib/types/CodeAgent";
 	import { applyReverts, computeHunks, pairKey, quoteBlock, type Hunk } from "$lib/utils/diffHunks";
@@ -52,6 +56,8 @@
 		/** Why files cannot be written here (the deployment's switch, the
 		 * machine's policy, an old galopin), or null: Revert is offered. */
 		saveBlocked?: FileSaveBlock | null;
+		/** This galopin has `files.delete`: Revert of a file the agent created deletes it. */
+		deleteSupported?: boolean;
 		/** "Ask about this": the quoted block for the composer. */
 		onask?: (quote: string) => void;
 	}
@@ -64,6 +70,7 @@
 		refreshKey = 0,
 		loading = $bindable(true),
 		saveBlocked = null,
+		deleteSupported = false,
 		onask,
 	}: Props = $props();
 
@@ -77,14 +84,9 @@
 	let failure = $state<string | null>(null);
 	let openPath = $state<string | null>(null);
 
-	// ── Review marks (this browser only) ────────────────────────────────────
-	interface Mark {
-		/** Hash of the before/after the marks were made against. */
-		pair: string;
-		kept: boolean;
-		keptHunks: number[];
-		reverted: number[];
-	}
+	// ── Review marks (stored per user by Cerea) ─────────────────────────────
+	/** A file's marks: hunks are named by their stable key. */
+	type Mark = CodeReviewMark;
 	let marks = $state<Record<string, Mark>>({});
 	/** What each file should hold on disk right now, as far as this review knows:
 	 * the agent's text, or what a revert wrote. null: the file should not exist. */
@@ -92,23 +94,20 @@
 	let busy = $state<string | null>(null);
 	let conflicts = $state<Record<string, boolean>>({});
 	let errors = $state<Record<string, string>>({});
+	let marksFailed = $state(false);
+	/** The path whose delete is waiting for a click on Delete (the viewer has no confirm()). */
+	let confirmDelete = $state<string | null>(null);
 
-	let storeKey = $derived(`cerea:review:${deviceId}:${agentId}:${messageId ?? "session"}`);
+	let turnKey = $derived(messageId ?? "session");
 
-	function readMarks(): Record<string, Mark> {
-		try {
-			const raw = localStorage.getItem(storeKey);
-			return raw ? (JSON.parse(raw) as Record<string, Mark>) : {};
-		} catch {
-			return {};
-		}
-	}
-	function writeMarks() {
-		try {
-			localStorage.setItem(storeKey, JSON.stringify($state.snapshot(marks)));
-		} catch {
-			/* storage unavailable: the marks live for this view only */
-		}
+	/** Optimistic: the mark is already in `marks`; this tells Cerea, and says so when it cannot. */
+	function persist(path: string) {
+		const mark = marks[path];
+		if (!mark) return;
+		saveReviewMark(deviceId, agentId, turnKey, path, $state.snapshot(mark) as Mark).then(
+			() => (marksFailed = false),
+			() => (marksFailed = true)
+		);
 	}
 
 	let hunkCache = new Map<string, { key: string; hunks: Hunk[] }>();
@@ -122,36 +121,54 @@
 		return fresh;
 	}
 
-	function absorb(next: CodeChanges) {
-		const stored = readMarks();
+	function absorb(next: CodeChanges, stored: Record<string, Mark>) {
 		const kept: Record<string, Mark> = {};
 		const expected: Record<string, string | null> = {};
 		hunkCache = new Map();
 		for (const file of next.files) {
 			const pair = pairKey(file.oldText, file.newText);
 			const mark = stored[file.path];
-			if (mark && mark.pair === pair) {
-				kept[file.path] = mark;
-				expected[file.path] =
-					mark.reverted.length === 0 && file.status === "deleted"
-						? null
-						: applyReverts(file.oldText, file.newText, new Set(mark.reverted));
-			} else {
-				expected[file.path] = file.status === "deleted" ? null : file.newText;
+			const live = new Set(hunks(file).map((h) => h.key));
+			// A mark made against another before/after keeps only the hunks that are still there.
+			const same = mark?.pair === pair;
+			const reverted = (mark?.reverted ?? []).filter((k) => live.has(k));
+			if (mark) {
+				kept[file.path] = {
+					pair,
+					kept: same && mark.kept,
+					deleted: same && mark.deleted,
+					keptHunks: mark.keptHunks.filter((k) => live.has(k)),
+					reverted,
+				};
 			}
+			const idx = new Set(
+				hunks(file)
+					.filter((h) => reverted.includes(h.key))
+					.map((h) => h.index)
+			);
+			if (same && mark?.deleted) expected[file.path] = null;
+			else if (file.status === "deleted" && reverted.length === 0) expected[file.path] = null;
+			else expected[file.path] = applyReverts(file.oldText, file.newText, idx);
 		}
 		marks = kept;
 		disk = expected;
 		conflicts = {};
 		errors = {};
+		confirmDelete = null;
 	}
 
 	async function load() {
 		loading = true;
 		failure = null;
 		try {
-			const next = await getAgentChanges(deviceId, agentId, messageId ?? undefined);
-			absorb(next);
+			const [next, stored] = await Promise.all([
+				getAgentChanges(deviceId, agentId, messageId ?? undefined),
+				getReviewMarks(deviceId, agentId, turnKey).then(
+					(r) => r.marks,
+					() => ({}) as Record<string, Mark>
+				),
+			]);
+			absorb(next, stored);
 			changes = next;
 			if (openPath && !next.files.some((f) => f.path === openPath)) openPath = null;
 		} catch (err) {
@@ -178,13 +195,18 @@
 	});
 
 	// ── Derived state per file ──────────────────────────────────────────────
-	function revertedSet(path: string): Set<number> {
-		return new Set(marks[path]?.reverted ?? []);
+	/** Indices of the hunks reverted (all of them once a created file is deleted). */
+	function revertedSet(file: CodeFileChange): Set<number> {
+		const mark = marks[file.path];
+		if (!mark) return new Set();
+		const hs = hunks(file);
+		if (mark.deleted) return new Set(hs.map((h) => h.index));
+		return new Set(hs.filter((h) => mark.reverted.includes(h.key)).map((h) => h.index));
 	}
 	function stateOf(file: CodeFileChange): "kept" | "reverted" | "partly" | null {
 		const total = hunks(file).length;
-		const done = marks[file.path]?.reverted.length ?? 0;
-		if (done > 0 && done >= total) return "reverted";
+		const done = revertedSet(file).size;
+		if (marks[file.path]?.deleted || (done > 0 && done >= total)) return "reverted";
 		if (done > 0) return "partly";
 		return marks[file.path]?.kept ? "kept" : null;
 	}
@@ -205,9 +227,10 @@
 			removed: hs.reduce((n, h) => n + h.removed, 0),
 		};
 	}
-	/** A file the agent created cannot be removed by a write. */
+	/** A file the agent created is reverted by deleting it: needs `files.delete`. */
 	function canRevertFile(file: CodeFileChange): boolean {
-		return file.status !== "added" && !file.binary && !file.large && !file.redacted;
+		if (file.binary || file.large || file.redacted) return false;
+		return file.status !== "added" || deleteSupported;
 	}
 	let canWrite = $derived(saveBlocked === null && workspaceId !== null);
 
@@ -217,64 +240,114 @@
 		const pair = pairKey(file.oldText, file.newText);
 		const current = marks[file.path];
 		if (current && current.pair === pair) return current;
-		marks[file.path] = { pair, kept: false, keptHunks: [], reverted: [] };
+		marks[file.path] = { pair, kept: false, deleted: false, keptHunks: [], reverted: [] };
 		return marks[file.path];
 	}
 
 	// ── Keep ────────────────────────────────────────────────────────────────
 	function keepFile(file: CodeFileChange) {
 		ensureMark(file).kept = true;
-		writeMarks();
+		persist(file.path);
 	}
 	function keepAll() {
 		for (const file of changes?.files ?? []) {
-			if (stateOf(file) !== "reverted") ensureMark(file).kept = true;
+			if (stateOf(file) === "reverted") continue;
+			ensureMark(file).kept = true;
+			persist(file.path);
 		}
-		writeMarks();
 	}
-	function keepHunk(file: CodeFileChange, index: number) {
+	function keepHunk(file: CodeFileChange, key: string) {
 		const mark = ensureMark(file);
-		if (!mark.keptHunks.includes(index)) mark.keptHunks = [...mark.keptHunks, index];
-		writeMarks();
+		if (!mark.keptHunks.includes(key)) mark.keptHunks = [...mark.keptHunks, key];
+		persist(file.path);
 	}
 
 	// ── Revert ──────────────────────────────────────────────────────────────
+	/** Reads the file and says whether it still holds exactly what this review shows; the
+	 * revision to write against comes with it. null: a conflict (already recorded). */
+	async function readCurrent(
+		file: CodeFileChange
+	): Promise<{ revision: string | null; present: string | null } | null> {
+		if (workspaceId === null) return null;
+		try {
+			const read = await readWorkspaceFile(deviceId, workspaceId, file.path);
+			if (read.kind !== "text" || !read.eof || read.content === undefined) {
+				conflicts[file.path] = true;
+				return null;
+			}
+			return { revision: read.revision, present: read.content };
+		} catch (err) {
+			if (err instanceof CodeApiError && err.status === 404)
+				return { revision: null, present: null };
+			throw err;
+		}
+	}
+
 	/** Puts the chosen hunks back to their old text on the computer. The file is
 	 * read first; unless it still holds exactly what this review shows, nothing
 	 * is written (a conflict). */
 	async function revert(file: CodeFileChange, which: number | "all") {
 		if (!canWrite || workspaceId === null || busy) return;
+		if (file.status === "added") {
+			confirmDelete = file.path;
+			return;
+		}
+		const current = revertedSet(file);
 		const all = hunks(file).map((h) => h.index);
-		const next = which === "all" ? new Set(all) : new Set([...revertedSet(file.path), which]);
+		const next = which === "all" ? new Set(all) : new Set([...current, which]);
 		const target = applyReverts(file.oldText, file.newText, next);
 		const expected = disk[file.path] ?? null;
 		busy = file.path;
 		errors[file.path] = "";
 		try {
-			let revision: string | null = null;
-			let present: string | null = null;
-			try {
-				const read = await readWorkspaceFile(deviceId, workspaceId, file.path);
-				if (read.kind !== "text" || !read.eof || read.content === undefined) {
-					conflicts[file.path] = true;
-					return;
-				}
-				revision = read.revision;
-				present = read.content;
-			} catch (err) {
-				if (!(err instanceof CodeApiError && err.status === 404)) throw err;
-			}
-			if (present !== expected) {
+			const now = await readCurrent(file);
+			if (!now) return;
+			if (now.present !== expected) {
 				conflicts[file.path] = true;
 				return;
 			}
-			await writeWorkspaceFile(deviceId, workspaceId, file.path, target, revision);
+			await writeWorkspaceFile(deviceId, workspaceId, file.path, target, now.revision);
 			const mark = ensureMark(file);
-			mark.reverted = [...next].sort((a, b) => a - b);
+			const keys = hunks(file)
+				.filter((h) => next.has(h.index))
+				.map((h) => h.key);
+			mark.reverted = keys;
 			mark.kept = false;
 			disk[file.path] = target;
 			conflicts[file.path] = false;
-			writeMarks();
+			persist(file.path);
+		} catch (err) {
+			if (err instanceof FileConflictError) conflicts[file.path] = true;
+			else
+				errors[file.path] = m["code.review.revert_failed"]({
+					path: file.path,
+					error: err instanceof Error ? err.message : "",
+				});
+		} finally {
+			busy = null;
+		}
+	}
+
+	/** Revert of a file the agent created: delete it, once confirmed, against the revision read. */
+	async function deleteCreated(file: CodeFileChange) {
+		confirmDelete = null;
+		if (!canWrite || !deleteSupported || workspaceId === null || busy) return;
+		busy = file.path;
+		errors[file.path] = "";
+		try {
+			const now = await readCurrent(file);
+			if (!now) return;
+			if (now.present !== (disk[file.path] ?? null) || now.revision === null) {
+				conflicts[file.path] = true;
+				return;
+			}
+			await deleteWorkspaceFile(deviceId, workspaceId, file.path, now.revision);
+			const mark = ensureMark(file);
+			mark.deleted = true;
+			mark.kept = false;
+			disk[file.path] = null;
+			conflicts[file.path] = false;
+			persist(file.path);
 		} catch (err) {
 			if (err instanceof FileConflictError) conflicts[file.path] = true;
 			else
@@ -526,6 +599,41 @@
 					</button>
 				{/if}
 			</div>
+			{#if canWrite && file.status === "added" && !deleteSupported && !file.binary && !file.large && !file.redacted}
+				<p class="px-3 py-2 text-xs text-ink-muted" data-testid="review-delete-old">
+					{m["code.review.delete_old_galopin"]()}
+				</p>
+			{/if}
+			{#if confirmDelete === file.path}
+				<div
+					class="flex flex-wrap items-center gap-2 border-b border-line bg-sunken px-3 py-2 text-xs"
+					role="alertdialog"
+					aria-label={m["code.review.delete_confirm_label"]()}
+					data-testid="review-delete-confirm"
+				>
+					<span class="min-w-0 flex-1 text-ink">
+						{(changes?.scope === "turn"
+							? m["code.review.delete_confirm_turn"]
+							: m["code.review.delete_confirm_session"])({ path: file.path })}
+					</span>
+					<button type="button" class={BTN} onclick={() => (confirmDelete = null)}>
+						{m["code.review.cancel"]()}
+					</button>
+					<button
+						type="button"
+						class="{BTN} font-medium"
+						onclick={() => deleteCreated(file)}
+						data-testid="review-delete-go"
+					>
+						{m["code.review.delete"]()}
+					</button>
+				</div>
+			{/if}
+			{#if marksFailed}
+				<p class="px-3 py-2 text-xs text-ink-muted" data-testid="review-marks-failed">
+					{m["code.review.marks_failed"]()}
+				</p>
+			{/if}
 			{#if conflicts[file.path]}
 				<p class="{s.ERROR} m-3 text-xs" role="alert" data-testid="review-conflict">
 					{m["code.review.conflict"]({ path: file.path })}
@@ -544,11 +652,8 @@
 				{:else if list.length === 0}
 					<p class={s.NOTICE}>{m["code.review.no_changes"]()}</p>
 				{:else}
-					{#if file.status === "added"}
-						<p class="mb-2 text-xs text-ink-muted">{m["code.review.cannot_remove"]()}</p>
-					{/if}
 					{#each list as hunk (hunk.index)}
-						{@const done = revertedSet(file.path).has(hunk.index)}
+						{@const done = revertedSet(file).has(hunk.index)}
 						<section
 							class="mb-4 overflow-hidden rounded-lg border border-line {done ? 'opacity-60' : ''}"
 							data-testid="review-hunk"
@@ -564,18 +669,18 @@
 										{m["code.review.state.reverted"]()}
 									</span>
 								{:else}
-									{#if marks[file.path]?.keptHunks.includes(hunk.index)}
+									{#if marks[file.path]?.keptHunks.includes(hunk.key)}
 										<span class="text-ink-muted">{m["code.review.state.kept"]()}</span>
 									{:else}
 										<button
 											type="button"
 											class={BTN}
 											title={m["code.review.keep_title"]()}
-											onclick={() => keepHunk(file, hunk.index)}
+											onclick={() => keepHunk(file, hunk.key)}
 											data-testid="review-keep-hunk">{m["code.review.keep"]()}</button
 										>
 									{/if}
-									{#if canWrite && canRevertFile(file) && list.length > 1}
+									{#if canWrite && canRevertFile(file) && file.status !== "added" && list.length > 1}
 										<button
 											type="button"
 											class={BTN}

@@ -2,6 +2,7 @@ import AgentDiff from "./AgentDiff.svelte";
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { CodeChanges } from "$lib/types/CodeAgent";
+import { computeHunks, pairKey } from "$lib/utils/diffHunks";
 
 /**
  * The review's branch decisions are the real component's; the machine behind it
@@ -11,6 +12,9 @@ const apiMock = vi.hoisted(() => ({
 	getAgentChanges: vi.fn(),
 	readWorkspaceFile: vi.fn(),
 	writeWorkspaceFile: vi.fn(),
+	deleteWorkspaceFile: vi.fn(),
+	getReviewMarks: vi.fn(),
+	saveReviewMark: vi.fn(),
 }));
 
 vi.mock("$lib/codeApi", () => ({
@@ -34,6 +38,9 @@ vi.mock("$lib/codeApi", () => ({
 	getAgentChanges: apiMock.getAgentChanges,
 	readWorkspaceFile: apiMock.readWorkspaceFile,
 	writeWorkspaceFile: apiMock.writeWorkspaceFile,
+	deleteWorkspaceFile: apiMock.deleteWorkspaceFile,
+	getReviewMarks: apiMock.getReviewMarks,
+	saveReviewMark: apiMock.saveReviewMark,
 }));
 
 const OLD = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].join("\n") + "\n";
@@ -99,6 +106,9 @@ beforeEach(() => {
 	apiMock.getAgentChanges.mockReset();
 	apiMock.readWorkspaceFile.mockReset();
 	apiMock.writeWorkspaceFile.mockReset();
+	apiMock.deleteWorkspaceFile.mockReset();
+	apiMock.getReviewMarks.mockReset().mockResolvedValue({ marks: {} });
+	apiMock.saveReviewMark.mockReset().mockResolvedValue(undefined);
 	try {
 		localStorage.clear();
 	} catch {
@@ -205,11 +215,64 @@ describe("AgentDiff revert", () => {
 		expect(screen.baseElement.querySelector('[data-testid="review-keep-file"]')).not.toBeNull();
 	});
 
-	it("a file the agent created, and one that is not text, cannot be reverted", async () => {
+	it("reverting a file the agent created asks first, then deletes it against the revision read", async () => {
+		apiMock.readWorkspaceFile.mockResolvedValue({
+			...textRead("x\n", "revN"),
+			path: "src/new.txt",
+		});
+		apiMock.deleteWorkspaceFile.mockResolvedValue(undefined);
+		const screen = mount({ deleteSupported: true });
+		await openFile(screen, "src/new.txt");
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-revert-file"]')?.click();
+		await expect
+			.element(screen.getByTestId("review-delete-confirm"))
+			.toHaveTextContent(
+				"Delete src/new.txt from the computer? The agent created it in this turn."
+			);
+		// Nothing is deleted by asking.
+		expect(apiMock.deleteWorkspaceFile).not.toHaveBeenCalled();
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-delete-go"]')?.click();
+		await expect.poll(() => apiMock.deleteWorkspaceFile.mock.calls.length).toBe(1);
+		expect(apiMock.deleteWorkspaceFile).toHaveBeenCalledWith("d", "ws", "src/new.txt", "revN");
+		await expect
+			.poll(
+				() => screen.baseElement.querySelector('[data-testid="review-open-state"]')?.textContent
+			)
+			.toMatch(/Reverted/);
+		expect(apiMock.saveReviewMark).toHaveBeenCalledWith(
+			"d",
+			"ag",
+			"m1",
+			"src/new.txt",
+			expect.objectContaining({ deleted: true })
+		);
+	});
+
+	it("Cancel leaves the created file alone, and a changed file is a conflict, not a delete", async () => {
+		apiMock.readWorkspaceFile.mockResolvedValue({ ...textRead("changed\n"), path: "src/new.txt" });
+		const screen = mount({ deleteSupported: true });
+		await openFile(screen, "src/new.txt");
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-revert-file"]')?.click();
+		await expect.element(screen.getByTestId("review-delete-confirm")).toBeVisible();
+		(screen.getByText("Cancel").element() as HTMLElement).click();
+		expect(apiMock.deleteWorkspaceFile).not.toHaveBeenCalled();
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-revert-file"]')?.click();
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-delete-go"]')?.click();
+		await expect.element(screen.getByTestId("review-conflict")).toBeVisible();
+		expect(apiMock.deleteWorkspaceFile).not.toHaveBeenCalled();
+	});
+
+	it("a galopin without files.delete explains instead of offering to delete", async () => {
 		const screen = mount();
 		await openFile(screen, "src/new.txt");
 		expect(screen.baseElement.querySelector('[data-testid="review-revert-file"]')).toBeNull();
-		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-back"]')?.click();
+		await expect
+			.element(screen.getByTestId("review-delete-old"))
+			.toHaveTextContent(/Update galopin/);
+	});
+
+	it("a file that is not text cannot be reverted", async () => {
+		const screen = mount({ deleteSupported: true });
 		await openFile(screen, "logo.png");
 		expect(screen.baseElement.querySelector('[data-testid="review-revert-file"]')).toBeNull();
 		expect(screen.baseElement.querySelectorAll('[data-testid="review-hunk"]')).toHaveLength(0);
@@ -217,7 +280,7 @@ describe("AgentDiff revert", () => {
 });
 
 describe("AgentDiff keep and ask", () => {
-	it("Keep marks a file as reviewed without touching the machine", async () => {
+	it("Keep marks a file as reviewed, saved to Cerea and not to this browser, without touching the machine", async () => {
 		const screen = mount();
 		await openFile(screen, "src/a.txt");
 		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-keep-file"]')?.click();
@@ -228,7 +291,78 @@ describe("AgentDiff keep and ask", () => {
 			.toMatch(/Kept/);
 		expect(apiMock.readWorkspaceFile).not.toHaveBeenCalled();
 		expect(apiMock.writeWorkspaceFile).not.toHaveBeenCalled();
-		expect(localStorage.getItem("cerea:review:d:ag:m1")).toContain("src/a.txt");
+		expect(apiMock.saveReviewMark).toHaveBeenCalledWith(
+			"d",
+			"ag",
+			"m1",
+			"src/a.txt",
+			expect.objectContaining({ kept: true, deleted: false })
+		);
+		expect(localStorage.getItem("cerea:review:d:ag:m1")).toBeNull();
+	});
+
+	it("marks made elsewhere come with a fresh load: kept, and a reverted hunk shown reverted", async () => {
+		const hunks = computeHunks(OLD, NEW);
+		apiMock.getReviewMarks.mockResolvedValue({
+			marks: {
+				"src/a.txt": {
+					pair: pairKey(OLD, NEW),
+					kept: false,
+					deleted: false,
+					keptHunks: [],
+					reverted: [hunks[0].key],
+				},
+				"src/new.txt": {
+					pair: pairKey("", "x\n"),
+					kept: true,
+					deleted: false,
+					keptHunks: [],
+					reverted: [],
+				},
+			},
+		});
+		const screen = mount();
+		await expect.element(screen.getByTestId("review-files")).toBeVisible();
+		expect(apiMock.getReviewMarks).toHaveBeenCalledWith("d", "ag", "m1");
+		const rows = [...screen.baseElement.querySelectorAll('[data-testid="review-file"]')];
+		expect(rows[0].textContent).toContain("Partly reverted");
+		expect(rows[1].textContent).toContain("Kept");
+		await openFile(screen, "src/a.txt");
+		expect(
+			screen.baseElement
+				.querySelector('[data-testid="review-hunk"][data-index="0"]')
+				?.getAttribute("data-reverted")
+		).toBe("true");
+		expect(
+			screen.baseElement
+				.querySelector('[data-testid="review-hunk"][data-index="1"]')
+				?.getAttribute("data-reverted")
+		).toBeNull();
+	});
+
+	it("a mark made against a different diff does not apply", async () => {
+		apiMock.getReviewMarks.mockResolvedValue({
+			marks: {
+				"src/a.txt": {
+					pair: "other",
+					kept: true,
+					deleted: false,
+					keptHunks: [],
+					reverted: ["gone"],
+				},
+			},
+		});
+		const screen = mount();
+		await expect.element(screen.getByTestId("review-files")).toBeVisible();
+		expect(screen.baseElement.querySelector('[data-testid="review-file-state"]')).toBeNull();
+	});
+
+	it("still works, and says so, when the marks cannot be saved", async () => {
+		apiMock.saveReviewMark.mockRejectedValue(new Error("down"));
+		const screen = mount();
+		await openFile(screen, "src/a.txt");
+		screen.baseElement.querySelector<HTMLElement>('[data-testid="review-keep-file"]')?.click();
+		await expect.element(screen.getByTestId("review-marks-failed")).toBeVisible();
 	});
 
 	it("selected lines become a quoted block for the composer, not a sent message", async () => {

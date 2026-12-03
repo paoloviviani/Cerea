@@ -59,6 +59,12 @@ import { deleteAttachments, findAttachments } from "$lib/server/files/attachment
 import { autoClassesFor } from "$lib/server/agentReview";
 import { superjsonResponse } from "$lib/server/api/utils/superjsonResponse";
 import {
+	deleteSessionReviewMarks,
+	listReviewMarks,
+	reviewMarkSchema,
+	saveReviewMark,
+} from "$lib/server/code/reviewMarks";
+import {
 	OpError,
 	delegateProfilesBody,
 	parseDelegateProfiles,
@@ -101,6 +107,9 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	// The editor's save (files.write, §9.3): behind the explorer's switch,
 	// the deployment's write switch, the machine's policy and its capability.
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/files/content$`) },
+	// The change review's revert of a file the agent created (files.delete, §9.3): the same
+	// gates as a save, plus the `fileDelete` capability.
+	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/files/delete$`) },
 	// The file browser's chunked upload (files.upload.*, §9.3): same gates, plus
 	// its own capability. begin / chunk (raw bytes) / commit / abort.
 	{
@@ -156,6 +165,9 @@ const RULES: Array<{ method: "GET" | "POST" | "DELETE"; pattern: RegExp }> = [
 	{ method: "POST", pattern: new RegExp(`^v1/workspaces/${ID}/archive$`) },
 	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/diff$`) },
 	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/changes$`) },
+	// Keep and Revert marks of the change review, per user (server/code/reviewMarks.ts).
+	{ method: "GET", pattern: new RegExp(`^v1/agents/${ID}/review-marks$`) },
+	{ method: "POST", pattern: new RegExp(`^v1/agents/${ID}/review-marks$`) },
 	// opencode's rules decide and the panel shows them. The reach back into
 	// them is exactly three routes: the read below, the session's blanket
 	// (`session.setPermissionMode`: Deny / Ask / Allow), and DELETE of one
@@ -979,6 +991,20 @@ export const GET: RequestHandler = async (event) => {
 		return superjsonResponse({ files: toFileChanges(files) });
 	}
 
+	// The user's Keep/Revert marks for one reviewed turn ("session" for the whole session).
+	const marksMatch = new RegExp(`^v1/agents/(${ID})/review-marks$`).exec(path);
+	if (marksMatch) {
+		const turn = z.string().trim().min(1).max(256).safeParse(event.url.searchParams.get("turn"));
+		if (!turn.success) error(400, "Expected ?turn=.");
+		const marks = await listReviewMarks(
+			device.userId,
+			deviceId,
+			decodeURIComponent(marksMatch[1]),
+			turn.data
+		);
+		return superjsonResponse({ marks }, { headers: { "Cache-Control": "private, no-store" } });
+	}
+
 	// What the agent changed in one turn (§6 session.changes). A galopin without the
 	// capability answers the checkout's uncommitted changes, flagged `legacy`, so
 	// the review still lists files and says to update.
@@ -1181,6 +1207,11 @@ const fileWriteSchema = z.object({
 	baseRevision: z.string().max(256).nullable(),
 });
 
+const fileDeleteSchema = z.object({
+	path: z.string().min(1).max(4096),
+	baseRevision: z.string().min(1).max(256),
+});
+
 export const POST: RequestHandler = async (event) => {
 	await requireCodeAgents(event.locals);
 	const path = event.params.path ?? "";
@@ -1366,6 +1397,58 @@ export const POST: RequestHandler = async (event) => {
 					},
 					{ status: 409 }
 				);
+			}
+			return callOp(() => Promise.reject(err));
+		}
+	}
+
+	// Save one file's review marks (replaces the row).
+	const marksSaveMatch = new RegExp(`^v1/agents/(${ID})/review-marks$`).exec(path);
+	if (marksSaveMatch) {
+		const parsed = reviewMarkSchema.safeParse(body);
+		if (!parsed.success) error(400, "Expected { turn, path, pair, kept, keptHunks, reverted }.");
+		const saved = await saveReviewMark(
+			device.userId,
+			deviceId,
+			decodeURIComponent(marksSaveMatch[1]),
+			parsed.data
+		);
+		if (!saved) error(429, "This session already holds as many review marks as it may.");
+		return superjsonResponse({ ok: true });
+	}
+
+	// Delete one file (§9.3 files.delete): a conflict is the same 409 as a save's.
+	const fileDeleteMatch = new RegExp(`^v1/workspaces/(${ID})/files/delete$`).exec(path);
+	if (fileDeleteMatch) {
+		const workspaceId = decodeURIComponent(fileDeleteMatch[1]);
+		await requireFileWriteAllowed(event, device, deviceId, workspaceId);
+		if (device.machine?.capabilities.fileDelete !== true) {
+			await recordCodeAudit(event, { action: "files.delete.refused", deviceId, workspaceId });
+			error(
+				403,
+				"galopin on this computer cannot delete files yet: update it to delete files here."
+			);
+		}
+		const parsed = fileDeleteSchema.safeParse(body);
+		if (!parsed.success) error(400, "Expected { path, baseRevision }.");
+		const { path: relPath, baseRevision } = parsed.data;
+		const audit = (outcome: string) =>
+			recordCodeAudit(event, {
+				action: "files.delete",
+				deviceId,
+				workspaceId,
+				path: relPath,
+				outcome,
+			});
+		try {
+			await link.filesDelete({ workspaceId, path: relPath, baseRevision });
+			await audit("ok");
+			return superjsonResponse({}, { headers: { "Cache-Control": "private, no-store" } });
+		} catch (err) {
+			if (!(err instanceof OpError)) throw err;
+			await audit(err.code);
+			if (err.code === "conflict") {
+				return superjsonResponse({ code: "conflict", message: err.message }, { status: 409 });
 			}
 			return callOp(() => Promise.reject(err));
 		}
@@ -2104,6 +2187,9 @@ export const DELETE: RequestHandler = async (event) => {
 	// The session is gone on the machine; what it was sent goes with it.
 	await deleteAttachments(codeAttachmentKey(device._id.toHexString(), sessionId)).catch((err) =>
 		logger.error({ err, sessionId }, "failed to delete a deleted session's attachments")
+	);
+	await deleteSessionReviewMarks(device.userId, deviceId, sessionId).catch((err) =>
+		logger.error({ err, sessionId }, "failed to delete a deleted session's review marks")
 	);
 	return superjsonResponse({ ok: true });
 };

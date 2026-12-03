@@ -266,6 +266,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opFiles(ctx, op, args)
 	case "files.write":
 		return mc.opFilesWrite(args)
+	case "files.delete":
+		return mc.opFilesDelete(args)
 	case "files.upload.begin", "files.upload.chunk", "files.upload.commit", "files.upload.abort":
 		return mc.opFilesUpload(op, args)
 	case "files.zip.begin", "files.zip.read", "files.zip.abort":
@@ -1912,6 +1914,39 @@ func (mc *machine) opFilesWrite(args json.RawMessage) (any, *link.OpError) {
 	}
 	mc.audit.fileWrite(w.ID, a.Path, size, operr.Code)
 	return nil, operr
+}
+
+// opFilesDelete answers files.delete (PROTOCOL.md §9.3): the change review's
+// revert of a file the agent created. The same two gates as files.write (files
+// on, fileWrite on), the same confinement and deny list, one audit line.
+func (mc *machine) opFilesDelete(args json.RawMessage) (any, *link.OpError) {
+	if !mc.pol.FilesAllowed() {
+		mc.audit.refusal("files.delete", "files off by machine policy")
+		return nil, opErrf("forbidden", "this machine was enrolled with --no-files: re-enroll without it to delete files here")
+	}
+	if !mc.pol.FileWriteAllowed() {
+		mc.audit.refusal("files.delete", "file write denied by machine policy")
+		return nil, opErrf("forbidden", "file saving is off on this machine: run `galopin policy set --allow-file-write` (or re-enroll without --no-file-write) to delete files here")
+	}
+	var a struct {
+		WorkspaceID  string  `json:"workspaceId"`
+		Path         string  `json:"path"`
+		BaseRevision *string `json:"baseRevision"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, invalidArgs(err)
+	}
+	w, ok := mc.workspaces.Get(a.WorkspaceID)
+	if !ok {
+		return nil, notFound("workspace")
+	}
+	if err := mc.files.Delete(w.Path, a.Path, a.BaseRevision); err != nil {
+		operr := filesErr(err)
+		mc.audit.fileDelete(w.ID, a.Path, operr.Code)
+		return nil, operr
+	}
+	mc.audit.fileDelete(w.ID, a.Path, "ok")
+	return map[string]any{}, nil
 }
 
 // opFilesUpload answers the chunked upload's ops (PROTOCOL.md §9.3):

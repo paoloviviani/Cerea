@@ -66,6 +66,7 @@ import type { PushSubscriptionRow } from "$lib/types/PushSubscription";
 import type { CustomModel } from "$lib/types/CustomModel";
 import type { ProjectMemory } from "$lib/types/ProjectMemory";
 import type { CodeSessionConnectorsRow } from "$lib/types/CodeSessionConnectors";
+import type { CodeReviewMarkRow } from "$lib/types/CodeReviewMark";
 import type { ProjectAgentProfileRow } from "$lib/types/ProjectAgentProfileRow";
 import type { ProjectDocument } from "$lib/types/ProjectDocument";
 import type { CodeAuditEntry, CodeDevice } from "$lib/types/CodeAgent";
@@ -327,6 +328,8 @@ export class Database {
 		const codeRelayEvents = db.collection<CodeRelayEvent>("codeRelayEvents");
 		// Which connectors a coding-agent session may use (ADR 0108); default none.
 		const codeSessionConnectors = db.collection<CodeSessionConnectorsRow>("codeSessionConnectors");
+		// Keep and Revert marks of the change review, per user (server/code/reviewMarks.ts).
+		const codeReviewMarks = db.collection<CodeReviewMarkRow>("codeReviewMarks");
 		// Scheduled actions (`server/schedules/`): the timetable a person set, and
 		// one row per occurrence considered — fired or not — which is the record.
 		const schedules = db.collection<Schedule>("schedules");
@@ -399,6 +402,7 @@ export class Database {
 			codeRelayLedger,
 			codeRelayEvents,
 			codeSessionConnectors,
+			codeReviewMarks,
 			schedules,
 			scheduleRuns,
 			scheduleCounts,
@@ -458,6 +462,7 @@ export class Database {
 			codeRelayLedger,
 			codeRelayEvents,
 			codeSessionConnectors,
+			codeReviewMarks,
 			agentReviewLog,
 			agentReviewUserSettings,
 			schedules,
@@ -1135,6 +1140,12 @@ export class Database {
 		codeSessionConnectors
 			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for codeSessionConnectors"));
+		codeReviewMarks
+			.createIndex({ userId: 1, deviceId: 1, sessionId: 1, turn: 1, path: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for codeReviewMarks"));
+		codeReviewMarks
+			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for codeReviewMarks"));
 		codeAudit
 			.createIndex({ userId: 1, at: -1 })
 			.catch((e) => logger.error(e, "Error creating index for codeAudit by userId"));

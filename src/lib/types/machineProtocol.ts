@@ -153,6 +153,9 @@ export interface Machine {
 		fileUpload?: boolean;
 		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
 		fileDownload?: boolean;
+		/** `files.delete` works (§9.3): removes one regular file against its revision (the change
+		 * review's revert of a file the agent created). Absent: an older galopin. */
+		fileDelete?: boolean;
 		/** `files.zip.*` work (§9.3): a folder as a streamed zip. */
 		folderDownload?: boolean;
 		terminal?: boolean;
@@ -816,6 +819,7 @@ export const OP_NAMES = [
 	"files.read",
 	"files.status",
 	"files.write",
+	"files.delete",
 	"files.upload.begin",
 	"files.upload.chunk",
 	"files.upload.commit",
