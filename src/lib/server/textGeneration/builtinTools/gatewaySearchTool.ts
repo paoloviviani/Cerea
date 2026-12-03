@@ -34,7 +34,17 @@ export const WEB_SEARCH_TOOL_NAME = "web_search";
  * that cannot be asked yields none — the turn loses the tool and keeps the
  * answer, the same direction every degradation in this pipeline takes.
  */
-export async function findSearchModelIds(bearer: string): Promise<string[]> {
+export type SearchBackend = {
+	id: string;
+	/**
+	 * The unified options this backend acts on (Pystino ADR 0136, its card's
+	 * `search.options`). Null: an older gateway, or a card without a unified
+	 * `search` object; send the basic request only.
+	 */
+	options: UnifiedOption[] | null;
+};
+
+export async function findSearchBackends(bearer: string): Promise<SearchBackend[]> {
 	const base = config.OPENAI_BASE_URL?.replace(/\/$/, "");
 	if (!base) return [];
 	try {
@@ -44,39 +54,60 @@ export async function findSearchModelIds(bearer: string): Promise<string[]> {
 		});
 		if (!response.ok) return [];
 		const json = (await response.json()) as {
-			data?: { id?: unknown; kind?: unknown }[];
+			data?: { id?: unknown; kind?: unknown; search?: unknown }[] | null;
 		};
-		return (json.data ?? [])
-			.filter(
-				(entry): entry is { id: string; kind: string } =>
-					typeof entry.id === "string" && typeof entry.kind === "string" && entry.kind === "search"
-			)
-			.map((entry) => entry.id);
+		return (json.data ?? []).flatMap((entry) => {
+			if (!entry || typeof entry.id !== "string" || entry.kind !== "search") return [];
+			return [{ id: entry.id, options: cardOptions(entry.search) }];
+		});
 	} catch {
 		return [];
 	}
 }
 
-/**
- * Unified-search options (Pystino ADR 0136): `include_text`, `freshness`,
- * `language`, `include_domains`, `exclude_domains`.
- *
- * Gateways before the unified-search release answer a 400 for any unknown
- * top-level field and advertise nothing that tells them apart. So the default
- * request stays byte-identical to the old one (`query`, `max_results`,
- * `backend`: the old spelling, which both generations accept), and the new
- * fields ride along only when the model asked for them. The first
- * "Extra inputs are not permitted" refusal marks this gateway as old, the
- * request is repeated once without them, and later requests do not send them.
- * A gateway whose answer has the new shape (`usage` or `warnings`) is marked
- * as new. A deliberate fallback to a known cause, not a blind retry.
- */
-const FRESHNESS = ["day", "week", "month", "year"] as const;
-const gatewayUnifiedSearch = new Map<string, boolean>();
+export async function findSearchModelIds(bearer: string): Promise<string[]> {
+	return (await findSearchBackends(bearer)).map((backend) => backend.id);
+}
 
-/** For tests: forget what was learned about the gateway. */
-export function forgetSearchGatewayCapabilities(): void {
-	gatewayUnifiedSearch.clear();
+/**
+ * Unified-search options (Pystino ADR 0136), offered per backend.
+ *
+ * A search backend's card on `/v1/models?include=search` carries
+ * `search: {unified, options}`: the unified options that backend acts on. The
+ * field is absent on an older gateway, which answers 400 to unknown fields, so
+ * an absent or null `search` means the basic request only (`query`,
+ * `max_results`, `backend`) and none of these options are offered to the model.
+ * Never probe by refusal: the card decides, up front.
+ */
+const UNIFIED_OPTIONS = [
+	"include_text",
+	"freshness",
+	"language",
+	"include_domains",
+	"exclude_domains",
+] as const;
+export type UnifiedOption = (typeof UNIFIED_OPTIONS)[number];
+const FRESHNESS = ["day", "week", "month", "year"] as const;
+
+function cardOptions(search: unknown): UnifiedOption[] | null {
+	if (!search || typeof search !== "object") return null;
+	const card = search as { unified?: unknown; options?: unknown };
+	if (card.unified !== true) return null;
+	const listed = Array.isArray(card.options) ? card.options : [];
+	return UNIFIED_OPTIONS.filter((option) => listed.includes(option));
+}
+
+/**
+ * The options safe to offer for this caller's search. With a named backend,
+ * that card's; without one the group policy picks the backend, so only what
+ * every granted backend supports (and none if any is an older card).
+ */
+export function offeredSearchOptions(backends: SearchBackend[], chosen?: string): UnifiedOption[] {
+	const pool = chosen ? backends.filter((backend) => backend.id === chosen) : backends;
+	if (pool.length === 0 || pool.some((backend) => backend.options === null)) return [];
+	return UNIFIED_OPTIONS.filter((option) =>
+		pool.every((backend) => backend.options?.includes(option))
+	);
 }
 
 type SearchOptions = {
@@ -97,7 +128,7 @@ function domainList(value: unknown): string[] | undefined {
 	return list.length > 0 ? list : undefined;
 }
 
-function searchOptions(parsed: Record<string, unknown>): SearchOptions {
+function searchOptions(parsed: Record<string, unknown>, offered: UnifiedOption[]): SearchOptions {
 	const options: SearchOptions = {};
 	if (parsed.include_text === true) options.include_text = true;
 	const freshness = FRESHNESS.find((value) => value === parsed.freshness);
@@ -109,15 +140,10 @@ function searchOptions(parsed: Record<string, unknown>): SearchOptions {
 	if (include) options.include_domains = include;
 	const exclude = domainList(parsed.exclude_domains);
 	if (exclude) options.exclude_domains = exclude;
+	for (const name of Object.keys(options)) {
+		if (!offered.includes(name as UnifiedOption)) delete options[name as UnifiedOption];
+	}
 	return options;
-}
-
-function isUnknownFieldRefusal(err: unknown): boolean {
-	return (
-		err instanceof GatewayCallFailed &&
-		err.status === 400 &&
-		/Extra inputs are not permitted/i.test(err.message)
-	);
 }
 
 const clip = (value: string, max: number) =>
@@ -156,6 +182,32 @@ type SearchHit = {
 	published_at?: unknown;
 };
 
+const optionSchemas: Record<UnifiedOption, Record<string, unknown>> = {
+	include_text: {
+		type: "boolean",
+		description: "Also return page text per result. Costs more; only when snippets are not enough.",
+	},
+	freshness: {
+		type: "string",
+		enum: [...FRESHNESS],
+		description: "Only results from this window back from now.",
+	},
+	language: {
+		type: "string",
+		description: "Language tag, e.g. fr. Not every backend filters on it.",
+	},
+	include_domains: {
+		type: "array",
+		items: { type: "string" },
+		description: "Only these sites (up to 20), e.g. europa.eu.",
+	},
+	exclude_domains: {
+		type: "array",
+		items: { type: "string" },
+		description: "Leave out these sites (up to 20).",
+	},
+};
+
 export function createGatewaySearchBuiltins(params: {
 	token?: string;
 	/** The search backends this caller is granted, by name. */
@@ -166,10 +218,16 @@ export function createGatewaySearchBuiltins(params: {
 	 * the billing-group policy decides.
 	 */
 	backend?: string;
+	/**
+	 * The caller's granted backends with their unified-option cards
+	 * (`findSearchBackends`). Absent or without cards: the basic request only.
+	 */
+	searchBackends?: SearchBackend[];
 	/** Search result URLs become safe fetch targets in a later tool round. */
 	allowedFetchUrls?: Set<string>;
 }): BuiltinTool[] {
 	if (params.searchModelIds.length === 0) return [];
+	const offered = offeredSearchOptions(params.searchBackends ?? [], params.backend);
 	return [
 		{
 			name: WEB_SEARCH_TOOL_NAME,
@@ -192,30 +250,11 @@ export function createGatewaySearchBuiltins(params: {
 								type: "number",
 								description: "1-10 results. Fewer is usually enough.",
 							},
-							include_text: {
-								type: "boolean",
-								description:
-									"Also return page text per result. Costs more; only when snippets are not enough.",
-							},
-							freshness: {
-								type: "string",
-								enum: [...FRESHNESS],
-								description: "Only results from this window back from now.",
-							},
-							language: {
-								type: "string",
-								description: "Language tag, e.g. fr. Not every backend filters on it.",
-							},
-							include_domains: {
-								type: "array",
-								items: { type: "string" },
-								description: "Only these sites (up to 20), e.g. europa.eu.",
-							},
-							exclude_domains: {
-								type: "array",
-								items: { type: "string" },
-								description: "Leave out these sites (up to 20).",
-							},
+							...Object.fromEntries(
+								Object.entries(optionSchemas).filter(([name]) =>
+									offered.includes(name as UnifiedOption)
+								)
+							),
 						},
 						required: ["query"],
 					},
@@ -233,42 +272,25 @@ export function createGatewaySearchBuiltins(params: {
 				if (!params.token) return { error: "No search credential for this session." };
 
 				const max = Math.min(10, Math.max(1, Number(parsed.max_results) || 5));
-				const gatewayKey = config.OPENAI_BASE_URL ?? "";
-				const asked = searchOptions(parsed);
-				const askedNames = Object.keys(asked);
-				// Known-old gateway: do not send what it would refuse.
-				const sendOptions = gatewayUnifiedSearch.get(gatewayKey) !== false;
-				let dropped: string[] = sendOptions ? [] : askedNames;
+				const asked = searchOptions(parsed, offered);
+				const ignored = Object.keys(parsed).filter(
+					(name) => (UNIFIED_OPTIONS as readonly string[]).includes(name) && !(name in asked)
+				);
 				try {
 					// The gateway's own shape, through the unified route; the
 					// backend it ran is named back because one search never
 					// mixes backends and the citation should say which ran.
-					const base = {
-						query,
-						max_results: max,
-						...(params.backend ? { backend: params.backend } : {}),
-					};
 					type Answer = {
 						results?: SearchHit[];
 						backend?: unknown;
-						usage?: unknown;
 						warnings?: unknown;
 					};
-					let answer: Answer;
-					try {
-						answer = await gateway.post<Answer>(params.token, "search", {
-							...base,
-							...(sendOptions ? asked : {}),
-						});
-					} catch (err) {
-						if (!(sendOptions && askedNames.length > 0 && isUnknownFieldRefusal(err))) throw err;
-						gatewayUnifiedSearch.set(gatewayKey, false);
-						dropped = askedNames;
-						answer = await gateway.post<Answer>(params.token, "search", base);
-					}
-					if (answer.usage != null || answer.warnings != null) {
-						gatewayUnifiedSearch.set(gatewayKey, true);
-					}
+					const answer = await gateway.post<Answer>(params.token, "search", {
+						query,
+						max_results: max,
+						...(params.backend ? { backend: params.backend } : {}),
+						...asked,
+					});
 					const results = Array.isArray(answer.results)
 						? answer.results.flatMap((entry) => {
 								if (!entry || typeof entry.url !== "string" || !entry.url) return [];
@@ -298,10 +320,8 @@ export function createGatewaySearchBuiltins(params: {
 								notes.push(clip(warning.trim(), 200));
 						}
 					}
-					if (dropped.length > 0) {
-						notes.push(
-							`this search gateway does not support ${dropped.join(", ")}; they were ignored`
-						);
+					if (ignored.length > 0) {
+						notes.push(`this search backend does not support ${ignored.join(", ")}; not applied`);
 					}
 					const noteText = notes.length > 0 ? `\n\nNotes: ${notes.join("; ")}` : "";
 					if (results.length === 0) {

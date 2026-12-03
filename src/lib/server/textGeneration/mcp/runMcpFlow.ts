@@ -494,6 +494,7 @@ export async function* runMcpFlow({
 		namespace: locals?.user?.username,
 		token: turnToken,
 		searchModelIds: webSearch.granted,
+		searchBackends: webSearch.backends,
 		searchBackend: webSearch.model ?? undefined,
 		webSearchEnabled: resolveWebSearchEnabled({
 			projectDefault: projectWebSearchDefault,

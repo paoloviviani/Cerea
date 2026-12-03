@@ -4,14 +4,14 @@ const findMock = vi.hoisted(() => vi.fn());
 vi.mock("$lib/server/database", () => ({ collections: {} }));
 vi.mock("$lib/server/config", () => ({ config: {} }));
 vi.mock("$lib/server/textGeneration/builtinTools/gatewaySearchTool", () => ({
-	findSearchModelIds: findMock,
+	findSearchBackends: findMock,
 }));
 
 const { cachedSearchModelIds, clearSearchModelCache } = await import("./config");
 
 beforeEach(() => {
 	findMock.mockReset();
-	findMock.mockResolvedValue(["exa"]);
+	findMock.mockResolvedValue([{ id: "exa", options: null }]);
 	clearSearchModelCache();
 });
 

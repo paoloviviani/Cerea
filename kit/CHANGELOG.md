@@ -12,7 +12,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
   results show their publication date and the backend's warnings (an option it could not honour). A backend that
   is unfunded, rate limited or has its key rejected now gives the assistant a clear message and no retry. **Needs
   Pystino at or after the release with unified search for the new options; older gateways keep working** and
-  simply ignore them (the chat notices the first refusal and stops sending them).
+  never see the new options (the chat reads each backend's capabilities from the model listing, and offers only what the backend lists).
 
 ## v0.70.1 — 2026-12-03
 
