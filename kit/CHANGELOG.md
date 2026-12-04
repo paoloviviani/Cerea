@@ -7,6 +7,13 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+## v0.73.0 — 2026-12-04
+
+Pins: Cerea `0.73.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.1`, opencode `2.4.4`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.73.0` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. Coming from a release before 0.72.0 with cloud environments on: follow the 0.72.0 note below first (Docker 28+, recreate the machines network). **On computers:** update galopin (the Upgrade button, or the usual command) to use Secret rules; until then that row asks you. **Desktop app:** the new build is attached to this release.
+
+- **Search in Discover from providers (Pystino 0.36.1).** The console's discovery dialog has a search box (every word must match the model id or name), kind filters with counts, "N of M shown", and selections and typed prices that stay while you search, so a provider listing dozens of models (Eden AI) is quick to import from.
 - **Auto: a fourth choice, Secret rules, on the outside access row (C175).** In Workspace → Agents → "On Auto, per kind of action", the outside access row now reads **Runs · Secret rules · Reviewer · You**, and Secret rules is where it starts for users who never saved the screen (before, Reviewer; a saved choice is kept). With Secret rules, reading or editing any file runs, `.env` files and credential stores (`~/.ssh`, `~/.aws`, gcloud, kube) included, and a card comes to you only when a secret would leave the computer: a command that sends out and names a `.env` or credential file, sends a folder holding a real `.env`, or carries a secret's value. A variable or `$(…)` counts only where it could be a file being sent, so `git push origin $BRANCH`, `gh pr view $n` and `curl https://x/$id` run. **Choosing Reviewer, You or Runs on that row overrides these rules** and behaves as before. Known limits are in the /code panel page ("Secret rules"): a script or `python -c` that reads and sends a file, `npm publish` or `docker build` of a folder with a `.env`, and a symlink swapped after the check. An (i) button next to Secret rules explains what runs and what asks, with examples. **On computers:** update galopin; an older galopin does not know the choice and every outside card comes to you until it is updated.
 
 ## v0.72.0 — 2026-12-04
