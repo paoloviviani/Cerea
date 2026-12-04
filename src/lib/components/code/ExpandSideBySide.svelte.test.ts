@@ -58,8 +58,17 @@ describe("Expand on the review pane", () => {
 		const normal = aside.getBoundingClientRect().width;
 		expect(normal).toBeLessThan(720);
 
+		expect(screen.baseElement.querySelector('[data-testid="review-view-switch"]')).toBeNull();
+
 		await screen.getByTestId("side-pane-expand").click();
 		expect(sidePane.isExpanded("diff")).toBe(true);
+		// Expanded: the switch appears with Hunks selected; Side by side is a choice.
+		await expect.element(screen.getByTestId("review-view-switch")).toBeVisible();
+		await expect
+			.element(screen.getByTestId("review-view-hunks"))
+			.toHaveAttribute("aria-pressed", "true");
+		expect(screen.baseElement.querySelector('[data-testid="diff-side-by-side"]')).toBeNull();
+		await screen.getByTestId("review-view-side").click();
 		await expect.element(screen.getByTestId("diff-side-by-side")).toBeVisible();
 		expect(aside.getBoundingClientRect().width).toBeGreaterThan(1000);
 		await expect

@@ -252,3 +252,73 @@ describe("Compare: Expand", () => {
 		).toBeNull();
 	});
 });
+
+describe("the file toolbar in a scrolling pane", () => {
+	// The pane's scroll container, as CodeFiles has it: a fixed height, overflow auto. The
+	// test sets no page viewport (the browser page's is shared with other test files).
+	const LONG = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+
+	async function pane(writable: boolean) {
+		const { screen } = mount(LONG, {}, "long.txt", writable);
+		const zone = screen.container as HTMLElement;
+		zone.style.cssText = "height:400px;width:700px;overflow:auto;position:relative";
+		await expect
+			.poll(() => screen.baseElement.querySelector(".cm-content")?.textContent)
+			.toContain("line 1");
+		return { screen, zone };
+	}
+	const inView = (el: Element, zone: HTMLElement) => {
+		const r = el.getBoundingClientRect();
+		const z = zone.getBoundingClientRect();
+		return r.height > 0 && r.top >= z.top - 1 && r.bottom <= z.bottom + 1;
+	};
+	const q = (screen: ReturnType<typeof render>, sel: string) =>
+		screen.baseElement.querySelector(sel);
+
+	for (const [name, id, panel] of [
+		["Find", "file-find", ".cm-search"],
+		["Go to line", "file-goto", ".cm-goto-line"],
+	]) {
+		it(`${name} opens its panel in view mode, in view of the pane`, async () => {
+			const { screen, zone } = await pane(true);
+			await screen.getByTestId(id).click();
+			await expect.poll(() => q(screen, panel)).not.toBeNull();
+			await expect.poll(() => inView(q(screen, panel) as Element, zone)).toBe(true);
+		});
+
+		it(`${name} shows its panel in view when the file is scrolled down`, async () => {
+			const { screen, zone } = await pane(true);
+			zone.scrollTop = 1500;
+			await expect.poll(() => zone.scrollTop).toBeGreaterThan(500);
+			(q(screen, `[data-testid="${id}"]`) as HTMLElement).click();
+			await expect.poll(() => q(screen, panel)).not.toBeNull();
+			await expect.poll(() => inView(q(screen, panel) as Element, zone)).toBe(true);
+		});
+	}
+
+	it("Go to line moves to the typed line in view mode", async () => {
+		const { screen, zone } = await pane(true);
+		await screen.getByTestId("file-goto").click();
+		await expect.poll(() => q(screen, ".cm-goto-line input")).not.toBeNull();
+		await userEvent.click(q(screen, ".cm-goto-line input") as HTMLInputElement);
+		await userEvent.keyboard("{Control>}a{/Control}250{Enter}");
+		await expect.poll(() => q(screen, ".cm-activeLine")?.textContent).toBe("line 250");
+		await expect.poll(() => inView(q(screen, ".cm-activeLine") as Element, zone)).toBe(true);
+	});
+
+	for (const writable of [false, true]) {
+		it(`the toolbar stays visible after scrolling a long file (${writable ? "can edit" : "read only"})`, async () => {
+			const { screen, zone } = await pane(writable);
+			zone.scrollTop = 2000;
+			await expect.poll(() => zone.scrollTop).toBeGreaterThan(500);
+			const bar = q(screen, '[data-testid="file-editor-bar"]') as Element;
+			expect(inView(bar, zone)).toBe(true);
+			// It takes its own row: at the top the first line is below the bar.
+			zone.scrollTop = 0;
+			await expect.poll(() => zone.scrollTop).toBe(0);
+			expect((q(screen, ".cm-line") as Element).getBoundingClientRect().top).toBeGreaterThanOrEqual(
+				bar.getBoundingClientRect().bottom - 1
+			);
+		});
+	}
+});
