@@ -262,18 +262,37 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
 - **Going out.** `SecretValueLeak` (C73) keeps its value search and gains `outboundFileLeak` for a bash line that
   `outbound()` finds: any word (also the half after `=` or `:`, so `f=@.env`, `-d @.env`), symlink-resolved path or glob
   that is `.env`-ish (URL words excluded: a URL's path is not a local file), or a word the analysis could not follow
-  that shows no text (`$f`, `"$(…)"`, `a.blind`) or whose literal starts with `@` or `<`, is a `SecretLeak` with key
+  that shows no text (`$f`, `"$(…)"`, `a.blind`) or whose literal starts with `@` or `<` (with the outside row on
+  **Secret rules** a computed word is blind only where `envblind.go` says, below), is a `SecretLeak` with key
   "the file itself" (or "a word galopin cannot read") and the file's base name, never a value. Every word is also
   tried as its parts after each `=` or `:`, with a leading short option (`-d@x`), `@` or `<` removed and cut at `;`
   (`outVariants`: curl's `f=@.env;type=text/plain`, `-d@$F`, `--data-binary=@$F`), and an unfollowable word whose known text
   has a part starting with `@` or `<` is blind (`blindFileRef`). A dotfile glob that can match `.env` (`.e*`, `.*`) counts.
-  On a line with `-exec`/`xargs`, `{}` is blind. A line with a tool that sends folders (`dirTools`: rsync, scp, tar, zip,
+  On a line with `-exec`/`xargs`, `{}` is blind. **Only with Secret rules** (`Request.SecretRules`, set by `Decide` from
+  `State.SecretRules`; every other row keeps `a.blind`, the earlier rule), `envblind.go` replaces `a.blind`: a computed word counts only (b) as a redirect source (`< $F`, a here-string that reads one), (c) as an operand of a tool that sends files (scp, rsync, tar, rclone, aws s3 cp, gh gist/release, ...; a `host:path` or URL word is a destination, and the value of a non-file option such as `scp -P $PORT` is skipped) or as the value of a file option (curl -T, wget --post-file, gh --body-file, mail -a), and (d) on the left of a pipe into an outbound command when the left command is a reader (`readerCmds`). `git push origin $BRANCH`, `gh pr view $n`, `--body "$(…)"` are not blind. A line with a tool that sends folders (`dirTools`: rsync, scp, tar, zip,
   aws, gsutil, rclone, kubectl...) also searches every folder it names with `workspaceEnvFiles` (the folder and one level
   down, placeholders skipped; `dirLeakKey`); git is deliberately not a dir tool. The outbound list (`outboundRe`) covers
   every `gh`/`glab` command and the mail, sync and deploy tools; `python -c`/`node -e` text is not scanned (a documented limit). `Decide` makes any leak
   a `secret-value` card in every mode but Plan/deny/floor (which refuse first). The card's wording is the existing
   "contains the value of {key} from {file}"; no UI change. A credential store in an outbound line is already a card
   through `SecretHit`. Known gap, stated in the user docs: a program that reads the file and sends it itself.
+- **Secret rules (C175, ADR 0107 amendment).** The outside-access row of the Auto map has a fourth word, `rules`
+  (`decide.AutoRules`; `sanitizeAutoClasses` keeps it for the `outside` class only, any other word or class is `ask`;
+  `hello.machine.capabilities.secretRules`). `AutoRunSet` counts it as running the outside class and
+  `AutoSecretRules` sets `State.SecretRules`. **The rules run only with that value**: with Reviewer, You (`ask`) or Runs
+  (`run`) on the row nothing below applies and the row behaves as before (`TestOtherRowValuesDoNotApplySecretRules`).
+  With it, `Decide` (1) sets `Request.SecretRules`, so the computed-word narrowing above applies; (2) drops the secrets
+  class for a credential store (`credentialHit`: `~/.ssh`, `~/.aws`, gcloud, kube, `/proc/*/environ`) exactly as it
+  already does for a `.env` name, so reading or editing one runs by the request's other classes (a command that cannot
+  be checked, `CDPATH` or too large, stays a card; galopin's own files stay refused); and (3) makes a credential store
+  named on an outbound line a `secret-value` card (`SecretValueLeak`, key "the file itself": `scp ~/.ssh/id_ed25519
+host:`). A `.env` or credential file sent by name, a folder holding a non-placeholder `.env` (folder and one level),
+  and a secret's value written literally stay `secret-value` cards in every mode, as before. Known limits (user docs):
+  a program that reads the file and sends it itself, `find -exec`/`xargs` `{}` (a card), `curl -d "$(cat $F)"`,
+  a symlink swapped between the check and the run.
+  A credential store given as the value of a client's own auth option (`authuse.go`: `ssh/scp/sftp -i -F -o IdentityFile=…`,
+  `rsync -e/--rsh`, `GIT_SSH_COMMAND`, `core.sshCommand`, `--kubeconfig`, `KUBECONFIG=`, `AWS_*_FILE=`,
+  `GOOGLE_APPLICATION_CREDENTIALS=`, `--credential-file-override`) is replaced by a placeholder before that check, so it runs.
 - **The analysis** reads redirect targets, here-strings, `for` lists and the call's own working directory
   (`Request.Workdir`, resolved by `workdirOf`: `~/x`, `$HOME/x`, `${HOME}/x` and a relative name). opencode puts `workdir` in the shell tool's input, not on the ask, so `addAskMetadata`
   (`internal/backend/opencode/v2.go`, also the REST listing path) copies `workdir`/`cwd` onto the ask metadata and the

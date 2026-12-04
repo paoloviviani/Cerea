@@ -166,6 +166,12 @@ func (pr Protected) SecretHit(r Request) (string, bool) {
 			return why, true
 		}
 	}
+	return pr.credentialHit(r)
+}
+
+// credentialHit is SecretHit without "a command that cannot be checked": a path in
+// a credential store (or a process's environ) that the request names.
+func (pr Protected) credentialHit(r Request) (string, bool) {
 	if d, ok := pr.hit(pr.SecretDirs, r); ok {
 		return d, true
 	}

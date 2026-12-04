@@ -218,6 +218,22 @@ export function deviceMachineCapabilities(deviceId: string): Record<string, bool
 	return registry.get(deviceId)?.machineCapabilities ?? null;
 }
 
+/**
+ * The Auto map as this machine can read it (C175). `outside: "rules"` (Secret rules) is a word an
+ * older galopin does not know: it reads every word but `run` as `ask`, which is safe (a card, never a
+ * run), so a machine whose hello lacks `secretRules` is sent `ask` for that class and the user answers
+ * its outside cards. A machine that is not connected reports nothing, so it gets `ask` too.
+ */
+export function autoClassesForMachine(
+	deviceId: string,
+	map: AutoClasses | undefined
+): AutoClasses | undefined {
+	if (!map || map.outside !== "rules") return map;
+	return deviceMachineCapabilities(deviceId)?.secretRules === true
+		? map
+		: { ...map, outside: "ask" };
+}
+
 export function devicePolicy(deviceId: string): Policy | null {
 	return registry.get(deviceId)?.policy ?? null;
 }
@@ -490,6 +506,12 @@ function sendRequest<TResult>(state: ConnectionState, op: OpName, args: unknown)
 export class MachineLink {
 	constructor(private readonly deviceId: string) {}
 
+	/** The Auto map as this machine reads it (see `autoClassesForMachine`): what a session on it
+	 * reports back, so a caller comparing against `Session.autoClasses` compares this. */
+	autoClassesOnWire(map: AutoClasses): AutoClasses {
+		return autoClassesForMachine(this.deviceId, map) ?? map;
+	}
+
 	private call<TResult>(op: OpName, args: unknown): Promise<TResult> {
 		const state = registry.get(this.deviceId);
 		if (!state) {
@@ -636,7 +658,11 @@ export class MachineLink {
 		/** ADR 0109: with `ask`, the per-class map that makes the session Auto. */
 		autoClasses?: AutoClasses;
 	}): Promise<Record<string, never>> {
-		return this.call("session.setPermissionMode", args);
+		const autoClasses = autoClassesForMachine(this.deviceId, args.autoClasses);
+		return this.call("session.setPermissionMode", {
+			...args,
+			...(autoClasses ? { autoClasses } : {}),
+		});
 	}
 	permissionReply(args: {
 		sessionId: string;

@@ -16,6 +16,7 @@ import {
 	MAX_PER_HOUR_DEFAULT,
 	MAX_PER_HOUR_MAX,
 	PER_CLASS_DEFAULTS,
+	SECRET_RULES_CLASS,
 	SUMMARY_MAX,
 	THRESHOLD_DEFAULT,
 	THRESHOLD_MAX,
@@ -68,6 +69,8 @@ export function normalize(
 	for (const c of PERMISSION_CLASSES) {
 		const v = raw.perClass?.[c];
 		if (v === "you" || v === "reviewer" || v === "run") perClass[c] = v;
+		// Secret rules belongs to the outside-access row only; elsewhere it is not a value.
+		else if (v === "rules" && c === SECRET_RULES_CLASS) perClass[c] = v;
 	}
 	perClass.loop = "you";
 	if (perClass.secrets === "run") perClass.secrets = "you";
@@ -175,6 +178,11 @@ export async function saveUserReviewSettings(
 	if (input.perClass?.loop === "reviewer" || input.perClass?.loop === "run") {
 		throw new SettingsInvalid("Loops always come to you: the reviewer has no transcript.");
 	}
+	for (const c of PERMISSION_CLASSES) {
+		if (c !== SECRET_RULES_CLASS && input.perClass?.[c] === "rules") {
+			throw new SettingsInvalid("Secret rules are only for outside access.");
+		}
+	}
 	if (input.perClass?.secrets === "run") {
 		throw new SettingsInvalid("Secrets never run without a card: choose you or the reviewer.");
 	}
@@ -219,7 +227,9 @@ export async function effectiveReviewSettings(userId: ObjectId): Promise<AgentRe
 export function autoClassMap(perClass: AgentReviewSettings["perClass"]): AutoClasses {
 	const out: AutoClasses = {};
 	for (const c of PERMISSION_CLASSES) {
-		out[c] = c !== "loop" && c !== "secrets" && perClass[c] === "run" ? "run" : "ask";
+		const v = perClass[c];
+		if (c === SECRET_RULES_CLASS && v === "rules") out[c] = "rules";
+		else out[c] = c !== "loop" && c !== "secrets" && v === "run" ? "run" : "ask";
 	}
 	return out;
 }

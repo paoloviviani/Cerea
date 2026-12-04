@@ -115,7 +115,14 @@ func ParseDeny(s string) (Class, error) {
 const (
 	AutoRun = "run"
 	AutoAsk = "ask"
+	// AutoRules is the outside-access class's fourth word, "Secret rules" (C175):
+	// valid for that class only, anywhere else it is read as ask.
+	AutoRules = "rules"
 )
+
+// AutoSecretRules reports whether the map puts the outside-access class on
+// Secret rules.
+func AutoSecretRules(m map[string]string) bool { return m[string(ClassOutside)] == AutoRules }
 
 // AutoRunSet reads an Auto session's per-class map (PROTOCOL.md §6): only a
 // known class whose word is "run" runs; everything else asks (fail closed). The
@@ -124,7 +131,8 @@ func AutoRunSet(m map[string]string) map[Class]bool {
 	out := map[Class]bool{}
 	for k, v := range m {
 		c, err := ParseClass(k)
-		if err != nil || v != AutoRun || c == ClassSecrets || c == ClassLoop {
+		rules := c == ClassOutside && v == AutoRules // Secret rules runs the class
+		if err != nil || (v != AutoRun && !rules) || c == ClassSecrets || c == ClassLoop {
 			continue
 		}
 		out[c] = true

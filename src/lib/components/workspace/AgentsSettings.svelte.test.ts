@@ -20,7 +20,7 @@ const PER_CLASS = {
 	edit: "run",
 	command: "reviewer",
 	web: "run",
-	outside: "reviewer",
+	outside: "rules",
 	secrets: "you",
 	agents: "run",
 	tools: "run",
@@ -133,6 +133,43 @@ describe("Workspace -> Agents (the user's own auto-approval, ADR 0109)", () => {
 			.element(page.getByTestId("agents-row-command-asks"))
 			.toHaveTextContent("currently asks you");
 		expect(document.querySelector('[data-testid="agents-row-edit-asks"]')).toBeNull();
+	});
+
+	it("the outside-access row offers Secret rules as a fourth value, selected by default; no other row does", async () => {
+		stub(view());
+		renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		for (const who of ["run", "rules", "reviewer", "you"]) {
+			await expect.element(page.getByTestId(`agents-row-outside-${who}`)).toBeVisible();
+		}
+		await expect.element(page.getByTestId("agents-row-outside-rules")).toBeChecked();
+		await expect.element(page.getByTestId("agents-row-outside-rules-help")).toBeVisible();
+		await expect
+			.element(page.getByTestId("agents-row-outside-rules-help"))
+			.toHaveTextContent("Reviewer, You and Runs do not use these rules");
+		for (const c of ["edit", "command", "web", "secrets", "agents", "tools"]) {
+			expect(document.querySelector(`[data-testid="agents-row-${c}-rules"]`)).toBeNull();
+		}
+	});
+
+	it("a saved choice for the outside row wins over the starting value", async () => {
+		stub(view({}, { perClass: { ...PER_CLASS, outside: "reviewer" } }));
+		renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await expect.element(page.getByTestId("agents-row-outside-reviewer")).toBeChecked();
+		expect(
+			(document.querySelector('[data-testid="agents-row-outside-rules"]') as HTMLInputElement)
+				.checked
+		).toBe(false);
+	});
+
+	it("saves the outside row as rules when chosen", async () => {
+		stub(view({}, { perClass: { ...PER_CLASS, outside: "you" } }));
+		renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await page.getByTestId("agents-row-outside-rules").click();
+		await expect.element(page.getByTestId("agents-save")).toBeEnabled();
+		await page.getByTestId("agents-save").click();
+		await vi.waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
+		const put = calls.find((c) => c.init?.method === "PUT");
+		expect(JSON.parse(String(put?.init?.body)).perClass.outside).toBe("rules");
 	});
 
 	it("with a decision model, Reviewer is selectable and no note shows", async () => {

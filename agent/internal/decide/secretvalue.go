@@ -59,6 +59,16 @@ func (pr Protected) SecretValueLeak(r Request) *SecretLeak {
 		if l := pr.outboundFileLeak(r); l != nil {
 			return l
 		}
+		// Secret rules: a credential store is free to read, so naming one is no
+		// longer a card of its own; on an outbound line it is a file that would
+		// leave the computer (`scp ~/.ssh/id_ed25519 host:`), unlike a key used to
+		// authenticate (`ssh -i ~/.ssh/key host`).
+		if r.SecretRules {
+			// a credential given to a client's own auth option is local use (authuse.go)
+			if why, ok := pr.credentialHit(withoutAuthUse(r)); ok {
+				return &SecretLeak{Key: fileLeakKey, File: filepath.Base(why)}
+			}
+		}
 	case "read", "glob", "grep", "list", "lsp", "skill", "edit", "external_directory", "task", "todowrite",
 		"todoread", "question", "plan_enter", "plan_exit", "doom_loop", "session_list", "session_read",
 		"session_send", "session_spawn", "session_cleanup", "schedule":
@@ -144,7 +154,16 @@ func (pr Protected) outboundFileLeak(r Request) *SecretLeak {
 			return &SecretLeak{Key: blindLeakKey, File: ""}
 		}
 	}
-	if a.blind { // a word it cannot read at all (`"$f"`, `"$(…)"`) could be a file
+	// Secret rules (State.SecretRules, the outside-access row on Auto): a word it
+	// cannot read counts only where a file goes out by name (envblind.go); a
+	// computed word anywhere else (`git push origin $BRANCH`, `gh pr view $n`) is
+	// not a file. Every other row keeps the earlier rule: any word it cannot read
+	// at all (`"$f"`, `"$(…)"`) could be a file.
+	if r.SecretRules {
+		if pr.blindFileOperand(r) {
+			return &SecretLeak{Key: blindLeakKey, File: ""}
+		}
+	} else if a.blind {
 		return &SecretLeak{Key: blindLeakKey, File: ""}
 	}
 	// find -exec and xargs hand each file to the command as `{}`

@@ -221,7 +221,9 @@ export async function applyPermissionWord(
 	step: PermissionStep,
 	autoClasses?: AutoClasses
 ): Promise<void> {
-	const { mode, autoClasses: map } = stepToWire(step, autoClasses);
+	const wire = stepToWire(step, autoClasses);
+	const { mode } = wire;
+	const map = wire.autoClasses ? link.autoClassesOnWire(wire.autoClasses) : undefined;
 	if (step === "auto" && !map) throw new Error("Auto needs the user's per-class map.");
 	if (
 		session.permissionMode === mode &&

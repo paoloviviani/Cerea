@@ -76,6 +76,11 @@ type Request struct {
 	// Args is the text of a tool call's arguments (a connector or MCP tool, a
 	// web fetch), for the secret-value guard to search. Never shown or logged.
 	Args string
+	// SecretRules is set by Decide, never by a caller: the session is on Auto with
+	// the outside-access row on Secret rules, so the outgoing check reads a computed
+	// word narrowly (envblind.go). With any other row it stays false and the check
+	// is the one every other word has always had.
+	SecretRules bool
 }
 
 // State is the ROOT session's state: a subagent is decided by its root's.
@@ -87,6 +92,12 @@ type State struct {
 	// on an Auto session runs nothing.
 	Auto    bool
 	AutoRun map[Class]bool
+	// SecretRules is the outside-access row's fourth value on an Auto session
+	// ("Secret rules", C175). Only then: reading and editing any file runs
+	// (credential stores included), a card comes only when a secret would leave the
+	// computer, and the outside class runs. The row set to Reviewer, You or Runs
+	// does not apply any of this: those rows behave as they always did.
+	SecretRules bool
 }
 
 // Policy is the machine's, never a session's.
@@ -414,6 +425,8 @@ func primary(cs []Class) Class {
 // credential paths, a secret leaving the machine, a write into .git or CI
 // config, and a repeating agent.
 func Decide(p Policy, s State, r Request) Result {
+	secretRules := s.Auto && s.SecretRules && s.Mode != permrules.Allow
+	r.SecretRules = secretRules
 	cat, sensitive := Classify(p, r)
 	leak := p.Protected.SecretValueLeak(r)
 	classes := p.classesOf(r, cat, sensitive, leak)
@@ -441,6 +454,19 @@ func Decide(p Policy, s State, r Request) Result {
 		sensitive = false
 		classes = without(classes, ClassSecrets)
 		class = primary(classes)
+	}
+	// Secret rules: a credential store is read like any file (reading is not the
+	// harm); what leaves the computer is the leak above, which stays a card.
+	if secretRules && leak == nil {
+		unchecked := false // a command that cannot be checked stays a card
+		if r.Key == "bash" {
+			_, unchecked = p.Protected.bashUnknown(r)
+		}
+		if _, hit := p.Protected.credentialHit(r); !unchecked && (sensitive || hit) {
+			sensitive = false
+			classes = without(classes, ClassSecrets)
+			class = primary(classes)
+		}
 	}
 	loop, secret := false, false
 	for _, c := range classes {
