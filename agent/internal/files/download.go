@@ -41,6 +41,9 @@ func (s *Service) ReadBytes(root, rel string, offset, length int64) (ReadResult,
 		return ReadResult{}, err
 	}
 	defer r.Close()
+	if s.redactedThroughLink(root, rel) {
+		return ReadResult{}, fmt.Errorf("%w: hidden by this machine's policy", ErrForbidden)
+	}
 	f, err := r.Open(rel)
 	if err != nil {
 		return ReadResult{}, mapFSErr(err)

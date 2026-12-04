@@ -93,6 +93,7 @@
 	} from "$lib/types/MessageUpdate";
 	import type { ElicitationAction, ElicitationRequestPayload } from "$lib/types/McpElicitation";
 	import type { CodeSubagentAnchor } from "$lib/types/CodeAgent";
+	import { presentedOfToolUpdates, type PresentedFile } from "$lib/utils/presentedFile";
 	import type { Snippet } from "svelte";
 	import { page } from "$app/state";
 	import { setMessageRunContext } from "$lib/utils/execution/messageContext";
@@ -155,6 +156,13 @@
 		subagentFor?: (callId: string) => CodeSubagentAnchor | undefined;
 		subagentCard?: Snippet<[CodeSubagentAnchor]>;
 		/**
+		 * The coding-agent panel's card for a file the agent showed the user
+		 * (`show_user`): a tool call whose result carries one gives way to this
+		 * snippet, which renders the chat's own artifact / file card. Without it
+		 * the call stays a plain tool row.
+		 */
+		presentedCard?: Snippet<[PresentedFile]>;
+		/**
 		 * Where the person's own attachments are served from (`UploadedFile`'s
 		 * `fileBaseUrl`) — for a surface whose page path is not a
 		 * conversation's. Unset, chat's page-relative `…/output` is used.
@@ -201,6 +209,7 @@
 		onanswerElicitation,
 		subagentFor,
 		subagentCard,
+		presentedCard,
 		fileBaseUrl,
 		messageActions,
 		messageActionsWhen,
@@ -390,7 +399,8 @@
 		| { kind: "backgroundTask"; update: MessageBackgroundTaskUpdate }
 		| { kind: "agentSession"; update: MessageAgentSessionUpdate }
 		| { kind: "files"; files: PersistedDeliverableRef[] }
-		| { kind: "subagent"; uuid: string; anchor: CodeSubagentAnchor; updates: MessageToolUpdate[] };
+		| { kind: "subagent"; uuid: string; anchor: CodeSubagentAnchor; updates: MessageToolUpdate[] }
+		| { kind: "presented"; presented: PresentedFile; updates: MessageToolUpdate[] };
 
 	// Expand any text block containing a think block into dedicated think blocks
 	// so reasoning can be grouped/collapsed separately from the answer text.
@@ -800,6 +810,11 @@
 		);
 	}
 
+	/** The file a show_user call showed, only where the view has a card for it. */
+	function toolPresented(block: ToolBlock): PresentedFile | undefined {
+		return presentedCard ? presentedOfToolUpdates(block.updates) : undefined;
+	}
+
 	// Coalesce consecutive process blocks (thinking + tools) into groups so they can
 	// collapse into a single "Used N tools" / "Thought" summary. Text passes through.
 	let renderUnits = $derived.by(() => {
@@ -813,7 +828,12 @@
 			current = null;
 		};
 		for (const block of blocks) {
-			if (block.type === "tool" && toolShowsImages(block)) {
+			const shown = block.type === "tool" ? toolPresented(block) : undefined;
+			if (block.type === "tool" && shown) {
+				// Never folded: what the agent chose to show the user is the answer.
+				flush();
+				units.push({ kind: "presented", presented: shown, updates: block.updates });
+			} else if (block.type === "tool" && toolShowsImages(block)) {
 				// Never folded either: a screenshot a tool took is something the
 				// person comes back to look for, and behind "Used N tools" it
 				// could only be found by opening every group. A lone tool card
@@ -1158,6 +1178,11 @@
 							<div data-exclude-from-copy>
 								<ProducedFilesCard conversationId={convId} files={block.files} />
 							</div>
+						{:else if block.type === "tool" && presentedCard && toolPresented(block)}
+							{@const presented = toolPresented(block)}
+							<div data-exclude-from-copy>
+								{#if presented}{@render presentedCard(presented)}{/if}
+							</div>
 						{:else if block.type === "subagent"}
 							<div data-exclude-from-copy>
 								{#if subagentCard}
@@ -1276,6 +1301,14 @@
 						{:else if unit.kind === "files"}
 							<div data-exclude-from-copy>
 								<ProducedFilesCard conversationId={convId} files={unit.files} />
+							</div>
+						{:else if unit.kind === "presented"}
+							<div data-exclude-from-copy>
+								{#if presentedCard}
+									{@render presentedCard(unit.presented)}
+								{:else}
+									<ToolUpdate tool={unit.updates} loading={false} />
+								{/if}
 							</div>
 						{:else if unit.kind === "subagent"}
 							<div data-exclude-from-copy>

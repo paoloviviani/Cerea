@@ -61,6 +61,9 @@ export interface Backend {
 		/** galopin installed the schedule tools (`schedule_list`, `_create`,
 		 * `_update`, `_delete`), which reach Cerea as `call` frames (§5). */
 		scheduleTools?: boolean;
+		/** galopin installed `show_user` and lists the file a call showed on the tool
+		 * part (`presented`, §7). Older machines omit it: Cerea shows no card. */
+		showUser?: boolean;
 		/** A session's older transcript can be paged (§6 `session.history`, and
 		 * the `limit`/`hasMore`/`before` trim on `session.sync`'s snapshot).
 		 * Older machines omit it: read as false — the whole snapshot arrives
@@ -443,6 +446,17 @@ export interface Command {
 
 /** One image a tool call produced (§7). No bytes; `sha256` is the lowercase
  * hex digest of the decoded image, computed on the machine. */
+/** What a `show_user` call showed (§7 "Presented files"). */
+export interface ToolPresented {
+	path: string;
+	kind: string;
+	title?: string;
+	note?: string;
+	mime?: string;
+	size: number;
+	revision: string;
+}
+
 export interface ToolAttachment {
 	sha256: string;
 	mime: string;
@@ -470,6 +484,9 @@ export type Part =
 			/** Images the call produced that `attachments` does not list (over
 			 * the per-call cap, over 8 MiB, or not a raster type). */
 			attachmentsOmitted?: number;
+			/** The file a completed `show_user` call showed the user (capability
+			 * `showUser`, §7): named, never carried. Cerea validates it. */
+			presented?: ToolPresented;
 	  })
 	| ({ id: string; messageId: string; role: string; type: "file" } & {
 			mime: string;
@@ -1197,6 +1214,7 @@ const backendSchema = z.object({
 		unrevert: z.boolean().optional(),
 		fork: z.boolean().optional(),
 		scheduleTools: z.boolean().optional(),
+		showUser: z.boolean().optional(),
 		historyPaging: z.boolean().optional(),
 	}),
 });

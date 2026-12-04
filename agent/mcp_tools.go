@@ -96,6 +96,13 @@ var mcpTools = []mcpserve.Tool{
 			`"multiple":{"type":"boolean","description":"true to let the person pick several options."}},"required":["question","options"]}}},"required":["questions"]}`),
 	},
 	{
+		Name:        "show_user",
+		Description: "Show the person a file you made, as a card in their conversation that opens beside it: a web page you built (html), a report (markdown), a table (csv), a chart or drawing (svg), an image (png, jpg, gif, webp), a PDF, or any other file as a download. Use it when the person should look at a result, instead of pasting its source into your answer. The file must already exist inside this workspace; protected files (secrets, galopin's own state) cannot be shown. It changes nothing and asks nothing. Pages are shown in a sandbox with no network: a page that needs css, scripts or images from other files shows without them, so keep everything inline in one file. Limits: html, svg, markdown and csv up to 2 MiB; images up to 8 MiB. Call it again after you change the file to show the new version. The answer says whether it was shown, or why not.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"The file to show: relative to your working directory, or absolute; it must be inside this workspace."},` +
+			`"title":{"type":"string","description":"The card's title (at most 120 characters); empty to use the file's name."},` +
+			`"note":{"type":"string","description":"One short line under the title saying what the person is looking at (at most 500 characters); empty for none."}},"required":["path"]}`),
+	},
+	{
 		Name:        "schedule_list",
 		Description: "List this machine's scheduled actions (the person's schedules that run a prompt in a session here): id, name, timetable, timezone, paused, status, next and last run, workspace, session, mode, coordination grant, who created it, and self (true when you are a run of that schedule). Read-only; asks nothing. Use it before creating one, so you update an existing schedule instead of duplicating it.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"Anything, e.g. why you are listing. Ignored."}}}`),

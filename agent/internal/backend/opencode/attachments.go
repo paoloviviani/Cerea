@@ -33,6 +33,7 @@ func (b *Backend) mapPart(sessionID string, m map[string]any) backend.Part {
 	p := partFromMap(m)
 	if p.Type == backend.PartTool {
 		b.absorbToolImages(sessionID, m, &p)
+		backend.LiftPresented(&p)
 	}
 	return p
 }

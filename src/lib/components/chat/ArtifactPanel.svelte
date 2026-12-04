@@ -1140,6 +1140,27 @@
 
 	<!-- body -->
 	<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
+		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->
+		{#if version?.presented && effectiveTab === "preview" && (version.presented.state === "changed" || version.presented.relativeFiles)}
+			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1 p-2">
+				{#if version.presented.state === "changed"}
+					<p
+						class="pointer-events-auto rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 shadow-xs dark:bg-amber-900/60 dark:text-amber-100"
+						data-testid="presented-changed"
+					>
+						{m["code.present.changed_note"]()}
+					</p>
+				{/if}
+				{#if version.presented.relativeFiles}
+					<p
+						class="pointer-events-auto rounded-md bg-gray-100 px-2.5 py-1.5 text-xs text-gray-700 shadow-xs dark:bg-gray-800 dark:text-gray-200"
+						data-testid="presented-external-files"
+					>
+						{m["code.present.external_files"]()}
+					</p>
+				{/if}
+			</div>
+		{/if}
 		{#snippet previewBody()}
 			{#if previewedKind === "markdown" && previewedContent !== undefined}
 				<div bind:this={previewScrollEl} class="scrollbar-custom h-full overflow-y-auto px-6 py-5">

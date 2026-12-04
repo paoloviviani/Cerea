@@ -1132,6 +1132,15 @@ func TestGoValuesMarshalToTheSpecFixtures(t *testing.T) {
 			backend.PermissionRequest{ID: "gp_01", SessionID: "ses_01", Tool: "session_read", Title: "Read session ses_02", Metadata: map[string]any{"galopin": true}, CallID: "call_07", Class: "agents"}},
 		{"a manual compaction part", pick("events/part.compaction.manual.json", "event", "part"),
 			backend.Part{ID: "prt_07", MessageID: "msg_02", Role: "assistant", Type: backend.PartCompaction}},
+		{"a show_user call's part with the file it showed", pick("events/part.tool.presented.json", "event", "part"),
+			func() backend.Part {
+				p := backend.Part{ID: "prt_08", MessageID: "msg_02", Role: "assistant", Type: backend.PartTool, CallID: "call_08",
+					Tool: "show_user", ToolStatus: backend.ToolCompleted, Title: "show_user",
+					Input:  map[string]any{"path": "out/report.html", "title": "Quarterly report", "note": "Charts are interactive."},
+					Output: "{\"shown\":true,\"path\":\"out/report.html\",\"kind\":\"html\",\"title\":\"Quarterly report\",\"note\":\"Charts are interactive.\",\"mime\":\"text/html; charset=utf-8\",\"size\":2048,\"revision\":\"64768:1234:2048:1764806400000000000\",\"message\":\"Shown to the person as a card in their conversation.\"}"}
+				backend.LiftPresented(&p)
+				return p
+			}()},
 		{"a fresh session's snapshot", pick("ops/session.sync.res.snapshot-empty.json", "result", "snapshot"),
 			backend.Transcript{Status: backend.StatusIdle}},
 		{"a command with no origin and an unknown shell", pick("ops/backend.commands.res.null.json", "result", "commands", "0"),

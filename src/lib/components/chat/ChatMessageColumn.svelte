@@ -28,6 +28,7 @@
 	import { NAV_EDGE_SWIPE_ZONE_PX } from "$lib/constants/gestures";
 	import type { ElicitationAction, ElicitationRequestPayload } from "$lib/types/McpElicitation";
 	import type { CodeSubagentAnchor } from "$lib/types/CodeAgent";
+	import type { PresentedFile } from "$lib/utils/presentedFile";
 
 	interface Props {
 		messages: Message[];
@@ -72,6 +73,8 @@
 		 */
 		subagentFor?: (callId: string) => CodeSubagentAnchor | undefined;
 		subagentCard?: Snippet<[CodeSubagentAnchor]>;
+		/** The coding-agent panel's card for a file its agent showed the user (see ChatMessage). */
+		presentedCard?: Snippet<[PresentedFile]>;
 		/** Where the person's attachments are served from, threaded to ChatMessage (see it). */
 		fileBaseUrl?: string;
 		/** Extra per-message actions in the assistant footer, threaded to ChatMessage (see it). */
@@ -116,6 +119,7 @@
 		onanswerElicitation,
 		subagentFor,
 		subagentCard,
+		presentedCard,
 		fileBaseUrl,
 		messageActions,
 		messageActionsWhen,
@@ -488,6 +492,7 @@
 									{onanswerElicitation}
 									{subagentFor}
 									{subagentCard}
+									{presentedCard}
 									{fileBaseUrl}
 									{messageActions}
 									{messageActionsWhen}

@@ -422,6 +422,14 @@ PATH` may only remove from it.
   session another computer started); a local `--deny agents` and Plan refuse it
   too. Sessions it started on another computer are named in its answer, not
   deleted: the relay carries no delete.
+- **`show_user {path, title?, note?}`** (installed with the agent tools): the
+  agent shows the user a file of its workspace (a page, report, table, drawing,
+  image, PDF, any file) as a card in the conversation. It names the file and
+  never sends it: Cerea reads it when the user looks. Inside the workspace only
+  (`os.Root`: a `..` or a symlink that leaves it, a link to a deny-listed file,
+  `.git` and the machine's deny list are refused); html, svg, markdown and csv
+  up to 2 MiB, images up to 8 MiB; never a card on any mode (it changes
+  nothing). PROTOCOL.md "Presented files".
 - **Schedule tools** (installed with the agent tools): `schedule_list`,
   `schedule_create`, `schedule_update` and `schedule_delete` let a session's
   model manage its owner's scheduled actions on this machine, through Cerea

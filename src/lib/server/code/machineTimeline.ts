@@ -53,6 +53,7 @@ import type {
 	Usage,
 } from "$lib/types/machineProtocol";
 import { usableAttachments, type ToolImageUrl } from "./toolImages";
+import { normalizePresented, presentedName, type PresentedFile } from "$lib/utils/presentedFile";
 import type { ElicitationValue } from "$lib/types/McpElicitation";
 import { isAskHeld, reviewNoteFor } from "$lib/server/review/wording";
 import { isRelayAsk, relayRequest } from "$lib/server/code/relay/views";
@@ -113,9 +114,29 @@ function toolResultUpdate(
 	output: string | undefined,
 	attachments: ToolAttachment[] = [],
 	imageUrl?: ToolImageUrl,
-	omitted = 0
+	omitted = 0,
+	presented?: PresentedFile | null
 ): MessageToolResultUpdate {
-	const outputs: Record<string, unknown>[] = output ? [{ text: output }] : [];
+	// A show_user call's own answer is JSON for the model: the card (and, on a
+	// view that has no card, one plain line) is what the person sees.
+	const outputs: Record<string, unknown>[] = presented
+		? [
+				{ text: `Shown to you: ${presentedName(presented)} (${presented.path})` },
+				{
+					presented: {
+						path: presented.path,
+						kind: presented.kind,
+						title: presented.title,
+						note: presented.note,
+						mime: presented.mime,
+						size: presented.size,
+						revision: presented.revision,
+					},
+				},
+			]
+		: output
+			? [{ text: output }]
+			: [];
 	// Images ride as URLs into the forwarder's attachment route, never as
 	// bytes (PROTOCOL.md §7): a snapshot and the live stream share this map.
 	const images = imageUrl ? usableAttachments(attachments) : [];
@@ -471,7 +492,8 @@ function partToUpdates(
 					part.output,
 					part.attachments,
 					imageUrl,
-					part.attachmentsOmitted
+					part.attachmentsOmitted,
+					normalizePresented(part.presented, part.callId)
 				),
 			];
 			// A background task's immediate output is the running half of

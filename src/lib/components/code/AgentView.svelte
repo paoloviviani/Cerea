@@ -113,6 +113,12 @@
 		type CodeSessionLinks,
 	} from "$lib/utils/codeSessionLinks";
 	import ChatMessageColumn from "$lib/components/chat/ChatMessageColumn.svelte";
+	import ArtifactPanel from "$lib/components/chat/ArtifactPanel.svelte";
+	import AgentPresentedCard from "./AgentPresentedCard.svelte";
+	import { setArtifactsContext } from "$lib/utils/artifactsContext";
+	import { presentedFilesOf, type PresentedFile } from "$lib/utils/presentedFile";
+	import { buildPresentedRegistry } from "$lib/utils/presentedArtifacts";
+	import { PresentedFilesStore } from "$lib/utils/presentedFiles.svelte";
 	import SidePane from "$lib/components/chat/SidePane.svelte";
 	import AgentHeaderRow, { type PaneId, type PaneItem } from "./AgentHeaderRow.svelte";
 	import AgentComposer from "./AgentComposer.svelte";
@@ -144,6 +150,10 @@
 	import IconFork from "~icons/carbon/fork";
 	import IconReview from "~icons/carbon/task-view";
 	import * as s from "$lib/components/overlay/styles";
+
+	/** The chat's file-artifact registry has nothing here: files the agent showed are
+	 * cards read from the computer, not outputs of a run. */
+	const NO_FILE_ARTIFACTS = { artifacts: new Map() };
 
 	interface Props {
 		deviceId: string;
@@ -335,6 +345,54 @@
 	let filesVetoed = $derived(
 		codeDeviceList.devices.find((d) => d.id === deviceId)?.policy?.files === "off"
 	);
+	/** The agent can show the user a file (`show_user`, hello capability `showUser`):
+	 * its cards read the file back through the explorer's own ops, so they need the
+	 * explorer too. An older galopin shows no card: the call stays a plain tool row. */
+	let presentedOffered = $derived(
+		filesOffered &&
+			!filesVetoed &&
+			codeDeviceList.devices
+				.find((d) => d.id === deviceId)
+				?.backends?.find((b) => b.id === agent?.provider)?.capabilities.showUser === true
+	);
+	/** Files the agent showed, in transcript order, and what the computer says of
+	 * them now. The cards, the registry the chat's artifact panel reads, and the
+	 * panel's own refresh all hang off these (docs/code-panel.md "Showing you
+	 * results"). */
+	let shownFiles = $derived(presentedOffered ? presentedFilesOf(messages) : []);
+	let presentedWorkspaceId = $derived(workspace?.id ?? workspaceId ?? agent?.workspaceId);
+	let presentedStore = $derived(
+		deviceId && presentedWorkspaceId
+			? new PresentedFilesStore(deviceId, presentedWorkspaceId)
+			: null
+	);
+	let presentedRegistry = $derived(buildPresentedRegistry(shownFiles, presentedStore?.live ?? {}));
+	setArtifactsContext({
+		get registry() {
+			return presentedRegistry;
+		},
+		fileRegistry: NO_FILE_ARTIFACTS,
+		panel: sidePane,
+	});
+	// Ask the computer about what the transcript names, once per file shown (and
+	// again for a new call): a file that is gone or changed says so on its card.
+	// Keyed by what was shown, not by the array: `messages` changes on every token.
+	let shownKey = $derived(shownFiles.map((p) => `${p.callId}:${p.revision}`).join("|"));
+	$effect(() => {
+		const store = presentedStore;
+		if (!store || skipMachineFetches || !shownKey) return;
+		untrack(() => void store.sync(shownFiles));
+	});
+	// Opening the panel (or clicking the card again) refreshes that file: a file the
+	// agent rewrote since shows its current version, with the "changed" note.
+	$effect(() => {
+		const store = presentedStore;
+		void sidePane.revealNonce;
+		const id = sidePane.open && sidePane.view === "artifact" ? sidePane.identifier : null;
+		if (!store || !id?.startsWith("show:") || skipMachineFetches) return;
+		const wanted = untrack(() => [...shownFiles].reverse().find((p) => `show:${p.path}` === id));
+		if (wanted) untrack(() => void store.refresh(wanted));
+	});
 	/** The explorer's editor (files.write): the deployment's switch, this
 	 * galopin implementing it, and the machine's policy allowing it. */
 	let fileSaveBlocked = $derived(
@@ -1463,6 +1521,12 @@
      opens where a Task tool call is claimed: the card carries the roster
      row, the fallback title, and the transcript fetch, and ChatMessage stays
      free of any panel import. -->
+{#snippet presentedCard(presented: PresentedFile)}
+	{#if presentedStore}
+		<AgentPresentedCard {presented} store={presentedStore} />
+	{/if}
+{/snippet}
+
 {#snippet subagentCard(anchor: CodeSubagentAnchor)}
 	<SubagentCard {anchor} activity={childActivity[anchor.subagent?.id ?? ""] ?? 0} />
 {/snippet}
@@ -1653,6 +1717,7 @@
 				: undefined}
 			{subagentFor}
 			{subagentCard}
+			presentedCard={presentedOffered && presentedStore ? presentedCard : undefined}
 			{messageActions}
 			{messageActionsWhen}
 			bind:this={column}
@@ -1758,6 +1823,9 @@
 				/>
 			{/snippet}
 		</ChatMessageColumn>
+
+		<!-- The chat's own artifact panel, for a page or document the agent showed -->
+		<ArtifactPanel registry={presentedRegistry} fileRegistry={NO_FILE_ARTIFACTS} items={[]} />
 
 		{#if sidePane.open && sidePane.view === "tasks"}
 			<SidePane label={m["code.view.tasks"]()} title={m["code.view.tasks"]()}>
