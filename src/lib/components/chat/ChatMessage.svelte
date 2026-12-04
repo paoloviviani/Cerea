@@ -31,6 +31,7 @@
 	import { requireAuthUser } from "$lib/utils/auth";
 	import ToolUpdate from "./ToolUpdate.svelte";
 	import TurnWaitBanner from "./TurnWaitBanner.svelte";
+	import SilenceNotice from "./SilenceNotice.svelte";
 	import TurnFailedActions from "./TurnFailedActions.svelte";
 	import TurnFailedBanner from "./TurnFailedBanner.svelte";
 	import {
@@ -934,6 +935,7 @@
 
 	// The call being written right now ("Writing <tool>… N KB"): the latest progress
 	// update of the live message, gone once the call is announced.
+	let silent = $state(false);
 	let toolDraft = $derived.by(() => {
 		if (!isLast || !loading) return undefined;
 		let latest: MessageToolDraftUpdate | undefined;
@@ -1305,7 +1307,14 @@
 						{/if}
 					{/each}
 				{/if}
-				{#if toolDraft}
+				{#if isLast && loading}
+					<SilenceNotice
+						signature={`${message.content?.length ?? 0}:${message.updates?.length ?? 0}:${toolDraft?.bytes ?? 0}`}
+						active={isLast && loading}
+						bind:quiet={silent}
+					/>
+				{/if}
+				{#if toolDraft && !silent}
 					<!-- A call whose arguments are still streaming in: a long write never looks hung. -->
 					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="off">
 						{m["chat.tool_writing"]({

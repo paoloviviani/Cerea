@@ -789,13 +789,13 @@ describe("runMcpFlow stream idle limits and tool-call progress", () => {
 	type Step = { wait: number; delta: Record<string, unknown> };
 
 	/** One round whose chunks arrive after the given waits (fake clock). */
-	function slowRound(steps: Step[]) {
+	function slowRound(steps: Step[], finish = "tool_calls") {
 		return (async function* () {
 			for (const step of steps) {
 				await new Promise((resolve) => setTimeout(resolve, step.wait));
 				yield chunk({ delta: step.delta });
 			}
-			yield chunk({ delta: {}, finish_reason: "tool_calls" });
+			yield chunk({ delta: {}, finish_reason: finish });
 		})();
 	}
 	function scriptSlowFirstRound(steps: Step[]) {
@@ -804,6 +804,14 @@ describe("runMcpFlow stream idle limits and tool-call progress", () => {
 			next += 1;
 			if (next === 1) return slowRound(steps);
 			return streamFor({ content: "done" });
+		});
+	}
+	/** The first round is `steps` and ends with a plain answer, not a tool call. */
+	function scriptSlowAnswer(steps: Step[]) {
+		let next = 0;
+		mocks.create.mockImplementation(async () => {
+			next += 1;
+			return next === 1 ? slowRound(steps, "stop") : streamFor({ content: "done" });
 		});
 	}
 	const call = (args: string, extra: Record<string, unknown> = {}) => ({
@@ -878,39 +886,31 @@ describe("runMcpFlow stream idle limits and tool-call progress", () => {
 		expect(sizes.at(-1)).toBeGreaterThan(10 * 1024);
 	});
 
-	it("still stops a stream that is silent for the base limit when no tool call has started", async () => {
-		scriptSlowFirstRound([
-			{ wait: 0, delta: { content: "I will write the full file now." } },
-			{ wait: 6 * MIN, delta: { content: "late" } },
-		]);
-		const out = await runOnFakeClock(7 * MIN, 10_000);
+	it("lets a round that offered tools stay silent for 10 minutes (a server that sends nothing while a call is written)", async () => {
+		scriptSlowAnswer([{ wait: 10 * MIN, delta: { content: "hi" } }]);
+		const out = await runOnFakeClock(11 * MIN, 10_000);
+		expect("error" in out ? String(out.error) : "").toBe("");
+		expect(mocks.create.mock.calls[0][0].tools?.length).toBeGreaterThan(0);
+	});
+
+	it("stops a round that offered tools after 25 minutes of silence", async () => {
+		scriptSlowAnswer([{ wait: 25 * MIN, delta: { content: "hi" } }]);
+		const out = await runOnFakeClock(26 * MIN, 10_000);
 		expect("error" in out && (out.error as Error).name).toBe("StreamIdleError");
 	});
 
-	it("allows the tool-call limit once a call has a name, then stops at that limit", async () => {
-		// The serving stack holds the arguments back: the name, then 10 silent minutes.
-		scriptSlowFirstRound([
-			{ wait: 0, delta: opening("write_file") },
-			{ wait: 10 * MIN, delta: call('{"content":"all at once"}') },
-		]);
-		const ok = await runOnFakeClock(11 * MIN, 10_000);
-		expect("error" in ok ? String(ok.error) : "").toBe("");
-
-		mocks.create.mockReset();
-		scriptSlowFirstRound([
-			{ wait: 0, delta: opening("write_file") },
-			{ wait: 25 * MIN, delta: call("{}") },
-		]);
-		const stopped = await runOnFakeClock(26 * MIN, 10_000);
-		expect("error" in stopped && (stopped.error as Error).name).toBe("StreamIdleError");
-	});
-
-	it("keeps the base limit for a tool call that has no name yet", async () => {
-		scriptSlowFirstRound([
-			{ wait: 0, delta: call("{") },
-			{ wait: 6 * MIN, delta: call("}") },
-		]);
-		const out = await runOnFakeClock(7 * MIN, 10_000);
+	it("keeps the 5-minute base limit for a round without tools", async () => {
+		// The no-tools answer after a round that said nothing: no tools offered.
+		let next = 0;
+		mocks.create.mockImplementation(async () => {
+			next += 1;
+			if (next === 1)
+				return streamFor({ toolCalls: [{ id: "c1", name: "do_thing", arguments: "{}" }] });
+			if (next === 2) return streamFor({ reasoning: "I never say it." });
+			return slowRound([{ wait: 6 * MIN, delta: { content: "late" } }], "stop");
+		});
+		const out = await runOnFakeClock(8 * MIN, 10_000);
+		expect(mocks.create.mock.calls[2]?.[0].tools).toBeUndefined();
 		expect("error" in out && (out.error as Error).name).toBe("StreamIdleError");
 	});
 });

@@ -1220,8 +1220,12 @@ export async function* runMcpFlow({
 			// Once a tool call has a name the limit is the longer tool-call one: a model
 			// writing a whole file into one call may be held back by the serving stack until
 			// the call is complete.
+			// A round that offered tools gets the longer limit from its start: some servers
+			// (vLLM's Qwen4 tool parser, measured 2026-12-04) send no chunk at all, not even
+			// the call's name, while a call's arguments are generated.
+			const toolsOffered = (completionRequest.tools?.length ?? 0) > 0;
 			const roundIdleLimit = () =>
-				Object.values(toolCallState).some((s) => s.name)
+				toolsOffered || Object.values(toolCallState).some((s) => s.name)
 					? streamToolCallIdleTimeoutMs()
 					: streamIdleTimeoutMs();
 			for await (const chunk of withIdleTimeout(completionStream, {

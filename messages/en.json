@@ -1855,6 +1855,8 @@
 	"admin.slides.logo_invalid": "The logo must be a PNG, JPEG, WebP, GIF or SVG image under 300 kB.",
 	"admin.slides.saved": "Saved.",
 	"admin.slides.env_only": "This deployment stores configuration in the environment only: set CHAT_SLIDES_DEFAULTS there instead.",
+	"chat.silence.minutes": "Still working — no output for {n} min",
+	"chat.silence.seconds": "Still working — no output for {n} s",
 	"chat.slides.label": "Slides",
 	"chat.slides.prev": "Previous slide",
 	"chat.slides.next": "Next slide",
