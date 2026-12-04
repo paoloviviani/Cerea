@@ -26,10 +26,14 @@ func (s *sink) emit(ws string, paths []string, overflow bool) {
 }
 func (s *sink) next(t *testing.T) notice {
 	t.Helper()
+	return s.nextWithin(t, 3*time.Second)
+}
+func (s *sink) nextWithin(t *testing.T, d time.Duration) notice {
+	t.Helper()
 	select {
 	case n := <-s.ch:
 		return n
-	case <-time.After(3 * time.Second):
+	case <-time.After(d):
 		t.Fatal("no files.changed notice")
 		return notice{}
 	}
@@ -99,7 +103,9 @@ func TestWatchDebouncesABurstIntoOneNotice(t *testing.T) {
 	write(t, root, "src/a.txt", "1")
 	sk := newSink()
 	w := NewWatcher(New(nil), sk.emit)
-	w.deb = time.Second // a window far longer than the burst, so the test cannot race it
+	// The window is fixed from the first event, so a burst that outlasts it is two notices by design.
+	// 3 s is far longer than 21 small writes even on a loaded runner (1 s was not: CI split it once).
+	w.deb = 3 * time.Second
 	defer w.DropAll()
 	if _, err := w.Watch("ws1", root, "", []string{"src"}); err != nil {
 		t.Fatal(err)
@@ -108,11 +114,11 @@ func TestWatchDebouncesABurstIntoOneNotice(t *testing.T) {
 		write(t, root, "src/a.txt", string(rune('a'+i)))
 	}
 	write(t, root, "src/b.txt", "x")
-	n := sk.next(t)
+	n := sk.nextWithin(t, w.deb+3*time.Second)
 	if n.overflow || !reflect.DeepEqual(n.paths, []string{"src/a.txt", "src/b.txt"}) {
 		t.Fatalf("notice = %+v", n)
 	}
-	sk.none(t, 1500*time.Millisecond) // the burst was one notice, not twenty-one
+	sk.none(t, w.deb+500*time.Millisecond) // the burst was one notice, not twenty-one
 }
 
 func TestWatchAFileWatchesItsFolderAndRootIsDot(t *testing.T) {

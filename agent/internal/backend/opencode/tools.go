@@ -160,12 +160,20 @@ var galopinTools = []toolDef{
 // behind Code Mode), each execute relaying to the loopback server with the
 // call's session, call and message ids.
 const toolPluginJS = `// Written by galopin at every start; do not edit. Relays tool calls to galopin.
+// The relay token and the server password are for this process alone. Take the token, then remove both from
+// the environment, so a shell command the agent runs (bash tool, ! commands) does not inherit them and "env"
+// shows neither. opencode read the password when it started, before any plugin loaded. The token is kept in a
+// global in case this module is evaluated again in the same process.
+const tokenKey = Symbol.for("galopin.tool.token");
+const token = process.env.GALOPIN_TOOL_TOKEN || globalThis[tokenKey];
+if (token) globalThis[tokenKey] = token;
+delete process.env.GALOPIN_TOOL_TOKEN;
+delete process.env.OPENCODE_SERVER_PASSWORD;
 const defs = [
 %s];
 
 async function relay(def, input, context) {
   const url = process.env.GALOPIN_TOOL_URL;
-  const token = process.env.GALOPIN_TOOL_TOKEN;
   if (!url || !token) throw new Error("galopin's tool relay is not available");
   const res = await fetch(url, {
     method: "POST",

@@ -49,10 +49,10 @@ export function createEgressProxy(opts: EgressOptions) {
 	async function check(host: string, port: number, from: string | undefined) {
 		let decision: Decision = opts.policy.byName(host, port);
 		let address = "";
-		if (decision.allow) {
+		if (decision.allow || decision.viaRange) {
 			try {
 				address = await resolve(host);
-				decision = opts.policy.byAddress(decision, address);
+				decision = opts.policy.byAddress(decision, address, port);
 			} catch {
 				decision = { allow: false, reason: "does not resolve" };
 			}
@@ -190,8 +190,12 @@ export function createEgressProxy(opts: EgressOptions) {
 
 	server.on("connect", async (req, clientSocket, head) => {
 		clientSocket.on("error", () => clientSocket.destroy()); // see the upgrade handler
-		const fail = (status: number, text: string) => {
-			clientSocket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
+		const fail = (status: number, text: string, why?: string) => {
+			// The reason as a short body, so a client (ssh through nc, curl) can show why it was refused.
+			const body = why ? `egress proxy: ${why}\n` : "";
+			clientSocket.end(
+				`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+			);
 		};
 		if (open >= maxConnections) return fail(503, "Busy");
 		const m = /^(\[[0-9a-fA-F:]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? "");
@@ -199,7 +203,7 @@ export function createEgressProxy(opts: EgressOptions) {
 		const host = m[1].replace(/^\[|\]$/g, "");
 		const port = Number(m[2]);
 		const { decision, address } = await check(host, port, req.socket.remoteAddress);
-		if (!decision.allow) return fail(403, "Forbidden");
+		if (!decision.allow) return fail(403, "Forbidden", decision.reason);
 		if (clientSocket.destroyed) return; // gone while the name resolved: nothing to connect for
 		open++;
 		const upstream = net.connect({ host: address, port, timeout: connectTimeout });

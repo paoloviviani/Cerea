@@ -873,7 +873,8 @@
 								{:else}
 									<DropdownMenu.Item
 										class={MENU_ITEM}
-										disabled={!!cloudBusy}
+										disabled={!!cloudBusy || cloudEnv.creating}
+										title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
 										data-testid="cloud-menu-stop"
 										onSelect={() => void stopCloud(cloudEnv.id)}
 									>
@@ -891,7 +892,8 @@
 								</DropdownMenu.Item>
 								<DropdownMenu.Item
 									class={MENU_ITEM_DANGER}
-									disabled={!!cloudBusy}
+									disabled={!!cloudBusy || cloudEnv.creating}
+									title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
 									data-testid="cloud-menu-delete"
 									onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
 								>

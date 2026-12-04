@@ -39,6 +39,7 @@ export function createMockManager(): { server: Server; machines: Map<string, Moc
 		created_at: m.createdAt,
 		started_at: m.state === "running" ? m.createdAt : null,
 		enrolment_in_env: m.enrolmentInEnv,
+		creating: m.state === "running" && m.enrolmentInEnv,
 		idle_stop_minutes: 60,
 		idle_seconds: null,
 		limits: { memory_mb: 4096, cpus: 2, pids: 1024, disk_mb: 10240 },
@@ -144,6 +145,13 @@ export function createMockManager(): { server: Server; machines: Map<string, Moc
 		const m = machines.get(`${owner}/${pm[1]}`);
 		if (!m) return send(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!pm[2] && req.method === "GET") return send(200, view(m));
+		// as the real manager: no stop or delete while the machine still carries its enrolment code
+		if (
+			(pm[2] === "stop" || (!pm[2] && req.method === "DELETE")) &&
+			m.state === "running" &&
+			m.enrolmentInEnv
+		)
+			return send(409, { error: { code: "environment_busy", message: "still being created" } });
 		if (!pm[2] && req.method === "DELETE") {
 			machines.delete(`${owner}/${m.id}`);
 			return send(204);

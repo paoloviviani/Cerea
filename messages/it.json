@@ -48,6 +48,7 @@
 	"code.agent_rename.renaming": "Rinomina in corso…",
 	"code.agent_rename.title": "Rinomina sessione",
 	"code.cloud.badge": "Nel cloud",
+	"code.cloud.busy_reason": "Disponibile quando è pronto",
 	"code.cloud.card_label": "Ambiente cloud {name}",
 	"code.cloud.create": "Crea ambiente cloud",
 	"code.cloud.create_title": "Crea un computer nel cloud con un proprio agente di programmazione",

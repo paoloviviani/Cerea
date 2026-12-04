@@ -47,14 +47,32 @@ RUN set -eu; \
     test -d /opt/galopin-seed/galopin/browser/ms-playwright
 ENV PLAYWRIGHT_BROWSERS_PATH=
 
+# Reaching the internet from a cloud environment: its only route is the egress proxy (an allow-list), named by
+# HTTPS_PROXY. HTTP(S) tools follow it. ssh does not, so an ssh_config.d file sends ssh (and git over ssh)
+# through it with `cerea-ssh-proxy` (CONNECT, and a plain message when the proxy refuses). proxychains4 covers
+# other TCP tools that ignore the variables (the entrypoint writes its config for this machine's proxy;
+# static binaries are not intercepted). netcat-openbsd is there for `nc -X connect -x` by hand.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends proxychains4 netcat-openbsd \
+    && rm -rf /var/lib/apt/lists/*
+COPY packaging/hosted/cerea-ssh-proxy /usr/local/bin/cerea-ssh-proxy
+COPY packaging/hosted/cerea-egress.conf /etc/ssh/ssh_config.d/cerea-egress.conf
+RUN chmod 0755 /usr/local/bin/cerea-ssh-proxy \
+    && chmod 0644 /etc/ssh/ssh_config.d/cerea-egress.conf \
+    && grep -q '^Include /etc/ssh/ssh_config.d/' /etc/ssh/ssh_config
+
 COPY packaging/docker-hosted-entrypoint.sh /usr/local/bin/galopin-hosted-entrypoint
 RUN chmod 0755 /usr/local/bin/galopin-hosted-entrypoint
 
 # The home is the volume (mounted at /home/galopin); the workspaces live in it.
 USER galopin
 WORKDIR /home/galopin
+# SHELL: galopin's terminal starts $SHELL and falls back to /bin/sh, and nothing in a container sets
+# it (the user's login shell is bash, but a container has no login). Without it the panel's terminals
+# opened plain sh.
 ENV HOME=/home/galopin \
-    GALOPIN_HOSTED=1
+    GALOPIN_HOSTED=1 \
+    SHELL=/bin/bash
 
 LABEL org.opencontainers.image.title="galopin-hosted" \
       org.opencontainers.image.description="galopin and opencode with headless Chromium, for a cloud environment run by the sandbox manager"

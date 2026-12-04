@@ -466,7 +466,7 @@ Cloud environments have **their own switch, manager address and token**, indepen
 execution (`--sandbox`): you can have either, both, on this host or on another.
 
 ```sh
-./configure --cloud-environments local     # on this host (needs runsc); `on` is the old spelling
+./configure --cloud-environments local     # on this host (needs runsc and Docker 28 or newer); `on` is the old spelling
 ./configure --cloud-egress-allow registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com   # optional
 ./configure --cloud-egress-allow starter   # or: npm, PyPI and GitHub in one word (off unless you ask)
 docker compose up -d
@@ -543,11 +543,20 @@ What you decide, and what is fixed:
   execution only. If the daemon has no `runsc` (on the host that runs them), `./configure` leaves cloud environments off and the manager
   refuses to start one (`runsc_unavailable`).
 - **The network is one door.** The container's only network is an internal one with no route out, shared
-  with `sandbox-egress`, a deny-by-default proxy. It always allows Cerea and the gateway. Everything else is
+  with `sandbox-egress`, a deny-by-default proxy (and, [see below](#network-isolation), with nothing of the
+  host on it: Docker 28 or newer). It always allows Cerea and the gateway. Everything else is
   what you list in `SANDBOX_EGRESS_ALLOW` (`--cloud-egress-allow`, or `starter` for registry.npmjs.org,
   pypi.org, files.pythonhosted.org, github.com, codeload.github.com and objects.githubusercontent.com): package registries and git hosts. A host
   with no port allows 443 and 80; `*.example.org` allows subdomains; a listed name that resolves to a
-  private address is refused. Empty by default: the environment cannot install packages or clone until you
+  private address is refused. A whole public range is a CIDR entry: `203.0.113.0/25`,
+  `203.0.113.0/25:5432`, and for IPv6 `[2001:db8:1::]/48` or `[2001:db8:1::]/48:443` (the same port rule:
+  no port is 80 and 443, a port is that port only). A range is matched on the **resolved** address, so
+  an IP address and a name that resolves into it both pass. It must be public throughout (a private,
+  loopback, link-local, CGNAT, metadata, multicast or documentation block is refused), no wider than
+  /16 (IPv4) or /32 (IPv6), and written as its network address (`203.0.113.5/25` is an error that shows
+  the right one). `./configure` and `--check` refuse a bad range, and so does the proxy at start. With a
+  range listed the proxy resolves any name a machine asks for on that port (and no more than that), so
+  a name can reach your DNS resolver even when the proxy then refuses it. Empty by default: the environment cannot install packages or clone until you
   list the hosts. Each decision is logged (the destination, never a path). Anything you allow is a place the
   agent can send data to: keep the list short.
 - **Limits, per environment, yours.** `SANDBOX_MACHINE_MEMORY_MB` (4096), `_CPUS` (2), `_PIDS` (1024),
@@ -575,14 +584,84 @@ The images: `galopin-hosted` (published with each release, built on `galopin`) a
 manager, the socket proxy and the egress proxy, one image). The audit log (`/var/lib/sandbox/audit.jsonl`,
 one JSON line each) records every create, start, stop, delete and idle stop with the owner.
 
+### Network isolation
+
+A cloud environment cannot reach the host it runs on. Docker normally gives the host an address on every
+bridge network it creates (the first one of the subnet), so an "internal" network still lets a container
+connect to whatever the host listens on for all interfaces (an SSH server, a database). The machines network is
+created with Docker's `isolated` gateway mode (`com.docker.network.bridge.gateway_mode_ipv4`), which gives the
+bridge no IPv4 address of its own: a machine has no route to the host, and the egress proxy, which has a fixed
+address (`SANDBOX_EGRESS_IP`) on the same network, is the one thing it can reach.
+
+- **Docker 28.0 or newer is required** for cloud environments. `./configure` leaves them off, and
+  `./configure --check` reports an error, on an older Docker (an older daemon would ignore the option and leave
+  the host reachable). Code execution is not affected: its sandboxes have no network at all.
+- **`./configure --check` looks at the live network:** it must be internal, carry the option, and its bridge
+  must have no IPv4 address on the host.
+- **Upgrading an install that already has cloud environments.** Docker cannot change the options of a network
+  that exists, so the network has to be recreated once, and Docker refuses to remove a network while a
+  container is on it. Stop the running cloud environments (their volumes and files are kept; a user's **Start**
+  brings one back on the new network), remove the egress proxy's container (compose recreates it), and bring the
+  stack up:
+
+  ```sh
+  ./configure --check     # says whether the network needs this, and prints the commands with your network's name
+  docker rm -f $(docker ps -q --filter network=cerea_sandbox-machines --filter label=cerea.sandbox.kind=machine)
+  docker compose rm -sf sandbox-egress
+  docker compose up -d    # creates the network again, isolated, and starts the proxy on it
+  ./configure --check     # the network is isolated and its bridge has no address
+  ```
+
+  Do not run `docker compose up -d` first while a machine is still on the old network: compose stops the proxy,
+  fails to remove the network, and leaves the proxy in a state that needs the `rm -sf` above to recover. With no
+  cloud environment running the first command is not needed. The steps are safe to repeat.
+
+  (`cerea_sandbox-machines` is `COMPOSE_PROJECT_NAME` and `_sandbox-machines`; on a standalone host it is
+  `cerea-sandbox_sandbox-machines`, and the commands run in `kit/sandbox`.) Nothing relies on the gateway
+  address: the subnet's first address may now be given to a machine like any other.
+
+- An integration test (`sandbox/test/network.integration.test.ts`, in CI) brings the network up from the kit's
+  compose file and checks that a machine cannot connect to the host, on the old gateway address or on `docker0`,
+  while the proxy still tunnels an allowed host and refuses another.
+
+### Reaching services from a cloud environment
+
+A cloud environment has no route out except the egress proxy, so a service it needs has to be on the allow-list
+(`--cloud-egress-allow`, see above) **with its port** when that is not 443 or 80: `github.com:22` for git over
+SSH, `db.example.org:5432` for a database, or a whole range (`203.0.113.0/25:5432`). What works out of the box:
+
+- **HTTP and HTTPS tools** (curl, git over https, npm, pip, uv, gh, Node 24 with `NODE_USE_ENV_PROXY`) follow
+  `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (and the lowercase names), which every process of the environment
+  has: the agent's tools and commands, a terminal, a login shell. `NO_PROXY` is empty: everything goes through the
+  proxy.
+- **ssh, and git over ssh,** go through the proxy by themselves (`/etc/ssh/ssh_config.d/cerea-egress.conf`, a
+  `CONNECT` tunnel). A host that is not on the allow-list, or a port that is not, is refused and ssh says so:
+  `the egress proxy refused host:22: HTTP/1.1 403 Forbidden (egress proxy: not on the allow-list)`. A user's own
+  `~/.ssh/config` is read first, so `Host x` with `ProxyCommand none` bypasses it.
+- **Other TCP tools** (a database client, a dynamic binary you built) can run under **proxychains**:
+  `proxychains4 psql -h db.example.org ...`. Its configuration, `~/.proxychains/proxychains.conf`, is written
+  at every start for the environment's proxy (a file you wrote without the header it starts with is left
+  alone). Static binaries (Go programs, for example) ignore it: give those the proxy variables, or tunnel them
+  with `nc -X connect -x PROXY:PORT` as ssh does.
+- **No UDP and no ICMP:** `ping`, DNS lookups of arbitrary names and QUIC do not work. Names are resolved by the
+  proxy, not inside the environment.
+
 ### Using them: the Agents panel
 
 Where a user pairs a computer there is a second button, **Create cloud environment**. It shows only when
 cloud environments are on for that user (the operator's switch, the administrator's, and the gateway's
 `code_agents` capability), and at the limit it is disabled and says "You have 3 of 3 cloud environments".
 A new environment shows its progress (creating, starting, pairing, ready) and then appears as a computer.
-From its row's menu a user can **Stop**, **Start**, **Rename** and **Delete** it (Delete asks first:
-"Delete this cloud environment and everything in it? Its files cannot be recovered."). The row says whether it
+While it is being made, **Stop** and **Delete** are greyed out ("Available once it is ready"); the server
+refuses them too (409 `environment_busy`, from the chat and from the manager), so a second tab or an old page
+cannot interrupt the creation. If it never comes up, they work again after ten minutes (the life of the
+one-time code), and a failed environment can always be deleted. Once ready, a user can **Stop**, **Start**,
+**Rename** and **Delete** it from its row's menu (Delete asks first:
+"Delete this cloud environment and everything in it? Its files cannot be recovered."). A new environment comes with one workspace, **workspace**
+(`/home/galopin/workspace`, on the environment's volume), made once when galopin enrols; if a user deletes it,
+it is not made again. Terminals in the environment open **bash** (`SHELL=/bin/bash` in the image), not plain
+`sh`. Both apply to environments created after the update; an existing one gets bash after its container is
+recreated (Stop, then Start) and keeps having no default workspace. The row says whether it
 is running, stopped (by the user or after the idle time), starting, or failed with the reason, and how much of
 its disk it uses. A user whose background sign-in has run out is asked to sign in to Cerea again before
 creating one. When you switch cloud environments off, existing ones show as stopped, with a note; their
@@ -600,3 +679,6 @@ an id that is another user's is a 404, the same as an unknown one.
 | `POST /api/v2/code/cloud`                       | create (optional `name`): mint the code, start; 409 `limit` past the user's limit |
 | `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; stop, delete the volume, unpair                                   |
 | `POST /api/v2/code/cloud/:id/stop`, `…/start`   | stop (volume kept), start                                                         |
+
+Stop and delete answer 409 `environment_busy` while the environment is being created (`creating: true` in its
+view). The manager refuses them the same way, and its machine view carries `creating`.

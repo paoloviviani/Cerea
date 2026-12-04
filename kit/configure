@@ -2192,6 +2192,58 @@ CLOUD_EGRESS_STARTER = [
 ]
 
 
+EGRESS_RANGE_RE = re.compile(
+    r"^(?:(?P<v4>[0-9]{1,3}(?:\.[0-9]{1,3}){3})|\[(?P<v6>[0-9a-f:.]+)\])/(?P<prefix>[0-9]{1,3})(?::(?P<port>[0-9]{1,5}))?$",
+    re.IGNORECASE,
+)
+#: The same blocks as sandbox/src/egress-proxy/policy.ts: an operator range may not overlap any of them.
+EGRESS_NON_PUBLIC = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/16",
+    "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+    "::/128", "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2001:db8::/32",
+    "2002::/16", "3fff::/20", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+)]
+EGRESS_MIN_PREFIX = {4: 16, 6: 32}
+
+
+def egress_allow_problem(entry: str) -> str | None:
+    """Why this SANDBOX_EGRESS_ALLOW entry would stop the egress proxy from starting, or None.
+    Mirrors parseEntries in sandbox/src/egress-proxy/policy.ts: host, host:port, *.suffix, or a CIDR range."""
+    if "/" not in entry:
+        if EGRESS_ENTRY_RE.match(entry):
+            return None
+        return (
+            f"'{entry}' is not host, host:port, *.suffix or a range "
+            "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443, 203.0.113.0/25:5432)"
+        )
+    match = EGRESS_RANGE_RE.match(entry)
+    example = "a range like 198.51.100.0/25, 198.51.100.0/25:5432 or [2001:db8:1::]/48"
+    if not match:
+        return f"'{entry}' is not {example}"
+    if match["port"] is not None and not 1 <= int(match["port"]) <= 65535:
+        return f"'{entry}': bad port"
+    try:
+        address = ipaddress.ip_address(match["v4"] or match["v6"])
+    except ValueError:
+        return f"'{entry}' is not {example}"
+    if match["v6"] and address.version == 4:
+        return f"'{entry}': write an IPv4 range without brackets"
+    if int(match["prefix"]) > address.max_prefixlen:
+        return f"'{entry}': /{match['prefix']} is not a prefix length for IPv{address.version}"
+    prefix = int(match["prefix"])
+    network = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+    if network.network_address != address:
+        shown = f"[{network.network_address}]" if network.version == 6 else str(network.network_address)
+        return f"'{entry}': host bits are set, the network address is {shown}/{prefix}"
+    if prefix < EGRESS_MIN_PREFIX[network.version]:
+        return f"'{entry}': too wide (the shortest prefix allowed is /{EGRESS_MIN_PREFIX[network.version]} for IPv{network.version})"
+    if network.version == 6 and not network.subnet_of(ipaddress.ip_network("2000::/3")):
+        return f"'{entry}': not inside the public IPv6 range 2000::/3"
+    if any(network.version == b.version and network.overlaps(b) for b in EGRESS_NON_PUBLIC):
+        return f"'{entry}': overlaps a private, loopback, link-local, CGNAT, metadata, multicast or documentation block"
+    return None
+
+
 def parse_egress_allow(text: str) -> list:
     """--cloud-egress-allow's list: comma or space separated, `starter` expanded in place, each entry validated."""
     entries = []
@@ -2201,11 +2253,9 @@ def parse_egress_allow(text: str) -> list:
             if host and host not in entries:
                 entries.append(host)
     for entry in entries:
-        if not EGRESS_ENTRY_RE.match(entry):
-            raise ConfigError(
-                f"--cloud-egress-allow: '{entry}' is not host, host:port or *.suffix "
-                "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443)"
-            )
+        problem = egress_allow_problem(entry.lower())
+        if problem:
+            raise ConfigError(f"--cloud-egress-allow: {problem}")
     return entries
 
 
@@ -2228,7 +2278,100 @@ def machines_runtime_problem() -> str | None:
             "without it (no runc fallback exists, SANDBOX_ALLOW_RUNC does not apply to them). Install and "
             "register runsc (`runsc install`, then restart Docker; see docs/sandboxes.md)"
         )
+    version = docker_server_version()
+    if version is not None and version < MIN_DOCKER_MACHINES:
+        return (
+            f"Docker {version[0]}.{version[1]} is too old: cloud environments need Docker "
+            f"{MIN_DOCKER_MACHINES[0]}.{MIN_DOCKER_MACHINES[1]} or newer. Their network is created with the `isolated` "
+            "gateway mode (Docker 28+), the only thing that keeps a machine from reaching this host's own services "
+            "on the bridge address; an older Docker would ignore it. Upgrade Docker Engine"
+        )
     return None
+
+
+#: Cloud environments need the `isolated` bridge gateway mode (com.docker.network.bridge.gateway_mode_ipv4).
+MIN_DOCKER_MACHINES = (28, 0)
+MACHINES_ISOLATED_OPTION = "com.docker.network.bridge.gateway_mode_ipv4"
+
+
+def docker_server_version() -> tuple | None:
+    """(major, minor) of the Docker Engine here, or None when it cannot be told."""
+    proc = _run(["docker", "version", "--format", "{{.Server.Version}}"], timeout=30)
+    if not proc or proc.returncode != 0:
+        return None
+    match = re.match(r"^v?(\d+)\.(\d+)", proc.stdout.strip())
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def machines_network_probe(name: str) -> dict | None:
+    """The live cloud environments network, or None when Docker cannot be asked.
+    {"exists": False} when there is none; else its options, whether it is internal, the running machine
+    containers on it, and the bridge's IPv4 addresses (None when the interface cannot be read here)."""
+    proc = _run(["docker", "network", "inspect", "--format", "{{json .}}", name], timeout=30)
+    if proc is None:
+        return None
+    if proc.returncode != 0:
+        # "network X not found" (or "No such network: X" on older Docker) is an answer; anything else
+        # (daemon down, no permission) is not
+        said = (proc.stderr or "").lower()
+        return {"exists": False} if ("no such network" in said or "network" in said and "not found" in said) else None
+    try:
+        info = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    options = info.get("Options") or {}
+    machines = []
+    running = _run(["docker", "ps", "--filter", f"network={name}", "--filter", "label=cerea.sandbox.kind=machine",
+                    "--format", "{{.Names}}"], timeout=30)
+    if running and running.returncode == 0:
+        machines = running.stdout.split()
+    bridge = options.get("com.docker.network.bridge.name") or f"br-{str(info.get('Id', ''))[:12]}"
+    addresses = None
+    if Path("/sys/class/net", bridge).exists():
+        shown = _run(["ip", "-4", "-o", "addr", "show", "dev", bridge], timeout=10)
+        if shown is not None and shown.returncode == 0:
+            addresses = [line.split()[3] for line in shown.stdout.splitlines() if len(line.split()) > 3]
+    return {"exists": True, "options": options, "internal": bool(info.get("Internal")), "machines": machines,
+            "bridge": bridge, "addresses": addresses}
+
+
+def machines_network_report(name: str, report: Report) -> None:
+    """Is the live machines network the isolated one? A machine must not reach this host over the bridge."""
+    probe = machines_network_probe(name)
+    if probe is None:
+        report.notes.append(f"could not inspect the Docker network {name}: its isolation was not checked")
+        return
+    if not probe["exists"]:
+        report.notes.append(f"the machines network {name} does not exist yet: `docker compose up -d` creates it isolated")
+        return
+    if not probe["internal"]:
+        report.errors.append(f"the machines network {name} is not internal: a machine would have a route out around the egress proxy")
+    if probe["options"].get(MACHINES_ISOLATED_OPTION) != "isolated":
+        running = probe["machines"]
+        if running:
+            report.errors.append(
+                f"the machines network {name} predates network isolation (a machine can reach this host's own services "
+                f"on the bridge address) and {len(running)} cloud environment(s) run on it, so `docker compose up -d` cannot "
+                "recreate it. Stop them (the users' files are kept; Start brings each back), then recreate it: "
+                f"docker rm -f $(docker ps -q --filter network={name} --filter label=cerea.sandbox.kind=machine) "
+                "&& docker compose rm -sf sandbox-egress && docker compose up -d"
+            )
+        else:
+            report.errors.append(
+                f"the machines network {name} predates network isolation (a machine can reach this host's own services "
+                "on the bridge address). No cloud environment runs on it, so it can be recreated isolated (Docker cannot "
+                "change a network's options in place): docker compose rm -sf sandbox-egress && docker compose up -d"
+            )
+    elif probe["addresses"]:
+        report.errors.append(
+            f"the machines network {name} is isolated but its bridge {probe['bridge']} has the IPv4 address "
+            f"{', '.join(probe['addresses'])}: a machine can reach this host there. Recreate the network "
+            "(stop its machines, then docker compose rm -sf sandbox-egress && docker compose up -d)"
+        )
+    elif probe["addresses"] is None:
+        report.notes.append(f"machines network {name}: isolated; the bridge's addresses could not be read here")
+    else:
+        report.notes.append(f"machines network {name}: isolated, and its bridge {probe['bridge']} has no IPv4 address")
 
 
 def sandbox_runtime_problem(values: dict) -> str | None:
@@ -2725,10 +2868,9 @@ def check_values(values: dict, report: Report) -> None:
             )
         allow = values.get("SANDBOX_EGRESS_ALLOW", "")
         for entry in [e for e in re.split(r"[\s,]+", allow.strip()) if e]:
-            if not EGRESS_ENTRY_RE.match(entry):
-                report.errors.append(
-                    f"SANDBOX_EGRESS_ALLOW: '{entry}' is not host, host:port or *.suffix (the egress proxy would refuse to start)"
-                )
+            problem = egress_allow_problem(entry.lower())
+            if problem:
+                report.errors.append(f"SANDBOX_EGRESS_ALLOW: {problem} (the egress proxy would refuse to start)")
         report.notes.append(
             "cloud environments' egress: Cerea and the gateway"
             + (f" and {allow}" if allow.strip() else " only (SANDBOX_EGRESS_ALLOW is empty: no registry or git host is reachable)")
@@ -2999,6 +3141,7 @@ def check_host(values: dict, report: Report, *, root: Path, network: bool) -> No
             report.errors.append(f"cloud environments are local: {problem}")
         else:
             report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
+            machines_network_report(f"{values.get('COMPOSE_PROJECT_NAME') or 'cerea'}_sandbox-machines", report)
     version = compose_version()
     if version is None:
         report.errors.append("`docker compose` is not available here (Docker Engine with Compose v2)")
@@ -4029,7 +4172,7 @@ def build_sandbox_host(o: SandboxHostOpts, existing: dict, *, machines_problem: 
             )
         if machines_problem:
             if o.cloud_host:
-                raise ConfigError(f"--cloud-host needs the gVisor runtime: {machines_problem}")
+                raise ConfigError(f"--cloud-host cannot run on this host: {machines_problem}")
             notes.append(f"{machines_problem}\nleaving cloud environments off")
             values["SANDBOX_MACHINES_ENABLED"] = ""
         else:
@@ -4226,6 +4369,7 @@ def check_sandbox_host_values(values: dict, report: Report, *, root: Path, probe
                 report.errors.append(f"cloud environments are on: {problem}")
             else:
                 report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
+                machines_network_report(f"{values.get('COMPOSE_PROJECT_NAME') or 'cerea-sandbox'}_sandbox-machines", report)
         if exec_on:
             problem = sandbox_runtime_problem(values)
             if problem:
@@ -4438,7 +4582,8 @@ def parser() -> argparse.ArgumentParser:
                    help="--cloud-environments remote: read the manager's token from this environment variable")
     o.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
-                        "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); empty clears it. "
+                        "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); a whole public range "
+                        "is 198.51.100.0/25 or 198.51.100.0/25:5432 (IPv6: [2001:db8:1::]/48); empty clears it. "
                         "'starter' stands for a short list (" + ",".join(CLOUD_EGRESS_STARTER) + "), alone or "
                         "with other hosts. Default: none")
     o.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
@@ -4575,7 +4720,8 @@ def host_parser() -> argparse.ArgumentParser:
                         "this host reaches them (SANDBOX_EGRESS_ALWAYS; required when they are on)")
     w.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
-                        "(registry.npmjs.org,pypi.org,github.com); empty clears it. 'starter' stands for a short list ("
+                        "(registry.npmjs.org,pypi.org,github.com); a whole public range is 198.51.100.0/25 or "
+                        "198.51.100.0/25:5432 (IPv6: [2001:db8:1::]/48); empty clears it. 'starter' stands for a short list ("
                         + ",".join(CLOUD_EGRESS_STARTER) + "), alone or with other hosts. Default: none")
     w.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
                    help="cloud environments: how many one user may have (SANDBOX_MACHINES_PER_USER; default 3)")

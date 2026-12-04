@@ -425,8 +425,17 @@ jobs:
             [ "$(galopin version)" = "$WANT_GALOPIN" ]
             opencode --version; node -v; git --version; gh --version | head -1; uv --version
             [ "$(id -u)" = 1000 ]
+            # terminals start $SHELL: bash, not the sh fallback
+            [ "$SHELL" = /bin/bash ]
+            test -x /bin/bash
             test -d /opt/galopin-seed/galopin/browser/ms-playwright
-            node /opt/galopin-seed/galopin/browser/runtime/node_modules/playwright-core/cli.js --version'
+            node /opt/galopin-seed/galopin/browser/runtime/node_modules/playwright-core/cli.js --version
+            # reaching services from a cloud environment (C238): ssh goes through the egress proxy when one is set
+            command -v cerea-ssh-proxy proxychains4 nc >/dev/null
+            test -f /etc/ssh/ssh_config.d/cerea-egress.conf
+            [ -z "$(ssh -G example.org 2>/dev/null | grep -i ^proxycommand)" ]
+            HTTPS_PROXY=http://172.29.240.2:3128 ssh -G example.org 2>/dev/null | grep -qi "^proxycommand cerea-ssh-proxy %h %p"
+            cerea-ssh-proxy --active && exit 1 || true'
       - id: build
         uses: docker/build-push-action@v6
         with:

@@ -30,6 +30,8 @@ class Host(unittest.TestCase):
     """A scratch kit: compose.yaml and sandbox/ only, as a host that runs the sandbox alone has."""
 
     runtimes = {"runc", "runsc"}
+    docker_version = (29, 0)
+    network = {"exists": False}
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="sandbox-host-test-"))
@@ -40,6 +42,8 @@ class Host(unittest.TestCase):
             ("docker_runtimes", lambda: self.runtimes),
             ("compose_env_problem", lambda *a, **k: None),
             ("docker_network_subnets", lambda: []),
+            ("docker_server_version", lambda: self.docker_version),
+            ("machines_network_probe", lambda name: self.network),
             ("host_memory_mb", lambda: 32768),
         ):
             patcher = mock.patch.object(cfg, name, side_effect=value)
@@ -219,6 +223,13 @@ class CloudHost(Host):
         self.assertIn("runsc", err)
         self.assertFalse((self.sdir / ".env").exists())
 
+    def test_docker_before_28_is_refused(self):
+        self.docker_version = (27, 5)
+        code, _, err = self.run_cli("--cloud-host", "--cloud-egress-always", CHAT)
+        self.assertEqual(code, 2)
+        self.assertIn("Docker 28.0 or newer", err)
+        self.assertFalse((self.sdir / ".env").exists())
+
     def test_the_two_flags_are_the_same_mode(self):
         self.run_cli("--sandbox-host", "--cloud-host", "--cloud-egress-always", CHAT)
         self.assertEqual(self.env()["SANDBOX_EXEC_ENABLED"], "false")
@@ -310,6 +321,21 @@ class Check(Host):
             self.assertTrue(any("overlaps the Docker network other_default" in e for e in self.errors()))
         with mock.patch.object(cfg, "docker_network_subnets", return_value=[("cerea-sandbox_sandbox-machines", ipaddress.ip_network("172.29.240.0/24"))]):
             self.assertEqual([e for e in self.errors() if "overlaps" in e], [])
+
+    def test_check_refuses_docker_before_28_and_a_network_that_is_not_isolated(self):
+        self.make(SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALWAYS=CHAT)
+        self.assertEqual([e for e in self.errors() if "Docker" in e or "isolat" in e], [])
+        self.docker_version = (27, 9)
+        self.assertTrue(any("Docker 28.0 or newer" in e for e in self.errors()))
+        self.docker_version = (29, 0)
+        self.network = {"exists": True, "options": {}, "internal": True, "machines": [], "bridge": "br-x", "addresses": ["172.29.240.1/24"]}
+        self.assertTrue(any("predates network isolation" in e for e in self.errors()))
+        self.network = {"exists": True, "options": {cfg.MACHINES_ISOLATED_OPTION: "isolated"}, "internal": True,
+                        "machines": [], "bridge": "br-x", "addresses": []}
+        self.assertEqual([e for e in self.errors() if "isolat" in e], [])
+        # --offline probes nothing of this host
+        self.network = {"exists": True, "options": {}, "internal": True, "machines": [], "bridge": "br-x", "addresses": None}
+        self.assertEqual([e for e in self.check(probe_host=False).errors if "isolation" in e], [])
 
     def test_machine_limits_beyond_the_host_warn(self):
         self.make(SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALWAYS=CHAT, SANDBOX_MACHINES_MAX="20", SANDBOX_MACHINE_MEMORY_MB="4096")

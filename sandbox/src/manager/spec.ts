@@ -109,6 +109,8 @@ export const MACHINE_ENV_NAMES = [
 	"HTTPS_PROXY",
 	"http_proxy",
 	"https_proxy",
+	"ALL_PROXY",
+	"all_proxy",
 	"NO_PROXY",
 	"no_proxy",
 	"NODE_USE_ENV_PROXY",
@@ -147,6 +149,9 @@ export function machineContainerSpec(
 		`HTTPS_PROXY=${proxy}`,
 		`http_proxy=${proxy}`,
 		`https_proxy=${proxy}`,
+		// Tools that read only ALL_PROXY (curl for other schemes, some package managers, python's requests).
+		`ALL_PROXY=${proxy}`,
+		`all_proxy=${proxy}`,
 		"NO_PROXY=",
 		"no_proxy=",
 		// Node 24 reads the proxy variables only when asked: opencode and node tools then follow them.
