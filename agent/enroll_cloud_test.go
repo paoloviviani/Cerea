@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"galopin/internal/workspaces"
 )
 
 // fakeCerea is the three endpoints a cloud enrolment touches: the one-time exchange, the token
@@ -72,6 +74,7 @@ func cloudArgs(f *fakeCerea, creds string) []string {
 func TestCloudEnrollTradesTheCodeForACredentialWithNoIdPToken(t *testing.T) {
 	f := newFakeCerea(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GALOPIN_ENROL_CODE", f.code)
 	creds := filepath.Join(t.TempDir(), "credentials.json")
 	if err := runCloudEnroll(cloudArgs(f, creds)); err != nil {
@@ -106,9 +109,57 @@ func TestCloudEnrollTradesTheCodeForACredentialWithNoIdPToken(t *testing.T) {
 
 // The guard: the code leaves this process's environment as soon as it is read, so the agent and
 // the tools it spawns never inherit it.
+func TestCloudEnrollCreatesTheDefaultWorkspaceOnceOnTheVolume(t *testing.T) {
+	f := newFakeCerea(t)
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("GALOPIN_ENROL_CODE", f.code)
+	creds := filepath.Join(t.TempDir(), "credentials.json")
+	if err := runCloudEnroll(cloudArgs(f, creds)); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "workspace")
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("%s: %v", dir, err)
+	}
+	stateDir := filepath.Dir(creds)
+	reg, err := workspaces.Load(filepath.Join(stateDir, "workspaces.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := reg.List(true)
+	resolved, _ := filepath.EvalSymlinks(dir)
+	if len(list) != 1 || list[0].Name != "workspace" || list[0].Path != resolved || list[0].Archived {
+		t.Fatalf("workspaces = %+v, want one named workspace at %s", list, resolved)
+	}
+	// A repeat (a restart, a second call) neither duplicates it ...
+	if err := createDefaultWorkspace(creds, nil); err != nil {
+		t.Fatal(err)
+	}
+	if reg, _ = workspaces.Load(filepath.Join(stateDir, "workspaces.json")); len(reg.List(true)) != 1 {
+		t.Fatalf("a repeat made a second workspace: %+v", reg.List(true))
+	}
+	// ... nor brings it back once the user has removed it.
+	if err := os.WriteFile(filepath.Join(stateDir, "workspaces.json"), []byte("[]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := createDefaultWorkspace(creds, nil); err != nil {
+		t.Fatal(err)
+	}
+	reg, _ = workspaces.Load(filepath.Join(stateDir, "workspaces.json"))
+	if _, err := os.Stat(dir); !os.IsNotExist(err) || len(reg.List(true)) != 0 {
+		t.Errorf("the default workspace came back after the user removed it")
+	}
+}
+
 func TestCloudEnrollRemovesTheCodeFromTheEnvironment(t *testing.T) {
 	f := newFakeCerea(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GALOPIN_ENROL_CODE", f.code)
 	creds := filepath.Join(t.TempDir(), "credentials.json")
 	if err := runCloudEnroll(cloudArgs(f, creds)); err != nil {
@@ -130,6 +181,7 @@ func TestCloudEnrollRemovesTheCodeFromTheEnvironment(t *testing.T) {
 func TestCloudEnrollCodeIsSingleUseAndAWrongOneWritesNothing(t *testing.T) {
 	f := newFakeCerea(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GALOPIN_ENROL_CODE", f.code)
 	creds := filepath.Join(t.TempDir(), "credentials.json")
 	if err := runCloudEnroll(cloudArgs(f, creds)); err != nil {
@@ -149,6 +201,7 @@ func TestCloudEnrollCodeIsSingleUseAndAWrongOneWritesNothing(t *testing.T) {
 
 func TestCloudEnrollRefusesAnInsecureCereaAddress(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	for _, bad := range []string{"http://cerea.example.org", "http://8.8.8.8:3000", "ftp://x", "", "cerea.example.org"} {
 		t.Setenv("GALOPIN_ENROL_CODE", "cenrol_"+strings.Repeat("b", 43))
 		err := runCloudEnroll([]string{"--cerea", bad, "--creds", filepath.Join(t.TempDir(), "c.json")})
@@ -169,6 +222,7 @@ func TestCloudEnrollRefusesAnInsecureCereaAddress(t *testing.T) {
 func TestCloudEnrollNeedsACodeAndRefusesToReplaceAnEnrolment(t *testing.T) {
 	f := newFakeCerea(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GALOPIN_ENROL_CODE", "")
 	creds := filepath.Join(t.TempDir(), "credentials.json")
 	if err := runCloudEnroll(cloudArgs(f, creds)); err == nil || !strings.Contains(err.Error(), "no enrolment code") {

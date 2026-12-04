@@ -30,6 +30,13 @@ const URL_RE = /^https?:\/\/[A-Za-z0-9.:\-[\]]{1,200}(\/[A-Za-z0-9._~\-/]{0,100}
 
 export type MachineState = "running" | "stopped";
 
+/**
+ * How long a freshly made machine counts as still being created: the life of its one-time
+ * enrolment code (Cerea's ENROLMENT_TTL_MS). Past it, a machine that never enrolled can be
+ * stopped or deleted again, so a failed creation is never trapped.
+ */
+export const CREATING_WINDOW_MS = 10 * 60_000;
+
 export interface MachineEnv {
 	id: string;
 	owner: string;
@@ -374,6 +381,35 @@ export class MachineManager {
 		env.enrolmentInEnv = false;
 	}
 
+	/**
+	 * True while the machine is being created: its container still carries the enrolment code (galopin
+	 * has not enrolled, or `settle` has not swapped the container yet) and the code is still valid.
+	 * A container that exited by itself is stopped by `sync` first, so it is never "creating".
+	 */
+	private async creating(env: MachineEnv): Promise<boolean> {
+		await this.sync(env);
+		return this.isCreating(env);
+	}
+
+	private isCreating(env: MachineEnv): boolean {
+		return (
+			env.state === "running" &&
+			env.enrolmentInEnv &&
+			env.startedAt !== null &&
+			this.now() - env.startedAt < CREATING_WINDOW_MS
+		);
+	}
+
+	private async refuseWhileCreating(env: MachineEnv): Promise<void> {
+		if (await this.creating(env)) {
+			throw new HttpError(
+				409,
+				"environment_busy",
+				"the hosted machine is still being created: available once it is ready"
+			);
+		}
+	}
+
 	async stop(
 		owner: string,
 		id: string,
@@ -381,6 +417,9 @@ export class MachineManager {
 		actor = "service"
 	): Promise<MachineEnv> {
 		const env = this.get(owner, id);
+		await this.refuseWhileCreating(env);
+		// checked after the await above, with nothing awaited before `busy` is set: a settle that
+		// began meanwhile is seen here, never overlapped
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		env.busy = true;
 		try {
@@ -477,6 +516,9 @@ export class MachineManager {
 	/** Removes the container and the volume: nothing of the environment is left. */
 	async delete(owner: string, id: string, actor = "service"): Promise<void> {
 		const env = this.get(owner, id);
+		await this.refuseWhileCreating(env);
+		// checked after the await above, with nothing awaited before `busy` is set: a settle that
+		// began meanwhile is seen here, never overlapped
 		if (env.busy) throw new HttpError(409, "busy", "the hosted machine is changing state");
 		env.busy = true;
 		try {
@@ -695,6 +737,9 @@ export class MachineManager {
 			created_at: new Date(env.createdAt).toISOString(),
 			started_at: env.startedAt === null ? null : new Date(env.startedAt).toISOString(),
 			enrolment_in_env: env.settling ? true : env.enrolmentInEnv,
+			// Stop and delete are refused (409 environment_busy) while this is true, so Cerea can say
+			// so before it takes anything away.
+			creating: env.settling ? true : this.isCreating(env),
 			idle_stop_minutes: m.idleMinutes,
 			idle_seconds: age === null ? null : Math.round(age),
 			limits: { memory_mb: m.memoryMb, cpus: m.cpus, pids: m.pids, disk_mb: m.diskMb },

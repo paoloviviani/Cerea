@@ -68,6 +68,7 @@ function env(over: Partial<EnvironmentView> = {}): EnvironmentView {
 		slot: 1,
 		name: "Cloud environment",
 		state: "ready",
+		creating: false,
 		note: null,
 		stopped: null,
 		deviceId: "d-cloud",
@@ -416,6 +417,42 @@ describe("an environment without a machine row", () => {
 			.toHaveAttribute("data-step", "starting");
 		await screen.getByRole("button", { name: "Delete cloud environment" }).click();
 		await expect.element(screen.getByTestId("cloud-delete-confirm")).toBeVisible();
+	});
+});
+
+describe("Stop and Delete while an environment is being created (C235)", () => {
+	it("are disabled with the reason as tooltip (the button's accessible description) while it is creating, and make no request", async () => {
+		server({}, [env({ state: "starting", creating: true, deviceId: null })]);
+		const screen = mount([laptop()]);
+		await expect.element(screen.getByTestId("cloud-card")).toBeVisible();
+		for (const name of ["Stop", "Delete cloud environment"]) {
+			const b = screen.getByRole("button", { name });
+			await expect.element(b).toBeDisabled();
+			await expect.element(b).toHaveAttribute("title", "Available once it is ready");
+		}
+		expect(api.stopEnvironment).not.toHaveBeenCalled();
+		expect(api.deleteEnvironment).not.toHaveBeenCalled();
+	});
+
+	it("are enabled again for one that has been starting past the creation window (never trapped)", async () => {
+		server({}, [env({ state: "starting", creating: false, deviceId: null })]);
+		const screen = mount([laptop()]);
+		await expect.element(screen.getByTestId("cloud-card")).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+		await expect
+			.element(screen.getByRole("button", { name: "Delete cloud environment" }))
+			.toBeEnabled();
+	});
+
+	it("a failed environment can be deleted", async () => {
+		server({}, [
+			env({ state: "failed", creating: false, error: "boom", deviceId: null, machine: null }),
+		]);
+		const screen = mount([laptop()]);
+		await expect.element(screen.getByTestId("cloud-card")).toBeVisible();
+		await expect
+			.element(screen.getByRole("button", { name: "Delete cloud environment" }))
+			.toBeEnabled();
 	});
 });
 

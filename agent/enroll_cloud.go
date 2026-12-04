@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"galopin/internal/fsutil"
+	"galopin/internal/workspaces"
 )
 
 const cloudEnrollUsage = `galopin cloud-enroll — enroll a hosted environment with the one-time code Cerea minted for it.
@@ -205,4 +208,42 @@ func redeemCloudCode(ctx context.Context, cerea, code string) (*cloudGrant, erro
 		return nil, fmt.Errorf("Cerea's answer is missing fields")
 	}
 	return &grant, nil
+}
+
+// defaultWorkspaceName and defaultWorkspaceDir are the one workspace a new cloud environment starts
+// with: a directory named "workspace" in the home, which is the environment's volume (the root file
+// system is read-only; /tmp and /run are memory). The panel needs a workspace to open a session in.
+const (
+	defaultWorkspaceName   = "workspace"
+	defaultWorkspaceMarker = "default-workspace-created"
+)
+
+// createDefaultWorkspace makes the environment's first workspace, once. It runs at the end of
+// cloud-enroll (the one moment that happens exactly once per environment: a second enrolment is
+// refused while credentials.json exists) and leaves a marker beside the credentials, so a workspace
+// the user later deletes or renames is never brought back and a repeat never makes a second one.
+// A failure is reported and does not fail the enrolment: the credential is already saved, and the
+// user can add a workspace by hand.
+func createDefaultWorkspace(credsPath string, roots []string) error {
+	stateDir := filepath.Dir(credsPath)
+	marker := filepath.Join(stateDir, defaultWorkspaceMarker)
+	if fileExists(marker) {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, defaultWorkspaceName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	reg, err := workspaces.Load(filepath.Join(stateDir, "workspaces.json"))
+	if err != nil {
+		return err
+	}
+	if _, err := reg.Create(defaultWorkspaceName, dir, roots); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(marker, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 }

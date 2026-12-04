@@ -129,8 +129,43 @@ test("create, pair, stop, start, rename, idle stop, limit and delete", async ({
 		expect(refused.status()).toBe(409);
 		expect((await refused.json()).error.code).toBe("limit");
 
-		// delete one card behind its inline confirmation: cancel first, then confirm
+		// creating: Stop and Delete are greyed out with the reason, and the server refuses them too
 		const cards = page.getByTestId("cloud-card");
+		await expect(cards).toHaveCount(2);
+		for (const name of ["Stop", "Delete cloud environment"]) {
+			const b = cards.first().getByRole("button", { name });
+			await expect(b).toBeDisabled();
+			await expect(b).toHaveAttribute("title", "Available once it is ready");
+		}
+		const creating = await db
+			.collection("cloudEnvironments")
+			.find({ userId, name: { $ne: "Research box" } })
+			.toArray();
+		for (const c of creating) {
+			const base = `${E2E_APP_BASE}/api/v2/code/cloud/${c._id.toHexString()}`;
+			for (const res of [
+				await page.request.post(`${base}/stop`),
+				await page.request.delete(base),
+			]) {
+				expect(res.status()).toBe(409);
+				expect((await res.json()).error.code).toBe("environment_busy");
+			}
+		}
+		expect(await db.collection("cloudEnvironments").countDocuments({ userId })).toBe(3);
+		// once ready they work: the containers are swapped and the creation window is over
+		for (const c of creating) {
+			await control("settle", { owner: userId.toHexString(), id: c._id.toHexString() });
+			await db
+				.collection("cloudEnvironments")
+				.updateOne({ _id: c._id }, { $set: { startedAt: new Date(Date.now() - 11 * 60_000) } });
+		}
+		await expect(
+			cards.first().getByRole("button", { name: "Delete cloud environment" })
+		).toBeEnabled({
+			timeout: 20_000,
+		});
+
+		// delete one card behind its inline confirmation: cancel first, then confirm
 		await cards.first().getByRole("button", { name: "Delete cloud environment" }).click();
 		await expect(
 			page.getByText(

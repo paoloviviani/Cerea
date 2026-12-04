@@ -5,6 +5,12 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Fix: Stop and Delete while a cloud environment is being created (C235).** Both were offered while the environment was still being made; Delete could take the one-time credential away from a galopin that had just enrolled, and Stop dropped the container that was enrolling. They are now greyed out ("Available once it is ready") until it is ready, and the server and the sandbox manager refuse them with 409 `environment_busy`, so a second tab or an old page cannot race the creation. A creation that never comes up can be stopped and deleted after ten minutes, and a failed one is always deletable. **On the server:** update the sandbox manager with the chat (one release); an older manager only gives the generic `busy` refusal.
+- **A new cloud environment starts with a workspace.** One workspace, `workspace` (`/home/galopin/workspace`, on the environment's volume), is created when galopin enrols, once: it is not made again after a restart, and not brought back if the user deletes it. Applies to environments created after the update; existing ones are not changed.
+- **Terminals in a cloud environment open bash, not plain sh.** The `galopin-hosted` image sets `SHELL=/bin/bash`; its smoke test checks it. Applies to environments created after the update; an existing one gets bash after its container is recreated (Stop, then Start, or Restart to update).
+
 ## v0.71.0 — 2026-12-03
 
 Pins: Cerea `0.71.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.35.0`, opencode `2.4.4`, goose `1.61.1`.
