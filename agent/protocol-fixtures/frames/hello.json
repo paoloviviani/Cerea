@@ -63,7 +63,8 @@
 				"delegateProfiles": true,
 				"mcp": true,
 				"relayedCoordination": true,
-				"sessionChanges": true
+				"sessionChanges": true,
+				"secretRules": true
 			},
 			"mode": "agent"
 		},

@@ -23,7 +23,9 @@ const body = z.object({
 	decisionModelId: z.string().trim().max(200).nullable(),
 	threshold: z.number(),
 	instructions: z.string().max(INSTRUCTIONS_MAX + 200),
-	perClass: z.record(z.enum(PERMISSION_CLASSES), z.enum(["run", "reviewer", "you"])).optional(),
+	perClass: z
+		.record(z.enum(PERMISSION_CLASSES), z.enum(["run", "reviewer", "you", "rules"]))
+		.optional(),
 });
 
 async function view(userId: import("mongodb").ObjectId, token: string | undefined) {

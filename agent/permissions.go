@@ -55,7 +55,7 @@ func (mc *machine) rootState(rh backend.RuleHost, sessionID string) decide.State
 	st := decide.State{Mode: rh.PermissionMode(root), Exceptions: rh.Exceptions(root)}
 	if ah, ok := mc.back.(backend.AutoHost); ok {
 		if m, auto := ah.AutoClasses(root); auto {
-			st.Auto, st.AutoRun = true, decide.AutoRunSet(m)
+			st.Auto, st.AutoRun, st.SecretRules = true, decide.AutoRunSet(m), decide.AutoSecretRules(m)
 		}
 	}
 	return st
@@ -910,9 +910,10 @@ func evalExisting(p string) (string, error) {
 }
 
 // sanitizeAutoClasses reads an Auto map from the wire, failing closed: only a
-// known class whose word is exactly "run" or "ask" is kept (secrets and loop
-// are kept as "ask": they never run); anything else, a map of the wrong
-// shape included, is a class that asks.
+// known class whose word is exactly "run" or "ask" is kept (secrets and loop are
+// kept as "ask": they never run), and "rules" (Secret rules) for the outside
+// class only; anything else, an unknown word or a map of the wrong shape
+// included, is a class that asks.
 func sanitizeAutoClasses(raw json.RawMessage) map[string]string {
 	out := map[string]string{}
 	var m map[string]any
@@ -924,7 +925,10 @@ func sanitizeAutoClasses(raw json.RawMessage) map[string]string {
 		if err != nil {
 			continue
 		}
-		if w, _ := v.(string); w == decide.AutoRun && c != decide.ClassSecrets && c != decide.ClassLoop {
+		w, _ := v.(string)
+		if w == decide.AutoRules && c == decide.ClassOutside {
+			out[string(c)] = decide.AutoRules // Secret rules: the outside-access class only
+		} else if w == decide.AutoRun && c != decide.ClassSecrets && c != decide.ClassLoop {
 			out[string(c)] = decide.AutoRun
 		} else {
 			out[string(c)] = decide.AutoAsk

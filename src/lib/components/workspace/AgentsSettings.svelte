@@ -18,6 +18,7 @@
 		PER_CLASS_DEFAULTS,
 		THRESHOLD_MAX,
 		THRESHOLD_MIN,
+		SECRET_RULES_CLASS,
 		type ReviewAnswerer,
 	} from "$lib/types/AgentReview";
 	import { className } from "$lib/utils/autoApproval";
@@ -176,9 +177,17 @@
 			? m["workspace.agents.row.run"]()
 			: who === "reviewer"
 				? m["workspace.agents.row.reviewer"]()
-				: m["workspace.agents.row.you"]();
-	/** Credential paths always raise a card, so "runs" is not offered for secrets. */
-	const offered = (c: PermissionClass) => (c === "secrets" ? ANSWERS.slice(1) : ANSWERS);
+				: who === "rules"
+					? m["workspace.agents.row.rules"]()
+					: m["workspace.agents.row.you"]();
+	/** Credential paths always raise a card, so "runs" is not offered for secrets. Secret rules is
+	 * the outside-access row's fourth value (between Runs and Reviewer, the cautious end last). */
+	const offered = (c: PermissionClass): ReviewAnswerer[] =>
+		c === "secrets"
+			? ANSWERS.slice(1)
+			: c === SECRET_RULES_CLASS
+				? ["run", "rules", "reviewer", "you"]
+				: ANSWERS;
 
 	const INPUT =
 		"rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800";
@@ -371,6 +380,14 @@
 													</label>
 												{/each}
 											</div>
+											{#if c === SECRET_RULES_CLASS}
+												<p
+													class="mt-1 text-xs text-gray-600 dark:text-gray-400"
+													data-testid="agents-row-outside-rules-help"
+												>
+													{m["workspace.agents.row.rules_help"]()}
+												</p>
+											{/if}
 											{#if noDecisionModel && perClass[c] === "reviewer"}
 												<p
 													class="mt-1 text-xs text-amber-700 dark:text-amber-400"

@@ -622,6 +622,10 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 		"mcp": false,
 		// session.changes (PROTOCOL.md §6): what the agent changed in a turn.
 		"sessionChanges": true,
+		// Secret rules (PROTOCOL.md §6, C175): this build reads the word "rules" for
+		// the outside class of an Auto map. An older galopin reads any unknown word
+		// as "ask", so Cerea sends "rules" only where this is true.
+		"secretRules": true,
 	}}
 	return h
 }

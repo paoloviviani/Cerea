@@ -6,8 +6,14 @@
 import type { PermissionClass } from "$lib/types/machineProtocol";
 
 /** What happens to a class in Auto (ADR 0109 amendment): it runs with no card, a decision-model
- * reviewer answers the card, or the user does. */
-export type ReviewAnswerer = "run" | "reviewer" | "you";
+ * reviewer answers the card, or the user does. `rules` (Secret rules, C175, ADR 0107 amendment) is
+ * a fourth value of the outside-access row only: everything runs, reading any file included, and a
+ * card (the user's) comes only when a secret would leave the computer. The row set to anything
+ * else does not apply those rules. */
+export type ReviewAnswerer = "run" | "reviewer" | "you" | "rules";
+
+/** The one class that accepts `rules`. */
+export const SECRET_RULES_CLASS: PermissionClass = "outside";
 
 export const THRESHOLD_MIN = 0.5;
 export const THRESHOLD_MAX = 0.99;
@@ -16,13 +22,14 @@ export const INSTRUCTIONS_MAX = 2000;
 export const MAX_PER_HOUR_DEFAULT = 300;
 export const MAX_PER_HOUR_MAX = 10_000;
 
-/** ADR 0109 amendment: edits, web, agents and tools run; commands and outside access go to the
- * reviewer; secrets come to the user; loop is fixed to the user. */
+/** ADR 0109 amendment: edits, web, agents and tools run; commands go to the reviewer; secrets come
+ * to the user; loop is fixed to the user. Outside access starts on Secret rules (C175; it was the
+ * reviewer): a user's saved choice always wins over this starting value. */
 export const PER_CLASS_DEFAULTS: Record<PermissionClass, ReviewAnswerer> = {
 	edit: "run",
 	command: "reviewer",
 	web: "run",
-	outside: "reviewer",
+	outside: "rules",
 	secrets: "you",
 	agents: "run",
 	tools: "run",

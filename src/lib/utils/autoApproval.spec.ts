@@ -23,19 +23,19 @@ describe("whether a reviewer answers", () => {
 });
 
 describe("the rows of a session on Auto (no machine limits)", () => {
-	it("by the user's default rows: edits, web, agents and tools run; commands and outside access are reviewed; secrets and loops come to you", () => {
+	it("by the user's default rows: edits, web, agents and tools run; commands are reviewed and outside access follows the secret rules; secrets and loops come to you", () => {
 		expect(outcomes()).toMatchObject({
 			edit: "run",
 			web: "run",
 			agents: "run",
 			tools: "run",
 			command: "reviewed",
-			outside: "reviewed",
+			outside: "rules",
 			secrets: "you",
 			loop: "you",
 		});
 		expect(expectationLine("studio-laptop", classRows(reviewer))).toBe(
-			"Auto on studio-laptop: edits, web, agents and tools run · commands and outside access are reviewed · secrets and loops come to you"
+			"Auto on studio-laptop: edits, web, agents and tools run · secret rules for outside access · commands are reviewed · secrets and loops come to you"
 		);
 	});
 
@@ -45,6 +45,27 @@ describe("the rows of a session on Auto (no machine limits)", () => {
 			perClass: { ...PER_CLASS_DEFAULTS, command: "you" as const, outside: "run" as const },
 		};
 		expect(outcomes(setup)).toMatchObject({ command: "you", outside: "run" });
+	});
+
+	it("the outside row set to Secret rules runs, and never to the reviewer even when it is available or not", () => {
+		for (const setup of [
+			reviewer,
+			{ ...reviewer, reviewerAvailable: false },
+			{ ...reviewer, neverReview: true },
+		]) {
+			expect(classRows(setup).find((r) => r.class === "outside")).toMatchObject({
+				outcome: "rules",
+				reason: "row",
+			});
+		}
+	});
+
+	it("Secret rules is the outside row's value only: on another row it is a card for you", () => {
+		const setup = {
+			...reviewer,
+			perClass: { ...PER_CLASS_DEFAULTS, command: "rules" as const },
+		};
+		expect(outcomes(setup)).toMatchObject({ command: "you" });
 	});
 
 	it("with no reviewer for the deployment or the device, a reviewer row falls back to you, never to run", () => {

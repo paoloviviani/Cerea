@@ -8,7 +8,7 @@ import type { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import { autoClassesFor } from "$lib/server/agentReview";
-import { isMachineOnline, MachineLink } from "$lib/server/code/machines";
+import { autoClassesForMachine, isMachineOnline, MachineLink } from "$lib/server/code/machines";
 
 export interface ResendDeps {
 	devices: (userId: ObjectId) => Promise<string[]>;
@@ -33,9 +33,11 @@ export async function resendAutoMap(
 	let updated = 0;
 	try {
 		const map = await autoClassesFor(userId);
-		const wanted = JSON.stringify(map);
 		for (const deviceId of await deps.devices(userId)) {
 			if (!deps.online(deviceId)) continue;
+			// "rules" (Secret rules) only reaches a galopin that reads it (autoClassesForMachine).
+			const deviceMap = autoClassesForMachine(deviceId, map) ?? map;
+			const wanted = JSON.stringify(deviceMap);
 			try {
 				const link = deps.link(deviceId);
 				const { sessions } = await link.sessionList();
@@ -46,7 +48,7 @@ export async function resendAutoMap(
 					await link.sessionSetPermissionMode({
 						sessionId: s.id,
 						mode: "ask",
-						autoClasses: map,
+						autoClasses: deviceMap,
 					});
 					updated += 1;
 				}

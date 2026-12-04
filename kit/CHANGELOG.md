@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Auto: a fourth choice, Secret rules, on the outside access row (C175).** In Workspace → Agents → "On Auto, per kind of action", the outside access row now reads **Runs · Secret rules · Reviewer · You**, and Secret rules is where it starts for users who never saved the screen (before, Reviewer; a saved choice is kept). With Secret rules, reading or editing any file runs, `.env` files and credential stores (`~/.ssh`, `~/.aws`, gcloud, kube) included, and a card comes to you only when a secret would leave the computer: a command that sends out and names a `.env` or credential file, sends a folder holding a real `.env`, or carries a secret's value. A variable or `$(…)` counts only where it could be a file being sent, so `git push origin $BRANCH`, `gh pr view $n` and `curl https://x/$id` run. **Choosing Reviewer, You or Runs on that row overrides these rules** and behaves as before. Known limits are in the /code panel page ("Secret rules"): a script or `python -c` that reads and sends a file, `npm publish` or `docker build` of a folder with a `.env`, `ssh -i ~/.ssh/key host` (asks), and a symlink swapped after the check. **On computers:** update galopin; an older galopin does not know the choice and every outside card comes to you until it is updated.
+
 ## v0.72.0 — 2026-12-04
 
 Pins: Cerea `0.72.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.0`, opencode `2.4.4`, goose `1.61.1`.

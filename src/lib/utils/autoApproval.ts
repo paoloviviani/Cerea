@@ -6,11 +6,12 @@
  * card). Allow never asks: that floor belongs to Ask and Auto.
  */
 import { m } from "$lib/paraglide/messages";
-import type { ReviewAnswerer } from "$lib/types/AgentReview";
+import { SECRET_RULES_CLASS, type ReviewAnswerer } from "$lib/types/AgentReview";
 import { PERMISSION_CLASSES, type PermissionClass } from "$lib/types/machineProtocol";
 
-/** What happens to a class. */
-export type ClassOutcome = "run" | "reviewed" | "you";
+/** What happens to a class. `rules` is Secret rules (outside access only): it runs, and asks the
+ * user only when a secret would leave the computer. */
+export type ClassOutcome = "run" | "reviewed" | "you" | "rules";
 /** Why: the user's row, the fixed floor, or the reviewer being off for the deployment / device. */
 export type ClassReason = "row" | "floor" | "device" | "deployment";
 
@@ -51,6 +52,9 @@ export function classRows(setup: AutoSetup): ClassRow[] {
 			return { class: c, outcome: "you", reason: "floor" };
 		}
 		if (row === "run") return { class: c, outcome: "run", reason: "row" };
+		if (row === "rules" && c === SECRET_RULES_CLASS) {
+			return { class: c, outcome: "rules", reason: "row" };
+		}
 		if (row === "reviewer") {
 			if (!setup.reviewerAvailable) return { class: c, outcome: "you", reason: "deployment" };
 			if (setup.neverReview) return { class: c, outcome: "you", reason: "device" };
@@ -87,6 +91,7 @@ export function expectationLine(machineName: string, rows: ClassRow[]): string {
 		if (g) parts.push(text(g));
 	};
 	push("run", (classes) => m["code.auto.line.run"]({ classes }));
+	push("rules", (classes) => m["code.auto.line.rules"]({ classes }));
 	push("reviewed", (classes) => m["code.auto.line.reviewed"]({ classes }));
 	push("you", (classes) => m["code.auto.line.you"]({ classes }));
 	return `${m["code.auto.line.head_auto"]({ machine: machineName })} ${parts.join(" · ")}`;
@@ -108,6 +113,7 @@ export function reasonText(row: ClassRow): string {
 export function outcomeText(row: ClassRow): string {
 	return {
 		run: m["code.auto.outcome.run"],
+		rules: m["code.auto.outcome.rules"],
 		reviewed: m["code.auto.outcome.reviewed"],
 		you: m["code.auto.outcome.you"],
 	}[row.outcome]();

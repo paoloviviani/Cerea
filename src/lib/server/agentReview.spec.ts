@@ -73,7 +73,7 @@ describe("a user's settings", () => {
 			edit: "run",
 			command: "reviewer",
 			web: "run",
-			outside: "reviewer",
+			outside: "rules",
 			secrets: "you",
 			agents: "run",
 			tools: "run",
@@ -83,6 +83,43 @@ describe("a user's settings", () => {
 		expect(s.maxPerHourPerMachine).toBe(300);
 		// Nothing to copy: nothing is stored by a read.
 		expect(await collections.agentReviewUserSettings.countDocuments({})).toBe(0);
+	});
+
+	it("Secret rules is the starting value of outside access; a saved choice always wins", async () => {
+		// never saved: the starting value
+		expect((await getUserReviewSettings(user)).perClass.outside).toBe("rules");
+		// saved with another value: kept, whatever the starting value is
+		for (const v of ["reviewer", "you", "run"] as const) {
+			await saveUserReviewSettings(user, { perClass: { outside: v } });
+			expect((await getUserReviewSettings(user)).perClass.outside).toBe(v);
+		}
+		// a document stored before the value existed (it carries "reviewer") keeps "reviewer"
+		const old = new ObjectId();
+		await collections.agentReviewUserSettings.insertOne({
+			userId: old,
+			perClass: { ...PER_CLASS_DEFAULTS, outside: "reviewer" },
+		} as never);
+		expect((await getUserReviewSettings(old)).perClass.outside).toBe("reviewer");
+		// and a save that names other rows only does not reset a chosen outside row to the default
+		await saveUserReviewSettings(user, { perClass: { outside: "you" } });
+		expect((await getUserReviewSettings(user)).perClass.outside).toBe("you");
+	});
+
+	it("accepts rules for outside access only: refused when saved on another row, ignored when stored there", async () => {
+		await saveUserReviewSettings(user, { perClass: { outside: "rules" } });
+		expect((await getUserReviewSettings(user)).perClass.outside).toBe("rules");
+		await expect(
+			saveUserReviewSettings(user, { perClass: { command: "rules" } })
+		).rejects.toBeInstanceOf(SettingsInvalid);
+		const other = new ObjectId();
+		await collections.agentReviewUserSettings.insertOne({
+			userId: other,
+			perClass: { command: "rules", outside: "rules" },
+		} as never);
+		expect((await getUserReviewSettings(other)).perClass).toMatchObject({
+			command: PER_CLASS_DEFAULTS.command,
+			outside: "rules",
+		});
 	});
 
 	it("keep what is saved, per user, and fill the rest from the defaults", async () => {
@@ -201,12 +238,18 @@ describe("the Auto map", () => {
 			edit: "run",
 			command: "ask",
 			web: "run",
-			outside: "ask",
+			outside: "rules",
 			secrets: "ask",
 			agents: "run",
 			tools: "run",
 			loop: "ask",
 		});
+		// Secret rules is sent as such; the three other values as before
+		expect(autoClassMap({ ...PER_CLASS_DEFAULTS, outside: "run" }).outside).toBe("run");
+		expect(autoClassMap({ ...PER_CLASS_DEFAULTS, outside: "reviewer" }).outside).toBe("ask");
+		expect(autoClassMap({ ...PER_CLASS_DEFAULTS, outside: "you" }).outside).toBe("ask");
+		// ... and never for another class
+		expect(autoClassMap({ ...PER_CLASS_DEFAULTS, command: "rules" }).command).toBe("ask");
 		expect(autoClassMap({ ...PER_CLASS_DEFAULTS, edit: "reviewer", web: "you" })).toMatchObject({
 			edit: "ask",
 			web: "ask",

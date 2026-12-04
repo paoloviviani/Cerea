@@ -173,6 +173,10 @@ export interface Machine {
 		 * git snapshots. Absent (an older galopin): the review falls back to
 		 * `session.diff`'s uncommitted changes, and says to update galopin. */
 		sessionChanges?: boolean;
+		/** The Auto map's `outside` class accepts the word `rules` (Secret rules, C175).
+		 * Absent (an older galopin): it reads any word but `run` as `ask`, so Cerea sends
+		 * `ask` for that row instead and the user answers every outside card. */
+		secretRules?: boolean;
 	};
 }
 
@@ -225,8 +229,10 @@ export const PERMISSION_MODES: readonly PermissionMode[] = ["deny", "ask", "allo
 export type PermissionStep = "deny" | "ask" | "auto" | "allow";
 export const PERMISSION_STEPS: readonly PermissionStep[] = ["deny", "ask", "auto", "allow"];
 
-/** One class of an Auto session: `run` needs no card, `ask` raises one (Cerea routes it). */
-export type AutoClassWord = "run" | "ask";
+/** One class of an Auto session: `run` needs no card, `ask` raises one (Cerea routes it).
+ * `rules` is Secret rules (C175) and exists for the `outside` class only: a card only when a
+ * secret would leave the computer; every other request on that class runs. */
+export type AutoClassWord = "run" | "ask" | "rules";
 /** The per-class map Cerea sends with the word `ask` (`session.setPermissionMode`'s
  * `autoClasses`; its presence is Auto). Read back as `Session.autoClasses`. */
 export type AutoClasses = Partial<Record<PermissionClass, AutoClassWord>>;

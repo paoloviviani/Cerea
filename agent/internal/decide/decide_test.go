@@ -437,3 +437,9 @@ func autoAll() State {
 	return State{Mode: permrules.Ask, Auto: true, AutoRun: AutoRunSet(map[string]string{
 		"edit": "run", "command": "run", "web": "run", "outside": "run", "agents": "run", "tools": "run"})}
 }
+
+// autoRules is autoAll with the outside-access row on Secret rules (C175).
+func autoRules() State {
+	return State{Mode: permrules.Ask, Auto: true, SecretRules: true, AutoRun: AutoRunSet(map[string]string{
+		"edit": "run", "command": "run", "web": "run", "outside": "rules", "agents": "run", "tools": "run"})}
+}

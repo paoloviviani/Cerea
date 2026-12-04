@@ -73,9 +73,11 @@ interface Harness {
 function harness(overSettings: Partial<AgentReviewSettings> = {}): Harness {
 	const settings: AgentReviewSettings = {
 		...defaultSettings(),
-		// Every kind reaches the reviewer here (the user's defaults let edits, web, agents and tools run).
+		// Every kind reaches the reviewer here (the user's defaults let edits, web, agents and tools run,
+		// and send outside access to Secret rules).
 		perClass: {
 			...defaultSettings().perClass,
+			outside: "reviewer",
 			edit: "reviewer",
 			web: "reviewer",
 			agents: "reviewer",
@@ -159,6 +161,16 @@ describe("routing: only Auto (ask with its map), on a reviewer row, on a machine
 			undefined,
 		],
 		["row says you", (h) => (h.settings.perClass.command = "you"), undefined],
+		[
+			// C175: a card on this row is a secret leaving (galopin's own check) or a machine that does
+			// not read the word; either way it is the user's, never the model's
+			"outside row says Secret rules",
+			(h) => {
+				h.settings.perClass.outside = "rules";
+				h.state.autoClasses = { outside: "ask" };
+			},
+			ask({ cls: "outside", tool: "read", patterns: ["/home/dev/.ssh/id_ed25519"] }),
+		],
 		["device opted out", (h) => (h.state.optedOut = true), undefined],
 		["reviewer off", (h) => (h.settings.enabled = false), undefined],
 		["no model chosen", (h) => (h.settings.decisionModelId = null), undefined],
