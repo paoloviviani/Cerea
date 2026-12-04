@@ -31,10 +31,7 @@
 	let { open, onOpenChange, label, children }: Props = $props();
 </script>
 
-<!-- Not modal: a modal menu locks the page's pointer events while it is open and gives them back
-     when it closes. A row that disappears while its menu is open (Delete on a cloud environment)
-     must never be able to leave that lock behind, with the whole interface unclickable (C239). -->
-<DropdownMenu.Root {open} {onOpenChange} modal={false}>
+<DropdownMenu.Root {open} {onOpenChange}>
 	<DropdownMenu.Trigger
 		class="nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 data-[state=open]:bg-gray-100 dark:hover:bg-gray-700 dark:data-[state=open]:bg-gray-700"
 		title={label}
