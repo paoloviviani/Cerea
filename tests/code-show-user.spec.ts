@@ -287,22 +287,17 @@ test.describe("an agent shows the user a page", () => {
 	test("a page shown live by a running turn gets its card", async ({ page, db, session }) => {
 		const { machine, sessionId, deviceId } = await open(page, db, session.sessionId);
 		serveFiles(machine, { text: REPORT, revision: "rev-1" });
+		// The first stream request of a page load is aborted and retried (the view
+		// remounts), and a `session.sync` the aborted one made does not mean a
+		// subscription is up. A stream *response* does: the bridge answers only after
+		// it subscribed and read the snapshot. Push the live events after that one.
+		const live = page.waitForResponse(
+			(r) => r.url().includes(`/agents/${sessionId}/stream`) && r.status() === 200
+		);
 		await page.goto(`${E2E_APP_BASE}/code?device=${deviceId}&agent=${sessionId}`);
-		await expect(page.getByText("Quarterly report")).toHaveCount(0);
-		// The bridge subscribes right after the snapshot read: push once it has.
-		await expect
-			.poll(() => machine.opLog.filter((o) => o.op === "session.sync").length)
-			.toBeGreaterThan(0);
+		await live;
 		await expect(page.getByText("Ready when you are")).toBeVisible();
 
-		// What the machine has done is also in the snapshot a (re)connecting stream
-		// reads, as on a real galopin: Cerea may take the part from either, and the
-		// test does not depend on which subscription was up first.
-		const turn = transcript();
-		machine.model.transcripts.set(sessionId, {
-			...turn,
-			messages: [{ message: turn.messages[1].message, parts: [showPart("msg_a1")] }],
-		});
 		machine.pushEvent(sessionId, {
 			kind: "message",
 			message: { id: "msg_a9", role: "assistant", createdAt: new Date().toISOString() },
