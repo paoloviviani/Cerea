@@ -8,6 +8,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 ## Unreleased
 
 - **Review pane: a Hunks / Side by side switch (C231).** A wide review pane (for instance after Expand) used to show a file side by side *instead of* its hunks, which hid the per-hunk Keep / Revert and **Ask about this**. It now opens as **Hunks**, with a **Hunks / Side by side** switch for the file; the choice is kept for the browser session. Narrow panes and phones are unchanged (hunks, no switch); **Keep** and **Revert** on the whole file are in both views.
+- **Fix: Find and Go to line did nothing visible in the file viewer, and the toolbar scrolled away.** The go-to-line prompt opened at the very end of the file, out of sight, and the search panel was left behind when the file was scrolled. The toolbar (Find, Go to line, Compare, Edit, Save) now stays at the top of the Files pane while you scroll, in view and edit mode and on a phone, and both panels open in view. Go to line has a clearer icon (numbered lines).
 
 ## v0.71.0 — 2026-12-03
 
