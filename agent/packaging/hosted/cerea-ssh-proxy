@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""ssh's ProxyCommand for a Cerea cloud environment: a TCP connection through the egress proxy (CONNECT).
+
+  cerea-ssh-proxy HOST PORT     connect to HOST:PORT through the proxy in HTTPS_PROXY (or ALL_PROXY), then
+                                relay stdin and stdout over it
+  cerea-ssh-proxy --active      exit 0 when a proxy is set (the ssh config uses it, so no proxy means no
+                                ProxyCommand and ssh connects directly)
+
+A refusal by the proxy ends with one plain line on stderr saying what was refused and why, instead of the
+"Connection closed by UNKNOWN port 65535" ssh would print.
+"""
+import os
+import select
+import socket
+import sys
+from urllib.parse import urlsplit
+
+NAMES = ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+
+
+def proxy_address():
+    for name in NAMES:
+        value = os.environ.get(name, "").strip()
+        if value:
+            parts = urlsplit(value if "://" in value else "http://" + value)
+            if parts.scheme in ("http", "https") and parts.hostname:
+                return parts.hostname, parts.port or 3128
+    return None
+
+
+def fail(message):
+    sys.stderr.write(f"cerea-ssh-proxy: {message}\n")
+    sys.exit(1)
+
+
+def main(argv):
+    proxy = proxy_address()
+    if argv[1:] == ["--active"]:
+        return 0 if proxy else 1
+    if len(argv) != 3:
+        fail("usage: cerea-ssh-proxy HOST PORT")
+    host, port = argv[1], argv[2]
+    if proxy is None:
+        fail("no proxy is set (HTTPS_PROXY)")
+    target = f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
+    try:
+        sock = socket.create_connection(proxy, timeout=15)
+    except OSError as err:
+        fail(f"cannot reach the egress proxy {proxy[0]}:{proxy[1]}: {err.strerror or err}")
+    sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+    reply = b""
+    while b"\r\n\r\n" not in reply and len(reply) < 16384:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        reply += chunk
+    head, _, rest = reply.partition(b"\r\n\r\n")
+    lines = head.decode("latin-1").split("\r\n")
+    status = lines[0].split(" ", 2)
+    if len(status) < 2 or status[1] != "200":
+        why = rest.decode("utf-8", "replace").strip()
+        fail(
+            f"the egress proxy refused {target}: {lines[0] or 'no answer'}"
+            + (f" ({why})" if why else "")
+            + ". Only hosts on the allow-list are reachable from a cloud environment: ask the administrator to add it"
+        )
+    sock.settimeout(None)
+    if rest:
+        os.write(1, rest)
+    stdin = sys.stdin.fileno()
+    open_in = True
+    while True:
+        wait = [sock] + ([stdin] if open_in else [])
+        ready, _, _ = select.select(wait, [], [])
+        if sock in ready:
+            data = sock.recv(65536)
+            if not data:
+                return 0
+            os.write(1, data)
+        if open_in and stdin in ready:
+            data = os.read(stdin, 65536)
+            if not data:
+                open_in = False
+                sock.shutdown(socket.SHUT_WR)
+            else:
+                sock.sendall(data)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
