@@ -15,6 +15,13 @@ vi.mock("$lib/server/config", async (importOriginal) => {
 
 import { collections, ready } from "$lib/server/database";
 import { PERMISSION_CLASSES } from "$lib/types/machineProtocol";
+import {
+	DEFAULT_INSTRUCTIONS,
+	LEGACY_DEFAULT_INSTRUCTIONS,
+	isDefaultPolicy,
+	shownPolicy,
+	storedPolicy,
+} from "$lib/server/review/policyText";
 import { PER_CLASS_DEFAULTS, SUMMARY_MAX } from "$lib/types/AgentReview";
 import {
 	appendReviewLog,
@@ -120,6 +127,31 @@ describe("a user's settings", () => {
 			command: PER_CLASS_DEFAULTS.command,
 			outside: "rules",
 		});
+	});
+
+	it("store the default policy as no custom policy, so the user follows future defaults", async () => {
+		await saveUserReviewSettings(user, { instructions: `  ${DEFAULT_INSTRUCTIONS}\n` });
+		expect((await getUserReviewSettings(user)).instructions).toBe("");
+		await saveUserReviewSettings(user, { instructions: "Be strict." });
+		expect((await getUserReviewSettings(user)).instructions).toBe("Be strict.");
+		// Reset to default: the box sends the default text again
+		await saveUserReviewSettings(user, { instructions: DEFAULT_INSTRUCTIONS });
+		expect((await getUserReviewSettings(user)).instructions).toBe("");
+		await saveUserReviewSettings(user, { instructions: "" });
+		expect((await getUserReviewSettings(user)).instructions).toBe("");
+	});
+
+	it("keep the legacy default meaning 'use the default', on save and on read", async () => {
+		await saveUserReviewSettings(user, { instructions: LEGACY_DEFAULT_INSTRUCTIONS });
+		expect((await getUserReviewSettings(user)).instructions).toBe("");
+		await collections.agentReviewUserSettings.updateOne(
+			{ userId: user },
+			{ $set: { instructions: LEGACY_DEFAULT_INSTRUCTIONS } }
+		);
+		expect((await getUserReviewSettings(user)).instructions).toBe("");
+		// the legacy text with an addition is the user's own policy
+		await saveUserReviewSettings(user, { instructions: `${LEGACY_DEFAULT_INSTRUCTIONS} Plus.` });
+		expect((await getUserReviewSettings(user)).instructions).toContain("Plus.");
 	});
 
 	it("keep what is saved, per user, and fill the rest from the defaults", async () => {
@@ -346,5 +378,17 @@ describe("the device opt-out", () => {
 		await collections.codeDevices.updateOne({ _id: id }, { $set: { neverReview: false } });
 		expect(await deviceOptedOut(owner, id.toString())).toBe(false);
 		await collections.codeDevices.deleteOne({ _id: id });
+	});
+});
+
+describe("the policy text helpers", () => {
+	it("round-trip: what the box shows and what is stored agree", () => {
+		expect(shownPolicy("")).toBe(DEFAULT_INSTRUCTIONS);
+		expect(shownPolicy(LEGACY_DEFAULT_INSTRUCTIONS)).toBe(DEFAULT_INSTRUCTIONS);
+		expect(shownPolicy("Mine.")).toBe("Mine.");
+		expect(storedPolicy(shownPolicy(""))).toBe("");
+		expect(storedPolicy(shownPolicy("Mine."))).toBe("Mine.");
+		expect(isDefaultPolicy("  ")).toBe(true);
+		expect(isDefaultPolicy(`${DEFAULT_INSTRUCTIONS} x`)).toBe(false);
 	});
 });

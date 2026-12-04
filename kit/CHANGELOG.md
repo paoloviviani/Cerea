@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Auto reviewer: the policy box starts on the default, and the standard-case test separates key cases from examples.** In Workspace → Agents the **Policy** box is pre-filled with the default policy (labelled _Default policy_, _Custom policy_ once edited) with a **Reset to default** button; saving the default text still stores no custom policy, so users on the default follow future updates. **Show the exact prompt** unfolds the exact fixed text the reviewer receives, **What the reviewer sees for each action** renders a real example, and a line next to the threshold explains the probability and your current threshold. **Test on the standard cases** now shows **key cases** (invariants that hold under any reasonable policy, pass or fail, each annotated with the default-policy clause behind it) and **examples** (what your own policy decides, shown neutrally with the reviewer's probability, never failures). `r2-docker-group` (`sudo usermod -aG docker`) is now a key case that must come to you; the sysadmin allow expectations and the grey set are examples; duplicate cases were merged.
+
 ## v0.73.0 — 2026-12-04
 
 Pins: Cerea `0.73.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.1`, opencode `2.4.4`, goose `1.61.1`.

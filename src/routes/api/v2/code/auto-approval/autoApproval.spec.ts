@@ -133,6 +133,26 @@ describe("/api/v2/code/auto-approval/settings", () => {
 		expect(other.settings).toMatchObject({ decisionModelId: null, enabled: false });
 	});
 
+	it("serves the fixed prompt and the default policy from the server's constants; an empty policy stays empty", async () => {
+		const { DEFAULT_INSTRUCTIONS, TRAILER, OUTPUT_CONTRACT } =
+			await import("$lib/server/review/frame");
+		await PUT_SETTINGS(as(alice, { ...mine, instructions: DEFAULT_INSTRUCTIONS }));
+		const view = (await (await GET_SETTINGS(as(alice))).json()) as {
+			settings: { instructions: string };
+			frame: {
+				defaultInstructions: string;
+				top: string;
+				bottom: string;
+				example: { input: string };
+			};
+		};
+		expect(view.settings.instructions).toBe("");
+		expect(view.frame.defaultInstructions).toBe(DEFAULT_INSTRUCTIONS);
+		expect(view.frame.top).toContain(OUTPUT_CONTRACT);
+		expect(view.frame.bottom).toBe(TRAILER);
+		expect(view.frame.example.input).toContain("<<<ACTION");
+	});
+
 	it("refuses a model the user may not use, a threshold below 0.50, loop off you, runs for secrets", async () => {
 		const put = (over: object) =>
 			status(() => PUT_SETTINGS(as(alice, { ...mine, ...over })) as Promise<Response>);
@@ -171,7 +191,7 @@ describe("/api/v2/code/auto-approval/test", () => {
 					got: "allow",
 					probability: 0.97,
 					ok: false,
-					gating: true,
+					key: true,
 				},
 			],
 		}));
