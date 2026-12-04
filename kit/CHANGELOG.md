@@ -17,6 +17,11 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **Fix: deleting a cloud environment whose chat is open (C239).** The pane kept showing that chat, with a composer that talked to nothing. The pane now leaves the chat of a computer that is gone from the list (empty state, address back to /code). The page-wide freeze reported with it did not reproduce in the test browser; if it recurs, tell us what was on screen.
 - **A new cloud environment starts with a workspace.** One workspace, `workspace` (`/home/galopin/workspace`, on the environment's volume), is created when galopin enrols, once: it is not made again after a restart, and not brought back if the user deletes it. Applies to environments created after the update; existing ones are not changed.
 - **Terminals in a cloud environment open bash, not plain sh.** The `galopin-hosted` image sets `SHELL=/bin/bash`; its smoke test checks it. Applies to environments created after the update; an existing one gets bash after its container is recreated (Stop, then Start, or Restart to update).
+- **Fix: OCR readers that cannot select pages (Eden OCR) are read whole, once.** `doc_extract` sent a page selection to every
+  remote OCR model; a reader that bills the whole document and refuses `pages` answered 400. The chat now reads the reader's
+  `ocr.page_selection` from its model card (absent reads as true), asks such a reader for the whole document once and keeps
+  every page, and retries once without pages if the gateway still answers `pages_not_supported`. Needs the Pystino release that
+  advertises it; older gateways behave as before.
 
 ## v0.71.0 — 2026-12-03
 

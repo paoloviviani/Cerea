@@ -344,6 +344,12 @@ interface ModelCard {
 	/** This deployment's own infrastructure (the local extractor), per
 	 * Pystino's `?include=ocr`. Absent on an older gateway. */
 	local?: boolean;
+	/**
+	 * Pystino's OCR card (`?include=ocr`): `page_selection: false` is a reader that reads and bills the
+	 * whole document and refuses a `pages` selection (Eden OCR). Absent or null (an older gateway, a
+	 * card without it) reads as true, as it always has.
+	 */
+	ocr?: { page_selection?: boolean | null } | null;
 }
 
 export interface Extracted {
@@ -458,6 +464,8 @@ export interface ExtractionFailure {
 	status: number;
 	/** A privacy rule refused the read: a policy, not a technical failure. */
 	withheld?: WithheldByPrivacy;
+	/** The reader refused the `pages` selection by name (`pages_not_supported`). */
+	pagesNotSupported?: boolean;
 }
 
 /**
@@ -489,7 +497,12 @@ export async function readerSelectsPages(
 ): Promise<boolean> {
 	if (mime !== "application/pdf") return false;
 	if (directOcrBaseUrl()) return true;
-	return model !== null && !(await isLocalReader(token, model));
+	if (model === null) return false;
+	const card = await readerCard(token, model);
+	if (card?.local === true) return false;
+	// A reader that says it takes no selection is sent the whole document; the pages it returns are
+	// all kept (`doc_extract`'s cache), so a later range of the same file is served from there.
+	return card?.ocr?.page_selection !== false;
 }
 
 /**
@@ -709,6 +722,8 @@ export async function extractDocument(options: {
 	};
 }
 
+const warnedNoPageSelection = new Set<string>();
+
 async function extractDocumentTraced(
 	options: Parameters<typeof extractDocument>[0],
 	trace: { model?: string; fallback: boolean; pagesSelected?: boolean }
@@ -805,15 +820,29 @@ async function extractDocumentTraced(
 			? options.pages
 			: undefined;
 	if (selection) trace.pagesSelected = true;
-	const first = await extractViaGateway({
+	const imagePages = wantsPages && (await isLocalReader(token, model)) ? pdfImagePageLimit() : 0;
+	let first = await extractViaGateway({
 		bytes,
 		mime,
 		filename,
 		token,
 		model,
 		pages: selection,
-		imagePages: wantsPages && (await isLocalReader(token, model)) ? pdfImagePageLimit() : 0,
+		imagePages,
 	});
+	if (!first.ok && first.pagesNotSupported && selection) {
+		// A stale card (or none): the gateway named the reason, so this is the one retry that is
+		// justified. The whole document, once; the caller keeps every page it returns.
+		if (!warnedNoPageSelection.has(model)) {
+			warnedNoPageSelection.add(model);
+			logger.warn(
+				{ model },
+				"document_extraction_pages_not_supported: the reader refused a page selection, reading the whole document"
+			);
+		}
+		trace.pagesSelected = false;
+		first = await extractViaGateway({ bytes, mime, filename, token, model, imagePages });
+	}
 	if (first.ok || mime !== "application/pdf" || first.kind === "no-credential") return first;
 	// A privacy rule withheld it: the local reader must not get a turn, that
 	// would read exactly what the policy refused.
@@ -864,15 +893,20 @@ function closedToYou(first: ExtractionFailure, why: string): ExtractionFailure {
 	};
 }
 
-/** Whether `model` is this deployment's own reader (the gateway's `local: true`). */
-async function isLocalReader(token: string, model: string): Promise<boolean> {
+/** The gateway's card for a reader model, or undefined when it cannot be listed or is not there. */
+async function readerCard(token: string, model: string): Promise<ModelCard | undefined> {
 	try {
 		const answer = await gateway.get<{ data: ModelCard[] }>(token, "models?include=ocr");
-		return answer.data.some((card) => card.id === model && card.local === true);
+		return answer.data.find((card) => card.id === model);
 	} catch (err) {
 		logger.warn({ err }, "document_extraction_unavailable: could not list models");
-		return false;
+		return undefined;
 	}
+}
+
+/** Whether `model` is this deployment's own reader (the gateway's `local: true`). */
+async function isLocalReader(token: string, model: string): Promise<boolean> {
+	return (await readerCard(token, model))?.local === true;
 }
 
 /** An image goes as `image_url`, any other document as `document_url` (the OCR API's two shapes). */
@@ -1037,7 +1071,15 @@ async function extractViaGateway(options: {
 			},
 			"document_extraction_failed: the attachment is stored without text"
 		);
-		return { ok: false, kind, status, reason };
+		return {
+			ok: false,
+			kind,
+			status,
+			reason,
+			...(pages?.length && err instanceof GatewayCallFailed && err.code === "pages_not_supported"
+				? { pagesNotSupported: true }
+				: {}),
+		};
 	}
 }
 
