@@ -652,8 +652,16 @@ Where a user pairs a computer there is a second button, **Create cloud environme
 cloud environments are on for that user (the operator's switch, the administrator's, and the gateway's
 `code_agents` capability), and at the limit it is disabled and says "You have 3 of 3 cloud environments".
 A new environment shows its progress (creating, starting, pairing, ready) and then appears as a computer.
-From its row's menu a user can **Stop**, **Start**, **Rename** and **Delete** it (Delete asks first:
-"Delete this cloud environment and everything in it? Its files cannot be recovered."). The row says whether it
+While it is being made, **Stop** and **Delete** are greyed out ("Available once it is ready"); the server
+refuses them too (409 `environment_busy`, from the chat and from the manager), so a second tab or an old page
+cannot interrupt the creation. If it never comes up, they work again after ten minutes (the life of the
+one-time code), and a failed environment can always be deleted. Once ready, a user can **Stop**, **Start**,
+**Rename** and **Delete** it from its row's menu (Delete asks first:
+"Delete this cloud environment and everything in it? Its files cannot be recovered."). A new environment comes with one workspace, **workspace**
+(`/home/galopin/workspace`, on the environment's volume), made once when galopin enrols; if a user deletes it,
+it is not made again. Terminals in the environment open **bash** (`SHELL=/bin/bash` in the image), not plain
+`sh`. Both apply to environments created after the update; an existing one gets bash after its container is
+recreated (Stop, then Start) and keeps having no default workspace. The row says whether it
 is running, stopped (by the user or after the idle time), starting, or failed with the reason, and how much of
 its disk it uses. A user whose background sign-in has run out is asked to sign in to Cerea again before
 creating one. When you switch cloud environments off, existing ones show as stopped, with a note; their
@@ -671,3 +679,6 @@ an id that is another user's is a 404, the same as an unknown one.
 | `POST /api/v2/code/cloud`                       | create (optional `name`): mint the code, start; 409 `limit` past the user's limit |
 | `GET`, `PATCH`, `DELETE /api/v2/code/cloud/:id` | status; rename; stop, delete the volume, unpair                                   |
 | `POST /api/v2/code/cloud/:id/stop`, `…/start`   | stop (volume kept), start                                                         |
+
+Stop and delete answer 409 `environment_busy` while the environment is being created (`creating: true` in its
+view). The manager refuses them the same way, and its machine view carries `creating`.

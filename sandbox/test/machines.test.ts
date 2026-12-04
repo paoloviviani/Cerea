@@ -6,7 +6,7 @@ import { createApi } from "../src/manager/api.ts";
 import { MemoryAudit } from "../src/manager/audit.ts";
 import { P_RUNTIME } from "../src/manager/config.ts";
 import { LeaseManager } from "../src/manager/leases.ts";
-import { MachineManager } from "../src/manager/machines.ts";
+import { CREATING_WINDOW_MS, MachineManager } from "../src/manager/machines.ts";
 import { HttpError } from "../src/shared/http.ts";
 import { FakeDocker, TOKEN, testConfig } from "./fakes.ts";
 
@@ -173,17 +173,19 @@ describe("class P: lifecycle", () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
 		const volume = [...s.docker.volumes.keys()][0];
+		s.docker.execAnswers.test = { exitCode: 0 };
+		assert.equal(await s.machines.settle("u1", E1), true); // ready: stop is allowed
 		await s.machines.stop("u1", E1);
 		assert.equal(s.docker.containers.size, 0);
 		assert.deepEqual([...s.docker.volumes.keys()], [volume]);
 		const view = await s.machines.view("u1", E1);
 		assert.equal(view.state, "stopped");
 		await s.machines.start("u1", E1);
-		assert.equal(s.docker.created.length, 2);
-		assert.equal(hostOf(s.docker.created[1].spec).Mounts[0].Source, volume);
-		// the second container carries no enrolment code: it was not asked for one
+		assert.equal(s.docker.created.length, 3); // enrolment container, settled one, restarted one
+		assert.equal(hostOf(s.docker.created[2].spec).Mounts[0].Source, volume);
+		// the restarted container carries no enrolment code: it was not asked for one
 		assert.ok(
-			!(s.docker.created[1].spec.Env as string[]).some((e) => e.startsWith("GALOPIN_ENROL_CODE"))
+			!(s.docker.created[2].spec.Env as string[]).some((e) => e.startsWith("GALOPIN_ENROL_CODE"))
 		);
 	});
 	it("delete removes the container and the volume, and the owner has no machine afterwards", async () => {
@@ -326,6 +328,92 @@ describe("class P: the enrolment code", () => {
 		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
 		s.docker.execAnswers.test = { exitCode: 0 };
 		assert.deepEqual(await s.machines.reap(), { settled: 1, stopped: 0 });
+	});
+});
+
+describe("class P: stop and delete while the machine is being created (C235)", () => {
+	const enrolled = (s: { docker: FakeDocker }) => (s.docker.execAnswers.test = { exitCode: 0 });
+	it("refuses stop and delete with 409 environment_busy until galopin has enrolled and the container is swapped", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		for (const act of [() => s.machines.stop("u1", E1), () => s.machines.delete("u1", E1)]) {
+			await assert.rejects(
+				act(),
+				(e: HttpError) => e.status === 409 && e.code === "environment_busy"
+			);
+		}
+		// nothing moved: still running with its code, volume and container in place
+		assert.equal((await s.machines.view("u1", E1)).state, "running");
+		assert.equal(s.docker.containers.size, 1);
+		assert.equal(s.docker.volumes.size, 1);
+		// enrolled but not yet swapped: still creating
+		enrolled(s);
+		await assert.rejects(
+			s.machines.stop("u1", E1),
+			(e: HttpError) => e.code === "environment_busy"
+		);
+		assert.equal(await s.machines.settle("u1", E1), true);
+		await s.machines.stop("u1", E1); // ready: works
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+	});
+	it("refuses while the container is being swapped, and delete right after ready is clean", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		enrolled(s);
+		let release: () => void = () => {};
+		const gate = new Promise<void>((r) => (release = r));
+		const realStart = s.docker.start.bind(s.docker);
+		s.docker.start = async () => {
+			await gate;
+			return realStart();
+		};
+		const settling = s.machines.settle("u1", E1);
+		while (s.docker.created.length < 2) await new Promise((r) => setTimeout(r, 5));
+		for (const act of [() => s.machines.stop("u1", E1), () => s.machines.delete("u1", E1)]) {
+			await assert.rejects(act(), (e: HttpError) => e.status === 409);
+		}
+		release();
+		assert.equal(await settling, true);
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.containers.size, 0);
+		assert.equal(s.docker.volumes.size, 0);
+	});
+	it("the machine view says it is being created, so Cerea can say so before it takes anything away", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		assert.equal((await s.machines.view("u1", E1)).creating, true);
+		enrolled(s);
+		await s.machines.settle("u1", E1);
+		assert.equal((await s.machines.view("u1", E1)).creating, false);
+		await s.machines.stop("u1", E1);
+		assert.equal((await s.machines.view("u1", E1)).creating, false);
+	});
+	it("a creation that failed is not trapped: an exited container, or one past the code's ten minutes, can be deleted", async () => {
+		let t = 1_000_000_000_000;
+		const s = await ready({}, () => t);
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		// galopin could not enrol and the container exited
+		for (const c of s.docker.containers.values()) c.State = { Running: false };
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+		// a container that stays up but never enrols: the code has expired
+		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL });
+		await assert.rejects(
+			s.machines.stop("u1", E1),
+			(e: HttpError) => e.code === "environment_busy"
+		);
+		t += CREATING_WINDOW_MS + 1;
+		await s.machines.stop("u1", E1);
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
+	});
+	it("stop then delete of a ready machine, and a restart that never enrolled, are not refused", async () => {
+		const s = await ready();
+		await s.machines.create({ owner: "u1", environment: E1 }); // no code: nothing to wait for
+		await s.machines.stop("u1", E1);
+		await s.machines.delete("u1", E1);
+		assert.equal(s.docker.volumes.size, 0);
 	});
 });
 
@@ -553,11 +641,14 @@ describe("class P: audit", () => {
 	it("records every lease, start, stop and delete, with the owner and the actor, never the code", async () => {
 		const s = await ready();
 		await s.machines.create({ owner: "u1", environment: E1, enrolment: ENROL }, "cerea");
+		s.docker.execAnswers.test = { exitCode: 0 };
+		await s.machines.settle("u1", E1, "cerea");
 		await s.machines.stop("u1", E1, "stopped", "cerea");
 		await s.machines.start("u1", E1, {}, "cerea");
 		await s.machines.delete("u1", E1, "cerea");
 		assert.deepEqual(actions(s.audit), [
 			"machine.create:success",
+			"machine.settle:success",
 			"machine.stop:success",
 			"machine.start:success",
 			"machine.delete:success",

@@ -425,6 +425,9 @@ jobs:
             [ "$(galopin version)" = "$WANT_GALOPIN" ]
             opencode --version; node -v; git --version; gh --version | head -1; uv --version
             [ "$(id -u)" = 1000 ]
+            # terminals start $SHELL: bash, not the sh fallback
+            [ "$SHELL" = /bin/bash ]
+            test -x /bin/bash
             test -d /opt/galopin-seed/galopin/browser/ms-playwright
             node /opt/galopin-seed/galopin/browser/runtime/node_modules/playwright-core/cli.js --version
             # reaching services from a cloud environment (C238): ssh goes through the egress proxy when one is set

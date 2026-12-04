@@ -117,6 +117,19 @@ function parseId(raw: string): ObjectId {
 	return new ObjectId(raw);
 }
 
+function busyError(): CloudError {
+	return new CloudError(
+		409,
+		"environment_busy",
+		"This environment is still being created. Stop and Delete are available once it is ready."
+	);
+}
+
+/** Stop and Delete wait for a creating environment: the manager refuses them too (a second tab or an old page cannot race this). */
+async function refuseWhileCreating(userId: ObjectId, id: string): Promise<void> {
+	if ((await statusFor(userId, id)).creating) throw busyError();
+}
+
 function managerFailure(err: unknown): CloudError {
 	if (err instanceof SandboxError) {
 		if (err.code === "runsc_unavailable") {
@@ -136,6 +149,8 @@ function managerFailure(err: unknown): CloudError {
 				"not_deployed",
 				"Hosted environments are not enabled on this server."
 			);
+		if (err.code === "environment_busy" || (err.status === 409 && err.code === "busy"))
+			return busyError();
 		if (err.code === "disk_full")
 			return new CloudError(409, "disk_full", "The environment's disk is over its limit.");
 		if (err.status === 0)
@@ -233,6 +248,12 @@ function viewOf(
 		slot: env.slot ?? null,
 		name: env.name,
 		state,
+		// The same window the manager enforces (C235): a create or start is "creating" until it is
+		// ready, but only for as long as the one-time code lives, so a failed one can be deleted.
+		creating:
+			machine?.creating === true ||
+			(state === "starting" &&
+				Date.now() - (env.startedAt ?? env.createdAt).getTime() < ENROLMENT_TTL_MS),
 		note: off,
 		// The user's Stop is remembered as the row's status; a machine the manager reports stopped
 		// while Cerea last asked for it to run was stopped by the idle timer (or ended by itself).
@@ -389,6 +410,7 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 			machineId: `cloud-${randomBytes(12).toString("hex")}`,
 			name: name ?? defaultName(slot),
 			status: "creating",
+			startedAt: now,
 			...update,
 			createdAt: now,
 			updatedAt: now,
@@ -411,7 +433,7 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 	}
 	await collections.cloudEnvironments.updateOne(
 		{ _id },
-		{ $set: { status: "running", updatedAt: new Date() } }
+		{ $set: { status: "running", startedAt: new Date(), updatedAt: new Date() } }
 	);
 	await audit(userId, "cloud.create", { outcome: "ok" });
 	return statusFor(userId, _id.toHexString());
@@ -426,6 +448,7 @@ async function ownEnvironment(userId: ObjectId, id: string): Promise<CloudEnviro
 
 export async function stopFor(userId: ObjectId, id: string): Promise<EnvironmentView> {
 	const env = await ownEnvironment(userId, id);
+	await refuseWhileCreating(userId, id);
 	try {
 		await manager().stopMachine(owner(userId), id);
 	} catch (err) {
@@ -460,7 +483,7 @@ export async function startFor(userId: ObjectId, id: string): Promise<Environmen
 	}
 	await collections.cloudEnvironments.updateOne(
 		{ _id: env._id },
-		{ $set: { status: "running", updatedAt: new Date() } }
+		{ $set: { status: "running", startedAt: new Date(), updatedAt: new Date() } }
 	);
 	await audit(userId, "cloud.start", { outcome: "ok" });
 	return statusFor(userId, id);
@@ -531,12 +554,17 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 
 export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	const env = await ownEnvironment(userId, id);
+	// Before the credential is taken away: a refused delete must leave the environment working.
+	await refuseWhileCreating(userId, id);
 	// The credential goes first: whatever happens to the container, it can no longer reach anything.
 	await unpair(env);
 	try {
 		await manager().deleteMachine(owner(userId), id);
 	} catch (err) {
 		if (!(err instanceof SandboxError && (err.status === 404 || err.code === "no_such_machine"))) {
+			// The manager's own refusal (the window closed on us between the check and the call) is
+			// not a failed delete: do not mark the environment failed.
+			if (err instanceof SandboxError && err.code === "environment_busy") throw busyError();
 			await collections.cloudEnvironments.updateOne(
 				{ _id: env._id },
 				{

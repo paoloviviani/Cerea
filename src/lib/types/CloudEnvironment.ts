@@ -34,6 +34,8 @@ export interface CloudEnvironment {
 		revokedAt?: Date;
 	};
 	enrolledAt?: Date;
+	/** When the container was last asked to run (create, start): the creation window counts from here. Absent on rows from before 0.72: createdAt. */
+	startedAt?: Date;
 	lastError?: string;
 	createdAt: Date;
 	updatedAt: Date;
@@ -86,6 +88,12 @@ export interface EnvironmentView {
 	name: string;
 	/** starting: made, not yet connected; ready: connected; stopped; failed. */
 	state: "starting" | "ready" | "stopped" | "failed";
+	/**
+	 * Being created: Stop and Delete are refused (409 `environment_busy`) until it is ready. Only for
+	 * the first ten minutes of an environment's creation or start, so one that never comes up is
+	 * never trapped.
+	 */
+	creating: boolean;
 	/** Why a stopped environment cannot be started now: the administrator turned the feature off, or the operator did. */
 	note: "admin_off" | "not_deployed" | null;
 	/** Who stopped it: the user (Stop), or the idle timer; null while it runs. */

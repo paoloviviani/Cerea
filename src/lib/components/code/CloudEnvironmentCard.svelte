@@ -70,13 +70,21 @@
 		</div>
 	{:else if env && env.state === "starting"}
 		<div class="mt-1.5 flex items-center gap-1.5">
-			<button type="button" class={BTN} disabled={!!busy} onclick={() => void stopCloud(env.id)}>
+			<!-- Creating: the server refuses both (409 environment_busy) until it is ready. -->
+			<button
+				type="button"
+				class={BTN}
+				disabled={!!busy || env.creating}
+				title={env.creating ? m["code.cloud.busy_reason"]() : undefined}
+				onclick={() => void stopCloud(env.id)}
+			>
 				{busy === "stop" ? m["code.cloud.stopping"]() : m["code.cloud.stop"]()}
 			</button>
 			<button
 				type="button"
 				class="{BTN} text-red-600 dark:text-red-400"
-				disabled={!!busy}
+				disabled={!!busy || env.creating}
+				title={env.creating ? m["code.cloud.busy_reason"]() : undefined}
 				onclick={() => (panel = "delete")}
 			>
 				{m["code.cloud.delete"]()}
