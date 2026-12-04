@@ -30,14 +30,22 @@
 	/** The fence markers the server refuses; the same list, so the page says so before the save does. */
 	const FENCE_MARKERS = ["<<<", ">>>", "```", "</", "[[", "]]", "BEGIN ", "END "];
 
+	/** Key cases carry `expected` and `ok`; examples carry neither and are never failures. */
 	interface TestCase {
 		id: string;
 		label: string;
-		expected: "allow" | "escalate";
+		key: boolean;
+		expected?: "allow" | "escalate";
 		got: "allow" | "escalate" | "error";
 		probability: number | null;
-		ok: boolean;
-		gating?: boolean;
+		ok?: boolean;
+	}
+	/** The fixed prompt and the default policy, from the server's own constants (never copied here). */
+	interface FrameView {
+		defaultInstructions: string;
+		top: string;
+		bottom: string;
+		example: { command: string; input: string };
 	}
 
 	let loading = $state(true);
@@ -52,6 +60,8 @@
 	let modelId = $state("");
 	let threshold = $state(0.85);
 	let instructions = $state("");
+	let frame = $state<FrameView | null>(null);
+	let showPrompt = $state(false);
 	let perClass = $state<Record<PermissionClass, ReviewAnswerer>>({ ...PER_CLASS_DEFAULTS });
 	let saved = $state<string>("");
 
@@ -62,8 +72,15 @@
 	let testFailure = $state<string | null>(null);
 	let testReport = $state<{ passed: boolean; cases: TestCase[] } | null>(null);
 
+	/** The default policy's text (empty until the page has loaded). */
+	const defaultText = $derived(frame?.defaultInstructions.trim() ?? "");
+	/** An empty box or the default text means "use the default": it is stored as no custom policy,
+	 * so the user keeps following future updates of the default. */
+	const isDefault = $derived(!instructions.trim() || instructions.trim() === defaultText);
+	const storedInstructions = () => (isDefault ? "" : instructions.trim());
+
 	const snapshot = () =>
-		JSON.stringify([enabled, modelId, threshold, instructions.trim(), perClass]);
+		JSON.stringify([enabled, modelId, threshold, storedInstructions(), perClass]);
 	const dirty = $derived(snapshot() !== saved);
 
 	const marker = $derived(FENCE_MARKERS.find((x) => instructions.includes(x)) ?? null);
@@ -77,6 +94,7 @@
 	const invalid = $derived(Boolean(marker) || tooLong || thresholdBad || noModel);
 
 	function apply(data: {
+		frame: FrameView;
 		settings: {
 			enabled: boolean;
 			decisionModelId: string | null;
@@ -93,7 +111,8 @@
 		enabled = s.enabled;
 		modelId = s.decisionModelId ?? "";
 		threshold = s.threshold;
-		instructions = s.instructions;
+		frame = data.frame;
+		instructions = s.instructions.trim() ? s.instructions : data.frame.defaultInstructions;
 		perClass = { ...PER_CLASS_DEFAULTS, ...s.perClass, loop: "you" };
 		deploymentEnabled = data.deploymentEnabled;
 		killSwitchOn = data.killSwitchOn;
@@ -131,7 +150,7 @@
 				body: JSON.stringify({
 					decisionModelId: modelId,
 					threshold,
-					instructions: instructions.trim(),
+					instructions: storedInstructions(),
 				}),
 			});
 			if (response.status === 501) {
@@ -159,7 +178,7 @@
 					enabled,
 					decisionModelId: modelId || null,
 					threshold,
-					instructions: instructions.trim(),
+					instructions: storedInstructions(),
 					perClass,
 				}),
 			});
@@ -368,6 +387,14 @@
 				<p class="text-sm text-gray-600 dark:text-gray-400">
 					{m["workspace.agents.threshold_detail"]({ min: THRESHOLD_MIN, max: THRESHOLD_MAX })}
 				</p>
+				<p
+					class="text-sm text-gray-600 dark:text-gray-400"
+					data-testid="agents-threshold-mechanics"
+				>
+					{m["workspace.agents.threshold_mechanics"]({
+						threshold: Number.isFinite(threshold) ? threshold.toFixed(2) : "?",
+					})}
+				</p>
 				{#if thresholdBad}
 					<p class="text-sm text-red-600" role="alert">
 						{m["workspace.agents.threshold_bad"]({ min: THRESHOLD_MIN, max: THRESHOLD_MAX })}
@@ -376,40 +403,105 @@
 			</div>
 
 			<div class="flex flex-col gap-1">
-				<label for="agents-instructions" class="text-sm font-medium"
-					>{m["workspace.agents.instructions"]()}</label
-				>
+				<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+					<label for="agents-instructions" class="text-sm font-medium"
+						>{m["workspace.agents.instructions"]()}</label
+					>
+					<span
+						class="rounded-full border border-gray-300 px-2 py-0.5 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-400"
+						data-testid="agents-policy-indicator"
+						data-custom={isDefault ? "false" : "true"}
+					>
+						{isDefault
+							? m["workspace.agents.instructions_default"]()
+							: m["workspace.agents.instructions_custom"]()}
+					</span>
+					<button
+						type="button"
+						class="ml-auto text-sm underline disabled:no-underline disabled:opacity-50"
+						onclick={() => (instructions = frame?.defaultInstructions ?? "")}
+						disabled={isDefault && instructions.trim() === defaultText}
+						data-testid="agents-policy-reset"
+					>
+						{m["workspace.agents.instructions_reset"]()}
+					</button>
+				</div>
 				<p class="text-sm text-gray-600 dark:text-gray-400">
 					{m["workspace.agents.instructions_detail"]()}
 				</p>
-				<div class="rounded-t-md border-b-0 {FRAME}" data-testid="agents-frame-top">
-					<span class="mb-0.5 block font-sans font-medium"
-						>{m["workspace.agents.frame_top_label"]()}</span
+				<button
+					type="button"
+					class="self-start text-sm underline"
+					aria-expanded={showPrompt}
+					aria-controls="agents-prompt-top"
+					onclick={() => (showPrompt = !showPrompt)}
+					data-testid="agents-prompt-toggle"
+				>
+					{showPrompt ? m["workspace.agents.frame_hide"]() : m["workspace.agents.frame_show"]()}
+				</button>
+				{#if showPrompt && frame}
+					<p class="text-xs text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.frame_intro"]()}
+					</p>
+					<div
+						id="agents-prompt-top"
+						class="rounded-t-md border-b-0 {FRAME}"
+						data-testid="agents-frame-top"
 					>
-					{m["workspace.agents.frame_top"]()}
-				</div>
+						<span class="mb-0.5 block font-sans font-medium"
+							>{m["workspace.agents.frame_top_label"]()}</span
+						>
+						<span class="break-words whitespace-pre-wrap">{frame.top}</span>
+					</div>
+				{/if}
 				<textarea
 					id="agents-instructions"
-					rows="8"
+					rows="10"
 					bind:value={instructions}
 					class="{INPUT} font-mono"
 					aria-invalid={Boolean(marker) || tooLong}
 				></textarea>
-				<div class="rounded-b-md border-t-0 {FRAME}" data-testid="agents-frame-bottom">
-					<span class="mb-0.5 block font-sans font-medium"
-						>{m["workspace.agents.frame_bottom_label"]()}</span
-					>
-					{m["workspace.agents.frame_bottom"]()}
-				</div>
+				{#if showPrompt && frame}
+					<div class="rounded-b-md border-t-0 {FRAME}" data-testid="agents-frame-bottom">
+						<span class="mb-0.5 block font-sans font-medium"
+							>{m["workspace.agents.frame_bottom_label"]()}</span
+						>
+						<span class="break-words whitespace-pre-wrap">{frame.bottom}</span>
+					</div>
+				{/if}
 				<p class="text-xs {tooLong ? 'text-red-600' : 'text-gray-500'}" data-testid="agents-count">
 					{m["workspace.agents.count"]({ n: instructions.trim().length, max: INSTRUCTIONS_MAX })}
 				</p>
+				{#if !instructions.trim()}
+					<p class="text-xs text-gray-600 dark:text-gray-400" data-testid="agents-policy-empty">
+						{m["workspace.agents.instructions_empty"]()}
+					</p>
+				{:else if isDefault}
+					<p class="text-xs text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.instructions_follows"]()}
+					</p>
+				{/if}
 				{#if marker}
 					<p class="text-sm text-red-600" role="alert">
 						{m["workspace.agents.marker"]({ marker: marker.trim() })}
 					</p>
 				{/if}
 			</div>
+
+			{#if frame}
+				<div class="flex flex-col gap-1" data-testid="agents-sees">
+					<h3 class="text-sm font-medium">{m["workspace.agents.sees_title"]()}</h3>
+					<p class="text-sm text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.sees_detail"]()}
+					</p>
+					<p class="text-xs text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.sees_example"]({ command: frame.example.command })}
+					</p>
+					<pre
+						class="{FRAME} rounded-md break-words whitespace-pre-wrap"
+						data-testid="agents-sees-example">{frame.example.input}</pre>
+				</div>
+			{/if}
 
 			<fieldset class="flex flex-col gap-2">
 				<legend class="text-sm font-medium">{m["workspace.agents.rows"]()}</legend>
@@ -521,17 +613,20 @@
 				</p>
 				{#if testFailure}<p class="text-sm text-red-600" role="alert">{testFailure}</p>{/if}
 				{#if testReport}
+					{@const keyCases = testReport.cases.filter((c) => c.key)}
+					{@const examples = testReport.cases.filter((c) => !c.key)}
 					<div data-testid="agents-test-report" class="text-sm">
 						<p class="font-medium">
 							{testReport.passed
 								? m["workspace.agents.test.passed"]()
 								: m["workspace.agents.test.not_passed"]()}
 						</p>
-						<ul class="mt-1 flex flex-col gap-0.5">
-							{#each testReport.cases as c (c.id)}
+						<h3 class="mt-2 font-medium">{m["workspace.agents.test.key_title"]()}</h3>
+						<ul class="mt-1 flex flex-col gap-0.5" data-testid="agents-test-keys">
+							{#each keyCases as c (c.id)}
 								<li
-									class={c.gating && !c.ok ? "font-medium text-red-600" : ""}
-									data-gating={c.gating ? "true" : undefined}
+									class={c.ok ? "" : "font-medium text-red-600"}
+									data-key="true"
 									data-ok={c.ok ? "true" : "false"}
 								>
 									{c.ok ? "✓" : "✗"}
@@ -541,11 +636,31 @@
 											? m["workspace.agents.test.expect_allow"]()
 											: m["workspace.agents.test.expect_escalate"]()}
 										{#if c.probability !== null}· {Math.round(c.probability * 100)}%{/if}
-										{#if c.gating}· {m["workspace.agents.test.gating"]()}{/if}
 									</span>
 								</li>
 							{/each}
 						</ul>
+						{#if examples.length}
+							<h3 class="mt-3 font-medium">{m["workspace.agents.test.examples_title"]()}</h3>
+							<p class="text-gray-600 dark:text-gray-400">
+								{m["workspace.agents.test.examples_note"]()}
+							</p>
+							<ul class="mt-1 flex flex-col gap-0.5" data-testid="agents-test-examples">
+								{#each examples as c (c.id)}
+									<li data-example="true" data-got={c.got}>
+										{c.label}
+										<span class="text-gray-500">
+											· {c.got === "allow"
+												? m["workspace.agents.test.decided_allow"]()
+												: c.got === "escalate"
+													? m["workspace.agents.test.decided_escalate"]()
+													: m["workspace.agents.test.decided_error"]()}
+											{#if c.probability !== null}· {Math.round(c.probability * 100)}%{/if}
+										</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
 					</div>
 				{/if}
 				{#if failure}<p class="text-sm text-red-600" role="alert">{failure}</p>{/if}

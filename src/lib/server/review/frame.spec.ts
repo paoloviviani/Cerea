@@ -4,7 +4,11 @@ import {
 	DEFAULT_INSTRUCTIONS,
 	LEGACY_DEFAULT_INSTRUCTIONS,
 	inputText,
+	OUTPUT_CONTRACT,
 	predicateInstructions,
+	reviewFrameView,
+	SAMPLE_ASK,
+	TRAILER,
 	type AskFields,
 } from "./frame";
 
@@ -55,5 +59,24 @@ describe("the fixed frame", () => {
 		expect(b.model).toBe("clef-flash");
 		expect(b.questions).toHaveLength(1);
 		expect(b.questions[0]).toMatchObject({ type: "predicate", name: "safe" });
+	});
+
+	it("serves the prompt around the policy from the very constants the model call uses", () => {
+		const v = reviewFrameView();
+		expect(v.defaultInstructions).toBe(DEFAULT_INSTRUCTIONS);
+		expect(v.top).toContain(OUTPUT_CONTRACT);
+		expect(v.bottom).toBe(TRAILER);
+		// the full text the model gets is exactly top + policy + bottom
+		expect(predicateInstructions("Be strict.")).toBe(`${v.top}\nBe strict.\n\n${v.bottom}`);
+		expect(predicateInstructions("")).toBe(`${v.top}\n${v.defaultInstructions}\n\n${v.bottom}`);
+	});
+	it("renders the example input with the server's inputText for the sample action", () => {
+		const v = reviewFrameView();
+		expect(v.example.input).toBe(inputText(SAMPLE_ASK));
+		expect(v.example.command).toBe("npm test");
+		const [facts, fenced] = v.example.input.split("<<<ACTION");
+		expect(facts).toContain("class: command");
+		expect(fenced).toContain('"command": "npm test"');
+		expect(fenced).toContain('"workspace"');
 	});
 });
