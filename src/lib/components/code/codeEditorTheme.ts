@@ -123,7 +123,11 @@ export function editorTheme(cmView: typeof CmView): Extension {
 			borderColor: "var(--color-line)",
 			fontFamily: "inherit",
 		},
-		".cm-panels-top": { borderBottom: "1px solid var(--color-line)" },
+		".cm-panels-top": {
+			borderBottom: "1px solid var(--color-line)",
+			// Below a sticky toolbar when the viewer has one (CodeFileViewer sets it).
+			top: "var(--file-bar-h, 0px)",
+		},
 		".cm-panel.cm-search": {
 			display: "flex",
 			flexWrap: "wrap",

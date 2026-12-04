@@ -32,7 +32,7 @@
 	import type { EditorView } from "@codemirror/view";
 	import IconSearch from "~icons/carbon/search";
 	import IconCompare from "~icons/carbon/compare";
-	import IconGoTo from "~icons/carbon/arrow-down-right";
+	import IconGoTo from "~icons/carbon/list-numbered";
 	import CodeMergeView from "./CodeMergeView.svelte";
 	import { editorTheme, themedHighlighting } from "./codeEditorTheme";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
@@ -91,6 +91,7 @@
 	/** Scrolls to and marks a line of the current view; set once the view exists. */
 	let reveal: ((line: number) => void) | null = null;
 	/** Open the search panel / the go to line prompt of the current view. */
+	let barHeight = $state(0);
 	let openFind: (() => void) | null = null;
 	let openGoto: (() => void) | null = null;
 
@@ -391,8 +392,11 @@
 		"flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 disabled:opacity-40 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700";
 </script>
 
+<!-- Sticky inside the pane's scroll container, so Find, Go to line, Compare, Edit and
+     Save stay in reach on a long file; it takes its own row, so it covers no line. -->
 <div
-	class="flex min-h-8 flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1 text-xs dark:border-gray-700"
+	class="sticky top-0 z-20 flex min-h-8 flex-wrap items-center gap-2 border-b border-gray-200 bg-surface px-2 py-1 text-xs dark:border-gray-700"
+	bind:clientHeight={barHeight}
 	data-testid="file-editor-bar"
 >
 	{#if writable && onsave && editing}
@@ -533,11 +537,13 @@
 		/>
 	</div>
 {/if}
+<!-- No overflow here: the editor's panels (search, go to line) are sticky, and an
+     overflow container that never scrolls would take over as their scrollport. The
+     editor scrolls long lines itself. --barHeight lets the search panel stick below the bar. -->
 <div
 	bind:this={host}
-	class="min-h-0 overflow-auto text-gray-800 dark:text-gray-200 {comparing && editing
-		? 'hidden'
-		: ''}"
+	style="--file-bar-h: {barHeight}px"
+	class="min-h-0 text-gray-800 dark:text-gray-200 {comparing && editing ? 'hidden' : ''}"
 	data-testid="file-viewer"
 	data-editing={editing ? "true" : undefined}
 ></div>
