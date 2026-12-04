@@ -18,6 +18,21 @@ export function streamIdleTimeoutMs(): number {
 	return Math.max(parsed, MIN_IDLE_MS);
 }
 
+const DEFAULT_TOOLCALL_IDLE_MS = 1_200_000;
+
+/**
+ * The longest a model stream may go without sending a chunk once the model
+ * has started a tool call (its name is known): `CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS`,
+ * default 20 minutes, never below the base limit. A model writing a whole
+ * file into one call's arguments can be silent for minutes when the serving
+ * stack holds the arguments back until the call is complete.
+ */
+export function streamToolCallIdleTimeoutMs(): number {
+	const parsed = parseInt(config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS ?? "", 10);
+	const configured = !Number.isFinite(parsed) || parsed <= 0 ? DEFAULT_TOOLCALL_IDLE_MS : parsed;
+	return Math.max(configured, streamIdleTimeoutMs());
+}
+
 export class StreamIdleError extends Error {
 	constructor() {
 		super(STREAM_IDLE_MESSAGE);
@@ -41,22 +56,29 @@ export function linkedRequestSignal(parent?: AbortSignal): {
 
 /**
  * Passes `source` through untouched, but bounds the gap between chunks
- * (including the wait for the first). When the gap exceeds `timeoutMs` it calls
+ * (including the wait for the first). Every chunk the source yields counts as
+ * activity, whatever it carries: content, reasoning, tool-call name or
+ * argument deltas, usage. When the gap exceeds `timeoutMs` it calls
  * `onIdle` (abort the underlying request) and throws `StreamIdleError`. A
  * stream that stops sending without closing would otherwise be awaited forever.
  */
 export async function* withIdleTimeout<T>(
 	source: AsyncIterable<T>,
-	opts: { timeoutMs?: number; onIdle?: () => void } = {}
+	opts: { timeoutMs?: number | (() => number); onIdle?: () => void } = {}
 ): AsyncGenerator<T, void, undefined> {
-	const timeoutMs = opts.timeoutMs ?? streamIdleTimeoutMs();
+	// Read before every wait, so a limit that depends on what the stream has
+	// shown so far (a tool call started) applies from the next chunk on.
+	const limit = () =>
+		typeof opts.timeoutMs === "function"
+			? opts.timeoutMs()
+			: (opts.timeoutMs ?? streamIdleTimeoutMs());
 	const iterator = source[Symbol.asyncIterator]();
 	let finished = false;
 	try {
 		for (;;) {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			const idle = new Promise<"idle">((resolve) => {
-				timer = setTimeout(() => resolve("idle"), timeoutMs);
+				timer = setTimeout(() => resolve("idle"), limit());
 			});
 			const next = iterator.next();
 			// The losing promise may reject later (the abort); keep it from surfacing.

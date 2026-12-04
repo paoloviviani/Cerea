@@ -56,6 +56,7 @@ import {
 	linkedRequestSignal,
 	StreamIdleError,
 	streamIdleTimeoutMs,
+	streamToolCallIdleTimeoutMs,
 	withIdleTimeout,
 } from "../utils/idleTimeout";
 import { stripThink } from "$lib/utils/stripThink";
@@ -1210,7 +1211,23 @@ export async function* runMcpFlow({
 			const emptyDraftSent: Record<number, boolean> = {};
 			// Throttle for ArtifactDraft emissions while arguments stream.
 			const ARTIFACT_DRAFT_THROTTLE_MS = 250;
-			for await (const chunk of withIdleTimeout(completionStream, { onIdle: roundReq.abort })) {
+			const TOOL_DRAFT_INTERVAL_MS = 2000;
+			// "Writing <tool>… N KB": per tool-call index, the argument bytes so far and the
+			// last time a progress update went out (see TOOL_DRAFT_INTERVAL_MS).
+			const argBytes: Record<number, number> = {};
+			const toolDraftAt: Record<number, number> = {};
+			// Any chunk is activity (content, reasoning, tool-call name or arguments, usage).
+			// Once a tool call has a name the limit is the longer tool-call one: a model
+			// writing a whole file into one call may be held back by the serving stack until
+			// the call is complete.
+			const roundIdleLimit = () =>
+				Object.values(toolCallState).some((s) => s.name)
+					? streamToolCallIdleTimeoutMs()
+					: streamIdleTimeoutMs();
+			for await (const chunk of withIdleTimeout(completionStream, {
+				timeoutMs: roundIdleLimit,
+				onIdle: roundReq.abort,
+			})) {
 				if (carriesReport(chunk)) roundCall.absorb(chunk);
 				const choice = chunk.choices?.[0];
 				// Before the delta guard: the terminal chunk can carry only a finish_reason.
@@ -1228,8 +1245,29 @@ export async function* runMcpFlow({
 						const current = toolCallState[index] ?? { arguments: "" };
 						if (toolCall.id) current.id = toolCall.id;
 						if (toolCall.function?.name) current.name = toolCall.function.name;
-						if (toolCall.function?.arguments) current.arguments += toolCall.function.arguments;
+						if (toolCall.function?.arguments) {
+							current.arguments += toolCall.function.arguments;
+							argBytes[index] =
+								(argBytes[index] ?? 0) + Buffer.byteLength(toolCall.function.arguments);
+						}
 						toolCallState[index] = current;
+					}
+					// Progress for a call being written, so a long one never looks hung: the
+					// first time its name is known, then at most every TOOL_DRAFT_INTERVAL_MS.
+					const draftNow = Date.now();
+					for (const [indexStr, state] of Object.entries(toolCallState)) {
+						if (!state.name) continue;
+						const index = Number(indexStr);
+						const last = toolDraftAt[index];
+						if (last !== undefined && draftNow - last < TOOL_DRAFT_INTERVAL_MS) continue;
+						toolDraftAt[index] = draftNow;
+						yield {
+							type: MessageUpdateType.ToolDraft,
+							// The index, not the id: the id can arrive a chunk after the name.
+							toolCallId: `index-${index}`,
+							name: state.name,
+							bytes: argBytes[index] ?? 0,
+						};
 					}
 					if (!firstToolDeltaLogged) {
 						try {
@@ -1813,7 +1851,10 @@ export async function* runMcpFlow({
 		// it would answer the question again with no tools — discarding the tool work
 		// already streamed to the user. Only a failure before anything was shown is
 		// recoverable that way.
-		if (producedOutput) throw err;
+		// A silent model is not "MCP did not apply": the no-tools fallback would wait on the same
+		// silent model again, so say what happened. (Before this, a round that only wrote tool-call
+		// arguments counted as no output and its idle timeout vanished into the fallback.)
+		if (producedOutput || err instanceof StreamIdleError) throw err;
 		logger.warn({ err: msg }, "[mcp] flow failed before any output; falling back");
 	}
 	// Note: pooled MCP clients are shared across concurrent requests, so they must NOT be

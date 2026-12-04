@@ -101,6 +101,13 @@ export async function consumeMessageUpdates(
 			update.type === MessageUpdateType.Status && update.status === MessageUpdateStatus.KeepAlive;
 
 		if (!isKeepAlive) {
+			// A call's arguments are complete once it is announced: its progress line is over.
+			if (
+				(update.type === MessageUpdateType.Tool || update.type === MessageUpdateType.FinalAnswer) &&
+				updatesBuffer.some((u) => u.type === MessageUpdateType.ToolDraft)
+			) {
+				updatesBuffer = updatesBuffer.filter((u) => u.type !== MessageUpdateType.ToolDraft);
+			}
 			if (update.type === MessageUpdateType.Stream) {
 				const lastUpdate = updatesBuffer.at(-1);
 				if (lastUpdate?.type === MessageUpdateType.Stream) {
@@ -123,6 +130,18 @@ export async function consumeMessageUpdates(
 				} else {
 					updatesBuffer = [...updatesBuffer, update];
 				}
+			} else if (update.type === MessageUpdateType.ToolDraft) {
+				// Progress line of a call being written: the latest per call stands.
+				const prev = updatesBuffer.findIndex(
+					(u) => u.type === MessageUpdateType.ToolDraft && u.toolCallId === update.toolCallId
+				);
+				if (prev !== -1)
+					updatesBuffer = [
+						...updatesBuffer.slice(0, prev),
+						update,
+						...updatesBuffer.slice(prev + 1),
+					];
+				else updatesBuffer = [...updatesBuffer, update];
 			} else if (update.type === MessageUpdateType.ArtifactDraft) {
 				// Ephemeral preview: newer drafts replace older ones from the same
 				// call, and nothing is added to the content buffer — the executed

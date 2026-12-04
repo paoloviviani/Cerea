@@ -79,6 +79,7 @@
 		MessageCodeExecutionUpdateType,
 		type MessageCodeExecutionOutputsUpdate,
 		type MessageToolUpdate,
+		type MessageToolDraftUpdate,
 		type MessageElicitationResolvedUpdate,
 		type MessageCodeExecutionRequestUpdate,
 		type MessageCodeExecutionResolvedUpdate,
@@ -931,6 +932,17 @@
 		return false;
 	});
 
+	// The call being written right now ("Writing <tool>… N KB"): the latest progress
+	// update of the live message, gone once the call is announced.
+	let toolDraft = $derived.by(() => {
+		if (!isLast || !loading) return undefined;
+		let latest: MessageToolDraftUpdate | undefined;
+		for (const u of message.updates ?? []) {
+			if (u.type === MessageUpdateType.ToolDraft) latest = u;
+		}
+		return latest;
+	});
+
 	// A streaming turn with process blocks renders them flat for its whole
 	// duration — mid-turn narration between tool rounds must not regroup the
 	// rows into the collapsed summary, or every new round visibly "re-expands"
@@ -1292,6 +1304,15 @@
 							</div>
 						{/if}
 					{/each}
+				{/if}
+				{#if toolDraft}
+					<!-- A call whose arguments are still streaming in: a long write never looks hung. -->
+					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="off">
+						{m["chat.tool_writing"]({
+							name: toolDraft.name,
+							kb: (toolDraft.bytes / 1024).toFixed(1),
+						})}
+					</p>
 				{/if}
 			</div>
 

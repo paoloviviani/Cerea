@@ -2289,6 +2289,7 @@
 	"chat.tool_calls.collapse": "[Ćóľľáþśé]",
 	"chat.tool_calls.expand": "[Éẋþáńď]",
 	"chat.tool_calls.thought": "[Ťȟóúǧȟť]",
+	"chat.tool_writing": "[Ŵŕíťíńǧ {name}… {kb} ĶƁ]",
 	"chat.trackio.frame_title": "[Ťŕáćķíó ďáśȟƀóáŕď]",
 	"chat.trackio.open": "[Óþéń ďáśȟƀóáŕď íń á ńéŵ ťáƀ]",
 	"chat.trackio.reload": "[Ŕéľóáď ťȟé ďáśȟƀóáŕď]",

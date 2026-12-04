@@ -173,6 +173,8 @@ type ExtraConfigKeys =
 	| "MCP_TOOL_TIMEOUT_MS"
 	/** Longest silence (ms) tolerated inside a model stream; default 300000, at least 30000. */
 	| "CHAT_STREAM_IDLE_TIMEOUT_MS"
+	/** Longest silence (ms) once a tool call has started; default 1200000, never below the base limit. */
+	| "CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS"
 	/** Hard cap (minutes) on one chat turn; default 30, at least 1. */
 	| "CHAT_TURN_MAX_MINUTES"
 	| "EXA_API_KEY"

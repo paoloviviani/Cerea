@@ -154,6 +154,16 @@ export function applyUpdateToMessage(
 			}
 		}
 		message.content += event.token;
+	} else if (event.type === MessageUpdateType.ToolDraft) {
+		// Ephemeral progress line: the latest per call replaces the last.
+		message.updates ??= [];
+		const prev = message.updates.findIndex(
+			(u) => u.type === MessageUpdateType.ToolDraft && u.toolCallId === event.toolCallId
+		);
+		if (prev !== -1) message.updates[prev] = event;
+		else message.updates.push(event);
+		message.updatedAt = new Date();
+		return { skipped: false, titleChanged, finalAnswerReceived };
 	} else if (event.type === MessageUpdateType.ArtifactDraft) {
 		// Ephemeral preview only: newer drafts replace older ones from the same
 		// call (bounding what is persisted), and the transcript content is left
@@ -296,12 +306,19 @@ export function applyUpdateToMessage(
 	// second time.
 	if (
 		(event.type === MessageUpdateType.Tool &&
-			(event.subtype === MessageToolUpdateType.Result ||
+			(event.subtype === MessageToolUpdateType.Call ||
+				event.subtype === MessageToolUpdateType.Result ||
 				event.subtype === MessageToolUpdateType.Error)) ||
 		event.type === MessageUpdateType.FinalAnswer
 	) {
-		if (message.updates?.some((u) => u.type === MessageUpdateType.ArtifactDraft)) {
-			message.updates = message.updates.filter((u) => u.type !== MessageUpdateType.ArtifactDraft);
+		if (
+			message.updates?.some(
+				(u) => u.type === MessageUpdateType.ArtifactDraft || u.type === MessageUpdateType.ToolDraft
+			)
+		) {
+			message.updates = message.updates.filter(
+				(u) => u.type !== MessageUpdateType.ArtifactDraft && u.type !== MessageUpdateType.ToolDraft
+			);
 		}
 	}
 

@@ -784,6 +784,137 @@ describe("runMcpFlow artifact drafts (tool mode)", () => {
 	});
 });
 
+describe("runMcpFlow stream idle limits and tool-call progress", () => {
+	const MIN = 60_000;
+	type Step = { wait: number; delta: Record<string, unknown> };
+
+	/** One round whose chunks arrive after the given waits (fake clock). */
+	function slowRound(steps: Step[]) {
+		return (async function* () {
+			for (const step of steps) {
+				await new Promise((resolve) => setTimeout(resolve, step.wait));
+				yield chunk({ delta: step.delta });
+			}
+			yield chunk({ delta: {}, finish_reason: "tool_calls" });
+		})();
+	}
+	function scriptSlowFirstRound(steps: Step[]) {
+		let next = 0;
+		mocks.create.mockImplementation(async () => {
+			next += 1;
+			if (next === 1) return slowRound(steps);
+			return streamFor({ content: "done" });
+		});
+	}
+	const call = (args: string, extra: Record<string, unknown> = {}) => ({
+		tool_calls: [{ index: 0, function: { arguments: args, ...extra } }],
+	});
+	const opening = (name: string, args = "") => call(args, { name });
+
+	/** Runs the flow on the fake clock, advancing it until the flow settles. */
+	async function runOnFakeClock(totalMs: number, stepMs = 1000) {
+		let settled = false;
+		mocks.create.mockClear();
+		const outcome = runFlow({
+			messages: [{ from: "user", content: "write the page" }],
+		} as Partial<Parameters<typeof runMcpFlow>[0]>).then(
+			(value) => ({ value }),
+			(error: unknown) => ({ error })
+		);
+		void outcome.then(() => {
+			settled = true;
+		});
+		// The flow does real I/O (the database) before its first model request, so the fake
+		// clock moves in steps with a real turn of the event loop between them: a stream's
+		// timers exist only once the flow has opened it.
+		while (mocks.create.mock.calls.length === 0 && !settled) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		for (let elapsed = 0; elapsed < totalMs && !settled; elapsed += stepMs) {
+			await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(stepMs);
+		}
+		return outcome;
+	}
+	const draftsOf = (updates: MessageUpdate[]) =>
+		updates.filter(
+			(u): u is Extract<MessageUpdate, { type: MessageUpdateType.ToolDraft }> =>
+				u.type === MessageUpdateType.ToolDraft
+		);
+
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		scriptToolResults();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("keeps the turn alive on tool-call argument deltas alone, past the base limit", async () => {
+		// 10 minutes of nothing but argument deltas, one every minute: well past the 5-minute
+		// base limit, but never silent for that long.
+		const steps: Step[] = [{ wait: 0, delta: opening("write_file", '{"content":"') }];
+		for (let i = 0; i < 10; i++) steps.push({ wait: MIN, delta: call("x".repeat(2048)) });
+		steps.push({ wait: MIN, delta: call('"}') });
+		scriptSlowFirstRound(steps);
+		const out = await runOnFakeClock(15 * MIN, 10_000);
+		expect("error" in out ? String(out.error) : "").toBe("");
+		expect((out as { value: { result: McpFlowResult } }).value.result).toBe("completed");
+	});
+
+	it("tells the user which call is being written and how much has arrived, at a modest rate", async () => {
+		const steps: Step[] = [{ wait: 0, delta: opening("write_file", '{"content":"') }];
+		// 20 deltas, one per second, 1 KiB each.
+		for (let i = 0; i < 20; i++) steps.push({ wait: 1000, delta: call("y".repeat(1024)) });
+		scriptSlowFirstRound(steps);
+		const out = await runOnFakeClock(30_000);
+		const drafts = draftsOf((out as { value: { updates: MessageUpdate[] } }).value.updates);
+		expect(drafts.length).toBeGreaterThanOrEqual(5);
+		// 20 s of streaming: about one update per 2 s, never one per chunk.
+		expect(drafts.length).toBeLessThanOrEqual(12);
+		expect(drafts.every((d) => d.name === "write_file" && d.toolCallId === "index-0")).toBe(true);
+		const sizes = drafts.map((d) => d.bytes);
+		expect([...sizes].sort((x, y) => x - y)).toEqual(sizes);
+		expect(sizes.at(-1)).toBeGreaterThan(10 * 1024);
+	});
+
+	it("still stops a stream that is silent for the base limit when no tool call has started", async () => {
+		scriptSlowFirstRound([
+			{ wait: 0, delta: { content: "I will write the full file now." } },
+			{ wait: 6 * MIN, delta: { content: "late" } },
+		]);
+		const out = await runOnFakeClock(7 * MIN, 10_000);
+		expect("error" in out && (out.error as Error).name).toBe("StreamIdleError");
+	});
+
+	it("allows the tool-call limit once a call has a name, then stops at that limit", async () => {
+		// The serving stack holds the arguments back: the name, then 10 silent minutes.
+		scriptSlowFirstRound([
+			{ wait: 0, delta: opening("write_file") },
+			{ wait: 10 * MIN, delta: call('{"content":"all at once"}') },
+		]);
+		const ok = await runOnFakeClock(11 * MIN, 10_000);
+		expect("error" in ok ? String(ok.error) : "").toBe("");
+
+		mocks.create.mockReset();
+		scriptSlowFirstRound([
+			{ wait: 0, delta: opening("write_file") },
+			{ wait: 25 * MIN, delta: call("{}") },
+		]);
+		const stopped = await runOnFakeClock(26 * MIN, 10_000);
+		expect("error" in stopped && (stopped.error as Error).name).toBe("StreamIdleError");
+	});
+
+	it("keeps the base limit for a tool call that has no name yet", async () => {
+		scriptSlowFirstRound([
+			{ wait: 0, delta: call("{") },
+			{ wait: 6 * MIN, delta: call("}") },
+		]);
+		const out = await runOnFakeClock(7 * MIN, 10_000);
+		expect("error" in out && (out.error as Error).name).toBe("StreamIdleError");
+	});
+});
+
 /** The system prompt of the first upstream request. */
 function systemPrompt(): string {
 	const first = requestMessages(0)[0];

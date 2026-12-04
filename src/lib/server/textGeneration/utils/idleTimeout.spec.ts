@@ -8,6 +8,7 @@ import {
 	STREAM_IDLE_MESSAGE,
 	StreamIdleError,
 	streamIdleTimeoutMs,
+	streamToolCallIdleTimeoutMs,
 	withIdleTimeout,
 } from "./idleTimeout";
 
@@ -92,5 +93,47 @@ describe("streamIdleTimeoutMs", () => {
 		expect(streamIdleTimeoutMs()).toBe(90_000);
 		cfg.config.CHAT_STREAM_IDLE_TIMEOUT_MS = "1000";
 		expect(streamIdleTimeoutMs()).toBe(30_000);
+	});
+});
+
+describe("streamToolCallIdleTimeoutMs", () => {
+	it("defaults to 20 minutes, honours a value, and never drops below the base limit", () => {
+		cfg.config.CHAT_STREAM_IDLE_TIMEOUT_MS = undefined;
+		cfg.config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS = undefined;
+		expect(streamToolCallIdleTimeoutMs()).toBe(1_200_000);
+		cfg.config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS = "600000";
+		expect(streamToolCallIdleTimeoutMs()).toBe(600_000);
+		cfg.config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS = "60000";
+		expect(streamToolCallIdleTimeoutMs()).toBe(300_000);
+		cfg.config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS = undefined;
+	});
+});
+
+describe("withIdleTimeout with a limit that changes", () => {
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it("reads the limit before every wait", async () => {
+		let limit = 1000;
+		async function* src() {
+			yield "name";
+			await new Promise((r) => setTimeout(r, 5000));
+			yield "late";
+		}
+		const seen: string[] = [];
+		const run = (async () => {
+			for await (const v of withIdleTimeout(src(), { timeoutMs: () => limit })) {
+				seen.push(v);
+				// A tool call got its name: the longer limit applies from the next wait on.
+				if (v === "name") limit = 10_000;
+			}
+			return seen;
+		})();
+		const settled = run.then(
+			(v) => v,
+			(e) => e
+		);
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(await settled).toEqual(["name", "late"]);
 	});
 });
