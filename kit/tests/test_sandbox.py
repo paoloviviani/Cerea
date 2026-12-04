@@ -8,6 +8,7 @@ compose, every service has resource limits. Standard library only.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import unittest
@@ -448,6 +449,15 @@ class CloudEnvironments(Deploy):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "registry.npmjs.org,pypi.org,*.pythonhosted.org")
 
+    def test_docker_before_28_leaves_cloud_environments_off_with_the_reason(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}), \
+                mock.patch.object(cfg, "docker_server_version", return_value=(27, 3)):
+            code, _, err = self.run_cli(*self.args("--sandbox", "local", "--cloud-environments", "on"))
+            self.assertEqual(code, 0, err)
+            self.assertIn("Docker 28.0 or newer", err)
+            self.assertIn("leaving cloud environments off", err)
+            self.assertNotEqual(self.env().get("SANDBOX_MACHINES_ENABLED"), "true")
+
     def test_a_range_in_the_egress_list_is_validated_like_the_proxy_does(self):
         # the same rules as parseEntries in sandbox/src/egress-proxy/policy.ts (C237)
         for good in ("8.8.8.0/25", "8.8.8.0/25:5432", "8.8.0.0/16", "[2606:4700:1::]/48", "[2606:4700:1::]/48:443",
@@ -794,6 +804,84 @@ class CloudComposeRules(unittest.TestCase):
         # the manager, the socket proxy and the chat are not on it
         for name in ("sandbox-manager", "sandbox-socket-proxy", "chat", "gateway"):
             self.assertNotIn("sandbox-machines", networks_of(COMPOSE, name))
+
+    def test_the_machines_network_is_isolated_so_a_machine_cannot_reach_this_host_over_the_bridge(self):
+        # C236: without gateway_mode_ipv4=isolated the host holds the subnet's .1 on the bridge
+        for text in (COMPOSE, STANDALONE):
+            block = re.search(r"^  sandbox-machines:\n((?:    .*\n)*)", text, re.MULTILINE).group(1)
+            self.assertRegex(block, r"driver_opts:\n\s+com\.docker\.network\.bridge\.gateway_mode_ipv4: isolated")
+            self.assertNotIn("enable_ipv6", re.sub(r"(?m)^\s*#.*$", "", block))
+            self.assertEqual(cfg.MACHINES_ISOLATED_OPTION, "com.docker.network.bridge.gateway_mode_ipv4")
+
+    def test_docker_before_28_is_refused_when_cloud_environments_are_on(self):
+        with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):
+            for old in ((27, 5), (24, 0), (27, 99)):
+                with mock.patch.object(cfg, "docker_server_version", return_value=old):
+                    problem = cfg.machines_runtime_problem()
+                    self.assertIn("Docker 28.0 or newer", problem or "")
+                    self.assertIn("isolated", problem)
+            for fine in ((28, 0), (29, 8)):
+                with mock.patch.object(cfg, "docker_server_version", return_value=fine):
+                    self.assertIsNone(cfg.machines_runtime_problem())
+            with mock.patch.object(cfg, "docker_server_version", return_value=None):
+                self.assertIsNone(cfg.machines_runtime_problem(), "a version Docker did not tell is not guessed at")
+
+    def test_the_version_is_read_from_docker(self):
+        proc = mock.Mock(returncode=0, stdout="29.8.2\n")
+        with mock.patch.object(cfg, "_run", return_value=proc):
+            self.assertEqual(cfg.docker_server_version(), (29, 8))
+        proc = mock.Mock(returncode=0, stdout="28.0.4-ce\n")
+        with mock.patch.object(cfg, "_run", return_value=proc):
+            self.assertEqual(cfg.docker_server_version(), (28, 0))
+        with mock.patch.object(cfg, "_run", return_value=None):
+            self.assertIsNone(cfg.docker_server_version())
+
+    def test_check_probes_the_live_machines_network(self):
+        name = "cerea_sandbox-machines"
+        iso = {cfg.MACHINES_ISOLATED_OPTION: "isolated"}
+
+        def report_for(probe):
+            report = cfg.Report()
+            with mock.patch.object(cfg, "machines_network_probe", return_value=probe):
+                cfg.machines_network_report(name, report)
+            return report
+
+        ok = report_for({"exists": True, "options": iso, "internal": True, "machines": [], "bridge": "br-x", "addresses": []})
+        self.assertEqual(ok.errors, [])
+        self.assertTrue(any("no IPv4 address" in n for n in ok.notes))
+        # an address on the bridge: the host is reachable
+        bad = report_for({"exists": True, "options": iso, "internal": True, "machines": [], "bridge": "br-x", "addresses": ["172.29.240.1/24"]})
+        self.assertTrue(any("172.29.240.1/24" in e for e in bad.errors))
+        # made before the option: an error whose remedy depends on whether machines run
+        old = report_for({"exists": True, "options": {}, "internal": True, "machines": [], "bridge": "br-x", "addresses": ["172.29.240.1/24"]})
+        self.assertTrue(any("predates network isolation" in e and "docker compose rm -sf sandbox-egress" in e for e in old.errors))
+        busy = report_for({"exists": True, "options": {}, "internal": True, "machines": ["m1", "m2"], "bridge": "br-x", "addresses": None})
+        self.assertTrue(any("2 cloud environment(s)" in e and f"--filter network={name}" in e and "rm -sf sandbox-egress" in e for e in busy.errors))
+        notinternal = report_for({"exists": True, "options": iso, "internal": False, "machines": [], "bridge": "br-x", "addresses": []})
+        self.assertTrue(any("not internal" in e for e in notinternal.errors))
+        # not made yet, or Docker not asked: notes, never a verdict
+        self.assertEqual(report_for({"exists": False}).errors, [])
+        self.assertEqual(report_for(None).errors, [])
+
+    def test_the_probe_reads_docker_network_inspect(self):
+        inspect = json.dumps({"Id": "abcdef0123456789", "Internal": True, "Options": {cfg.MACHINES_ISOLATED_OPTION: "isolated"}})
+
+        def fake_run(cmd, timeout=30, cwd=None):
+            if cmd[:3] == ["docker", "network", "inspect"]:
+                return mock.Mock(returncode=0, stdout=inspect, stderr="")
+            if cmd[:2] == ["docker", "ps"]:
+                return mock.Mock(returncode=0, stdout="m1\n", stderr="")
+            return None
+
+        with mock.patch.object(cfg, "_run", side_effect=fake_run):
+            probe = cfg.machines_network_probe("cerea_sandbox-machines")
+        self.assertEqual((probe["exists"], probe["internal"], probe["machines"], probe["bridge"]), (True, True, ["m1"], "br-abcdef012345"))
+        gone = mock.Mock(returncode=1, stdout="", stderr="Error response from daemon: network x not found\nError: No such network: x")
+        with mock.patch.object(cfg, "_run", return_value=gone):
+            self.assertEqual(cfg.machines_network_probe("x"), {"exists": False})
+        down = mock.Mock(returncode=1, stdout="", stderr="Cannot connect to the Docker daemon")
+        with mock.patch.object(cfg, "_run", return_value=down):
+            self.assertIsNone(cfg.machines_network_probe("x"))
 
     def test_the_edge_network_joins_the_chat_the_gateway_and_the_proxy_only(self):
         members = [

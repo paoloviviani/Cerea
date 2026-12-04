@@ -2278,7 +2278,100 @@ def machines_runtime_problem() -> str | None:
             "without it (no runc fallback exists, SANDBOX_ALLOW_RUNC does not apply to them). Install and "
             "register runsc (`runsc install`, then restart Docker; see docs/sandboxes.md)"
         )
+    version = docker_server_version()
+    if version is not None and version < MIN_DOCKER_MACHINES:
+        return (
+            f"Docker {version[0]}.{version[1]} is too old: cloud environments need Docker "
+            f"{MIN_DOCKER_MACHINES[0]}.{MIN_DOCKER_MACHINES[1]} or newer. Their network is created with the `isolated` "
+            "gateway mode (Docker 28+), the only thing that keeps a machine from reaching this host's own services "
+            "on the bridge address; an older Docker would ignore it. Upgrade Docker Engine"
+        )
     return None
+
+
+#: Cloud environments need the `isolated` bridge gateway mode (com.docker.network.bridge.gateway_mode_ipv4).
+MIN_DOCKER_MACHINES = (28, 0)
+MACHINES_ISOLATED_OPTION = "com.docker.network.bridge.gateway_mode_ipv4"
+
+
+def docker_server_version() -> tuple | None:
+    """(major, minor) of the Docker Engine here, or None when it cannot be told."""
+    proc = _run(["docker", "version", "--format", "{{.Server.Version}}"], timeout=30)
+    if not proc or proc.returncode != 0:
+        return None
+    match = re.match(r"^v?(\d+)\.(\d+)", proc.stdout.strip())
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def machines_network_probe(name: str) -> dict | None:
+    """The live cloud environments network, or None when Docker cannot be asked.
+    {"exists": False} when there is none; else its options, whether it is internal, the running machine
+    containers on it, and the bridge's IPv4 addresses (None when the interface cannot be read here)."""
+    proc = _run(["docker", "network", "inspect", "--format", "{{json .}}", name], timeout=30)
+    if proc is None:
+        return None
+    if proc.returncode != 0:
+        # "network X not found" (or "No such network: X" on older Docker) is an answer; anything else
+        # (daemon down, no permission) is not
+        said = (proc.stderr or "").lower()
+        return {"exists": False} if ("no such network" in said or "network" in said and "not found" in said) else None
+    try:
+        info = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    options = info.get("Options") or {}
+    machines = []
+    running = _run(["docker", "ps", "--filter", f"network={name}", "--filter", "label=cerea.sandbox.kind=machine",
+                    "--format", "{{.Names}}"], timeout=30)
+    if running and running.returncode == 0:
+        machines = running.stdout.split()
+    bridge = options.get("com.docker.network.bridge.name") or f"br-{str(info.get('Id', ''))[:12]}"
+    addresses = None
+    if Path("/sys/class/net", bridge).exists():
+        shown = _run(["ip", "-4", "-o", "addr", "show", "dev", bridge], timeout=10)
+        if shown is not None and shown.returncode == 0:
+            addresses = [line.split()[3] for line in shown.stdout.splitlines() if len(line.split()) > 3]
+    return {"exists": True, "options": options, "internal": bool(info.get("Internal")), "machines": machines,
+            "bridge": bridge, "addresses": addresses}
+
+
+def machines_network_report(name: str, report: Report) -> None:
+    """Is the live machines network the isolated one? A machine must not reach this host over the bridge."""
+    probe = machines_network_probe(name)
+    if probe is None:
+        report.notes.append(f"could not inspect the Docker network {name}: its isolation was not checked")
+        return
+    if not probe["exists"]:
+        report.notes.append(f"the machines network {name} does not exist yet: `docker compose up -d` creates it isolated")
+        return
+    if not probe["internal"]:
+        report.errors.append(f"the machines network {name} is not internal: a machine would have a route out around the egress proxy")
+    if probe["options"].get(MACHINES_ISOLATED_OPTION) != "isolated":
+        running = probe["machines"]
+        if running:
+            report.errors.append(
+                f"the machines network {name} predates network isolation (a machine can reach this host's own services "
+                f"on the bridge address) and {len(running)} cloud environment(s) run on it, so `docker compose up -d` cannot "
+                "recreate it. Stop them (the users' files are kept; Start brings each back), then recreate it: "
+                f"docker rm -f $(docker ps -q --filter network={name} --filter label=cerea.sandbox.kind=machine) "
+                "&& docker compose rm -sf sandbox-egress && docker compose up -d"
+            )
+        else:
+            report.errors.append(
+                f"the machines network {name} predates network isolation (a machine can reach this host's own services "
+                "on the bridge address). No cloud environment runs on it, so it can be recreated isolated (Docker cannot "
+                "change a network's options in place): docker compose rm -sf sandbox-egress && docker compose up -d"
+            )
+    elif probe["addresses"]:
+        report.errors.append(
+            f"the machines network {name} is isolated but its bridge {probe['bridge']} has the IPv4 address "
+            f"{', '.join(probe['addresses'])}: a machine can reach this host there. Recreate the network "
+            "(stop its machines, then docker compose rm -sf sandbox-egress && docker compose up -d)"
+        )
+    elif probe["addresses"] is None:
+        report.notes.append(f"machines network {name}: isolated; the bridge's addresses could not be read here")
+    else:
+        report.notes.append(f"machines network {name}: isolated, and its bridge {probe['bridge']} has no IPv4 address")
 
 
 def sandbox_runtime_problem(values: dict) -> str | None:
@@ -3048,6 +3141,7 @@ def check_host(values: dict, report: Report, *, root: Path, network: bool) -> No
             report.errors.append(f"cloud environments are local: {problem}")
         else:
             report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
+            machines_network_report(f"{values.get('COMPOSE_PROJECT_NAME') or 'cerea'}_sandbox-machines", report)
     version = compose_version()
     if version is None:
         report.errors.append("`docker compose` is not available here (Docker Engine with Compose v2)")
@@ -4078,7 +4172,7 @@ def build_sandbox_host(o: SandboxHostOpts, existing: dict, *, machines_problem: 
             )
         if machines_problem:
             if o.cloud_host:
-                raise ConfigError(f"--cloud-host needs the gVisor runtime: {machines_problem}")
+                raise ConfigError(f"--cloud-host cannot run on this host: {machines_problem}")
             notes.append(f"{machines_problem}\nleaving cloud environments off")
             values["SANDBOX_MACHINES_ENABLED"] = ""
         else:
@@ -4275,6 +4369,7 @@ def check_sandbox_host_values(values: dict, report: Report, *, root: Path, probe
                 report.errors.append(f"cloud environments are on: {problem}")
             else:
                 report.notes.append("cloud environments: on; the gVisor runtime (runsc) is registered with Docker")
+                machines_network_report(f"{values.get('COMPOSE_PROJECT_NAME') or 'cerea-sandbox'}_sandbox-machines", report)
         if exec_on:
             problem = sandbox_runtime_problem(values)
             if problem:
