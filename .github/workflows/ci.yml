@@ -451,6 +451,15 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
       - run: npm ci
       - run: npx vitest run --project=client --shard=${{ matrix.shard }}/3
+      # Vitest's browser mode saves a screenshot of the page when a test fails; without this it
+      # dies with the runner, and a flaky failure can then only be read from the assertion text.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: client-failure-screenshots-${{ matrix.shard }}
+          path: src/**/__screenshots__/**
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The end-to-end smoke subset: the specs tagged @smoke (sign-in-free landing,
   # a chat turn against the mock upstream, sidebar and projects, workspace

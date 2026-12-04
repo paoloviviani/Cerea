@@ -1,6 +1,6 @@
 import ChatInput from "./ChatInput.svelte";
 import { renderWithApp } from "$lib/components/__tests__/renderWithApp";
-import { describe, expect, it, beforeEach, afterEach, afterAll, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { tick } from "svelte";
 import { page } from "@vitest/browser/context";
 import { writable } from "svelte/store";
@@ -22,9 +22,9 @@ vi.mock("$env/dynamic/public", () => ({
  * Resize the browser page and wait until the page itself reports it. `page.viewport` resolves
  * when Playwright has issued the resize, but the iframe's `innerWidth` and the composer's
  * `(max-width: 767px)` MediaQuery catch up a frame later. A test that renders in that gap (or
- * restores from a stale `innerWidth`) gets the wrong side for its submenus, and the viewport a
- * file leaves behind is what the next file in the shard starts with. So every test here starts
- * from one known desktop size, and each resize waits for the media query to settle.
+ * restores from a stale `innerWidth`) gets the wrong side for its submenus. Every file starts at
+ * vitest's default 414x896 (a phone), so every test here sets one known desktop size, and each
+ * resize waits for the media query to settle.
  */
 const DESKTOP = { width: 1280, height: 800 };
 const setViewport = async (width: number, height: number) => {
@@ -38,8 +38,6 @@ const setViewport = async (width: number, height: number) => {
 		{ timeout: 5000 }
 	);
 };
-
-let originalViewport: { width: number; height: number } | undefined;
 
 const find = (root: ParentNode, selector: string): HTMLElement => {
 	const el = root.querySelector<HTMLElement>(selector);
@@ -143,7 +141,6 @@ async function renderComposer(
 }
 
 beforeEach(async () => {
-	originalViewport ??= { width: window.innerWidth, height: window.innerHeight };
 	await setViewport(DESKTOP.width, DESKTOP.height);
 	document.getElementById("app")?.remove();
 	// Connector and base-server stores persist across tests in this file;
@@ -157,11 +154,6 @@ beforeEach(async () => {
 		const key = localStorage.key(i);
 		if (key?.includes(":mcp:")) localStorage.removeItem(key);
 	}
-});
-
-afterAll(async () => {
-	// Leave the page as this file found it, for the next file in the shard.
-	if (originalViewport) await page.viewport(originalViewport.width, originalViewport.height);
 });
 
 afterEach(() => {
@@ -192,16 +184,43 @@ const openMenu = async (container: HTMLElement) => {
 	});
 };
 
+/** What is in the DOM, for a failure message: a submenu that never shows is either closed again,
+ * never opened, or was never reached, and a bare "undefined" cannot tell those apart. */
+const menuDiagnostics = () => {
+	const q = (sel: string) => document.body.querySelectorAll(sel).length;
+	const trigger = submenuTrigger("Knowledge bases");
+	const root = document.body.querySelector("[data-dropdown-menu-content]");
+	const active = document.activeElement;
+	return JSON.stringify({
+		rootMenus: q("[data-dropdown-menu-content]"),
+		subMenus: q("[data-dropdown-menu-sub-content]"),
+		menuRoles: q('[role="menu"]'),
+		triggerState: trigger?.getAttribute("data-state") ?? null,
+		triggerFound: !!trigger,
+		rootState: root?.getAttribute("data-state") ?? null,
+		activeElement: active ? `${active.tagName}${active.id ? "#" + active.id : ""}` : null,
+		activeInMenu: !!root?.contains(active),
+		hasFocus: document.hasFocus(),
+		inner: `${window.innerWidth}x${window.innerHeight}`,
+	});
+};
+
 const openKnowledgeSubmenu = async (_container: HTMLElement) => {
 	const trigger = submenuTrigger("Knowledge bases");
-	if (!trigger) throw new Error("no knowledge submenu trigger");
+	if (!trigger) throw new Error(`no knowledge submenu trigger: ${menuDiagnostics()}`);
 	trigger.click();
 	// The submenu itself, then the list its opening fetches.
-	await waitSlow(() =>
-		expect(document.body.querySelector("[data-dropdown-menu-sub-content]")?.textContent).toContain(
-			"Specs"
-		)
-	);
+	try {
+		await waitSlow(() =>
+			expect(
+				document.body.querySelector("[data-dropdown-menu-sub-content]")?.textContent ?? ""
+			).toContain("Specs")
+		);
+	} catch (error) {
+		throw new Error(
+			`the knowledge submenu never showed Specs: ${menuDiagnostics()}\n${String(error)}`
+		);
+	}
 };
 
 describe("ChatInput: attaching knowledge bases", () => {
@@ -603,10 +622,16 @@ describe("ChatInput: composer toolbar order and attach-menu cascade", () => {
 			await openMenu(container);
 			await openSubmenu("Knowledge bases", "Specs");
 
+			// floating-ui can place the panel before the page's resize has reached it and
+			// flip it to the bottom; it re-places once it has, so wait for the cascade.
+			await waitSlow(() => {
+				const panels = [...document.body.querySelectorAll<HTMLElement>('[role="menu"]')];
+				expect(panels[panels.length - 1]?.getAttribute("data-side")).toBe("right");
+			});
+			await settlePanels();
 			const panels = [...document.body.querySelectorAll<HTMLElement>('[role="menu"]')];
 			const submenu = panels[panels.length - 1];
 			if (!submenu) throw new Error("no submenu panel");
-			expect(submenu.getAttribute("data-side")).toBe("right");
 			expect(submenu.getAttribute("data-align")).toBe("center");
 			expectPanelsInViewport();
 		} finally {
