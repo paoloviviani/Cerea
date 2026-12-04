@@ -1,6 +1,6 @@
 import ChatInput from "./ChatInput.svelte";
 import { renderWithApp } from "$lib/components/__tests__/renderWithApp";
-import { describe, expect, it, beforeEach, afterEach, afterAll, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { tick } from "svelte";
 import { page } from "@vitest/browser/context";
 import { writable } from "svelte/store";
@@ -22,9 +22,9 @@ vi.mock("$env/dynamic/public", () => ({
  * Resize the browser page and wait until the page itself reports it. `page.viewport` resolves
  * when Playwright has issued the resize, but the iframe's `innerWidth` and the composer's
  * `(max-width: 767px)` MediaQuery catch up a frame later. A test that renders in that gap (or
- * restores from a stale `innerWidth`) gets the wrong side for its submenus, and the viewport a
- * file leaves behind is what the next file in the shard starts with. So every test here starts
- * from one known desktop size, and each resize waits for the media query to settle.
+ * restores from a stale `innerWidth`) gets the wrong side for its submenus. Every file starts at
+ * vitest's default 414x896 (a phone), so every test here sets one known desktop size, and each
+ * resize waits for the media query to settle.
  */
 const DESKTOP = { width: 1280, height: 800 };
 const setViewport = async (width: number, height: number) => {
@@ -38,8 +38,6 @@ const setViewport = async (width: number, height: number) => {
 		{ timeout: 5000 }
 	);
 };
-
-let originalViewport: { width: number; height: number } | undefined;
 
 const find = (root: ParentNode, selector: string): HTMLElement => {
 	const el = root.querySelector<HTMLElement>(selector);
@@ -143,7 +141,6 @@ async function renderComposer(
 }
 
 beforeEach(async () => {
-	originalViewport ??= { width: window.innerWidth, height: window.innerHeight };
 	await setViewport(DESKTOP.width, DESKTOP.height);
 	document.getElementById("app")?.remove();
 	// Connector and base-server stores persist across tests in this file;
@@ -157,11 +154,6 @@ beforeEach(async () => {
 		const key = localStorage.key(i);
 		if (key?.includes(":mcp:")) localStorage.removeItem(key);
 	}
-});
-
-afterAll(async () => {
-	// Leave the page as this file found it, for the next file in the shard.
-	if (originalViewport) await page.viewport(originalViewport.width, originalViewport.height);
 });
 
 afterEach(() => {
@@ -192,25 +184,43 @@ const openMenu = async (container: HTMLElement) => {
 	});
 };
 
-/** Open a submenu by clicking its trigger, and wait for `waitFor` to show in the panel. A click
- * that lands while bits-ui is still settling focus (a slow runner) can open the submenu and have
- * it close again, so the poll presses the trigger again whenever no submenu panel is open,
- * instead of waiting five seconds on a panel that is gone. */
-const openSubmenuPanel = async (label: string, waitFor: string) => {
-	await waitSlow(() => {
-		const panel = document.body.querySelector("[data-dropdown-menu-sub-content]");
-		if (!panel) {
-			submenuTrigger(label)?.click();
-			throw new Error(`the ${label} submenu is not open yet`);
-		}
-		expect(panel.textContent).toContain(waitFor);
+/** What is in the DOM, for a failure message: a submenu that never shows is either closed again,
+ * never opened, or was never reached, and a bare "undefined" cannot tell those apart. */
+const menuDiagnostics = () => {
+	const q = (sel: string) => document.body.querySelectorAll(sel).length;
+	const trigger = submenuTrigger("Knowledge bases");
+	const root = document.body.querySelector("[data-dropdown-menu-content]");
+	const active = document.activeElement;
+	return JSON.stringify({
+		rootMenus: q("[data-dropdown-menu-content]"),
+		subMenus: q("[data-dropdown-menu-sub-content]"),
+		menuRoles: q('[role="menu"]'),
+		triggerState: trigger?.getAttribute("data-state") ?? null,
+		triggerFound: !!trigger,
+		rootState: root?.getAttribute("data-state") ?? null,
+		activeElement: active ? `${active.tagName}${active.id ? "#" + active.id : ""}` : null,
+		activeInMenu: !!root?.contains(active),
+		hasFocus: document.hasFocus(),
+		inner: `${window.innerWidth}x${window.innerHeight}`,
 	});
 };
 
 const openKnowledgeSubmenu = async (_container: HTMLElement) => {
-	if (!submenuTrigger("Knowledge bases")) throw new Error("no knowledge submenu trigger");
+	const trigger = submenuTrigger("Knowledge bases");
+	if (!trigger) throw new Error(`no knowledge submenu trigger: ${menuDiagnostics()}`);
+	trigger.click();
 	// The submenu itself, then the list its opening fetches.
-	await openSubmenuPanel("Knowledge bases", "Specs");
+	try {
+		await waitSlow(() =>
+			expect(
+				document.body.querySelector("[data-dropdown-menu-sub-content]")?.textContent ?? ""
+			).toContain("Specs")
+		);
+	} catch (error) {
+		throw new Error(
+			`the knowledge submenu never showed Specs: ${menuDiagnostics()}\n${String(error)}`
+		);
+	}
 };
 
 describe("ChatInput: attaching knowledge bases", () => {
