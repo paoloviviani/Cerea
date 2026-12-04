@@ -70,6 +70,7 @@ import {
 	dataUri,
 	documentMime,
 	extractDocument,
+	readerSelectsPages,
 	resolveExtractorModel,
 } from "./extractDocument";
 
@@ -1537,6 +1538,83 @@ describe("what the reader's answer says about pages", () => {
 			],
 		});
 		expect(result).not.toHaveProperty("unpaged");
+	});
+
+	it("sends pages when the card says page_selection true or says nothing", async () => {
+		for (const card of [
+			{ id: "mistral-ocr", kind: "ocr", ocr: { page_selection: true } },
+			{ id: "mistral-ocr", kind: "ocr", ocr: null },
+			{ id: "mistral-ocr", kind: "ocr", ocr: {} },
+			{ id: "mistral-ocr", kind: "ocr" },
+		]) {
+			setEnvModel("mistral-ocr");
+			gatewayPostMock.mockReset();
+			gatewayGetMock.mockResolvedValue({ data: [card] });
+			gatewayPostMock.mockResolvedValue({ pages: [{ index: 4, markdown: "five" }] });
+			await extractDocument({ ...pdfOptions, pages: [5] });
+			expect(gatewayPostMock.mock.calls[0][2], JSON.stringify(card)).toMatchObject({ pages: [4] });
+		}
+	});
+
+	it("reads the whole document when the card says page_selection false (Eden OCR)", async () => {
+		setEnvModel("eden-ocr");
+		gatewayGetMock.mockResolvedValue({
+			data: [{ id: "eden-ocr", kind: "ocr", ocr: { page_selection: false } }],
+		});
+		expect(await readerSelectsPages("t", "eden-ocr", "application/pdf")).toBe(false);
+		gatewayPostMock.mockResolvedValue({
+			pages: [
+				{ index: 0, markdown: "one" },
+				{ index: 1, markdown: "two" },
+				{ index: 2, markdown: "three" },
+			],
+			usage_info: { pages_processed: 3 },
+		});
+		// readerSelectsPages is what the caller asks first; extractDocument asks again.
+		const result = await extractDocument({ ...pdfOptions, pages: [2] });
+		expect(gatewayPostMock.mock.calls[0][2]).not.toHaveProperty("pages");
+		expect(result).toMatchObject({
+			ok: true,
+			pageEntries: [
+				{ page: 1, text: "one" },
+				{ page: 2, text: "two" },
+				{ page: 3, text: "three" },
+			],
+		});
+		expect(result).not.toHaveProperty("pagesSelected");
+	});
+
+	it("retries once without pages when the gateway names pages_not_supported (stale card)", async () => {
+		const { GatewayCallFailed } = await import("$lib/server/gatewayServer");
+		setEnvModel("eden-ocr");
+		gatewayGetMock.mockResolvedValue({ data: [{ id: "eden-ocr", kind: "ocr" }] });
+		gatewayPostMock
+			.mockRejectedValueOnce(
+				new GatewayCallFailed(400, "pages are not supported by this reader", "pages_not_supported")
+			)
+			.mockResolvedValueOnce({
+				pages: [
+					{ index: 0, markdown: "one" },
+					{ index: 1, markdown: "two" },
+				],
+			});
+		const result = await extractDocument({ ...pdfOptions, pages: [2] });
+		expect(gatewayPostMock).toHaveBeenCalledTimes(2);
+		expect(gatewayPostMock.mock.calls[0][2]).toMatchObject({ pages: [1] });
+		expect(gatewayPostMock.mock.calls[1][2]).not.toHaveProperty("pages");
+		expect(result).toMatchObject({ ok: true, pageEntries: [{ page: 1 }, { page: 2 }] });
+		expect(result).not.toHaveProperty("pagesSelected");
+	});
+
+	it("does not retry any other 400", async () => {
+		const { GatewayCallFailed } = await import("$lib/server/gatewayServer");
+		setEnvModel("mistral-ocr");
+		gatewayGetMock.mockResolvedValue({ data: [{ id: "mistral-ocr", kind: "ocr" }] });
+		gatewayPostMock.mockRejectedValue(new GatewayCallFailed(400, "bad request", "invalid_request"));
+		const result = await extractDocument({ ...pdfOptions, pages: [2] });
+		expect(result).toMatchObject({ ok: false });
+		// One call to this reader, however the failure is then handled (the local fallback is another model).
+		expect(gatewayPostMock.mock.calls.filter((c) => c[2].model === "mistral-ocr")).toHaveLength(1);
 	});
 
 	it("Pystino's local reader answers one block with the real count in usage_info: unpaged", async () => {
