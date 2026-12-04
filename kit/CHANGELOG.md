@@ -42,6 +42,12 @@ Pins: Cerea `0.71.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cer
 - **The Files pane is a better editor (ADR 0135 part 4).** **Tabs**: several files open at once, a dot on a tab with unsaved edits (kept when you switch tabs or go to the chat and back), and a question in the page before closing one with unsaved edits; on a phone a compact switcher. **Find and replace** (Ctrl+F / ⌘F), **go to line** (Ctrl+G / ⌘G), multiple cursors, bracket matching and closing, folding, indentation guides, completion from the words of the open file, and **Compare** with the last save, side by side, with an **Expand** button (also on the review pane) that widens the pane over the chat on a laptop screen. No update of galopin needed for these.
 - **A small git panel in the Files pane.** The branch (switch or create), staged and changed files, a file's differences side by side, stage and unstage, and **Commit** with a message, as the computer's own git user, running the repository's git hooks like a terminal commit (a failing hook shows its output; a commit is stopped after 2 minutes); it never pushes or pulls, and changing the repository follows the computer's save policy. **Needs the galopin update** (`git`): an older galopin says "Update galopin on this computer to use git here." (`git.status`, `git.diff`, `git.stage`, `git.unstage`, `git.commit`, `git.branch`.)
 - **Fix: on a phone the "This file changed on disk" notice no longer squeezes its text** into a narrow column beside two big buttons; the buttons now sit under the text.
+- **Web search: freshness, language, site filters and page text.** The assistant can ask the gateway's unified search
+  (Pystino ADR 0136) for results from a time window, in a language, from or without given sites, and with page text;
+  results show their publication date and the backend's warnings (an option it could not honour). A backend that
+  is unfunded, rate limited or has its key rejected now gives the assistant a clear message and no retry. **Needs
+  Pystino at or after the release with unified search for the new options; older gateways keep working** and
+  never see the new options (the chat reads each backend's capabilities from the model listing, and offers only what the backend lists).
 
 ## v0.70.1 — 2026-12-03
 

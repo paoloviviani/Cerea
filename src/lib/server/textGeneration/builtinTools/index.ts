@@ -71,6 +71,8 @@ export function getEnabledBuiltinTools(params: {
 	token?: string;
 	/** Ids of the `kind: "search"` models this caller may use; absent means none. */
 	searchModelIds?: string[];
+	/** Those backends' unified-search cards; absent means the basic request only. */
+	searchBackends?: import("./gatewaySearchTool").SearchBackend[];
 	/** The backend the admin chose, named to the gateway; absent lets the group policy decide. */
 	searchBackend?: string;
 	/** The user's web-search setting; on, the search builtin joins any conversation. */
@@ -315,6 +317,7 @@ export function getEnabledBuiltinTools(params: {
 				token: params.token,
 				searchModelIds: params.searchModelIds ?? [],
 				backend: params.searchBackend,
+				searchBackends: params.searchBackends,
 				allowedFetchUrls: params.allowedFetchUrls,
 			})
 		);
