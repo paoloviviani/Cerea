@@ -929,7 +929,8 @@
 		if (last.type === "backgroundTask") {
 			return last.update.state === "running";
 		}
-		if (last.type === "text") return last.content.trim().length > 0;
+		// Text is not progress: a model can stream a line and then go quiet for minutes
+		// (a tool call being generated), so the ridge trails text while the turn runs.
 		return false;
 	});
 
@@ -1306,6 +1307,14 @@
 							</div>
 						{/if}
 					{/each}
+					<!-- Nested path (answer started): the ridge trails the last block while the turn runs,
+					     unless an empty text unit already draws it or a block shows progress. -->
+					{#if isLast && loading && blocks.length > 0 && !waitingOnUser && !trailingBlockShowsProgress && !(renderUnits.at(-1)?.kind === "text" && (renderUnits.at(-1) as { content: string }).content.length === 0)}
+						<MessageAvatar
+							animating
+							classNames="loading mt-1 inline-block h-3 md:h-4 w-auto select-none"
+						/>
+					{/if}
 				{/if}
 				{#if isLast && loading}
 					<SilenceNotice
