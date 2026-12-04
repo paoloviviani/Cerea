@@ -703,15 +703,18 @@ describe("CodeFiles file toolbar", () => {
 		const { screen, zone } = await openLong(true);
 		await screen.getByTestId("file-goto").click();
 		await expect.poll(() => screen.baseElement.querySelector(".cm-goto-line input")).not.toBeNull();
-		expect(inView(screen.baseElement.querySelector(".cm-goto-line") as Element, zone)).toBe(true);
+		await expect
+			.poll(() => inView(screen.baseElement.querySelector(".cm-goto-line") as Element, zone))
+			.toBe(true);
 		const input = screen.baseElement.querySelector(".cm-goto-line input") as HTMLInputElement;
 		await userEvent.click(input);
 		await userEvent.keyboard("{Control>}a{/Control}250{Enter}");
 		await expect
 			.poll(() => screen.baseElement.querySelector(".cm-activeLine")?.textContent)
 			.toBe("line 250");
-		const line = screen.baseElement.querySelector(".cm-activeLine") as Element;
-		expect(inView(line, zone)).toBe(true);
+		await expect
+			.poll(() => inView(screen.baseElement.querySelector(".cm-activeLine") as Element, zone))
+			.toBe(true);
 	});
 
 	for (const [name, id, panel] of [
