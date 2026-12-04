@@ -289,8 +289,10 @@ On Ask and Auto, reading a `.env` is not the problem, secrets going out are.
 host:`). A `.env` or credential file sent by name, a folder holding a non-placeholder `.env` (folder and one level),
   and a secret's value written literally stay `secret-value` cards in every mode, as before. Known limits (user docs):
   a program that reads the file and sends it itself, `find -exec`/`xargs` `{}` (a card), `curl -d "$(cat $F)"`,
-  a symlink swapped between the check and the run, and `ssh -i ~/.ssh/key host`, which names a credential store on an
-  outbound line and is a card.
+  a symlink swapped between the check and the run.
+  A credential store given as the value of a client's own auth option (`authuse.go`: `ssh/scp/sftp -i -F -o IdentityFile=…`,
+  `rsync -e/--rsh`, `GIT_SSH_COMMAND`, `core.sshCommand`, `--kubeconfig`, `KUBECONFIG=`, `AWS_*_FILE=`,
+  `GOOGLE_APPLICATION_CREDENTIALS=`, `--credential-file-override`) is replaced by a placeholder before that check, so it runs.
 - **The analysis** reads redirect targets, here-strings, `for` lists and the call's own working directory
   (`Request.Workdir`, resolved by `workdirOf`: `~/x`, `$HOME/x`, `${HOME}/x` and a relative name). opencode puts `workdir` in the shell tool's input, not on the ask, so `addAskMetadata`
   (`internal/backend/opencode/v2.go`, also the REST listing path) copies `workdir`/`cwd` onto the ask metadata and the

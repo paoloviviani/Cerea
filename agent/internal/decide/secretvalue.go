@@ -61,9 +61,11 @@ func (pr Protected) SecretValueLeak(r Request) *SecretLeak {
 		}
 		// Secret rules: a credential store is free to read, so naming one is no
 		// longer a card of its own; on an outbound line it is a file that would
-		// leave the computer (`scp ~/.ssh/id_ed25519 host:`).
+		// leave the computer (`scp ~/.ssh/id_ed25519 host:`), unlike a key used to
+		// authenticate (`ssh -i ~/.ssh/key host`).
 		if r.SecretRules {
-			if why, ok := pr.credentialHit(r); ok {
+			// a credential given to a client's own auth option is local use (authuse.go)
+			if why, ok := pr.credentialHit(withoutAuthUse(r)); ok {
 				return &SecretLeak{Key: fileLeakKey, File: filepath.Base(why)}
 			}
 		}
