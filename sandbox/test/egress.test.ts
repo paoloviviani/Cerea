@@ -7,6 +7,7 @@ import {
 	isPrivateAddress,
 	injectedHeaders,
 	matchEntries,
+	matchRanges,
 	parseEntries,
 } from "../src/egress-proxy/policy.ts";
 import { createEgressProxy } from "../src/egress-proxy/server.ts";
@@ -71,6 +72,124 @@ describe("egress policy", () => {
 	});
 	it("changes no request in phase 1 (the credential seam is empty)", () => {
 		assert.equal(injectedHeaders("github.com", 443), null);
+	});
+});
+
+describe("egress policy: CIDR ranges", () => {
+	const ops = (list: string) => parseEntries(list, { ranges: true });
+	const allowed = (p: EgressPolicy, host: string, address: string, port: number) =>
+		p.byAddress(p.byName(host, port), address, port).allow;
+
+	it("matches the resolved address: in range, out of range, and the boundaries", () => {
+		const p = new EgressPolicy([], ops("8.8.8.0/25"));
+		for (const a of ["8.8.8.0", "8.8.8.1", "8.8.8.64", "8.8.8.127"])
+			assert.equal(allowed(p, a, a, 443), true, a);
+		for (const a of ["8.8.7.255", "8.8.8.128", "8.8.9.0", "9.9.9.9"])
+			assert.equal(allowed(p, a, a, 443), false, a);
+	});
+	it("passes a name that resolves into the range, refuses one that resolves outside", () => {
+		const p = new EgressPolicy([], ops("8.8.8.0/25"));
+		assert.equal(allowed(p, "db.example.org", "8.8.8.40", 443), true);
+		assert.equal(allowed(p, "db.example.org", "8.8.8.200", 443), false);
+		const decision = p.byName("db.example.org", 443);
+		assert.equal(decision.allow, false);
+		assert.equal(decision.viaRange, true, "a name no entry names is resolved when ranges exist");
+	});
+	it("does not ask for resolution when no range covers the port", () => {
+		const p = new EgressPolicy([], ops("8.8.8.0/25:5432"));
+		assert.equal(p.byName("x.example.org", 443).viaRange, undefined);
+		assert.equal(p.byName("x.example.org", 5432).viaRange, true);
+		assert.equal(
+			new EgressPolicy([], ops("pypi.org")).byName("x.example.org", 443).viaRange,
+			undefined
+		);
+	});
+	it("keeps the port rules: no port is 80 and 443, a port is that port only", () => {
+		const p = new EgressPolicy([], ops("8.8.8.0/25, 1.1.1.0/24:5432"));
+		assert.equal(allowed(p, "8.8.8.9", "8.8.8.9", 443), true);
+		assert.equal(allowed(p, "8.8.8.9", "8.8.8.9", 80), true);
+		assert.equal(allowed(p, "8.8.8.9", "8.8.8.9", 5432), false);
+		assert.equal(allowed(p, "1.1.1.9", "1.1.1.9", 5432), true);
+		assert.equal(allowed(p, "1.1.1.9", "1.1.1.9", 443), false);
+	});
+	it("matches IPv6, with and without a port, and IPv4-mapped addresses against IPv4 ranges", () => {
+		const e = ops("[2606:4700:1::]/48, [2606:4700:2::]/48:443, 8.8.8.0/25");
+		assert.equal(matchRanges(e, "2606:4700:1::1", 80), true);
+		assert.equal(matchRanges(e, "2606:4700:1:ffff:ffff:ffff:ffff:ffff", 443), true);
+		assert.equal(matchRanges(e, "2606:4700:2::5", 443), true);
+		assert.equal(matchRanges(e, "2606:4700:2::5", 80), false);
+		assert.equal(matchRanges(e, "2606:4700:3::5", 443), false);
+		assert.equal(matchRanges(e, "::ffff:8.8.8.9", 443), true);
+		assert.equal(matchRanges(e, "::ffff:8.8.9.9", 443), false);
+		assert.equal(matchRanges(e, "[2606:4700:1::1]", 443), true);
+	});
+	it("a range never matches by name", () => {
+		const e = ops("8.8.8.0/25");
+		assert.equal(matchEntries(e, "8.8.8.1", 443), false);
+	});
+	it("refuses a range that overlaps a private, loopback, link-local, CGNAT, metadata, multicast or documentation block", () => {
+		for (const bad of [
+			"10.0.0.0/16",
+			"10.1.0.0/24",
+			"127.0.0.0/16",
+			"169.254.0.0/16",
+			"172.16.0.0/16",
+			"172.20.1.0/24",
+			"192.168.0.0/24",
+			"100.64.0.0/16",
+			"100.100.0.0/24",
+			"198.18.0.0/16",
+			"224.0.0.0/16",
+			"240.0.0.0/16",
+			"203.0.113.0/24",
+			"198.51.100.0/24",
+			"192.0.2.0/24",
+			"[fd00::]/32",
+			"[fe80::]/32",
+			"[ff00::]/32",
+			"[2001:db8::]/32",
+			"[2001:db8:1::]/48",
+			"[::ffff:0:0]/96",
+		]) {
+			assert.throws(() => ops(bad), /egress entry/, bad);
+		}
+		// an overlap by containing a block: a /16 that holds a private /24 is refused (the whole /16 of 192.0.x)
+		assert.throws(() => ops("192.0.0.0/16"), /overlaps/);
+		assert.throws(() => ops("172.16.0.0/16"), /overlaps/);
+	});
+	it("refuses a range that is too wide", () => {
+		assert.throws(() => ops("8.0.0.0/8"), /too wide.*\/16/);
+		assert.throws(() => ops("8.8.0.0/15"), /too wide/);
+		assert.throws(() => ops("[2606::]/16"), /too wide.*\/32/);
+		assert.throws(() => ops("[2606:4700::]/31"), /too wide/);
+		assert.doesNotThrow(() => ops("8.8.0.0/16"));
+		assert.doesNotThrow(() => ops("[2606:4700::]/32"));
+	});
+	it("refuses host bits, naming the network address", () => {
+		assert.throws(() => ops("8.8.8.5/25"), /network address is 8\.8\.8\.0\/25/);
+		assert.throws(() => ops("[2606:4700:1::5]/48"), /network address is \[2606:4700:1::\]\/48/);
+	});
+	it("refuses a malformed range", () => {
+		for (const bad of [
+			"8.8.8.0/33",
+			"8.8.8.0/",
+			"8.8.8/24",
+			"8.8.8.0/24:0",
+			"8.8.8.0/24:70000",
+			"[2606::1]/129",
+			"[zz::]/48",
+		])
+			assert.throws(() => ops(bad), /egress entry/, bad);
+	});
+	it("takes ranges in the operator list only", () => {
+		assert.throws(() => parseEntries("8.8.8.0/25"), /SANDBOX_EGRESS_ALLOW only/);
+	});
+	it("lets a test seam use a loopback range", () => {
+		const p = new EgressPolicy(
+			[],
+			parseEntries("127.0.0.0/8", { ranges: true, unsafeAnyRange: true })
+		);
+		assert.equal(allowed(p, "127.0.0.1", "127.0.0.1", 443), true);
 	});
 });
 
@@ -257,6 +376,73 @@ describe("egress proxy", () => {
 			proxy.close();
 			echo.close();
 			web.close();
+		}
+	});
+});
+
+describe("egress proxy: ranges", () => {
+	it("tunnels to an IP literal and to a name that resolve into a range, audits the refusals", async () => {
+		const echo = net.createServer((c) => c.on("data", (d) => c.write(`echo:${d}`)));
+		// all of 127.0.0.0/8 reaches it: the range test connects to 127.0.0.5 and 127.0.0.9
+		await new Promise<void>((r) => echo.listen(0, "0.0.0.0", r));
+		const echoPort = (echo.address() as AddressInfo).port;
+		const records: Record<string, unknown>[] = [];
+		const proxy = createEgressProxy({
+			// the test seam: a loopback range stands for a public /25
+			policy: new EgressPolicy(
+				[],
+				parseEntries(`127.0.0.0/25:${echoPort}`, { ranges: true, unsafeAnyRange: true })
+			),
+			resolve: async (h) => {
+				if (net.isIP(h)) return h;
+				if (h === "inside.test") return "127.0.0.9";
+				if (h === "outside.test") return "127.0.0.200";
+				throw new Error("nxdomain");
+			},
+			audit: (r) => records.push(r),
+		});
+		const port = await listen(proxy);
+		try {
+			for (const target of [`127.0.0.5:${echoPort}`, `inside.test:${echoPort}`]) {
+				const ok = await connectThrough(port, target);
+				assert.equal(ok.status, 200, target);
+				ok.socket.destroy();
+			}
+			assert.equal((await connectThrough(port, `outside.test:${echoPort}`)).status, 403);
+			assert.equal((await connectThrough(port, `127.0.0.200:${echoPort}`)).status, 403);
+			assert.equal((await connectThrough(port, `inside.test:${echoPort + 1}`)).status, 403);
+			assert.equal((await connectThrough(port, `gone.test:${echoPort}`)).status, 403);
+			assert.ok(records.some((r) => r.host === "gone.test" && r.reason === "does not resolve"));
+			assert.ok(
+				records.some(
+					(r) =>
+						r.host === "outside.test" &&
+						r.outcome === "deny" &&
+						r.reason === "not on the allow-list"
+				)
+			);
+		} finally {
+			proxy.close();
+			echo.close();
+		}
+	});
+	it("says why a CONNECT was refused", async () => {
+		const proxy = createEgressProxy({ policy: new EgressPolicy([], []), audit: () => {} });
+		const port = await listen(proxy);
+		try {
+			const text: string = await new Promise((resolve, reject) => {
+				const s = net.connect(port, "127.0.0.1", () =>
+					s.write("CONNECT x.test:22 HTTP/1.1\r\n\r\n")
+				);
+				let b = "";
+				s.on("data", (d) => (b += d));
+				s.on("end", () => resolve(b));
+				s.on("error", reject);
+			});
+			assert.match(text, /^HTTP\/1\.1 403 Forbidden/);
+			assert.match(text, /egress proxy: not on the allow-list/);
+		} finally {
+			proxy.close();
 		}
 	});
 });

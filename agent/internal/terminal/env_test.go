@@ -107,3 +107,29 @@ func TestSpawnedShellEnvironmentIsScrubbed(t *testing.T) {
 		t.Errorf("expected an ordinary env var to survive the scrub; output:\n%s", output)
 	}
 }
+
+// A cloud environment's only route out is the egress proxy the manager names in these variables: a terminal's
+// shell, the user's own tools and git must all see them.
+func TestScrubEnvKeepsTheProxyVariables(t *testing.T) {
+	proxy := []string{
+		"HTTP_PROXY=http://172.29.240.2:3128", "HTTPS_PROXY=http://172.29.240.2:3128",
+		"http_proxy=http://172.29.240.2:3128", "https_proxy=http://172.29.240.2:3128",
+		"ALL_PROXY=http://172.29.240.2:3128", "all_proxy=http://172.29.240.2:3128",
+		"NO_PROXY=", "no_proxy=", "NODE_USE_ENV_PROXY=1",
+	}
+	got := ScrubEnv(append(append([]string{"OPENCODE_SERVER_PASSWORD=x", "GALOPIN_TOOL_TOKEN=y"}, proxy...), "HOME=/home/galopin"))
+	kept := map[string]bool{}
+	for _, kv := range got {
+		kept[kv] = true
+	}
+	for _, kv := range proxy {
+		if !kept[kv] {
+			t.Errorf("%q was scrubbed from the terminal environment", kv)
+		}
+	}
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "OPENCODE_SERVER_PASSWORD=") || strings.HasPrefix(kv, "GALOPIN_TOOL_TOKEN=") {
+			t.Errorf("%q survived the scrub", kv)
+		}
+	}
+}

@@ -165,6 +165,8 @@ describe("class P: lifecycle", () => {
 		const env = s.docker.created[0].spec.Env as string[];
 		assert.ok(env.includes(`HTTPS_PROXY=${s.config.machines.egressProxyUrl}`));
 		assert.ok(env.includes(`HTTP_PROXY=${s.config.machines.egressProxyUrl}`));
+		assert.ok(env.includes(`ALL_PROXY=${s.config.machines.egressProxyUrl}`));
+		assert.ok(env.includes(`all_proxy=${s.config.machines.egressProxyUrl}`));
 		assert.ok(env.includes("NODE_USE_ENV_PROXY=1"));
 	});
 	it("stop removes the container and keeps the volume; start brings a fresh container back on it", async () => {

@@ -1169,6 +1169,14 @@ networks:
   sandbox-machines:
     name: ${COMPOSE_PROJECT_NAME:-cerea}_sandbox-machines
     internal: true
+    # `isolated` (Docker 28+): the bridge gets no IPv4 address of its own. Without it the host holds the
+    # subnet's gateway address on the bridge, and a machine reaches every service this host listens on
+    # (sshd, a database bound to 0.0.0.0) there, around the egress proxy. Network options cannot be
+    # changed on a network that exists: ./configure --check says so, and docs/sandboxes.md ("Network
+    # isolation") describes the upgrade. Nothing may depend on the gateway address: the proxy has its own
+    # fixed one (SANDBOX_EGRESS_IP). IPv6 is not enabled on this network.
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
     ipam:
       config:
         - subnet: ${SANDBOX_MACHINES_SUBNET:-172.29.240.0/24}

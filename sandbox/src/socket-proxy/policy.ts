@@ -179,6 +179,8 @@ const MACHINE_ENV = new Set([
 	"HTTPS_PROXY",
 	"http_proxy",
 	"https_proxy",
+	"ALL_PROXY",
+	"all_proxy",
 	"NO_PROXY",
 	"no_proxy",
 	"NODE_USE_ENV_PROXY",
@@ -353,7 +355,10 @@ export function validateMachineCreate(
 		const eq = e.indexOf("=");
 		const name = eq < 0 ? e : e.slice(0, eq);
 		if (!MACHINE_ENV.has(name)) return `the environment variable ${name} is not allowed`;
-		if (/^(HTTPS?_PROXY|https?_proxy)$/.test(name) && e.slice(eq + 1) !== cfg.machineEgressProxy) {
+		if (
+			/^(HTTPS?_PROXY|https?_proxy|ALL_PROXY|all_proxy)$/.test(name) &&
+			e.slice(eq + 1) !== cfg.machineEgressProxy
+		) {
 			return "the proxy variables must name the egress proxy";
 		}
 		if (name === "HOME" && e.slice(eq + 1) !== MACHINE_HOME)
