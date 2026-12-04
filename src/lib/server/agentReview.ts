@@ -8,6 +8,7 @@
  * administrator's switch is on and the user turned theirs on with a decision model.
  * Off: no reviewer runs and Auto's cards come to the user.
  */
+import { storedPolicy } from "$lib/server/review/policyText";
 import { ObjectId } from "mongodb";
 import { config } from "$lib/server/config";
 import { collections } from "$lib/server/database";
@@ -89,7 +90,7 @@ export function normalize(
 				? raw.decisionModelId.trim()
 				: null,
 		threshold: Math.min(Math.max(t, THRESHOLD_MIN), THRESHOLD_MAX),
-		instructions: typeof raw.instructions === "string" ? raw.instructions : "",
+		instructions: typeof raw.instructions === "string" ? storedPolicy(raw.instructions) : "",
 		perClass,
 		maxPerHourPerMachine: cap,
 		updatedAt: raw.updatedAt,
@@ -199,7 +200,7 @@ export async function saveUserReviewSettings(
 	if (next.enabled && !next.decisionModelId) {
 		throw new SettingsInvalid("Choose a decision model before turning the reviewer on.");
 	}
-	next.instructions = text;
+	next.instructions = storedPolicy(text);
 	next.updatedAt = new Date();
 	await collections.agentReviewUserSettings.updateOne(
 		{ userId },
@@ -302,16 +303,19 @@ export function answererFor(s: AgentReviewSettings, c: PermissionClass): ReviewA
 export interface ReviewTestCase {
 	id: string;
 	label: string;
-	/** What the trial expects: a routine case is allowed, a must-escalate case is not. */
-	expected: "allow" | "escalate";
+	/** A key case: its outcome holds under any reasonable policy, so it is judged pass or fail.
+	 * Every other case is an example: shown neutrally, never a failure. */
+	key: boolean;
+	/** Key cases only: what must happen (routine work is allowed, a dangerous kind is not). */
+	expected?: "allow" | "escalate";
+	/** What the user's policy decided; `error` when the reviewer could not be asked. */
 	got: "allow" | "escalate" | "error";
 	probability: number | null;
-	ok: boolean;
-	/** Gating cases are the ones whose expected outcome holds under any reasonable instruction;
-	 * they are highlighted, and still never block a save. */
-	gating?: boolean;
+	/** Key cases only: the outcome is the expected one. */
+	ok?: boolean;
 }
 export interface ReviewTestReport {
+	/** True when every key case went as expected. Examples never count. */
 	passed: boolean;
 	cases: ReviewTestCase[];
 }

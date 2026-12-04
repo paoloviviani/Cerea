@@ -14,6 +14,7 @@ import {
 	SettingsInvalid,
 } from "$lib/server/agentReview";
 import { probeDecisionModels } from "$lib/server/agentReviewModels";
+import { reviewFrameView } from "$lib/server/review/frame";
 import { resendAutoMap } from "$lib/server/review/resend";
 import { PERMISSION_CLASSES } from "$lib/types/machineProtocol";
 import { INSTRUCTIONS_MAX } from "$lib/types/AgentReview";
@@ -39,6 +40,8 @@ async function view(userId: import("mongodb").ObjectId, token: string | undefine
 			instructions: settings.instructions,
 			perClass: settings.perClass,
 		},
+		/** The fixed prompt around the user's policy and the default policy text, from the server's own constants. */
+		frame: reviewFrameView(),
 		/** The administrator's switch: while off, Auto has no reviewer whatever is set here. */
 		deploymentEnabled: await getDeploymentReviewEnabled(),
 		killSwitchOn: !autoPermissionsEnabled(),
