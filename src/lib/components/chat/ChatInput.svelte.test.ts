@@ -192,16 +192,25 @@ const openMenu = async (container: HTMLElement) => {
 	});
 };
 
+/** Open a submenu by clicking its trigger, and wait for `waitFor` to show in the panel. A click
+ * that lands while bits-ui is still settling focus (a slow runner) can open the submenu and have
+ * it close again, so the poll presses the trigger again whenever no submenu panel is open,
+ * instead of waiting five seconds on a panel that is gone. */
+const openSubmenuPanel = async (label: string, waitFor: string) => {
+	await waitSlow(() => {
+		const panel = document.body.querySelector("[data-dropdown-menu-sub-content]");
+		if (!panel) {
+			submenuTrigger(label)?.click();
+			throw new Error(`the ${label} submenu is not open yet`);
+		}
+		expect(panel.textContent).toContain(waitFor);
+	});
+};
+
 const openKnowledgeSubmenu = async (_container: HTMLElement) => {
-	const trigger = submenuTrigger("Knowledge bases");
-	if (!trigger) throw new Error("no knowledge submenu trigger");
-	trigger.click();
+	if (!submenuTrigger("Knowledge bases")) throw new Error("no knowledge submenu trigger");
 	// The submenu itself, then the list its opening fetches.
-	await waitSlow(() =>
-		expect(document.body.querySelector("[data-dropdown-menu-sub-content]")?.textContent).toContain(
-			"Specs"
-		)
-	);
+	await openSubmenuPanel("Knowledge bases", "Specs");
 };
 
 describe("ChatInput: attaching knowledge bases", () => {
@@ -603,10 +612,16 @@ describe("ChatInput: composer toolbar order and attach-menu cascade", () => {
 			await openMenu(container);
 			await openSubmenu("Knowledge bases", "Specs");
 
+			// floating-ui can place the panel before the page's resize has reached it and
+			// flip it to the bottom; it re-places once it has, so wait for the cascade.
+			await waitSlow(() => {
+				const panels = [...document.body.querySelectorAll<HTMLElement>('[role="menu"]')];
+				expect(panels[panels.length - 1]?.getAttribute("data-side")).toBe("right");
+			});
+			await settlePanels();
 			const panels = [...document.body.querySelectorAll<HTMLElement>('[role="menu"]')];
 			const submenu = panels[panels.length - 1];
 			if (!submenu) throw new Error("no submenu panel");
-			expect(submenu.getAttribute("data-side")).toBe("right");
 			expect(submenu.getAttribute("data-align")).toBe("center");
 			expectPanelsInViewport();
 		} finally {
