@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Review pane: a Hunks / Side by side switch (C231).** A wide review pane (for instance after Expand) used to show a file side by side *instead of* its hunks, which hid the per-hunk Keep / Revert and **Ask about this**. It now opens as **Hunks**, with a **Hunks / Side by side** switch for the file; the choice is kept for the browser session. Narrow panes and phones are unchanged (hunks, no switch); **Keep** and **Revert** on the whole file are in both views.
+
 ## v0.71.0 — 2026-12-03
 
 Pins: Cerea `0.71.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.35.0`, opencode `2.4.4`, goose `1.61.1`.

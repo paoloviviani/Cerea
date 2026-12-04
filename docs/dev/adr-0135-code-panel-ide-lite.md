@@ -82,8 +82,9 @@ Everything below is a CodeMirror extension, loaded with the editor on first use,
   state is kept per pane for the page's life.
 - **Side-by-side diff**: `@codemirror/merge`, one component (`CodeMergeView`) that is side by side from 640 px of its own
   width and one column (the unified merge view) below. Used by the editor's **Compare** (the edits against the last save),
-  the git panel's file diff, and the review pane (`AgentDiff`, side by side from 720 px of pane width, the unified listing
-  otherwise and on phones).
+  the git panel's file diff, and the review pane (`AgentDiff`: from 720 px of pane width a **Hunks / Side by side** switch, Hunks by default, so the per-hunk
+  Keep / Revert and Ask about this stay one click away, the choice kept for the browser session; no switch, hunks only,
+  below that and on phones; file-level Keep / Revert in both).
 - **Editing comfort**: multiple cursors, bracket matching and closing, folding, highlighted selection matches, and
   indentation guides (`@replit/codemirror-indentation-markers`: MIT, maintained, the one package here that is not
   CodeMirror's own, because CodeMirror has none).

@@ -61,9 +61,9 @@
 		deleteSupported?: boolean;
 		/** "Ask about this": the quoted block for the composer. */
 		onask?: (quote: string) => void;
-		/** A file is shown side by side (CodeMergeView) when the pane is wide
-		 * enough (`SIDE_BY_SIDE_MIN`); narrower, and on a phone, it stays the
-		 * hunk listing. False keeps the listing everywhere. */
+		/** A "Hunks / Side by side" switch (side by side is CodeMergeView) is offered
+		 * when the pane is wide enough (`SIDE_BY_SIDE_MIN`); narrower, and on a
+		 * phone, it is the hunk listing only. False keeps the listing everywhere. */
 		sideBySide?: boolean;
 	}
 
@@ -82,6 +82,30 @@
 
 	const SIDE_BY_SIDE_MIN = 720;
 	let paneWidth = $state(0);
+
+	// Hunks (Keep / Revert per hunk, Ask about this) is the default; Side by side
+	// is a viewing choice, kept for this browser session and this agent, never
+	// stored by Cerea.
+	type DiffView = "hunks" | "side";
+	const viewKey = () => `code-review-view:${agentId}`;
+	function readView(): DiffView {
+		try {
+			return sessionStorage.getItem(viewKey()) === "side" ? "side" : "hunks";
+		} catch {
+			return "hunks";
+		}
+	}
+	let diffView = $state<DiffView>(readView());
+	function chooseView(v: DiffView) {
+		diffView = v;
+		selection = null;
+		try {
+			sessionStorage.setItem(viewKey(), v);
+		} catch {
+			/* private mode: the choice lasts until the pane closes */
+		}
+	}
+	const wide = $derived(sideBySide && paneWidth >= SIDE_BY_SIDE_MIN);
 
 	const SAVE_BLOCKED: Record<FileSaveBlock, () => string> = {
 		policy: m["code.files.save_blocked.policy"],
@@ -601,6 +625,26 @@
 					</span>
 				{/if}
 				<span class="flex-1"></span>
+				{#if wide && !file.redacted && !file.binary && !file.large && list.length > 0}
+					<div
+						class="flex overflow-hidden rounded-md border border-line text-xs"
+						role="group"
+						aria-label={m["code.review.view"]()}
+						data-testid="review-view-switch"
+					>
+						{#each [["hunks", m["code.review.view_hunks"]()], ["side", m["code.review.view_side"]()]] as [v, label] (v)}
+							<button
+								type="button"
+								class="px-2 py-1 {diffView === v
+									? 'bg-sunken font-medium text-ink'
+									: 'text-ink-muted hover:bg-sunken hover:text-ink'}"
+								aria-pressed={diffView === v}
+								onclick={() => chooseView(v as DiffView)}
+								data-testid="review-view-{v}">{label}</button
+							>
+						{/each}
+					</div>
+				{/if}
 				<button
 					type="button"
 					class={BTN}
@@ -674,7 +718,7 @@
 					<p class={s.NOTICE}>{m["code.review.not_text"]()}</p>
 				{:else if list.length === 0}
 					<p class={s.NOTICE}>{m["code.review.no_changes"]()}</p>
-				{:else if sideBySide && paneWidth >= SIDE_BY_SIDE_MIN}
+				{:else if wide && diffView === "side"}
 					<div data-testid="diff-side-by-side">
 						<CodeMergeView
 							original={file.oldText}

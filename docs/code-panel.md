@@ -239,6 +239,8 @@ list for the whole session. A file opens as hunks (a unified diff; on a phone, a
 marked reverted. Selecting lines in the diff (or in the Files viewer) offers **Ask about this**, which puts
 `path:lines` and the selected text into the message box as a quoted block, and never sends it.
 
+When the pane is wide (about 720 px, for instance after **Expand**), a **Hunks / Side by side** switch appears above the file. **Hunks** is the default and has the per-hunk controls and **Ask about this**; **Side by side** shows the file's two versions next to each other (reading only; **Keep** and **Revert** stay on the whole file). The choice is remembered for the browser session, per agent, and is never stored by Cerea. Narrower panes and phones show the hunks, with no switch.
+
 How it works, and where it stops:
 
 - **The list is git's, around the turn.** galopin snapshots the workspace as a git tree when a turn starts and again
