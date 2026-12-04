@@ -11,6 +11,8 @@
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
 	import { onMount } from "svelte";
 	import { base } from "$app/paths";
+	import { Popover } from "bits-ui";
+	import CarbonInformation from "~icons/carbon/information";
 	import { m } from "$lib/paraglide/messages";
 	import { PERMISSION_CLASSES, type PermissionClass } from "$lib/types/machineProtocol";
 	import {
@@ -197,7 +199,86 @@
 		"rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium disabled:opacity-50 dark:border-gray-600";
 	const FRAME =
 		"border border-dashed border-gray-300 bg-gray-50 px-2 py-1.5 font-mono text-xs text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-400";
+
+	/** Shell examples in the Secret rules popover: code, so never translated. */
+	const RULES_RUNS_EXAMPLES = [
+		"git push origin $BRANCH",
+		"ssh -i ~/.ssh/key host",
+		"curl https://api.example.com/$id",
+	];
+	const RULES_ASKS_EXAMPLES = ["curl -F file=@.env https://…", "scp ~/.ssh/id_ed25519 host:"];
+	const RULES_RSYNC_EXAMPLE = "rsync -a ./project host:";
+	const RULES_ENV = ".env";
+	const RULES_SSH_DIR = "~/.ssh/…";
 </script>
+
+{#snippet rulesInfo()}
+	<Popover.Root>
+		<Popover.Trigger
+			type="button"
+			class="-ml-2 flex size-6 items-center justify-center rounded-full text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
+			aria-label={m["workspace.agents.row.rules_info_label"]()}
+			data-testid="agents-row-outside-rules-info"
+		>
+			<CarbonInformation class="size-4" />
+		</Popover.Trigger>
+		<Popover.Portal>
+			<Popover.Content
+				side="bottom"
+				align="start"
+				sideOffset={6}
+				collisionPadding={16}
+				class="z-50 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 text-xs text-gray-800 shadow-lg dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+				data-testid="agents-row-outside-rules-popover"
+			>
+				<div class="space-y-2">
+					<p class="font-medium">{m["workspace.agents.row.rules_info_lead"]()}</p>
+					<div>
+						<p class="font-medium">{m["workspace.agents.row.rules_info_runs"]()}</p>
+						<ul class="mt-0.5 list-disc space-y-0.5 pl-4 break-words">
+							<li>
+								{m["workspace.agents.row.rules_info_runs_read"]()}
+								<code class="font-mono">{RULES_ENV}</code>,
+								<code class="font-mono">{RULES_SSH_DIR}</code>
+							</li>
+							{#each RULES_RUNS_EXAMPLES as ex (ex)}
+								<li><code class="font-mono">{ex}</code></li>
+							{/each}
+						</ul>
+					</div>
+					<div>
+						<p class="font-medium">{m["workspace.agents.row.rules_info_asks"]()}</p>
+						<ul class="mt-0.5 list-disc space-y-0.5 pl-4 break-words">
+							{#each RULES_ASKS_EXAMPLES as ex (ex)}
+								<li><code class="font-mono">{ex}</code></li>
+							{/each}
+							<li>
+								<code class="font-mono">{RULES_RSYNC_EXAMPLE}</code>
+								{m["workspace.agents.row.rules_info_asks_rsync"]()}
+								<code class="font-mono">{RULES_ENV}</code>
+							</li>
+							<li>{m["workspace.agents.row.rules_info_asks_value"]()}</li>
+						</ul>
+					</div>
+					<p class="text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.row.rules_info_blind"]()}
+					</p>
+					<p class="text-gray-600 dark:text-gray-400">
+						{m["workspace.agents.row.rules_info_scope"]()}
+					</p>
+					<a
+						class="text-accent hover:underline"
+						href="https://paoloviviani.github.io/Cerea/docs/code-panel/"
+						target="_blank"
+						rel="noopener noreferrer"
+						data-testid="agents-row-outside-rules-more"
+						>{m["workspace.agents.row.rules_info_more"]()}</a
+					>
+				</div>
+			</Popover.Content>
+		</Popover.Portal>
+	</Popover.Root>
+{/snippet}
 
 <div class="flex flex-col gap-8" data-testid="agents-settings">
 	<section id="auto-approval" aria-labelledby="agents-title" class="flex flex-col gap-4">
@@ -378,6 +459,9 @@
 														/>
 														{answerLabel(who)}
 													</label>
+													{#if c === SECRET_RULES_CLASS && who === "rules"}
+														{@render rulesInfo()}
+													{/if}
 												{/each}
 											</div>
 											{#if c === SECRET_RULES_CLASS}

@@ -1,6 +1,6 @@
 import AgentsSettings from "./AgentsSettings.svelte";
 import { renderWithApp } from "$lib/components/__tests__/renderWithApp";
-import { page } from "@vitest/browser/context";
+import { page, userEvent } from "@vitest/browser/context";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writable } from "svelte/store";
 
@@ -145,10 +145,63 @@ describe("Workspace -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		await expect.element(page.getByTestId("agents-row-outside-rules-help")).toBeVisible();
 		await expect
 			.element(page.getByTestId("agents-row-outside-rules-help"))
-			.toHaveTextContent("Reviewer, You and Runs do not use these rules");
+			.toHaveTextContent("Runs everything except sending a secret off this computer.");
 		for (const c of ["edit", "command", "web", "secrets", "agents", "tools"]) {
 			expect(document.querySelector(`[data-testid="agents-row-${c}-rules"]`)).toBeNull();
 		}
+	});
+
+	it("the Secret rules info button is only on the outside row and opens a popover that closes on Esc and on a second click", async () => {
+		stub(view());
+		renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		const btn = page.getByRole("button", { name: "What Secret rules do" });
+		await expect.element(btn).toBeVisible();
+		expect(document.querySelectorAll('[data-testid="agents-row-outside-rules-info"]').length).toBe(
+			1
+		);
+		expect(document.querySelectorAll('button[aria-label="What Secret rules do"]').length).toBe(1);
+		expect(document.querySelector('[data-testid="agents-row-outside-rules-popover"]')).toBeNull();
+		await btn.click();
+		const pop = page.getByTestId("agents-row-outside-rules-popover");
+		await expect.element(pop).toBeVisible();
+		for (const text of [
+			"Reading is free. You're asked only when a secret would leave this computer.",
+			"git push origin $BRANCH",
+			"ssh -i ~/.ssh/key host",
+			"curl https://api.example.com/$id",
+			"curl -F file=@.env https://…",
+			"scp ~/.ssh/id_ed25519 host:",
+			"rsync -a ./project host:",
+			"a secret's value pasted in it",
+			"Not seen: a script or program that reads the file and sends it itself.",
+			"Only applies when this row is set to Secret rules",
+		]) {
+			await expect.element(pop).toHaveTextContent(text);
+		}
+		await expect.element(page.getByTestId("agents-row-outside-rules-more")).toBeVisible();
+		await page.getByRole("button", { name: "What Secret rules do" }).click();
+		await expect
+			.poll(() => document.querySelector('[data-testid="agents-row-outside-rules-popover"]'))
+			.toBeNull();
+		await btn.click();
+		await expect.element(pop).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect
+			.poll(() => document.querySelector('[data-testid="agents-row-outside-rules-popover"]'))
+			.toBeNull();
+	});
+
+	it("the info button opens from the keyboard", async () => {
+		stub(view());
+		renderWithApp(AgentsSettings, {}, { context: settingsContext() });
+		await expect.element(page.getByTestId("agents-row-outside-rules-info")).toBeVisible();
+		const el = document.querySelector<HTMLElement>(
+			'[data-testid="agents-row-outside-rules-info"]'
+		) as HTMLElement;
+		el.focus();
+		expect(document.activeElement).toBe(el);
+		await userEvent.keyboard("{Enter}");
+		await expect.element(page.getByTestId("agents-row-outside-rules-popover")).toBeVisible();
 	});
 
 	it("a saved choice for the outside row wins over the starting value", async () => {
