@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- assertions on values the test just built */
 import { describe, expect, it } from "vitest";
 import { MessageUpdateType } from "$lib/types/MessageUpdate";
 import type { Message as ChatMessage } from "$lib/types/Message";
@@ -2221,5 +2222,75 @@ describe("replayed failed turns", () => {
 			todos: [],
 		});
 		expect(snap.filter((u) => u.type === MessageUpdateType.TurnState)).toHaveLength(1);
+	});
+});
+
+describe("a file the agent showed the user (PROTOCOL.md §7 presented)", () => {
+	const presented = {
+		path: "out/report.html",
+		kind: "html",
+		title: "Quarterly report",
+		note: "Charts are interactive.",
+		mime: "text/html; charset=utf-8",
+		size: 2048,
+		revision: "64768:1234:2048:1764806400000000000",
+	};
+	function showPart(over: Record<string, unknown> = {}): Part {
+		return {
+			id: "p1",
+			messageId: "m1",
+			role: "assistant",
+			type: "tool",
+			callId: "call-show",
+			tool: "show_user",
+			status: "completed",
+			input: { path: presented.path },
+			output: JSON.stringify({ shown: true, ...presented, message: "Shown to the person" }),
+			presented,
+			...over,
+		} as Part;
+	}
+	function outputsOf(part: Part) {
+		const transcript: Transcript = {
+			messages: [{ message: assistantMessage("m1"), parts: [part] }],
+			permissions: [],
+			status: "idle",
+			usage: null,
+			todos: [],
+		};
+		const result = snapshotToUpdates(transcript).find(
+			(u) => u.type === MessageUpdateType.Tool && u.subtype === "result"
+		);
+		return result && "result" in result && result.result.status === "success"
+			? result.result.outputs
+			: undefined;
+	}
+
+	it("carries the file on the result, with one plain line instead of the tool's JSON", () => {
+		const outputs = outputsOf(showPart())!;
+		expect(outputs[0]).toEqual({
+			text: "Shown to you: Quarterly report (out/report.html)",
+		});
+		expect(outputs[1]).toEqual({ presented });
+		expect(JSON.stringify(outputs)).not.toContain('"shown"');
+	});
+
+	it("drops a record that is not a plain workspace path or a known kind, leaving the tool's own output", () => {
+		for (const bad of [
+			{ ...presented, path: "../x.html" },
+			{ ...presented, path: "/etc/passwd" },
+			{ ...presented, kind: "script" },
+			{ ...presented, revision: "" },
+		]) {
+			const outputs = outputsOf(showPart({ presented: bad }))!;
+			expect(outputs.some((o) => "presented" in o)).toBe(false);
+			expect(outputs[0]).toHaveProperty("text");
+			expect((outputs[0] as { text: string }).text).toContain('"shown"');
+		}
+	});
+
+	it("is a plain call for a machine that lists nothing (an older galopin)", () => {
+		const outputs = outputsOf(showPart({ presented: undefined }))!;
+		expect(outputs.some((o) => "presented" in o)).toBe(false);
 	});
 });

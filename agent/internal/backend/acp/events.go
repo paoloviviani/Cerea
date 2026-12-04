@@ -388,6 +388,7 @@ func (b *Backend) handleToolCall(st *sessionState, upd map[string]any) {
 		// erase images an earlier one delivered.
 		part.Attachments, part.AttachmentsOmitted = atts, omitted
 	}
+	backend.LiftPresented(&part)
 	childSess := b.noteSubagent(st, &part, upd)
 	st.upsertPart(part)
 	workspaceDir := st.workspaceDir

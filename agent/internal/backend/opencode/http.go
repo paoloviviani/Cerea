@@ -198,6 +198,8 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		CoordinationGrant: false,
 		// The schedule tools are installed with the others.
 		ScheduleTools: b.toolsEnabled(),
+		// show_user is installed with the others.
+		ShowUser: b.toolsEnabled(),
 		// 2.x's message list pages by cursor (before a message, newest first).
 		HistoryPaging: true,
 		// 2.x serves commands (GET /api/command, POST .../command).

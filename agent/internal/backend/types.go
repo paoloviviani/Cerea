@@ -2,6 +2,7 @@ package backend
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -195,6 +196,9 @@ type Part struct {
 	// (over the per-call cap, over the size cap, or not a raster type), so the
 	// card can say so instead of silently showing fewer.
 	AttachmentsOmitted int `json:"attachmentsOmitted,omitempty"`
+	// Presented is the file a completed show_user call showed the user
+	// (capability showUser), by reference (PROTOCOL.md §7).
+	Presented *Presented `json:"presented,omitempty"`
 
 	// file
 	Mime     string `json:"mime,omitempty"`
@@ -543,4 +547,55 @@ type RetryInfo struct {
 	Attempt int    `json:"attempt"`
 	Message string `json:"message"`
 	Next    int64  `json:"next,omitempty"`
+}
+
+// Presented is a file a session's agent showed the user with its show_user
+// tool (PROTOCOL.md §7 "Presented files"). It names the file, never carries
+// it: Cerea fetches the bytes through files.read / files.download when the
+// user looks. It rides the tool part, so a snapshot and the live event carry
+// the same one and it lives as long as the transcript does.
+type Presented struct {
+	// Path is workspace-relative, "/"-separated.
+	Path string `json:"path"`
+	// Kind is html | svg | markdown | csv | image | pdf | file.
+	Kind  string `json:"kind"`
+	Title string `json:"title,omitempty"`
+	Note  string `json:"note,omitempty"`
+	Mime  string `json:"mime,omitempty"`
+	Size  int64  `json:"size"`
+	// Revision is files.read's revision of the file as shown: Cerea compares
+	// it with the file's current one to say "changed since".
+	Revision string `json:"revision"`
+}
+
+// IsShowUserTool reports whether a tool part's name is galopin's show_user
+// (plain on opencode, prefixed by the MCP server on an ACP engine).
+func IsShowUserTool(name string) bool {
+	// An ACP engine may title the call "galopin: show user".
+	name = strings.NewReplacer(" ", "_", "-", "_").Replace(strings.ToLower(name))
+	if name == "show_user" {
+		return true
+	}
+	return strings.HasSuffix(name, "show_user") && len(name) > len("show_user") && !isIdentChar(name[len(name)-len("show_user")-1])
+}
+
+func isIdentChar(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// LiftPresented sets p.Presented from a completed show_user call's output
+// (the tool's own JSON result) and leaves every other part alone.
+func LiftPresented(p *Part) {
+	if p.Type != PartTool || p.ToolStatus != ToolCompleted || !IsShowUserTool(p.Tool) || p.Output == "" {
+		return
+	}
+	var out struct {
+		Shown bool `json:"shown"`
+		Presented
+	}
+	if json.Unmarshal([]byte(p.Output), &out) != nil || !out.Shown || out.Path == "" || out.Kind == "" {
+		return
+	}
+	pr := out.Presented
+	p.Presented = &pr
 }

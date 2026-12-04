@@ -7,6 +7,9 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Agents can show you what they made (new galopin tool `show_user`).** An agent in /code that builds a web page, a report, a table, a drawing or an image can now put it in front of you instead of leaving it as source in the file viewer. It appears in the conversation as the chat's own card; click it and the file opens beside the conversation (full screen on a phone) in the same panel as chat artifacts, in the same sandbox: no network, no access to the app. Images show under their card, PDFs and other files get a Download card. The file is read from the computer when you look (the chat keeps no copy), the card survives a reload, and it says "changed since shown" or "No longer on the computer" when that is true. A page that needs its own css, script or image files shows without them, and the panel says so. Only files inside the session's workspace can be shown (links out of it, `.git` and the machine's deny list are refused). It never asks you for approval. **On computers:** update galopin; an older galopin has no tool and shows no cards. Docs: "Showing you results" in the /code panel page.
+- **Security: reading a file through a symlink that points at a protected file (a key, `id_rsa`) is refused.** The file explorer's read and download checked only the name you asked for, so a link called `notes.txt` to a deny-listed file read as plain. They now check where the link ends. **On computers:** update galopin.
+
 ## v0.73.0 — 2026-12-04
 
 Pins: Cerea `0.73.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.1`, opencode `2.4.4`, goose `1.61.1`.

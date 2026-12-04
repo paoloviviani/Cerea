@@ -448,6 +448,57 @@ The **Agents** option of the sidebar's Chats | Recent | Agents switch carries a 
 badge while asks are pending (that badge is all: there is no separate "Needs you"
 line in the sidebar). Push notifications (below) are unchanged.
 
+## Showing you results
+
+An agent can **show you what it made**: a web page, a report, a table, a
+drawing, an image, a PDF. It does it with a tool, `show_user`, and the result
+appears in the conversation as a **card**, the same card the chat gives an
+artifact or a produced file. Click it and the file opens **beside the
+conversation** (full screen on a phone) in the same panel as the chat's
+artifacts, so an agent's page and a chat's page look and behave the same.
+
+| The agent shows…                     | You get                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| a page (`.html`, `.htm`)             | an artifact card; the panel previews it, with a Code tab for the source |
+| a drawing (`.svg`)                   | an artifact card, previewed the same way                                |
+| a report (`.md`) or a table (`.csv`) | an artifact card; markdown rendered, the table as a grid                |
+| an image (`.png .jpg .gif .webp`)    | a file card with the image **shown under it**, and Download             |
+| a PDF, or any other file             | a file card with Download (no panel: the file is saved, not rendered)   |
+
+What to know:
+
+- **The sandbox is the chat's.** A page or drawing runs in the same frame the
+  chat's previews use: **no network, no cookies, no access to the app**. A page
+  that needs its own `style.css`, script or images from other files shows
+  **without them**, and the panel says "External files referenced by this page
+  are not loaded." Ask the agent for one self-contained file.
+- **The file is read when you look.** The transcript stays on the computer,
+  with the card in it, so the card is still there after a reload. The chat keeps
+  no copy of the file: it reads it from the computer when the card appears and
+  when you open the panel (the computer must be online and its **Files** policy
+  not off).
+- **If the file changes afterwards,** the card says "changed since shown" and the
+  panel shows the **current** file with a note. If the agent shows it again, the
+  newest card names it. If the file is gone the card says "No longer on the computer"
+  and does not open; a file card says the same instead of offering Download.
+- **Limits:** pages, drawings, reports and tables up to 2 MiB; images up to 8 MiB;
+  other files as for Download. Only a file **inside the session's workspace** can
+  be shown: a path that leaves it, a link out of it, a secret on the machine's
+  deny list (keys, `.pem`, `id_rsa`, and so on; see the Files policy) and
+  `.git` are refused, and the agent is told why.
+- **It never asks you.** Showing you a file changes nothing, runs nothing and
+  reaches no other session, so it needs no approval on Plan, Ask, Allow or Auto.
+  What it can show is what the Files explorer could already open.
+- **Older computers** (galopin before this feature) have no such tool and show
+  no cards; update galopin to get it. A computer with Files off shows plain tool
+  rows. Pages are not shown for agents that cannot call galopin's tools.
+
+For developers: the tool and the `presented` field of its tool part are in the
+machine protocol (`agent/PROTOCOL.md`, "Presented files"); the card is
+`AgentPresentedCard` over the chat's `ArtifactCard` / `FileArtifactCard`, and the
+panel is the chat's `ArtifactPanel` fed a registry built by
+`presentedArtifacts.ts`. See also [Artifacts](artifacts.md#shown-by-a-coding-agent).
+
 ## Notifications for agents
 
 With Web Push set up ([Notifications](notifications.md#for-operators): the
