@@ -461,6 +461,36 @@ describe("artifact drafts", () => {
 	});
 });
 
+describe("tool-call progress (ToolDraft)", () => {
+	const progress = (bytes: number): MessageUpdate => ({
+		type: MessageUpdateType.ToolDraft,
+		toolCallId: "index-0",
+		name: "write_file",
+		bytes,
+	});
+
+	it("keeps the latest progress per call, never touches the content, and drops it when the call is announced", () => {
+		const m = message();
+		applyUpdateToMessage(progress(100), ctx(m));
+		applyUpdateToMessage(progress(5000), ctx(m));
+		const kept = m.updates?.filter((u) => u.type === MessageUpdateType.ToolDraft) ?? [];
+		expect(kept).toHaveLength(1);
+		expect(kept[0]).toMatchObject({ bytes: 5000 });
+		expect(m.content).toBe("");
+
+		applyUpdateToMessage(
+			{
+				type: MessageUpdateType.Tool,
+				subtype: MessageToolUpdateType.Call,
+				uuid: "u1",
+				call: { name: "write_file", parameters: {} },
+			} as unknown as MessageUpdate,
+			ctx(m)
+		);
+		expect(m.updates?.some((u) => u.type === MessageUpdateType.ToolDraft)).toBe(false);
+	});
+});
+
 describe("sub-agent updates", () => {
 	const state = (
 		uuid: string,

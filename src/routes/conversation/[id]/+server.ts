@@ -730,7 +730,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				// advances past zero.
 				// Drafts are a live preview only: each carries the whole content so
 				// far, so logging them would store an artifact once per emission.
-				if (event.type !== MessageUpdateType.ArtifactDraft) writer.push(event);
+				if (
+					event.type !== MessageUpdateType.ArtifactDraft &&
+					event.type !== MessageUpdateType.ToolDraft
+				)
+					writer.push(event);
 
 				// Avoid remote keylogging attack executed by watching packet lengths
 				// by padding the text with null chars to a fixed length

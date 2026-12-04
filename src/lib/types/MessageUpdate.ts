@@ -18,6 +18,7 @@ export type MessageUpdate =
 	| MessageToolUpdate
 	| MessageStreamUpdate
 	| MessageArtifactDraftUpdate
+	| MessageToolDraftUpdate
 	| MessageFileUpdate
 	| MessageFinalAnswerUpdate
 	| MessageReasoningUpdate
@@ -39,6 +40,7 @@ export enum MessageUpdateType {
 	Tool = "tool",
 	Stream = "stream",
 	ArtifactDraft = "artifactDraft",
+	ToolDraft = "toolDraft",
 	File = "file",
 	FinalAnswer = "finalAnswer",
 	Reasoning = "reasoning",
@@ -135,6 +137,21 @@ export interface MessageArtifactDraftUpdate {
 	 * from before this field existed (treated as incomplete).
 	 */
 	contentComplete?: boolean;
+}
+
+/**
+ * Live progress of a tool call whose arguments are still streaming in (a model
+ * writing a whole file into one call). Ephemeral like an artifact draft: a newer
+ * one replaces the older from the same call, it is never logged, and it is
+ * dropped when the call runs, fails or the answer ends.
+ */
+export interface MessageToolDraftUpdate {
+	type: MessageUpdateType.ToolDraft;
+	/** `index-N`: the call's position in its round. */
+	toolCallId: string;
+	name: string;
+	/** Argument bytes received so far. */
+	bytes: number;
 }
 
 // Tool updates (for MCP and function calling)

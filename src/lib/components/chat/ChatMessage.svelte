@@ -31,6 +31,7 @@
 	import { requireAuthUser } from "$lib/utils/auth";
 	import ToolUpdate from "./ToolUpdate.svelte";
 	import TurnWaitBanner from "./TurnWaitBanner.svelte";
+	import SilenceNotice from "./SilenceNotice.svelte";
 	import TurnFailedActions from "./TurnFailedActions.svelte";
 	import TurnFailedBanner from "./TurnFailedBanner.svelte";
 	import {
@@ -79,6 +80,7 @@
 		MessageCodeExecutionUpdateType,
 		type MessageCodeExecutionOutputsUpdate,
 		type MessageToolUpdate,
+		type MessageToolDraftUpdate,
 		type MessageElicitationResolvedUpdate,
 		type MessageCodeExecutionRequestUpdate,
 		type MessageCodeExecutionResolvedUpdate,
@@ -947,8 +949,21 @@
 		if (last.type === "backgroundTask") {
 			return last.update.state === "running";
 		}
-		if (last.type === "text") return last.content.trim().length > 0;
+		// Text is not progress: a model can stream a line and then go quiet for minutes
+		// (a tool call being generated), so the ridge trails text while the turn runs.
 		return false;
+	});
+
+	// The call being written right now ("Writing <tool>… N KB"): the latest progress
+	// update of the live message, gone once the call is announced.
+	let silent = $state(false);
+	let toolDraft = $derived.by(() => {
+		if (!isLast || !loading) return undefined;
+		let latest: MessageToolDraftUpdate | undefined;
+		for (const u of message.updates ?? []) {
+			if (u.type === MessageUpdateType.ToolDraft) latest = u;
+		}
+		return latest;
 	});
 
 	// A streaming turn with process blocks renders them flat for its whole
@@ -1325,6 +1340,30 @@
 							</div>
 						{/if}
 					{/each}
+					<!-- Nested path (answer started): the ridge trails the last block while the turn runs,
+					     unless an empty text unit already draws it or a block shows progress. -->
+					{#if isLast && loading && blocks.length > 0 && !waitingOnUser && !trailingBlockShowsProgress && !(renderUnits.at(-1)?.kind === "text" && (renderUnits.at(-1) as { content: string }).content.length === 0)}
+						<MessageAvatar
+							animating
+							classNames="loading mt-1 inline-block h-3 md:h-4 w-auto select-none"
+						/>
+					{/if}
+				{/if}
+				{#if isLast && loading}
+					<SilenceNotice
+						signature={`${message.content?.length ?? 0}:${message.updates?.length ?? 0}:${toolDraft?.bytes ?? 0}`}
+						active={isLast && loading}
+						bind:quiet={silent}
+					/>
+				{/if}
+				{#if toolDraft && !silent}
+					<!-- A call whose arguments are still streaming in: a long write never looks hung. -->
+					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="off">
+						{m["chat.tool_writing"]({
+							name: toolDraft.name,
+							kb: (toolDraft.bytes / 1024).toFixed(1),
+						})}
+					</p>
 				{/if}
 			</div>
 
