@@ -88,6 +88,8 @@ const machineSchema = z.object({
 	created_at: z.string().nullish(),
 	started_at: z.string().nullish(),
 	enrolment_in_env: z.boolean().nullish(),
+	/** The manager refuses stop and delete while this is true (C235); absent from an older manager. */
+	creating: z.boolean().nullish(),
 	idle_stop_minutes: z.number().nullish(),
 	idle_seconds: z.number().nullish(),
 	limits: z

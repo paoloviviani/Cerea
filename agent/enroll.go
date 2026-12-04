@@ -918,6 +918,10 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 		if err := fsutil.WriteFileAtomic(filepath.Join(filepath.Dir(opts.creds), machineIDFileName), []byte(opts.cloud.MachineID+"\n"), 0o600); err != nil {
 			return fmt.Errorf("recording the machine id: %w", err)
 		}
+		// The environment's one starting workspace (once; see createDefaultWorkspace).
+		if err := createDefaultWorkspace(opts.creds, pol.WorkspaceRoots); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: the default workspace was not created (%v): add one in the panel\n", err)
+		}
 	} else if _, err := rotateMachineID(filepath.Dir(opts.creds)); err != nil {
 		return fmt.Errorf("minting a new machine id: %w", err)
 	}

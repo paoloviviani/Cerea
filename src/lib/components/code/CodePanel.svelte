@@ -17,6 +17,8 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount } from "svelte";
 	import { page } from "$app/state";
+	import { goto } from "$app/navigation";
+	import { base } from "$app/paths";
 	import { browser } from "$app/environment";
 	import IconCode from "~icons/carbon/code";
 	import IconLaptop from "~icons/carbon/laptop";
@@ -56,6 +58,20 @@
 	);
 	const sk = delayedLoading(() => paneLoading);
 	const selected = $derived(codeDeviceList.devices.find((d) => d.id === selectedDeviceId));
+	// The machine the address names is no longer in a list that has been read (a cloud environment
+	// was deleted, a computer removed in another tab): its chat has nothing to talk to. The pane
+	// shows the empty state and the address leaves it (C239), instead of a live-looking composer.
+	const deviceGone = $derived(
+		!!selectedDeviceId &&
+			codeReauth.checked &&
+			!codeReauth.required &&
+			!codeDeviceList.loading &&
+			codeDeviceList.fetchedAt > 0 &&
+			!selected
+	);
+	$effect(() => {
+		if (deviceGone) void goto(`${base}/code`, { replaceState: true, keepFocus: true });
+	});
 
 	// The device list is the shared poll `CodeNavTree` already runs
 	// (`codeDeviceList.svelte.ts`, X4) — this pane used to run its own
@@ -112,13 +128,13 @@
 		<CodeReauthCard />
 	{:else}
 		{#key `${selectedDeviceId ?? ""}:${selectedWorkspaceId ?? ""}:${selectedAgentId ?? ""}`}
-			{#if selectedAgentId && selectedDeviceId}
+			{#if selectedAgentId && selectedDeviceId && !deviceGone}
 				<AgentView
 					deviceId={selectedDeviceId}
 					agentId={selectedAgentId}
 					workspaceId={selectedWorkspaceId}
 				/>
-			{:else if codeDeviceList.loading}
+			{:else if codeDeviceList.loading && !deviceGone}
 				<!-- inside the delay: nothing yet -->
 			{:else if selected?.status === "pending"}
 				<div class="pointer-events-auto scrollbar-custom min-h-0 flex-1 overflow-y-auto p-6">

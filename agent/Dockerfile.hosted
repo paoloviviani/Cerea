@@ -53,8 +53,12 @@ RUN chmod 0755 /usr/local/bin/galopin-hosted-entrypoint
 # The home is the volume (mounted at /home/galopin); the workspaces live in it.
 USER galopin
 WORKDIR /home/galopin
+# SHELL: galopin's terminal starts $SHELL and falls back to /bin/sh, and nothing in a container sets
+# it (the user's login shell is bash, but a container has no login). Without it the panel's terminals
+# opened plain sh.
 ENV HOME=/home/galopin \
-    GALOPIN_HOSTED=1
+    GALOPIN_HOSTED=1 \
+    SHELL=/bin/bash
 
 LABEL org.opencontainers.image.title="galopin-hosted" \
       org.opencontainers.image.description="galopin and opencode with headless Chromium, for a cloud environment run by the sandbox manager"

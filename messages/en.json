@@ -48,6 +48,7 @@
 	"code.agent_rename.renaming": "Renaming…",
 	"code.agent_rename.title": "Rename session",
 	"code.cloud.badge": "Cloud",
+	"code.cloud.busy_reason": "Available once it is ready",
 	"code.cloud.card_label": "Cloud environment {name}",
 	"code.cloud.create": "Create cloud environment",
 	"code.cloud.create_title": "Create a computer in the cloud with its own coding agent",

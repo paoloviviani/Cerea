@@ -29,6 +29,10 @@ const state = vi.hoisted(() => ({
 		calls: [] as { method: string; path: string; owner: string | null; body: unknown }[],
 		runsc: true,
 		failCreate: false,
+		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
+		creating: false,
+		/** Whether the machine view says so (a manager from 0.72); off, only the refusal tells. */
+		reportCreating: false,
 	},
 }));
 
@@ -110,6 +114,7 @@ function stubManager() {
 			limits: { memory_mb: 4096, cpus: 2, pids: 1024, disk_mb: 10240 },
 			usage: { disk_mb: 12 },
 			idle_stop_minutes: 60,
+			...(state.manager.reportCreating ? { creating: state.manager.creating } : {}),
 		});
 		if (url.pathname === "/v1/health") {
 			return json(200, {
@@ -148,6 +153,8 @@ function stubManager() {
 		const m = state.manager.machines.get(`${owner}/${id}`);
 		if (!m) return json(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!action && method === "GET") return json(200, view(owner, id));
+		if (state.manager.creating && (action === "stop" || method === "DELETE"))
+			return json(409, { error: { code: "environment_busy", message: "creating" } });
 		if (!action && method === "DELETE") {
 			state.manager.machines.delete(`${owner}/${id}`);
 			return new Response(null, { status: 204 });
@@ -282,6 +289,8 @@ beforeEach(() => {
 	state.manager.calls.length = 0;
 	state.manager.runsc = true;
 	state.manager.failCreate = false;
+	state.manager.creating = false;
+	state.manager.reportCreating = false;
 	stubManager();
 });
 afterEach(async () => {
@@ -295,6 +304,14 @@ afterEach(async () => {
 	]);
 	await cleanupTestData();
 });
+
+/** The environment's creation or start began more than the code's ten minutes ago (it is no longer "creating"). */
+async function pastCreation(id: string) {
+	await collections.cloudEnvironments.updateOne(
+		{ _id: new ObjectId(id) },
+		{ $set: { startedAt: new Date(Date.now() - ENROLMENT_TTL_MS - 1000) } }
+	);
+}
 
 /** Makes the container side of an environment: enrols it and returns what it holds. */
 async function enrolEnvironment(id: string) {
@@ -341,10 +358,13 @@ describe("the signed-in API: owner scoping", () => {
 		expect(state.manager.machines.size).toBe(3);
 		expect((await a.availability()).data).toMatchObject({ limit: 3, used: 3 });
 		// a name of the user's own
-		await a.del((await a.list()).data.environments[1].id);
+		const second = (await a.list()).data.environments[1].id;
+		await pastCreation(second);
+		await a.del(second);
 		const named = await a.create("  Research box  ");
 		expect(named.data.environment.name).toBe("Research box");
 		// a freed place is reused by the default name
+		await pastCreation(named.data.environment.id);
 		await a.del(named.data.environment.id);
 		expect((await a.create()).data.environment.name).toBe("Cloud environment 2");
 	});
@@ -430,6 +450,7 @@ describe("the signed-in API: owner scoping", () => {
 		const a = mine(p);
 		const id = (await a.create()).data.environment.id;
 		const grant = await enrolEnvironment(id);
+		await pastCreation(id);
 		// the machine dials in with a token Cerea gave it: its row is created already paired
 		const token = (await tokenFor(grant.refreshToken)).data.access_token;
 		const auth = await authenticateMachineRequest({
@@ -459,6 +480,7 @@ describe("the signed-in API: owner scoping", () => {
 		const starts = state.manager.calls.filter((c) => c.path === `/v1/machines/${id}/start`);
 		expect((starts[0].body as any).enrolment).toBeUndefined();
 
+		await pastCreation(id); // the start began a creating window of its own
 		expect((await a.del(id)).status).toBe(200);
 		expect(state.manager.machines.size).toBe(0);
 		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
@@ -548,6 +570,95 @@ describe("the signed-in API: owner scoping", () => {
 	});
 });
 
+describe("stop and delete while the environment is being created (C235)", () => {
+	it("are refused with 409 environment_busy, move nothing, and the view says it is creating", async () => {
+		const p = await person();
+		const a = mine(p);
+		const id = (await a.create()).data.environment.id;
+		expect((await a.status(id)).data.environment).toMatchObject({
+			state: "starting",
+			creating: true,
+		});
+		const grant = await enrolEnvironment(id);
+		const before = state.manager.calls.length;
+		for (const r of [await a.stop(id), await a.del(id)]) {
+			expect(r.status).toBe(409);
+			expect(r.data.error.code).toBe("environment_busy");
+		}
+		// no call reached the manager, the row and its credential are untouched
+		expect(
+			state.manager.calls.slice(before).filter((c) => /stop|DELETE/.test(c.path + c.method))
+		).toEqual([]);
+		expect(await collections.cloudEnvironments.countDocuments({})).toBe(1);
+		expect((await tokenFor(grant.refreshToken)).status).toBe(200);
+		expect((await collections.cloudEnvironments.findOne({}))!.status).toBe("running");
+	});
+
+	it("work once it is ready (or after the ten minutes of a creation that never came up)", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		expect((await a.stop(id)).status).toBe(409);
+		await pastCreation(id);
+		expect((await a.status(id)).data.environment.creating).toBe(false);
+		expect((await a.stop(id)).status).toBe(200);
+		expect((await a.start(id)).status).toBe(200);
+		// the start began a new creating window; stop, then delete right after the window
+		expect((await a.del(id)).status).toBe(409);
+		await pastCreation(id);
+		expect((await a.del(id)).status).toBe(200);
+		expect(state.manager.machines.size).toBe(0);
+	});
+
+	it("a failed creation can still be deleted", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		await collections.cloudEnvironments.updateOne(
+			{ _id: new ObjectId(id) },
+			{ $set: { status: "failed", lastError: "boom" } }
+		);
+		expect((await a.status(id)).data.environment).toMatchObject({
+			state: "failed",
+			creating: false,
+		});
+		expect((await a.del(id)).status).toBe(200);
+		expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+	});
+
+	it("a manager that says the machine is being created is believed before anything is taken away", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		const grant = await enrolEnvironment(id);
+		await pastCreation(id); // Cerea's own clock says the window is over; the manager says otherwise
+		state.manager.reportCreating = true;
+		state.manager.creating = true;
+		const before = state.manager.calls.length;
+		for (const r of [await a.stop(id), await a.del(id)]) {
+			expect([r.status, r.data.error.code]).toEqual([409, "environment_busy"]);
+		}
+		expect(state.manager.calls.slice(before).map((c) => c.method + c.path)).not.toContain(
+			`DELETE/v1/machines/${id}`
+		);
+		expect((await tokenFor(grant.refreshToken)).status).toBe(200); // not unpaired
+		state.manager.creating = false;
+		expect((await a.del(id)).status).toBe(200);
+	});
+
+	it("the manager's own refusal (a race) is passed on as environment_busy, and a refused delete is not a failed one", async () => {
+		const a = mine(await person());
+		const id = (await a.create()).data.environment.id;
+		await pastCreation(id); // Cerea sees nothing to wait for; the manager still holds it as creating
+		state.manager.creating = true;
+		const stop = await a.stop(id);
+		expect([stop.status, stop.data.error.code]).toEqual([409, "environment_busy"]);
+		expect((await collections.cloudEnvironments.findOne({}))!.status).toBe("running");
+		const del = await a.del(id);
+		expect([del.status, del.data.error.code]).toEqual([409, "environment_busy"]);
+		expect((await collections.cloudEnvironments.findOne({}))!.status).toBe("running");
+		state.manager.creating = false;
+		expect((await a.del(id)).status).toBe(200);
+	});
+});
+
 describe("several environments of one user", () => {
 	it("each has its own credential, token rows and machine: deleting one leaves the other working", async () => {
 		const p = await person();
@@ -593,6 +704,7 @@ describe("several environments of one user", () => {
 			} as never);
 		}
 
+		await pastCreation(idA);
 		expect((await a.del(idA)).status).toBe(200);
 		// A: gone at Cerea and at the manager, its credential, token row and machine revoked
 		expect((await a.status(idA)).status).toBe(404);
@@ -615,6 +727,7 @@ describe("several environments of one user", () => {
 			await collections.cloudEnvTokens.countDocuments({ environmentId: new ObjectId(idB) })
 		).toBe(1);
 		// stop and start of B do not touch anything of A's, and revalidation of B's token keeps its machine
+		await pastCreation(idB);
 		expect((await a.stop(idB)).data.environment.state).toBe("stopped");
 		expect((await a.start(idB)).status).toBe(200);
 	});
@@ -650,6 +763,7 @@ describe("what a stopped environment says about who stopped it", () => {
 		const a = mine(p);
 		const idA = (await a.create()).data.environment.id;
 		const idB = (await a.create()).data.environment.id;
+		await pastCreation(idA);
 		expect((await a.stop(idA)).data.environment).toMatchObject({
 			state: "stopped",
 			stopped: "user",
