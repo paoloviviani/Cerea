@@ -448,6 +448,35 @@ class CloudEnvironments(Deploy):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.env()["SANDBOX_EGRESS_ALLOW"], "registry.npmjs.org,pypi.org,*.pythonhosted.org")
 
+    def test_a_range_in_the_egress_list_is_validated_like_the_proxy_does(self):
+        # the same rules as parseEntries in sandbox/src/egress-proxy/policy.ts (C237)
+        for good in ("8.8.8.0/25", "8.8.8.0/25:5432", "8.8.0.0/16", "[2606:4700:1::]/48", "[2606:4700:1::]/48:443",
+                     "git.example.org:8443", "*.pythonhosted.org"):
+            self.assertIsNone(cfg.egress_allow_problem(good), good)
+        for bad, why in (
+            ("8.8.8.5/25", "network address is 8.8.8.0/25"),
+            ("[2606:4700:1::5]/48", "network address is [2606:4700:1::]/48"),
+            ("8.0.0.0/8", "too wide"),
+            ("[2606::]/16", "too wide"),
+            ("10.1.0.0/24", "overlaps"),
+            ("203.0.113.0/24", "overlaps"),
+            ("169.254.0.0/16", "overlaps"),
+            ("100.64.0.0/16", "overlaps"),
+            ("[fd00::]/32", "not inside the public IPv6 range"),
+            ("[2001:db8::]/32", "overlaps"),
+            ("8.8.8.0/33", "not a prefix length"),
+            ("8.8.8.0/24:0", "bad port"),
+            ("8.8.8/24", "is not a range"),
+        ):
+            self.assertIn(why, cfg.egress_allow_problem(bad) or "", bad)
+        with self.assertRaises(cfg.ConfigError) as caught:
+            cfg.parse_egress_allow("pypi.org,10.0.0.0/24")
+        self.assertIn("--cloud-egress-allow", str(caught.exception))
+        self.assertEqual(cfg.parse_egress_allow("8.8.8.0/25:5432, pypi.org"), ["8.8.8.0/25:5432", "pypi.org"])
+        # and --check names a bad range in the stored list
+        values = dict(build(sandbox="local", cloud_environments="local").values, SANDBOX_EGRESS_ALLOW="ok.org,192.168.0.0/24")
+        self.assertTrue(any("SANDBOX_EGRESS_ALLOW" in e and "overlaps" in e for e in check(values).errors))
+
     def test_the_starter_egress_list_is_a_name_the_operator_opts_into_and_is_never_the_default(self):
         starter = "registry.npmjs.org,pypi.org,files.pythonhosted.org,github.com,codeload.github.com,objects.githubusercontent.com"
         with mock.patch.object(cfg, "docker_runtimes", return_value={"runsc"}):

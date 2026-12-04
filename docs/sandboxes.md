@@ -547,7 +547,15 @@ What you decide, and what is fixed:
   what you list in `SANDBOX_EGRESS_ALLOW` (`--cloud-egress-allow`, or `starter` for registry.npmjs.org,
   pypi.org, files.pythonhosted.org, github.com, codeload.github.com and objects.githubusercontent.com): package registries and git hosts. A host
   with no port allows 443 and 80; `*.example.org` allows subdomains; a listed name that resolves to a
-  private address is refused. Empty by default: the environment cannot install packages or clone until you
+  private address is refused. A whole public range is a CIDR entry: `203.0.113.0/25`,
+  `203.0.113.0/25:5432`, and for IPv6 `[2001:db8:1::]/48` or `[2001:db8:1::]/48:443` (the same port rule:
+  no port is 80 and 443, a port is that port only). A range is matched on the **resolved** address, so
+  an IP address and a name that resolves into it both pass. It must be public throughout (a private,
+  loopback, link-local, CGNAT, metadata, multicast or documentation block is refused), no wider than
+  /16 (IPv4) or /32 (IPv6), and written as its network address (`203.0.113.5/25` is an error that shows
+  the right one). `./configure` and `--check` refuse a bad range, and so does the proxy at start. With a
+  range listed the proxy resolves any name a machine asks for on that port (and no more than that), so
+  a name can reach your DNS resolver even when the proxy then refuses it. Empty by default: the environment cannot install packages or clone until you
   list the hosts. Each decision is logged (the destination, never a path). Anything you allow is a place the
   agent can send data to: keep the list short.
 - **Limits, per environment, yours.** `SANDBOX_MACHINE_MEMORY_MB` (4096), `_CPUS` (2), `_PIDS` (1024),

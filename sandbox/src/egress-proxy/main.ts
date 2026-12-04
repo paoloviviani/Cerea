@@ -9,7 +9,7 @@ let policy: EgressPolicy;
 try {
 	policy = new EgressPolicy(
 		parseEntries(process.env.SANDBOX_EGRESS_ALWAYS),
-		parseEntries(process.env.SANDBOX_EGRESS_ALLOW)
+		parseEntries(process.env.SANDBOX_EGRESS_ALLOW, { ranges: true })
 	);
 } catch (err) {
 	logLine({ level: "fatal", msg: String((err as Error).message) });

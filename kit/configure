@@ -2192,6 +2192,58 @@ CLOUD_EGRESS_STARTER = [
 ]
 
 
+EGRESS_RANGE_RE = re.compile(
+    r"^(?:(?P<v4>[0-9]{1,3}(?:\.[0-9]{1,3}){3})|\[(?P<v6>[0-9a-f:.]+)\])/(?P<prefix>[0-9]{1,3})(?::(?P<port>[0-9]{1,5}))?$",
+    re.IGNORECASE,
+)
+#: The same blocks as sandbox/src/egress-proxy/policy.ts: an operator range may not overlap any of them.
+EGRESS_NON_PUBLIC = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/16",
+    "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+    "::/128", "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2001:db8::/32",
+    "2002::/16", "3fff::/20", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+)]
+EGRESS_MIN_PREFIX = {4: 16, 6: 32}
+
+
+def egress_allow_problem(entry: str) -> str | None:
+    """Why this SANDBOX_EGRESS_ALLOW entry would stop the egress proxy from starting, or None.
+    Mirrors parseEntries in sandbox/src/egress-proxy/policy.ts: host, host:port, *.suffix, or a CIDR range."""
+    if "/" not in entry:
+        if EGRESS_ENTRY_RE.match(entry):
+            return None
+        return (
+            f"'{entry}' is not host, host:port, *.suffix or a range "
+            "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443, 203.0.113.0/25:5432)"
+        )
+    match = EGRESS_RANGE_RE.match(entry)
+    example = "a range like 198.51.100.0/25, 198.51.100.0/25:5432 or [2001:db8:1::]/48"
+    if not match:
+        return f"'{entry}' is not {example}"
+    if match["port"] is not None and not 1 <= int(match["port"]) <= 65535:
+        return f"'{entry}': bad port"
+    try:
+        address = ipaddress.ip_address(match["v4"] or match["v6"])
+    except ValueError:
+        return f"'{entry}' is not {example}"
+    if match["v6"] and address.version == 4:
+        return f"'{entry}': write an IPv4 range without brackets"
+    if int(match["prefix"]) > address.max_prefixlen:
+        return f"'{entry}': /{match['prefix']} is not a prefix length for IPv{address.version}"
+    prefix = int(match["prefix"])
+    network = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+    if network.network_address != address:
+        shown = f"[{network.network_address}]" if network.version == 6 else str(network.network_address)
+        return f"'{entry}': host bits are set, the network address is {shown}/{prefix}"
+    if prefix < EGRESS_MIN_PREFIX[network.version]:
+        return f"'{entry}': too wide (the shortest prefix allowed is /{EGRESS_MIN_PREFIX[network.version]} for IPv{network.version})"
+    if network.version == 6 and not network.subnet_of(ipaddress.ip_network("2000::/3")):
+        return f"'{entry}': not inside the public IPv6 range 2000::/3"
+    if any(network.version == b.version and network.overlaps(b) for b in EGRESS_NON_PUBLIC):
+        return f"'{entry}': overlaps a private, loopback, link-local, CGNAT, metadata, multicast or documentation block"
+    return None
+
+
 def parse_egress_allow(text: str) -> list:
     """--cloud-egress-allow's list: comma or space separated, `starter` expanded in place, each entry validated."""
     entries = []
@@ -2201,11 +2253,9 @@ def parse_egress_allow(text: str) -> list:
             if host and host not in entries:
                 entries.append(host)
     for entry in entries:
-        if not EGRESS_ENTRY_RE.match(entry):
-            raise ConfigError(
-                f"--cloud-egress-allow: '{entry}' is not host, host:port or *.suffix "
-                "(for example registry.npmjs.org, pypi.org, *.pythonhosted.org, git.example.org:8443)"
-            )
+        problem = egress_allow_problem(entry.lower())
+        if problem:
+            raise ConfigError(f"--cloud-egress-allow: {problem}")
     return entries
 
 
@@ -2725,10 +2775,9 @@ def check_values(values: dict, report: Report) -> None:
             )
         allow = values.get("SANDBOX_EGRESS_ALLOW", "")
         for entry in [e for e in re.split(r"[\s,]+", allow.strip()) if e]:
-            if not EGRESS_ENTRY_RE.match(entry):
-                report.errors.append(
-                    f"SANDBOX_EGRESS_ALLOW: '{entry}' is not host, host:port or *.suffix (the egress proxy would refuse to start)"
-                )
+            problem = egress_allow_problem(entry.lower())
+            if problem:
+                report.errors.append(f"SANDBOX_EGRESS_ALLOW: {problem} (the egress proxy would refuse to start)")
         report.notes.append(
             "cloud environments' egress: Cerea and the gateway"
             + (f" and {allow}" if allow.strip() else " only (SANDBOX_EGRESS_ALLOW is empty: no registry or git host is reachable)")
@@ -4438,7 +4487,8 @@ def parser() -> argparse.ArgumentParser:
                    help="--cloud-environments remote: read the manager's token from this environment variable")
     o.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
-                        "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); empty clears it. "
+                        "(registry.npmjs.org,pypi.org,*.pythonhosted.org,github.com); a whole public range "
+                        "is 198.51.100.0/25 or 198.51.100.0/25:5432 (IPv6: [2001:db8:1::]/48); empty clears it. "
                         "'starter' stands for a short list (" + ",".join(CLOUD_EGRESS_STARTER) + "), alone or "
                         "with other hosts. Default: none")
     o.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
@@ -4575,7 +4625,8 @@ def host_parser() -> argparse.ArgumentParser:
                         "this host reaches them (SANDBOX_EGRESS_ALWAYS; required when they are on)")
     w.add_argument("--cloud-egress-allow", dest="cloud_egress_allow", metavar="HOSTS",
                    help="cloud environments: the registries and git hosts they may reach, comma-separated "
-                        "(registry.npmjs.org,pypi.org,github.com); empty clears it. 'starter' stands for a short list ("
+                        "(registry.npmjs.org,pypi.org,github.com); a whole public range is 198.51.100.0/25 or "
+                        "198.51.100.0/25:5432 (IPv6: [2001:db8:1::]/48); empty clears it. 'starter' stands for a short list ("
                         + ",".join(CLOUD_EGRESS_STARTER) + "), alone or with other hosts. Default: none")
     w.add_argument("--cloud-per-user", dest="cloud_per_user", type=int, metavar="N",
                    help="cloud environments: how many one user may have (SANDBOX_MACHINES_PER_USER; default 3)")

@@ -5,6 +5,10 @@ convention: newest first, one section per release, dated, with the pins it
 shipped. Since the kit moved into the Cerea repository (see Unreleased), a
 release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
+## Unreleased
+
+- **Added: CIDR ranges in the cloud environments' egress allow-list (C237).** `--cloud-egress-allow` and `SANDBOX_EGRESS_ALLOW` take a public range for services on a whole network: `203.0.113.0/25`, `203.0.113.0/25:5432`, `[2001:db8:1::]/48`, `[2001:db8:1::]/48:443`. A range matches the resolved address (an IP address, or a name that resolves into it); a range overlapping a private, loopback, link-local, CGNAT, metadata, multicast or documentation block, one wider than /16 (IPv4) or /32 (IPv6), and one with host bits set are refused by `configure`, `--check` and the proxy itself. The proxy's 403 to a refused CONNECT now says why in its body.
+
 ## v0.71.0 — 2026-12-03
 
 Pins: Cerea `0.71.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.35.0`, opencode `2.4.4`, goose `1.61.1`.
