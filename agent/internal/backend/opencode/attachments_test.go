@@ -180,3 +180,21 @@ func TestMapPartCountsWhatItDropsAndSkipsRework(t *testing.T) {
 		t.Fatalf("oversized: %+v", oversized)
 	}
 }
+
+func TestMapPartListsAShownFileFromAShowUserCall(t *testing.T) {
+	b := New(Config{})
+	m := map[string]any{
+		"id": "msg1:c2", "messageID": "msg1", "sessionID": "ses1", "type": "tool",
+		"callID": "call2", "tool": "show_user",
+		"state": map[string]any{"status": "completed", "output": `{"shown":true,"path":"out/a.html","kind":"html","title":"A","size":9,"revision":"r1"}`},
+	}
+	p := b.mapPart("ses1", m)
+	if p.Presented == nil || p.Presented.Path != "out/a.html" || p.Presented.Kind != "html" || p.Presented.Revision != "r1" {
+		t.Fatalf("presented = %+v", p.Presented)
+	}
+	// the same output from another tool lists nothing
+	m["tool"] = "bash"
+	if p := b.mapPart("ses1", m); p.Presented != nil {
+		t.Fatalf("a bash call listed %+v", p.Presented)
+	}
+}

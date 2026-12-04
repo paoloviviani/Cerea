@@ -31,7 +31,9 @@
 		cardRef && cardRef.version > 0 ? artifact?.versions[cardRef.version - 1] : undefined
 	);
 
-	let missing = $derived(!ctx || !version);
+	// A file the coding agent showed that is no longer on the computer can't open.
+	let fileGone = $derived(version?.presented?.state === "gone");
+	let missing = $derived(!ctx || !version || fileGone);
 	// The owner deleted this version (C122): the card says so and points at the current one.
 	let deleted = $derived(version?.deleted === true && !!artifact);
 	let streaming = $derived(!!version && !version.complete);
@@ -72,6 +74,7 @@
 
 	let subtitle = $derived.by(() => {
 		if (deleted) return m["chat.artifact.card.deleted"]();
+		if (fileGone) return m["code.present.gone"]();
 		if (missing) return m["chat.artifact.card.unmatched"]();
 		if (!version) return "";
 		if (streaming)
@@ -82,6 +85,14 @@
 			version.type === "code" && version.language
 				? m["chat.artifact.card.code_lang"]({ language: version.language })
 				: KIND_LABELS[version.type]();
+		if (version.presented) {
+			const state = version.presented.state;
+			return state === "changed"
+				? m["code.present.kind_changed"]({ kind: kindLabel })
+				: state === "error"
+					? m["code.present.kind_unreadable"]({ kind: kindLabel })
+					: kindLabel;
+		}
 		const versionLabel = (artifact?.versions.length ?? 0) > 1 ? ` · v${version.version}` : "";
 		if (version.interrupted) {
 			return version.op === "update"

@@ -66,6 +66,11 @@ type Capabilities struct {
 	// schedule_create, schedule_update, schedule_delete; PROTOCOL.md §6 "Agent
 	// tools"), which reach Cerea through machine calls (§5).
 	ScheduleTools bool `json:"scheduleTools"`
+	// ShowUser says galopin installed its show_user tool (an agent shows the
+	// user a file of its workspace, PROTOCOL.md §6 "Agent tools") and lists
+	// the shown file on the tool part as `presented` (§7). Set with
+	// AgentTools; Cerea expects no presentations from a galopin without it.
+	ShowUser bool `json:"showUser"`
 	// Permissions says the backend's own permission rules can be read, that a
 	// session carries a Deny/Ask/Allow selector, and that its exceptions can be
 	// listed and removed (permission.rules, session.setPermissionMode,

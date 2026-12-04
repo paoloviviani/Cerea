@@ -110,6 +110,17 @@ under its card, without a click. Charts the assistant draws arrive this way, as
 SVG can carry script, and neither are formats a browser may not decode; those
 keep the click-to-preview and the download.
 
+## Shown by a coding agent
+
+An agent in the [/code panel](code-panel.md#showing-you-results) can show you a
+page, document, table, drawing, image or file it made. It appears as the same
+card and opens in the same panel, with the same sandboxed preview (no network,
+no access to the app). The differences: the file lives on the computer and is
+read from there when you look, so it has no versions here (the panel shows the
+file as it is now, and says when it changed after the agent showed it), it
+cannot be shared or deleted from the chat, and pages that need other files of
+their own show without them.
+
 ## Deleting older versions
 
 !!! info "For everyone"

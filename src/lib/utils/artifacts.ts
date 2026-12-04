@@ -322,6 +322,19 @@ export interface ArtifactVersion {
 	opKey?: string;
 	/** The owner deleted this version: it stays in the list (numbers never shift) but shows no content. */
 	deleted?: true;
+	/**
+	 * Set only on a file the coding agent showed in /code (`show_user`), whose
+	 * "version" is the file itself, read from the computer: how it stands now.
+	 * `gone`: no longer on the computer; `changed`: not the revision the agent
+	 * showed (the card and panel show the current file); `error`: could not be
+	 * read. `relativeFiles`: the page names files of its own, which the
+	 * sandboxed preview cannot load.
+	 */
+	presented?: {
+		path: string;
+		state?: "gone" | "changed" | "error";
+		relativeFiles?: boolean;
+	};
 }
 
 export interface Artifact {

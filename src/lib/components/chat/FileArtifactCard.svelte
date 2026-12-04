@@ -58,6 +58,15 @@
 		prompt?: string;
 		/** The prompt the image model says it used instead, when it rewrote the first. */
 		revisedPrompt?: string;
+		/**
+		 * Where the bytes come from when they are not the chat's output store
+		 * or this tab's sandbox: the coding agent's file, read from the computer
+		 * by path (the card the agent's `show_user` shows). Used by Download and
+		 * the inline image.
+		 */
+		loadBytes?: () => Promise<ArrayBuffer | Uint8Array<ArrayBuffer>>;
+		/** Why the file can't be used (it is no longer on the computer): the card says so and offers no action. */
+		unavailable?: string;
 	}
 
 	let {
@@ -71,6 +80,8 @@
 		variant = "card",
 		prompt,
 		revisedPrompt,
+		loadBytes,
+		unavailable,
 	}: Props = $props();
 
 	const ctx = getArtifactsContext();
@@ -114,7 +125,9 @@
 	let storedFlag = $derived(resolved?.uploaded ?? uploaded);
 	let kept = $derived(sha256 !== undefined && cachedFileBytes(sha256) !== undefined);
 	let notSaved = $derived(storedFlag === false);
-	let gone = $derived(notSaved && !kept && inlineContent === undefined);
+	let gone = $derived(
+		!!unavailable || (notSaved && !kept && inlineContent === undefined && !loadBytes)
+	);
 	// The owner deleted this version (C122).
 	let deleted = $derived(resolved?.deleted === true);
 
@@ -144,7 +157,8 @@
 		);
 	}
 
-	const load = () => readFileBytes({ file, sha256, inlineContent, downloadUrl: storeUrl });
+	const load = () =>
+		loadBytes ? loadBytes() : readFileBytes({ file, sha256, inlineContent, downloadUrl: storeUrl });
 
 	let downloading = $state(false);
 	let downloadError = $state<string | null>(null);
@@ -251,6 +265,10 @@
 	{#if deleted}
 		<p class="mt-1.5 text-xs text-amber-600 dark:text-amber-400" data-testid="file-deleted">
 			{m["chat.artifact.card.deleted"]()}
+		</p>
+	{:else if unavailable}
+		<p class="mt-1.5 text-xs text-amber-600 dark:text-amber-400" data-testid="file-unavailable">
+			{unavailable}
 		</p>
 	{:else if notSaved}
 		<p

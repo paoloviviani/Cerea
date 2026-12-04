@@ -1224,6 +1224,20 @@ the sidebar it sits under its spawner, behind a thin connector (a spawned
 session whose spawner is in another workspace, or gone, stays a top-level row
 with a "spawned by" line).
 
+#### Showing the user a file
+
+The agent tools also include `show_user {path, title?, note?}`: the agent shows
+the user a file of its workspace (a page, report, table, drawing, image or PDF)
+as a card in the conversation, which opens beside it ([Showing you
+results](code-panel.md#showing-you-results)). It only names the file: the chat
+reads it from the computer when the user looks, through the same file
+operations the explorer uses, so the **Files** policy and the deny list apply,
+a path or link that leaves the workspace is refused, and it needs no approval
+on any mode (it changes nothing). Limits: html, svg, markdown and csv up to
+2 MiB, images up to 8 MiB, 20 calls a minute per session. It is installed with
+the other agent tools (`--no-agent-tools` leaves it out) and advertised in the
+hello as `showUser`; an older galopin has none.
+
 #### Scheduling work
 
 The agent tools include four for the owner's **scheduled actions** (see

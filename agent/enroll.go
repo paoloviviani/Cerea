@@ -173,7 +173,8 @@ Usage:
                 --allow-command-shell restates the default.
    --no-agent-tools  Install none of galopin's agent-coordination tools
                 (session_list/session_read/session_spawn/session_send, and
-                schedule_list/schedule_create/schedule_update/schedule_delete) into opencode, and
+                schedule_list/schedule_create/schedule_update/schedule_delete, and
+                show_user) into opencode, and
                 leave OPENCODE_CONFIG_DIR alone (default: installed; a read needs
                 a person's approval each time unless a rule for session_read says
                 allow or the session was granted it; a spawn or a send asks unless

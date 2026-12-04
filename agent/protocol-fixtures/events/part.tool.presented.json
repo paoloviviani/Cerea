@@ -1,0 +1,42 @@
+{
+	"_meta": {
+		"spec": "§7",
+		"direction": "M→C",
+		"note": "a completed show_user call lists the file it showed as presented (capability showUser); output is the tool's own JSON answer"
+	},
+	"frame": {
+		"type": "event",
+		"sessionId": "ses_01",
+		"epoch": "ep_9f2c",
+		"seq": 8,
+		"rootSessionId": "ses_01",
+		"event": {
+			"kind": "part",
+			"part": {
+				"id": "prt_08",
+				"messageId": "msg_02",
+				"role": "assistant",
+				"type": "tool",
+				"callId": "call_08",
+				"tool": "show_user",
+				"status": "completed",
+				"title": "show_user",
+				"input": {
+					"path": "out/report.html",
+					"title": "Quarterly report",
+					"note": "Charts are interactive."
+				},
+				"output": "{\"shown\":true,\"path\":\"out/report.html\",\"kind\":\"html\",\"title\":\"Quarterly report\",\"note\":\"Charts are interactive.\",\"mime\":\"text/html; charset=utf-8\",\"size\":2048,\"revision\":\"64768:1234:2048:1764806400000000000\",\"message\":\"Shown to the person as a card in their conversation.\"}",
+				"presented": {
+					"path": "out/report.html",
+					"kind": "html",
+					"title": "Quarterly report",
+					"note": "Charts are interactive.",
+					"mime": "text/html; charset=utf-8",
+					"size": 2048,
+					"revision": "64768:1234:2048:1764806400000000000"
+				}
+			}
+		}
+	}
+}
