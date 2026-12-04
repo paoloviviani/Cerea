@@ -69,7 +69,7 @@ export function addressToInt(addr: string): { family: 4 | 6; value: bigint } | n
 	// an embedded dotted quad takes the last 32 bits
 	const quad = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(text);
 	if (quad) {
-		const n = addressToInt(quad[2])!.value;
+		const n = addressToInt(quad[2])?.value ?? 0n;
 		text = `${quad[1]}${((n >> 16n) & 0xffffn).toString(16)}:${(n & 0xffffn).toString(16)}`;
 	}
 	const [head, tail] = text.split("::");
@@ -118,7 +118,8 @@ function block(text: string): Range {
 	// ::ffff:0:0/96 must stay an IPv6 block (addressToInt would read it as IPv4), so build it by hand
 	if (text === "::ffff:0:0/96") return { family: 6, base: 0xffffn << 32n, prefix: 96 };
 	const [a, p] = text.split("/");
-	const parsed = addressToInt(a)!;
+	const parsed = addressToInt(a);
+	if (!parsed) throw new Error(`bad built-in block ${text}`);
 	return { family: parsed.family, base: parsed.value, prefix: Number(p) };
 }
 
