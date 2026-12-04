@@ -295,6 +295,14 @@ test.describe("an agent shows the user a page", () => {
 			.toBeGreaterThan(0);
 		await expect(page.getByText("Ready when you are")).toBeVisible();
 
+		// What the machine has done is also in the snapshot a (re)connecting stream
+		// reads, as on a real galopin: Cerea may take the part from either, and the
+		// test does not depend on which subscription was up first.
+		const turn = transcript();
+		machine.model.transcripts.set(sessionId, {
+			...turn,
+			messages: [{ message: turn.messages[1].message, parts: [showPart("msg_a1")] }],
+		});
 		machine.pushEvent(sessionId, {
 			kind: "message",
 			message: { id: "msg_a9", role: "assistant", createdAt: new Date().toISOString() },

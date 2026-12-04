@@ -23,6 +23,9 @@ const fake = vi.hoisted(() => ({
 	files: {} as Record<string, { revision: string; text?: string; size?: number } | undefined>,
 	stats: [] as string[],
 	reads: [] as string[],
+	/** Frames the mocked stream yields after its history (the live tail). */
+	live: [] as unknown[],
+	wake: null as null | (() => void),
 }));
 
 vi.mock("$env/dynamic/public", () => ({
@@ -38,7 +41,13 @@ vi.mock("$lib/codeAgentStream", () => ({
 		});
 		for (const frame of fake.frames) yield frame as AgentStreamUpdate;
 		yield { type: "historyDone" } as AgentStreamUpdate;
-		await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+		while (!signal.aborted) {
+			while (fake.live.length > 0) yield fake.live.shift() as AgentStreamUpdate;
+			await new Promise<void>((resolve) => {
+				fake.wake = resolve;
+				signal.addEventListener("abort", () => resolve());
+			});
+		}
 	},
 }));
 
@@ -211,6 +220,8 @@ beforeEach(async () => {
 	fake.files = { "out/report.html": { revision: "r1", text: PAGE } };
 	fake.stats = [];
 	fake.reads = [];
+	fake.live = [];
+	fake.wake = null;
 	clearTranscripts();
 	sidePane.reset();
 	await browserPage.viewport(1280, 800);
@@ -259,6 +270,17 @@ describe("an agent shows the user a page", () => {
 		// the srcdoc forbids network (the same CSP the chat's preview carries)
 		expect(frame.getAttribute("srcdoc")).toMatch(/connect-src 'none'|default-src 'none'/);
 		expect(fake.reads).toEqual(["out/report.html"]);
+	});
+
+	it("gets its card when the call arrives live, after the history", async () => {
+		const screen = mount();
+		await arrive([]);
+		await expect.element(screen.getByText("Ready when you are")).toBeVisible();
+		fake.live.push(...presentedFrames().slice(3, 5));
+		fake.wake?.();
+		await expect
+			.element(screen.getByRole("button", { name: "Open file: Quarterly report" }))
+			.toBeVisible();
 	});
 
 	it("is still there after a reload: the transcript is the computer's, the card is derived from it", async () => {
