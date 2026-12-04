@@ -664,6 +664,11 @@ describe("CodeFiles Ask about this", () => {
 });
 
 describe("CodeFiles file toolbar", () => {
+	// The viewport is the browser page's, shared with the next test file: put it back.
+	afterEach(async () => {
+		const { page } = await import("@vitest/browser/context");
+		await page.viewport(414, 896);
+	});
 	const LONG = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
 
 	async function openLong(writable: boolean) {
