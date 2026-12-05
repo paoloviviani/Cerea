@@ -411,7 +411,9 @@ jobs:
           context: agent
           file: agent/Dockerfile.hosted
           platforms: linux/amd64
-          build-args: GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+          build-args: |
+            GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+            GALOPIN_VERSION=${{ steps.ver.outputs.v }}
           load: true
           tags: galopin-hosted:smoke
           cache-from: type=gha,scope=galopin-hosted
@@ -436,13 +438,17 @@ jobs:
             [ -z "$(ssh -G example.org 2>/dev/null | grep -i ^proxycommand)" ]
             HTTPS_PROXY=http://172.29.240.2:3128 ssh -G example.org 2>/dev/null | grep -qi "^proxycommand cerea-ssh-proxy %h %p"
             cerea-ssh-proxy --active && exit 1 || true'
+      - name: The galopin.version label matches the release
+        run: test "$(docker image inspect -f '{{ index .Config.Labels "galopin.version" }}' galopin-hosted:smoke)" = "${{ steps.ver.outputs.v }}"
       - id: build
         uses: docker/build-push-action@v6
         with:
           context: agent
           file: agent/Dockerfile.hosted
           platforms: linux/amd64
-          build-args: GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+          build-args: |
+            GALOPIN_BASE=ghcr.io/${{ github.repository_owner }}/galopin:${{ steps.base.outputs.ref }}
+            GALOPIN_VERSION=${{ steps.ver.outputs.v }}
           labels: ${{ steps.meta.outputs.labels }}
           tags: ${{ steps.meta.outputs.tags }}
           push: true

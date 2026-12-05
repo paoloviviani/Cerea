@@ -180,3 +180,13 @@ describe("volume policy (label scoping)", () => {
 		assert.equal((await authorize("GET", "/volumes", undefined, off, deps)).allow, false);
 	});
 });
+
+describe("class P image inspect", () => {
+	it("lets the manager read only the configured machine image, and only with GET", async () => {
+		const ask = (method: string, path: string) => authorize(method, path, undefined, cfg, deps);
+		assert.equal((await ask("GET", `/images/${m.image}/json`)).allow, true);
+		assert.equal((await ask("GET", "/images/alpine/json")).allow, false);
+		assert.equal((await ask("DELETE", `/images/${m.image}`)).allow, false);
+		assert.equal((await ask("POST", `/images/${m.image}/json`)).allow, false);
+	});
+});

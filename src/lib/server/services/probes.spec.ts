@@ -104,6 +104,7 @@ vi.mock("$lib/server/webSearch/resolution", async () =>
 
 import * as probes from "./probes";
 import { shortParam } from "./types";
+import { GALOPIN_LAST_CHANGED } from "$lib/utils/appVersion";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -500,6 +501,24 @@ describe("mail and sandbox", () => {
 		expect(String(fetchMock.mock.calls[0][0])).toBe("http://m:1/v1/health");
 		fetchMock.mockResolvedValueOnce(json({ ok: false }));
 		expect(await probes.probeSandbox()).toMatchObject({ health: "degraded" });
+		// the operator's image is older than this Cerea expects: amber, with the version
+		const health = (version: string | null, enabled = true) =>
+			json({ status: "ok", machines_detail: { enabled, image: { version } } });
+		fetchMock.mockResolvedValueOnce(health("0.1.0"));
+		expect(await probes.probeSandbox()).toEqual({
+			health: "degraded",
+			note: "sandbox_image_old",
+			param: "0.1.0",
+		});
+		// current, unknown (older manager or an untagged image), or machines off: fine
+		fetchMock.mockResolvedValueOnce(health(GALOPIN_LAST_CHANGED));
+		expect(await probes.probeSandbox()).toMatchObject({ health: "ok" });
+		fetchMock.mockResolvedValueOnce(health(null));
+		expect(await probes.probeSandbox()).toMatchObject({ health: "ok" });
+		fetchMock.mockResolvedValueOnce(health("0.1.0", false));
+		expect(await probes.probeSandbox()).toMatchObject({ health: "ok" });
+		fetchMock.mockResolvedValueOnce(json({ status: "ok", machines_detail: null }));
+		expect(await probes.probeSandbox()).toMatchObject({ health: "ok" });
 		fetchMock.mockResolvedValueOnce(json({}, 500));
 		expect(await probes.probeSandbox()).toMatchObject({ health: "down" });
 		fetchMock.mockRejectedValueOnce(new Error("x"));

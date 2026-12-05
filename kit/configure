@@ -4374,6 +4374,20 @@ def check_sandbox_host_values(values: dict, report: Report, *, root: Path, probe
             problem = sandbox_runtime_problem(values)
             if problem:
                 report.errors.append(f"code execution: {problem}")
+    if cloud_on:
+        # What a restart gives a user's environment: the host's image, not the chat's. This host does not
+        # know the chat's version, so it says what it runs for the operator to compare (the chat's admin
+        # Services page does the comparison when the manager reports it).
+        image = values.get("SANDBOX_MACHINE_IMAGE") or (
+            f"{values.get('CEREA_REGISTRY') or 'ghcr.io/paoloviviani'}/galopin-hosted:{values.get('CEREA_VERSION') or pin}"
+        )
+        tag = re.search(r":v?(\d+\.\d+\.\d+)(?:-[\w.]+)?$", image.rpartition("/")[2].split("@")[0])
+        report.notes.append(
+            f"cloud environments start from {image}"
+            + (f" (galopin {tag.group(1)}): a restart gives users this galopin, so keep it at the chat host's Cerea "
+               "version (the chat's admin Services page flags an older one)" if tag else
+               ": its galopin version is not in the tag, so it cannot be compared here")
+        )
     served = " and ".join(n for n, on in (("code execution", exec_on), ("cloud environments", cloud_on)) if on)
     report.notes.append(f"serves: {served or 'nothing'}")
 
@@ -4427,11 +4441,74 @@ def sandbox_host_opts(args) -> SandboxHostOpts:
     )
 
 
+def parse_container_labels(text: str) -> dict:
+    """`docker ps --format '{{.Labels}}'` is `k=v,k2=v2`: the labels this code reads have no commas in them."""
+    return dict(p.split("=", 1) for p in text.split(",") if "=" in p)
+
+
+def recreate_machines_network(root: Path, *, say=print) -> int:
+    """`--recreate-machines-network`: the safe way past "network ... has active endpoints" (C236). Docker cannot
+    change a network's options in place and refuses to remove one with containers on it, so: remove the cloud
+    environments' containers on it (their files stay on their volumes; Start brings each back), then the egress
+    proxy, and leave `docker compose up -d` to create the network anew. Refuses when a container on the network
+    is neither a machine nor this project's egress proxy. Idempotent: with nothing on the network it only says so."""
+    sdir = root / "sandbox"
+    env_path = sdir / ".env"
+    values = load_env(env_path) if env_path.is_file() else {}
+    project = values.get("COMPOSE_PROJECT_NAME") or "cerea-sandbox"
+    network = f"{project}_sandbox-machines"
+    listed = _run(["docker", "ps", "-a", "--filter", f"network={network}", "--format", "{{.Names}}\t{{.Labels}}"], timeout=30)
+    if listed is None or listed.returncode != 0:
+        say(f"configure: cannot ask Docker about {network} (is the daemon running, and may you use it?): nothing changed", file=sys.stderr)
+        return 1
+    machines, egress, others = [], [], []
+    for line in listed.stdout.splitlines():
+        name, _, raw = line.partition("\t")
+        labels = parse_container_labels(raw)
+        if labels.get("cerea.sandbox.kind") == "machine" and labels.get("cerea.sandbox") == "1":
+            machines.append(name)
+        elif labels.get("com.docker.compose.project") == project and labels.get("com.docker.compose.service") == "sandbox-egress":
+            egress.append(name)
+        else:
+            others.append(name)
+    if others:
+        say(f"configure: {network} also has {', '.join(others)}, which are neither cloud environments nor this project's "
+            "egress proxy: refusing to remove anything. Stop them yourself first", file=sys.stderr)
+        return 1
+    if not machines and not egress:
+        say(f"Nothing runs on {network}: nothing to remove. `docker compose up -d` recreates the network if it needs it.")
+        return 0
+    say(f"On {network}: {len(machines)} cloud environment container(s)" + (f" ({', '.join(machines)})" if machines else "")
+        + f" and {len(egress)} egress proxy.")
+    for name in machines:
+        removed = _run(["docker", "rm", "-f", name], timeout=120)
+        if removed is None or removed.returncode != 0:
+            say(f"configure: could not remove {name}; stopping here (run this again once fixed)", file=sys.stderr)
+            return 1
+        say(f"removed {name}")
+    if egress:
+        removed = _run(["docker", "compose", "rm", "-sf", "sandbox-egress"], timeout=120, cwd=sdir)
+        if removed is None or removed.returncode != 0:
+            say("configure: could not remove the egress proxy (docker compose rm -sf sandbox-egress, in kit/sandbox/); stopping here", file=sys.stderr)
+            return 1
+        left = _run(["docker", "ps", "-a", "--filter", f"network={network}", "--format", "{{.Names}}"], timeout=30)
+        if left is None or left.returncode != 0 or left.stdout.strip():
+            say(f"configure: {network} still has containers on it ({(left.stdout.split() if left else None) or 'could not be read'}): "
+                "not claiming it can be recreated; look with `docker ps -a --filter network=" + network + "`", file=sys.stderr)
+            return 1
+        say("removed the egress proxy")
+    say("Users' files are kept on their volumes; each environment comes back when its user presses Start.")
+    say("Now: docker compose pull && docker compose up -d   (in kit/sandbox/)")
+    return 0
+
+
 def cmd_sandbox_host(args, root: Path) -> int:
     sdir = root / "sandbox"
     if not (sdir / "compose.yaml").is_file() or not (sdir / ".env.example").is_file():
         print(f"configure: no sandbox/compose.yaml and sandbox/.env.example in {root}: this is not a kit with the sandbox host", file=sys.stderr)
         return 2
+    if getattr(args, "recreate_machines_network", False):
+        return recreate_machines_network(root, say=lambda *a, **k: print(*a, **k))
     if args.check:
         report = check_sandbox_host(root, probe_host=not args.offline)
         for line in report.errors:
@@ -4703,6 +4780,10 @@ def host_parser() -> argparse.ArgumentParser:
     mode.add_argument("--check", action="store_true", help="check .env and this host; change nothing")
     mode.add_argument("--offline", action="store_true", help="with --check: skip the probes of this host's network")
     mode.add_argument("--non-interactive", action="store_true", help="ask nothing; fail on a missing answer")
+    mode.add_argument("--recreate-machines-network", dest="recreate_machines_network", action="store_true",
+                      help="upgrading across Cerea 0.72 (or `docker compose up -d` says the machines network has active "
+                           "endpoints): remove the cloud environments' containers and the egress proxy so the network can be "
+                           "recreated isolated. Users' files stay on their volumes; each environment comes back on Start")
     mode.add_argument("--cloud-host", dest="cloud_host", action="store_true",
                       help="a host that serves cloud environments alone: code execution off, cloud environments on "
                            "(needs --cloud-egress-always, and the gVisor runtime: it never runs without it)")

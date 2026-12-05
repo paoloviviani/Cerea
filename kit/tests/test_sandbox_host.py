@@ -365,6 +365,111 @@ class Check(Host):
         self.assertIn("ERROR", out)
 
 
+class MachineImageNote(Host):
+    make = Check.make
+
+    def notes(self, **values):
+        self.make(SANDBOX_MACHINES_ENABLED="true", SANDBOX_EGRESS_ALWAYS=CHAT, **values)
+        return self.check(probe_host=False).notes
+
+    def test_check_says_which_galopin_a_restart_gives(self):
+        pin = cfg.compose_pin(self.sdir, "CEREA_VERSION")
+        note = next(n for n in self.notes() if "cloud environments start from" in n)
+        self.assertIn(f"galopin-hosted:{pin} (galopin {pin})", note)
+        note = next(n for n in self.notes(SANDBOX_MACHINE_IMAGE="r.example/galopin-hosted:0.71.0") if "start from" in n)
+        self.assertIn("r.example/galopin-hosted:0.71.0 (galopin 0.71.0)", note)
+        # a digest or a moving tag carries no version: said, not invented
+        note = next(n for n in self.notes(SANDBOX_MACHINE_IMAGE="r.example/galopin-hosted:edge") if "start from" in n)
+        self.assertIn("cannot be compared", note)
+
+    def test_nothing_is_said_when_cloud_environments_are_off(self):
+        self.make(SANDBOX_MACHINES_ENABLED="false")
+        self.assertFalse(any("start from" in n for n in self.check(probe_host=False).notes))
+
+
+class Recreate(Host):
+    """--recreate-machines-network against a fake Docker: it removes only what it can identify."""
+
+    def setUp(self):
+        super().setUp()
+        self.ps = ""
+        self.left = ""
+        self.calls = []
+        self.fail = None
+        (self.sdir / ".env").write_text("COMPOSE_PROJECT_NAME='scratch-sbx-test'\n")
+        patcher = mock.patch.object(cfg, "_run", side_effect=self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake(self, cmd, timeout=30, cwd=None):
+        self.calls.append((cmd, cwd))
+        if cmd[:2] == ["docker", "ps"]:
+            if "{{.Names}}" == cmd[-1]:  # the re-check after the removals
+                return subprocess.CompletedProcess(cmd, 0, self.left, "")
+            return subprocess.CompletedProcess(cmd, 0, self.ps, "")
+        return subprocess.CompletedProcess(cmd, 1 if self.fail and self.fail in cmd else 0, "", "")
+
+    def machine(self, name):
+        return f"{name}\tcerea.sandbox=1,cerea.sandbox.kind=machine,cerea.sandbox.instance=x\n"
+
+    EGRESS = "scratch-sbx-test-sandbox-egress-1\tcom.docker.compose.project=scratch-sbx-test,com.docker.compose.service=sandbox-egress\n"
+
+    def removed(self):
+        return [c for c, _ in self.calls if c[:2] in (["docker", "rm"], ["docker", "compose"])]
+
+    def test_removes_the_machines_then_the_egress_proxy_and_says_what_comes_back(self):
+        self.ps = self.machine("cerea-sbx-m-1") + self.machine("cerea-sbx-m-2") + self.EGRESS
+        code, out, _ = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.removed(), [
+            ["docker", "rm", "-f", "cerea-sbx-m-1"], ["docker", "rm", "-f", "cerea-sbx-m-2"],
+            ["docker", "compose", "rm", "-sf", "sandbox-egress"],
+        ])
+        self.assertEqual(self.calls[0][0][4], "network=scratch-sbx-test_sandbox-machines")  # the project's own network
+        self.assertEqual([w for c, w in self.calls if c[:2] == ["docker", "compose"]], [self.sdir])  # compose runs in kit/sandbox
+        self.assertIn("Start", out)
+        self.assertIn("docker compose pull && docker compose up -d", out)
+
+    def test_refuses_when_something_else_is_on_the_network(self):
+        self.ps = self.machine("cerea-sbx-m-1") + "someone-elses-container\tapp=x\n"
+        code, _, err = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 1)
+        self.assertIn("someone-elses-container", err)
+        self.assertEqual(self.removed(), [])
+        # nor is another project's egress proxy this project's
+        self.ps = "other-egress\tcom.docker.compose.project=other,com.docker.compose.service=sandbox-egress\n"
+        self.assertEqual(self.run_cli("--sandbox-host", "--recreate-machines-network")[0], 1)
+        self.assertEqual(self.removed(), [])
+
+    def test_is_idempotent_and_does_nothing_on_an_empty_network(self):
+        code, out, _ = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to remove", out)
+        self.assertEqual(self.removed(), [])
+
+    def test_stops_when_a_removal_fails_and_says_to_run_it_again(self):
+        self.ps = self.machine("cerea-sbx-m-1") + self.EGRESS
+        self.fail = "cerea-sbx-m-1"
+        code, _, err = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 1)
+        self.assertIn("run this again", err)
+        self.assertNotIn(["docker", "compose", "rm", "-sf", "sandbox-egress"], self.removed())
+
+    def test_does_not_claim_success_when_the_network_still_has_containers(self):
+        self.ps = self.EGRESS
+        self.left = "zz-still-there\n"
+        code, out, err = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 1)
+        self.assertIn("zz-still-there", err)
+        self.assertNotIn("removed the egress proxy", out)
+
+    def test_docker_that_cannot_be_asked_changes_nothing(self):
+        with mock.patch.object(cfg, "_run", return_value=None):
+            code, _, err = self.run_cli("--sandbox-host", "--recreate-machines-network")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing changed", err)
+
+
 class Hint(Host):
     def test_check_and_set_in_a_kit_with_only_the_sandbox_env_point_at_the_mode(self):
         (self.sdir / ".env").write_text(f"SANDBOX_MANAGER_TOKEN='{TOKEN}'\n")

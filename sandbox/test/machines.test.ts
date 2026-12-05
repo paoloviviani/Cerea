@@ -6,7 +6,7 @@ import { createApi } from "../src/manager/api.ts";
 import { MemoryAudit } from "../src/manager/audit.ts";
 import { P_RUNTIME } from "../src/manager/config.ts";
 import { LeaseManager } from "../src/manager/leases.ts";
-import { CREATING_WINDOW_MS, MachineManager } from "../src/manager/machines.ts";
+import { CREATING_WINDOW_MS, MachineManager, versionOfTag } from "../src/manager/machines.ts";
 import { HttpError } from "../src/shared/http.ts";
 import { FakeDocker, TOKEN, testConfig } from "./fakes.ts";
 
@@ -535,6 +535,44 @@ describe("class P: restarts and scoping", () => {
 		} finally {
 			api.close();
 		}
+	});
+});
+
+describe("class P: the image a restart would give", () => {
+	it("reports the configured image id and version (label first, tag second) and the running id", async () => {
+		const s = await ready();
+		const ref = s.config.machines.image;
+		s.docker.images.set(ref, {
+			Id: "sha256:new",
+			Config: { Labels: { "galopin.version": "0.74.0" } },
+		});
+		const v = await s.machines.create({ owner: "u1", environment: E1 });
+		const view = (await s.machines.view("u1", (v as any).id)) as any;
+		assert.deepEqual(view.image, {
+			configured_id: "sha256:new",
+			configured_version: "0.74.0",
+			running_id: "sha256:new",
+		});
+	});
+	it("falls back to the tag, then to null; a refused inspect is unknown, not an error", async () => {
+		const s = await ready({ SANDBOX_MACHINE_IMAGE: "ghcr.io/o/galopin-hosted:0.71.0" });
+		assert.equal((await s.machines.configuredImage()).version, "0.71.0");
+		assert.equal(versionOfTag("ghcr.io/o/galopin-hosted:edge"), null);
+		assert.equal(versionOfTag("ghcr.io/o/galopin-hosted@sha256:abc"), null);
+		assert.equal(versionOfTag("localhost:5000/galopin-hosted"), null);
+		s.docker.failInspectImage = true;
+		const c = await s.machines.configuredImage();
+		assert.equal(c.id, null);
+		assert.equal(c.version, "0.71.0");
+	});
+	it("health names the version, not the image or its id", async () => {
+		const s = await ready();
+		s.docker.images.set(s.config.machines.image, {
+			Id: "sha256:x",
+			Config: { Labels: { "galopin.version": "0.74.0" } },
+		});
+		const h = (await s.machines.health()) as any;
+		assert.deepEqual(h.image, { version: "0.74.0" });
 	});
 });
 
