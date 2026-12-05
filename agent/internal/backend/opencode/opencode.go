@@ -579,6 +579,10 @@ func childEnv(cfg Config, patch map[string]any) ([]string, error) {
 	// then assumes the model takes images: say text only for those, in the
 	// content layer, so a machine enrolled before the upgrade needs no re-enroll.
 	fix := textOnlyModalities(cfg.ConfigPath)
+	// opencode 2 ships the todo tool off in every build (the Tasks pane has
+	// nothing to show without it); it asks for no permission and only edits the
+	// session's own list, so galopin opts in for every start.
+	fix = mergeConfig(todoToolConfig(), fix)
 	if tools := toolsConfig(cfg.ToolsDir); tools != nil {
 		fix = mergeConfig(fix, tools)
 	}
@@ -823,4 +827,10 @@ func toolsConfig(toolsDir string) map[string]any {
 		"plugins": []any{map[string]any{"package": filepath.Join(toolsDir, "plugins", "galopin-tools")}},
 		"skills":  []any{filepath.Join(toolsDir, "skills")},
 	}
+}
+
+// todoToolConfig is the config fragment that turns on opencode 2's todowrite
+// tool (`experimental.todo`, off by default; verified against 2.4.4).
+func todoToolConfig() map[string]any {
+	return map[string]any{"experimental": map[string]any{"todo": true}}
 }
