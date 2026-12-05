@@ -331,6 +331,20 @@ limited to **30 MB** each, except audio (up to **25 MB**).
   `.opus` or `.m4a` a phone gives no type is still taken. Raw AAC (`.aac`) is
   not supported: export it as M4A or MP3. A file with a video track is not
   transcribed.
+
+**Transcribing a recording that did not arrive as an attachment.** When a transcription
+model is available to you (the one that transcribes attachments), the assistant also has a
+`transcribe` tool. It takes the name of an audio or video file already in the conversation: a
+recording it downloaded or made in the sandbox, or one a connector returned. (It takes a file name,
+not a URL: the assistant downloads the file in the sandbox first.) It accepts the audio types above
+and MP4, MOV, M4V, 3GP, WebM and MKV video, sent as they are (nothing is converted), up to 25 MB, and
+may name the language. It is called as you, so it is metered per audio minute with your account, your
+model access groups and bill-to apply, and a privacy routing rule applies to the call as to any other.
+The transcript comes back with the language and duration when the model reports them, is kept for
+the conversation so asking again for the same file costs nothing, and is cut at 60,000 characters
+(the assistant continues from where it stopped). A recording you attached already has its transcript,
+which the tool returns without a new call. Without a transcription model the tool is not offered.
+
 - **A document with no readable text** (a scan the reader could not make sense of) is not skipped silently. The assistant is told the file had no readable text, and why when the reader said, so it says so rather than answering as if nothing were attached.
 - **Code the assistant runs** finds the chat's attachments at
   `/mnt/data/<name>`, with the text read from each beside it as `<name>.md`
