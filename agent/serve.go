@@ -825,3 +825,39 @@ func runServe(args []string) error {
 	fmt.Fprintf(os.Stderr, "health: http://%s/galopin/health, status file %s\n", addr, sh.statusPath)
 	return server.ListenAndServe()
 }
+
+// gatewayCaller is how galopin's own tools reach the gateway (agenttools_gateway.go):
+// the same credential, billing group and usage tag as the engine's model traffic,
+// which the shim holds. path is relative to the gateway's /v1 base ("/ocr").
+type gatewayCaller interface {
+	GatewayDo(ctx context.Context, method, path, contentType string, body io.Reader, engineSessionID string) (*http.Response, error)
+}
+
+// GatewayDo sends one request to the gateway as this machine's user: a fresh
+// bearer and the recorded x-bill-to (never an empty one), and the x-pystino-tag of
+// the coding-agent session the call is for, exactly as handler does for the
+// engine's own calls. The caller closes the response body.
+func (s *shim) GatewayDo(ctx context.Context, method, path, contentType string, body io.Reader, engineSessionID string) (*http.Response, error) {
+	accessToken, group, err := s.tokenAndBillTo()
+	if err != nil {
+		return nil, err
+	}
+	if s.creds.Gateway == "" {
+		return nil, errors.New("this machine has no gateway recorded: re-run 'galopin enroll'")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(s.creds.Gateway, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if group != "" {
+		req.Header.Set("x-bill-to", group)
+	}
+	if tag := s.tagFor(http.Header{"X-Session-Id": {engineSessionID}}); tag != "" {
+		req.Header.Set(tagHeader, tag)
+	}
+	return s.client.Do(req)
+}

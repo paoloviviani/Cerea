@@ -71,6 +71,11 @@ type Capabilities struct {
 	// the shown file on the tool part as `presented` (§7). Set with
 	// AgentTools; Cerea expects no presentations from a galopin without it.
 	ShowUser bool `json:"showUser"`
+	// GatewayTools says galopin installed its transcribe and extract_document tools
+	// (an agent sends one file of its workspace to the deployment's own gateway and
+	// gets text back, PROTOCOL.md §6 "Agent tools"). Set with AgentTools; the calls
+	// show as ordinary tool rows.
+	GatewayTools bool `json:"gatewayTools"`
 	// Permissions says the backend's own permission rules can be read, that a
 	// session carries a Deny/Ask/Allow selector, and that its exceptions can be
 	// listed and removed (permission.rules, session.setPermissionMode,

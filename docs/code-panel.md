@@ -466,6 +466,39 @@ The **Agents** option of the sidebar's Chats | Recent | Agents switch carries a 
 badge while asks are pending (that badge is all: there is no separate "Needs you"
 line in the sidebar). Push notifications (below) are unchanged.
 
+## Transcribing and reading documents
+
+An agent can **turn a recording into text** (`transcribe`) and **read a document it
+cannot read as text** (`extract_document`: a PDF, a scanned page or photo, a Word,
+Excel or PowerPoint file, an OpenDocument file, an e-book). The file is one in the
+session's workspace; the machine sends it straight to **your deployment's own
+gateway**, with the same sign-in and billing group as the agent's model calls, and
+the text comes back to the agent. Cerea is not in the path, so this works while
+Cerea is busy, and the use is metered to you and goes through your deployment's
+privacy rules exactly like a chat attachment. It shows in the transcript as an
+ordinary tool row.
+
+- **Which model.** The one the chat would use: your deployment's own reader first,
+  else the first reader you may use (transcription: the first transcription model).
+  The agent may name another one you may use. A Word, Excel or PowerPoint file only
+  goes to the deployment's local reader. If a privacy rule withholds a document, the
+  agent is told so and nothing else reads it.
+- **Pages.** `pages` ("1-3,7") limits a PDF; a reader that cannot select pages
+  reads (and bills) the whole document and only those pages are handed back.
+- **Limits.** Documents up to 30 MB, recordings up to 25 MB (the gateway's own
+  limit), ten calls a minute per session. A long text comes back in parts of at most
+  40 KB; the agent reads the next part with an `offset`, which costs nothing.
+- **Approvals.** It is the **tools** class, like a connector's tool: **Plan** refuses,
+  **Ask** shows a card naming the file, its size and the reader (never its content),
+  **Allow** runs, **Auto** runs when its map says tools run and otherwise raises a
+  card; a machine started with `--deny tools` refuses. The content goes where every
+  model call already goes, your deployment's gateway, so it is no new destination.
+  A file that holds secrets (a `.env` file, `.envrc`, a credential store, or a link to
+  one) is **never sent, on any mode**: these tools take audio and document types, so
+  such a file is never a real input.
+- **Where the file may be.** Inside the workspace only: a `..` or a link that leaves
+  it, a link to a protected file, `.git` and the machine's deny list are refused.
+
 ## Showing you results
 
 An agent can **show you what it made**: a web page, a report, a table, a

@@ -45,6 +45,7 @@
 					"coordinationGrant": false,
 					"scheduleTools": true,
 					"showUser": true,
+					"gatewayTools": true,
 					"historyPaging": true
 				}
 			}
