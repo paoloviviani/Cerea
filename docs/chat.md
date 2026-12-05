@@ -50,7 +50,7 @@ Agents** switch (**Agents** only where [coding agents](agent-machines.md) are on
 and a **New chat**
 button that follows it: in Agents it reads **New session**. In Chats, below are two
 trees, **Projects** and **Chats**. At the foot are **Schedules** and
-**Workspace**, then your name. Click your name for your menu: a small quota
+**Resources**, then your name. Click your name for your menu: a small quota
 summary (what you have spent against your limit, or the spend alone when there
 is none; it links to Settings → Usage), **Settings**, **Admin** for
 administrators ([Administering the chat](chat-admin.md)), **Console** where the
@@ -209,7 +209,7 @@ model takes, plus **Default** (the model's own). The pill itself shows only
 the model name; the current effort is shown on the **Effort** row. Effort is per chat. A
 preset that pins its own effort shows it read-only.
 
-The models themselves are managed in the **Workspace** page's **Models** tab.
+The models themselves are managed in the **Resources** page's **Models** tab.
 There, **Set as default** decides what a _new_ chat starts on: an open
 chat keeps its own model. The list is the gateway's, and the switches
 for a model's tools, vision and reasoning start from what the gateway
@@ -226,7 +226,7 @@ model page ([Administering the gateway](chat-admin.md)).
 ### Your own keys
 
 If your group allows it, you can add your own providers and models in the
-gateway console (**Your providers and models** in the Workspace page's
+gateway console (**Your providers and models** in the Resources page's
 **Models** tab opens it). Those models are private to you and appear in the
 picker and in the Models tab with a **Your key** badge; their ids start with
 `my/`. They work like any other model: chats, projects, schedules. A custom model
@@ -235,7 +235,7 @@ group's limits, and the usage is shown to you only.
 
 ### Custom models
 
-The **Your custom models** section of the Models tab (Workspace → Models) holds
+The **Your custom models** section of the Models tab (Resources → Models) holds
 two things you write yourself. (Custom models used to be a tab of their own; the
 old address `/workspace?tab=custom` still opens here.)
 
@@ -315,7 +315,7 @@ limited to **30 MB** each, except audio (up to **25 MB**).
   are not sent (the note says so) and are sent again if you switch back. When a
   remote OCR model is the PDF reader, it reads the scan itself and no pages are
   rendered. Whether a model sees images is its **vision** switch under
-  Workspace → Models.
+  Resources → Models.
 - **Audio** (mp3, m4a, wav, ogg/opus, webm, flac; also the audio-only MP4 and 3GPP
   files phones record) is transcribed by the
   deployment's transcription model, **once, when you attach the file**, as you
@@ -683,7 +683,7 @@ until you turn it on** in your settings, because it writes things you said
 into a store that outlives the chat.
 
 - It is a **list, injected whole** on every turn, not a search: what the
-  **Memory** tab of the Workspace page shows is exactly what the model sees.
+  **Memory** tab of the Resources page shows is exactly what the model sees.
 - A fact is at most 400 characters and you can keep 200. The prompt block has
   a character budget (1,500), and past it the **oldest** facts stop being
   sent, which the tab says.
@@ -701,7 +701,7 @@ shared [memory](knowledge.md#project-memory) and search its
 
 A **skill** is a set of instructions for a kind of task, written as a
 `SKILL.md` file (a name, a description, and a markdown body), optionally with
-files bundled beside it. The **Skills** tab of the Workspace page adds them,
+files bundled beside it. The **Skills** tab of the Resources page adds them,
 including from a zip of a skill folder, so a skill written elsewhere ports in
 unchanged.
 

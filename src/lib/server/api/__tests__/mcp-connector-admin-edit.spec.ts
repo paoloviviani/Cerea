@@ -2,7 +2,7 @@
  * Deployment connectors are changed only on the Admin screen, and every
  * connector's tools are listed automatically.
  *
- * - Workspace never gets `manageable` on a deployment row, administrators
+ * - Resources never gets `manageable` on a deployment row, administrators
  *   included; the admin listing (`?admin=1`) does.
  * - A change (update, re-probe, check) to a deployment row is refused unless
  *   the request says it comes from the administrator's screen
@@ -146,7 +146,7 @@ const list = async (locals: App.Locals, query = "") => {
 };
 
 describe.sequential("a deployment connector is read-only outside Admin", () => {
-	it("is not manageable in Workspace for an administrator, and is in the admin listing", async () => {
+	it("is not manageable in Resources for an administrator, and is in the admin listing", async () => {
 		const person = await createTestUser();
 		const id = await seed(person, {});
 		stubAdminGateway(person.user._id);
@@ -161,7 +161,7 @@ describe.sequential("a deployment connector is read-only outside Admin", () => {
 		expect(direct.find((c) => c.id === id.toString())?.manageable).toBe(false);
 	});
 
-	it("refuses an administrator's update, re-probe and check from Workspace, and allows them from Admin", async () => {
+	it("refuses an administrator's update, re-probe and check from Resources, and allows them from Admin", async () => {
 		const person = await createTestUser();
 		const id = await seed(person, {});
 		stubAdminGateway(person.user._id);
@@ -473,7 +473,7 @@ describe.sequential("what a person who is not an administrator sees of a deploym
 		expect(own.url).toBe(SECRET_URL);
 		expect(own.lastError).toContain("own failure");
 
-		// An administrator in Workspace is not on the Admin screen: redacted too.
+		// An administrator in Resources is not on the Admin screen: redacted too.
 		stubAdminGateway(person.user._id);
 		const inWorkspace = (await list(withToken(person))) as unknown as {
 			url: string;

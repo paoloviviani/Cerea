@@ -65,7 +65,7 @@ caller's own, paired. Things that bite:
   are no schedule coordination options and the executor never calls
   `session.grantCoordination` (deprecated, a no-op in galopin). A run's
   `session_list`/`session_read`/`session_send`/`session_spawn` follow its word:
-  a schedule's Allow runs as Auto (ADR 0109), so the Workspace -> Agents
+  a schedule's Allow runs as Auto (ADR 0109), so the Resources -> Agents
   `agents` row decides (Runs runs, anything else is a card for the reviewer or
   the owner). A stored `canMessage`/`canSpawn` of an older schedule is read and
   dropped on the next normalisation; the agent tools' retired `coordination`

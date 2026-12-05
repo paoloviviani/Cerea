@@ -147,7 +147,7 @@ describe("the Permissions sheet: what reaches you", () => {
 		await expect.element(cell(screen, "outcome", "edit")).toHaveTextContent("Runs");
 		await expect
 			.element(cell(screen, "reason", "edit"))
-			.toHaveTextContent("Set in Workspace, Agents");
+			.toHaveTextContent("Set in Resources, Agents");
 		await expect.element(cell(screen, "outcome", "command")).toHaveTextContent("Reviewed");
 		await expect.element(cell(screen, "outcome", "secrets")).toHaveTextContent("Comes to you");
 		await expect.element(cell(screen, "reason", "loop")).toHaveTextContent("Always comes to you");

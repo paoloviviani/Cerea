@@ -31,7 +31,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	const state = url.searchParams.get("state");
 	const code = url.searchParams.get("code");
 	const denied = url.searchParams.get("error");
-	const home = `${base}/workspace?tab=mcp`;
+	const home = `${base}/resources?tab=mcp`;
 
 	if (!localConnectorsEnabled()) back(home, "failed", "disabled");
 	if (denied) {

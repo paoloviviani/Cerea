@@ -35,7 +35,7 @@ Usage:
            connectors": a local MCP endpoint of galopin's for your own agents,
            serving this machine's connectors (mcp.json) and, while galopin is
            linked to Cerea, the Cerea connectors you switched on for local agents
-           (Workspace, Agents). Safe to run again: it updates what it wrote.
+           (Resources, Agents). Safe to run again: it updates what it wrote.
   --default  Also make "galopin" goose's default provider and first model.
            Without it your default is untouched; pick the provider in goose.
   --no-connectors  Do not add the "Cerea connectors" extension.

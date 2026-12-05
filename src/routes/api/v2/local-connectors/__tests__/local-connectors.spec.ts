@@ -575,7 +575,7 @@ describe("signing in to a local http connector from the chat", () => {
 		const machine = connectorsMachine([crm]);
 		const deviceId = await pair(machine);
 
-		const res = await start(user, deviceId, "/workspace?tab=mcp");
+		const res = await start(user, deviceId, "/resources?tab=mcp");
 		expect(res.status).toBe(200);
 		const { authorizeUrl } = await res.json();
 		const url = new URL(authorizeUrl);
@@ -592,7 +592,7 @@ describe("signing in to a local http connector from the chat", () => {
 		const back = await callback(user, { state, code: "zcode-9q" });
 		expect(back.status).toBe(303);
 		const location = new URL(back.headers.get("location") as string, "http://x");
-		expect(location.pathname).toBe("/workspace");
+		expect(location.pathname).toBe("/resources");
 		expect(location.searchParams.get("mcp")).toBe("connected");
 		expect(location.searchParams.get("mcpConnector")).toBe(`local:${deviceId}:crm`);
 		expect(machine.mcpLogins).toEqual([{ server: "crm", code: "zcode-9q", state }]);

@@ -101,7 +101,7 @@ export const CONVERTED = [
 	"src/routes/privacy",
 	"src/routes/projects",
 	"src/routes/settings",
-	"src/routes/workspace",
+	"src/routes/resources",
 ];
 
 /** Props whose string value is read by a person, one way or another. */

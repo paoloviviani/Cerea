@@ -61,7 +61,7 @@ conversation export and shares are unchanged. It applies the same way to a model
 writes artifact tags in its text (it has no `read`), and to scheduled runs.
 
 Whether a model makes artifacts follows the model's setting in the
-**Workspace → Models** tab: on for a model that can call tools unless the
+**Resources → Models** tab: on for a model that can call tools unless the
 setting says otherwise.
 
 ### Slides

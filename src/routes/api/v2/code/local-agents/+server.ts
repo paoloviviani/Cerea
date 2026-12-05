@@ -1,5 +1,5 @@
 /**
- * Workspace -> Agents: the user's ONE list of connectors their agents may use. `GET` answers
+ * Resources -> Agents: the user's ONE list of connectors their agents may use. `GET` answers
  * `{ options, computers, selected, appsToo }`: Cerea's connectors and each paired computer's own
  * servers the caller could list, the list itself (default none), and the "apps on my computers
  * may use these too" switch (default on). `PUT { keys?, appsToo? }` changes either; an empty

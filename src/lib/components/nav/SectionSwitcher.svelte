@@ -1,7 +1,7 @@
 <!--
 	The section switcher: what a page's tab row becomes on a phone.
 
-	Workspace, Settings and Administration each have a row of tabs that wraps
+	Resources, Settings and Administration each have a row of tabs that wraps
 	onto three lines below `md`. On a phone the row is replaced by one button
 	under the page title that names the current section (icon, label, chevron);
 	it opens a bottom sheet listing every section, the current one marked.
@@ -32,7 +32,7 @@
 	import LucideCheck from "~icons/lucide/check";
 
 	interface Props {
-		/** Names the sheet, e.g. "Workspace sections". */
+		/** Names the sheet, e.g. "Resources sections". */
 		label: string;
 		sections: Section[];
 		/** The `href` of the current section. */

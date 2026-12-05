@@ -222,7 +222,7 @@ describe("connector.list", () => {
 		expect(ok(await list()).connectors).toHaveLength(1);
 	});
 
-	it("honours the user's own switch in Workspace, even for a connector opted in earlier", async () => {
+	it("honours the user's own switch in Resources, even for a connector opted in earlier", async () => {
 		const key = await addConnector(owner, "Tracker");
 		await setUserList(owner, { keys: [key] });
 		await setSwitch(owner, key, false);

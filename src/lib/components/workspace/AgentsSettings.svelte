@@ -1,5 +1,5 @@
 <!--
-	Workspace -> Agents (ADR 0109): the user's own auto-approval. When a coding session is on Auto,
+	Resources -> Agents (ADR 0109): the user's own auto-approval. When a coding session is on Auto,
 	each kind of action either runs, is judged by a decision-model reviewer, or comes to the user.
 	The user chooses the reviewer's on/off, model, threshold and instructions (inside a fixed frame)
 	and the rows. "Test on the standard cases" shows how the reviewer would rule; it never blocks a

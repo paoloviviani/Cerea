@@ -11,7 +11,7 @@ import { test, expect, E2E_APP_BASE } from "./fixtures.ts";
 test("@smoke the Artifacts switch shows on by default for a tool-capable model", async ({
 	page,
 }) => {
-	await page.goto(`${E2E_APP_BASE}/workspace`);
+	await page.goto(`${E2E_APP_BASE}/resources`);
 
 	// The filter tokenizes on non-alphanumerics and matches each token as a
 	// substring, so this also matches "test-org/thinking-model" (it too

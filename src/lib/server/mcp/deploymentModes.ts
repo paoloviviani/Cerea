@@ -6,7 +6,7 @@
  * ones an administrator adds (`scope: "deployment"`). Each has a policy:
  *
  * - mode `on` (the default, so a row is only ever stored for something else):
- *   on for everyone, and a person may switch it off in Workspace;
+ *   on for everyone, and a person may switch it off in Resources;
  * - mode `locked`: on for everyone, and nobody may switch it off;
  * - mode `off`: offered to nobody;
  * - `alwaysLoaded`: its tools are loaded from the start of every turn instead

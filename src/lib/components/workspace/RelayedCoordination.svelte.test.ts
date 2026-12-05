@@ -24,7 +24,7 @@ function mount(initial: Record<string, unknown>, data: Record<string, unknown> =
 	return { view, store };
 }
 
-describe("the relayed-coordination switch (Workspace, Agents)", () => {
+describe("the relayed-coordination switch (Resources, Agents)", () => {
 	it("is on when nothing was ever saved, and says what it does and that every use still asks", async () => {
 		const { view } = mount({});
 		const toggle = view.getByRole("checkbox");

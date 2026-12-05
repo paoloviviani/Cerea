@@ -10,6 +10,6 @@ import type { PageServerLoad } from "./$types";
  */
 export const load: PageServerLoad = async ({ url }) => {
 	const target = workspaceRedirect(url);
-	if (target) redirect(302, `${base}/workspace${target}`);
+	if (target) redirect(302, `${base}/resources${target}`);
 	return {};
 };

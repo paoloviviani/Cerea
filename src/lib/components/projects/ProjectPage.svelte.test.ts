@@ -492,9 +492,9 @@ describe("ProjectPage knowledge bases, after creation", () => {
 		await vi.waitFor(() => expect(byLabel("Attach Call texts")).toBeNull());
 		expect(byLabel("Attach Past proposals")).not.toBeNull();
 		const link = [...document.body.querySelectorAll("a")].find((a) =>
-			a.textContent?.includes("Create a knowledge base in the Workspace")
+			a.textContent?.includes("Create a knowledge base in Resources")
 		);
-		expect(link?.getAttribute("href")).toContain("/workspace?tab=kb");
+		expect(link?.getAttribute("href")).toContain("/resources?tab=kb");
 	});
 });
 
@@ -625,7 +625,7 @@ describe("ProjectPage defaults for new chats", () => {
 		stubApi({ connectors: [CONN_ON(), CONN_OFF()] });
 		mountCreate(false);
 		await waitForText("Web search on by default");
-		// Connectors are switched in Workspace now (ADR 0104): a project no longer has a list of them.
+		// Connectors are switched in Resources now (ADR 0104): a project no longer has a list of them.
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(text()).not.toContain("Connectors on by default");
 		expect(document.body.querySelector('input[name^="project-default-connector-"]')).toBeNull();

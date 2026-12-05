@@ -1,5 +1,5 @@
 /**
- * A person's connector switch (ADR 0104): the Workspace toggle, and what the
+ * A person's connector switch (ADR 0104): the Resources toggle, and what the
  * deployment's modes allow it to do.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";

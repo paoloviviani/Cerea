@@ -91,14 +91,14 @@ add here. For each one you choose how it is offered:
 
 - **Off:** offered to nobody.
 - **On** (the default): on for everyone from the start, and a user can switch
-  it off in Workspace.
+  it off in Resources.
 - **On, locked:** on for everyone, and nobody can switch it off.
 
 **Edit** (on a connector you added) changes its name, address, a one-sentence
 **description**, and its shared access key or header, or removes the key. The
 description is what the assistant reads in its list of connectors, so say what
 the connector is for. This is the only place a provided connector is changed:
-Workspace shows it read-only to everyone, administrators included, and the
+Resources shows it read-only to everyone, administrators included, and the
 server refuses a change that does not come from this page. **Check** lists its
 tools again with the connector's own access key. Adding a connector, and
 changing its address or key, lists its tools automatically; if that fails, the
@@ -115,7 +115,7 @@ their own key** is for a service that takes a personal access token: you set the
 name, the address, the header that carries the key (`Authorization` sends
 `Bearer <key>`; any other name sends the key on its own) and an optional help
 text with a link, such as "Create a token at ... with the repo scope". No key is
-stored on the connector. Each user adds their own under Workspace → Built-in
+stored on the connector. Each user adds their own under Resources → Built-in
 connectors, and until they do the connector is not used in their chats. The card
 here shows how many users have added a key (a count, never the keys). **Check**
 has a **Test key** field: a key typed there is used for that one check and not
@@ -151,7 +151,7 @@ off to plain **On**. Tell users what changes for them too: their own
 connectors also come back **On** after the upgrade, and the choices older
 versions kept in their browser (which connectors were on in a chat, and the
 defaults for new chats) are not carried over; they switch connectors off again
-in Workspace → Connectors. From then on each user's switches are kept on the
+in Resources → Connectors. From then on each user's switches are kept on the
 server, so they follow them between browsers. Tool approvals are unchanged: a call to a
 connector's tool asks first, whatever its mode.
 
@@ -458,7 +458,7 @@ carries on. See [Office files](office.md#the-assistant-looking-at-a-file).
 
 ## Agent auto-approval
 
-**Administration → Agents → Auto-approval** (the old `/admin/auto-approval` address redirects there) has one switch: **Let users use a reviewer for Auto**. Everything else is each user's own, in **Workspace → Agents** (see [the /code panel](code-panel.md#plan-ask-and-auto)): their reviewer on or off, the decision model, the threshold, the instructions, and per kind of action whether it **runs**, goes to the **reviewer** or comes to the **user**. The page also links the review log.
+**Administration → Agents → Auto-approval** (the old `/admin/auto-approval` address redirects there) has one switch: **Let users use a reviewer for Auto**. Everything else is each user's own, in **Resources → Agents** (see [the /code panel](code-panel.md#plan-ask-and-auto)): their reviewer on or off, the decision model, the threshold, the instructions, and per kind of action whether it **runs**, goes to the **reviewer** or comes to the **user**. The page also links the review log.
 
 Why per user: the user who uses Cerea is the user who installs galopin, so what runs on a computer is the user's call, and computer limits no longer exist (ADR 0109). The reviewer is billed to the user's own grant.
 

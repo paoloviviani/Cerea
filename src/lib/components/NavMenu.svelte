@@ -19,14 +19,14 @@
 <!--
 	The left panel, top to bottom: the logo, the Chats | Recent | Agents switch, the one
 	"New …" button that follows the switch, the list (two trees in Chats, the
-	machines tree in Agents), then the foot — Schedules, Workspace, and the user
+	machines tree in Agents), then the foot — Schedules, Resources, and the user
 	row with its menu.
 
 	The split is the point. **Projects and Chats are trees**, because they have
-	contents worth expanding. **Schedules and Workspace are rows**, because each
+	contents worth expanding. **Schedules and Resources are rows**, because each
 	is one address and has no hierarchy — making branches of them was tried and
 	was worse, a disclosure triangle that revealed a list you then clicked to
-	open the dialog anyway. Workspace is the one page that hosts the managers
+	open the dialog anyway. Resources is the one page that hosts the managers
 	(models, MCP servers, knowledge bases) as tabs. Settings and Admin are not
 	rows any more: they, with the quota summary, the Console link, the theme
 	switch, Reload and Sign out, live in the user menu (`nav/NavFooter.svelte`).
@@ -67,7 +67,7 @@
 	import TreeLeaf from "./nav/TreeLeaf.svelte";
 	import ProjectsBranch from "./nav/ProjectsBranch.svelte";
 	import IconTime from "~icons/carbon/time";
-	import LucideLayoutDashboard from "~icons/lucide/layout-dashboard";
+	import LucideLayers from "~icons/lucide/layers";
 	import NewAgentSession from "./code/NewAgentSession.svelte";
 	import { scheduleAttention, watchScheduleAttention } from "$lib/stores/scheduleAttention.svelte";
 	import NavFooter from "./nav/NavFooter.svelte";
@@ -448,7 +448,7 @@
 	class="flex touch-none flex-col gap-px rounded-r-xl border border-l-0 border-gray-100 p-2 text-base sm:text-sm md:mt-3 md:bg-linear-to-l md:from-sidebar dark:border-transparent"
 >
 	<!-- Rows, not branches: each is one address and contains nothing to expand.
-	     Schedules is one page for chats and agents; Workspace is the tabbed page
+	     Schedules is one page for chats and agents; Resources is the tabbed page
 	     that hosts the managers (models, MCP servers, knowledge bases). -->
 	{#if schedulesOn}
 		<a
@@ -472,11 +472,11 @@
 		</a>
 	{/if}
 	<a
-		href="{base}/workspace"
-		class="{page.url.pathname === `${base}/workspace` ? ROW_ACTIVE : ROW} no-underline"
+		href="{base}/resources"
+		class="{page.url.pathname === `${base}/resources` ? ROW_ACTIVE : ROW} no-underline"
 		data-testid="workspace-link"
 	>
-		<LucideLayoutDashboard class="size-4 shrink-0" />
+		<LucideLayers class="size-4 shrink-0" />
 		{m["app.nav.workspace"]()}
 	</a>
 

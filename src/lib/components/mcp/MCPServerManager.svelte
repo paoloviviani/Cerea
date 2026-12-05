@@ -16,7 +16,7 @@
 	const enabledCount = $derived($enabledConnectorsCount);
 	const onMachines = $derived($connectors.filter((c) => c.local));
 	const onMachinesReady = $derived(onMachines.filter((c) => c.local?.state === "ready").length);
-	// Everything listed below: the built-in servers, the connectors in Workspace and the ones on machines.
+	// Everything listed below: the built-in servers, the connectors in Resources and the ones on machines.
 	const serverCount = $derived($allMcpServers.length + $connectors.length);
 
 	async function handleRefresh() {

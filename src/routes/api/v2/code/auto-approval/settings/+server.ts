@@ -1,5 +1,5 @@
 /**
- * Workspace -> Agents (ADR 0109): the caller's own auto-approval settings. The settings of the
+ * Resources -> Agents (ADR 0109): the caller's own auto-approval settings. The settings of the
  * session's user only, never another's; saving is never gated on the standard-case test.
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";

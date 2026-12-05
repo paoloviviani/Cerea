@@ -1,6 +1,6 @@
 import { m } from "$lib/paraglide/messages";
 /**
- * The deployment's `.env` servers, as Workspace shows them (ADR 0104).
+ * The deployment's `.env` servers, as Resources shows them (ADR 0104).
  *
  * Each arrives with how the deployment offers it (`on`, or `locked` when a
  * person cannot switch it off) and whether this person has it on. The server

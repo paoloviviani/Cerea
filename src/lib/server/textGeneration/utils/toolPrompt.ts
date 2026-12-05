@@ -97,6 +97,6 @@ export function unavailableConnectorsNotice(
 	return [
 		"UNAVAILABLE CONNECTORS: these MCP connectors are enabled for this chat, but their tools could not be loaded this turn:",
 		lines,
-		"If the request needs one of them, say plainly that it is unavailable and why, and tell the person to fix it under Workspace → MCP servers (sign in, add or correct the token, then Re-check). Do not imitate a missing connector with another tool: code execution in particular has no network access, so it cannot reach that service, and made-up output presented as its result is worse than saying it is missing. Anything the request needs that the available tools can genuinely do, do as usual.",
+		"If the request needs one of them, say plainly that it is unavailable and why, and tell the person to fix it under Resources → MCP servers (sign in, add or correct the token, then Re-check). Do not imitate a missing connector with another tool: code execution in particular has no network access, so it cannot reach that service, and made-up output presented as its result is worse than saying it is missing. Anything the request needs that the available tools can genuinely do, do as usual.",
 	].join("\n");
 }

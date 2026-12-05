@@ -1,5 +1,5 @@
 <!--
-	The workspace: models, memory, knowledge, skills, connectors and agent
+	Resources (once "Workspace"): models, memory, knowledge, skills, connectors and agent
 	settings as the six tabs of one page. Custom models are a section of Models
 	("Your custom models") and Local connectors a section of Connectors ("On your
 	machines"); `?tab=custom` and `?tab=local` redirect to them (`workspaceRedirect`).
@@ -59,7 +59,7 @@
 	// off (FeatureFlags.knowledgeEnabled, on unless explicitly "false"): a
 	// deployment without the chat's Postgres has no store behind it, and a tab
 	// that only errors is worse than none. Anything else in the query — a bare
-	// `/workspace`, a mistyped `?tab=...`, or `?tab=kb` while hidden — lands on
+	// `/resources`, a mistyped `?tab=...`, or `?tab=kb` while hidden — lands on
 	// Models.
 	const ALL_TABS = [
 		{ key: "models", label: m["workspace.tab.models"], icon: LucideBoxes },
@@ -85,7 +85,7 @@
 	);
 	type TabKey = (typeof ALL_TABS)[number]["key"];
 
-	// Anything else in the query means the default tab, so a bare `/workspace`
+	// Anything else in the query means the default tab, so a bare `/resources`
 	// and a mistyped `?tab=...` both land on Models.
 	const tab = $derived(
 		TABS.find((candidate) => candidate.key === page.url.searchParams.get("tab"))?.key ??
@@ -93,7 +93,7 @@
 	);
 	// The same sections, for the phone's switcher (below `md`, where the tab row hides).
 	const switcherSections = $derived(
-		TABS.map((t) => ({ href: `${base}/workspace?tab=${t.key}`, label: t.label(), icon: t.icon }))
+		TABS.map((t) => ({ href: `${base}/resources?tab=${t.key}`, label: t.label(), icon: t.icon }))
 	);
 	const initialId = $derived(page.url.searchParams.get("id") ?? undefined);
 	// MCP servers are a flat list with no per-item view, so an `id` beside
@@ -131,7 +131,7 @@
 		<SectionSwitcher
 			label={m["workspace.sections_label"]()}
 			sections={switcherSections}
-			current={`${base}/workspace?tab=${tab}`}
+			current={`${base}/resources?tab=${tab}`}
 		/>
 	</header>
 
@@ -142,7 +142,7 @@
 		{#each TABS as t (t.key)}
 			{@const active = tab === t.key}
 			<a
-				href="{base}/workspace?tab={t.key}"
+				href="{base}/resources?tab={t.key}"
 				aria-current={active ? "page" : undefined}
 				class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
 					? 'border-blue-600 text-blue-700 dark:text-blue-400'

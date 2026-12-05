@@ -463,7 +463,7 @@ export function createBrowseTool(params: BrowseToolParams): NestedAgentBuiltinTo
 				if (params.unattended || !sink) {
 					return {
 						error:
-							"Several computers have a browser and none is chosen for this chat. Nobody is here to choose: the user can pick a default under Workspace, Connectors, or open the chat and answer. Do not choose one yourself.",
+							"Several computers have a browser and none is chosen for this chat. Nobody is here to choose: the user can pick a default under Resources, Connectors, or open the chat and answer. Do not choose one yourself.",
 					};
 				}
 				const ask =

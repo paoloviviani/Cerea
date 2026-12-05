@@ -131,7 +131,7 @@
 									// model's own settings in the workspace instead.
 									// A custom model is edited on its own tab.
 									void goto(
-										`${base}/workspace?${new URLSearchParams({
+										`${base}/resources?${new URLSearchParams({
 											tab: model.customBase ? "custom" : "models",
 											id: model.id,
 										})}`

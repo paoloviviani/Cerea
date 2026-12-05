@@ -24,7 +24,7 @@ import type { User } from "./User";
  * same conclusion: ChatGPT's saved memories are not vector-searched, and
  * Claude's memory tool has no embeddings at all.
  *
- * It also buys the property the Workspace tab is for. Because the whole list
+ * It also buys the property the Resources tab is for. Because the whole list
  * goes in, **the tab shows exactly what the model sees**. A ranked subset
  * would make that screen a guess.
  *

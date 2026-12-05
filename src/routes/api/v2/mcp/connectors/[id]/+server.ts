@@ -92,7 +92,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 /**
  * Whether the request says it is the administrator's own screen (Admin,
  * Connectors). A connector the deployment provides is configured only there:
- * Workspace shows it read-only to everybody, so this route refuses to change
+ * Resources shows it read-only to everybody, so this route refuses to change
  * one unless the request says so, the way `DELETE` already does.
  */
 function asksAsDeployment(url: URL): boolean {

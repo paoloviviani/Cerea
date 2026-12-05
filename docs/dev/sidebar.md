@@ -8,7 +8,7 @@ The split is the point, and it was arrived at by getting it wrong first: every
 top-level entry was a branch, and a disclosure triangle revealing a list you
 then clicked to open a dialog anyway was worse. Only **Projects and Chats**
 have contents worth expanding. The rows at the foot are single addresses —
-**Workspace** (the tabbed page hosting models, Custom models, memory,
+**Resources** (the tabbed page hosting models, Custom models, memory,
 knowledge bases, skills and memory), **Settings**, and **Admin** for administrators (gated on
 `gatewayIsAdmin`, the gateway's answer, not the chat's own flag) — and the
 **footer** is static: the user's tag and name, a theme switch, and a sign-out

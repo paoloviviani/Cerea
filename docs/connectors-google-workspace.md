@@ -93,7 +93,7 @@ Click **Save**.
 
     Google Chat app configuration may be unavailable for consumer Google accounts. If the console says
     that the Google Chat API is only available to Google Workspace users, omit the `chat` MCP server
-    or use a Workspace-backed project/account.
+    or use a Resources-backed project/account.
 
 ### Configure the Google Auth Platform
 
@@ -166,7 +166,7 @@ Click **Create**, then copy the **Client ID** and **Client secret**.
 
 There is no configuration file to edit and nothing to restart. Add each server by its URL:
 
-- **For yourself:** **Workspace → Connectors → Add connector**.
+- **For yourself:** **Resources → Connectors → Add connector**.
 - **For everyone:** an administrator adds it under **Admin → Connectors**, which publishes it to every user. The definition is shared; each user still signs in as themselves, and the tokens stay theirs.
 
 For each Google Workspace server:

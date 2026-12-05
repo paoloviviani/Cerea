@@ -2,7 +2,7 @@
 	A list of switches, one per connector a coding session could use (ADR 0108, item 3): the
 	connector's name, what it is, and where it runs. Presentational: the parent owns the list and
 	what is on, and is told the whole new set on every change. A connector that cannot be used
-	now (switched off in Workspace, or needing a sign-in) is shown off and disabled, with why.
+	now (switched off in Resources, or needing a sign-in) is shown off and disabled, with why.
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";

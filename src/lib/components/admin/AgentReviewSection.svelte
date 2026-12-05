@@ -1,6 +1,6 @@
 <!--
 	Administration -> Agents -> Auto-approval (ADR 0109): the one switch. Each user chooses their own
-	decision model, threshold, instructions and rows in Workspace -> Agents; the administrator only
+	decision model, threshold, instructions and rows in Resources -> Agents; the administrator only
 	decides whether Auto may use a reviewer on this deployment at all.
 -->
 <script lang="ts">

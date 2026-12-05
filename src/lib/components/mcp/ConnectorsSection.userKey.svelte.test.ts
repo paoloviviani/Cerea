@@ -1,5 +1,5 @@
 /**
- * The Workspace card for a connector where each user brings their own key: Add your key
+ * The Resources card for a connector where each user brings their own key: Add your key
  * (the administrator's help, a password field, Save), then Connected with Replace key / Check
  * key / Remove key; a refused key says so. The key is typed and sent, never shown again.
  */
@@ -57,7 +57,7 @@ function stubApi() {
 const buttons = (root: HTMLElement) =>
 	[...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
 
-describe("a user-key connector card in Workspace", () => {
+describe("a user-key connector card in Resources", () => {
 	beforeEach(() => {
 		vi.unstubAllGlobals();
 		connectors.set([]);

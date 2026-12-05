@@ -18,7 +18,7 @@ test("a custom model is created, picked in a new chat, and runs on its base with
 }) => {
 	await mockOpenAI.setDefaultScenario({ content: ["Soup", " it", " is."], chunkDelayMs: 5 });
 
-	await page.goto(`${E2E_APP_BASE}/workspace?tab=models`);
+	await page.goto(`${E2E_APP_BASE}/resources?tab=models`);
 	await expect(page.getByRole("heading", { name: "Your custom models", level: 2 })).toBeVisible();
 
 	// The global prompt.

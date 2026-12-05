@@ -54,7 +54,7 @@ For a work or school account add `"--org-mode"` to `args`. To use your own Entra
 
 ### Every Cerea user signs in as themselves: host it
 
-Host it in HTTP mode with your own Entra app (client ID, secret and tenant in `MS365_MCP_CLIENT_ID`, `MS365_MCP_CLIENT_SECRET`, `MS365_MCP_TENANT_ID`), behind TLS, and add its URL (`https://<host>/mcp`) in **Workspace → Connectors** or **Admin → Connectors**. Cerea probes it, finds its OAuth server, registers itself dynamically, and each user signs in to Microsoft through it. Register the redirect URIs the README lists for the server in your Entra app; whether Cerea's own callback (`https://<your Cerea origin>/chat/mcp/callback`, see [Connectors](connectors.md)) must be registered too depends on how the server proxies the sign-in, which this page has not checked. Use the connector's **Scopes** field only if you want to narrow what the server requests.
+Host it in HTTP mode with your own Entra app (client ID, secret and tenant in `MS365_MCP_CLIENT_ID`, `MS365_MCP_CLIENT_SECRET`, `MS365_MCP_TENANT_ID`), behind TLS, and add its URL (`https://<host>/mcp`) in **Resources → Connectors** or **Admin → Connectors**. Cerea probes it, finds its OAuth server, registers itself dynamically, and each user signs in to Microsoft through it. Register the redirect URIs the README lists for the server in your Entra app; whether Cerea's own callback (`https://<your Cerea origin>/chat/mcp/callback`, see [Connectors](connectors.md)) must be registered too depends on how the server proxies the sign-in, which this page has not checked. Use the connector's **Scopes** field only if you want to narrow what the server requests.
 
 !!! warning "Unverified"
 
@@ -75,7 +75,7 @@ Microsoft lists hosted Microsoft 365 servers in [`microsoft/mcp`](https://github
 | `mcp_MeServer`             | The signed-in user's profile |
 | `mcp_M365Copilot`          | Microsoft 365 Copilot        |
 
-Add one by its URL under **Workspace → Connectors** or **Admin → Connectors**. Entra ID offers no dynamic registration, so:
+Add one by its URL under **Resources → Connectors** or **Admin → Connectors**. Entra ID offers no dynamic registration, so:
 
 1. **A tenant administrator** registers an app in Microsoft Entra (**App registrations → New registration**), adds the **Web** redirect URI `https://<your Cerea origin>/chat/mcp/callback`, creates a client secret, and grants the permissions the server needs.
 2. In Cerea choose **Sign in with my own app details (advanced)** and enter the application (client) ID and the secret; fill **Scopes** with what Microsoft documents for that server.
@@ -141,7 +141,7 @@ Where this is not allowed, an Entra app of your own (for example with the Softer
 
 ## Microsoft Learn documentation
 
-Microsoft's documentation server, `https://learn.microsoft.com/api/mcp`, works without signing in. Add it under **Workspace → Connectors** (or **Admin → Connectors** for everyone); Cerea finds that it needs no authentication.
+Microsoft's documentation server, `https://learn.microsoft.com/api/mcp`, works without signing in. Add it under **Resources → Connectors** (or **Admin → Connectors** for everyone); Cerea finds that it needs no authentication.
 
 ## Credits
 

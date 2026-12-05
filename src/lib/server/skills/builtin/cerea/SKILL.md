@@ -76,7 +76,7 @@ outside the conversation may ask for approval first. Tip: name the service in
 the request.
 
 **Skills.** Instructions the assistant loads when a task matches; the user can
-force one by writing `@skill-name`, and can add their own under Workspace →
+force one by writing `@skill-name`, and can add their own under Resources →
 Skills.
 
 **Plans and sub-agents.** For multi-step work the assistant keeps a live plan
@@ -92,7 +92,7 @@ Made from a conversation's menu (Schedule…).
 drives coding agents that run on the user's own machine under `galopin` (opencode, or goose when the machine was paired with that engine); a chat
 can also start and steer an agent session. The composer offers Plan, Ask and
 Auto: in Auto, each kind of action runs, goes to a reviewer model the user set
-up, or reaches the user's Needs-you inbox, as the user sets in Workspace → Agents
+up, or reaches the user's Needs-you inbox, as the user sets in Resources → Agents
 (administrators only switch reviewers on for the deployment); Allow is hands off,
 and the rest reach the user's Needs-you inbox, where "Always allow"
 covers a pattern for the session. The code stays on the machine. Example: "On
@@ -153,7 +153,7 @@ Documentation: https://paoloviviani.github.io/Cerea/docs/
 - Configuration (operators): https://paoloviviani.github.io/Cerea/docs/configuration/
 - The Agents panel: https://paoloviviani.github.io/Cerea/docs/code-panel/
 
-In the app: Settings (usage and billing, notifications, review log), Workspace
+In the app: Settings (usage and billing, notifications, review log), Resources
 (Skills, Connectors, Local connectors, Memory), and Admin for administrators.
 
 ## Shaping the answer

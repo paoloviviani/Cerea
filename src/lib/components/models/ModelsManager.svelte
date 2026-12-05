@@ -107,7 +107,7 @@
 		// A custom model is edited where it is made: its prompt, base and name live
 		// in the Your custom models section below, and it has no settings of its own here.
 		if (model.customBase) {
-			goto(`${base}/workspace?tab=models&custom=${encodeURIComponent(model.id)}#custom-models`);
+			goto(`${base}/resources?tab=models&custom=${encodeURIComponent(model.id)}#custom-models`);
 			return;
 		}
 		current = model;

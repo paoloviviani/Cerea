@@ -7,7 +7,7 @@
 A **skill** is procedural knowledge the assistant loads when your request
 matches it: a written procedure it follows with the app's own capabilities,
 not a program that runs by itself. Every deployment ships a set of **built-in
-skills**, listed below. You can also add your own in the **Workspace →
+skills**, listed below. You can also add your own in the **Resources →
 Skills** tab (a `SKILL.md` file, optionally zipped with bundled scripts and
 reference documents), and an administrator manages the built-in ones there
 too — reviewing, editing or turning any of them off deployment-wide.
@@ -168,7 +168,7 @@ the file and substituted by the viewer's system; no font files are embedded.
 
 ## Managing skills
 
-- **For you:** the Workspace → Skills tab lists your own skills with an
+- **For you:** the Resources → Skills tab lists your own skills with an
   on/off switch; import a multi-file skill as a zip of its folder.
 - **For administrators:** the same tab shows the deployment's built-in
   skills. A built-in can be edited in place — the deployment's updates never

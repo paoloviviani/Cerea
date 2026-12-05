@@ -88,7 +88,7 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
-describe("Workspace -> Agents (the user's own auto-approval, ADR 0109)", () => {
+describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 	it("shows the fixed frame around the editable text and three-way rows, loop fixed, secrets never runs", async () => {
 		stub(view());
 		renderWithApp(AgentsSettings, {}, { context: settingsContext() });

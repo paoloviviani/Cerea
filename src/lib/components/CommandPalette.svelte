@@ -75,18 +75,18 @@
 			page("chats", m["app.nav.chats"](), "/chats"),
 			page("projects", m["nav.projects.title"](), "/projects"),
 			...(schedulesOn ? [page("schedules", m["app.nav.schedules"](), "/schedules")] : []),
-			page("workspace", workspace, "/workspace"),
-			page("w-models", m["workspace.tab.models"](), "/workspace?tab=models", workspace),
+			page("workspace", workspace, "/resources"),
+			page("w-models", m["workspace.tab.models"](), "/resources?tab=models", workspace),
 			...(data.memoryEnabled !== false
-				? [page("w-memory", m["workspace.tab.memory"](), "/workspace?tab=memory", workspace)]
+				? [page("w-memory", m["workspace.tab.memory"](), "/resources?tab=memory", workspace)]
 				: []),
 			...(data.knowledgeEnabled !== false
-				? [page("w-kb", m["workspace.tab.kb"](), "/workspace?tab=kb", workspace)]
+				? [page("w-kb", m["workspace.tab.kb"](), "/resources?tab=kb", workspace)]
 				: []),
-			page("w-skills", m["workspace.tab.skills"](), "/workspace?tab=skills", workspace),
-			page("w-mcp", m["workspace.tab.mcp"](), "/workspace?tab=mcp", workspace),
+			page("w-skills", m["workspace.tab.skills"](), "/resources?tab=skills", workspace),
+			page("w-mcp", m["workspace.tab.mcp"](), "/resources?tab=mcp", workspace),
 			...(signedIn && data.codeAgentsEnabled === true
-				? [page("w-agents", m["workspace.tab.agents"](), "/workspace?tab=agents", workspace)]
+				? [page("w-agents", m["workspace.tab.agents"](), "/resources?tab=agents", workspace)]
 				: []),
 			page("s-app", m["settings.tabs.application"](), "/settings/application", settings),
 			...(signedIn

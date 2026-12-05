@@ -2,7 +2,7 @@
  * Which connectors a coding-agent session may use (ADR 0108, item 3).
  *
  * `GET ?device=&session=` answers `{ options, selected }`: the connectors a session on that
- * machine INHERITS from the user's one list in Workspace -> Agents (Cerea's and that machine's
+ * machine INHERITS from the user's one list in Resources -> Agents (Cerea's and that machine's
  * own), and which of them the session has on (all, without `session`). `PUT { deviceId,
  * sessionId, keys }` sets what the session has on: it only narrows, a key outside the list is
  * refused, and every inherited connector left out is off for that session. Owner only.

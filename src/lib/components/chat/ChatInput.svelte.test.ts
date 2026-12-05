@@ -432,7 +432,7 @@ describe("ChatInput: no connectors in the composer (ADR 0104)", () => {
 		const { container } = await renderComposer({ id: CONV_ID });
 		await openMenu(container);
 		// The knowledge submenu is still there; the connectors one is gone, and so are the rows
-		// and the pill the old picker drew. Switching connectors is Workspace's job.
+		// and the pill the old picker drew. Switching connectors is Resources's job.
 		expect(submenuTrigger("Knowledge bases")).toBeTruthy();
 		expect(submenuTrigger("Connectors")).toBeUndefined();
 		expect(document.body.textContent).not.toContain("Notion");

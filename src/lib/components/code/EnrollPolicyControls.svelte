@@ -17,7 +17,7 @@
 	the secret list, commands that run without a card) read in an amber tone.
 
 	There are no machine limits (ADR 0109): what runs, is reviewed or comes to you is chosen per
-	session (Plan, Ask, Auto, Allow) and in Workspace, Agents.
+	session (Plan, Ask, Auto, Allow) and in Resources, Agents.
 -->
 <script lang="ts">
 	import * as s from "$lib/components/overlay/styles";

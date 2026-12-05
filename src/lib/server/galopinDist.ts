@@ -124,8 +124,8 @@ export function renderInstallScript(origin: string, opts: { enrollReady?: boolea
 	const next = opts.enrollReady
 		? `printf '\\nNext, pair this machine with %s.\\n\\nA coding agent computer:\\n\\n  galopin enroll --cerea %s%s\\n  galopin run\\n\\n' "$origin" "$origin" "$engineflag"
 printf 'A computer that only serves local connectors (no agent):\\n\\n  galopin enroll --connectors-only --cerea %s\\n  galopin run\\n\\n' "$origin"
-printf 'Then confirm it: an agent computer in the /code panel, a connectors computer under Workspace, Connectors, On your computers.\\n'`
-		: `printf '\\nNext: open %s and follow "Pair a computer" (agents, in /code) or "Use the browser on your computer" / "On your computers" (connectors only, in Workspace, Connectors). Cerea shows the exact command for your account.\\n' "$origin"`;
+printf 'Then confirm it: an agent computer in the /code panel, a connectors computer under Resources, Connectors, On your computers.\\n'`
+		: `printf '\\nNext: open %s and follow "Pair a computer" (agents, in /code) or "Use the browser on your computer" / "On your computers" (connectors only, in Resources, Connectors). Cerea shows the exact command for your account.\\n' "$origin"`;
 	const gooseSums = Object.entries(GOOSE_SHA256)
 		.map(([name, sum]) => `\t\t${name}) want=${sum} ;;`)
 		.join("\n");
