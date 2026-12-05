@@ -339,7 +339,7 @@ is the computer's, and `--no-agent-tools` turns it off (see
 
 In the sidebar each computer's header (its row, the status line under it and any
 notice such as "Sign in again" or an upgrade) sits in a full-width **band**, a
-step darker than the pane; its workspaces and sessions stay on the pane's own
+step off the pane (deeper in light mode, lighter in dark); its workspaces and sessions stay on the pane's own
 ground. A computer that galopin reports as running as a service (or in a
 terminal, a container, or the retired Mac connector) carries a short muted label
 next to its name (**service**, **terminal**, **container**, **retired app**, the

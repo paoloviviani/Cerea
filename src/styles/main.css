@@ -95,10 +95,10 @@ select {
 	/* The sidebar's ground: one dark elevation step above the page (palettes.css). */
 	--color-sidebar: var(--colour-sidebar);
 	/* A machine's band in the Agents list: one step deeper than the sidebar it sits on (light),
-	   one step darker (dark). Mixed from the sidebar's own ground so every palette and the
+	   one step lighter (dark). Mixed from the sidebar's own ground so every palette and the
 	   Contrast sidebar setting keep their hue. `dark:bg-band-dark` is the dark counterpart. */
 	--color-band: color-mix(in srgb, var(--colour-sidebar) 94%, black);
-	--color-band-dark: color-mix(in srgb, var(--colour-sidebar) 55%, black);
+	--color-band-dark: color-mix(in srgb, var(--colour-sidebar) 90%, white);
 	--color-page: var(--colour-bg);
 	--color-surface: var(--colour-surface);
 	--color-raised: var(--colour-surface-raised);
