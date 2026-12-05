@@ -103,6 +103,22 @@ var mcpTools = []mcpserve.Tool{
 			`"note":{"type":"string","description":"One short line under the title saying what the person is looking at (at most 500 characters); empty for none."}},"required":["path"]}`),
 	},
 	{
+		Name:        "transcribe",
+		Description: "Turn a recording in this workspace into text (speech to text). The file is sent to this deployment's own gateway (not through any other service), the same place your model calls go, and metered to the person like them; the transcript comes back. Formats: mp3, mp4, mpeg, mpga, m4a, wav, webm, ogg, opus, flac, aac; up to 25 MB. It follows this session's Deny / Ask / Allow (Ask shows the person a card naming the file; Deny refuses), and a file that holds secrets is never sent. A long transcript comes back in parts of at most 40 KB: the first line says the offset for the next part, which you read by calling again with the same arguments and that offset (no new transcription, no cost). Limit: 10 calls per minute.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"The recording: relative to your working directory, or absolute; it must be inside this workspace."},` +
+			`"language":{"type":"string","description":"The spoken language as a code such as en or pt-BR; omit to detect it."},` +
+			`"model":{"type":"string","description":"A transcription model id the person may use; omit for the default."},` +
+			`"offset":{"type":"number","description":"0 or omit for the start; the offset a long answer named, for its next part."}},"required":["path"]}`),
+	},
+	{
+		Name:        "extract_document",
+		Description: "Turn a document in this workspace into text: a PDF, a Word, Excel or PowerPoint file (doc, docx, xls, xlsx, ppt, pptx), an OpenDocument file (odt, ods, odp), an e-book (epub), or an image (png, jpg, webp, avif) of a page. The file is sent to this deployment's own gateway (not through any other service), the same place your model calls go, and metered to the person by the page; the text comes back as markdown, with a [page N] line before each page where the reader reports pages. Use it for what you cannot read as text yourself (a scanned PDF, a Word file); read plain text and code files directly. Up to 30 MB. It follows this session's Deny / Ask / Allow (Ask shows the person a card naming the file; Deny refuses), and a file that holds secrets is never sent. pages limits a PDF to some pages (\"1-3,7\", 1-based); a reader that cannot select pages reads the whole document and only those pages are shown. A long text comes back in parts of at most 40 KB: the first line says the offset for the next part, which you read by calling again with the same arguments and that offset (no new read, no cost). Limit: 10 calls per minute.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"The document: relative to your working directory, or absolute; it must be inside this workspace."},` +
+			`"pages":{"type":"string","description":"A PDF's pages to read, like 1-3,7 (1-based); omit for all."},` +
+			`"model":{"type":"string","description":"A document reader (OCR model) id the person may use; omit for the default."},` +
+			`"offset":{"type":"number","description":"0 or omit for the start; the offset a long answer named, for its next part."}},"required":["path"]}`),
+	},
+	{
 		Name:        "schedule_list",
 		Description: "List this machine's scheduled actions (the person's schedules that run a prompt in a session here): id, name, timetable, timezone, paused, status, next and last run, workspace, session, mode, coordination grant, who created it, and self (true when you are a run of that schedule). Read-only; asks nothing. Use it before creating one, so you update an existing schedule instead of duplicating it.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"Anything, e.g. why you are listing. Ignored."}}}`),

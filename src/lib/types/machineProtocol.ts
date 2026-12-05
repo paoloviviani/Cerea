@@ -64,6 +64,10 @@ export interface Backend {
 		/** galopin installed `show_user` and lists the file a call showed on the tool
 		 * part (`presented`, §7). Older machines omit it: Cerea shows no card. */
 		showUser?: boolean;
+		/** galopin installed `transcribe` and `extract_document` (§6 "Agent tools"): the agent
+		 * sends a file of its workspace to this deployment's gateway and gets text back. They
+		 * show as ordinary tool rows. Older machines omit it. */
+		gatewayTools?: boolean;
 		/** A session's older transcript can be paged (§6 `session.history`, and
 		 * the `limit`/`hasMore`/`before` trim on `session.sync`'s snapshot).
 		 * Older machines omit it: read as false — the whole snapshot arrives
@@ -1215,6 +1219,7 @@ const backendSchema = z.object({
 		fork: z.boolean().optional(),
 		scheduleTools: z.boolean().optional(),
 		showUser: z.boolean().optional(),
+		gatewayTools: z.boolean().optional(),
 		historyPaging: z.boolean().optional(),
 	}),
 });

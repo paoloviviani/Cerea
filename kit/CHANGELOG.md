@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Agents can transcribe recordings and read documents (new galopin tools `transcribe` and `extract_document`).** An agent in /code can send a recording (mp3, wav, m4a, ogg and others, up to 25 MB) or a document (PDF, scan or photo, Word, Excel, PowerPoint, OpenDocument, e-book; up to 30 MB) from its workspace to your deployment's gateway and get the text back, with the same sign-in and billing group as its model calls, so the use is metered to you and goes through your privacy rules like a chat attachment; Cerea is not in the path. They follow the session's word like a connector's tool (Plan refuses, Ask shows a card naming the file and the reader, Allow runs, Auto per its map; `--deny tools` refuses), and a `.env` or credential file is never sent on any mode. Long texts come back in 40 KB parts the agent pages through with no new billed call. They show in the transcript as ordinary tool rows. Needs the machine's galopin updated (advertised as `gatewayTools`).
 - **The Workspace page is now Resources.** The same page and tabs (Models, Memory, Knowledge, Skills, Connectors, Agents) under a new name, so it no longer clashes with the workspaces (folders on a computer) of the /code panel; Italian: Risorse. Its address is now `/resources`; the old `/workspace` addresses (with their tab and query) redirect permanently, so bookmarks and old links keep working.
 
 ## v0.75.0 — 2026-12-05

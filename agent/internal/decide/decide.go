@@ -717,6 +717,18 @@ func AskAlwaysOK(p Policy, r Request) bool {
 	return secret
 }
 
+// GatewayFileCall decides one call of galopin's gateway tools (transcribe,
+// extract_document), which send one file of the workspace to the deployment's own
+// gateway and bring text back. It is the `tools` class, like a connector's tool
+// (ConnectorCall): the content goes to the same destination as every model call,
+// but it is a call the person did not make themselves and it is metered. Plan
+// refuses, Ask raises a card, Allow runs, Auto runs when its map says tools run;
+// a local --deny tools refuses. A file that holds secrets is refused before this
+// is asked (Protected.SecretFile), whatever the mode.
+func GatewayFileCall(p Policy, s State) (permrules.Action, string) {
+	return ConnectorCall(p, s, false)
+}
+
 // ConnectorCall decides one call of a connector's tool through galopin's
 // connector tools (ADR 0108, item 3), which are the `tools` class like any other
 // MCP tool: allow means no card, ask a card, deny a refusal the model reads. The

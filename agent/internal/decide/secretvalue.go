@@ -625,3 +625,25 @@ var pctHex = regexp.MustCompile(`%[0-9A-F]{2}`)
 func lowerPercent(s string) string {
 	return pctHex.ReplaceAllStringFunc(s, strings.ToLower)
 }
+
+// SecretFile reports whether a file is one that holds secrets and so must not be
+// sent off the computer by a tool that sends a whole file (the gateway tools,
+// which read a document or a recording to the gateway): a `.env` file (the
+// example files, which hold placeholders, excepted), `.envrc`, a file in a
+// credential store, or a link that resolves to one. path is absolute. The name
+// returned is the file's base name, never a value.
+func (pr Protected) SecretFile(workspace, path string) (string, bool) {
+	forms := []string{path}
+	if real, err := filepath.EvalSymlinks(path); err == nil && real != path {
+		forms = append(forms, real)
+	}
+	for _, f := range forms {
+		if isSensitive(f) {
+			return filepath.Base(f), true
+		}
+		if _, ok := pr.credentialHit(Request{Key: "read", Patterns: []string{f}, Workspace: workspace}); ok {
+			return filepath.Base(f), true
+		}
+	}
+	return "", false
+}
