@@ -42,7 +42,9 @@ class GetKitTest(unittest.TestCase):
             if kit:
                 (src / "kit").mkdir(exist_ok=True)
                 (src / "kit/compose.yaml").write_text("name: ${COMPOSE_PROJECT_NAME:-cerea}\n")
-                (src / "kit/configure").write_text("#!/bin/sh\n")
+                # the sandbox host's helper exists from v1 on in this fixture (0.74 has it, 0.73 not)
+                helper = "# --recreate-machines-network\n" if tag.startswith("v1") else ""
+                (src / "kit/configure").write_text("#!/bin/sh\n" + helper)
                 (src / "kit/.gitignore").write_text(".env\n.env.bak-*\nfirst-sign-in.txt\nproxy.d/*.caddy\ncompose.override.yaml\n")
                 (src / "kit/VERSION").write_text(tag + extra)
             git(src, "add", "-A")
@@ -50,6 +52,9 @@ class GetKitTest(unittest.TestCase):
             git(src, "tag", "-a", "-m", tag, tag)
 
         commit("v0.9.0", kit=False)  # from before the kit moved in
+        commit("v0.71.0")  # before the isolated machines network (0.72.0)
+        commit("v0.72.0")
+        commit("v0.73.0")
         commit("v1.0.0")
         commit("v1.0.1")
         commit("v1.9.0")
@@ -179,6 +184,66 @@ class GetKitTest(unittest.TestCase):
         self.assertEqual((kit / "VERSION").read_text(), "v1.10.0")
         self.assertEqual((kit / ".env").read_bytes(), before)
         self.assertIn("Already at", self.kit("--upgrade", "--dir", str(inst)).stdout)
+
+    def sandbox_env(self, inst, chat=False):
+        (inst / "kit/sandbox").mkdir(parents=True, exist_ok=True)
+        (inst / "kit/sandbox/.env").write_text("SANDBOX_MANAGER_TOKEN='x'\n")
+        if chat:
+            (inst / "kit/.env").write_text("SECRET='x'\n")
+
+    def test_upgrade_message_of_a_chat_host_is_unchanged(self):
+        inst = self.install("v1.0.0")
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.1").stdout
+        self.assertIn(f"cd {inst}/kit\n", out)
+        self.assertNotIn("sandbox", out)
+
+    def test_upgrade_of_a_sandbox_host_prints_the_sandbox_steps_not_the_chats(self):
+        inst = self.install("v1.0.0")
+        self.sandbox_env(inst)
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.1").stdout
+        self.assertIn(f"cd {inst}/kit/sandbox", out)
+        self.assertIn("./configure --check", out)
+        self.assertNotIn(f"cd {inst}/kit\n", out)  # not the main kit's steps
+        self.assertNotIn("older than 0.72.0", out)  # nothing crossed
+        self.assertIn("--recreate-machines-network", out)  # only as the hint, commented
+        self.assertNotIn("\n  ./configure --recreate-machines-network", out)
+
+    def test_a_host_with_both_gets_both(self):
+        inst = self.install("v1.0.0")
+        self.sandbox_env(inst, chat=True)
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.1").stdout
+        self.assertIn(f"cd {inst}/kit\n", out)
+        self.assertIn(f"cd {inst}/kit/sandbox", out)
+
+    def test_crossing_0_72_puts_the_safe_recreation_before_the_plain_up(self):
+        inst = self.install("v0.71.0")
+        self.sandbox_env(inst)
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.0").stdout
+        self.assertIn("v0.71.0 is older than 0.72.0", out)
+        helper = out.index("\n  ./configure --recreate-machines-network")
+        self.assertLess(helper, out.index("\n  docker compose up -d"))
+        self.assertLess(out.index("./configure --check"), helper)
+
+    def test_crossing_with_a_target_without_the_helper_prints_the_commands(self):
+        inst = self.install("v0.71.0")
+        self.sandbox_env(inst)
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v0.73.0").stdout
+        self.assertIn("xargs -r docker rm -f", out)
+        self.assertIn("docker compose rm -sf sandbox-egress", out)
+        self.assertLess(out.index("docker compose rm -sf sandbox-egress"), out.index("\n  docker compose up -d"))
+
+    def test_the_crossing_is_only_below_0_72_0(self):
+        for old, crosses in (("v0.72.0", False), ("v0.73.0", False)):
+            inst = self.install(old) if not (self.work / "inst").exists() else self.work / "inst"
+            self.sandbox_env(inst)
+            out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.0").stdout
+            self.assertEqual("older than 0.72.0" in out, crosses, old)
+            shutil.rmtree(self.work / "inst")
+
+    def test_a_chat_only_host_crossing_0_72_is_not_told_about_the_sandbox_network(self):
+        inst = self.install("v0.71.0")
+        out = self.kit("--upgrade", "--dir", str(inst), "--version", "v1.0.0").stdout
+        self.assertNotIn("recreate", out)
 
     def test_upgrade_refuses_a_local_edit_it_would_lose(self):
         inst = self.install("v1.0.0")

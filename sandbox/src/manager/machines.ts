@@ -713,6 +713,31 @@ export class MachineManager {
 		return { settled, stopped };
 	}
 
+	private imageCache: { at: number; value: ConfiguredImage } | null = null;
+
+	/**
+	 * The image a start would make a machine from (`SANDBOX_MACHINE_IMAGE`), as the host has it: its
+	 * id and the galopin version inside (the `galopin.version` label, else the tag). Read-only
+	 * (image inspect, never a pull) and cached for a minute. Every field is null when unknown.
+	 */
+	async configuredImage(): Promise<ConfiguredImage> {
+		const ref = this.config.machines.image;
+		if (this.imageCache && this.now() - this.imageCache.at < 60_000) return this.imageCache.value;
+		let id: string | null = null;
+		let label: string | null = null;
+		try {
+			const info = await this.docker.inspectImage(ref);
+			id = info?.Id ?? null;
+			label = info?.Config?.Labels?.["galopin.version"] ?? null;
+		} catch {
+			/* unknown: reported as null, and not cached */
+			return { ref, id: null, version: versionOfTag(ref) };
+		}
+		const value = { ref, id, version: label?.trim() || versionOfTag(ref) };
+		this.imageCache = { at: this.now(), value };
+		return value;
+	}
+
 	/** The owner's environments, oldest first; nothing of anyone else's. */
 	async list(owner: string, withUsage = true) {
 		this.checkOwner(owner);
@@ -728,6 +753,15 @@ export class MachineManager {
 		if (live !== null) env.lastUsageMb = live;
 		const usage = live ?? env.lastUsageMb;
 		const age = withUsage && env.state === "running" ? await this.activityAgeSeconds(env) : null;
+		const configured = await this.configuredImage();
+		let runningId: string | null = null;
+		if (env.containerId) {
+			try {
+				runningId = (await this.docker.inspect(env.containerId))?.Image ?? null;
+			} catch {
+				/* unknown */
+			}
+		}
 		return {
 			id: env.id,
 			kind: KIND_MACHINE,
@@ -744,6 +778,14 @@ export class MachineManager {
 			idle_seconds: age === null ? null : Math.round(age),
 			limits: { memory_mb: m.memoryMb, cpus: m.cpus, pids: m.pids, disk_mb: m.diskMb },
 			usage: { disk_mb: usage },
+			// What a restart would give (the configured image) against what runs now. A restart makes
+			// the container from the configured image, so Cerea offers "restart to update" only when
+			// configured_version is newer than the running galopin.
+			image: {
+				configured_id: configured.id,
+				configured_version: configured.version,
+				running_id: runningId,
+			},
 		};
 	}
 
@@ -755,6 +797,8 @@ export class MachineManager {
 			runsc_registered: await this.runscRegistered(),
 			environments: this.envs.size,
 			ready: this.adopted,
+			// The galopin version a machine started now would run: the operator's to keep current.
+			image: { version: (await this.configuredImage()).version },
 		};
 	}
 
@@ -762,6 +806,19 @@ export class MachineManager {
 	keys(): string[] {
 		return [...this.envs.keys()];
 	}
+}
+
+export interface ConfiguredImage {
+	ref: string;
+	id: string | null;
+	version: string | null;
+}
+
+/** `galopin-hosted:0.74.0` or `...:v0.74.0` gives 0.74.0; a digest, `edge` or no tag gives null. */
+export function versionOfTag(ref: string): string | null {
+	const tag = ref.slice(ref.lastIndexOf("/") + 1).split("@")[0];
+	const m = /:v?(\d+\.\d+\.\d+)(?:-[\w.]+)?$/.exec(tag);
+	return m ? m[1] : null;
 }
 
 export function isMachineLabels(labels: Record<string, string> | null | undefined): boolean {

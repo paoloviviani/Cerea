@@ -121,4 +121,46 @@ describe("SandboxClient", () => {
 		const { client } = fakeFetch(() => json({ nonsense: true }));
 		await expect(client.status("l1", "u1")).rejects.toBeInstanceOf(SandboxError);
 	});
+
+	it("reads the image a restart would give, and tolerates an older manager (absent or null fields)", async () => {
+		const machine = { id: "m1", kind: "machine", owner: "u1", state: "running" };
+		const withImage = fakeFetch(() =>
+			json({
+				machines: [
+					{
+						...machine,
+						image: {
+							configured_id: "sha256:a",
+							configured_version: "0.74.0",
+							running_id: "sha256:b",
+						},
+					},
+				],
+			})
+		);
+		expect((await withImage.client.machines("u1"))[0].image).toEqual({
+			configured_id: "sha256:a",
+			configured_version: "0.74.0",
+			running_id: "sha256:b",
+		});
+		for (const image of [
+			undefined,
+			null,
+			{},
+			{ configured_id: null, configured_version: null, running_id: null },
+		]) {
+			const { client } = fakeFetch(() => json({ machines: [{ ...machine, image }] }));
+			await expect(client.machines("u1")).resolves.toHaveLength(1);
+		}
+		for (const detail of [
+			null,
+			{},
+			{ image: null },
+			{ image: { version: null } },
+			{ image: { version: "0.74.0" } },
+		]) {
+			const { client } = fakeFetch(() => json({ status: "ok", machines_detail: detail }));
+			await expect(client.health()).resolves.toMatchObject({ status: "ok" });
+		}
+	});
 });

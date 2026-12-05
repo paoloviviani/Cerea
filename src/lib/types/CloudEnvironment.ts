@@ -104,6 +104,8 @@ export interface EnvironmentView {
 		diskMb: number | null;
 		limits: { memoryMb: number | null; cpus: number | null; diskMb: number | null };
 		idleStopMinutes: number | null;
+		/** What a restart would give: the galopin in the image the sandbox host is set to run, and whether that image is not the one running now. Null: the manager does not say (older), so no update is offered. */
+		restartImage: { galopinVersion: string | null; differsFromRunning: boolean | null };
 	} | null;
 	createdAt: string;
 	error: string | null;

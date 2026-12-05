@@ -6,6 +6,7 @@ const machine = (state: "running" | "stopped") => ({
 	diskMb: null,
 	limits: { memoryMb: null, cpus: null, diskMb: null },
 	idleStopMinutes: null,
+	restartImage: { galopinVersion: null, differsFromRunning: null },
 });
 
 describe("cloudStep: where an environment is on the way to ready", () => {

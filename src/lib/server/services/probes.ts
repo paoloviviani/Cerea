@@ -37,6 +37,8 @@ import { lastTickAt, TICK_MS } from "$lib/server/schedules/scheduler";
 import { browserSettings } from "$lib/server/browser/settings";
 import { localConnectorsEnabled } from "$lib/server/codeEnabled";
 import { isMachineOnline } from "$lib/server/code/machines";
+import { galopinNeedsUpgrade } from "$lib/galopinUpgrade";
+import { GALOPIN_LAST_CHANGED } from "$lib/utils/appVersion";
 import { shortParam, type ProbeResult } from "./types";
 
 export interface Card {
@@ -468,9 +470,19 @@ export async function probeSandbox(): Promise<ProbeResult> {
 	try {
 		const answer = await get(`${url}/v1/health`);
 		if (answer.status !== 200) return { health: "down", note: "sandbox_down" };
-		return field(answer.body, "ok") === false
-			? { health: "degraded", note: "sandbox_degraded" }
-			: { health: "ok", note: "sandbox_ok" };
+		if (field(answer.body, "ok") === false) return { health: "degraded", note: "sandbox_degraded" };
+		// The operator's side of "restart to update": the image the sandbox host would start a cloud
+		// environment from carries a galopin older than this Cerea expects. Users see nothing of it.
+		const detail = field(answer.body, "machines_detail");
+		const imageVersion = field(field(detail, "image"), "version");
+		if (
+			field(detail, "enabled") === true &&
+			typeof imageVersion === "string" &&
+			galopinNeedsUpgrade(imageVersion, GALOPIN_LAST_CHANGED)
+		) {
+			return { health: "degraded", note: "sandbox_image_old", param: shortParam(imageVersion) };
+		}
+		return { health: "ok", note: "sandbox_ok" };
 	} catch {
 		return { health: "down", note: "sandbox_down" };
 	}

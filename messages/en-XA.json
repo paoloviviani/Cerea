@@ -4501,6 +4501,7 @@
 	"admin.services.note.local_none": "[Óń; ńó ćóḿþúťéŕ íś þáíŕéď ýéť.]",
 	"admin.services.note.sandbox_ok": "[Ŕéáďý.]",
 	"admin.services.note.sandbox_degraded": "[Áńśŵéŕíńǧ, ƀúť ńóť ȟéáľťȟý.]",
+	"admin.services.note.sandbox_image_old": "[Ćľóúď éńǚíŕóńḿéńťś ŕúń ǧáľóþíń {value}; ťȟíś Ćéŕéá éẋþéćťś {expected} óŕ ľáťéŕ: úþǧŕáďé ťȟé śáńďƀóẋ ȟóśť (ķíť/śáńďƀóẋ) ťó Ćéŕéá {expected}.]",
 	"admin.services.note.sandbox_down": "[Ńóť ŕéáćȟáƀľé.]",
 	"admin.services.updates.title": "[Úþďáťéś]",
 	"admin.services.updates.intro": "[Ĺóóķś úþ ťȟé ľáťéśť ŕéľéáśéś óń ǦíťȞúƀ ŵȟéń ýóú þŕéśś ťȟé ƀúťťóń. Ńóťȟíńǧ íś śéńť áƀóúť ťȟíś ďéþľóýḿéńť, áńď ńóťȟíńǧ íś ćȟéćķéď íń ťȟé ƀáćķǧŕóúńď.]",

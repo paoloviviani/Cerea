@@ -11,9 +11,17 @@ export class DockerError extends Error {
 
 export interface ContainerInfo {
 	Id: string;
+	/** The id (sha256:...) of the image the container was made from. */
+	Image?: string;
 	Config?: { Labels?: Record<string, string> | null; Env?: string[] | null };
 	State?: { Running?: boolean; Status?: string; OOMKilled?: boolean };
 	HostConfig?: Record<string, unknown>;
+}
+
+/** What `GET /images/<ref>/json` says about an image already on the host. */
+export interface ImageInfo {
+	Id: string;
+	Config?: { Labels?: Record<string, string> | null };
 }
 
 export interface VolumeInfo {
@@ -47,6 +55,8 @@ export interface ExecResult {
 /** What the lease manager needs from Docker; tests substitute a fake. */
 export interface DockerApi {
 	ensureImage(image: string): Promise<void>;
+	/** The image as the host has it (never pulls), or null when it is not there. */
+	inspectImage(image: string): Promise<ImageInfo | null>;
 	createContainer(name: string, spec: Record<string, unknown>): Promise<string>;
 	start(id: string): Promise<void>;
 	inspect(id: string): Promise<ContainerInfo | null>;
@@ -128,6 +138,13 @@ export class DockerClient implements DockerApi {
 			/* not JSON */
 		}
 		throw new DockerError(reply.status, `${what}: ${message}`);
+	}
+
+	async inspectImage(image: string): Promise<ImageInfo | null> {
+		const r = await this.request("GET", `/images/${encodeURI(image)}/json`);
+		if (r.status === 404) return null;
+		if (r.status !== 200) this.fail(r, `inspecting ${image}`);
+		return JSON.parse(r.body.toString("utf8")) as ImageInfo;
 	}
 
 	async ensureImage(image: string): Promise<void> {

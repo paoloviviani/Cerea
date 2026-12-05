@@ -12,6 +12,7 @@
 	import { onMount } from "svelte";
 	import { base } from "$app/paths";
 	import { m } from "$lib/paraglide/messages";
+	import { GALOPIN_LAST_CHANGED } from "$lib/utils/appVersion";
 	import type { Health, NoteCode, ServiceId, ServicesReport } from "$lib/server/services/types";
 	import type { ProductUpdate, UpdateReport } from "$lib/server/services/updates";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
@@ -112,6 +113,8 @@
 		local_none: (v) => m["admin.services.note.local_none"]({ value: v }),
 		sandbox_ok: (v) => m["admin.services.note.sandbox_ok"]({ value: v }),
 		sandbox_degraded: (v) => m["admin.services.note.sandbox_degraded"]({ value: v }),
+		sandbox_image_old: (v) =>
+			m["admin.services.note.sandbox_image_old"]({ value: v, expected: GALOPIN_LAST_CHANGED }),
 		sandbox_down: (v) => m["admin.services.note.sandbox_down"]({ value: v }),
 	};
 

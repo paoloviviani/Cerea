@@ -65,6 +65,13 @@ export class FakeDocker implements DockerApi {
 			})
 		);
 	}
+	/** Images the host has, by reference: what inspectImage answers. */
+	images = new Map<string, { Id: string; Config?: { Labels?: Record<string, string> } }>();
+	failInspectImage = false;
+	async inspectImage(image: string) {
+		if (this.failInspectImage) throw new Error("inspect refused");
+		return this.images.get(image) ?? null;
+	}
 	async ensureImage() {}
 	async createContainer(name: string, spec: Record<string, unknown>) {
 		if (this.failCreate) throw new Error("unknown or invalid runtime name: runsc");
@@ -72,6 +79,7 @@ export class FakeDocker implements DockerApi {
 		this.created.push({ name, spec });
 		this.containers.set(id, {
 			Id: id,
+			Image: this.images.get(String(spec.Image))?.Id,
 			Config: { Labels: spec.Labels as Record<string, string>, Env: spec.Env as string[] },
 			State: { Running: true },
 		});

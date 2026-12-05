@@ -74,7 +74,12 @@ ENV HOME=/home/galopin \
     GALOPIN_HOSTED=1 \
     SHELL=/bin/bash
 
-LABEL org.opencontainers.image.title="galopin-hosted" \
+# galopin.version: the galopin inside, read by the sandbox manager (image inspect) so Cerea offers
+# "restart to update" only when a restart would really bring a newer galopin. images.yml passes the
+# release; a local build without the argument says 0.0.0 (older than everything, never "current").
+ARG GALOPIN_VERSION=0.0.0
+LABEL galopin.version="${GALOPIN_VERSION}" \
+      org.opencontainers.image.title="galopin-hosted" \
       org.opencontainers.image.description="galopin and opencode with headless Chromium, for a cloud environment run by the sandbox manager"
 
 ENTRYPOINT ["tini", "--", "galopin-hosted-entrypoint"]

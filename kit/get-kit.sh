@@ -187,6 +187,22 @@ current_version() {
 		git -C "$1" rev-parse --short HEAD
 }
 
+# True when upgrading from a release older than 0.72.0 (whose machines network was not isolated, C236):
+# the sandbox host then needs the machines removed before the network can be recreated. An OLD that is
+# not a release tag (a commit) is not guessed at.
+crosses_machines_network() { # old
+	old=${1#v}
+	case "$old" in
+	[0-9]*.[0-9]*.[0-9]*) ;;
+	*) return 1 ;;
+	esac
+	major=${old%%.*}
+	rest=${old#*.}
+	minor=${rest%%.*}
+	case "$major$minor" in *[!0-9]*) return 1 ;; esac
+	[ "$major" -eq 0 ] && [ "$minor" -lt 72 ]
+}
+
 # Fetch REF (a tag, else a branch) shallow and without blobs; TARGET is the ref
 # to check out afterwards.
 fetch_ref() { # root ref
@@ -241,9 +257,41 @@ if [ "$UPGRADE" -eq 1 ]; then
 	say "Upgraded $OLD -> $VERSION in $ROOT"
 	say
 	say "Next (read kit/CHANGELOG.md first; it says when a release needs more from you):"
-	say "  cd $ROOT/kit"
-	say "  docker compose pull"
-	say "  docker compose up -d"
+	# A host that runs kit/sandbox (it has sandbox/.env) is a different compose project from the
+	# chat's: its steps are not the chat's. A host with both gets both.
+	if [ -f "$ROOT/kit/sandbox/.env" ]; then
+		SANDBOX_HOST=1
+	else
+		SANDBOX_HOST=0
+	fi
+	if [ "$SANDBOX_HOST" -eq 0 ] || [ -f "$ROOT/kit/.env" ]; then
+		if [ "$SANDBOX_HOST" -eq 1 ]; then say "  The chat (kit/):"; fi
+		say "  cd $ROOT/kit"
+		say "  docker compose pull"
+		say "  docker compose up -d"
+	fi
+	if [ "$SANDBOX_HOST" -eq 1 ]; then
+		if [ -f "$ROOT/kit/.env" ]; then say; say "  The sandbox host (kit/sandbox/, its own compose project):"; fi
+		say "  cd $ROOT/kit/sandbox"
+		say "  ./configure --check"
+		if crosses_machines_network "$OLD"; then
+			say "  # $OLD is older than 0.72.0: cloud environments' network changed to an isolated one, and Docker"
+			say "  # cannot change a network in place. A plain 'docker compose up -d' fails with \"network ... has active"
+			say "  # endpoints\" and leaves the egress proxy half recreated. Do this first (users' files are kept on their"
+			say "  # volumes; each environment comes back when its user presses Start):"
+			if grep -q -e '--recreate-machines-network' "$ROOT/kit/configure" 2>/dev/null; then
+				say "  ./configure --recreate-machines-network"
+			else
+				say "  docker ps -aq --filter network=cerea-sandbox_sandbox-machines --filter label=cerea.sandbox.kind=machine | xargs -r docker rm -f"
+				say "  docker compose rm -sf sandbox-egress"
+			fi
+		else
+			say "  # if --check says the machines network predates isolation, or 'up -d' complains of active endpoints:"
+			say "  #   ./configure --recreate-machines-network   (removes the cloud environments' containers and the egress proxy; files are kept)"
+		fi
+		say "  docker compose pull"
+		say "  docker compose up -d"
+	fi
 	say
 	say "Back up before an upgrade: database migrations only go forward (see 'Backup and restore' in kit/README.md)."
 	exit 0
