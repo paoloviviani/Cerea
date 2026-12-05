@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -395,5 +396,57 @@ func TestSetPermissionModeAutoClasses(t *testing.T) {
 	}
 	if _, auto := rb.AutoClasses("s1"); auto {
 		t.Error("allow left the session on Auto")
+	}
+}
+
+// A person's Deny is "do without this", never "stop" (ADR 0097 amendment): the
+// reply carries a note that says so (opencode 2 ends the turn on a bare
+// rejection), the person's own words when the card had any, and the machine's
+// refusal is worded as the machine's.
+func TestADenyAlwaysCarriesAnInstructionToContinue(t *testing.T) {
+	mc, rb, _ := classMachine(t, nil)
+	_ = rb.SetPermissionMode(context.Background(), "", "s1", permrules.Ask)
+	for i, tc := range []struct {
+		feedback string
+		wants    []string
+	}{
+		{"", []string{"The user declined this action", "Continue without this action"}},
+		{"use notes.md instead", []string{"The user declined this action", "use notes.md instead", "Continue without this action"}},
+	} {
+		id := fmt.Sprintf("per_%d", i+1)
+		askFor(mc, id, "edit")
+		args := map[string]any{"sessionId": "s1", "requestId": id, "decision": "reject"}
+		if tc.feedback != "" {
+			args["message"] = tc.feedback
+		}
+		raw, _ := json.Marshal(args)
+		if _, operr := mc.opPermissionReply(context.Background(), raw); operr != nil {
+			t.Fatal(operr)
+		}
+		rb.mu.Lock()
+		got := rb.messages[len(rb.messages)-1]
+		rb.mu.Unlock()
+		for _, w := range tc.wants {
+			if !strings.Contains(got, w) {
+				t.Errorf("deny %d: the agent was told %q, want %q in it", i+1, got, w)
+			}
+		}
+	}
+}
+
+func TestAMachineRefusalIsWordedAsThePolicysAndContinues(t *testing.T) {
+	mc, rb, _ := classMachine(t, nil)
+	_ = rb.SetPermissionMode(context.Background(), "", "s1", permrules.Allow)
+	own := filepath.Join(mc.protected.OwnDirs[0], "policy.json")
+	mc.mat.ApplyBackendEvent(context.Background(), backend.BackendEvent{WorkspaceDir: "/x", SessionID: "s1", Event: backend.Event{
+		Kind: backend.EventPermissionAsked, Request: &backend.PermissionRequest{ID: "per_1", SessionID: "s1", Tool: "edit", Patterns: []string{own}},
+	}})
+	waitReplies(t, rb, 1)
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	for _, w := range []string{"Refused by this machine's policy", "galopin's own", "Continue without this action"} {
+		if !strings.Contains(rb.messages[0], w) {
+			t.Errorf("the agent was told %q, want %q in it", rb.messages[0], w)
+		}
 	}
 }

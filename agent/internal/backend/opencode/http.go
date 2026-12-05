@@ -585,6 +585,12 @@ func (b *Backend) ReplyPermission(ctx context.Context, workspaceDir string, sess
 		decision = backend.DecisionOnce
 	}
 	body := map[string]any{"decision": string(decision)}
+	if decision == backend.DecisionReject && strings.TrimSpace(message) == "" {
+		// opencode 2 ends the turn on a rejection with no message and hands the model
+		// the message as the tool's error on one that has it: a refusal never stops a
+		// turn, so one is never sent bare.
+		message = backend.UserDeclinedNote("")
+	}
 	if message != "" {
 		body["message"] = message
 	}

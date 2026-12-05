@@ -264,11 +264,12 @@ func (mc *machine) installPermissions() {
 func (mc *machine) answerAsk(dir string, req backend.PermissionRequest, res decide.Result) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	d, msg := backend.DecisionOnce, ""
+	d, msg, sent := backend.DecisionOnce, "", ""
 	if res.Verdict == decide.Reject {
 		d, msg = backend.DecisionReject, res.Reason
+		sent = backend.PolicyRefusalNote(res.Reason)
 	}
-	if err := mc.back.ReplyPermission(ctx, dir, req.SessionID, req.ID, d, msg); err != nil {
+	if err := mc.back.ReplyPermission(ctx, dir, req.SessionID, req.ID, d, sent); err != nil {
 		if !backend.IsNotFound(err) && !errors.Is(err, backend.ErrPermissionGone) {
 			logf("permissions: could not answer ask %s (%s): %v", req.ID, d, err)
 		}

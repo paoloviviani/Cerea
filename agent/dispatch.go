@@ -1283,6 +1283,7 @@ func (mc *machine) opPermissionReply(ctx context.Context, args json.RawMessage) 
 		overAsk = mc.humanAlwaysOverAsk(rh, dir, *asked)
 	}
 	decision, capped := backend.Decision(a.Decision), false
+	policyNote := false
 	if !overAsk {
 		decision, capped = mc.capDecision(tool, decision)
 	}
@@ -1298,9 +1299,10 @@ func (mc *machine) opPermissionReply(ctx context.Context, args json.RawMessage) 
 	if rh, ok := mc.ruleHost(); ok && asked != nil && !strings.HasPrefix(a.RequestID, "gp_") && decision != backend.DecisionReject {
 		if res := mc.decideAsk(rh, dir, *asked); res.Verdict == decide.Reject && (res.Step == "deny" || res.Step == "floor") {
 			decision, capped = backend.DecisionReject, true
-			if a.Message == "" {
-				a.Message = res.Reason
-			}
+			// The approval is refused by the machine, not declined by the person: the
+			// model is told the machine's reason, whatever the card carried.
+			a.Message = backend.PolicyRefusalNote(res.Reason)
+			policyNote = true
 		}
 	}
 	// "Always allow" is an exception galopin keeps on the root session, not an
@@ -1310,6 +1312,12 @@ func (mc *machine) opPermissionReply(ctx context.Context, args json.RawMessage) 
 	// key the ceiling caps stores nothing (capDecision has already said once).
 	// The exception is in force BEFORE the answer goes out, so the call that
 	// follows the approved one is not asked again by a race.
+	// A person's Deny is "do without this", not "stop": the agent is told so, with
+	// the person's own words when the card carried any. (galopin's own gp_ asks
+	// word their refusal themselves.)
+	if decision == backend.DecisionReject && !policyNote && !strings.HasPrefix(a.RequestID, "gp_") {
+		a.Message = backend.UserDeclinedNote(a.Message)
+	}
 	sent, audited, note := decision, decision, ""
 	if rh, ok := mc.ruleHost(); ok && decision == backend.DecisionAlways && !strings.HasPrefix(a.RequestID, "gp_") {
 		sent = backend.DecisionOnce

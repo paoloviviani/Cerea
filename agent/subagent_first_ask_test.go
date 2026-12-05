@@ -179,7 +179,7 @@ func TestSubagentFirstAskUnderAPlanRootIsRefused(t *testing.T) {
 	askFrom(mc, "per_k1", "kid")
 	waitReplies(t, tb.ruleBackend, 1)
 	d, msg := tb.answers()
-	if d[0] != backend.DecisionReject || msg[0] != decide.PlanReason {
+	if d[0] != backend.DecisionReject || msg[0] != backend.PolicyRefusalNote(decide.PlanReason) {
 		t.Errorf("reply = %s %q, want the Plan refusal", d[0], msg[0])
 	}
 	if n := mc.mat.PendingPermissions("kid"); n != 0 {
