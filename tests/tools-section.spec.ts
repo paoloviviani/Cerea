@@ -94,7 +94,10 @@ test("@smoke Tools on a phone: switch between Schedules, Transcription and Docum
 	await page.getByRole("link", { name: "Transcription" }).click();
 	await expect(page).toHaveURL(/\/tools\/transcription$/);
 	await expect(page.getByText(/Up to 25 MB per file/)).toBeVisible();
-	await expect(page.getByTestId("transcription-stored")).toContainText("Only the transcript");
+	await expect(page.getByTestId("transcription-kept")).toContainText(
+		"Kept until you delete it, like a chat's attachments"
+	);
+	await expect(page.getByTestId("transcription-recent-empty")).toBeVisible();
 
 	await page.getByTestId("transcription-input").setInputFiles({
 		name: "standup.wav",
@@ -116,12 +119,29 @@ test("@smoke Tools on a phone: switch between Schedules, Transcription and Docum
 		authorization: "Bearer e2e-tooler-token",
 	});
 
-	// The same file again is answered from the user's cache: no second call.
+	// The run is an entry of the user's history, and the page now works on its stored file.
+	await expect(page.getByTestId("transcription-recent-item")).toHaveCount(1);
+	await expect(page.getByTestId("transcription-recent-item")).toContainText("standup.wav");
+	await expect(page.getByTestId("transcription-submit")).toContainText("Run again");
+	expect(await horizontalOverflow(page)).toEqual([]);
+
+	// The same options again are answered from the entry's stored result: no second call, no upload.
 	await page.getByTestId("transcription-submit").click();
 	await expect(page.getByTestId("transcription-cached")).toBeVisible();
 	expect(
 		(await mockOpenAI.requests()).filter((r) => r.path === "/v1/audio/transcriptions")
 	).toHaveLength(1);
+
+	// It survives a reload (kept until deleted), opens again, and deleting it empties the list.
+	await page.reload();
+	await hydrated(page);
+	await expect(page.getByTestId("transcription-recent-item")).toHaveCount(1);
+	await page.getByTestId("transcription-recent-open").click();
+	await expect(page.getByTestId("transcription-text")).toHaveText(MOCK_TRANSCRIPT);
+	await page.getByTestId("transcription-recent-delete").click();
+	await page.getByTestId("transcription-recent-confirm-delete").click();
+	await expect(page.getByTestId("transcription-recent-empty")).toBeVisible();
+	await expect(page.getByTestId("transcription-result")).toHaveCount(0);
 
 	// Document extraction: the same switcher, a PDF through the mock reader.
 	await page.getByRole("button", { name: /Tools sections: Transcription/ }).click();
