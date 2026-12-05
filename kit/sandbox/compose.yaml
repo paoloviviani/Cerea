@@ -20,10 +20,10 @@
 
 name: ${COMPOSE_PROJECT_NAME:-cerea-sandbox}
 
-x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox:${CEREA_VERSION:-0.75.0}}
-x-sandbox-exec-image: &sandbox-exec-image ${SANDBOX_EXEC_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox-python:${CEREA_VERSION:-0.75.0}}
+x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox:${CEREA_VERSION:-0.76.0}}
+x-sandbox-exec-image: &sandbox-exec-image ${SANDBOX_EXEC_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox-python:${CEREA_VERSION:-0.76.0}}
 # The cloud environments image (ADR 0130); used only when SANDBOX_MACHINES_ENABLED=true.
-x-sandbox-machine-image: &sandbox-machine-image ${SANDBOX_MACHINE_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/galopin-hosted:${CEREA_VERSION:-0.75.0}}
+x-sandbox-machine-image: &sandbox-machine-image ${SANDBOX_MACHINE_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/galopin-hosted:${CEREA_VERSION:-0.76.0}}
 
 services:
   sandbox-socket-proxy:
