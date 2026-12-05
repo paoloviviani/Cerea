@@ -45,6 +45,7 @@ type permRig struct {
 	live      *policy.Live
 	policyArg string
 	seq       int
+	cur       backend.Session
 	// bypass makes the rig prompt opencode directly, skipping galopin's own
 	// composing of rules before a prompt (Backend.Prompt applies them to every
 	// session, raw ones included): the upgrade canaries are about opencode alone
@@ -79,6 +80,8 @@ type permRigOpts struct {
 	preStart func(root string)
 	// env is extra environment for opencode (a feature flag under test).
 	env []string
+	// config is merged over the static opencode.json (a config switch under test).
+	config map[string]any
 }
 
 func newPermRig(t *testing.T, o permRigOpts) *permRig {
@@ -116,6 +119,9 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 	}
 	if o.file != nil {
 		cfg["permission"] = o.file
+	}
+	for k, v := range o.config {
+		cfg[k] = v
 	}
 	body, _ := json.MarshalIndent(cfg, "", "  ")
 	configPath := filepath.Join(r.root, "opencode.json")

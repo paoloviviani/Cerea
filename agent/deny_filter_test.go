@@ -62,7 +62,7 @@ func TestDenyFilterRejectsARootAskWithNoCard(t *testing.T) {
 	if d != backend.DecisionReject {
 		t.Errorf("reply = %s, want reject", d)
 	}
-	if msg != decide.PlanReason {
+	if msg != backend.PolicyRefusalNote(decide.PlanReason) {
 		t.Errorf("reply message = %q, want the Deny message", msg)
 	}
 	if n := mc.mat.PendingPermissions("s1"); n != 0 {
@@ -177,7 +177,7 @@ func TestSwitchToDenyRejectsPendingAsks(t *testing.T) {
 		if d != backend.DecisionReject {
 			t.Errorf("reply %d = %s, want reject", i, d)
 		}
-		if rb.messages[i] != decide.PlanReason {
+		if rb.messages[i] != backend.PolicyRefusalNote(decide.PlanReason) {
 			t.Errorf("reply %d message = %q, want the Deny message", i, rb.messages[i])
 		}
 	}
@@ -248,7 +248,7 @@ func TestSyncSweepRejectsSeededDenyAsk(t *testing.T) {
 	if rb.replies[0] != backend.DecisionReject {
 		t.Errorf("reply = %s, want reject", rb.replies[0])
 	}
-	if rb.messages[0] != decide.PlanReason {
+	if rb.messages[0] != backend.PolicyRefusalNote(decide.PlanReason) {
 		t.Errorf("reply message = %q, want the Deny message", rb.messages[0])
 	}
 	if n := mc.mat.PendingPermissions("s1"); n != 0 {
