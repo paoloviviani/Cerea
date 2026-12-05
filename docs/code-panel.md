@@ -229,6 +229,10 @@ same-user processes); the coordination gates constrain the model's tools,
 not an approved shell. See
 [Sessions that talk to sessions](agent-machines-reference.md#sessions-that-talk-to-sessions).
 
+### Task lists (the Tasks pane)
+
+The Tasks pane shows the list the agent keeps with opencode's own todo tool (`todowrite`): each call carries the whole list, and the pane shows the latest one, also after a reload. opencode 2 ships that tool switched off in every build, so galopin turns it on (`experimental.todo` in the config it hands opencode) and the agent only makes a list when it decides to: ask for one, for example "plan this with a todo list first". The tool only edits the agent's own list, so it never raises a card, on Plan, Ask or Auto. A subagent keeps a list of its own, shown in its own transcript. Older opencode releases report the list with a `todo.updated` event instead; galopin still reads it.
+
 ### Reviewing what an agent changed
 
 Under the last answer of every finished turn, **Review changes** opens the Changes pane on that turn: the files the

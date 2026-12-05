@@ -925,6 +925,12 @@ func (b *Backend) Transcript(ctx context.Context, workspaceDir string, sessionID
 		}
 		te := b.entryToTranscript(sessionID, entry)
 		tr.Messages = append(tr.Messages, te)
+		// the list is the latest todowrite call's (no todo.updated on 2.x)
+		for _, p := range te.Parts {
+			if todos, ok := todosFromPart(p); ok {
+				tr.Todos = todos
+			}
+		}
 		if te.Message.Role == "assistant" {
 			if u := usageFromMessageMap(info); u != nil {
 				b.fillContextMax(info, u)

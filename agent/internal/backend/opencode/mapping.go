@@ -364,12 +364,40 @@ func fileDiffFromMap(m map[string]any) backend.FileDiff {
 }
 
 func todoFromMap(m map[string]any) backend.Todo {
+	st := backend.TodoStatus(getStr(m, "status"))
+	switch st {
+	case backend.TodoPending, backend.TodoInProgress, backend.TodoCompleted, backend.TodoCancelled:
+	default:
+		st = backend.TodoPending
+	}
 	return backend.Todo{
 		ID:       getStr(m, "id"),
 		Content:  getStr(m, "content"),
-		Status:   backend.TodoStatus(getStr(m, "status")),
+		Status:   st,
 		Priority: getStr(m, "priority"),
 	}
+}
+
+// todosFromPart reads the task list out of a todowrite tool part (opencode 2:
+// input.todos, the whole list, on a running or completed call). ok is false
+// for any other part, a failed call, or an input without a todos array. An
+// empty array is a real list (the agent cleared it).
+func todosFromPart(p backend.Part) ([]backend.Todo, bool) {
+	if p.Type != backend.PartTool || p.Tool != "todowrite" {
+		return nil, false
+	}
+	if p.ToolStatus != backend.ToolRunning && p.ToolStatus != backend.ToolCompleted {
+		return nil, false
+	}
+	raw, ok := p.Input["todos"].([]any)
+	if !ok {
+		return nil, false
+	}
+	todos := []backend.Todo{}
+	for _, tm := range asMaps(raw) {
+		todos = append(todos, todoFromMap(tm))
+	}
+	return todos, true
 }
 
 // usageFromMessageMap builds a Usage from an assistant message's tokens
