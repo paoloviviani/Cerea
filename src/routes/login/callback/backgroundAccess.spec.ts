@@ -69,7 +69,7 @@ beforeEach(async () => {
 	await collections.scheduleGrants.deleteMany({});
 	mocks.validate.mockResolvedValue({
 		redirectUrl: "http://localhost/login/callback",
-		next: "/schedules?new=1",
+		next: "/tools/schedules?new=1",
 	});
 	mocks.userData.mockResolvedValue({
 		userData: { sub: "sub-ada" },
@@ -145,7 +145,7 @@ describe("an error on a sign-in that asked for offline_access", () => {
 describe("Authelia's first remembered consent", () => {
 	it("answers a server_error once by signing in again, keeping the way back, and not twice", async () => {
 		const first = await call(`error=server_error&state=${state}`);
-		expect(first.redirectedTo).toBe("/login?next=%2Fschedules%3Fnew%3D1");
+		expect(first.redirectedTo).toBe("/login?next=%2Ftools%2Fschedules%3Fnew%3D1");
 		const second = await call(`error=server_error&state=${state}`, first.jar);
 		expect(second.failed?.status).toBe(400);
 	});
@@ -156,13 +156,13 @@ describe("settling background access after the sign-in", () => {
 		await signedIn(true);
 		const { jar, redirectedTo } = await call(`code=c&state=${state}`);
 		expect(jar.get(BACKGROUND_COOKIE)).toBe("1");
-		expect(redirectedTo).toBe("/schedules?new=1");
+		expect(redirectedTo).toBe("/tools/schedules?new=1");
 	});
 
 	it("a person with none gets one extra round that asks for it, and keeps the way back", async () => {
 		await signedIn(false);
 		const { redirectedTo } = await call(`code=c&state=${state}`);
-		expect(redirectedTo).toBe("/login?offline=1&next=%2Fschedules%3Fnew%3D1");
+		expect(redirectedTo).toBe("/login?offline=1&next=%2Ftools%2Fschedules%3Fnew%3D1");
 	});
 
 	it("that round is not repeated when it brought nothing back: the browser is marked and goes on", async () => {
@@ -183,14 +183,14 @@ describe("settling background access after the sign-in", () => {
 			`code=c&state=${state}`,
 			cookieJar({ [BACKGROUND_COOKIE]: "0" })
 		);
-		expect(redirectedTo).toBe("/schedules?new=1");
+		expect(redirectedTo).toBe("/tools/schedules?new=1");
 	});
 
 	it("an issuer that offers nothing to ask for is not asked", async () => {
 		await signedIn(false);
 		mocks.available.mockResolvedValue(false);
 		const { redirectedTo } = await call(`code=c&state=${state}`);
-		expect(redirectedTo).toBe("/schedules?new=1");
+		expect(redirectedTo).toBe("/tools/schedules?new=1");
 	});
 
 	it("a grant that went missing under a marked browser is asked for again", async () => {
@@ -199,6 +199,6 @@ describe("settling background access after the sign-in", () => {
 			`code=c&state=${state}`,
 			cookieJar({ [BACKGROUND_COOKIE]: "1" })
 		);
-		expect(redirectedTo).toBe("/login?offline=1&next=%2Fschedules%3Fnew%3D1");
+		expect(redirectedTo).toBe("/login?offline=1&next=%2Ftools%2Fschedules%3Fnew%3D1");
 	});
 });

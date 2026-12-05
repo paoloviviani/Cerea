@@ -201,14 +201,14 @@ describe("a scheduled run", () => {
 		afterScheduleRun({ ...base, status: "missed-downtime" }, deps);
 		expect(notify).toHaveBeenCalledTimes(2);
 		expect(notify.mock.calls.every((c) => c[1] === "scheduleRun")).toBe(true);
-		expect(firstCall()[2].path).toBe("/code?view=schedules");
+		expect(firstCall()[2].path).toBe("/tools/schedules?kind=agent");
 	});
 
 	it("tells a run skipped for want of background access, pointing at the schedules list", () => {
 		afterScheduleRun({ ...sent(), result: undefined, status: "skipped-no-access" }, deps);
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(firstCall()[2].title).toBe("Scheduled run skipped");
-		expect(firstCall()[2].path).toBe("/code?view=schedules");
+		expect(firstCall()[2].path).toBe("/tools/schedules?kind=agent");
 	});
 
 	it("sends a failed chat run to its conversation, not to the machines' list, and says nothing for a sent one", () => {

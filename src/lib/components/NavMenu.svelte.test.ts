@@ -63,10 +63,10 @@ describe("NavMenu's foot", () => {
 		});
 	}
 
-	it("has one Schedules row in the foot group, above Resources, when scheduled actions are on, and not otherwise", () => {
+	it("has one Tools row in the foot group, above Resources, for signed-in users: it opens Schedules when scheduled actions are on, else the Tools page", () => {
 		mount({ username: "ada" }, false, { chatSchedulesEnabled: true });
-		const row = host.querySelector('[data-testid="schedules-link"]');
-		expect(row?.getAttribute("href")).toBe("/schedules");
+		const row = host.querySelector('[data-testid="tools-link"]');
+		expect(row?.getAttribute("href")).toBe("/tools/schedules");
 		// Not at the top of the tree any more: after Projects and Chats, before Resources.
 		const links = [...host.querySelectorAll("a")];
 		const rowIndex = links.findIndex((a) => a === row);
@@ -74,36 +74,40 @@ describe("NavMenu's foot", () => {
 		const workspace = links.findIndex((a) => a.getAttribute("href") === "/resources");
 		expect(rowIndex).toBeGreaterThan(chats);
 		expect(rowIndex).toBeLessThan(workspace);
-		expect(host.querySelectorAll('a[href^="/schedules"]')).toHaveLength(1);
+		expect(host.querySelectorAll('a[href^="/tools/schedules"]')).toHaveLength(1);
 		host.innerHTML = "";
 		mount({ username: "ada" }, false, { chatSchedulesEnabled: false });
-		expect(host.querySelector('[data-testid="schedules-link"]')).toBeNull();
+		expect(host.querySelector('[data-testid="tools-link"]')?.getAttribute("href")).toBe("/tools");
+		expect(host.querySelector('[data-testid="tools-link"]')?.textContent).toContain("Tools");
 		host.innerHTML = "";
 		mount(null, false, { chatSchedulesEnabled: true });
-		expect(host.querySelector('[data-testid="schedules-link"]')).toBeNull();
+		expect(host.querySelector('[data-testid="tools-link"]')).toBeNull();
 		host.innerHTML = "";
 		// Agent schedules alone are enough to show the row.
 		mount({ username: "ada" }, false, { codeSchedulesEnabled: true });
-		expect(host.querySelector('[data-testid="schedules-link"]')).not.toBeNull();
+		expect(host.querySelector('[data-testid="tools-link"]')).not.toBeNull();
 	});
 
 	it("opens the Schedules page filtered to Chats from the chats list when both kinds exist", () => {
 		mount({ username: "ada" }, false, { chatSchedulesEnabled: true, codeSchedulesEnabled: true });
-		expect(host.querySelector('[data-testid="schedules-link"]')?.getAttribute("href")).toBe(
-			"/schedules?kind=chat"
+		expect(host.querySelector('[data-testid="tools-link"]')?.getAttribute("href")).toBe(
+			"/tools/schedules?kind=chat"
 		);
 	});
 
-	it("marks the Schedules row active on the schedules page", () => {
+	it("marks the Tools row active on the Schedules section and on the other sections", () => {
 		mount(
 			{ username: "ada" },
 			false,
 			{ chatSchedulesEnabled: true },
-			new URL("http://localhost/schedules")
+			new URL("http://localhost/tools/schedules")
 		);
-		const active = host.querySelector('[data-testid="schedules-link"]');
+		const active = host.querySelector('[data-testid="tools-link"]');
 		expect(active?.className).toContain("font-semibold");
 		expect(active?.className).not.toContain("hover:bg-gray-100");
+		host.innerHTML = "";
+		mount({ username: "ada" }, false, {}, new URL("http://localhost/tools/transcription"));
+		expect(host.querySelector('[data-testid="tools-link"]')?.className).toContain("font-semibold");
 	});
 
 	it("draws the attention badge on the Schedules row only when a run needs attention", async () => {
@@ -115,22 +119,20 @@ describe("NavMenu's foot", () => {
 		await vi.waitFor(() =>
 			expect(host.querySelector('[data-testid="schedules-attention"]')?.textContent).toBe("2")
 		);
-		expect(host.querySelector('[data-testid="schedules-link"]')?.getAttribute("aria-label")).toBe(
+		expect(host.querySelector('[data-testid="tools-link"]')?.getAttribute("aria-label")).toBe(
 			"Schedules, 2 need attention"
 		);
 		scheduleAttention.count = 0;
 	});
 
-	it("the foot has Schedules and Resources rows with icons, and Settings and Admin only in the user menu", async () => {
+	it("the foot has Tools and Resources rows with icons, and Settings and Admin only in the user menu", async () => {
 		const screen = mount({ username: "ada" }, true, { chatSchedulesEnabled: true });
 
 		const workspace = host.querySelector('a[href="/resources"]');
 		expect(workspace?.querySelector("svg")).not.toBeNull();
-		expect(host.querySelector('[data-testid="schedules-link"] svg')).not.toBeNull();
+		expect(host.querySelector('[data-testid="tools-link"] svg')).not.toBeNull();
 		// Same shape: one class string for both rows (the active variant aside).
-		expect(workspace?.className).toBe(
-			host.querySelector('[data-testid="schedules-link"]')?.className
-		);
+		expect(workspace?.className).toBe(host.querySelector('[data-testid="tools-link"]')?.className);
 		// No manager rows, and Settings/Admin are not rows any more.
 		const text = (host.textContent ?? "").replace(/\s+/g, " ");
 		expect(text).not.toContain("Knowledge");

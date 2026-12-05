@@ -542,7 +542,45 @@ assistant is then not offered `delegate` or `research`. Coding agents on your ow
 computers have their own, separate kind of delegation: see
 [Delegating work](agent-machines-reference.md#delegating-work).
 
+## Tools
+
+**Tools**, at the foot of the sidebar (and in the phone's menu and the command
+palette), is one page with three sections: **Schedules** (see [Scheduled chats](#scheduled-chats)),
+**Document extraction** and **Transcription**. Every signed-in user has them; there is no role
+to ask for. Each section has its own address (`/tools/schedules`, `/tools/extraction`,
+`/tools/transcription`), and on a phone the sections are one switcher under the title.
+A section that has nothing behind it says so instead of showing a form: no document
+reader or no transcription model set up means an explanation (and who can fix it), and
+Schedules is left out when an administrator turned scheduled actions off.
+
+Both tools do on demand what the chat does with an attachment, as you: the file goes to the
+gateway with your sign-in, so it is metered, limited by your groups, billed to your billing
+group and subject to privacy rules exactly as in a chat. A privacy refusal is shown as the
+reason. Whatever failed is shown in a sentence, never silently.
+
+**Document extraction.** Choose a PDF, a Word, Excel, PowerPoint, OpenDocument or EPUB
+file, or a PNG, JPEG or WebP image, up to **30 MB**, and get its text, as Markdown where the
+reader provides it. For a PDF you can enter a page range (`3`, `2-4, 7`); a reader that
+cannot read selected pages reads (and bills) the whole document, and the page says so and
+cuts the text to your pages when it can. When you may use more than one reader, a picker
+appears. Copy the text, or download it as `.md` or `.txt`. A very long text is shown cut on
+the page; copy and download always give all of it.
+
+**Transcription.** Choose an audio file (MP3, M4A, WAV, OGG/Opus, FLAC, WebM) or a video
+file (MP4, MOV, M4V, 3GP, WebM, MKV), up to **25 MB** (the gateway's limit, about 25
+minutes), and get its transcript. Pick the language when you know it; when you may use
+more than one transcription model, a picker appears. Copy the text or download it as `.txt`.
+The gateway returns text without timings, so there is no subtitle (`.srt`/`.vtt`) download.
+Recording here is not offered: the message box already has dictation.
+
+**What is stored.** Neither tool keeps your file, and the document tool keeps nothing at all
+once the result is on your screen. The transcription tool remembers the transcript for your
+account, keyed by the file's content, the model and the language, so running the same file
+again is instant and not billed twice; it is deleted with your account.
+
 ## Scheduled chats
+
+Schedules live under **Tools** in the sidebar (`/tools/schedules`; `/schedules` redirects there).
 
 ![The Schedules page with a chat schedule and an agent schedule.](assets/screenshots/schedules.webp)
 

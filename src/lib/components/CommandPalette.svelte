@@ -64,6 +64,7 @@
 	function pages(): PaletteItem[] {
 		const settings = m["app.nav.settings"]();
 		const workspace = m["app.nav.workspace"]();
+		const tools = m["app.nav.tools"]();
 		const page = (key: string, label: string, href: string, detail?: string): PaletteItem => ({
 			key: `page:${key}`,
 			kind: "page",
@@ -74,7 +75,21 @@
 		return [
 			page("chats", m["app.nav.chats"](), "/chats"),
 			page("projects", m["nav.projects.title"](), "/projects"),
-			...(schedulesOn ? [page("schedules", m["app.nav.schedules"](), "/schedules")] : []),
+			...(signedIn ? [page("tools", tools, "/tools")] : []),
+			...(schedulesOn
+				? [page("t-schedules", m["app.nav.schedules"](), "/tools/schedules", tools)]
+				: []),
+			...(signedIn
+				? [
+						page("t-extraction", m["tools.section.extraction"](), "/tools/extraction", tools),
+						page(
+							"t-transcription",
+							m["tools.section.transcription"](),
+							"/tools/transcription",
+							tools
+						),
+					]
+				: []),
 			page("workspace", workspace, "/resources"),
 			page("w-models", m["workspace.tab.models"](), "/resources?tab=models", workspace),
 			...(data.memoryEnabled !== false
@@ -168,7 +183,7 @@
 				label: s.name,
 				detail:
 					s.kind === "chat" ? m["code.schedules.kind_chat"]() : m["code.schedules.kind_agent"](),
-				href: `/schedules?schedule=${s.id}`,
+				href: `/tools/schedules?schedule=${s.id}`,
 			})),
 		];
 	});

@@ -225,7 +225,7 @@
 							<DropdownMenu.Item
 								class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
 								onSelect={() =>
-									void goto(`${base}/schedules?new=1&conversation=${target?.id ?? conv.id}`)}
+									void goto(`${base}/tools/schedules?new=1&conversation=${target?.id ?? conv.id}`)}
 								data-testid="conv-schedule"
 							>
 								<CarbonTime class="size-4 opacity-90 dark:opacity-80" />

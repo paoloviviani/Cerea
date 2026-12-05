@@ -116,8 +116,8 @@ describe("NavMenu's Recent selector", () => {
 		expect(newChat.getAttribute("href")).toBe("/");
 		expect(newChat.textContent?.trim()).toBe("New chat");
 		expect(host.querySelector('[data-testid="new-agent-session"]')).toBeNull();
-		expect(host.querySelector('[data-testid="schedules-link"]')?.getAttribute("href")).toBe(
-			"/schedules?kind=chat"
+		expect(host.querySelector('[data-testid="tools-link"]')?.getAttribute("href")).toBe(
+			"/tools/schedules?kind=chat"
 		);
 		expect(host.querySelector('[data-testid="workspace-link"]')).not.toBeNull();
 	});
@@ -401,8 +401,8 @@ describe("NavMenu's Recent selector", () => {
 			} as never,
 			{
 				page: {
-					route: { id: "/schedules" },
-					url: new URL("http://localhost/schedules?agent=a"),
+					route: { id: "/tools/schedules" },
+					url: new URL("http://localhost/tools/schedules?agent=a"),
 					data: { models: [] },
 				},
 				baseElement: host,

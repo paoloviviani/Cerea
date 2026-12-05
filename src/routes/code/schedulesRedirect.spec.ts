@@ -16,10 +16,10 @@ describe("/code?view=schedules", () => {
 	it("redirects to the one Schedules page on its agents filter, keeping the other parameters", async () => {
 		await expect(run("?view=schedules&new=1&device=d1&ws=w1&agent=a1")).rejects.toMatchObject({
 			status: 307,
-			location: "/schedules?new=1&device=d1&ws=w1&agent=a1&kind=agent",
+			location: "/tools/schedules?new=1&device=d1&ws=w1&agent=a1&kind=agent",
 		});
 		await expect(run("?view=schedules")).rejects.toMatchObject({
-			location: "/schedules?kind=agent",
+			location: "/tools/schedules?kind=agent",
 		});
 	});
 

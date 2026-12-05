@@ -574,9 +574,9 @@ notification and never sends a wrong one.
 
 ## Scheduled actions
 
-Users can put a prompt on a timetable: **Schedules**, at the foot of the
-sidebar (the same row in Chats and Agents; `/code?view=schedules` redirects to
-`/schedules?kind=agent`). A schedule names a computer, a workspace on it and either "a new
+Users can put a prompt on a timetable: **Tools → Schedules**, the **Tools** row at the foot of the
+sidebar (the same row in Chats and Agents; `/code?view=schedules` and the old `/schedules`
+redirect to `/tools/schedules?kind=agent`). A schedule names a computer, a workspace on it and either "a new
 session each run" or one existing session, and sends its prompt at the times
 set (every N hours, daily, weekdays, weekly, or a cron expression; at least 15
 minutes apart; read in the schedule's timezone, DST included). A schedule can
@@ -674,9 +674,9 @@ agent in ‹session›** linking to it, and each change is a `schedule.create` /
 **Scheduled chats share all of this.** The same list, switch, limit, timetable and
 history also run prompts in the chat itself, for every signed-in user, whether or
 not the Agents panel is on for them: see [Scheduled chats](chat-admin.md#scheduled-chats).
-They are listed on the same page (`/schedules`) marked **Chat** or **Agent**, with
+They are listed on the same page (`/tools/schedules`) marked **Chat** or **Agent**, with
 a filter **All · Chats · Agents** that starts on the side of the sidebar you came
-from; a user without the Agents panel sees only chats and no filter. The row in
+from; a user without the Agents panel sees only chats and no filter. The Tools row in
 the sidebar carries a badge only while a schedule needs attention (its last run
 failed, or it was switched off with a reason).
 
