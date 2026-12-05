@@ -208,7 +208,7 @@
 		}
 	}
 
-	const reauthHref = $derived(`${base}/login?reauth=1&next=${base}/workspace?tab=mcp`);
+	const reauthHref = $derived(`${base}/login?reauth=1&next=${base}/resources?tab=mcp`);
 
 	/** One word for a server's state, and the pill tone it takes. */
 	function stateOf(server: LocalServerView): { label: string; tone: s.PillTone } {

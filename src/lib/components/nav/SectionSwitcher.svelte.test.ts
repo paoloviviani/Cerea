@@ -1,6 +1,6 @@
 /**
  * The phone's section switcher, alone and on the three pages that use it
- * (Workspace, Settings, Administration): below `md` it replaces the tab row
+ * (Resources, Settings, Administration): below `md` it replaces the tab row
  * with one button naming the current section, and a bottom sheet lists the
  * rest. Each section is a link to its own address.
  */
@@ -94,13 +94,13 @@ describe("SectionSwitcher", () => {
 });
 
 describe("the switcher on the pages", () => {
-	it("Workspace lists its tabs, without the ones this person cannot see", async () => {
+	it("Resources lists its tabs, without the ones this person cannot see", async () => {
 		renderWithApp(
 			WorkspacePanel,
 			{
 				data: { models: [], knowledgeEnabled: false, memoryEnabled: false },
 			} as never,
-			{ page: { url: "http://localhost:3000/workspace?tab=mcp" } }
+			{ page: { url: "http://localhost:3000/resources?tab=mcp" } }
 		);
 		await expect.element(trigger()).toHaveTextContent("Connectors");
 		await trigger().click();
@@ -108,10 +108,10 @@ describe("the switcher on the pages", () => {
 		// Local connectors are sections of Models and Connectors, not tabs.)
 		expect(sheetLabels()).toEqual(["Models", "Skills", "Connectors"]);
 		await page.getByRole("link", { name: "Skills" }).click();
-		expect(followed).toEqual(["/workspace?tab=skills"]);
+		expect(followed).toEqual(["/resources?tab=skills"]);
 	});
 
-	it("Workspace lists six sections at most, Local connectors and Custom models not among them", async () => {
+	it("Resources lists six sections at most, Local connectors and Custom models not among them", async () => {
 		renderWithApp(
 			WorkspacePanel,
 			{
@@ -123,7 +123,7 @@ describe("the switcher on the pages", () => {
 				},
 			} as never,
 			{
-				page: { url: "http://localhost:3000/workspace" },
+				page: { url: "http://localhost:3000/resources" },
 				// The Models tab carries Your custom models, which reads the settings store.
 				context: new Map<unknown, unknown>([
 					[

@@ -495,7 +495,7 @@ describe("load_tools (ADR 0104)", () => {
 			tool: [
 				loadCall(["Maps", "Notion"]),
 				loadResult(
-					"Loaded Maps. Its tools are available from now on: route.\nNotion: the person needs to sign in to it first, under Workspace, Connectors."
+					"Loaded Maps. Its tools are available from now on: route.\nNotion: the person needs to sign in to it first, under Resources, Connectors."
 				),
 			],
 		});

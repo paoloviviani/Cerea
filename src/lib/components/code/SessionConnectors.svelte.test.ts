@@ -9,7 +9,7 @@ import { error as errorToast } from "$lib/stores/errors";
 /**
  * A coding session's connector switches (ADR 0108, item 3): a list of switches by name, none on by
  * default; each change saves the whole selection to Cerea and shows what Cerea answers. A
- * connector that cannot be used now (switched off in Workspace, needing a sign-in) is shown off,
+ * connector that cannot be used now (switched off in Resources, needing a sign-in) is shown off,
  * disabled and says why.
  */
 const api = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ describe("the session's connector switches", () => {
 		await expect.element(screen.getByTestId("connector-detail")).toHaveTextContent("(calendar)");
 		await expect.element(screen.getByText("Issues and boards")).toBeVisible();
 		// It is the user's list, inherited: the hint says where it comes from.
-		await expect.element(screen.getByText(/From Workspace → Agents/)).toBeVisible();
+		await expect.element(screen.getByText(/From Resources → Agents/)).toBeVisible();
 	});
 
 	it("turning one off saves only the narrowed set, and turning it back on restores it", async () => {
@@ -122,7 +122,7 @@ describe("the session's connector switches", () => {
 		await expect.element(checkbox(screen, "Notion")).not.toBeChecked();
 		await expect.element(checkbox(screen, "Old")).toBeDisabled();
 		await expect.element(screen.getByText("needs sign-in")).toBeInTheDocument();
-		await expect.element(screen.getByText("switched off in Workspace")).toBeInTheDocument();
+		await expect.element(screen.getByText("switched off in Resources")).toBeInTheDocument();
 		await expect.element(checkbox(screen, "Tracker")).toBeChecked();
 	});
 

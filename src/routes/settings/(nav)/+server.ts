@@ -44,7 +44,7 @@ const settingsSchema = z.object({
 	// standing facts about themselves. The deployment flag
 	// (CHAT_MEMORY_ENABLED) can withdraw the feature over the top of it.
 	memoryEnabled: z.boolean().optional(),
-	// On unless `false` (absent counts as on): the Workspace, Agents switch "Let my agents talk to
+	// On unless `false` (absent counts as on): the Resources, Agents switch "Let my agents talk to
 	// my other computers" (ADR 0121). The deployment's CODE_RELAYED_COORDINATION_ENABLED can
 	// withdraw it. The client store saves through THIS route.
 	relayedCoordinationEnabled: z.boolean().optional(),

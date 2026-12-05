@@ -1,5 +1,5 @@
 /**
- * The workspace panel: the three managers as tabs of one page.
+ * The Resources panel: the three managers as tabs of one page.
  *
  * The tab and the item are the address — `?tab=models|mcp|kb`, an `?id=`
  * opening one item's own view — so these checks pin what each address renders
@@ -54,7 +54,7 @@ function mountWorkspace(query: string, extra: Record<string, unknown> = {}) {
 			data: { models: [MODEL], ...extra },
 		} as never,
 		{
-			page: { url: `http://localhost:3000/workspace${query}` },
+			page: { url: `http://localhost:3000/resources${query}` },
 			baseElement: host,
 			...settingsContext(),
 		}
@@ -66,8 +66,8 @@ afterEach(() => {
 	document.getElementById("app")?.remove();
 });
 
-describe("the workspace panel", () => {
-	it("defaults to the Models tab on a bare /workspace", () => {
+describe("the Resources panel", () => {
+	it("defaults to the Models tab on a bare /resources", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => Response.json({ data: [] }))
@@ -162,7 +162,7 @@ describe("the workspace panel", () => {
 		document.getElementById("app")?.remove();
 
 		const on = mountWorkspace("?tab=agents", { user: { id: "u" }, codeAgentsEnabled: true });
-		expect(on.baseElement.querySelector('nav a[href$="/workspace?tab=agents"]')).not.toBeNull();
+		expect(on.baseElement.querySelector('nav a[href$="/resources?tab=agents"]')).not.toBeNull();
 		await expect.element(on.getByRole("heading", { name: "Auto-approval" })).toBeInTheDocument();
 	});
 
@@ -201,7 +201,7 @@ describe("the workspace panel", () => {
 			.toBeInTheDocument();
 		expect(screen.baseElement.textContent).toContain("Instructions for every chat");
 		expect(screen.baseElement.querySelector("#custom-models")).not.toBeNull();
-		expect(screen.baseElement.querySelector('a[href="/workspace?tab=custom"]')).toBeNull();
+		expect(screen.baseElement.querySelector('a[href="/resources?tab=custom"]')).toBeNull();
 	});
 
 	it("has six tabs at most: Models, Memory, Knowledge, Skills, Connectors and Agents", () => {
@@ -218,12 +218,12 @@ describe("the workspace panel", () => {
 			a.getAttribute("href")
 		);
 		expect(hrefs).toEqual([
-			"/workspace?tab=models",
-			"/workspace?tab=memory",
-			"/workspace?tab=kb",
-			"/workspace?tab=skills",
-			"/workspace?tab=mcp",
-			"/workspace?tab=agents",
+			"/resources?tab=models",
+			"/resources?tab=memory",
+			"/resources?tab=kb",
+			"/resources?tab=skills",
+			"/resources?tab=mcp",
+			"/resources?tab=agents",
 		]);
 	});
 
@@ -234,14 +234,14 @@ describe("the workspace panel", () => {
 		);
 		const screen = mountWorkspace("?tab=mcp");
 
-		expect(screen.baseElement.querySelector('a[href="/workspace?tab=models"]')).not.toBeNull();
-		expect(screen.baseElement.querySelector('a[href="/workspace?tab=mcp"]')).not.toBeNull();
-		expect(screen.baseElement.querySelector('a[href="/workspace?tab=kb"]')).not.toBeNull();
+		expect(screen.baseElement.querySelector('a[href="/resources?tab=models"]')).not.toBeNull();
+		expect(screen.baseElement.querySelector('a[href="/resources?tab=mcp"]')).not.toBeNull();
+		expect(screen.baseElement.querySelector('a[href="/resources?tab=kb"]')).not.toBeNull();
 		expect(
-			screen.baseElement.querySelector('a[href="/workspace?tab=mcp"][aria-current="page"]')
+			screen.baseElement.querySelector('a[href="/resources?tab=mcp"][aria-current="page"]')
 		).not.toBeNull();
 		expect(
-			screen.baseElement.querySelector('a[href="/workspace?tab=models"][aria-current]')
+			screen.baseElement.querySelector('a[href="/resources?tab=models"][aria-current]')
 		).toBeNull();
 	});
 

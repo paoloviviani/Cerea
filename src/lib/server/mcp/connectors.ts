@@ -37,7 +37,7 @@ export async function view(
 	context?: { policies: Map<string, ConnectorPolicy>; switches: Switches },
 	/**
 	 * The administrator's own screen (Admin, Connectors) is the only place a
-	 * deployment connector is changed. Everywhere else, Workspace included, it
+	 * deployment connector is changed. Everywhere else, Resources included, it
 	 * is read-only, whoever looks at it.
 	 */
 	adminScreen = false
@@ -128,7 +128,7 @@ export async function view(
 			: {}),
 		// Using a connector and changing one are different permissions. A
 		// deployment connector renders for everybody because it is offered to
-		// them, and it is read-only in Workspace even for an administrator: the
+		// them, and it is read-only in Resources even for an administrator: the
 		// administrator changes it on the Admin screen, which asks for the
 		// listing with `?admin=1`. That answer is computed here rather than
 		// guessed at in the component.

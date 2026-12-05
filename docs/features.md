@@ -51,7 +51,7 @@ the gateway.
 - **Self-hosted model servers** (vLLM, SGLang, llama.cpp) as gateway providers
   _(Pystino)_ ([Pystino docs](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md#self-hosted-servers-vllm-sglang-llamacpp)).
 - **Your own models and look**: a global system prompt and private custom
-  models (a base model plus a prompt) under Workspace → Customize models, a
+  models (a base model plus a prompt) under Resources → Customize models, a
   searchable list of every chat at `/chats`, and accent and background palettes
   ([docs/chat.md](chat.md)).
 - **The `/code` agents panel**: coding agents on your own machines through

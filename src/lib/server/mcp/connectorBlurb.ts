@@ -1,5 +1,5 @@
 /**
- * What a connector says about itself, for the two connector lists (Workspace -> Agents and a
+ * What a connector says about itself, for the two connector lists (Resources -> Agents and a
  * coding session's overlay): the connector's own description (an administrator's text, a
  * catalogue entry's, or what its server said about itself on the last check), made plain and
  * short. Never a tool's description: that describes one tool, not the connector.

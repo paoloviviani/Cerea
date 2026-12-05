@@ -10,7 +10,7 @@ follows [i18n-it-glossary.md](i18n-it-glossary.md).
 **Converted so far:** every screen: Settings, chat (conversation, composer,
 messages), sidebar and navigation, connectors, the app shell and its shared
 components, projects, models, skills, knowledge, memory, admin, the Code area
-(`src/routes/code`, `src/lib/components/code`) and the Workspace area
+(`src/routes/code`, `src/lib/components/code`) and the Resources area
 (`src/routes/workspace`, `src/lib/components/workspace`). The list is `CONVERTED` in
 `scripts/i18n-check.mjs`. Everything else still spells its words in the
 template, which is correct until its area is converted.

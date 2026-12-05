@@ -188,7 +188,7 @@ config, your own left untouched; see `galopin launch --help` and
 [the reference](../docs/agent-machines-reference.md)).
 
 Every launched tool also gets the Cerea connectors (this computer's own, and your
-Cerea ones while the Workspace switch is on) as one MCP server in its temporary
+Cerea ones while the Resources switch is on) as one MCP server in its temporary
 config, behind a per-launch secret; the tool's own approval rules apply
 (convenience, not enforcement). `galopin setup TOOL` makes launch your default: it
 installs a `TOOL-galopin` command, and with `--default` a shim named `TOOL` in a
@@ -409,7 +409,7 @@ PATH` may only remove from it.
   `session_read`, `session_send` and `session_spawn`, so a session's model can
   find, **read** (the other session's user and assistant text only, never its
   tool output, truncated at 4 KB a message and 32 KB an answer), message and
-  start other sessions on this machine. What happens is the **agents** class (above): on Plan every call is refused, on Ask each is a card, on Allow they run, and on Auto they follow the owner's **Agents** row (Workspace, Agents: Runs runs, Reviewer or You is a card); `session_list` never asks, a spawner and the session it spawned talk freely, and with `--deny agents` none works. A target in another workspace, a send past the hop limit and a send from a task subagent raise their card on Ask and Auto; on Allow they run without a card (Allow never asks), because a card there would answer itself and a deny would end an unattended run. A spawned session
+  start other sessions on this machine. What happens is the **agents** class (above): on Plan every call is refused, on Ask each is a card, on Allow they run, and on Auto they follow the owner's **Agents** row (Resources, Agents: Runs runs, Reviewer or You is a card); `session_list` never asks, a spawner and the session it spawned talk freely, and with `--deny agents` none works. A target in another workspace, a send past the hop limit and a send from a task subagent raise their card on Ask and Auto; on Allow they run without a card (Allow never asks), because a card there would answer itself and a deny would end an unattended run. A spawned session
   inherits its spawner's exceptions, and its word only as Allow (an
   Allow spawner starts an Allow child, any other starts on Ask), never more. There is no
   per-session coordination grant any more: `session.grantCoordination` is a

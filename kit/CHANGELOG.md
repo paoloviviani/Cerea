@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The Workspace page is now Resources.** The same page and tabs (Models, Memory, Knowledge, Skills, Connectors, Agents) under a new name, so it no longer clashes with the workspaces (folders on a computer) of the /code panel; Italian: Risorse. Its address is now `/resources`; the old `/workspace` addresses (with their tab and query) redirect permanently, so bookmarks and old links keep working.
+
 ## v0.75.0 — 2026-12-05
 
 Pins: Cerea `0.75.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.1`, opencode `2.4.4`, goose `1.61.1`.

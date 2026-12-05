@@ -21,7 +21,7 @@
  * Deny / Ask / Allow word are set, and the prompt is sent.
  *
  * **Coordination.** A run's find, read, message and start-a-session calls follow
- * the session's word and, on Auto, the Agents row (Workspace, Agents) like every
+ * the session's word and, on Auto, the Agents row (Resources, Agents) like every
  * other session. The schedule has no coordination options any more: the stored
  * `canMessage` / `canSpawn` of an older schedule are read and ignored, and
  * nothing calls `session.grantCoordination`.

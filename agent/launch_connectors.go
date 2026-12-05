@@ -322,7 +322,7 @@ func (s *launchSource) summary() string {
 	case snap.upErr != nil:
 		return "connectors: " + own + "; none from Cerea ('galopin run' or the service is not answering)"
 	case snap.cerea == 0:
-		return "connectors: " + own + "; none from Cerea (the switch \"Apps on my computers may use these connectors too\" is off, none are chosen in Workspace, Agents, or this computer is not linked right now)"
+		return "connectors: " + own + "; none from Cerea (the switch \"Apps on my computers may use these connectors too\" is off, none are chosen in Resources, Agents, or this computer is not linked right now)"
 	}
 	return fmt.Sprintf("connectors: %d from Cerea, %s", snap.cerea, own)
 }

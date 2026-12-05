@@ -1,5 +1,5 @@
 /**
- * One person's switch for one connector (ADR 0104): the Workspace toggle.
+ * One person's switch for one connector (ADR 0104): the Resources toggle.
  *
  * `key` is `base:<name>` for a `.env` server, `connector:<id>` for an
  * administrator's or the person's own connector, or the `local:` id of a

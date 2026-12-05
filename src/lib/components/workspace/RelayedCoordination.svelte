@@ -1,5 +1,5 @@
 <!--
-	Workspace -> Agents: the switch for relayed coordination (ADR 0121). On by default, per user. When
+	Resources -> Agents: the switch for relayed coordination (ADR 0121). On by default, per user. When
 	it is on, an agent on one of the user's computers can read, message and start sessions on
 	another of theirs, always after a card the user answers. The administrator can switch the
 	feature off for the whole service; then this says so and the switch does nothing.

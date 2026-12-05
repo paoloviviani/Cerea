@@ -159,7 +159,7 @@ describe("ConnectorsSection", () => {
 	});
 
 	it("shows an administrator a deployment connector read-only here: no Edit, Check or Remove", async () => {
-		// The server says `manageable: false` in Workspace even for an administrator
+		// The server says `manageable: false` in Resources even for an administrator
 		// (it is true only in the admin listing), and the row listens.
 		stubApi([MINE(), SHARED(false)]);
 		const screen = mount();

@@ -38,7 +38,7 @@ function mount(list: unknown[]) {
 	);
 	return renderWithApp(LocalConnectors, {} as never, {
 		page: {
-			url: "http://localhost:3000/workspace?tab=local",
+			url: "http://localhost:3000/resources?tab=local",
 			data: { codeOidcIssuerUrl: "https://auth.example.org", codeOidcClientId: "x" },
 		},
 	});

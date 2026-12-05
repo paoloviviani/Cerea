@@ -53,7 +53,7 @@
 	type DeploymentSkill = UserSkill;
 
 	interface Props {
-		/** Open straight onto one user skill, for `/workspace?tab=skills&id=…`. */
+		/** Open straight onto one user skill, for `/resources?tab=skills&id=…`. */
 		initialId?: string;
 		/**
 		 * Manage the deployment's skills rather than the person's own: the

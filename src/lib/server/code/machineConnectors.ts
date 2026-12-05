@@ -29,7 +29,7 @@ export const CONNECTOR_CALL_OPS: string[] = ["connector.list", "connector.call"]
 /**
  * A call carrying `args.source === "local-agent"` comes from the user's own agent through
  * galopin's local endpoint (`galopin goose setup`), not from a Cerea session: the connectors it
- * may use are the user's "local agents" list (Workspace, Agents), and the audit row says so.
+ * may use are the user's "local agents" list (Resources, Agents), and the audit row says so.
  */
 export const LOCAL_AGENT_SOURCE = "local-agent";
 
@@ -114,7 +114,7 @@ function mapFailure(err: unknown, name: string): CallError {
 	if (/\b(401|403)\b|unauthori[sz]ed|forbidden/.test(message)) {
 		return new CallError(
 			"forbidden",
-			`${name} refused the user's sign-in or key. They need to reconnect it under Workspace, Connectors.`
+			`${name} refused the user's sign-in or key. They need to reconnect it under Resources, Connectors.`
 		);
 	}
 	if (/abort|timed? ?out|timeout|without a response/.test(message)) {
@@ -175,7 +175,7 @@ async function opCall(ctx: Ctx) {
 	if (!("server" in opened)) {
 		throw new CallError(
 			"forbidden",
-			`${connector.name} is not usable: ${opened.unavailable}. The user can fix it under Workspace, Connectors.`
+			`${connector.name} is not usable: ${opened.unavailable}. The user can fix it under Resources, Connectors.`
 		);
 	}
 	try {

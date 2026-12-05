@@ -673,7 +673,7 @@ func CoordinationFor(p Policy, s State, key string, delegate bool, target permru
 		// applies as for any other tool.
 		answer = permrules.Allow
 	case autoRuns:
-		// Auto follows the owner's Agents row (Workspace, Agents): Runs frees
+		// Auto follows the owner's Agents row (Resources, Agents): Runs frees
 		// every agents call, read included; any other row is a card, which
 		// Cerea sends to the reviewer or to the user.
 		answer = permrules.Allow

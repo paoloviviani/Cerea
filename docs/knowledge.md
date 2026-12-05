@@ -12,10 +12,10 @@ knowledge.
 
 ## Knowledge bases
 
-![The Knowledge tab of the Workspace page.](assets/screenshots/workspace-knowledge.webp)
+![The Knowledge tab of the Resources page.](assets/screenshots/workspace-knowledge.webp)
 
-Create and fill a base from the **Workspace** page, under **Knowledge**
-(`/workspace?tab=kb`). Upload PDFs, Office documents or text files. Each is
+Create and fill a base from the **Resources** page, under **Knowledge**
+(`/resources?tab=kb`). Upload PDFs, Office documents or text files. Each is
 **read once, at upload**, and you can open a document to see the text that
 search actually uses.
 
@@ -82,11 +82,11 @@ with a link, **Remove from project** and, for your own chats, **Delete**), an
 new chats**: web search on or off; when the project leaves it unset, your own
 web search setting applies. A project no longer picks the [connectors](connectors.md) new
 chats start with: that setting is retired, and connectors are switched on and
-off for you in Workspace → Connectors.
+off for you in Resources → Connectors.
 
 **Knowledge bases can be attached or detached at any time**, not only when the
 project is created: search the list under **Knowledge bases** and press
-**Attach**. To make a base, use the link to the Workspace's Knowledge tab.
+**Attach**. To make a base, use the link to the Resources page's Knowledge tab.
 
 **Deleting a project deletes its chats** (the ones you started, with everything
 a deleted chat leaves behind), its notes, its context documents and its

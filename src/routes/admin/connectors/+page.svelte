@@ -324,7 +324,7 @@
 	}
 
 	// `?scope=deployment` says this is the administrator's screen: the same routes serve
-	// Workspace, where a connector the deployment provides cannot be changed by anyone.
+	// Resources, where a connector the deployment provides cannot be changed by anyone.
 	const asDeployment = (id: string) => `/connectors/${id}?scope=deployment`;
 
 	function beginEdit(connector: McpConnectorView) {

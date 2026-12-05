@@ -6,10 +6,10 @@
 
 A **connector** is a remote [MCP](https://modelcontextprotocol.io) server you
 add to Cerea so the assistant can use its tools: your notes, a tracker, a
-search service. You manage them under **Workspace → Connectors**. Servers
+search service. You manage them under **Resources → Connectors**. Servers
 added here are _remote_; Cerea does not run MCP servers itself. A server that
 runs on your own laptop or server is a [local connector](local-connectors.md):
-you enroll that computer under **Workspace → Connectors → On your computers**, and its servers
+you enroll that computer under **Resources → Connectors → On your computers**, and its servers
 then appear in the same MCP panel, labelled "name · on computer".
 
 ## Adding one
@@ -58,7 +58,7 @@ own sign-in or key, and the credential never reaches the computer. See
 
 ## Using them
 
-Switch connectors on and off in one place: **Workspace → Connectors**. Each
+Switch connectors on and off in one place: **Resources → Connectors**. Each
 connector there has a switch, and a connector that is on is available to the
 assistant in every chat. There is nothing to choose in the composer or per
 chat.
@@ -67,7 +67,7 @@ You do not need to say which connector to use. The assistant sees a short list
 of the connectors that are on (a name, a sentence, the tools each offers) and
 **loads a connector's tools when a request needs them**. You see a quiet line
 such as "Loaded Maps" in the chat. Once loaded, a connector stays
-loaded for the rest of that chat. Turning a connector off in Workspace
+loaded for the rest of that chat. Turning a connector off in Resources
 means the assistant no longer sees it, from your next message.
 
 A connector you added that needs a sign-in is not offered to the assistant
@@ -82,7 +82,7 @@ which appears as a form in the chat.
 
 ## Connectors for coding agents
 
-A coding session ([/code](code-panel.md#connectors-for-an-agent)) can use your connectors too, but only the ones you switch on for that session (or as a project default); none by default. Cerea runs the call with **your** credentials, which never leave the server, and applies the same rules as the chat: a connector your administrator set to **Off**, or that you switched off in Workspace, or that needs a sign-in or your key, is not offered to the agent, and stops working at once if it changes after you switched it on. Other users' connectors are never offered. Each call is recorded (connector, tool and outcome, never the arguments) and follows the session's permission step.
+A coding session ([/code](code-panel.md#connectors-for-an-agent)) can use your connectors too, but only the ones you switch on for that session (or as a project default); none by default. Cerea runs the call with **your** credentials, which never leave the server, and applies the same rules as the chat: a connector your administrator set to **Off**, or that you switched off in Resources, or that needs a sign-in or your key, is not offered to the agent, and stops working at once if it changes after you switched it on. Other users' connectors are never offered. Each call is recorded (connector, tool and outcome, never the arguments) and follows the session's permission step.
 
 ## Files a connector returns
 
@@ -182,7 +182,7 @@ result).
 An administrator can provide connectors to the whole deployment (see
 [Administering the chat](chat-admin.md)). They are **provided automatically**:
 you do not add them, they are on for you from the start, and they appear in
-Workspace under **Built-in connectors**. Each is either on with a switch you can
+Resources under **Built-in connectors**. Each is either on with a switch you can
 turn off, or, when your administrator offers it as **On, locked**, marked
 **Always on** with a lock and no switch: it stays on for everyone. A connector the administrator has switched off is not shown.
 
@@ -203,7 +203,7 @@ the header that carries the key (by default `Authorization: Bearer <key>`; any
 other header name sends the raw key, as `X-API-Key` expects) and an optional
 help text with a link ("Create a token at ... with the repo scope"). No key is
 stored on the connector, and the admin screen shows only how many users have
-added one, never the keys or who. Under Workspace → **Built-in connectors** the
+added one, never the keys or who. Under Resources → **Built-in connectors** the
 card shows **Add your key**: a small form with the administrator's help, a
 password field and **Save**. Then it reads **Connected**, with **Replace key**,
 **Check key** and **Remove key**. Until a key is added the connector is not on
@@ -229,10 +229,10 @@ place for a per-user credential. Add the connector in Admin instead.
 
 **Who changes what, and where.** A connector the deployment provides, whether
 the administrator added it or it comes from `.env`, is configured only in
-**Admin → Connectors** (the `.env` ones in `.env`). In Workspace everybody sees
+**Admin → Connectors** (the `.env` ones in `.env`). In Resources everybody sees
 it read-only, administrators included: its status, how many tools it has and
 the list of them, and your own **Use in my chats** switch where the
-administrator allows one. Your own connectors are edited in Workspace as
+administrator allows one. Your own connectors are edited in Resources as
 before. Every card says what is known about its tools: "N tools", "Tools not
 checked yet", or why listing them failed. Users who are not administrators
 see the address without its query string, and a generic "Could not list its

@@ -239,7 +239,7 @@ Every session has one **permission setting**, the selector in its composer.
 | --------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | **Plan**  | the agent plans and reads; anything that would change something is refused, with no card                                          |
 | **Ask**   | asks you, with an approval card (reading inside the project does not ask)                                                         |
-| **Auto**  | each kind of action runs, goes to your reviewer model, or comes to you, as you set in Workspace → Agents                          |
+| **Auto**  | each kind of action runs, goes to your reviewer model, or comes to you, as you set in Resources → Agents                          |
 | **Allow** | hands off: everything runs, except a fixed floor (credential files, the computer's own settings, `.git` and CI writes, and loops) |
 
 When a card appears you can **Allow once**, **Always allow (this session)** for

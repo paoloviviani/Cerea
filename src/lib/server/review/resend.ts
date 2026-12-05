@@ -1,5 +1,5 @@
 /**
- * When a user saves their Auto rows (Workspace -> Agents), the new per-class map reaches their
+ * When a user saves their Auto rows (Resources -> Agents), the new per-class map reaches their
  * sessions that are on Auto right now, on the machines that are connected, so the new rows take
  * effect without re-selecting Auto. An offline machine's sessions keep the old map until Auto is
  * next applied to them (the map is the session's, held by galopin).

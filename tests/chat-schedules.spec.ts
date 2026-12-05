@@ -44,7 +44,7 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	await api.sendMessage({ conversationId, parentId: rootMessageId, content: "hello there" });
 
 	// The Schedules row is in the foot group now: below the Projects and Chats trees,
-	// above Workspace, and the same row in both modes.
+	// above Resources, and the same row in both modes.
 	await page.goto(`${E2E_APP_BASE}/`);
 	const nav = page.getByRole("navigation").first();
 	const link = nav.getByTestId("schedules-link");
@@ -54,7 +54,7 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 		.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
 	const at = (suffix: string) => order.findIndex((h) => h.includes(suffix));
 	expect(at("/schedules")).toBeGreaterThan(at("/projects"));
-	expect(at("/schedules")).toBeLessThan(at("/workspace"));
+	expect(at("/schedules")).toBeLessThan(at("/resources"));
 
 	// The sidebar row's menu offers "Schedule…" and opens the editor on this chat.
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);

@@ -1,7 +1,7 @@
 /**
  * The overlay-as-a-page wrapper is gone: the knowledge manager is a tab of the
- * workspace now. This address predates that and people link to it, so it
- * redirects to the equivalent workspace address — same base, opened on its own
+ * Resources page now. This address predates that and people link to it, so it
+ * redirects to the equivalent Resources address — same base, opened on its own
  * view — rather than rotting.
  *
  * `302`, not a permanent code: the redirect is a courtesy for old links, not a
@@ -12,5 +12,5 @@ import { redirect } from "@sveltejs/kit";
 import { base } from "$app/paths";
 
 export function load({ params }): never {
-	redirect(302, `${base}/workspace?tab=kb&id=${encodeURIComponent(params.id)}`);
+	redirect(302, `${base}/resources?tab=kb&id=${encodeURIComponent(params.id)}`);
 }

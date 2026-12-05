@@ -21,7 +21,7 @@ On a deployment with the Pystino gateway, local connectors are their own per-gro
 capability, `local_connectors` (set in the gateway console under Groups, on by default for new
 groups; separate from `code_agents`). A connectors computer needs it, an agent computer needs
 `code_agents`, and the computer's kind is only known at its first message, so it is checked there
-and again every minute. Without it the **On your computers** section of Workspace → Connectors says "Your administrator has not
+and again every minute. Without it the **On your computers** section of Resources → Connectors says "Your administrator has not
 enabled local connectors for your groups" instead of the how-to, the computer is closed with
 `4404` and its MCP channels with it, and nothing is revoked: it reconnects by itself once a group
 grants the flag. If the gateway reports neither capability because it has no chat configured
@@ -46,7 +46,7 @@ galopin run
 sign-in address and the client id) for what it needs, so the address is all you
 type. An older galopin that cannot do that needs
 `--issuer "$OIDC_ISSUER"` as well (and `--client-id` if your deployment uses its
-own); the card in Workspace, Connectors shows that longer form under "Using an
+own); the card in Resources, Connectors shows that longer form under "Using an
 older galopin?".
 
 `enroll` opens your browser to sign in (or prints a link and code for another
@@ -54,7 +54,7 @@ device), stores the refresh credential in `<config-dir>/galopin/credentials.json
 and writes nothing else: no opencode config, no gateway, no policy file. It
 records that this is a connectors computer, so a plain `galopin run` starts no
 backend. The computer then appears under
-**On your computers** (Workspace → Connectors), where you approve it
+**On your computers** (Resources → Connectors), where you approve it
 (a connectors computer is never listed in the Agents panel).
 
 ### Node.js for the browser
@@ -155,7 +155,7 @@ Never the arguments or the result, which stay between the chat and the server.
 
 ## Coding agents on the same computer
 
-On a computer that also runs coding agents, a session can use its own computer's connectors without going through Cerea: switch them on in your one list (Workspace → Agents → **Connectors your agents may use**, grouped under the computer's name); a session on that computer inherits them and can turn any off for itself ("on this computer" in its Permissions sheet; see [Connectors for an agent](code-panel.md#connectors-for-an-agent)). galopin runs the call itself, in-process, with the same ceiling as the chat: `allowedTools` still applies, a server that needs a sign-in is refused until you sign in, and each call adds its line to `audit.log`. The call is also a `tools` call for the session's permissions (Plan refuses it, Ask raises a card, the computer's `tools` limit caps it). Listing a server for your agents is separate from its Workspace switch for the chat.
+On a computer that also runs coding agents, a session can use its own computer's connectors without going through Cerea: switch them on in your one list (Resources → Agents → **Connectors your agents may use**, grouped under the computer's name); a session on that computer inherits them and can turn any off for itself ("on this computer" in its Permissions sheet; see [Connectors for an agent](code-panel.md#connectors-for-an-agent)). galopin runs the call itself, in-process, with the same ceiling as the chat: `allowedTools` still applies, a server that needs a sign-in is refused until you sign in, and each call adds its line to `audit.log`. The call is also a `tools` call for the session's permissions (Plan refuses it, Ask raises a card, the computer's `tools` limit caps it). Listing a server for your agents is separate from its Resources switch for the chat.
 
 ## Signing in to an http server
 

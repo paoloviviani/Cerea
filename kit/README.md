@@ -1357,7 +1357,7 @@ servers that run on their own machine to their chat, without the Agents panel
 and without a coding agent on the machine. The machine runs galopin in
 connectors mode (`galopin enroll --connectors-only`, then
 `galopin run`), dials out to the same machine link as an agent
-machine, and is approved by its owner under **Workspace → Local connectors**,
+machine, and is approved by its owner under **Resources → Local connectors**,
 which also prints the whole how-to filled in with this deployment's address. The
 servers are listed in the machine's own `mcp.json`; nothing on the link starts a
 command that is not in that file. Set the variable to anything else to turn the

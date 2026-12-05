@@ -1,6 +1,6 @@
 /**
  * Administration -> Agents (ADR 0109): the deployment's one switch, "Auto may use a reviewer here".
- * Each user chooses their own decision model, threshold, instructions and rows in Workspace ->
+ * Each user chooses their own decision model, threshold, instructions and rows in Resources ->
  * Agents. Administrator only.
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";

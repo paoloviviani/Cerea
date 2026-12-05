@@ -3,7 +3,7 @@ import { m } from "$lib/paraglide/messages";
  * Which connectors this person has, and which are on (ADR 0064, ADR 0104).
  *
  * A connector is *defined* on the server, where its credential is; so is
- * whether it is on. This store is a view of that list for Workspace, plus the
+ * whether it is on. This store is a view of that list for Resources, plus the
  * one action there is: switch one on or off. The browser keeps no selection of
  * its own and sends none with a message: a connector that is on is offered to
  * the assistant, which loads its tools when it needs them. (Older builds kept

@@ -1,5 +1,5 @@
 <!--
-	Workspace -> Agents: the ONE list of connectors the user's agents may use: their Cerea
+	Resources -> Agents: the ONE list of connectors the user's agents may use: their Cerea
 	connectors and each paired computer's own servers. Coding sessions started from Cerea inherit
 	it (and may turn items off for themselves; calls still follow Plan / Ask / Allow / Auto). One
 	switch lets apps on the user's computers (goose Desktop, Claude Code in a terminal, any MCP

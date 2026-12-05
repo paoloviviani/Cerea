@@ -1,6 +1,6 @@
 <!--
 	What a connector card says about its tools, in the same words on every card
-	(Workspace and Admin): how many there are, that they have not been listed
+	(Resources and Admin): how many there are, that they have not been listed
 	yet, or that listing them failed (the reason is the card's own error line).
 	Never a bare "Connected" with nothing about the tools.
 

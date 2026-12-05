@@ -778,7 +778,7 @@
 							title={m["projects.page.kb.title"]({ count: attached.length })}
 						>
 							{#snippet actions()}
-								<a href="{base}/workspace?tab=kb" class="text-xs text-accent">
+								<a href="{base}/resources?tab=kb" class="text-xs text-accent">
 									{m["projects.page.kb.create"]()}
 								</a>
 							{/snippet}

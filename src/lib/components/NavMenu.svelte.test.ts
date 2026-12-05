@@ -63,15 +63,15 @@ describe("NavMenu's foot", () => {
 		});
 	}
 
-	it("has one Schedules row in the foot group, above Workspace, when scheduled actions are on, and not otherwise", () => {
+	it("has one Schedules row in the foot group, above Resources, when scheduled actions are on, and not otherwise", () => {
 		mount({ username: "ada" }, false, { chatSchedulesEnabled: true });
 		const row = host.querySelector('[data-testid="schedules-link"]');
 		expect(row?.getAttribute("href")).toBe("/schedules");
-		// Not at the top of the tree any more: after Projects and Chats, before Workspace.
+		// Not at the top of the tree any more: after Projects and Chats, before Resources.
 		const links = [...host.querySelectorAll("a")];
 		const rowIndex = links.findIndex((a) => a === row);
 		const chats = links.findIndex((a) => a.getAttribute("href") === "/chats");
-		const workspace = links.findIndex((a) => a.getAttribute("href") === "/workspace");
+		const workspace = links.findIndex((a) => a.getAttribute("href") === "/resources");
 		expect(rowIndex).toBeGreaterThan(chats);
 		expect(rowIndex).toBeLessThan(workspace);
 		expect(host.querySelectorAll('a[href^="/schedules"]')).toHaveLength(1);
@@ -121,10 +121,10 @@ describe("NavMenu's foot", () => {
 		scheduleAttention.count = 0;
 	});
 
-	it("the foot has Schedules and Workspace rows with icons, and Settings and Admin only in the user menu", async () => {
+	it("the foot has Schedules and Resources rows with icons, and Settings and Admin only in the user menu", async () => {
 		const screen = mount({ username: "ada" }, true, { chatSchedulesEnabled: true });
 
-		const workspace = host.querySelector('a[href="/workspace"]');
+		const workspace = host.querySelector('a[href="/resources"]');
 		expect(workspace?.querySelector("svg")).not.toBeNull();
 		expect(host.querySelector('[data-testid="schedules-link"] svg')).not.toBeNull();
 		// Same shape: one class string for both rows (the active variant aside).
@@ -152,10 +152,10 @@ describe("NavMenu's foot", () => {
 		expect(host.querySelector('button[title="Reload"]')).toBeNull();
 	});
 
-	it("the signed-out panel keeps Workspace and a plain Settings row, and no user menu", () => {
+	it("the signed-out panel keeps Resources and a plain Settings row, and no user menu", () => {
 		mount(null);
 
-		expect(host.querySelector('a[href="/workspace"]')).not.toBeNull();
+		expect(host.querySelector('a[href="/resources"]')).not.toBeNull();
 		expect(host.querySelector('a[href="/settings/application"]')).not.toBeNull();
 		expect(host.querySelector('[data-testid="user-menu-button"]')).toBeNull();
 		expect(host.querySelector("form")).toBeNull();

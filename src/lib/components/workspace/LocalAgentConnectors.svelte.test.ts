@@ -52,7 +52,7 @@ function stub(over: Record<string, unknown> = {}) {
 	);
 }
 
-describe("Workspace -> Agents: the one list of connectors your agents may use", () => {
+describe("Resources -> Agents: the one list of connectors your agents may use", () => {
 	it("shows each connector's title and own description, and a computer's servers under its name", async () => {
 		stub();
 		renderWithApp(LocalAgentConnectors, {});

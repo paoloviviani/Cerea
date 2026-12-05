@@ -11,7 +11,7 @@ import {
 import { getMcpServers } from "$lib/server/mcp/registry";
 
 /**
- * The `.env` servers, as Workspace shows them (ADR 0104): each with how the
+ * The `.env` servers, as Resources shows them (ADR 0104): each with how the
  * deployment offers it (`on` or `locked`) and whether this person has it on.
  * One the administrator switched off is not listed; `?admin=1` (administrators
  * only) lists those too, with `alwaysLoaded`, for the admin page.

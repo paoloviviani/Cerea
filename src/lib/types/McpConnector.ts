@@ -42,7 +42,7 @@ export interface McpRegistration {
 /**
  * How the deployment offers one of its own connectors (the `.env` servers and
  * the administrator's) (ADR 0104). `on` is the default: on for everyone, and a
- * person may switch it off in Workspace. `locked`: on for everyone and nobody
+ * person may switch it off in Resources. `locked`: on for everyone and nobody
  * may switch it off. `off`: offered to nobody.
  */
 export type ConnectorMode = "off" | "on" | "locked";
@@ -263,7 +263,7 @@ export interface McpConnectorView {
 	scope: "user" | "deployment";
 	/**
 	 * Whether *this* caller may edit or remove it here. A person's own: true. A
-	 * deployment connector: false in Workspace for everybody, administrators
+	 * deployment connector: false in Resources for everybody, administrators
 	 * included, and true only in the administrator's listing (`?admin=1`) — the
 	 * row still renders, because it is offered to them, but it is changed on
 	 * the Admin screen.

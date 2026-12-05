@@ -52,7 +52,7 @@ option, and the list of computers waiting for confirmation, work the same.
 | **Use a project's own opencode setup** (amber) | `--allow-project-config`                                                                                                                                                                                                                                                                           | off     | the computer opens repositories you trust, and you want their own opencode setup to load                                   |
 | **Install opencode**                           | the served installer fetches the opencode release galopin is tested against (2.4.4) from opencode's GitHub releases and checks its sha256 against the one recorded in the Cerea repository before installing it into `~/.opencode/bin` (`install.sh \| sh -s -- --with-opencode`), before `enroll` | off     | the computer is fresh and does not have opencode (the agent runs it as its coding engine); leave it off if it is installed |
 
-**The computer has no limits of its own** (ADR 0109). What a session may do is its Plan · Ask · Allow · Auto word in the composer (and, for Auto, the rows in Workspace → Agents; with no decision model the Reviewer choice is disabled and the sheet says "Auto: no reviewer decision model defined, falling back to Ask"), plus a fixed floor in galopin. The dialog prints no limit flag; `enroll` still accepts the retired `--limit`, `--permission-max` and `--permission-rule` for one more release, ignores them and warns.
+**The computer has no limits of its own** (ADR 0109). What a session may do is its Plan · Ask · Allow · Auto word in the composer (and, for Auto, the rows in Resources → Agents; with no decision model the Reviewer choice is disabled and the sheet says "Auto: no reviewer decision model defined, falling back to Ask"), plus a fixed floor in galopin. The dialog prints no limit flag; `enroll` still accepts the retired `--limit`, `--permission-max` and `--permission-rule` for one more release, ignores them and warns.
 
 **Advanced**, collapsed until opened (its summary counts what you changed, and
 the printed line carries every changed value whether it is open or not):
@@ -391,7 +391,7 @@ provider is untouched unless you pass `--default`). It is safe to run again, and
 Unless you pass `--no-connectors`, it also adds a goose extension, **Cerea
 connectors**, served by galopin on loopback with a secret. It offers this
 computer's own connectors and the Cerea connectors on your one list in
-**Workspace → Agents → Connectors your agents may use**, while its switch **Apps on
+**Resources → Agents → Connectors your agents may use**, while its switch **Apps on
 my computers may use these connectors too (their own approvals apply)** is on (it
 is on by default; the list itself starts empty). Coding sessions started from Cerea
 inherit the same list. These calls are not governed by a session's Plan, Ask or Allow (your agent's own
@@ -667,7 +667,7 @@ lower the cap, or add a `--file-deny` entry. Loosening anything back requires
 
 ### Permission classes
 
-_(ADR 0107, amended by ADR 0109.)_ Every request that is not an in-project read belongs to a **class** of action: `edit`, `command`, `web`, `outside`, `secrets`, `agents`, `tools`, `loop`. The class labels the card, routes it (to you or to the reviewing model your deployment runs, per your Workspace → Agents rows) and fills the audit; **the computer does not limit it**. galopin decides from the session's word: **Plan** refuses, **Ask** raises a card, **Allow** runs, and **Auto** runs the classes the user chose to run (Cerea sends that per-class map with the word) and raises a card for the others.
+_(ADR 0107, amended by ADR 0109.)_ Every request that is not an in-project read belongs to a **class** of action: `edit`, `command`, `web`, `outside`, `secrets`, `agents`, `tools`, `loop`. The class labels the card, routes it (to you or to the reviewing model your deployment runs, per your Resources → Agents rows) and fills the audit; **the computer does not limit it**. galopin decides from the session's word: **Plan** refuses, **Ask** raises a card, **Allow** runs, and **Auto** runs the classes the user chose to run (Cerea sends that per-class map with the word) and raises a card for the others.
 
 **Allow never asks.** On a session on Allow every request runs, except a call to your other computers (it keeps its card, see Relayed coordination), with two refusals: galopin's own state and configuration, and any class the owner of the computer refused locally (`--deny`). Nothing else comes to you on Allow, not credential stores, a `.env`, a command that sends a secret off the computer, writes into `.git` or CI configuration, or an agent stuck repeating itself. What follows is the **fixed floor** of Ask and Auto, which keeps these as cards (and Plan refuses what would change something).
 
@@ -681,7 +681,7 @@ The floor applies to **commands** as well as to the file tools. galopin parses t
 
 The other half is a line that **sends something off the computer** (the commands listed under the secret-value check above, or any `http(s)://` URL) **and** names a `.env` file or a credential store anywhere in it: a word, a `curl` `@file` argument (`curl -F f=@.env https://…`, `-d @.env`), a redirect (`< .env`), the left side of a pipe (`cat .env | curl -d @- https://…`, `base64 .env | curl …`), a symlink or a glob that can reach one (`scp .env host:`, `rsync .env host:x`, `git add .env && git push`). That is a card on **Ask and Auto**, like a secret's value in the text (on Allow nothing asks), and the card says _the file itself_ and the file's name, never a value. So is an outbound line with a word galopin cannot read at all (`curl -d @$FILE …`, `curl "$URL"`, `scp $SRC host:`): it could be such a file. This costs a card on a command such as `git push origin $BRANCH`; a URL's own path (`curl https://example.com/.env`) is not a local file and is not counted. A line that sends a whole **folder** with a tool made for it (`rsync`, `scp -r`, `tar … | ssh` or `| curl`, `zip`, `aws s3 sync`, `gsutil`, `rclone`, `kubectl cp` and the like) is a card too when the folder holds a `.env` file that is not a placeholder (the folder itself and the folders one level below it are searched, as for the value check). `git add` and `git push` are not carded: git honours `.gitignore`, a card on every push would be noise, and a `.env` that a repository committed is a limit stated below.
 
-**Secret rules (the Auto map's `outside: "rules"`, C175).** When Workspace → Agents sets the outside-access row to Secret rules, Cerea sends that class as `rules` (the hello's `machine.capabilities.secretRules` says galopin reads it; Cerea sends `ask` to one that does not, and any galopin reads an unknown word as `ask`, never as `run`). Only then: the outside class runs; reading or editing any file runs, credential stores (`~/.ssh`, `~/.aws`, gcloud, kube, `/proc/*/environ`) and `.env` files included; and a computed word on an outbound line counts only where a file could be sent (after `@` or `<`, a redirect source, the file operand of a file-sending tool, the value of a file option, the left of a pipe into an outbound command), so `git push origin $BRANCH`, `gh pr view $n` and `curl https://example.com/$id` run. A card (step `secret-value`, the user's) comes only when a secret would leave the computer: an outbound line naming a `.env` or a credential file, a folder holding a non-placeholder `.env`, or a secret's value written in the command. The outside row set to Reviewer, You or Runs applies none of this and behaves as described above. Limits: a program that reads the file and sends it itself is not seen, `find -exec`/`xargs` `{}` asks, `curl -d "$(cat $F)"` is not caught, and a symlink swapped after the check is not seen.
+**Secret rules (the Auto map's `outside: "rules"`, C175).** When Resources → Agents sets the outside-access row to Secret rules, Cerea sends that class as `rules` (the hello's `machine.capabilities.secretRules` says galopin reads it; Cerea sends `ask` to one that does not, and any galopin reads an unknown word as `ask`, never as `run`). Only then: the outside class runs; reading or editing any file runs, credential stores (`~/.ssh`, `~/.aws`, gcloud, kube, `/proc/*/environ`) and `.env` files included; and a computed word on an outbound line counts only where a file could be sent (after `@` or `<`, a redirect source, the file operand of a file-sending tool, the value of a file option, the left of a pipe into an outbound command), so `git push origin $BRANCH`, `gh pr view $n` and `curl https://example.com/$id` run. A card (step `secret-value`, the user's) comes only when a secret would leave the computer: an outbound line naming a `.env` or a credential file, a folder holding a non-placeholder `.env`, or a secret's value written in the command. The outside row set to Reviewer, You or Runs applies none of this and behaves as described above. Limits: a program that reads the file and sends it itself is not seen, `find -exec`/`xargs` `{}` asks, `curl -d "$(cat $F)"` is not caught, and a symlink swapped after the check is not seen.
 
 Three layers stand between a `.env` value and somewhere it should not go, and they are different things:
 
@@ -766,7 +766,7 @@ once the computer has confirmed it.
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Plan**  | the agent plans and reads; every call that would change something is refused, with no card. The agent is told. Choosing Plan switches the session to opencode's `plan` agent |
 | **Ask**   | asks you, with the approval card (a read inside the project does not ask)                                                                                                    |
-| **Auto**  | each kind of action runs, goes to your reviewer model or comes to you, as you set in Workspace → Agents (without a reviewer, the kinds set to Reviewer come to you)          |
+| **Auto**  | each kind of action runs, goes to your reviewer model or comes to you, as you set in Resources → Agents (without a reviewer, the kinds set to Reviewer come to you)          |
 | **Allow** | never asks: only galopin's own files and a local `--deny` are refused                                                                                                        |
 
 **What the setting covers.** Editing (writes and patches), `bash`, `webfetch`,
@@ -835,7 +835,7 @@ in the composer; the transcript and its approval cards stay in view while you
 read it. It is titled _Permissions — <computer>_ and starts with one sentence on what
 reaches you at the selected step, then a table of each kind of action (edits,
 commands, web, outside access, secrets, agents, tools, loops) with what happens
-(_Runs_, _Reviewed_, _Comes to you_) and why (_Set in Workspace, Agents_, _Always
+(_Runs_, _Reviewed_, _Comes to you_) and why (_Set in Resources, Agents_, _Always
 comes to you_, or that no reviewer is switched on for you or you turned it off
 for this computer). It is computed from your rows, the fixed floor and the
 reviewer's availability, only for a session on Auto. Nothing is listed
@@ -1199,7 +1199,7 @@ own rules, what you set for it, and any local `--deny` last), looked up under th
 
 An earlier version let a session or a schedule be _granted_ its coordination
 tools (`session.grantCoordination`). That is gone: a call's fate follows the
-session's step and, on Auto, the **agents** row in Workspace → Agents. Plan
+session's step and, on Auto, the **agents** row in Resources → Agents. Plan
 refuses, Ask is a card, Allow runs, and on Auto Runs runs it while Reviewer or
 You is a card; `session_list` never asks. The op is still accepted by galopin
 so an older Cerea does not break, but it records nothing and galopin no longer
@@ -1310,7 +1310,7 @@ Cerea: `session_list` also lists the user's other computers' sessions (each row
 has a `target` like `<computerId>:<sessionId>`, and `computers: true` adds the
 computers and their workspaces), `session_read` and `session_send` take that
 `target`, and `session_spawn` takes a `computer` and a `workspaceId` together.
-It is on by default, with a switch for each user (Workspace, Agents, "Let my
+It is on by default, with a switch for each user (Resources, Agents, "Let my
 agents talk to my other computers") and a veto on each computer
 (`galopin policy set --no-relayed-coordination`).
 
@@ -1990,13 +1990,13 @@ machine's long-lived one), and stops it when the tool exits. Where it goes:
 
 It offers this computer's own connectors (its `mcp.json`, unless `galopin goose setup
 --no-connectors` withdrew them) and your Cerea connectors,
-the same list as `galopin goose setup`: your one list in **Workspace → Agents →
+the same list as `galopin goose setup`: your one list in **Resources → Agents →
 Connectors your agents may use**, while the switch **Apps on my computers may use
 these connectors too** is on. That switch is the consent. Cerea's connectors travel
 over the computer's link to Cerea, which only a running `galopin run` (or the
 service) holds, and `launch` never dials Cerea itself; so the launch forwards to
 that running galopin's local-agents endpoint (`run` creates its file,
-`local-agents.json`, itself, so every `galopin run` and `serve` now opens that loopback port, 41970 by default, behind a secret and serving only the Cerea connectors, gated by the Workspace switch; before, only goose setup did). Before it sends that endpoint's
+`local-agents.json`, itself, so every `galopin run` and `serve` now opens that loopback port, 41970 by default, behind a secret and serving only the Cerea connectors, gated by the Resources switch; before, only goose setup did). Before it sends that endpoint's
 long-lived secret anywhere, the launch asks a secret-free challenge (a nonce, answered
 with an HMAC only the real galopin can compute); a process that merely listens on the
 port never sees the secret. Without a running galopin, only this computer's own
@@ -2218,7 +2218,7 @@ Linux (or `$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS.
     be `%AppData%\galopin` (what `os.UserConfigDir` returns there).
 
 1. **In Cerea, remove the computer first.** An agent computer: Agents panel, the
-   computer's menu, **Revoke**. A connectors computer: Workspace, Connectors,
+   computer's menu, **Revoke**. A connectors computer: Resources, Connectors,
    **On your computers**, **Revoke** on the computer. This invalidates the
    pairing and the computer's own browser key at once (a later connection under
    the same computer id is refused), and a running galopin revokes its refresh

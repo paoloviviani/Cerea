@@ -12,7 +12,7 @@ afterEach(() => {
 	overwriteGetLocale(() => "en");
 });
 
-describe("The Workspace tabs, in the pseudo-locale", () => {
+describe("The Resources tabs, in the pseudo-locale", () => {
 	it("names every tab and the page from the catalogue", async () => {
 		overwriteGetLocale(() => "en-XA");
 		vi.stubGlobal(
@@ -23,7 +23,7 @@ describe("The Workspace tabs, in the pseudo-locale", () => {
 			WorkspacePanel,
 			{ data: { models: [], localConnectorsEnabled: true } } as never,
 			{
-				page: { url: "http://localhost:3000/workspace?tab=mcp" },
+				page: { url: "http://localhost:3000/resources?tab=mcp" },
 				context: new Map<unknown, unknown>([["settings", writable({ activeModel: "" })]]),
 			}
 		);

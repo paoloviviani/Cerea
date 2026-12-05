@@ -236,7 +236,7 @@ You can open a page in the browser on one of your computers without asking for a
   see "Opened on <computer>". The item is shown only when browser use is on and at least one of
   your computers has its browser ready. On the home page, where no chat exists yet, the page opens
   as one of your own tabs. Opening a page from a chat on another computer moves the chat there.
-- **In Workspace, Connectors:** each computer's card has **Open browser** beside "Browser:
+- **In Resources, Connectors:** each computer's card has **Open browser** beside "Browser:
   ready". That page is tied to no chat: for the assistant it is one of your tabs, and using it
   asks you first, as it does for any tab you opened.
 
@@ -327,7 +327,7 @@ browser from its window.
 **With the command line** (on a Mac, or on Linux, including a computer with no
 screen: `galopin browser enable --headless`):
 
-1. Open Workspace, Connectors. The **Use the browser on your computer** card
+1. Open Resources, Connectors. The **Use the browser on your computer** card
    shows the commands for this deployment (it appears when browser use is on and
    local connectors are allowed for the user). Copy them in order:
    install galopin, enroll it with `--connectors-only`, set up and enable the browser, run galopin.
