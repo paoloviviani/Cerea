@@ -810,7 +810,7 @@
 							</RowMenu>
 						{:else}
 							{#if device.cloudEnvironmentId}
-								<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="cloud-badge">
+								<span class="{s.PILL} bg-raised text-ink-muted" data-testid="cloud-badge">
 									{m["code.cloud.badge"]()}
 								</span>
 							{/if}
@@ -825,7 +825,10 @@
 							     before it was ever expanded this session has none
 							     yet, rather than fetching its subtree just to fill
 							     a badge nobody asked to see (1b's lazy loading). -->
-								<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="device-collapsed-count">
+								<span
+									class="{s.PILL} bg-raised text-ink-muted"
+									data-testid="device-collapsed-count"
+								>
 									{m["code.nav.workspace_count"]({ count: deviceCounts[device.id] })}
 								</span>
 							{/if}

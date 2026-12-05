@@ -124,7 +124,11 @@ const SIZES = [
 
 for (const size of SIZES) {
 	test.describe(`at ${size.name}`, () => {
-		test.use({ deviceScaleFactor: size.dpr });
+		test.use({
+			deviceScaleFactor: size.dpr,
+			// a phone is a touch device: `.nav-reveal` hides ⋯ on a hovering pointer, shows it on touch
+			...(size.width < 500 ? { hasTouch: true, isMobile: true } : {}),
+		});
 		test(`machine bands hold at ${size.name}: banded, labelled, no sideways scroll`, async ({
 			page,
 		}) => {
@@ -168,6 +172,23 @@ for (const size of SIZES) {
 			);
 			await expect(page.locator("details")).toHaveCount(0);
 
+			// every machine's ⋯ is visible, inside the viewport and not clipped by the band
+			const kebabs = bands.getByRole("button", { name: "Computer settings" });
+			await expect(kebabs).toHaveCount(3);
+			for (let i = 0; i < 3; i++) {
+				await bands.nth(i).getByTestId("device-row").hover(); // desktop reveals ⋯ on hover
+				const k = kebabs.nth(i);
+				await expect(k).toBeVisible();
+				await expect(k).toHaveCSS("opacity", "1");
+				const b = await k.boundingBox();
+				if (!b) throw new Error("no kebab box");
+				expect(b.x).toBeGreaterThanOrEqual(0);
+				expect(b.x + b.width).toBeLessThanOrEqual(size.width);
+				const bandBox = await bands.nth(i).boundingBox();
+				if (!bandBox) throw new Error("no band box");
+				expect(b.x + b.width).toBeLessThanOrEqual(bandBox.x + bandBox.width);
+			}
+
 			// nothing scrolls sideways: the document and every scroller in the list
 			const overflow = await page.evaluate(() => {
 				const bad: string[] = [];
@@ -183,6 +204,7 @@ for (const size of SIZES) {
 
 			const dir = process.env.E2E_BAND_SHOTS;
 			if (dir) {
+				await page.addStyleTag({ content: ".nav-reveal{opacity:1 !important}" }); // desktop shows ⋯ on hover only; show all for the review shot
 				await page.waitForTimeout(800); // the phone's drawer finishes sliding in
 				for (const scheme of ["light", "dark"] as const) {
 					if (size.width > 400 && scheme === "dark") continue;
