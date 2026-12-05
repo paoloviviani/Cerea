@@ -105,7 +105,7 @@ describe("SchedulesPanel list rows", () => {
 		flags = { chatSchedulesEnabled: true, codeSchedulesEnabled: true }
 	) {
 		return renderWithApp(SchedulesPanel, undefined, {
-			page: { url: new URL(`http://localhost:3000/schedules${search}`), data: flags },
+			page: { url: new URL(`http://localhost:3000/tools/schedules${search}`), data: flags },
 		});
 	}
 
@@ -145,14 +145,14 @@ describe("SchedulesPanel list rows", () => {
 		await expect.element(screen.getByTestId("schedules-filter")).toBeVisible();
 		await expect
 			.element(screen.getByTestId("schedules-filter-all"))
-			.toHaveAttribute("href", "/schedules");
+			.toHaveAttribute("href", "/tools/schedules");
 		await expect
 			.element(screen.getByTestId("schedules-filter-agent"))
-			.toHaveAttribute("href", "/schedules?kind=agent");
+			.toHaveAttribute("href", "/tools/schedules?kind=agent");
 		// New schedule keeps the filter, so it is made as that kind.
 		await expect
 			.element(screen.getByTestId("new-schedule"))
-			.toHaveAttribute("href", "/schedules?kind=chat&new=1");
+			.toHaveAttribute("href", "/tools/schedules?kind=chat&new=1");
 	});
 
 	it("has no filter, and only that kind, when the deployment offers just one", async () => {

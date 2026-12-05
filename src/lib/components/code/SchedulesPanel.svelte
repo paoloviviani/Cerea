@@ -1,5 +1,5 @@
 <!--
-	Scheduled actions, one page for chats and agents (`/schedules`): the list, the
+	Scheduled actions, one page for chats and agents (`/tools/schedules`): the list, the
 	editor and one schedule's history, switched by the address — no query the
 	list, `?new=1` the editor (`&device=&ws=&agent=` prefill it, which is what a
 	session's "Schedule this…" sends), `?schedule=<id>` the history and
@@ -84,10 +84,10 @@
 		const query = new URLSearchParams(filter === "all" ? {} : { kind: filter });
 		for (const [key, value] of Object.entries(extra)) query.set(key, value);
 		const text = query.toString();
-		return `${base}/schedules${text ? `?${text}` : ""}`;
+		return `${base}/tools/schedules${text ? `?${text}` : ""}`;
 	};
 	const filterHref = (next: "all" | "chat" | "agent") =>
-		`${base}/schedules${next === "all" ? "" : `?kind=${next}`}`;
+		`${base}/tools/schedules${next === "all" ? "" : `?kind=${next}`}`;
 	const toList = () => void goto(address());
 
 	async function load() {

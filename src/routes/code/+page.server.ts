@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		const query = new URLSearchParams(url.searchParams);
 		query.delete("view");
 		query.set("kind", "agent");
-		redirect(307, `${base}/schedules?${query}`);
+		redirect(307, `${base}/tools/schedules?${query}`);
 	}
 	return {};
 };

@@ -388,6 +388,18 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 			collections.blobStore.count("files", { "metadata.owner": userId.toString() }),
 	},
 	{
+		name: "bucket:toolsTranscripts",
+		owner: "metadata.toolsOwner (a stringified userId, direct)",
+		mergeRule: "delete-stray",
+		eraseRule: "custom",
+		// A cache entry's name carries the owner id, so moving it to the target would leave an entry
+		// nothing looks up. It is a disposable cache: the stray's entries are dropped.
+		merge: async (stray) => eraseBucketMatching({ "metadata.toolsOwner": stray.toString() }),
+		erase: async (userId) => eraseBucketMatching({ "metadata.toolsOwner": userId.toString() }),
+		count: async (userId) =>
+			collections.blobStore.count("files", { "metadata.toolsOwner": userId.toString() }),
+	},
+	{
 		name: "bucket:codeAttachmentKeys",
 		owner: "codeDevices.userId, via the code:<deviceId>:<sessionId> owner key",
 		mergeRule: "no-op",

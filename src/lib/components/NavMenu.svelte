@@ -19,11 +19,11 @@
 <!--
 	The left panel, top to bottom: the logo, the Chats | Recent | Agents switch, the one
 	"New …" button that follows the switch, the list (two trees in Chats, the
-	machines tree in Agents), then the foot — Schedules, Resources, and the user
+	machines tree in Agents), then the foot — Tools, Resources, and the user
 	row with its menu.
 
 	The split is the point. **Projects and Chats are trees**, because they have
-	contents worth expanding. **Schedules and Resources are rows**, because each
+	contents worth expanding. **Tools and Resources are rows**, because each
 	is one address and has no hierarchy — making branches of them was tried and
 	was worse, a disclosure triangle that revealed a list you then clicked to
 	open the dialog anyway. Resources is the one page that hosts the managers
@@ -33,7 +33,7 @@
 
 	**The switch sits at the top** because it decides what everything under it
 	is: which list, and what "New" means (a chat, or an agent session). The
-	Schedules row is the same in both modes — one page for both kinds — and
+	Tools row (Schedules, Document extraction, Transcription) is the same in both modes and
 	carries a badge only when a run needs attention. "Needs you" is a badge on
 	the Agents half of the switch and nothing else: no pinned line.
 
@@ -66,7 +66,7 @@
 	import TreeBranch from "./nav/TreeBranch.svelte";
 	import TreeLeaf from "./nav/TreeLeaf.svelte";
 	import ProjectsBranch from "./nav/ProjectsBranch.svelte";
-	import IconTime from "~icons/carbon/time";
+	import LucideWrench from "~icons/lucide/wrench";
 	import LucideLayers from "~icons/lucide/layers";
 	import NewAgentSession from "./code/NewAgentSession.svelte";
 	import { scheduleAttention, watchScheduleAttention } from "$lib/stores/scheduleAttention.svelte";
@@ -242,7 +242,9 @@
 	const needsYouCount = $derived(
 		codeAgentsEnabled && !codeReauth.required ? codeNeedsYou.pending.length : 0
 	);
-	const schedulesActive = $derived(page.url.pathname === `${base}/schedules`);
+	const toolsActive = $derived(
+		page.url.pathname === `${base}/tools` || page.url.pathname.startsWith(`${base}/tools/`)
+	);
 	// Agents only exist where the deployment has them: with the switch gone, the
 	// list is always chats.
 	// "recent" needs no agents: without them it lists chats only.
@@ -262,10 +264,14 @@
 	const schedulesOn = $derived(
 		signedIn && (page.data.chatSchedulesEnabled === true || page.data.codeSchedulesEnabled === true)
 	);
-	const schedulesHref = $derived(
-		page.data.chatSchedulesEnabled === true && page.data.codeSchedulesEnabled === true
-			? `${base}/schedules?kind=${effectiveView === "agents" ? "agent" : "chat"}`
-			: `${base}/schedules`
+	// The one Tools row (Schedules, Document extraction, Transcription) opens on Schedules, filtered
+	// to the mode you are in; without schedules `/tools` picks the first section that is there.
+	const toolsHref = $derived(
+		!schedulesOn
+			? `${base}/tools`
+			: page.data.chatSchedulesEnabled === true && page.data.codeSchedulesEnabled === true
+				? `${base}/tools/schedules?kind=${effectiveView === "agents" ? "agent" : "chat"}`
+				: `${base}/tools/schedules`
 	);
 	$effect(() => {
 		if (schedulesOn) return watchScheduleAttention();
@@ -448,19 +454,20 @@
 	class="flex touch-none flex-col gap-px rounded-r-xl border border-l-0 border-gray-100 p-2 text-base sm:text-sm md:mt-3 md:bg-linear-to-l md:from-sidebar dark:border-transparent"
 >
 	<!-- Rows, not branches: each is one address and contains nothing to expand.
-	     Schedules is one page for chats and agents; Resources is the tabbed page
+	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
+	     Transcription; Resources is the tabbed page
 	     that hosts the managers (models, MCP servers, knowledge bases). -->
-	{#if schedulesOn}
+	{#if signedIn}
 		<a
-			href={schedulesHref}
-			class="{schedulesActive ? ROW_ACTIVE : ROW} no-underline"
-			data-testid="schedules-link"
+			href={toolsHref}
+			class="{toolsActive ? ROW_ACTIVE : ROW} no-underline"
+			data-testid="tools-link"
 			aria-label={scheduleAttention.count > 0
 				? m["app.nav.schedules_attention"]({ count: scheduleAttention.count })
 				: undefined}
 		>
-			<IconTime class="size-4 shrink-0" />
-			<span class="min-w-0 flex-1 truncate">{m["app.nav.schedules"]()}</span>
+			<LucideWrench class="size-4 shrink-0" />
+			<span class="min-w-0 flex-1 truncate">{m["app.nav.tools"]()}</span>
 			{#if scheduleAttention.count > 0}
 				<span
 					data-testid="schedules-attention"

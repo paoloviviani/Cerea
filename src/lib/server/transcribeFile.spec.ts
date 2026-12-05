@@ -22,6 +22,17 @@ vi.mock("$lib/server/files/transcriptCache", () => ({
 	) => {
 		mocks.cache.set(`${c}|${sha}|${m}|${l ?? ""}`, v);
 	},
+	getOwnerTranscript: async (o: string, sha: string, m: string, l?: string) =>
+		mocks.cache.get(`owner:${o}|${sha}|${m}|${l ?? ""}`) ?? null,
+	putOwnerTranscript: async (
+		o: string,
+		sha: string,
+		m: string,
+		l: string | undefined,
+		v: unknown
+	) => {
+		mocks.cache.set(`owner:${o}|${sha}|${m}|${l ?? ""}`, v);
+	},
 }));
 vi.mock("$lib/server/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -210,5 +221,49 @@ describe("transcribeFileForUser", () => {
 		});
 		expect(silent).toMatchObject({ ok: false, kind: "empty" });
 		expect(mocks.cache.size).toBe(0);
+	});
+});
+
+describe("transcribeFileForUser with an owner cache (standalone tool)", () => {
+	it("pays once for the same file, model and language, then answers from the cache", async () => {
+		const input = { token: "tok", bytes: wav(), name: "a.wav", cacheOwnerId: "u1" };
+		const first = await transcribeFileForUser(input);
+		expect(first).toMatchObject({ ok: true, cached: false, text: "hello there" });
+		const again = await transcribeFileForUser(input);
+		expect(again).toMatchObject({ ok: true, cached: true, text: "hello there" });
+		expect(mocks.transcribe).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not share an entry across users, languages or models", async () => {
+		const bytes = wav();
+		await transcribeFileForUser({ token: "t", bytes, name: "a.wav", cacheOwnerId: "u1" });
+		await transcribeFileForUser({ token: "t", bytes, name: "a.wav", cacheOwnerId: "u2" });
+		await transcribeFileForUser({
+			token: "t",
+			bytes,
+			name: "a.wav",
+			cacheOwnerId: "u1",
+			language: "it",
+		});
+		await transcribeFileForUser({
+			token: "t",
+			bytes,
+			name: "a.wav",
+			cacheOwnerId: "u1",
+			model: "other",
+		});
+		expect(mocks.transcribe).toHaveBeenCalledTimes(4);
+	});
+
+	it("does not cache a failure", async () => {
+		mocks.transcribe.mockResolvedValueOnce({
+			ok: false,
+			kind: "unreachable",
+			reason: "down",
+			status: 502,
+		});
+		const input = { token: "t", bytes: wav(), name: "a.wav", cacheOwnerId: "u1" };
+		expect(await transcribeFileForUser(input)).toMatchObject({ ok: false, reason: "down" });
+		expect(await transcribeFileForUser(input)).toMatchObject({ ok: true, cached: false });
 	});
 });

@@ -16,7 +16,12 @@ import { createHash } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { MAX_AUDIO_ATTACHMENT_BYTES } from "$lib/constants/mime";
 import { audioMime, transcriptionFilename } from "$lib/server/files/audioAttachment";
-import { getCachedTranscript, putCachedTranscript } from "$lib/server/files/transcriptCache";
+import {
+	getCachedTranscript,
+	getOwnerTranscript,
+	putCachedTranscript,
+	putOwnerTranscript,
+} from "$lib/server/files/transcriptCache";
 import { logger } from "$lib/server/logger";
 import { resolveTranscriptionModel, transcribeAudio } from "$lib/server/transcription";
 import type { ExtractionFailureKind } from "$lib/types/Message";
@@ -49,6 +54,11 @@ export interface TranscribeFileInput {
 	billHeaders?: Record<string, string>;
 	/** Keep and reuse the transcript in this conversation (its blob store lifetime). Absent: no cache. */
 	cacheConversationId?: string;
+	/**
+	 * Keep and reuse the transcript for this user (the standalone Transcription tool, which has no
+	 * conversation): keyed by user, content, model and language. Ignored when a conversation is given.
+	 */
+	cacheOwnerId?: string;
 	/** A cap below the gateway's. */
 	maxBytes?: number;
 }
@@ -135,9 +145,14 @@ export async function transcribeFileForUser(
 	const language = input.language?.trim().slice(0, 16) || undefined;
 	const digest = createHash("sha256").update(bytes).digest("hex");
 	const conv = input.cacheConversationId;
+	const owner = conv ? undefined : input.cacheOwnerId;
 
-	if (conv) {
-		const hit = await getCachedTranscript(conv, digest, model, language).catch(() => null);
+	if (conv || owner) {
+		const hit = await (
+			conv
+				? getCachedTranscript(conv, digest, model, language)
+				: getOwnerTranscript(owner as string, digest, model, language)
+		).catch(() => null);
 		if (hit) return { ok: true, ...hit, sha256: digest, cached: true };
 	}
 
@@ -161,10 +176,12 @@ export async function transcribeFileForUser(
 		...(heard.language ? { language: heard.language } : {}),
 		...(heard.durationSeconds ? { durationSeconds: heard.durationSeconds } : {}),
 	};
-	if (conv) {
-		await putCachedTranscript(conv, digest, model, language, value).catch((err) =>
-			logger.warn({ err }, "transcript_cache_write_failed")
-		);
+	if (conv || owner) {
+		await (
+			conv
+				? putCachedTranscript(conv, digest, model, language, value)
+				: putOwnerTranscript(owner as string, digest, model, language, value)
+		).catch((err) => logger.warn({ err }, "transcript_cache_write_failed"));
 	}
 	return { ok: true, ...value, sha256: digest, cached: false };
 }
