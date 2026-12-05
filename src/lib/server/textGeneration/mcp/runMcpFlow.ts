@@ -424,6 +424,19 @@ export async function* runMcpFlow({
 	const documentExtract = artifactToolsEnabled
 		? await (await import("$lib/server/files/extractGate")).docExtractGate(locals, turnToken)
 		: undefined;
+	// `transcribe` is offered where an audio attachment would have been transcribed: the same model resolution.
+	const transcribeGate = artifactToolsEnabled
+		? await (await import("$lib/server/files/transcribeGate")).transcribeGate(turnToken)
+		: undefined;
+	const transcribe = transcribeGate
+		? {
+				...transcribeGate,
+				billHeaders: {
+					...billToHeader(locals?.billingOrganization),
+					...turnTagHeader(messageId, conv._id),
+				},
+			}
+		: undefined;
 	// Set when the endpoint rejects a request carrying look_doc pictures: no more pictures this turn.
 	const pictureState: PictureState = { unavailable: false };
 	const imageGeneration = await imageGenerationPromise;
@@ -484,6 +497,7 @@ export async function* runMcpFlow({
 		...(imageGeneration ? { imageGeneration } : {}),
 		documentCapabilities,
 		...(documentExtract ? { documentExtract } : {}),
+		...(transcribe ? { transcribe } : {}),
 		// The model sees images (or the user's switch says so) and its pictures-in-tool-turns capability is not off.
 		modelSeesImages: Boolean(forceMultimodal ?? model.multimodal) && !model.toolImagesOff,
 		pictureState,

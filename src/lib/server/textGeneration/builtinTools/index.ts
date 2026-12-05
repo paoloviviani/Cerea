@@ -16,6 +16,7 @@ import { createConvertDocumentBuiltin } from "./convertDocumentTool";
 import { createDocumentBuiltins, type DocumentTurnState } from "./documentTools";
 import { createLookDocBuiltins } from "./lookDocTool";
 import { createDocExtractBuiltin, type DocExtractParams } from "./docExtractTool";
+import { createTranscribeBuiltin, type TranscribeParams } from "./transcribeTool";
 import { createViewImageBuiltin } from "./viewImageTool";
 import { createGenerateImageBuiltin } from "./generateImageTool";
 import type { PictureState } from "../mcp/pictureMessages";
@@ -41,6 +42,7 @@ export { DELEGATE_TOOL_NAME, RESEARCH_TOOL_NAME } from "./delegateTool";
 export { CONVERT_DOCUMENT_TOOL_NAME } from "./convertDocumentTool";
 export { LOOK_DOC_TOOL_NAME } from "./lookDocTool";
 export { DOC_EXTRACT_TOOL_NAME } from "./docExtractTool";
+export { TRANSCRIBE_TOOL_NAME } from "./transcribeTool";
 export { VIEW_IMAGE_TOOL_NAME } from "./viewImageTool";
 export { GENERATE_IMAGE_TOOL_NAME } from "./generateImageTool";
 export { SCHEDULE_TOOL_NAME } from "./scheduleTool";
@@ -182,6 +184,12 @@ export function getEnabledBuiltinTools(params: {
 	 * network read, resolved by the caller like the others) and the turn can call tools. Absent offers no tool.
 	 */
 	documentExtract?: DocExtractParams;
+	/**
+	 * Transcribing a recording of the conversation (`transcribe`): present only when a transcription
+	 * model resolved for this person (`transcribeGate`, the resolution an audio attachment uses; a
+	 * network read, so resolved by the caller) and the turn can call tools. Absent offers no tool.
+	 */
+	transcribe?: TranscribeParams;
 	/** Whether pictures have been refused by this turn's model, shared with the request loop (`pictureMessages.ts`). */
 	pictureState?: PictureState;
 	/**
@@ -272,6 +280,11 @@ export function getEnabledBuiltinTools(params: {
 	// Sending a file to the document reader (OCR): where an upload would have been read.
 	if (params.documentExtract && params.toolsEnabled) {
 		tools.push(...createDocExtractBuiltin(params.documentExtract));
+	}
+
+	// Transcribing a recording: where an audio attachment would have been transcribed.
+	if (params.transcribe && params.toolsEnabled) {
+		tools.push(...createTranscribeBuiltin(params.transcribe));
 	}
 
 	// Looking at an image file of the conversation (a photo, a crop made in the sandbox): any model that sees images.

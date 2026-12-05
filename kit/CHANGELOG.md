@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The assistant can transcribe recordings that did not arrive as attachments.** A new built-in `transcribe` tool takes the name of an audio or video file already in the conversation (downloaded or made in the sandbox, or returned by a connector) and returns its transcript, with the language and duration when reported. It is offered only where a transcription model is available to the user (the resolution attachments use), calls the gateway's `/v1/audio/transcriptions` as the user (metered per minute, access groups, bill-to and privacy routing as for any call), accepts the attachment audio types plus MP4/MOV/M4V/3GP/WebM/MKV video as they are, up to 25 MB (the gateway's cap), and keeps the transcript per conversation so the same file is never paid twice. A URL is not taken: the assistant downloads the file first. A shared server helper, `transcribeFileForUser`, does the work and is what a later Transcription page will reuse. No action needed on update.
 - **The Workspace page is now Resources.** The same page and tabs (Models, Memory, Knowledge, Skills, Connectors, Agents) under a new name, so it no longer clashes with the workspaces (folders on a computer) of the /code panel; Italian: Risorse. Its address is now `/resources`; the old `/workspace` addresses (with their tab and query) redirect permanently, so bookmarks and old links keep working.
 
 ## v0.75.0 — 2026-12-05
