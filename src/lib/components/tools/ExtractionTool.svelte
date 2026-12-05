@@ -2,6 +2,8 @@
 	Tools → Document extraction: upload a document, get its text (Markdown where the reader gives
 	it) to copy or download as .md or .txt.
 
+	Each run is kept as an entry of the user's history ("Recent", `ToolRecent.svelte`) until they
+	delete it, like a chat's attachments; an entry can be opened and read again without uploading.
 	Calls `POST /api/v2/tools/extract`, the chat's extraction path as the user (reader resolution,
 	privacy routing and metering as for an upload). A page range applies to PDFs; a reader that
 	cannot select pages reads the whole document and the result says so. Behind an explanation when
@@ -11,6 +13,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
 	import * as s from "$lib/components/overlay/styles";
+	import type { ToolRunOptions, ToolRunView } from "$lib/types/ToolRun";
 	import ToolRunner, { type RunnerResult } from "./ToolRunner.svelte";
 
 	interface Props {
@@ -21,6 +24,7 @@
 			pdfOnly: boolean;
 			maxBytes: number;
 		};
+		history: { runs: ToolRunView[]; hasMore: boolean };
 	}
 
 	interface Extracted {
@@ -34,7 +38,7 @@
 		readerFallback: boolean;
 	}
 
-	let { status }: Props = $props();
+	let { status, history }: Props = $props();
 
 	const ACCEPT_ALL =
 		".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.epub,application/pdf,image/png,image/jpeg,image/webp";
@@ -42,6 +46,10 @@
 
 	let pages = $state("");
 	let reader = $state("");
+	function restore(options: ToolRunOptions) {
+		pages = options.pages;
+		reader = options.model;
+	}
 	const limitMb = $derived(formatNumber(Math.floor(status.maxBytes / 1024 / 1024)));
 </script>
 
@@ -63,6 +71,9 @@
 		</p>
 		<ToolRunner
 			id="extraction"
+			tool="extraction"
+			{history}
+			{restore}
 			endpoint="extract"
 			{accept}
 			maxBytes={status.maxBytes}
@@ -74,9 +85,11 @@
 			]}
 			values={() => ({ pages, reader })}
 		>
-			{#snippet fields({ file, busy })}
+			{#snippet fields({ file, run, busy })}
 				<div class="grid gap-4 sm:grid-cols-2">
-					{#if !file || file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")}
+					{#if (!file && !run) || (file ? file.type === "application/pdf" || file.name
+									.toLowerCase()
+									.endsWith(".pdf") : run?.mime === "application/pdf")}
 						<div>
 							<label class={s.LABEL} for="extraction-pages">{m["tools.extraction.pages"]()}</label>
 							<input
@@ -123,6 +136,5 @@
 				{#if result.readerFallback}<p>{m["tools.extraction.reader_fallback"]()}</p>{/if}
 			{/snippet}
 		</ToolRunner>
-		<p class={s.NOTICE} data-testid="extraction-stored">{m["tools.extraction.stored"]()}</p>
 	{/if}
 </div>

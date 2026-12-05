@@ -8,19 +8,28 @@
 	long one is shown cut (the page would otherwise lay out megabytes) while Copy and Download keep
 	all of it.
 
-	Nothing is stored here: the file lives in this page until it is sent, the text until the user
-	leaves. The tool's own page says what the server keeps.
+	What is kept: every successful run on a new file is an entry of the user's history ("Recent",
+	below the form: `ToolRecent.svelte`), owning the file and its results until they delete it, like a
+	chat's attachments. Opening an entry shows its result again and makes it the working file: "Run
+	again" sends its id, not the file, so other options need no re-upload and the same options answer
+	from the stored result (`cached`, nothing billed).
 -->
 <script lang="ts" module>
 	/** What the API answers: the text and the file's name, and whatever the tool adds. */
 	export interface RunnerResult {
 		text: string;
 		filename: string;
+		/** The stored result was used: nothing was sent or billed. */
+		cached?: boolean;
+		/** The entry this run is kept in, when it could be kept. */
+		run?: ToolRunView | null;
 	}
 </script>
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { ToolRunKind, ToolRunOptions, ToolRunView } from "$lib/types/ToolRun";
+	import ToolRecent from "./ToolRecent.svelte";
 	import { base } from "$app/paths";
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
@@ -41,8 +50,14 @@
 		resultLabel: string;
 		/** `data-testid` prefix. */
 		id: string;
+		/** Which history this runner's entries belong to. */
+		tool: ToolRunKind;
+		/** The first page of the user's history, from the page's load. */
+		history: { runs: ToolRunView[]; hasMore: boolean };
+		/** Put an opened entry's options back in the tool's fields. */
+		restore?: (options: ToolRunOptions) => void;
 		/** The extra fields (language, pages, a model...) as a form row. */
-		fields?: Snippet<[{ file: File | null; busy: boolean }]>;
+		fields?: Snippet<[{ file: File | null; run: ToolRunView | null; busy: boolean }]>;
 		/** What to send beside the file: the tool's field values. */
 		values?: () => Record<string, string>;
 		/** What the result says beyond the text (length, reader, a note). */
@@ -60,6 +75,9 @@
 		submitLabel,
 		resultLabel,
 		id,
+		tool,
+		history,
+		restore,
 		fields,
 		values,
 		notes,
@@ -76,6 +94,9 @@
 	let failure = $state<string | null>(null);
 	let result = $state<RunnerResult | null>(null);
 	let controller: AbortController | undefined;
+	/** The entry being worked on: its stored file is what "Run again" sends. */
+	let activeRun = $state<ToolRunView | null>(null);
+	let recent = $state<ReturnType<typeof ToolRecent>>();
 
 	const limitMb = $derived(Math.floor(maxBytes / 1024 / 1024));
 	const shown = $derived(result ? result.text.slice(0, SHOWN_CHARS) : "");
@@ -85,6 +106,7 @@
 		const chosen = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
 		result = null;
 		failure = null;
+		activeRun = null;
 		if (chosen && chosen.size > maxBytes) {
 			file = null;
 			failure = m["tools.runner.too_large"]({
@@ -100,13 +122,14 @@
 
 	async function run(event: SubmitEvent) {
 		event.preventDefault();
-		if (!file || busy) return;
+		if ((!file && !activeRun) || busy) return;
 		busy = true;
 		failure = null;
 		result = null;
 		controller = new AbortController();
 		const form = new FormData();
-		form.set("file", file);
+		if (file) form.set("file", file);
+		else if (activeRun) form.set("runId", activeRun.id);
 		for (const [key, value] of Object.entries(values?.() ?? {})) {
 			if (value) form.set(key, value);
 		}
@@ -122,6 +145,13 @@
 				failure = (body && "error" in body && body.error) || m["tools.runner.network"]();
 			} else {
 				result = body as RunnerResult;
+				if (result.run) {
+					// The file now lives in its entry: the page works on that, not on the picker's copy.
+					activeRun = result.run;
+					recent?.upsert(result.run);
+					file = null;
+					if (input) input.value = "";
+				}
 			}
 		} catch (err) {
 			if ((err as Error).name !== "AbortError") failure = m["tools.runner.network"]();
@@ -133,9 +163,44 @@
 	function clear() {
 		controller?.abort();
 		file = null;
+		activeRun = null;
 		result = null;
 		failure = null;
 		if (input) input.value = "";
+	}
+
+	async function open(run: ToolRunView) {
+		if (busy) return;
+		failure = null;
+		try {
+			const response = await fetch(`${base}/api/v2/tools/runs/${run.id}`);
+			const body = (await response.json().catch(() => null)) as {
+				run?: ToolRunView;
+				result?: (RunnerResult & { key: string }) | null;
+				error?: string;
+			} | null;
+			if (!response.ok || !body?.run) {
+				failure = body?.error ?? m["tools.runner.network"]();
+				if (response.status === 404) recent?.remove(run.id);
+				return;
+			}
+			file = null;
+			if (input) input.value = "";
+			activeRun = body.run;
+			result = body.result ?? null;
+			if (!body.result) failure = m["tools.recent.unreadable"]();
+			const shownKey = body.result?.key ?? body.run.results.at(-1)?.key;
+			const options = body.run.results.find((r) => r.key === shownKey)?.options;
+			if (options) restore?.(options);
+		} catch {
+			failure = m["tools.runner.network"]();
+		}
+	}
+
+	function deleted(runId: string) {
+		if (activeRun?.id !== runId) return;
+		activeRun = null;
+		result = null;
 	}
 </script>
 
@@ -150,14 +215,18 @@
 				data-testid="{id}-choose"
 			>
 				<CarbonUpload class="size-4" />
-				{file ? m["tools.runner.change"]() : m["tools.runner.choose"]()}
+				{file || activeRun ? m["tools.runner.change"]() : m["tools.runner.choose"]()}
 			</button>
 			<span
 				class="min-w-0 flex-1 truncate text-sm text-ink-muted"
 				data-testid="{id}-file"
-				title={file?.name}
+				title={file?.name ?? activeRun?.name}
 			>
-				{file ? `${file.name} (${formatFileSize(file.size)})` : m["tools.runner.no_file"]()}
+				{file
+					? `${file.name} (${formatFileSize(file.size)})`
+					: activeRun
+						? `${activeRun.name} (${formatFileSize(activeRun.size)})`
+						: m["tools.runner.no_file"]()}
 			</span>
 		</div>
 		<!-- One file at a time. The picker is the phone's own; `accept` narrows it. -->
@@ -171,13 +240,22 @@
 		/>
 	</div>
 
-	{@render fields?.({ file, busy })}
+	{@render fields?.({ file, run: activeRun, busy })}
 
 	<div class="flex flex-wrap items-center gap-2">
-		<button type="submit" class={s.PRIMARY} disabled={!file || busy} data-testid="{id}-submit">
-			{busy ? m["tools.runner.working"]() : submitLabel}
+		<button
+			type="submit"
+			class={s.PRIMARY}
+			disabled={(!file && !activeRun) || busy}
+			data-testid="{id}-submit"
+		>
+			{busy
+				? m["tools.runner.working"]()
+				: !file && activeRun
+					? m["tools.recent.run_again"]()
+					: submitLabel}
 		</button>
-		{#if file || result}
+		{#if file || activeRun || result}
 			<button type="button" class={s.SECONDARY} onclick={clear} data-testid="{id}-clear">
 				{m["tools.runner.clear"]()}
 			</button>
@@ -220,6 +298,9 @@
 		{#if notes}
 			<div class="flex flex-col gap-1.5 text-xs text-ink-muted">{@render notes(result)}</div>
 		{/if}
+		{#if result.cached}
+			<p class="text-xs text-ink-muted" data-testid="{id}-cached">{m["tools.recent.reused"]()}</p>
+		{/if}
 		{#if result.text.trim()}
 			<!-- A long result scrolls in place: it takes focus so the keyboard can scroll it. -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -240,3 +321,13 @@
 		{/if}
 	</section>
 {/if}
+
+<ToolRecent
+	bind:this={recent}
+	{tool}
+	{id}
+	initial={history}
+	activeId={activeRun?.id ?? null}
+	onopen={open}
+	ondeleted={deleted}
+/>

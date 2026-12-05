@@ -62,6 +62,7 @@ import type { Skill } from "$lib/types/Skill";
 import type { Memory } from "$lib/types/Memory";
 import { dropPerModelPrompts } from "$lib/server/dropPerModelPrompts";
 import type { Schedule, ScheduleCount, ScheduleGrant, ScheduleRun } from "$lib/types/Schedule";
+import type { ToolRun } from "$lib/types/ToolRun";
 import type { PushSubscriptionRow } from "$lib/types/PushSubscription";
 import type { CustomModel } from "$lib/types/CustomModel";
 import type { ProjectMemory } from "$lib/types/ProjectMemory";
@@ -287,6 +288,9 @@ export class Database {
 		// The index of a project's context documents; the bytes and the text are
 		// in the bucket under `project:<id>` (see `ProjectDocument`).
 		const projectDocuments = db.collection<ProjectDocument>("projectDocuments");
+		// The Tools history: one row per upload to Transcription / Document extraction, owning the
+		// file and results in the bucket under `tool:<id>` (see `ToolRun`).
+		const toolRuns = db.collection<ToolRun>("toolRuns");
 		// One person's default coding-agent target for a project's chats (ADR 0106):
 		// per (project, user), because a project can be shared and a machine is one user's.
 		const projectAgentProfiles = db.collection<ProjectAgentProfileRow>("projectAgentProfiles");
@@ -375,6 +379,7 @@ export class Database {
 			customModels,
 			projectMemories,
 			projectDocuments,
+			toolRuns,
 			projectAgentProfiles,
 			vectorStores,
 			knowledgeDocuments,
@@ -445,6 +450,7 @@ export class Database {
 			customModels,
 			projectMemories,
 			projectDocuments,
+			toolRuns,
 			projectAgentProfiles,
 			mcpConnectors,
 			connectorModes,
@@ -684,6 +690,10 @@ export class Database {
 		projectDocuments
 			.createIndex({ projectId: 1, createdAt: 1 })
 			.catch((e) => logger.error(e, "Error creating index for projectDocuments by projectId"));
+		// The Tools history, listed per user and tool, newest first.
+		toolRuns
+			.createIndex({ userId: 1, tool: 1, _id: -1 })
+			.catch((e) => logger.error(e, "Error creating index for toolRuns by user"));
 		// One profile per (project, user); also the lookup a chat in the project makes.
 		projectAgentProfiles
 			.createIndex({ projectId: 1, userId: 1 }, { unique: true })

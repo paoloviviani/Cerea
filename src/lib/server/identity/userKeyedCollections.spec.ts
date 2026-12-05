@@ -29,6 +29,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	customModels: true, // a person's own named model variants; owner-keyed like settings
 	memories: true,
 	projectMemories: true, // authored by a user; erased with the owning project
+	toolRuns: true, // the Tools history: owner-keyed; moves on a merge like a conversation, erased with the account (files keyed tool:<id>, see bucket:toolRunFiles)
 	projectDocuments: true, // added by a user; erased (rows and stored files) with the owning project
 	projectAgentProfiles: true, // one user's default coding-agent target per project; merged by owner, erased with the owner and with the owning project
 	vectorStores: true,
