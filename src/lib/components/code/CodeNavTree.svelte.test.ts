@@ -495,6 +495,57 @@ describe("CodeNavTree machine rows", () => {
 			.toHaveAttribute("data-disabled");
 	});
 
+	it("draws each machine's header in a full-width band; its workspaces stay outside it", async () => {
+		go("");
+		const screen = mount([device("d1"), device("d2", { status: "pending" })]);
+		await expect.element(screen.getByText("Box d1")).toBeVisible();
+		const bands = [...screen.baseElement.querySelectorAll('[data-testid="device-band"]')];
+		expect(bands).toHaveLength(2);
+		for (const band of bands) {
+			expect(band.className).toContain("-mx-2");
+			expect(band.className).toContain("bg-band");
+			expect(band.querySelector('[data-testid="device-row"]')).not.toBeNull();
+		}
+		await expect.element(screen.getByText("alpha")).toBeVisible();
+		expect(bands[0]?.contains(screen.getByText("alpha").element())).toBe(false);
+		expect(
+			bands[0]?.contains(screen.getByRole("button", { name: "Collapse Box d1" }).element())
+		).toBe(true);
+		// a pending machine's approval controls are in its band too
+		expect(bands[1]?.querySelector('button[aria-label="Confirm this computer"]')).not.toBeNull();
+	});
+
+	it("labels a service machine in the band, and moves the details into the menu", async () => {
+		go("");
+		const screen = mount([
+			device("d1", { agentRunMode: "service" }),
+			device("d2"),
+			device("d3", { agentRunMode: "mac_app" }),
+		]);
+		await expect.element(screen.getByText("Box d1")).toBeVisible();
+		const labels = [...screen.baseElement.querySelectorAll('[data-testid="device-run-mode"]')];
+		expect(labels).toHaveLength(2); // none on the plain machine
+		const band = screen.baseElement.querySelectorAll('[data-testid="device-band"]')[0];
+		expect(band?.contains(labels[0] as Node)).toBe(true);
+		expect(labels[0]?.textContent).toContain("service");
+		expect(labels[0]?.textContent).toContain("Runs as a service");
+		expect(labels[1]?.className).toContain("amber");
+		// the disclosure is gone
+		expect(screen.baseElement.querySelector("details")).toBeNull();
+		await expect.element(screen.getByText("galopin service uninstall")).not.toBeInTheDocument();
+
+		await screen.getByRole("button", { name: "Computer settings" }).first().click();
+		await screen.getByRole("menuitem", { name: "How it runs…" }).click();
+		await expect.element(screen.getByRole("dialog")).toBeVisible();
+		await expect.element(screen.getByText(/galopin service uninstall/)).toBeVisible();
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+
+		// a machine with no run mode has no such menu item
+		await screen.getByRole("button", { name: "Computer settings" }).nth(1).click();
+		expect(screen.getByRole("menuitem", { name: "How it runs…" }).elements()).toHaveLength(0);
+	});
+
 	it("gives a revoked machine a menu with Remove alone", async () => {
 		go("");
 		const screen = mount([device("d3", { reenroll: "revoked" })]);

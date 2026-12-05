@@ -2059,8 +2059,10 @@ galopin status               # how galopin is kept running here, and how to stop
 `galopin status` says whether galopin runs as the service, in a terminal
 (`galopin run` left open), as a LaunchAgent on a Mac, or in a container, with how to stop or
 remove it. galopin reports the same word to Cerea (`hello.agent.runMode`) and the
-Agents panel shows it under the computer's name ("Runs as a service", "Runs in a
-terminal", …); opening it shows what that means and how to stop or remove it.
+Agents panel shows it as a short label next to the computer's name ("service",
+"terminal", …; its tooltip says "Runs as a service", "Runs in a terminal", …); the
+computer's **···** menu, **How it runs…**, shows what that means and how to stop or
+remove it.
 `status` tells a `galopin run` apart from a launch's proxy by the pairing lock only
 `run` and `serve` take.
 

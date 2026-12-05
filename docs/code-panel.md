@@ -341,6 +341,16 @@ is the computer's, and `--no-agent-tools` turns it off (see
 
 ## Computer settings and delegate profiles
 
+In the sidebar each computer's header (its row, the status line under it and any
+notice such as "Sign in again" or an upgrade) sits in a full-width **band**, a
+step off the pane (deeper in light mode, lighter in dark); its workspaces and sessions stay on the pane's own
+ground. A computer that galopin reports as running as a service (or in a
+terminal, a container, or the retired Mac connector) carries a short muted label
+next to its name (**service**, **terminal**, **container**, **retired app**, the
+last in amber because it needs the user to act); the label's tooltip and screen
+reader name say it in full ("Runs as a service"). Its **···** menu has **How it
+runs…**, which opens what that means and how to stop or remove it.
+
 Each computer's row in the sidebar has a **···** button (**Computer settings**).
 Its one item, **Profiles**, opens the **Delegate profiles** dialog: a list of
 up to 32 profiles, each a name and a model, with one marked the default. When
