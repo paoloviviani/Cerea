@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { page } from "@vitest/browser/context";
 import { renderWithApp, unmountRendered } from "$lib/components/__tests__/renderWithApp";
 import DeviceRunMode from "./DeviceRunMode.svelte";
+import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
 import { knownRunMode } from "$lib/galopinRunMode";
 import type { CodeDeviceView } from "$lib/server/codeDevices";
 
@@ -23,22 +24,37 @@ function device(over: Partial<CodeDeviceView> = {}): CodeDeviceView {
 
 describe("DeviceRunMode", () => {
 	it.each([
-		["service", "Runs as a service", "galopin service uninstall"],
-		["system_service", "Runs as a system service", "sudo systemctl stop galopin"],
-		["terminal", "Runs in a terminal", "galopin service install"],
-		["mac_app", "Runs under the retired Cerea connector", "Install the Cerea desktop app"],
-		["docker", "Runs in a container", "docker stop"],
-	])("shows %s with how to stop it in an accessible disclosure", async (mode, label, hint) => {
-		renderWithApp(DeviceRunMode, { device: device({ agentRunMode: mode }) });
-		const el = page.getByTestId("device-run-mode");
-		await expect.element(el).toHaveTextContent(label);
-		// the guidance is page content (a <details> body), not a hover-only title
+		["service", "service", "Runs as a service"],
+		["system_service", "service", "Runs as a system service"],
+		["terminal", "terminal", "Runs in a terminal"],
+		["mac_app", "retired app", "Runs under the retired Cerea connector"],
+		["docker", "container", "Runs in a container"],
+	])(
+		"shows %s as a short label whose accessible name says what it means",
+		async (mode, short, full) => {
+			renderWithApp(DeviceRunMode, { device: device({ agentRunMode: mode }) });
+			const el = page.getByTestId("device-run-mode");
+			await expect.element(el).toHaveTextContent(short);
+			expect(el.element().textContent).toContain(full); // sr-only full text
+			expect(el.element().getAttribute("title")).toBe(full);
+			expect(el.element().querySelector("details")).toBeNull();
+			expect(el.element().getAttribute("data-mode")).toBe(mode);
+		}
+	);
+
+	it.each([
+		["service", "galopin service uninstall"],
+		["system_service", "sudo systemctl stop galopin"],
+		["terminal", "galopin service install"],
+		["mac_app", "Install the Cerea desktop app"],
+		["docker", "docker stop"],
+	])("the %s guidance is in the dialog opened from the menu", async (mode, hint) => {
+		renderWithApp(DeviceRunModeDialog, {
+			device: device({ agentRunMode: mode }),
+			onclose: () => {},
+		});
 		const help = page.getByTestId("device-run-mode-help");
 		expect(help.element().textContent).toContain(hint);
-		expect(el.element().tagName).toBe("DETAILS");
-		expect(el.element().querySelector("summary")?.textContent).toContain(label);
-		expect(el.element().getAttribute("title")).toBeNull();
-		expect(el.element().getAttribute("data-mode")).toBe(mode);
 	});
 
 	it("shows nothing for an older galopin or a word it does not know", async () => {

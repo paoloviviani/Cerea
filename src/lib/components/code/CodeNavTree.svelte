@@ -86,6 +86,9 @@
 	import { buildEnrollCommand } from "$lib/codeEnrollCommand";
 	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import DeviceRunMode from "./DeviceRunMode.svelte";
+	import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
+	import { knownRunMode } from "$lib/galopinRunMode";
+	import IconInfo from "~icons/carbon/information";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import CloudNotices from "./CloudNotices.svelte";
@@ -146,6 +149,8 @@
 	let worktreeFor = $state<{ device: CodeDeviceView; workspace: CodeWorkspace } | null>(null);
 	/** The machine whose delegate-profiles dialog is open. */
 	let profilesFor = $state<CodeDeviceView | null>(null);
+	/** The machine whose "How it runs" dialog is open (the old run-mode disclosure). */
+	let runModeFor = $state<CodeDeviceView | null>(null);
 	/** The agent whose rename dialog is open, with its device. */
 	let renameAgentFor = $state<{ device: CodeDeviceView; agent: CodeAgentSession } | null>(null);
 	/** The session whose Permissions dialog is open, with its device. The
@@ -667,240 +672,134 @@
 									: m["code.nav.not_connected"]()}
 			{@const offlineAge = formatCompactAge(device.lastSeenAt)}
 			{@const cloudBusy = cloudEnv ? cloud.busy[cloudEnv.id] : undefined}
-			<!-- The pb separates one machine's group from the next, now that
-			     the gutter under the machine row is gone. -->
-			<div class="pb-2">
-				<!-- `nav-row`: the hover/focus scope of this row's `＋` and `⋯`
+			<div>
+				<!-- The machine band: the machine's header (row, status line, notices) on a
+				     full-width ground one step off the pane's, so a machine reads as a heading
+				     and its workspaces and sessions, on the pane's own ground, as its contents.
+				     `-mx-2` takes the band to the sidebar's edges (the column pads 0.5rem). -->
+				<div
+					class="-mx-2 border-y border-line-quiet bg-band px-2 py-1 dark:bg-band-dark"
+					data-testid="device-band"
+				>
+					<!-- `nav-row`: the hover/focus scope of this row's `＋` and `⋯`
 				     (see the style block); `group` stays for callers that find
 				     the row by it. An offline machine is dimmed. -->
-				<div
-					class="nav-row group flex items-center gap-1 pr-1 {offline ? 'opacity-60' : ''}"
-					data-testid="device-row"
-					use:longPress={openMenu(deviceMenu)}
-				>
-					{#if device.status === "paired"}
-						<button
-							type="button"
-							class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"
-							aria-expanded={deviceExpanded}
-							aria-label={deviceExpanded
-								? m["code.nav.collapse"]({ name: device.name })
-								: m["code.nav.expand"]({ name: device.name })}
-							onclick={() => toggleDeviceCollapsed(device.id)}
-						>
-							<IconChevronRight
-								class="size-3 shrink-0 transition-transform {deviceExpanded ? 'rotate-90' : ''}"
-							/>
-						</button>
-					{:else}
-						<!-- A pending device has no subtree to collapse — a fixed
+					<div
+						class="nav-row group flex items-center gap-1 pr-1 {offline ? 'opacity-60' : ''}"
+						data-testid="device-row"
+						use:longPress={openMenu(deviceMenu)}
+					>
+						{#if device.status === "paired"}
+							<button
+								type="button"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"
+								aria-expanded={deviceExpanded}
+								aria-label={deviceExpanded
+									? m["code.nav.collapse"]({ name: device.name })
+									: m["code.nav.expand"]({ name: device.name })}
+								onclick={() => toggleDeviceCollapsed(device.id)}
+							>
+								<IconChevronRight
+									class="size-3 shrink-0 transition-transform {deviceExpanded ? 'rotate-90' : ''}"
+								/>
+							</button>
+						{:else}
+							<!-- A pending device has no subtree to collapse — a fixed
 						     spacer keeps its row's name aligned with every paired
 						     device's, whose chevron takes this same slot. -->
-						<span class="size-6 shrink-0"></span>
-					{/if}
-					{#if device.status === "pending" || isDead}
-						<span class="min-w-0 {row(false, false, true)}">
-							<span class="size-2 shrink-0"></span>
-							<span class="min-w-0 flex-1 truncate">{device.name}</span>
-						</span>
-					{:else}
-						<a
-							href="{base}/code?device={device.id}"
-							class="min-w-0 {row(
-								deviceActive && !selectedAgentId,
-								deviceActive && !!selectedAgentId && !deviceExpanded,
-								true
-							)}"
-							data-holds-selection={deviceActive && !!selectedAgentId && !deviceExpanded
-								? ""
-								: undefined}
-							title={device.name}
-						>
-							<!-- The machine's state as a dot at the row's left: filled green
+							<span class="size-6 shrink-0"></span>
+						{/if}
+						{#if device.status === "pending" || isDead}
+							<span class="min-w-0 {row(false, false, true)}">
+								<span class="size-2 shrink-0"></span>
+								<span class="min-w-0 flex-1 truncate">{device.name}</span>
+							</span>
+						{:else}
+							<a
+								href="{base}/code?device={device.id}"
+								class="min-w-0 {row(
+									deviceActive && !selectedAgentId,
+									deviceActive && !!selectedAgentId && !deviceExpanded,
+									true
+								)}"
+								data-holds-selection={deviceActive && !!selectedAgentId && !deviceExpanded
+									? ""
+									: undefined}
+								title={device.name}
+							>
+								<!-- The machine's state as a dot at the row's left: filled green
 							     connected, hollow grey not. Words are kept for the states that
 							     need them (a pill, below). -->
-							<span
-								role="img"
-								aria-label={dotLabel}
-								title={dotLabel}
-								data-testid="device-status"
-								data-status={dotState}
-								class="size-2 shrink-0 rounded-full {dotState === 'expired' || dotState === 'failed'
-									? 'bg-red-500'
-									: dotState === 'starting'
-										? 'animate-pulse bg-amber-500'
-										: dotState === 'online'
-											? 'bg-green-500'
-											: 'border border-gray-400 dark:border-gray-500'}"
-							></span>
-							<span class="min-w-0 flex-1 truncate">{device.name}</span>
-							{#if offline}
 								<span
-									class="shrink-0 text-[11px] font-normal text-gray-500 dark:text-gray-400"
-									data-testid="offline-since"
-									>{offlineAge
-										? m["code.nav.offline_since"]({ age: offlineAge })
-										: m["code.nav.offline"]()}</span
-								>
-							{/if}
-						</a>
-					{/if}
-					{#if device.status === "pending"}
-						<!-- The fresh human approval review C2 calls for: a
+									role="img"
+									aria-label={dotLabel}
+									title={dotLabel}
+									data-testid="device-status"
+									data-status={dotState}
+									class="size-2 shrink-0 rounded-full {dotState === 'expired' ||
+									dotState === 'failed'
+										? 'bg-red-500'
+										: dotState === 'starting'
+											? 'animate-pulse bg-amber-500'
+											: dotState === 'online'
+												? 'bg-green-500'
+												: 'border border-gray-400 dark:border-gray-500'}"
+								></span>
+								<span class="min-w-0 flex-1 truncate">{device.name}</span>
+								{#if offline}
+									<span
+										class="shrink-0 text-[11px] font-normal text-gray-500 dark:text-gray-400"
+										data-testid="offline-since"
+										>{offlineAge
+											? m["code.nav.offline_since"]({ age: offlineAge })
+											: m["code.nav.offline"]()}</span
+									>
+								{/if}
+							</a>
+						{/if}
+						{#if device.status === "paired" && !isDead && !cloudEnv}
+							<DeviceRunMode {device} />
+						{/if}
+						{#if device.status === "pending"}
+							<!-- The fresh human approval review C2 calls for: a
 						     machine that connected with a valid bearer waits
 						     here until Confirm, and nothing is forwarded to
 						     it before that click. These two stay on the row:
 						     they are the whole point of a pending machine. -->
-						<span class="{s.PILL} {s.PILL_TONES.warn}">
-							{m["code.nav.pending"]()}
-						</span>
-						<button
-							type="button"
-							class="flex size-6 shrink-0 items-center justify-center rounded-lg text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30"
-							title={m["code.nav.confirm_title"]()}
-							aria-label={m["code.nav.confirm_title"]()}
-							onclick={() => void handleConfirm(device.id)}
-						>
-							<IconCheck class="size-3.5" />
-						</button>
-						<button
-							type="button"
-							class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
-							title={m["code.nav.reject_title"]()}
-							aria-label={m["code.nav.reject_title"]()}
-							onclick={() => (confirmRequest = { kind: "device", device })}
-						>
-							<IconClose class="size-3.5" />
-						</button>
-					{:else if isDead}
-						<!-- A revoked-by-the-gateway row is a tombstone (never
+							<span class="{s.PILL} {s.PILL_TONES.warn}">
+								{m["code.nav.pending"]()}
+							</span>
+							<button
+								type="button"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30"
+								title={m["code.nav.confirm_title"]()}
+								aria-label={m["code.nav.confirm_title"]()}
+								onclick={() => void handleConfirm(device.id)}
+							>
+								<IconCheck class="size-3.5" />
+							</button>
+							<button
+								type="button"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
+								title={m["code.nav.reject_title"]()}
+								aria-label={m["code.nav.reject_title"]()}
+								onclick={() => (confirmRequest = { kind: "device", device })}
+							>
+								<IconClose class="size-3.5" />
+							</button>
+						{:else if isDead}
+							<!-- A revoked-by-the-gateway row is a tombstone (never
 						     reconnects under this machineId): no "Add workspace",
 						     nothing to pair — the re-enroll banner below, and
 						     removal from the list, which is its menu's only item. -->
-						<span class="{s.PILL} {s.PILL_TONES.bad}">
-							{m["code.nav.revoked"]()}
-						</span>
-						<RowMenu
-							open={menuOpen(deviceMenu)}
-							onOpenChange={setMenuOpen(deviceMenu)}
-							label={m["code.nav.machine_settings"]()}
-						>
-							<DropdownMenu.Item
-								class={MENU_ITEM_DANGER}
-								onSelect={() => (confirmRequest = { kind: "device", device })}
-							>
-								<IconTrash class="size-4 opacity-90 dark:opacity-80" />
-								{m["code.nav.remove"]()}
-							</DropdownMenu.Item>
-						</RowMenu>
-					{:else}
-						{#if device.cloudEnvironmentId}
-							<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="cloud-badge">
-								{m["code.cloud.badge"]()}
+							<span class="{s.PILL} {s.PILL_TONES.bad}">
+								{m["code.nav.revoked"]()}
 							</span>
-						{/if}
-						{#if expired}
-							<span class="{s.PILL} {s.PILL_TONES.bad}" title={m["code.nav.credential_title"]()}>
-								{m["code.nav.credential_expired"]()}
-							</span>
-						{/if}
-						{#if !deviceExpanded && deviceCounts[device.id] !== undefined}
-							<!-- The last-known count (`deviceCounts`, persisted
-							     alongside the collapse state): a device collapsed
-							     before it was ever expanded this session has none
-							     yet, rather than fetching its subtree just to fill
-							     a badge nobody asked to see (1b's lazy loading). -->
-							<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="device-collapsed-count">
-								{m["code.nav.workspace_count"]({ count: deviceCounts[device.id] })}
-							</span>
-						{/if}
-						<!-- A shortcut on a pointer that hovers (also in the menu,
-						     which is all a touch screen shows). -->
-						<button
-							class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
-							title={m["code.nav.add_workspace_title"]()}
-							aria-label={m["code.nav.add_workspace_title"]()}
-							disabled={!online}
-							onclick={() => (workspaceDialogFor = device.id)}
-						>
-							<IconAdd class="size-3.5" />
-						</button>
-						<!-- Every action of the machine, the removal last. The row
-						     itself is a link to the machine's page. -->
-						<RowMenu
-							open={menuOpen(deviceMenu)}
-							onOpenChange={setMenuOpen(deviceMenu)}
-							label={m["code.nav.machine_settings"]()}
-						>
-							<DropdownMenu.Item
-								class={MENU_ITEM}
-								disabled={!online}
-								onSelect={() => (workspaceDialogFor = device.id)}
+							<RowMenu
+								open={menuOpen(deviceMenu)}
+								onOpenChange={setMenuOpen(deviceMenu)}
+								label={m["code.nav.machine_settings"]()}
 							>
-								<IconAdd class="size-4 opacity-90 dark:opacity-80" />
-								{m["code.nav.add_workspace"]()}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (profilesFor = device)}>
-								<IconUsers class="size-4 opacity-90 dark:opacity-80" />
-								{m["code.nav.profiles"]()}
-							</DropdownMenu.Item>
-							<!-- ADR 0107: this machine's asks never go to the decision-model reviewer. -->
-							<DropdownMenu.CheckboxItem
-								class={MENU_ITEM}
-								checked={device.neverReview === true}
-								title={m["code.auto.device.never_review_detail"]()}
-								data-testid="never-review"
-								onCheckedChange={(value) => void toggleNeverReview(device.id, value)}
-							>
-								<IconSecurity class="size-4 opacity-90 dark:opacity-80" />
-								<span class="min-w-0 flex-1">{m["code.auto.device.never_review"]()}</span>
-								{#if device.neverReview}<IconCheck class="size-4" />{/if}
-							</DropdownMenu.CheckboxItem>
-							<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
-							{#if cloudEnv}
-								<!-- A cloud environment: its own lifecycle. Delete replaces Remove (it
-								     removes the machine and the environment together). -->
-								{#if cloudEnv.state === "stopped"}
-									<DropdownMenu.Item
-										class={MENU_ITEM}
-										disabled={!!cloudBusy || cloudEnv.note !== null}
-										data-testid="cloud-menu-start"
-										onSelect={() => void startCloud(cloudEnv.id)}
-									>
-										<IconPlay class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.cloud.start"]()}
-									</DropdownMenu.Item>
-								{:else}
-									<DropdownMenu.Item
-										class={MENU_ITEM}
-										disabled={!!cloudBusy || cloudEnv.creating}
-										title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
-										data-testid="cloud-menu-stop"
-										onSelect={() => void stopCloud(cloudEnv.id)}
-									>
-										<IconStop class="size-4 opacity-90 dark:opacity-80" />
-										{m["code.cloud.stop"]()}
-									</DropdownMenu.Item>
-								{/if}
-								<DropdownMenu.Item
-									class={MENU_ITEM}
-									data-testid="cloud-menu-rename"
-									onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "rename" })}
-								>
-									<IconEdit class="size-4 opacity-90 dark:opacity-80" />
-									{m["code.cloud.rename"]()}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item
-									class={MENU_ITEM_DANGER}
-									disabled={!!cloudBusy || cloudEnv.creating}
-									title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
-									data-testid="cloud-menu-delete"
-									onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
-								>
-									<IconTrash class="size-4 opacity-90 dark:opacity-80" />
-									{m["code.cloud.delete"]()}
-								</DropdownMenu.Item>
-							{:else}
 								<DropdownMenu.Item
 									class={MENU_ITEM_DANGER}
 									onSelect={() => (confirmRequest = { kind: "device", device })}
@@ -908,56 +807,182 @@
 									<IconTrash class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.remove"]()}
 								</DropdownMenu.Item>
+							</RowMenu>
+						{:else}
+							{#if device.cloudEnvironmentId}
+								<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="cloud-badge">
+									{m["code.cloud.badge"]()}
+								</span>
 							{/if}
-						</RowMenu>
+							{#if expired}
+								<span class="{s.PILL} {s.PILL_TONES.bad}" title={m["code.nav.credential_title"]()}>
+									{m["code.nav.credential_expired"]()}
+								</span>
+							{/if}
+							{#if !deviceExpanded && deviceCounts[device.id] !== undefined}
+								<!-- The last-known count (`deviceCounts`, persisted
+							     alongside the collapse state): a device collapsed
+							     before it was ever expanded this session has none
+							     yet, rather than fetching its subtree just to fill
+							     a badge nobody asked to see (1b's lazy loading). -->
+								<span class="{s.PILL} {s.PILL_TONES.neutral}" data-testid="device-collapsed-count">
+									{m["code.nav.workspace_count"]({ count: deviceCounts[device.id] })}
+								</span>
+							{/if}
+							<!-- A shortcut on a pointer that hovers (also in the menu,
+						     which is all a touch screen shows). -->
+							<button
+								class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
+								title={m["code.nav.add_workspace_title"]()}
+								aria-label={m["code.nav.add_workspace_title"]()}
+								disabled={!online}
+								onclick={() => (workspaceDialogFor = device.id)}
+							>
+								<IconAdd class="size-3.5" />
+							</button>
+							<!-- Every action of the machine, the removal last. The row
+						     itself is a link to the machine's page. -->
+							<RowMenu
+								open={menuOpen(deviceMenu)}
+								onOpenChange={setMenuOpen(deviceMenu)}
+								label={m["code.nav.machine_settings"]()}
+							>
+								<DropdownMenu.Item
+									class={MENU_ITEM}
+									disabled={!online}
+									onSelect={() => (workspaceDialogFor = device.id)}
+								>
+									<IconAdd class="size-4 opacity-90 dark:opacity-80" />
+									{m["code.nav.add_workspace"]()}
+								</DropdownMenu.Item>
+								<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (profilesFor = device)}>
+									<IconUsers class="size-4 opacity-90 dark:opacity-80" />
+									{m["code.nav.profiles"]()}
+								</DropdownMenu.Item>
+								{#if !cloudEnv && knownRunMode(device.agentRunMode)}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										data-testid="run-mode-details"
+										onSelect={() => (runModeFor = device)}
+									>
+										<IconInfo class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.nav.run_mode_details"]()}
+									</DropdownMenu.Item>
+								{/if}
+								<!-- ADR 0107: this machine's asks never go to the decision-model reviewer. -->
+								<DropdownMenu.CheckboxItem
+									class={MENU_ITEM}
+									checked={device.neverReview === true}
+									title={m["code.auto.device.never_review_detail"]()}
+									data-testid="never-review"
+									onCheckedChange={(value) => void toggleNeverReview(device.id, value)}
+								>
+									<IconSecurity class="size-4 opacity-90 dark:opacity-80" />
+									<span class="min-w-0 flex-1">{m["code.auto.device.never_review"]()}</span>
+									{#if device.neverReview}<IconCheck class="size-4" />{/if}
+								</DropdownMenu.CheckboxItem>
+								<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
+								{#if cloudEnv}
+									<!-- A cloud environment: its own lifecycle. Delete replaces Remove (it
+								     removes the machine and the environment together). -->
+									{#if cloudEnv.state === "stopped"}
+										<DropdownMenu.Item
+											class={MENU_ITEM}
+											disabled={!!cloudBusy || cloudEnv.note !== null}
+											data-testid="cloud-menu-start"
+											onSelect={() => void startCloud(cloudEnv.id)}
+										>
+											<IconPlay class="size-4 opacity-90 dark:opacity-80" />
+											{m["code.cloud.start"]()}
+										</DropdownMenu.Item>
+									{:else}
+										<DropdownMenu.Item
+											class={MENU_ITEM}
+											disabled={!!cloudBusy || cloudEnv.creating}
+											title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
+											data-testid="cloud-menu-stop"
+											onSelect={() => void stopCloud(cloudEnv.id)}
+										>
+											<IconStop class="size-4 opacity-90 dark:opacity-80" />
+											{m["code.cloud.stop"]()}
+										</DropdownMenu.Item>
+									{/if}
+									<DropdownMenu.Item
+										class={MENU_ITEM}
+										data-testid="cloud-menu-rename"
+										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "rename" })}
+									>
+										<IconEdit class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.cloud.rename"]()}
+									</DropdownMenu.Item>
+									<DropdownMenu.Item
+										class={MENU_ITEM_DANGER}
+										disabled={!!cloudBusy || cloudEnv.creating}
+										title={cloudEnv.creating ? m["code.cloud.busy_reason"]() : undefined}
+										data-testid="cloud-menu-delete"
+										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
+									>
+										<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.cloud.delete"]()}
+									</DropdownMenu.Item>
+								{:else}
+									<DropdownMenu.Item
+										class={MENU_ITEM_DANGER}
+										onSelect={() => (confirmRequest = { kind: "device", device })}
+									>
+										<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+										{m["code.nav.remove"]()}
+									</DropdownMenu.Item>
+								{/if}
+							</RowMenu>
+						{/if}
+					</div>
+					{#if cloudEnv}
+						<CloudEnvironmentStatus env={cloudEnv} />
+						{#if cloudPanel?.id === cloudEnv.id}
+							<CloudEnvironmentPanels
+								env={cloudEnv}
+								kind={cloudPanel.kind}
+								onclose={() => (cloudPanel = null)}
+							/>
+						{/if}
+					{/if}
+					{#if device.reenroll}
+						<div
+							class="mb-1.5 ml-7 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+						>
+							<p class="mb-1.5 flex items-center gap-1.5 font-medium">
+								<IconWarning class="size-3.5 shrink-0" />
+								{device.reenroll === "revoked"
+									? m["code.nav.reenroll_revoked"]()
+									: m["code.nav.reenroll_idp"]()}
+							</p>
+							<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
+								<pre
+									class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{reenrollCommand}</pre>
+								<CopyToClipBoardBtn
+									classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
+									value={reenrollCommand}
+								/>
+							</div>
+						</div>
+					{/if}
+					{#if device.status === "paired" && !isDead}
+						{#if cloudEnv}
+							<!-- Not the install-it-yourself cards: its galopin is the hosted image's. -->
+							<CloudEnvironmentUpdate env={cloudEnv} agentVersion={device.agentVersion} />
+						{:else}
+							<DeviceUpgrade {device} origin={publicConfig.origin} />
+						{/if}
 					{/if}
 				</div>
-				{#if cloudEnv}
-					<CloudEnvironmentStatus env={cloudEnv} />
-					{#if cloudPanel?.id === cloudEnv.id}
-						<CloudEnvironmentPanels
-							env={cloudEnv}
-							kind={cloudPanel.kind}
-							onclose={() => (cloudPanel = null)}
-						/>
-					{/if}
-				{/if}
-				{#if device.reenroll}
-					<div
-						class="mb-1.5 ml-7 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
-					>
-						<p class="mb-1.5 flex items-center gap-1.5 font-medium">
-							<IconWarning class="size-3.5 shrink-0" />
-							{device.reenroll === "revoked"
-								? m["code.nav.reenroll_revoked"]()
-								: m["code.nav.reenroll_idp"]()}
-						</p>
-						<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
-							<pre
-								class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{reenrollCommand}</pre>
-							<CopyToClipBoardBtn
-								classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
-								value={reenrollCommand}
-							/>
-						</div>
-					</div>
-				{/if}
-				{#if device.status === "paired" && !isDead}
-					{#if cloudEnv}
-						<!-- Not the install-it-yourself cards: its galopin is the hosted image's. -->
-						<CloudEnvironmentUpdate env={cloudEnv} agentVersion={device.agentVersion} />
-					{:else}
-						<DeviceRunMode {device} />
-						<DeviceUpgrade {device} origin={publicConfig.origin} />
-					{/if}
-				{/if}
 				{#if device.status === "paired" && !isDead && deviceExpanded}
 					<!-- No gutter here: the machine row is the group's heading and
 					     its workspaces start at the left edge, so the guide that
 					     used to run under it (the ProjectsBranch idiom: nesting
 					     drawn, not padded) has nothing left to mark. The vertical
 					     space between machines, above, keeps the groups apart. -->
-					<div data-testid="device-rail">
+					<div class="pt-1 pb-2" data-testid="device-rail">
 						{#if device.online === false || (tree?.off && tree.workspaces.length === 0)}
 							<!-- Offline renders as a plain label, never a spinner (X4):
 						     an unreachable machine is never even asked for its
@@ -1509,6 +1534,9 @@
 	{/if}
 {/if}
 
+{#if runModeFor}
+	<DeviceRunModeDialog device={runModeFor} onclose={() => (runModeFor = null)} />
+{/if}
 {#if profilesFor}
 	<MachineProfilesDialog device={profilesFor} onclose={() => (profilesFor = null)} />
 {/if}
