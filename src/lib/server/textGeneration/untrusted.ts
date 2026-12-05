@@ -34,6 +34,8 @@ export const EXTERNAL_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
 	"doc_outline",
 	// A file sent to the document reader: its text is whatever the document says.
 	"doc_extract",
+	// A recording's transcript: whatever was said in it.
+	"transcribe",
 	// What an agent session wrote from repository content (ADR 0106): a session
 	// title is written by the agent too, so the list is outside content like a read.
 	"agent_sessions",
