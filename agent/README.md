@@ -430,6 +430,15 @@ PATH` may only remove from it.
   `.git` and the machine's deny list are refused); html, svg, markdown and csv
   up to 2 MiB, images up to 8 MiB; never a card on any mode (it changes
   nothing). PROTOCOL.md "Presented files".
+- **`transcribe {path, language?, model?, offset?}`** and **`extract_document {path,
+pages?, model?, offset?}`** (installed with the agent tools; capability
+  `gatewayTools`): send one file of the workspace to the gateway (`POST
+/v1/audio/transcriptions`, `POST /v1/ocr`) with the shim's own credential, billing
+  group and usage tag, and return text, at most 40 KB a call (`offset` for the
+  rest). Documents 30 MB, recordings 25 MB, 10 calls a minute. The `tools` class: Plan
+  refuses, Ask a card naming the file, Allow runs, Auto per its map; a `.env` or
+  credential file (or a link to one) is refused on every mode. PROTOCOL.md "Gateway
+  tools".
 - **Schedule tools** (installed with the agent tools): `schedule_list`,
   `schedule_create`, `schedule_update` and `schedule_delete` let a session's
   model manage its owner's scheduled actions on this machine, through Cerea

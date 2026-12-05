@@ -200,6 +200,8 @@ func (b *Backend) Capabilities() backend.Capabilities {
 		ScheduleTools: b.toolsEnabled(),
 		// show_user is installed with the others.
 		ShowUser: b.toolsEnabled(),
+		// transcribe and extract_document are installed with the others.
+		GatewayTools: b.toolsEnabled(),
 		// 2.x's message list pages by cursor (before a message, newest first).
 		HistoryPaging: true,
 		// 2.x serves commands (GET /api/command, POST .../command).
