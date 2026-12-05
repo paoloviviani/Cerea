@@ -111,6 +111,8 @@ func TestWordsWithoutLimits(t *testing.T) {
 		{"plan env read rejected", State{Mode: permrules.Deny}, classRequests[ClassSecrets], Reject},
 		{"plan plan-file", State{Mode: permrules.Deny}, Request{Key: "edit", Patterns: []string{".opencode/plans/x.md"}, Workspace: ws}, Once},
 		{"todo", State{}, Request{Key: "todowrite", Workspace: ws}, Once},
+		{"todo on plan", State{Mode: permrules.Deny}, Request{Key: "todowrite", Workspace: ws}, Once},
+		{"todo on auto", autoAll(), Request{Key: "todowrite", Workspace: ws}, Once},
 		{"task", State{}, classRequests[ClassAgents], Once},
 	} {
 		if got := Decide(p, tc.s, tc.r); got.Verdict != tc.want {

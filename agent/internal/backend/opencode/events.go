@@ -353,7 +353,13 @@ func (b *Backend) translateEvent(directory, typ string, props map[string]any) []
 		}
 		part := b.mapPart(sid, partMap)
 		b.trackEdit(directory, sid, part)
-		return []backend.BackendEvent{wrap(sid, backend.Event{Kind: backend.EventPart, Part: &part})}
+		evs := []backend.BackendEvent{wrap(sid, backend.Event{Kind: backend.EventPart, Part: &part})}
+		// opencode 2 has no todo.updated: the list is whatever the latest
+		// todowrite call says (its input holds the whole list).
+		if todos, ok := todosFromPart(part); ok {
+			evs = append(evs, wrap(sid, backend.Event{Kind: backend.EventTodo, Todos: todos}))
+		}
+		return evs
 
 	case "message.part.delta":
 		return []backend.BackendEvent{wrap(sessionID, backend.Event{

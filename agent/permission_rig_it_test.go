@@ -77,6 +77,8 @@ type permRigOpts struct {
 	// preStart runs before opencode starts, with the rig's scratch root (its
 	// config home is <root>/config).
 	preStart func(root string)
+	// env is extra environment for opencode (a feature flag under test).
+	env []string
 }
 
 func newPermRig(t *testing.T, o permRigOpts) *permRig {
@@ -124,6 +126,7 @@ func newPermRig(t *testing.T, o permRigOpts) *permRig {
 		"HOME=" + dirs["home"], "XDG_CONFIG_HOME=" + dirs["config"], "XDG_DATA_HOME=" + dirs["data"],
 		"XDG_CACHE_HOME=" + dirs["cache"], "TMPDIR=" + itTmpDir(t), "PATH=" + os.Getenv("PATH"),
 	}
+	env = append(env, o.env...)
 	pol := policy.Default()
 	pol.Permission = o.perm
 	r.policyArg = filepath.Join(r.stateDir, policyFileName)
