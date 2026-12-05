@@ -19,6 +19,11 @@
  *   is gone. Deleting the project removes them; this backstops a delete that
  *   died halfway.
  *
+ * - a **`tool:<id>`** key (a Tools history entry's file and results) whose
+ *   entry is gone; and the entries whose owner (the user) is gone, with their
+ *   files. Deleting the entry or the account removes them; this backstops a
+ *   delete that died halfway.
+ *
  * Anything else is left alone: a tag that is none of these is somebody
  * else's, and a wrong guess deletes it.
  *
@@ -34,6 +39,7 @@ import { legacyShares } from "$lib/server/legacyShares";
 import { logger } from "$lib/server/logger";
 import { parseCodeAttachmentKey } from "$lib/server/codeAttachments";
 import { parseProjectOwnerKey } from "$lib/server/projectDocuments";
+import { deleteToolRunsById, parseToolRunOwnerKey } from "$lib/server/tools/runs";
 import { sweepOrphanPreviews } from "$lib/server/office/previewStore";
 import { deleteConversationAttachments } from "./deleteConversationAttachments";
 
@@ -116,6 +122,19 @@ async function deadTags(tags: string[]): Promise<string[]> {
 		).map((row) => row._id.toString())
 	);
 	dead.push(...projectKeys.filter((entry) => !liveProjects.has(entry.id)).map((e) => e.tag));
+
+	const toolKeys = tags
+		.map((tag) => ({ tag, id: parseToolRunOwnerKey(tag) }))
+		.filter((entry): entry is { tag: string; id: string } => entry.id !== null);
+	const liveToolRuns = new Set(
+		(
+			await collections.toolRuns
+				.find({ _id: { $in: toolKeys.map((entry) => new ObjectId(entry.id)) } })
+				.project<{ _id: ObjectId }>({ _id: 1 })
+				.toArray()
+		).map((row) => row._id.toString())
+	);
+	dead.push(...toolKeys.filter((entry) => !liveToolRuns.has(entry.id)).map((e) => e.tag));
 	return dead;
 }
 
@@ -146,6 +165,53 @@ async function sweepOrphanShares(): Promise<number> {
 	return removed;
 }
 
+/** Tools history entries whose user is gone: the row and its files go. */
+async function sweepOrphanToolRuns(cutoff: Date): Promise<number> {
+	let removed = 0;
+	const owners = (await collections.toolRuns.distinct("userId", {
+		createdAt: { $lt: cutoff },
+	})) as ObjectId[];
+	for (const batch of batches(owners)) {
+		const live = new Set(
+			(
+				await collections.users
+					.find({ _id: { $in: batch } })
+					.project<{ _id: ObjectId }>({ _id: 1 })
+					.toArray()
+			).map((row) => row._id.toString())
+		);
+		const gone = batch.filter((id) => !live.has(id.toString()));
+		if (gone.length === 0) continue;
+		const ids = (
+			await collections.toolRuns
+				.find({ userId: { $in: gone }, createdAt: { $lt: cutoff } })
+				.project<{ _id: ObjectId }>({ _id: 1 })
+				.toArray()
+		).map((row) => row._id);
+		removed += await deleteToolRunsById(ids);
+	}
+	return removed;
+}
+
+/**
+ * The owner-scoped transcript cache the first Tools release kept (`metadata.toolsOwner`) is gone:
+ * Tools entries own their results now. Anything left of it was only a cache and is removed.
+ */
+async function sweepLegacyToolsCache(): Promise<number> {
+	let removed = 0;
+	for (const file of await collections.blobStore.find("files", {
+		"metadata.toolsOwner": { $exists: true },
+	})) {
+		try {
+			await collections.blobStore.delete("files", file.id);
+			removed++;
+		} catch (err) {
+			logger.warn({ err, fileId: file.id.toString() }, "legacy_tools_cache_delete_failed");
+		}
+	}
+	return removed;
+}
+
 /** One pass. Throws only on a database failure; the caller logs and moves on. */
 export async function sweepOrphanAttachments(now = new Date()): Promise<OrphanAttachmentCounts> {
 	const counts: OrphanAttachmentCounts = { files: 0, shares: 0, previews: 0, objects: 0 };
@@ -154,6 +220,9 @@ export async function sweepOrphanAttachments(now = new Date()): Promise<OrphanAt
 	counts.shares = await sweepOrphanShares();
 
 	const cutoff = new Date(now.getTime() - ATTACHMENT_GRACE_MS);
+	// Entries without an owner first, so their files are not counted again as dead tags below.
+	await sweepOrphanToolRuns(cutoff);
+	counts.files += await sweepLegacyToolsCache();
 	const tags = (await collections.blobStore.distinct("files", "metadata.conversation", {
 		"metadata.conversation": { $type: "string" },
 		uploadDate: { $lt: cutoff },

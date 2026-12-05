@@ -100,6 +100,7 @@ export async function cleanupTestData() {
 	await Promise.all([
 		collections.conversations.deleteMany({}),
 		collections.conversationStats.deleteMany({}),
+		collections.toolRuns.deleteMany({}),
 		collections.abortedGenerations.deleteMany({}),
 		collections.users.deleteMany({}),
 		collections.sessions.deleteMany({}),

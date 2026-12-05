@@ -1,6 +1,8 @@
 <!--
 	Tools → Transcription: upload a recording, get its transcript to copy or download as .txt.
 
+	Each run is kept as an entry of the user's history ("Recent", `ToolRecent.svelte`) until they
+	delete it, like a chat's attachments; an entry can be opened and run again without uploading.
 	Calls `POST /api/v2/tools/transcribe`, which is the chat's `transcribe` helper as the user:
 	billed, routed and access-checked like any call. Hidden behind an explanation when no model is
 	set up; a model picker appears when the user may use more than one. The gateway returns text,
@@ -11,6 +13,7 @@
 	import { formatNumber } from "$lib/i18n/format";
 	import { getLocale } from "$lib/paraglide/runtime";
 	import * as s from "$lib/components/overlay/styles";
+	import type { ToolRunOptions, ToolRunView } from "$lib/types/ToolRun";
 	import ToolRunner, { type RunnerResult } from "./ToolRunner.svelte";
 
 	interface Props {
@@ -21,6 +24,7 @@
 			default: string | null;
 			maxBytes: number;
 		};
+		history: { runs: ToolRunView[]; hasMore: boolean };
 	}
 
 	interface Transcript {
@@ -32,7 +36,7 @@
 		durationSeconds?: number;
 	}
 
-	let { status }: Props = $props();
+	let { status, history }: Props = $props();
 
 	// The audio the picker offers: the types the helper takes, as MIME classes plus the extensions
 	// a phone sometimes leaves untyped.
@@ -82,6 +86,15 @@
 		)
 	);
 
+	function restore(options: ToolRunOptions) {
+		language = options.language;
+		// The default shows as the empty choice, whatever model it resolved to when it ran.
+		model =
+			status.models.includes(options.model) && options.model !== status.default
+				? options.model
+				: "";
+	}
+
 	function duration(seconds: number): string {
 		const total = Math.round(seconds);
 		const h = Math.floor(total / 3600);
@@ -112,6 +125,9 @@
 		</p>
 		<ToolRunner
 			id="transcription"
+			tool="transcription"
+			{history}
+			{restore}
 			endpoint="transcribe"
 			accept={ACCEPT}
 			maxBytes={status.maxBytes}
@@ -169,11 +185,7 @@
 						>{/if}
 					<span>{m["tools.transcription.meta_model"]({ model: result.model })}</span>
 				</p>
-				{#if result.cached}<p data-testid="transcription-cached">
-						{m["tools.transcription.cached"]()}
-					</p>{/if}
 			{/snippet}
 		</ToolRunner>
-		<p class={s.NOTICE} data-testid="transcription-stored">{m["tools.transcription.stored"]()}</p>
 	{/if}
 </div>

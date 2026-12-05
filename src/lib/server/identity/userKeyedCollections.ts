@@ -60,6 +60,7 @@ import { deleteAttachmentsByPrefix } from "$lib/server/files/attachmentStore";
 import { deleteProjectDocuments } from "$lib/server/projectDocuments";
 import { releasePreviewOwners, releasePreviewOwnerStrings } from "$lib/server/office/previewStore";
 import { legacyShares } from "$lib/server/legacyShares";
+import { toolRunOwnerKey } from "$lib/server/tools/runs";
 
 export type MergeRuleKind =
 	| "reassign"
@@ -329,6 +330,15 @@ async function legacyShareIds(userId: ObjectId): Promise<string[]> {
 	return rows.map((r) => String(r._id));
 }
 
+/** The owner tags (`tool:<id>`) of a user's Tools history entries. */
+async function toolRunTags(userId: ObjectId): Promise<string[]> {
+	const rows = await collections.toolRuns
+		.find({ userId })
+		.project<{ _id: ObjectId }>({ _id: 1 })
+		.toArray();
+	return rows.map((row) => toolRunOwnerKey(row._id));
+}
+
 export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 	// GridFS entries first, in every case where they resolve ownership
 	// through a collection whose own entry (below) deletes the rows they
@@ -388,16 +398,29 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 			collections.blobStore.count("files", { "metadata.owner": userId.toString() }),
 	},
 	{
-		name: "bucket:toolsTranscripts",
-		owner: "metadata.toolsOwner (a stringified userId, direct)",
-		mergeRule: "delete-stray",
+		name: "bucket:toolRunFiles",
+		owner: "toolRuns.userId (via metadata.conversation = tool:<run id>)",
+		mergeRule: "follows-conversation",
 		eraseRule: "custom",
-		// A cache entry's name carries the owner id, so moving it to the target would leave an entry
-		// nothing looks up. It is a disposable cache: the stray's entries are dropped.
-		merge: async (stray) => eraseBucketMatching({ "metadata.toolsOwner": stray.toString() }),
-		erase: async (userId) => eraseBucketMatching({ "metadata.toolsOwner": userId.toString() }),
-		count: async (userId) =>
-			collections.blobStore.count("files", { "metadata.toolsOwner": userId.toString() }),
+		// Files are tagged by the entry's id, which a merge never changes: the `toolRuns` entry's own
+		// `userId` reassignment (below) is the whole move.
+		merge: async () => 0,
+		// Before `toolRuns` deletes the rows this reads to find them, as the conversation files do.
+		erase: async (userId) => {
+			const tags = await toolRunTags(userId);
+			if (tags.length === 0) return 0;
+			const count = await collections.blobStore.count("files", {
+				"metadata.conversation": { $in: tags },
+			});
+			await deleteConversationAttachments(tags);
+			return count;
+		},
+		count: async (userId) => {
+			const tags = await toolRunTags(userId);
+			return tags.length === 0
+				? 0
+				: collections.blobStore.count("files", { "metadata.conversation": { $in: tags } });
+		},
 	},
 	{
 		name: "bucket:codeAttachmentKeys",
@@ -474,6 +497,17 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 				? 0
 				: collections.projectMemories.countDocuments({ projectId: { $in: owned } });
 		},
+	},
+	{
+		name: "toolRuns",
+		owner: "userId",
+		// An entry is the user's, like a conversation: it moves to the surviving account on a merge
+		// (its stored files are keyed by its own id and follow).
+		mergeRule: "reassign",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: (stray, target) => reassignSimple(collections.toolRuns, "userId", stray, target),
+		erase: (userId) => eraseByField(collections.toolRuns, "userId", userId),
 	},
 	{
 		name: "projectDocuments",

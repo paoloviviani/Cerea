@@ -573,10 +573,28 @@ more than one transcription model, a picker appears. Copy the text or download i
 The gateway returns text without timings, so there is no subtitle (`.srt`/`.vtt`) download.
 Recording here is not offered: the message box already has dictation.
 
-**What is stored.** Neither tool keeps your file, and the document tool keeps nothing at all
-once the result is on your screen. The transcription tool remembers the transcript for your
-account, keyed by the file's content, the model and the language, so running the same file
-again is instant and not billed twice; it is deleted with your account.
+**Recent, and what is stored.** Each run of Document extraction or Transcription is kept as
+an entry of your history, under **Recent** in its section, by the same rule as a chat's
+attachments: **kept until you delete it.** An entry owns the file you uploaded and the
+results read from it, stored like a chat's attachments (the same file store and the same size
+limits: 25 MB for a recording, 30 MB for a document). It shows the file name, the date, the
+tool, the size and the model or reader. **Open** shows the result again (copy or download it),
+and puts the stored file back in the form: choose other options (another language, model,
+pages or reader) and **Run again with these options** without uploading the file. The same
+model, language and pages (or reader and pages) answer from the stored result, and nothing is
+sent or billed a second time; other options add a result to the entry (up to 20 per entry).
+A run that fails keeps nothing. The list shows your newest 20 entries; **Show more** loads
+the next 20.
+
+**Delete** removes the entry: the file, every result and anything cached from them, after a
+confirmation, as deleting a chat deletes its attachments. The rest follows the chats too:
+an entry is deleted with your account (erasure removes the rows and the stored files); when
+two accounts are merged, the entries of the merged-away account move to the surviving one; and
+the cleanup that removes the attachments of a deleted chat also removes the files of an entry
+that is gone and the entries of a user who is gone. Chats have no retention setting, so
+entries have none either. Another user never sees your entries: an id that is not yours
+answers as one that does not exist. (The first release of Tools kept only a transcript cache
+per account; it is removed by that cleanup, as it was only a cache.)
 
 ## Scheduled chats
 

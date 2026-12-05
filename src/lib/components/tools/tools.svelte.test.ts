@@ -7,6 +7,7 @@ vi.mock("$lib/utils/fileBlock", async (importOriginal) => ({
 	downloadTextAsFile: download,
 }));
 
+import type { ToolRunView } from "$lib/types/ToolRun";
 import ToolsFrame from "./ToolsFrame.svelte";
 import TranscriptionTool from "./TranscriptionTool.svelte";
 import ExtractionTool from "./ExtractionTool.svelte";
@@ -39,6 +40,28 @@ const reply = (status: number, body: unknown) =>
 	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const file = (name: string, type: string, size = 12) =>
 	new File([new Uint8Array(size)], name, { type });
+
+const noHistory = { runs: [], hasMore: false };
+const entry = (over: Partial<ToolRunView> = {}): ToolRunView => ({
+	id: "a".repeat(24),
+	tool: "transcription" as const,
+	name: "riunione.m4a",
+	mime: "audio/mp4",
+	size: 2 * 1024 * 1024,
+	createdAt: "2026-12-05T10:00:00.000Z",
+	updatedAt: "2026-12-05T10:00:00.000Z",
+	producedBy: "whisper-1",
+	results: [
+		{
+			key: "k1",
+			options: { model: "whisper-1", language: "it", pages: "" },
+			producedBy: "whisper-1",
+			chars: 18,
+			createdAt: "2026-12-05T10:00:00.000Z",
+		},
+	],
+	...over,
+});
 
 const transcription = {
 	available: true,
@@ -105,7 +128,7 @@ describe("Tools frame", () => {
 
 describe("Transcription", () => {
 	function mount(status = transcription) {
-		return renderWithApp(TranscriptionTool, { status }, { page: { data: {} } });
+		return renderWithApp(TranscriptionTool, { status, history: noHistory }, { page: { data: {} } });
 	}
 
 	it("explains itself, with no form, when no model is set up", async () => {
@@ -130,8 +153,8 @@ describe("Transcription", () => {
 		const view = mount();
 		await expect.element(view.getByText(/Up to 25 MB per file/)).toBeVisible();
 		await expect
-			.element(view.getByTestId("transcription-stored"))
-			.toHaveTextContent(/Only the transcript is remembered/);
+			.element(view.getByTestId("transcription-kept"))
+			.toHaveTextContent(/Kept until you delete it, like a chat's attachments/);
 	});
 
 	it("sends the file with the language, shows the transcript, and copies and downloads it", async () => {
@@ -240,7 +263,7 @@ describe("Transcription", () => {
 
 describe("Document extraction", () => {
 	function mount(status = extraction) {
-		return renderWithApp(ExtractionTool, { status }, { page: { data: {} } });
+		return renderWithApp(ExtractionTool, { status, history: noHistory }, { page: { data: {} } });
 	}
 
 	it("explains itself, with no form, when no reader is set up", async () => {
@@ -406,5 +429,253 @@ describe("Document extraction", () => {
 		await expect
 			.element(view.getByTestId("extraction-error"))
 			.toHaveTextContent("A privacy rule refused this document.");
+	});
+});
+
+describe("Recent: the Tools history", () => {
+	const first = entry();
+	const second = entry({ id: "b".repeat(24), name: "intervista.wav", size: 900 });
+	const stored = {
+		run: first,
+		result: {
+			text: "Buongiorno a tutti",
+			model: "whisper-1",
+			language: "it",
+			filename: "riunione.m4a",
+			key: "k1",
+		},
+	};
+
+	function mount(history = { runs: [second, first], hasMore: false }, status = transcription) {
+		return renderWithApp(TranscriptionTool, { status, history }, { page: { data: {} } });
+	}
+
+	it("says plainly what is kept, in both tools, and an empty list says it is empty", async () => {
+		const view = mount({ runs: [], hasMore: false });
+		await expect
+			.element(view.getByTestId("transcription-kept"))
+			.toHaveTextContent("Kept until you delete it, like a chat's attachments.");
+		await expect.element(view.getByTestId("transcription-recent-empty")).toBeVisible();
+		unmountRendered();
+		const docs = renderWithApp(
+			ExtractionTool,
+			{ status: extraction, history: noHistory },
+			{ page: { data: {} } }
+		);
+		await expect
+			.element(docs.getByTestId("extraction-kept"))
+			.toHaveTextContent("Kept until you delete it, like a chat's attachments.");
+	});
+
+	it("lists the entries as given (newest first) with name, size, tool and model", async () => {
+		const view = mount();
+		const items = view.getByTestId("transcription-recent-item").elements();
+		expect(items).toHaveLength(2);
+		expect(items[0].textContent).toContain("intervista.wav");
+		expect(items[0].textContent).toContain("900 B");
+		expect(items[1].textContent).toContain("riunione.m4a");
+		expect(items[1].textContent).toContain("2.0 MB");
+		expect(items[1].textContent).toContain("Transcription");
+		expect(items[1].textContent).toContain("whisper-1");
+	});
+
+	it("opens an entry to show its result again, with the options it ran with", async () => {
+		fetchMock.mockResolvedValue(reply(200, stored));
+		const view = mount();
+		await view.getByTestId("transcription-recent-open").nth(1).click();
+		await expect.element(view.getByTestId("transcription-text")).toHaveTextContent("Buongiorno");
+		expect(fetchMock.mock.calls[0][0]).toBe(`/api/v2/tools/runs/${first.id}`);
+		await expect.element(view.getByTestId("transcription-file")).toHaveTextContent("riunione.m4a");
+		expect((view.getByLabelText("Language").element() as HTMLSelectElement).value).toBe("it");
+		await view.getByTestId("transcription-copy").click();
+		await vi.waitFor(() => expect(written).toEqual(["Buongiorno a tutti"]));
+		await view.getByTestId("transcription-download.txt").click();
+		expect(download).toHaveBeenCalledWith("riunione.txt", "Buongiorno a tutti");
+	});
+
+	it("runs an opened entry again by id, without the file, with the options now chosen", async () => {
+		fetchMock.mockResolvedValueOnce(reply(200, stored));
+		const view = mount();
+		await view.getByTestId("transcription-recent-open").nth(1).click();
+		await expect.element(view.getByTestId("transcription-text")).toBeVisible();
+		await view.getByLabelText("Language").selectOptions("en");
+		fetchMock.mockResolvedValueOnce(
+			reply(200, {
+				text: "Good morning everyone",
+				model: "whisper-1",
+				cached: false,
+				filename: "riunione.m4a",
+				run: { ...first, results: [...first.results, { ...first.results[0], key: "k2" }] },
+			})
+		);
+		await view.getByTestId("transcription-submit").click();
+		await expect
+			.element(view.getByTestId("transcription-text"))
+			.toHaveTextContent("Good morning everyone");
+		const form = (fetchMock.mock.calls[1][1] as RequestInit).body as FormData;
+		expect(form.get("runId")).toBe(first.id);
+		expect(form.has("file")).toBe(false);
+		expect(form.get("language")).toBe("en");
+		// The entry stays one entry, now with two results.
+		expect(view.getByTestId("transcription-recent-item").elements()).toHaveLength(2);
+		await expect.element(view.getByText("2 results")).toBeVisible();
+	});
+
+	it("says when the stored result was reused and nothing was billed", async () => {
+		fetchMock.mockResolvedValueOnce(reply(200, stored));
+		const view = mount();
+		await view.getByTestId("transcription-recent-open").nth(1).click();
+		await expect.element(view.getByTestId("transcription-text")).toBeVisible();
+		fetchMock.mockResolvedValueOnce(
+			reply(200, { ...stored.result, cached: true, run: first, filename: "riunione.m4a" })
+		);
+		await view.getByTestId("transcription-submit").click();
+		await expect.element(view.getByTestId("transcription-cached")).toBeVisible();
+	});
+
+	it("puts a new run at the top of the list and works on its stored file from then on", async () => {
+		const made = entry({
+			id: "c".repeat(24),
+			name: "nuova.wav",
+			createdAt: "2026-12-06T09:00:00.000Z",
+		});
+		fetchMock.mockResolvedValueOnce(
+			reply(200, {
+				text: "ciao",
+				model: "whisper-1",
+				cached: false,
+				filename: "nuova.wav",
+				run: made,
+			})
+		);
+		const view = mount();
+		pick(
+			view.getByTestId("transcription-input").element() as HTMLInputElement,
+			file("nuova.wav", "audio/wav")
+		);
+		await view.getByTestId("transcription-submit").click();
+		await expect.element(view.getByTestId("transcription-text")).toHaveTextContent("ciao");
+		const names = view
+			.getByTestId("transcription-recent-item")
+			.elements()
+			.map((el) => el.textContent ?? "");
+		expect(names).toHaveLength(3);
+		expect(names[0]).toContain("nuova.wav");
+		await expect
+			.element(view.getByTestId("transcription-submit"))
+			.toHaveTextContent("Run again with these options");
+	});
+
+	it("deletes an entry after a confirmation, and clears it from the page if it was open", async () => {
+		fetchMock.mockResolvedValueOnce(reply(200, stored));
+		const view = mount();
+		await view.getByTestId("transcription-recent-open").nth(1).click();
+		await expect.element(view.getByTestId("transcription-text")).toBeVisible();
+
+		await view.getByTestId("transcription-recent-delete").nth(1).click();
+		await expect
+			.element(view.getByTestId("transcription-recent-confirm"))
+			.toHaveTextContent(/file and its results are deleted for good/);
+		// Cancelling deletes nothing.
+		await view.getByTestId("transcription-recent-cancel").click();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		fetchMock.mockResolvedValueOnce(reply(200, { deleted: true }));
+		await view.getByTestId("transcription-recent-delete").nth(1).click();
+		await view.getByTestId("transcription-recent-confirm-delete").click();
+		await vi.waitFor(() =>
+			expect(view.getByTestId("transcription-recent-item").elements()).toHaveLength(1)
+		);
+		const [url, init] = fetchMock.mock.calls[1];
+		expect(url).toBe(`/api/v2/tools/runs/${first.id}`);
+		expect((init as RequestInit).method).toBe("DELETE");
+		expect(view.getByTestId("transcription-result").elements()).toHaveLength(0);
+		await expect
+			.element(view.getByTestId("transcription-file"))
+			.toHaveTextContent("No file chosen");
+	});
+
+	it("says so when a delete does not go through, and keeps the entry", async () => {
+		fetchMock.mockResolvedValueOnce(reply(500, { error: "x" }));
+		const view = mount();
+		await view.getByTestId("transcription-recent-delete").nth(0).click();
+		await view.getByTestId("transcription-recent-confirm-delete").click();
+		await expect
+			.element(view.getByTestId("transcription-recent-error"))
+			.toHaveTextContent(/could not be deleted/);
+		expect(view.getByTestId("transcription-recent-item").elements()).toHaveLength(2);
+	});
+
+	it("caps the list at the page it was given and loads the next one on Show more", async () => {
+		const more = entry({ id: "d".repeat(24), name: "vecchia.wav" });
+		fetchMock.mockResolvedValueOnce(reply(200, { runs: [more], hasMore: false }));
+		const view = mount({ runs: [second, first], hasMore: true });
+		await view.getByTestId("transcription-recent-more").click();
+		await vi.waitFor(() =>
+			expect(view.getByTestId("transcription-recent-item").elements()).toHaveLength(3)
+		);
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			`/api/v2/tools/runs?tool=transcription&before=${first.id}`
+		);
+		expect(view.getByTestId("transcription-recent-more").elements()).toHaveLength(0);
+	});
+
+	it("drops an entry that is already gone when it is opened", async () => {
+		fetchMock.mockResolvedValueOnce(reply(404, { error: "That entry no longer exists." }));
+		const view = mount();
+		await view.getByTestId("transcription-recent-open").nth(0).click();
+		await expect
+			.element(view.getByTestId("transcription-error"))
+			.toHaveTextContent(/no longer exists/);
+		expect(view.getByTestId("transcription-recent-item").elements()).toHaveLength(1);
+	});
+
+	it("opens a document entry and restores its pages and reader", async () => {
+		const doc = entry({
+			id: "e".repeat(24),
+			tool: "extraction" as const,
+			name: "report.pdf",
+			mime: "application/pdf",
+			results: [
+				{
+					key: "k",
+					options: { model: "mistral-ocr", language: "", pages: "2,3" },
+					chars: 3,
+					createdAt: "2026-12-05T10:00:00.000Z",
+				},
+			],
+		});
+		fetchMock.mockResolvedValueOnce(
+			reply(200, {
+				run: doc,
+				result: {
+					text: "# R",
+					pages: 2,
+					mime: "application/pdf",
+					filename: "report.pdf",
+					key: "k",
+				},
+			})
+		);
+		const view = renderWithApp(
+			ExtractionTool,
+			{
+				status: {
+					...extraction,
+					readers: [
+						{ id: "markitdown", local: true },
+						{ id: "mistral-ocr", local: false },
+					],
+				},
+				history: { runs: [doc], hasMore: false },
+			},
+			{ page: { data: {} } }
+		);
+		await view.getByTestId("extraction-recent-open").click();
+		await expect.element(view.getByTestId("extraction-text")).toHaveTextContent("# R");
+		expect((view.getByLabelText("Pages").element() as HTMLInputElement).value).toBe("2,3");
+		expect((view.getByLabelText("Reader").element() as HTMLSelectElement).value).toBe(
+			"mistral-ocr"
+		);
 	});
 });
