@@ -89,6 +89,7 @@ export const CONVERTED = [
 	"src/lib/components/projects",
 	"src/lib/components/settings",
 	"src/lib/components/skills",
+	"src/lib/components/tools",
 	"src/lib/components/workspace",
 	"src/routes/+error.svelte",
 	"src/routes/+layout.svelte",

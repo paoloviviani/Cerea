@@ -1230,7 +1230,7 @@
 															class={MENU_ITEM}
 															onSelect={() =>
 																goto(
-																	`${base}/schedules?kind=agent&new=1&device=${device.id}&ws=${agent.workspaceId}&agent=${agent.id}`
+																	`${base}/tools/schedules?kind=agent&new=1&device=${device.id}&ws=${agent.workspaceId}&agent=${agent.id}`
 																)}
 														>
 															<IconTime class="size-4 opacity-90 dark:opacity-80" />

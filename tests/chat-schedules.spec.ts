@@ -43,18 +43,18 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	const { conversationId, rootMessageId } = await api.createConversation();
 	await api.sendMessage({ conversationId, parentId: rootMessageId, content: "hello there" });
 
-	// The Schedules row is in the foot group now: below the Projects and Chats trees,
+	// The Tools row is in the foot group now: below the Projects and Chats trees,
 	// above Resources, and the same row in both modes.
 	await page.goto(`${E2E_APP_BASE}/`);
 	const nav = page.getByRole("navigation").first();
-	const link = nav.getByTestId("schedules-link");
+	const link = nav.getByTestId("tools-link");
 	await expect(link).toBeVisible();
 	const order = await nav
 		.locator("a")
 		.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
 	const at = (suffix: string) => order.findIndex((h) => h.includes(suffix));
-	expect(at("/schedules")).toBeGreaterThan(at("/projects"));
-	expect(at("/schedules")).toBeLessThan(at("/resources"));
+	expect(at("/tools/schedules")).toBeGreaterThan(at("/projects"));
+	expect(at("/tools/schedules")).toBeLessThan(at("/resources"));
 
 	// The sidebar row's menu offers "Schedule…" and opens the editor on this chat.
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
@@ -65,7 +65,7 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 
 	const editor = page.getByTestId("schedule-editor");
 	await expect(editor).toBeVisible();
-	await expect(page).toHaveURL(/\/schedules\?new=1&conversation=/);
+	await expect(page).toHaveURL(/\/tools\/schedules\?new=1&conversation=/);
 	await expect(editor.getByLabel("Chat", { exact: true })).toHaveValue(conversationId);
 	// A chat schedule has no machine to pick, and says what an unattended run cannot do.
 	await expect(editor.getByLabel("1. Computer")).toHaveCount(0);
@@ -110,7 +110,7 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	expect(toolNames).not.toContain("schedule");
 
 	// The chat reads unread in the sidebar until it is opened.
-	await page.goto(`${E2E_APP_BASE}/schedules`);
+	await page.goto(`${E2E_APP_BASE}/tools/schedules`);
 	await expect(page.getByTestId("unread-dot")).toBeVisible();
 
 	// The history links to the chat, and the answer is there, after the first exchange.
@@ -134,7 +134,7 @@ test("schedule a chat from its menu, run it now, and read the answer in the same
 	await expect(page.getByTestId("unread-dot")).toHaveCount(0);
 
 	// Deleting the schedule removes it; the chat and its answer stay.
-	await page.goto(`${E2E_APP_BASE}/schedules`);
+	await page.goto(`${E2E_APP_BASE}/tools/schedules`);
 	const again = page.getByTestId("schedule-row").filter({ hasText: "Weekly news" });
 	await again.getByRole("button", { name: "Delete" }).click();
 	await page.getByRole("dialog").getByRole("button", { name: "Delete schedule" }).click();

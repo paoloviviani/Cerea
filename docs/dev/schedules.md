@@ -137,7 +137,7 @@ caller's own, paired. Things that bite:
   "for the conversation" button.
 - **Access**: `requireSchedulesAccess` (`schedules/api.ts`) lets every signed-in user in;
   agent schedules also need the /code panel for them (`agents`), and the routes answer 404
-  for the other kind. The page is `/schedules`, the same `SchedulesPanel` as `/code?view=schedules`;
+  for the other kind. The page is `/tools/schedules` (Tools, section Schedules; `/schedules` and `/code?view=schedules` redirect to it), the same `SchedulesPanel`;
   the editor's chat half is in `ScheduleEditor.svelte` (`kind`).
 
 - API: `/api/v2/code/schedules` (+ `/[id]`, `/[id]/run`, `/[id]/runs`, `/preview`).

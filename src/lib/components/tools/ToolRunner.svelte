@@ -1,0 +1,242 @@
+<!--
+	The body both standalone tools share: pick one file, send it, show the text that comes back.
+
+	The tool decides what it asks for (its fields, as a snippet) and what it says about the result
+	(its notes); this component does the rest: the file picker (the phone's own picker, `accept`
+	narrowing it), the size check before anything is uploaded, the request, the busy and error
+	states, and the result with Copy and Download. The result is the server's text as is; a very
+	long one is shown cut (the page would otherwise lay out megabytes) while Copy and Download keep
+	all of it.
+
+	Nothing is stored here: the file lives in this page until it is sent, the text until the user
+	leaves. The tool's own page says what the server keeps.
+-->
+<script lang="ts" module>
+	/** What the API answers: the text and the file's name, and whatever the tool adds. */
+	export interface RunnerResult {
+		text: string;
+		filename: string;
+	}
+</script>
+
+<script lang="ts">
+	import type { Snippet } from "svelte";
+	import { base } from "$app/paths";
+	import { m } from "$lib/paraglide/messages";
+	import { formatNumber } from "$lib/i18n/format";
+	import { downloadTextAsFile, formatFileSize } from "$lib/utils/fileBlock";
+	import * as s from "$lib/components/overlay/styles";
+	import CopyToClipBoardBtn from "$lib/components/CopyToClipBoardBtn.svelte";
+	import CarbonUpload from "~icons/carbon/upload";
+	import CarbonDownload from "~icons/carbon/download";
+	import CarbonCopy from "~icons/carbon/copy";
+
+	interface Props {
+		/** The API route, below `/api/v2/tools/`. */
+		endpoint: "transcribe" | "extract";
+		/** The `accept` of the file input: types and extensions the picker offers. */
+		accept: string;
+		maxBytes: number;
+		submitLabel: string;
+		resultLabel: string;
+		/** `data-testid` prefix. */
+		id: string;
+		/** The extra fields (language, pages, a model...) as a form row. */
+		fields?: Snippet<[{ file: File | null; busy: boolean }]>;
+		/** What to send beside the file: the tool's field values. */
+		values?: () => Record<string, string>;
+		/** What the result says beyond the text (length, reader, a note). */
+		notes?: Snippet<[RunnerResult]>;
+		/** Downloads offered: the extension (with its dot) and the text's media type. */
+		downloads: { ext: string; type: string }[];
+		/** The name of the downloaded file from the uploaded file's. */
+		downloadName?: (filename: string, ext: string) => string;
+	}
+
+	let {
+		endpoint,
+		accept,
+		maxBytes,
+		submitLabel,
+		resultLabel,
+		id,
+		fields,
+		values,
+		notes,
+		downloads,
+		downloadName = (filename, ext) => `${filename.replace(/\.[^./\\]*$/, "") || "result"}${ext}`,
+	}: Props = $props();
+
+	/** The longest text drawn in the page; Copy and Download always take the whole of it. */
+	const SHOWN_CHARS = 200_000;
+
+	let input = $state<HTMLInputElement>();
+	let file = $state<File | null>(null);
+	let busy = $state(false);
+	let failure = $state<string | null>(null);
+	let result = $state<RunnerResult | null>(null);
+	let controller: AbortController | undefined;
+
+	const limitMb = $derived(Math.floor(maxBytes / 1024 / 1024));
+	const shown = $derived(result ? result.text.slice(0, SHOWN_CHARS) : "");
+	const cut = $derived(result !== null && result.text.length > SHOWN_CHARS);
+
+	function picked(event: Event) {
+		const chosen = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+		result = null;
+		failure = null;
+		if (chosen && chosen.size > maxBytes) {
+			file = null;
+			failure = m["tools.runner.too_large"]({
+				name: chosen.name,
+				size: formatFileSize(chosen.size),
+				limit: formatNumber(limitMb),
+			});
+			if (input) input.value = "";
+			return;
+		}
+		file = chosen;
+	}
+
+	async function run(event: SubmitEvent) {
+		event.preventDefault();
+		if (!file || busy) return;
+		busy = true;
+		failure = null;
+		result = null;
+		controller = new AbortController();
+		const form = new FormData();
+		form.set("file", file);
+		for (const [key, value] of Object.entries(values?.() ?? {})) {
+			if (value) form.set(key, value);
+		}
+		try {
+			const response = await fetch(`${base}/api/v2/tools/${endpoint}`, {
+				method: "POST",
+				body: form,
+				signal: controller.signal,
+			});
+			const body = (await response.json().catch(() => null)) as
+				(RunnerResult & { error?: string }) | { error?: string } | null;
+			if (!response.ok || !body || typeof (body as RunnerResult).text !== "string") {
+				failure = (body && "error" in body && body.error) || m["tools.runner.network"]();
+			} else {
+				result = body as RunnerResult;
+			}
+		} catch (err) {
+			if ((err as Error).name !== "AbortError") failure = m["tools.runner.network"]();
+		} finally {
+			busy = false;
+		}
+	}
+
+	function clear() {
+		controller?.abort();
+		file = null;
+		result = null;
+		failure = null;
+		if (input) input.value = "";
+	}
+</script>
+
+<form class="flex flex-col gap-4" onsubmit={run} data-testid="{id}-form">
+	<div class="flex flex-col gap-2">
+		<div class="flex flex-wrap items-center gap-2">
+			<button
+				type="button"
+				class={s.SECONDARY}
+				disabled={busy}
+				onclick={() => input?.click()}
+				data-testid="{id}-choose"
+			>
+				<CarbonUpload class="size-4" />
+				{file ? m["tools.runner.change"]() : m["tools.runner.choose"]()}
+			</button>
+			<span
+				class="min-w-0 flex-1 truncate text-sm text-ink-muted"
+				data-testid="{id}-file"
+				title={file?.name}
+			>
+				{file ? `${file.name} (${formatFileSize(file.size)})` : m["tools.runner.no_file"]()}
+			</span>
+		</div>
+		<!-- One file at a time. The picker is the phone's own; `accept` narrows it. -->
+		<input
+			bind:this={input}
+			type="file"
+			{accept}
+			class="hidden"
+			onchange={picked}
+			data-testid="{id}-input"
+		/>
+	</div>
+
+	{@render fields?.({ file, busy })}
+
+	<div class="flex flex-wrap items-center gap-2">
+		<button type="submit" class={s.PRIMARY} disabled={!file || busy} data-testid="{id}-submit">
+			{busy ? m["tools.runner.working"]() : submitLabel}
+		</button>
+		{#if file || result}
+			<button type="button" class={s.SECONDARY} onclick={clear} data-testid="{id}-clear">
+				{m["tools.runner.clear"]()}
+			</button>
+		{/if}
+	</div>
+	{#if busy}
+		<p class={s.NOTICE} role="status">{m["tools.runner.working_note"]()}</p>
+	{/if}
+</form>
+
+{#if failure}
+	<p class="{s.ERROR} mt-4" role="alert" data-testid="{id}-error">{failure}</p>
+{/if}
+
+{#if result}
+	<section class="mt-6 flex min-w-0 flex-col gap-3" data-testid="{id}-result" aria-live="polite">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-medium text-ink">{resultLabel}</h2>
+			<div class="flex flex-wrap gap-2">
+				<CopyToClipBoardBtn value={result.text} classNames={s.CARD_ACTION}>
+					<span class="flex items-center gap-1.5" data-testid="{id}-copy">
+						<CarbonCopy class="size-3.5" />
+						{m["tools.runner.copy"]()}
+					</span>
+				</CopyToClipBoardBtn>
+				{#each downloads as d (d.ext)}
+					<button
+						type="button"
+						class={s.CARD_ACTION}
+						data-testid="{id}-download{d.ext}"
+						onclick={() =>
+							downloadTextAsFile(downloadName(result?.filename ?? "", d.ext), result?.text ?? "")}
+					>
+						<CarbonDownload class="size-3.5" />
+						{m["tools.runner.download"]({ format: d.ext })}
+					</button>
+				{/each}
+			</div>
+		</div>
+		{#if notes}
+			<div class="flex flex-col gap-1.5 text-xs text-ink-muted">{@render notes(result)}</div>
+		{/if}
+		{#if result.text.trim()}
+			<!-- A long result scrolls in place: it takes focus so the keyboard can scroll it. -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<pre
+				class="scrollbar-custom max-h-[60dvh] min-w-0 overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-ink"
+				tabindex="0"
+				data-testid="{id}-text">{shown}</pre>
+			{#if cut}
+				<p class={s.NOTICE} data-testid="{id}-truncated">
+					{m["tools.runner.truncated"]({
+						shown: formatNumber(SHOWN_CHARS),
+						total: formatNumber(result.text.length),
+					})}
+				</p>
+			{/if}
+		{:else}
+			<p class={s.NOTICE}>{m["tools.runner.empty_result"]()}</p>
+		{/if}
+	</section>
+{/if}

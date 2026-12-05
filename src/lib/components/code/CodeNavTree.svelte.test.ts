@@ -757,15 +757,15 @@ describe("CodeNavTree scheduled actions", () => {
 		go("");
 		const screen = mount();
 		await expect.element(screen.getByText("Box d1")).toBeVisible();
-		expect(screen.getByTestId("schedules-link").elements()).toHaveLength(0);
+		expect(screen.getByTestId("tools-link").elements()).toHaveLength(0);
 		withSchedules(false);
 	});
 
 	it("selects nothing on the schedules page, whatever the editor's prefill names", async () => {
 		withSchedules(true);
-		livePage.route = { id: "/schedules" };
+		livePage.route = { id: "/tools/schedules" };
 		livePage.url = new URL(
-			"http://localhost:3000/schedules?kind=agent&new=1&device=d1&ws=w1&agent=a1"
+			"http://localhost:3000/tools/schedules?kind=agent&new=1&device=d1&ws=w1&agent=a1"
 		);
 		flushSync();
 		const screen = mount();
@@ -785,7 +785,7 @@ describe("CodeNavTree scheduled actions", () => {
 		await screen.getByRole("button", { name: "Session actions" }).first().click();
 		await screen.getByRole("menuitem", { name: "Schedule this…" }).click();
 		expect(appNavigation().goto).toHaveBeenCalledWith(
-			"/schedules?kind=agent&new=1&device=d1&ws=w1&agent=a1"
+			"/tools/schedules?kind=agent&new=1&device=d1&ws=w1&agent=a1"
 		);
 		withSchedules(false);
 	});

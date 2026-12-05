@@ -1,5 +1,6 @@
 <!--
-	Scheduled actions for everyone signed in, chats and coding agents on one page:
+	Tools → Schedules (it was `/schedules`, which redirects here with its query). Scheduled actions for
+	everyone signed in, chats and coding agents on one page:
 	the list (filtered All · Chats · Agents), the editor and each schedule's
 	history (`SchedulesPanel`). A schedule's chat is reached from its history
 	(`/conversation/<id>`), and "Schedule…" in a conversation's menu opens the

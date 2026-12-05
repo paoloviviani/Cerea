@@ -1,0 +1,78 @@
+/**
+ * What the standalone tools (Tools → Document extraction, Transcription) can do for this user right
+ * now: the models they may pick and the default that would read their file. The page reads it to
+ * enable a section or to explain why it cannot work, and the routes never trust it: they resolve
+ * the same things again when a file arrives.
+ */
+import { directOcrConfigured, resolveExtractorModel } from "$lib/server/files/extractDocument";
+import { readerModelsFor } from "$lib/server/knowledge/readers";
+import { probeTranscriptionModels, resolveTranscriptionModel } from "$lib/server/transcription";
+import { MAX_ATTACHMENT_BYTES, MAX_AUDIO_ATTACHMENT_BYTES } from "$lib/constants/mime";
+
+export interface ToolsStatus {
+	transcription: {
+		/** A model would transcribe this user's file. */
+		available: boolean;
+		/** The gateway answered when the models were listed. */
+		reachable: boolean;
+		models: string[];
+		/** What a file is transcribed with when none is picked. */
+		default: string | null;
+		maxBytes: number;
+	};
+	extraction: {
+		available: boolean;
+		readers: { id: string; local: boolean }[];
+		default: string | null;
+		/** A direct OCR endpoint reads PDFs only: the page says so and offers no images. */
+		pdfOnly: boolean;
+		maxBytes: number;
+	};
+}
+
+export async function toolsStatus(token: string | undefined): Promise<ToolsStatus> {
+	const transcriptionLimit = MAX_AUDIO_ATTACHMENT_BYTES;
+	const extractionLimit = MAX_ATTACHMENT_BYTES;
+	if (!token) {
+		return {
+			transcription: {
+				available: false,
+				reachable: false,
+				models: [],
+				default: null,
+				maxBytes: transcriptionLimit,
+			},
+			extraction: {
+				available: false,
+				readers: [],
+				default: null,
+				pdfOnly: directOcrConfigured(),
+				maxBytes: extractionLimit,
+			},
+		};
+	}
+	const [probe, defaultTranscription, readers, defaultReader] = await Promise.all([
+		probeTranscriptionModels(token).catch(() => ({ models: [], reachable: false })),
+		resolveTranscriptionModel(token)
+			.then((r) => r.model)
+			.catch(() => null),
+		readerModelsFor(token).catch(() => null),
+		resolveExtractorModel(token).catch(() => null),
+	]);
+	return {
+		transcription: {
+			available: defaultTranscription !== null,
+			reachable: probe.reachable,
+			models: probe.models,
+			default: defaultTranscription,
+			maxBytes: transcriptionLimit,
+		},
+		extraction: {
+			available: defaultReader !== null,
+			readers: readers ?? [],
+			default: defaultReader,
+			pdfOnly: directOcrConfigured(),
+			maxBytes: extractionLimit,
+		},
+	};
+}
