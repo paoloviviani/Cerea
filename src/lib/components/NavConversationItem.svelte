@@ -191,6 +191,10 @@
 						side="bottom"
 						align="end"
 						sideOffset={4}
+						// No body lock (pointer-events: none, overflow: hidden) while open: bits-ui puts it on <body>
+						// and takes it off in a later timer, so a row that goes while its menu is open can leave the
+						// whole window unclickable (C239). The menu closes on an outside press by itself.
+						preventScroll={false}
 						trapFocus={false}
 						onCloseAutoFocus={(e) => e.preventDefault()}
 						interactOutsideBehavior="defer-otherwise-close"

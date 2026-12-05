@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Fix: the whole window could stop answering clicks after deleting a cloud environment (C239).** The ⋯ menus on the Agents panel's rows (and on conversation and project rows) used the menu library's page lock, which sets `pointer-events: none` and `overflow: hidden` on the page while a menu is open and takes them off again in a timer when the menu closes; a row that went away around that moment could leave the page locked until the view was re-created (a profile switch). These menus no longer lock the page at all; they still close on an outside press or Escape.
+
 ## v0.74.0 — 2026-12-04
 
 Pins: Cerea `0.74.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.36.1`, opencode `2.4.4`, goose `1.61.1`.
