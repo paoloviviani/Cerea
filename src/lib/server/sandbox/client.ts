@@ -74,6 +74,8 @@ const healthSchema = z.object({
 			runsc_registered: z.boolean().nullish(),
 			environments: z.number().nullish(),
 			ready: z.boolean().nullish(),
+			/** The galopin version a machine started now would run (the sandbox host's configured image); absent from an older manager. */
+			image: z.object({ version: z.string().nullish() }).nullish(),
 		})
 		.nullish(),
 });
@@ -101,6 +103,18 @@ const machineSchema = z.object({
 		})
 		.nullish(),
 	usage: z.object({ disk_mb: z.number().nullish() }).nullish(),
+	/**
+	 * What a restart would give: the image the manager is configured with (its id and the galopin
+	 * inside) against the one this machine runs. Absent from an older manager, and null in any
+	 * field it could not read: unknown, never a reason to offer an update.
+	 */
+	image: z
+		.object({
+			configured_id: z.string().nullish(),
+			configured_version: z.string().nullish(),
+			running_id: z.string().nullish(),
+		})
+		.nullish(),
 });
 /** A hosted machine (class P) as the manager reports it. */
 export type SandboxMachine = z.infer<typeof machineSchema>;

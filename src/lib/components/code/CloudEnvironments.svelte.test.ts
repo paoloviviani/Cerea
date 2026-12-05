@@ -77,6 +77,8 @@ function env(over: Partial<EnvironmentView> = {}): EnvironmentView {
 			diskMb: 1200,
 			limits: { memoryMb: 4096, cpus: 2, diskMb: 10240 },
 			idleStopMinutes: 60,
+			// the sandbox host's image is current: a restart would help
+			restartImage: { galopinVersion: GALOPIN_LAST_CHANGED, differsFromRunning: true },
 		},
 		createdAt: "2026-12-01T10:00:00.000Z",
 		error: null,
@@ -486,6 +488,39 @@ describe("a cloud row is not the generic upgrade card", () => {
 		expect(api.stopEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
 			api.startEnvironment.mock.invocationCallOrder[0]
 		);
+	});
+
+	it("shows nothing to users when the sandbox host's image is itself old, or the manager does not say", async () => {
+		const machine = env().machine as NonNullable<EnvironmentView["machine"]>;
+		const cases: [string, EnvironmentView["machine"]][] = [
+			[
+				"host image old",
+				{ ...machine, restartImage: { galopinVersion: "0.1.0", differsFromRunning: false } },
+			],
+			[
+				"host image old, ids unknown",
+				{ ...machine, restartImage: { galopinVersion: "0.1.0", differsFromRunning: null } },
+			],
+			[
+				"older manager",
+				{ ...machine, restartImage: { galopinVersion: null, differsFromRunning: null } },
+			],
+			[
+				"same image already running",
+				{
+					...machine,
+					restartImage: { galopinVersion: GALOPIN_LAST_CHANGED, differsFromRunning: false },
+				},
+			],
+		];
+		for (const [, m] of cases) {
+			clearCloud();
+			server({}, [env({ machine: m })]);
+			const screen = mount([cloudDevice(OLD)]);
+			await expect.element(screen.getByTestId("cloud-state")).toBeVisible();
+			expect(screen.baseElement.querySelector('[data-testid="cloud-update"]')).toBeNull();
+			screen.unmount();
+		}
 	});
 
 	it("shows nothing when its galopin is current, and nothing while it is stopped", async () => {

@@ -4242,6 +4242,7 @@
 	"admin.services.note.local_none": "Attivo; nessun computer è ancora associato.",
 	"admin.services.note.sandbox_ok": "Pronta.",
 	"admin.services.note.sandbox_degraded": "Risponde, ma non è in salute.",
+	"admin.services.note.sandbox_image_old": "Gli ambienti cloud eseguono galopin {value}; questa Cerea si aspetta {expected} o successivo: aggiorna l'host sandbox (kit/sandbox) a Cerea {expected}.",
 	"admin.services.note.sandbox_down": "Non raggiungibile.",
 	"admin.services.updates.title": "Aggiornamenti",
 	"admin.services.updates.intro": "Cerca le ultime versioni su GitHub quando premi il pulsante. Non viene inviato nulla su questa installazione e nulla viene verificato in background.",

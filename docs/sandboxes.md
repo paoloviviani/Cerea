@@ -612,6 +612,12 @@ address (`SANDBOX_EGRESS_IP`) on the same network, is the one thing it can reach
   ./configure --check     # the network is isolated and its bridge has no address
   ```
 
+  `./configure --recreate-machines-network` (in `kit/sandbox` on a standalone host) does the two removals
+  for you and nothing else: it removes the cloud environments' containers on the network and the egress proxy,
+  refuses if anything else is on it, says what it removed, and is safe to repeat. `sh get-kit.sh --upgrade`
+  prints it before `docker compose up -d` when you upgrade across 0.72.0, and prints the sandbox host's own
+  steps (not the chat's) on a host that has `kit/sandbox/.env`.
+
   Do not run `docker compose up -d` first while a machine is still on the old network: compose stops the proxy,
   fails to remove the network, and leaves the proxy in a state that needs the `rm -sf` above to recover. With no
   cloud environment running the first command is not needed. The steps are safe to repeat.
@@ -645,6 +651,33 @@ SSH, `db.example.org:5432` for a database, or a whole range (`203.0.113.0/25:543
   with `nc -X connect -x PROXY:PORT` as ssh does.
 - **No UDP and no ICMP:** `ping`, DNS lookups of arbitrary names and QUIC do not work. Names are resolved by the
   proxy, not inside the environment.
+
+### Keeping the image current (the operator's job)
+
+A user's environment runs the `galopin-hosted` image the sandbox manager is set to
+(`SANDBOX_MACHINE_IMAGE`, default `galopin-hosted:<the kit's Cerea version>` of the host that runs the
+manager). A user cannot change it: Stop then Start makes the container from the manager's current image, on
+the same files. So keeping it at the chat's version means upgrading the sandbox host
+(`sh get-kit.sh --upgrade` in its checkout, then `docker compose pull && docker compose up -d` in
+`kit/sandbox`; on the all-in-one kit, the usual upgrade). A chat host and a sandbox host are upgraded
+separately, and the sandbox host may be behind.
+
+What each side sees:
+
+- **Users** see "A newer environment image is available, Restart to update" on a running environment only
+  when a restart would help: the manager reports that the image it would start from carries a galopin
+  new enough for this Cerea. If the host's image is itself older, or the manager is from before this change and does
+  not report its image, users see nothing: a button that cannot work is not shown, and the cause is the
+  operator's, not theirs.
+- **Administrators** see it on the **Services** page: the sandbox row turns amber with "Cloud environments
+  run galopin X; this Cerea expects Y or later: upgrade the sandbox host (kit/sandbox) to Cerea Y".
+- **On the sandbox host**, `./configure --check` prints the image cloud environments start from and its
+  galopin version, to compare with the chat's Cerea (the host does not know the chat's version).
+
+The galopin version is read from the image's `galopin.version` label (set by the release build), else from
+a version tag; an image pinned by digest or a moving tag such as `edge` has neither, so the manager reports
+it as unknown and nothing is flagged. The manager reads it with an image inspect (the Docker socket proxy
+already allows that for the configured image, and for no other); it never pulls from this.
 
 ### Using them: the Agents panel
 

@@ -4179,6 +4179,7 @@
 	"admin.services.note.local_none": "On; no computer is paired yet.",
 	"admin.services.note.sandbox_ok": "Ready.",
 	"admin.services.note.sandbox_degraded": "Answering, but not healthy.",
+	"admin.services.note.sandbox_image_old": "Cloud environments run galopin {value}; this Cerea expects {expected} or later: upgrade the sandbox host (kit/sandbox) to Cerea {expected}.",
 	"admin.services.note.sandbox_down": "Not reachable.",
 	"admin.services.updates.title": "Updates",
 	"admin.services.updates.intro": "Looks up the latest releases on GitHub when you press the button. Nothing is sent about this deployment, and nothing is checked in the background.",

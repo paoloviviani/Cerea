@@ -276,6 +276,14 @@ function viewOf(
 						diskMb: machine.limits?.disk_mb ?? null,
 					},
 					idleStopMinutes: machine.idle_stop_minutes ?? null,
+					// What a restart would run (the sandbox host's image), null when the manager does not say.
+					restartImage: {
+						galopinVersion: machine.image?.configured_version ?? null,
+						differsFromRunning:
+							machine.image?.configured_id && machine.image.running_id
+								? machine.image.configured_id !== machine.image.running_id
+								: null,
+					},
 				}
 			: null,
 		createdAt: env.createdAt.toISOString(),

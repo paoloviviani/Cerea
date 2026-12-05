@@ -95,6 +95,7 @@ export const NOTE_CODES = [
 	"local_none",
 	"sandbox_ok",
 	"sandbox_degraded",
+	"sandbox_image_old",
 	"sandbox_down",
 ] as const;
 export type NoteCode = (typeof NOTE_CODES)[number];
