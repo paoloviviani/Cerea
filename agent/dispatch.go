@@ -93,6 +93,10 @@ type machine struct {
 	// policyPath is policy.json, re-read by machine.upgrade (a deny-only merge with pol).
 	policyPath  string
 	upgradeCaps func() link.UpgradeInfo
+	// gateway is how the gateway tools (transcribe, extract_document) reach the
+	// gateway with the machine's own credential (agenttools_gateway.go); nil in
+	// tests that have none.
+	gateway gatewayCaller
 }
 
 func newMachine(reg *workspaces.Registry, back backend.Backend, mat *sessions.Materializer, pol policy.Policy) *machine {

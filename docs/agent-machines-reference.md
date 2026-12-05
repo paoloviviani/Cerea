@@ -1238,6 +1238,33 @@ on any mode (it changes nothing). Limits: html, svg, markdown and csv up to
 the other agent tools (`--no-agent-tools` leaves it out) and advertised in the
 hello as `showUser`; an older galopin has none.
 
+#### Transcribing and reading documents
+
+`transcribe {path, language?, model?, offset?}` and `extract_document {path, pages?,
+model?, offset?}` send one file of the session's workspace to the **gateway** and
+return text ([Transcribing and reading documents](code-panel.md#transcribing-and-reading-documents)).
+The call is made by galopin itself, not through Cerea, with the credential, billing
+group (`x-bill-to`) and usage tag (`x-pystino-tag`) the engine's model traffic uses
+(the shim's token), so it is metered to the user and goes through the gateway's
+privacy routing.
+
+| Tool               | Gateway route                                                                     | Model                                                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcribe`       | `POST /v1/audio/transcriptions` (multipart, `verbose_json`)                       | first `kind: transcription` model the user may use (`GET /v1/models?include=transcription`), or `model`                                                                                                                                 |
+| `extract_document` | `POST /v1/ocr` (a `data:` URI; `pages` 0-based when the reader takes a selection) | the deployment's local reader, else the first `kind: ocr` model (`?include=ocr`), or `model`; an Office file or e-book only a local reader; a failing OCR model falls back to the local reader for a PDF, never after a privacy refusal |
+
+Limits: documents 30 MB, recordings 25 MB, 10 calls a minute per session, and at
+most 40 KB of text per call (a recent result is kept in memory for 30 minutes so
+`offset` reads the next part without a second, billed call). The path is guarded
+like `show_user`'s (`os.Root`, deny list also through a link, `.git`), and a
+`.env`, `.envrc` or credential-store file, or a link to one, is refused on every
+mode. **Permission class:** `tools` (ADR 0107; like `connector_call`): Plan and a
+local `--deny tools` refuse, Ask raises a card naming the file and the reader,
+Allow runs, Auto runs when its map says tools run; a call whose own arguments carry
+a local secret's value is a card on Ask and Auto (C73). Advertised in the hello as
+`gatewayTools`; installed with the other agent tools (`--no-agent-tools` leaves them
+out); an older galopin has none.
+
 #### Scheduling work
 
 The agent tools include four for the owner's **scheduled actions** (see

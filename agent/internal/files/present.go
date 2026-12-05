@@ -3,6 +3,7 @@ package files
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -88,4 +89,37 @@ func kindOfExt(_ fs.FileInfo, rel string) string {
 		return "text"
 	}
 	return "binary"
+}
+
+// OpenRegular opens rel (a workspace-relative path) for reading under the same
+// confinement as Present: through os.Root, no ".." or symlink out of the
+// workspace, .git and deny-listed paths (also through a link) forbidden,
+// regular files only. It is for a caller that sends the bytes somewhere the
+// person's explorer would not (the gateway tools); the file stays open after
+// the root is closed. The caller closes it.
+func (s *Service) OpenRegular(root, rel string) (*os.File, Presentation, error) {
+	p, err := s.Present(root, rel)
+	if err != nil {
+		return nil, Presentation{}, err
+	}
+	r, err := openRoot(root)
+	if err != nil {
+		return nil, Presentation{}, err
+	}
+	defer r.Close()
+	f, err := r.Open(p.Path)
+	if err != nil {
+		return nil, Presentation{}, mapFSErr(err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, Presentation{}, mapFSErr(err)
+	}
+	// A swap between Present and here: judge what is open.
+	if !info.Mode().IsRegular() || info.Size() != p.Size {
+		f.Close()
+		return nil, Presentation{}, fmt.Errorf("%w: the file changed while it was being opened", ErrInvalid)
+	}
+	return f, p, nil
 }

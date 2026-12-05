@@ -89,6 +89,11 @@ type agentTools struct {
 	// last connector_list showed, for the card of a later connector_call (under
 	// mu). The id is all a call names; the name is for the person reading.
 	connectorNames map[string]map[string]string
+
+	// gatewayCache holds recent transcribe and extract_document results, keyed by
+	// session, tool, file revision and arguments, so the next part of a long text
+	// is read without a second, billed call (under mu; agenttools_gateway.go).
+	gatewayCache map[string]gatewayCached
 }
 
 // installAgentTools wires the tools when the backend has them.
@@ -169,6 +174,10 @@ func (at *agentTools) dispatch(ctx context.Context, call backend.ToolCall) (stri
 		out, to, err = at.connectorCallTool(ctx, tc, call)
 	case "ask_user":
 		out, err = at.askUser(ctx, tc, call)
+	case "transcribe":
+		out, to, err = at.transcribeTool(ctx, tc, call)
+	case "extract_document":
+		out, to, err = at.extractDocumentTool(ctx, tc, call)
 	case "show_user":
 		out, err = at.showUser(ctx, tc, call)
 	case "schedule_list":

@@ -339,6 +339,7 @@ func runAgent(ctx context.Context, opts *runOptions) error {
 	}
 
 	mc := newMachine(reg, back, mat, pol)
+	mc.gateway = sh
 	mc.upgradeSelf = selfUpgrade(credsPath)
 	mc.policyPath = filepath.Join(stateDir, policyFileName)
 	home, _ := os.UserHomeDir()
@@ -604,7 +605,7 @@ func buildHello(back backend.Backend, pol policy.Policy) link.Hello {
 			"efforts": caps.Efforts, "commands": caps.Commands, "toolImages": caps.ToolImages,
 			"agentTools": caps.AgentTools, "steer": caps.Steer, "queue": caps.Queue,
 			"permissions": caps.Permissions, "coordinationGrant": caps.CoordinationGrant,
-			"scheduleTools": caps.ScheduleTools, "showUser": caps.ShowUser, "historyPaging": caps.HistoryPaging,
+			"scheduleTools": caps.ScheduleTools, "showUser": caps.ShowUser, "gatewayTools": caps.GatewayTools, "historyPaging": caps.HistoryPaging,
 		},
 	}}
 	h.Machine = link.MachineInfo{Mode: "agent", Capabilities: map[string]bool{

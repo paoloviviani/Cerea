@@ -142,9 +142,9 @@ func askWorkdir(meta map[string]any) string {
 // function.
 func (mc *machine) askClass(dir string, req backend.PermissionRequest) (string, bool) {
 	if strings.HasPrefix(req.ID, "gp_") {
-		// A connector's tool is the tools class (ADR 0108); every other gp_ ask
+		// A connector's tool, and the gateway tools (transcribe, extract_document), are the tools class (ADR 0108); every other gp_ ask
 		// is galopin's coordination, the agents class.
-		if req.Tool == "connector_call" {
+		if req.Tool == "connector_call" || isGatewayTool(req.Tool) {
 			return string(decide.ClassTools), false
 		}
 		return string(decide.ClassAgents), false

@@ -1620,6 +1620,66 @@ func TestAgentToolsIntegration(t *testing.T) {
 			t.Fatal("the delegate was deleted under a machine deny")
 		}
 	})
+
+	t.Run("transcribe and extract_document: offered to the engine, a card on Ask, the gateway answers", func(t *testing.T) {
+		gw := &fakeGateway{models: defaultModels()}
+		mc.gateway = shimFor(t, gw)
+		defer func() { mc.gateway = nil }()
+		if err := os.WriteFile(filepath.Join(dirs["work1"], "rec.mp3"), []byte("fake-mp3"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dirs["work1"], "doc.pdf"), []byte("%PDF-fake"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dirs["work1"], ".env.pdf"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !oc.Capabilities().GatewayTools {
+			t.Fatal("capabilities.gatewayTools is not set")
+		}
+		hub.setApprove(approveAll)
+		caller := newSession(ws1, "it-caller-gateway", "")
+		route("trigger-transcribe", "transcribe", mustJSON2(map[string]any{"path": "rec.mp3", "language": "", "model": "", "offset": 0}))
+		route("trigger-extract", "extract_document", mustJSON2(map[string]any{"path": "doc.pdf", "pages": "", "model": "", "offset": 0}))
+		route("trigger-secret", "extract_document", mustJSON2(map[string]any{"path": ".env.pdf", "pages": "", "model": "", "offset": 0}))
+		publish()
+
+		mark := hub.mark()
+		prompt(caller, ws1, "trigger-transcribe")
+		part := hub.toolDone(t, mark, caller.ID, "transcribe")
+		if part.ToolStatus != backend.ToolCompleted || !strings.Contains(part.Output, "hello there") {
+			t.Fatalf("transcribe = %s / %q / %q", part.ToolStatus, part.ToolError, part.Output)
+		}
+		asks := hub.asks(mark, caller.ID)
+		if len(asks) != 1 || asks[0].Tool != "transcribe" || !strings.HasPrefix(asks[0].ID, "gp_") {
+			t.Fatalf("asks = %+v", asks)
+		}
+		hub.waitIdle(t, mark, caller.ID)
+
+		mark = hub.mark()
+		prompt(caller, ws1, "trigger-extract")
+		part = hub.toolDone(t, mark, caller.ID, "extract_document")
+		if part.ToolStatus != backend.ToolCompleted || !strings.Contains(part.Output, "[page 1]\n# Title") {
+			t.Fatalf("extract_document = %s / %q / %q", part.ToolStatus, part.ToolError, part.Output)
+		}
+		if n := len(gw.calls("/v1/ocr")); n != 1 {
+			t.Errorf("ocr calls = %d", n)
+		}
+		hub.waitIdle(t, mark, caller.ID)
+
+		// a secrets file is refused with no card and no call
+		mark = hub.mark()
+		before := len(gw.seen)
+		prompt(caller, ws1, "trigger-secret")
+		part = hub.toolDone(t, mark, caller.ID, "extract_document")
+		if part.ToolStatus != backend.ToolFailed || !strings.Contains(part.ToolError, "holds secrets") {
+			t.Fatalf("secrets file = %s / %q / %q", part.ToolStatus, part.ToolError, part.Output)
+		}
+		if a := hub.asks(mark, caller.ID); len(a) != 0 || len(gw.seen) != before {
+			t.Errorf("a secrets file raised %d cards and %d gateway requests", len(a), len(gw.seen)-before)
+		}
+		hub.waitIdle(t, mark, caller.ID)
+	})
 }
 
 func mustJSON2(v any) string {
