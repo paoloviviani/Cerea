@@ -160,7 +160,7 @@ test("a streamed-arguments draft is visible before the call completes", async ({
 	await expect(panel.getByRole("heading", { name: "Big Doc", level: 2 })).toBeVisible({
 		timeout: 30_000,
 	});
-	await expect(panel.getByText("Being written…")).toBeVisible({ timeout: 30_000 });
+	await expect(panel.getByText("In progress…")).toBeVisible({ timeout: 30_000 });
 	// Still streaming: the call's final answer has not arrived yet.
 	await expect(page.locator('[data-message-role="assistant"]').last()).not.toContainText("Done.", {
 		timeout: 5_000,

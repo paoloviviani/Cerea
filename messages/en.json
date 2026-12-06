@@ -1844,7 +1844,7 @@
 	],
 	"chat.panel.run_label": "Run code",
 	"chat.panel.run_title": "Run this code here in your browser",
-	"chat.panel.streaming": "Being written…",
+	"chat.panel.streaming": "In progress…",
 	"chat.panel.tab_code": "Code",
 	"chat.panel.tab_preview": "Preview",
 	"chat.panel.type.code": "code",
@@ -4233,7 +4233,16 @@
 	"share.dialog.link": "Link",
 	"share.dialog.copy": "Copy link",
 	"share.dialog.link_once": "Copy it now: this link is not shown again. You can replace it with a new one at any time.",
-	"share.dialog.existing": "Link made on {date}, opened {views} times.",
+	"share.dialog.existing": [
+		{
+			"declarations": ["input date", "input views", "local viewsPlural = views: plural"],
+			"selectors": ["viewsPlural"],
+			"match": {
+				"viewsPlural=one": "Link made on {date}, opened once.",
+				"viewsPlural=other": "Link made on {date}, opened {views} times."
+			}
+		}
+	],
 	"share.dialog.error": "That did not work. Try again.",
 	"share.dialog.revoked": "The link no longer works.",
 	"share.dialog.replaced": "The old link no longer works. Copy the new one.",

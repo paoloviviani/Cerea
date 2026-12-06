@@ -1958,7 +1958,7 @@
 	],
 	"chat.panel.run_label": "[Ŕúń ćóďé]",
 	"chat.panel.run_title": "[Ŕúń ťȟíś ćóďé ȟéŕé íń ýóúŕ ƀŕóŵśéŕ]",
-	"chat.panel.streaming": "[Ɓéíńǧ ŵŕíťťéń…]",
+	"chat.panel.streaming": "[Íń þŕóǧŕéśś…]",
 	"chat.panel.tab_code": "[Ćóďé]",
 	"chat.panel.tab_preview": "[Þŕéǚíéŵ]",
 	"chat.panel.type.code": "[ćóďé]",
@@ -4555,7 +4555,22 @@
 	"share.dialog.link": "[Ĺíńķ]",
 	"share.dialog.copy": "[Ćóþý ľíńķ]",
 	"share.dialog.link_once": "[Ćóþý íť ńóŵ: ťȟíś ľíńķ íś ńóť śȟóŵń áǧáíń. Ýóú ćáń ŕéþľáćé íť ŵíťȟ á ńéŵ óńé áť áńý ťíḿé.]",
-	"share.dialog.existing": "[Ĺíńķ ḿáďé óń {date}, óþéńéď {views} ťíḿéś.]",
+	"share.dialog.existing": [
+		{
+			"declarations": [
+				"input date",
+				"input views",
+				"local viewsPlural = views: plural"
+			],
+			"selectors": [
+				"viewsPlural"
+			],
+			"match": {
+				"viewsPlural=one": "[Ĺíńķ ḿáďé óń {date}, óþéńéď óńćé.]",
+				"viewsPlural=other": "[Ĺíńķ ḿáďé óń {date}, óþéńéď {views} ťíḿéś.]"
+			}
+		}
+	],
 	"share.dialog.error": "[Ťȟáť ďíď ńóť ŵóŕķ. Ťŕý áǧáíń.]",
 	"share.dialog.revoked": "[Ťȟé ľíńķ ńó ľóńǧéŕ ŵóŕķś.]",
 	"share.dialog.replaced": "[Ťȟé óľď ľíńķ ńó ľóńǧéŕ ŵóŕķś. Ćóþý ťȟé ńéŵ óńé.]",
