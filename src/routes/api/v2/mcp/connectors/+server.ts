@@ -150,7 +150,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if ("error" in scopeCheck) error(400, scopeCheck.error);
 
 	if (!url.startsWith("https://") && !(scope === "deployment" && isInternalMcpHttpUrl(url))) {
-		error(400, "a connector must be served over HTTPS (or be a host listed in MCP_INTERNAL_HOSTS)");
+		error(
+			400,
+			"A connector must be served over HTTPS, or be on a host your administrator allows (MCP_INTERNAL_HOSTS)."
+		);
 	}
 
 	if (scope === "deployment") {
@@ -169,10 +172,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		error(400, "Each user bringing their own key applies to a connector the deployment provides.");
 	}
 	if (authMode === "token" && !token) {
-		error(400, "That auth mode needs a token.");
+		error(400, "That sign-in method needs an access key.");
 	}
 	if (authMode === "oauth_static" && !clientId) {
-		error(400, "Static OAuth needs the client id you registered with the provider.");
+		error(
+			400,
+			"Signing in with your own app details needs the client ID you registered with the provider."
+		);
 	}
 
 	const now = new Date();

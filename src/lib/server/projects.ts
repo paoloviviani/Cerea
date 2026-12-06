@@ -717,7 +717,7 @@ export async function parseAttachedKnowledgeBaseIds(
 	// rather than storing ids every later turn would silently skip. 404, not
 	// 400: the feature does not exist in this deployment.
 	if (!knowledgeEnabled()) {
-		error(404, "Knowledge bases are not enabled in this deployment.");
+		error(404, "Knowledge bases are not turned on here.");
 	}
 	if (!locals.user) {
 		error(401, "Knowledge bases need a signed-in account.");

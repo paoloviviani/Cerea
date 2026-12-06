@@ -12,7 +12,7 @@ const QUOTA = /^(\d{3}\s+)?Quota exceeded\./i;
 export function indexErrorForUser(stored: string | null | undefined): string | null {
 	if (!stored) return null;
 	if (QUOTA.test(stored.trim())) {
-		return "Not indexed: the usage allowance had run out when this was indexed. Reindex to try again.";
+		return "Not searchable yet: the usage allowance had run out when this was prepared. Reindex to try again.";
 	}
 	return stored;
 }

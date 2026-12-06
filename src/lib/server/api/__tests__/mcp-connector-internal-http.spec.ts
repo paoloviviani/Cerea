@@ -20,7 +20,8 @@ import { POST as postOne } from "../../../../routes/api/v2/mcp/connectors/[id]/+
 import { POST as create } from "../../../../routes/api/v2/mcp/connectors/+server";
 
 const INTERNAL = "http://mcp-joplin:8081/mcp";
-const REFUSED = /must be served over HTTPS \(or be a host listed in MCP_INTERNAL_HOSTS\)/;
+const REFUSED =
+	/must be served over HTTPS, or be on a host your administrator allows \(MCP_INTERNAL_HOSTS\)/;
 
 let mock: MockMcp;
 const originalHosts = env.MCP_INTERNAL_HOSTS;

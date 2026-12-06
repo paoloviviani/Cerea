@@ -42,7 +42,7 @@ describe("ProjectPastChatsIndex", () => {
 			indexed: 2,
 			indexing: 0,
 			failed: 1,
-			error: "Not indexed: the usage allowance had run out when this was indexed.",
+			error: "Not searchable yet: the usage allowance had run out when this was prepared.",
 			canManage: true,
 			...MODELS,
 		};
@@ -50,7 +50,7 @@ describe("ProjectPastChatsIndex", () => {
 		await expect.element(page.getByText("Failed (1)")).toBeVisible();
 		await expect.element(page.getByText(/usage allowance had run out/)).toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
-		await expect.element(page.getByText("Indexed (3)")).toBeVisible();
+		await expect.element(page.getByText("Searchable (3)")).toBeVisible();
 		expect(calls.at(-1)).toEqual({ url: `${ROOT}/retry`, method: "POST" });
 		expect(page.getByRole("button", { name: "Retry" }).elements()).toHaveLength(0);
 		await page.getByRole("button", { name: "Reindex" }).click();
@@ -68,7 +68,7 @@ describe("ProjectPastChatsIndex", () => {
 			...MODELS,
 		};
 		mount();
-		await expect.element(page.getByText("Indexed (5)")).toBeVisible();
+		await expect.element(page.getByText("Searchable (5)")).toBeVisible();
 		expect(page.getByRole("button").elements()).toHaveLength(0);
 	});
 
@@ -92,10 +92,10 @@ describe("ProjectPastChatsIndex", () => {
 			})
 		);
 		mount();
-		await expect.element(page.getByText("Indexed (3)")).toBeVisible();
+		await expect.element(page.getByText("Searchable (3)")).toBeVisible();
 		await page.getByRole("combobox").selectOptions("e5-large");
 		await expect
-			.element(page.getByText("Changing the embedder reindexes all 3 documents."))
+			.element(page.getByText("Changing the search model reindexes all 3 documents."))
 			.toBeVisible();
 		expect(bodies).toEqual([]);
 		await page.getByRole("button", { name: "Change and reindex" }).click();
@@ -129,7 +129,7 @@ describe("ProjectPastChatsIndex", () => {
 			embeddingModel: null,
 		};
 		mount();
-		await expect.element(page.getByText("Not indexed")).toBeVisible();
+		await expect.element(page.getByText("Not searchable yet")).toBeVisible();
 		await expect.element(page.getByRole("button", { name: "Reindex" })).toBeDisabled();
 	});
 
@@ -172,7 +172,7 @@ describe("ProjectPastChatsIndex", () => {
 			})
 		);
 		mount();
-		const select = page.getByRole("combobox", { name: "Embedding model" });
+		const select = page.getByRole("combobox", { name: "Search model" });
 		await expect.element(select).toHaveDisplayValue("Default (bge-m3)");
 		await select.selectOptions("e5-large");
 		// Nothing is indexed, so there is nothing to confirm: it applies at once.
@@ -194,7 +194,7 @@ describe("ProjectPastChatsIndex", () => {
 			projectId: "691111111111111111111aaa",
 			enabled: false,
 		});
-		await expect.element(page.getByText("Indexed (3)")).toBeVisible();
+		await expect.element(page.getByText("Searchable (3)")).toBeVisible();
 		expect(page.getByRole("combobox").elements()).toHaveLength(0);
 	});
 
@@ -209,7 +209,7 @@ describe("ProjectPastChatsIndex", () => {
 			...MODELS,
 		};
 		mount();
-		await expect.element(page.getByText("Indexed (3)")).toBeVisible();
+		await expect.element(page.getByText("Searchable (3)")).toBeVisible();
 		expect(page.getByText("Read documents with").elements()).toHaveLength(0);
 	});
 });

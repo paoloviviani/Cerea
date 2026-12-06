@@ -48,7 +48,7 @@ function stub({
 		filename: `doc-${i}.txt`,
 		status,
 		chunk_count: 1,
-		error: status === "failed" ? "Indexing failed." : null,
+		error: status === "failed" ? "Could not be prepared for search." : null,
 	}));
 	vi.stubGlobal(
 		"fetch",
@@ -94,7 +94,7 @@ describe("Reindex", () => {
 	it("is in the ⋯ menu when the base is current and nothing failed", async () => {
 		await open();
 		expect(byText("Reindex")).toBeUndefined();
-		expect(document.body.textContent).not.toContain("older embedding model");
+		expect(document.body.textContent).not.toContain("older search model");
 		menuButton()?.click();
 		await vi.waitFor(() =>
 			expect(document.querySelector('[role="menuitem"]')?.textContent).toContain("Reindex")
@@ -106,21 +106,21 @@ describe("Reindex", () => {
 		expect(byText("Reindex")).toBeDefined();
 		expect(menuButton()).toBeNull();
 		expect(document.body.textContent).toContain(
-			"Built with an older embedding model. Reindex to search it."
+			"Prepared with an older search model. Reindex to search it."
 		);
 	});
 
 	it("is a button, with the notice, when only the passage prefix moved", async () => {
 		await open({ stale: true });
 		expect(byText("Reindex")).toBeDefined();
-		expect(document.body.textContent).toContain("Built with an older embedding model.");
+		expect(document.body.textContent).toContain("Prepared with an older search model.");
 	});
 
 	it("is a button when a document failed", async () => {
 		await open({ statuses: ["ready", "failed"] });
 		expect(byText("Reindex")).toBeDefined();
 		expect(menuButton()).toBeNull();
-		expect(document.body.textContent).not.toContain("older embedding model");
+		expect(document.body.textContent).not.toContain("older search model");
 	});
 
 	it("is not offered to an editor", async () => {
@@ -141,7 +141,7 @@ describe("Reindex", () => {
 		byText("Reindex")?.click();
 		await vi.waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
 		expect(confirmSpy).toHaveBeenCalledWith(
-			"Re-embed all 2 documents with the current model? This uses your allowance."
+			"Prepare all 2 documents for search again with the current model? This uses your allowance."
 		);
 		expect(calls.some((c) => c.method === "POST")).toBe(false);
 	});
