@@ -69,9 +69,7 @@ describe("Share link dialog", () => {
 		await expect.element(page.getByTestId("share-preview")).toHaveTextContent("The plan");
 		await expect
 			.element(page.getByTestId("share-notice"))
-			.toHaveTextContent(
-				"Any signed-in user of this deployment with the link sees exactly this content."
-			);
+			.toHaveTextContent("Any signed-in user with the link sees exactly this content.");
 		await page.getByLabelText("Anyone with the link").click();
 		await expect
 			.element(page.getByTestId("share-notice"))
@@ -186,7 +184,7 @@ describe("Settings → Shared links", () => {
 		stub(() => ({ enabled: false, onAppOrigin: false, data: [] }));
 		renderWithApp(SharedLinksSettings, {});
 		await expect.element(page.getByText("You have not shared anything.")).toBeVisible();
-		await expect.element(page.getByText(/Sharing is turned off for this deployment/)).toBeVisible();
+		await expect.element(page.getByText(/Sharing is turned off here/)).toBeVisible();
 	});
 });
 
@@ -217,7 +215,7 @@ describe("Administration → Shared links", () => {
 		const toggle = page.getByRole("switch", { name: "Allow artifact share links" });
 		await expect.element(toggle).toBeChecked();
 		await expect
-			.element(page.getByText("Until you set this, the server's setting applies: on."))
+			.element(page.getByText("Until you set this, the default applies: on."))
 			.toBeVisible();
 		await toggle.click();
 		await expect.poll(() => calls.some((c) => c.init?.method === "PATCH")).toBe(true);

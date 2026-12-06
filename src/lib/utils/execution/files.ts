@@ -137,7 +137,7 @@ export async function listKnowledgeFiles(): Promise<KnowledgeFileRef[]> {
 		credentials: "same-origin",
 	});
 	if (!storesResponse.ok) {
-		throw new Error(`could not list knowledge bases (${storesResponse.status})`);
+		throw new Error(`Could not load the knowledge bases (${storesResponse.status}).`);
 	}
 	const stores = (await storesResponse.json()) as {
 		data: Array<{ id: string; name: string }>;
