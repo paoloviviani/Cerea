@@ -122,7 +122,9 @@ describe("a base's reader", () => {
 		});
 		expect(confirm).not.toHaveBeenCalled();
 		await vi.waitFor(() =>
-			expect(document.body.textContent).toContain("New uploads to this base use this reader")
+			expect(document.body.textContent).toContain(
+				"New uploads to this knowledge base use this reader"
+			)
 		);
 	});
 

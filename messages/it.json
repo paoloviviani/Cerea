@@ -2377,7 +2377,7 @@
 	"admin.browser.budgets.seconds": "Secondi",
 	"admin.browser.budgets.hint": "Un'attività che raggiunge un limite si ferma e restituisce ciò che ha. Il tempo passato ad aspettare l'approvazione di un utente non conta.",
 	"admin.browser.files.label": "File più grande (MB)",
-	"admin.browser.files.hint": "Il file più grande che il browser può scaricare in una chat o caricare da essa. Un documento o una registrazione oltre 30 MB, il limite degli allegati come per i caricamenti in chat, non viene comunque conservato.",
+	"admin.browser.files.hint": "Il file più grande che il browser può scaricare in una chat o caricare da essa. Un documento o una registrazione oltre 30 MB, il limite degli allegati in chat, viene rifiutato qualunque sia questo valore.",
 	"admin.browser.sites.allow.label": "Siti che non richiedono approvazione",
 	"admin.browser.sites.allow.hint": "Un sito per riga, ad esempio shop.example.com o *.example.com. Su questi siti le azioni che impegnano vengono eseguite senza chiedere.",
 	"admin.browser.sites.deny.label": "Siti che il browser non può usare",
@@ -2405,7 +2405,7 @@
 	"admin.knowledge.bases.col.embedded_with": "Embedding con",
 	"admin.knowledge.bases.col.owner": "Proprietario",
 	"admin.knowledge.bases.col.passages": "Passaggi",
-	"admin.knowledge.bases.current": "Ogni base usa il modello di embedding predefinito qui sopra, o quello scelto dal suo proprietario.",
+	"admin.knowledge.bases.current": "Ogni base di conoscenza usa il modello di embedding predefinito qui sopra, o quello scelto dal suo proprietario.",
 	"admin.knowledge.bases.failed": "{count} non riuscite",
 	"admin.knowledge.bases.none": "Ancora nessuna base di conoscenza. Le creano gli utenti, non si fa da qui.",
 	"admin.knowledge.bases.not_indexed": "non indicizzata",
@@ -2419,7 +2419,7 @@
 	"admin.knowledge.chunk.hint": "Ogni base di conoscenza mantiene i valori in vigore quando è stata creata, quindi una modifica vale solo per le nuove. La sovrapposizione è limitata a un terzo della dimensione del passaggio.",
 	"admin.knowledge.chunk.overlap": "Sovrapposizione",
 	"admin.knowledge.description": "Come i documenti diventano ricercabili: quale lettore ne estrae il testo e quale modello di embedding li prepara. Una modifica qui riguarda la prossima base di conoscenza creata, mai una già esistente.",
-	"admin.knowledge.embedding.hint": "Gli utenti possono scegliere un altro modello per ogni base. Le basi esistenti mantengono il modello con cui sono state indicizzate. I risultati di due modelli non si possono mescolare, quindi una base cambia solo quando viene reindicizzata.",
+	"admin.knowledge.embedding.hint": "Gli utenti possono scegliere un altro modello per ogni base di conoscenza. Quelle esistenti mantengono il modello con cui sono state indicizzate. I risultati di due modelli non si possono mescolare, quindi una base di conoscenza cambia solo quando viene reindicizzata.",
 	"admin.knowledge.embedding.label": "Modello di embedding predefinito",
 	"admin.knowledge.prefix.help": "Facoltativo. Alcuni modelli sono addestrati con un prefisso e sono più precisi con esso. Cambiare il prefisso dei passaggi richiede la reindicizzazione; il prefisso della query no.",
 	"admin.knowledge.prefix.passage": "Prefisso dei passaggi",
@@ -2454,9 +2454,9 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Salvato. {count} base ora usa una configurazione di embedding più vecchia: risponde ancora alle ricerche, con i propri vettori.",
-				"countPlural=other": "Salvato. {count} basi ora usano una configurazione di embedding più vecchia: rispondono ancora alle ricerche, con i propri vettori.",
-				"countPlural=many": "Salvato. {count} basi ora usano una configurazione di embedding più vecchia: rispondono ancora alle ricerche, con i propri vettori."
+				"countPlural=one": "Salvato. {count} base di conoscenza ora usa una configurazione di embedding più vecchia: risponde ancora alle ricerche.",
+				"countPlural=other": "Salvato. {count} basi di conoscenza ora usano una configurazione di embedding più vecchia: rispondono ancora alle ricerche.",
+				"countPlural=many": "Salvato. {count} basi di conoscenza ora usano una configurazione di embedding più vecchia: rispondono ancora alle ricerche."
 			}
 		}
 	],
@@ -2562,9 +2562,9 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} base",
-				"countPlural=other": "{count} basi",
-				"countPlural=many": "{count} basi"
+				"countPlural=one": "{count} base di conoscenza",
+				"countPlural=other": "{count} basi di conoscenza",
+				"countPlural=many": "{count} basi di conoscenza"
 			}
 		}
 	],
@@ -2709,7 +2709,7 @@
 	"knowledge.reader.default": "Predefinito ({name})",
 	"knowledge.reader.default_plain": "Predefinito",
 	"knowledge.reader.base_hint": "Usato per i file che aggiungi da ora in poi. I file già aggiunti mantengono il loro testo; usa Rileggi con… su un file per leggerlo di nuovo.",
-	"knowledge.reader.base_saved": "Salvato. I nuovi caricamenti in questa base usano questo lettore.",
+	"knowledge.reader.base_saved": "Salvato. I nuovi caricamenti in questa base di conoscenza usano questo lettore.",
 	"knowledge.reader.save_failed": "Impossibile salvare il lettore. Riprova.",
 	"knowledge.reader.reread": "Rileggi con…",
 	"knowledge.reader.reread_label": "Rileggi {name} con un altro lettore",
@@ -2917,9 +2917,9 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} base",
-				"countPlural=other": "{count} basi",
-				"countPlural=many": "{count} basi"
+				"countPlural=one": "{count} base di conoscenza",
+				"countPlural=other": "{count} basi di conoscenza",
+				"countPlural=many": "{count} basi di conoscenza"
 			}
 		}
 	],
@@ -3107,7 +3107,7 @@
 	"projects.page.kb.ready": "· {count} pronti",
 	"projects.page.kb.ready_shared": "· {count} pronti, condivisa con te",
 	"projects.page.kb.search": "Cerca nelle tue basi di conoscenza",
-	"projects.page.kb.sharing_note": "Condividere questo progetto {#strong}non{/strong} condivide queste basi: ogni lettore cerca solo in quelle che può già leggere.",
+	"projects.page.kb.sharing_note": "Condividere questo progetto {#strong}non{/strong} condivide queste basi di conoscenza: ogni lettore cerca solo in quelle che può già leggere.",
 	"projects.page.kb.title": "Basi di conoscenza ({count})",
 	"projects.page.kb.unreadable": "una base di conoscenza che non puoi più leggere",
 	"projects.page.kb.you_have_none": "Non ne hai ancora. Creane una in Risorse.",
@@ -3675,7 +3675,7 @@
 	"workspace.local.howto.service": "Mantienilo in esecuzione come servizio (Linux)",
 	"workspace.local.howto.service_note": "Un servizio non legge il profilo della tua shell: metti in {#code}PATH{/code} le directory che servono ai comandi dei tuoi server e in {#code}Environment={/code} dell'unità ogni {#code}{var}{/code} che una voce usa. Su macOS usa il file launchd {#code}org.cerea.galopin.plist{/code} da {#code}agent/packaging/{/code} nel repository di Cerea.",
 	"workspace.local.howto.service_save": "Ferma la copia che hai avviato a mano, salva questo come {#code}~/.config/systemd/user/galopin.service{/code}, poi avvialo:",
-	"workspace.local.howto.signin_note": "Apri questa chat e accedi prima con lo stesso account; finché non lo fai, {#code}galopin run{/code} viene rifiutato (403).",
+	"workspace.local.howto.signin_note": "Apri questa chat e accedi prima con lo stesso account; finché non lo fai, {#code}galopin run{/code} viene rifiutato.",
 	"workspace.local.howto.step1": "Installa galopin su quel computer",
 	"workspace.local.howto.step2": "Registralo come computer per connettori",
 	"workspace.local.howto.step3": "Accedi a Cerea nel browser una volta prima di eseguire galopin",
@@ -3864,7 +3864,7 @@
 	"code.auto.class.agents": "agenti",
 	"workspace.agents.row_agents": "agenti (coordinamento)",
 	"code.auto.class.tools": "strumenti",
-	"code.auto.class.loop": "cicli",
+	"code.auto.class.loop": "azioni ripetute",
 	"code.auto.line.head_auto": "Auto su {machine}:",
 	"code.auto.line.run": "{classes} vengono eseguiti",
 	"code.auto.line.rules": "regole sui segreti per {classes}",
@@ -3956,7 +3956,7 @@
 	"workspace.agents.row.rules_help": "Esegue tutto tranne l'invio di un segreto fuori da questo computer.",
 	"workspace.agents.row.reviewer": "Revisore",
 	"workspace.agents.row.you": "Tu",
-	"workspace.agents.row.loop_fixed": "sempre: il revisore non ha una trascrizione",
+	"workspace.agents.row.loop_fixed": "sempre: il revisore non vede la cronologia della sessione per giudicare una ripetizione",
 	"workspace.agents.escalate_list": "Su Chiedi e Auto alcune cose arrivano sempre a te qualunque sia l'impostazione: percorsi e archivi di credenziali, un comando che invia un segreto o un file .env fuori dal computer e le scritture nella configurazione CI o in .git. Su Consenti non arriva nulla tranne le chiamate agli altri tuoi computer: vengono rifiutati solo lo stato e la configurazione dell'agente sul computer e ciò che il suo proprietario vi ha vietato.",
 	"workspace.agents.never_review": "Per tenere i comandi e i percorsi di un computer lontani dal revisore, apri i suoi permessi in Code e attiva Non rivedere mai automaticamente le richieste.",
 	"workspace.agents.test.button": "Prova sui casi standard",

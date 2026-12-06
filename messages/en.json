@@ -2344,7 +2344,7 @@
 	"admin.browser.budgets.seconds": "Seconds",
 	"admin.browser.budgets.hint": "A task that reaches a limit stops and returns what it has. The time spent waiting for a user's approval does not count.",
 	"admin.browser.files.label": "Largest file (MB)",
-	"admin.browser.files.hint": "The largest file the browser may download into a chat or upload from it. A document or recording over 30 MB, the attachment limit for chat uploads, is still not kept.",
+	"admin.browser.files.hint": "The largest file the browser may download into a chat or upload from it. A document or recording over 30 MB, the chat attachment limit, is refused whatever this is set to.",
 	"admin.browser.sites.allow.label": "Sites that need no approval",
 	"admin.browser.sites.allow.hint": "One site per line, for example shop.example.com or *.example.com. On these sites, actions that commit run without asking.",
 	"admin.browser.sites.deny.label": "Sites the browser may not use",
@@ -2372,7 +2372,7 @@
 	"admin.knowledge.bases.col.embedded_with": "Embedded with",
 	"admin.knowledge.bases.col.owner": "Owner",
 	"admin.knowledge.bases.col.passages": "Passages",
-	"admin.knowledge.bases.current": "Every base is on the default embedding model above, or on one its owner chose.",
+	"admin.knowledge.bases.current": "Every knowledge base is on the default embedding model above, or on one its owner chose.",
 	"admin.knowledge.bases.failed": "{count} failed",
 	"admin.knowledge.bases.none": "No knowledge bases yet. They are created by users, not here.",
 	"admin.knowledge.bases.not_indexed": "not indexed",
@@ -2386,7 +2386,7 @@
 	"admin.knowledge.chunk.hint": "Each knowledge base keeps the values in force when it was created, so a change applies to new ones only. Overlap is capped at a third of the passage size.",
 	"admin.knowledge.chunk.overlap": "Overlap",
 	"admin.knowledge.description": "How documents become searchable: which reader extracts their text and which embedding model prepares them. A change here affects the next knowledge base built, never one that already exists.",
-	"admin.knowledge.embedding.hint": "Users can choose another model for each base. Existing bases keep the model they were indexed with. Results from two models cannot be mixed, so a base only switches when it is reindexed.",
+	"admin.knowledge.embedding.hint": "Users can choose another model for each knowledge base. Existing ones keep the model they were indexed with. Results from two models cannot be mixed, so a knowledge base only switches when it is reindexed.",
 	"admin.knowledge.embedding.label": "Default embedding model",
 	"admin.knowledge.prefix.help": "Optional. Some models are trained with a prefix and are more accurate with it. Changing the passage prefix means reindexing; the query prefix does not.",
 	"admin.knowledge.prefix.passage": "Passage prefix",
@@ -2421,8 +2421,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Saved. {count} base now on an older embedding setup — they still answer searches, from their own vectors.",
-				"countPlural=other": "Saved. {count} bases now on an older embedding setup — they still answer searches, from their own vectors."
+				"countPlural=one": "Saved. {count} knowledge base is now on an older embedding setup. It still answers searches.",
+				"countPlural=other": "Saved. {count} knowledge bases are now on an older embedding setup. They still answer searches."
 			}
 		}
 	],
@@ -2525,8 +2525,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} base",
-				"countPlural=other": "{count} bases"
+				"countPlural=one": "{count} knowledge base",
+				"countPlural=other": "{count} knowledge bases"
 			}
 		}
 	],
@@ -2668,7 +2668,7 @@
 	"knowledge.reader.default": "Default ({name})",
 	"knowledge.reader.default_plain": "Default",
 	"knowledge.reader.base_hint": "Used for files you add from now on. Files already added keep their text; use Re-read with… on a file to read it again.",
-	"knowledge.reader.base_saved": "Saved. New uploads to this base use this reader.",
+	"knowledge.reader.base_saved": "Saved. New uploads to this knowledge base use this reader.",
 	"knowledge.reader.save_failed": "Could not save the reader. Try again.",
 	"knowledge.reader.reread": "Re-read with…",
 	"knowledge.reader.reread_label": "Re-read {name} with another reader",
@@ -2873,8 +2873,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} base",
-				"countPlural=other": "{count} bases"
+				"countPlural=one": "{count} knowledge base",
+				"countPlural=other": "{count} knowledge bases"
 			}
 		}
 	],
@@ -3057,7 +3057,7 @@
 	"projects.page.kb.ready": "· {count} ready",
 	"projects.page.kb.ready_shared": "· {count} ready, shared with you",
 	"projects.page.kb.search": "Search your knowledge bases",
-	"projects.page.kb.sharing_note": "Sharing this project does {#strong}not{/strong} share these bases: each reader searches only the ones they can already read.",
+	"projects.page.kb.sharing_note": "Sharing this project does {#strong}not{/strong} share these knowledge bases: each reader searches only the ones they can already read.",
 	"projects.page.kb.title": "Knowledge bases ({count})",
 	"projects.page.kb.unreadable": "a knowledge base you can no longer read",
 	"projects.page.kb.you_have_none": "You have none yet. Create one in Resources.",
@@ -3616,7 +3616,7 @@
 	"workspace.local.howto.service": "Keep it running as a service (Linux)",
 	"workspace.local.howto.service_note": "A service does not read your shell profile: put the directories your servers' commands need in {#code}PATH{/code} and any {#code}{var}{/code} an entry uses in the unit's {#code}Environment={/code}. On macOS use the launchd file {#code}org.cerea.galopin.plist{/code} from the Cerea repository's {#code}agent/packaging/{/code}.",
 	"workspace.local.howto.service_save": "Stop the copy you started by hand, save this as {#code}~/.config/systemd/user/galopin.service{/code}, then start it:",
-	"workspace.local.howto.signin_note": "Open this chat and sign in with the same account first; until you have, {#code}galopin run{/code} is refused (403).",
+	"workspace.local.howto.signin_note": "Open this chat and sign in with the same account first; until you have, {#code}galopin run{/code} is refused.",
 	"workspace.local.howto.step1": "Install galopin on that computer",
 	"workspace.local.howto.step2": "Enroll it as a connectors computer",
 	"workspace.local.howto.step3": "Sign in to Cerea in your browser once before running galopin",
@@ -3805,7 +3805,7 @@
 	"code.auto.class.agents": "agents",
 	"workspace.agents.row_agents": "agents (coordination)",
 	"code.auto.class.tools": "tools",
-	"code.auto.class.loop": "loops",
+	"code.auto.class.loop": "repeated actions",
 	"code.auto.line.head_auto": "Auto on {machine}:",
 	"code.auto.line.run": "{classes} run",
 	"code.auto.line.rules": "secret rules for {classes}",
@@ -3897,7 +3897,7 @@
 	"workspace.agents.row.rules_help": "Runs everything except sending a secret off this computer.",
 	"workspace.agents.row.reviewer": "Reviewer",
 	"workspace.agents.row.you": "You",
-	"workspace.agents.row.loop_fixed": "always: the reviewer has no transcript",
+	"workspace.agents.row.loop_fixed": "always: the reviewer cannot see the session's history to judge a repeat",
 	"workspace.agents.escalate_list": "On Ask and Auto, some things always come to you whatever is set: credential paths and stores, a command that sends a secret or a .env file off the computer, and writes to CI configuration or .git. On Allow nothing comes to you except calls to your other computers: only the agent's own state and configuration on the computer, and what its owner refused there, are refused.",
 	"workspace.agents.never_review": "To keep one computer's commands and paths away from the reviewer, open its permissions in Code and turn on Never auto review requests.",
 	"workspace.agents.test.button": "Test on the standard cases",
