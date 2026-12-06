@@ -19,10 +19,10 @@ import { resetLocalListCache } from "$lib/server/mcp/local";
 import { machineMode } from "$lib/types/machineProtocol";
 
 async function ownedConnectorsMachine(userId: ObjectId, id: string) {
-	if (!ObjectId.isValid(id)) error(404, "No such machine.");
+	if (!ObjectId.isValid(id)) error(404, "No such computer.");
 	const device = await collections.codeDevices.findOne({ _id: new ObjectId(id), userId });
 	if (!device || device.status === "revoked" || machineMode(device.machine) !== "connectors") {
-		error(404, "No such machine.");
+		error(404, "No such computer.");
 	}
 	return device;
 }
@@ -34,7 +34,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	const parsed = patch.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Expected { action: 'confirm' }.");
 	const device = await ownedConnectorsMachine(userId, params.id ?? "");
-	if (device.status !== "pending") error(409, "That machine is not awaiting approval.");
+	if (device.status !== "pending") error(409, "That computer is not waiting for approval.");
 	if (!locals.sessionId || !(await sessionAuthFresh(locals.sessionId))) {
 		return json(
 			{ code: "reauth_required", message: "Your sign-in is older than 7 days. Sign in again." },

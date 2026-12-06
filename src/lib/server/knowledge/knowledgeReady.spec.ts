@@ -40,6 +40,6 @@ describe("knowledge readiness", () => {
 		const status = await statusObject(caller, undefined);
 
 		expect(status.ready).toBe(false);
-		expect(status.detail).toContain("No embedding model has been chosen");
+		expect(status.detail).toContain("No default search model is set up");
 	});
 });

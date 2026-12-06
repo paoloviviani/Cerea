@@ -77,7 +77,7 @@ test("choose a default reader for chat uploads and a reader for one knowledge ba
 	await expect(base).toHaveValue("");
 	await expect(page.getByText("Used for files you add from now on")).toBeVisible();
 	await base.selectOption("markitdown");
-	await expect(page.getByText("New uploads to this base use this reader")).toBeVisible();
+	await expect(page.getByText("New uploads to this knowledge base use this reader")).toBeVisible();
 	await expect
 		.poll(async () => (await db.collection("vectorStores").findOne({ _id: baseId }))?.readerModel)
 		.toBe("markitdown");

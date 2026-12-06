@@ -61,7 +61,7 @@ async function ownedPairedDevice(userId: ObjectId, deviceId: string) {
 	});
 	// Not the caller's and not there read the same: ids stay unguessable.
 	if (!device)
-		throw new LocalOauthError(404, "unknown", "No such machine is paired to this account.");
+		throw new LocalOauthError(404, "unknown", "No such computer is paired to this account.");
 	return device;
 }
 
