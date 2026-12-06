@@ -99,6 +99,13 @@ jobs:
           version=${REQUESTED:-$(gh api repos/block/goose/releases/latest --jq .tag_name | sed 's/^v//')}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release number: '$version'"; exit 1; }
           echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          # A release whose own build failed upstream can be published without the CLI archive
+          # (v1.62.0 shipped only goose-acp): nothing of ours to test, so skip with a warning.
+          if ! gh api "repos/block/goose/releases/tags/v$version" --jq '.assets[].name' | grep -qx goose-x86_64-unknown-linux-gnu.tar.gz; then
+            echo "::warning::goose $version has no goose-x86_64-unknown-linux-gnu.tar.gz (upstream release incomplete); skipped"
+            echo "### latest: goose $version has no Linux CLI archive (upstream release incomplete); skipped" >> "$GITHUB_STEP_SUMMARY"
+            version=$pinned
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "goose under test: $version (pinned: $pinned)"
       - name: Skip the pinned release
