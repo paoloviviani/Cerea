@@ -11,7 +11,7 @@ describe("EmbeddingModelPicker", () => {
 			models: ["bge-m3", "e5-large"],
 			defaultModel: "bge-m3",
 		});
-		const select = page.getByRole("combobox", { name: "Embedding model" });
+		const select = page.getByRole("combobox", { name: "Search model" });
 		await expect.element(select).toHaveDisplayValue("Default (bge-m3)");
 		const options = await select.getByRole("option").all();
 		expect(options).toHaveLength(2);
@@ -20,7 +20,7 @@ describe("EmbeddingModelPicker", () => {
 
 	it("stays a picker with a single option", async () => {
 		renderWithApp(EmbeddingModelPicker, { models: ["bge-m3"], defaultModel: "bge-m3" });
-		const select = page.getByRole("combobox", { name: "Embedding model" });
+		const select = page.getByRole("combobox", { name: "Search model" });
 		await expect.element(select).toHaveDisplayValue("Default (bge-m3)");
 		expect(await select.getByRole("option").all()).toHaveLength(1);
 	});
@@ -54,7 +54,7 @@ describe("EmbeddingModelPicker", () => {
 		});
 		await page.getByRole("combobox").selectOptions("e5-large");
 		await expect
-			.element(page.getByText("Changing the embedder reindexes all 7 documents."))
+			.element(page.getByText("Changing the search model reindexes all 7 documents."))
 			.toBeVisible();
 		expect(onconfirm).not.toHaveBeenCalled();
 

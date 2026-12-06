@@ -20,9 +20,9 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const { project, owned } = await requireProjectAccess(locals, params.id);
 	if (!owned) error(403, "Only the project owner can reindex past chats.");
-	if (!knowledgeEnabled()) error(404, "Knowledge bases are not enabled in this deployment.");
+	if (!knowledgeEnabled()) error(404, "Knowledge bases are not turned on here.");
 	if (!locals.token) {
-		error(401, "This needs a session from the identity provider. Log out and sign in through it.");
+		error(401, "Sign out and sign back in through your organisation's sign-in to do this.");
 	}
 	// Optionally `{ embedding_model }`: the owner's embedder for this index.
 	const body = (await request.json().catch(() => null)) as { embedding_model?: unknown } | null;
@@ -31,7 +31,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 		// settings card makes it now, empty, with that model. Without a choice
 		// there is nothing to do.
 		if (typeof body?.embedding_model !== "string") {
-			error(404, "This project has no past-chats index yet.");
+			error(404, "Past chats are not searchable in this project yet.");
 		}
 		try {
 			const { createMemoryBase } = await import("$lib/server/projects");

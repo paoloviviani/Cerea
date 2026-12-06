@@ -109,7 +109,7 @@ test("with no embedding model stored, Save stores the one the picker shows", asy
 	await installAdminSession(db, session.sessionId);
 	await page.goto(`${E2E_APP_BASE}/admin/knowledge`);
 
-	await expect(page.getByLabel("Embedding model")).toHaveValue("test-embedding");
+	await expect(page.getByLabel("Search model")).toHaveValue("test-embedding");
 	await page.getByRole("button", { name: "Save" }).click();
 	await expect(page.getByText("Saved.")).toBeVisible();
 	await expect

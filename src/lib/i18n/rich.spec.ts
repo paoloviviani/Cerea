@@ -17,7 +17,7 @@ describe("richSegments", () => {
 
 	it("reads a real catalogue message", () => {
 		const segments = richSegments(
-			m["settings.application.task_model.description"].parts({ name: "TASK_MODEL" })
+			m["admin.knowledge.extractor.env_hint"].parts({ name: "TASK_MODEL" })
 		);
 		expect(segments.some((s) => s.tag === "code" && s.text === "TASK_MODEL")).toBe(true);
 	});

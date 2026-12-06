@@ -167,7 +167,10 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		if (action === "setKey") {
 			if (!parsed.data.key) error(400, "Enter your key.");
 			if (!sealingAvailable()) {
-				error(503, "This deployment has no CHAT_SECRET_KEY, so keys cannot be stored.");
+				error(
+					503,
+					"Your administrator has not set up key storage (CHAT_SECRET_KEY), so keys cannot be saved."
+				);
 			}
 			await storeUserKey(connector, user._id, parsed.data.key);
 		}
@@ -389,7 +392,7 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		error(400, "That connector does not use OAuth.");
 	}
 	if (!locals.sessionId) {
-		error(401, "This needs a session, so the callback can be tied to it.");
+		error(401, "Sign in to Cerea first, then try again.");
 	}
 	try {
 		const url = await beginAuthorization({

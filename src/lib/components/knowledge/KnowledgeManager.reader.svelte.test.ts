@@ -174,7 +174,10 @@ describe("Re-read with…", () => {
 				if (String(input).endsWith("/reread"))
 					return Response.json(
 						{
-							error: { message: "This document is already being indexed. Wait for it to finish." },
+							error: {
+								message:
+									"This document is already being prepared for search. Wait for it to finish.",
+							},
 						},
 						{ status: 409 }
 					);
@@ -186,7 +189,9 @@ describe("Re-read with…", () => {
 		byText("Re-read with…")?.click();
 		await vi.waitFor(() => expect(byText("Re-read")).toBeDefined());
 		byText("Re-read")?.click();
-		await vi.waitFor(() => expect(document.body.textContent).toContain("already being indexed"));
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("already being prepared for search")
+		);
 	});
 });
 

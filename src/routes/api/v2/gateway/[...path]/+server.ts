@@ -339,7 +339,7 @@ async function forward(
 		// The chat's own store, switched off at the deployment level: the
 		// screens hide themselves, so this is a backstop, not a message —
 		// 404, like any other path this endpoint does not offer.
-		error(404, "Knowledge bases are not enabled in this deployment.");
+		error(404, "Knowledge bases are not turned on here.");
 	}
 	if (isInternal) {
 		return handleInternal(path, method, event);

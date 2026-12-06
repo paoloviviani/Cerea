@@ -183,7 +183,7 @@ describe("retry a failed document", () => {
 		await vi.waitFor(async () => {
 			const row = await collections.knowledgeDocuments.findOne({ _id: docId });
 			expect(row?.status).toBe("failed");
-			expect(row?.error).toBe("Indexing failed.");
+			expect(row?.error).toBe("Could not be prepared for search.");
 		});
 	});
 
