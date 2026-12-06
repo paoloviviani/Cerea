@@ -90,7 +90,7 @@ export async function callerIdentity(locals: App.Locals): Promise<CallerIdentity
 export async function requireAdmin(locals: App.Locals): Promise<CallerIdentity> {
 	const identity = await callerIdentity(locals);
 	if (!identity) {
-		error(401, "This needs a session from the identity provider. Log out and sign in through it.");
+		error(401, "Sign out and sign back in through your organisation's sign-in to do this.");
 	}
 	if (!identity.isAdmin) {
 		error(403, "This deployment's gateway does not list you as an administrator.");

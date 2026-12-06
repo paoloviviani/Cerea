@@ -377,7 +377,7 @@ describe.skipIf(!TEST_DATABASE_URL)("background ingestion", () => {
 
 		const stale = await collections.knowledgeDocuments.findOne({ _id: staleId });
 		expect(stale?.status).toBe("failed");
-		expect(stale?.error).toBe("Indexing was interrupted by a restart; upload it again or reindex.");
+		expect(stale?.error).toBe("This was interrupted before it finished. Add it again or reindex.");
 		expect((await collections.knowledgeDocuments.findOne({ _id: freshId }))?.status).toBe(
 			"pending"
 		);

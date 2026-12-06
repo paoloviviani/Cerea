@@ -142,7 +142,7 @@ describe("the Permissions sheet: what reaches you", () => {
 		await expect
 			.element(screen.getByTestId("permission-step"))
 			.toHaveTextContent(
-				"Auto on studio-laptop: edits, web, agents and tools run · commands and outside access are reviewed · secrets and loops come to you"
+				"Auto on studio-laptop: edits, web, agents and tools run · commands and outside access are reviewed · secrets and repeated actions come to you"
 			);
 		await expect.element(cell(screen, "outcome", "edit")).toHaveTextContent("Runs");
 		await expect

@@ -218,7 +218,7 @@ describe("choosing the embedding model", () => {
 		await collections.knowledgeConfig.deleteMany({});
 		expect((await statusObject(owner, "tok")).ready).toBe(true);
 		getMock.mockResolvedValue(catalogue());
-		expect((await statusObject(owner, "tok")).detail).toContain("No embedding model");
+		expect((await statusObject(owner, "tok")).detail).toContain("No default search model");
 	});
 });
 
