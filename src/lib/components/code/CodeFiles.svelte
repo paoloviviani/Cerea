@@ -522,6 +522,12 @@
 	$effect(() => {
 		sidePane.filesLeaveGuard = mayLeave;
 	});
+	// A file open is one step into the pane: Back (the phone's too) returns to the tree.
+	$effect(() => {
+		if (!open) return;
+		sidePane.setViewBack(back);
+		return () => sidePane.clearViewBack(back);
+	});
 	onDestroy(() => {
 		if (sidePane.filesLeaveGuard === mayLeave) sidePane.filesLeaveGuard = null;
 		persistTabs();
@@ -871,7 +877,7 @@
 		{#if open}
 			<button
 				type="button"
-				class="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+				class="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-900 max-md:hidden dark:text-gray-300 dark:hover:text-white"
 				aria-label={m["code.files.back_label"]()}
 				onclick={back}
 			>

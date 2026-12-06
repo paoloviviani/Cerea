@@ -16,11 +16,12 @@
 	A file the agent created is not revertable here (files.write cannot delete).
 
 	Housed in the chat's shared side pane (the view mounts only while
-	`sidePane.view` is "diff"). On a phone one file opens as a full-screen sheet.
+	`sidePane.view` is "diff"). On a phone the pane is the whole screen and Back returns from one file to the list.
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onMount, untrack } from "svelte";
+	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import CodeMergeView from "./CodeMergeView.svelte";
 	import IconDocument from "~icons/carbon/document";
 	import IconRenew from "~icons/carbon/renew";
@@ -213,6 +214,14 @@
 
 	onMount(() => {
 		void load();
+	});
+
+	// One file open is one step into the pane: Back (the phone's too) returns to the list.
+	$effect(() => {
+		if (!openFile) return;
+		const back = () => (openPath = null);
+		sidePane.setViewBack(back);
+		return () => sidePane.clearViewBack(back);
 	});
 	let loadedKey = untrack(() => refreshKey);
 	let loadedMessage = untrack(() => messageId);
@@ -588,17 +597,18 @@
 		{@const list = hunks(file)}
 		{@const state = stateOf(file)}
 		{@const stats = counts(file)}
-		<!-- One file: the pane's own view on a wide screen, a full-screen sheet on a
-		     phone (the side pane there is a drawer, too narrow for a diff). -->
+		<!-- One file, over the list inside the pane. On a phone the pane is the whole
+		     screen and its own Back (the header arrow, the phone's) returns to the
+		     list, so the sheet's Back button is only for wider screens. -->
 		<div
-			class="absolute inset-0 z-10 flex min-h-0 flex-col bg-white max-sm:fixed max-sm:z-[60] dark:bg-gray-900"
+			class="absolute inset-0 z-10 flex min-h-0 flex-col bg-white dark:bg-gray-900"
 			data-testid="review-file-view"
 			data-path={file.path}
 		>
 			<div class="flex flex-none items-center gap-2 border-b border-line px-3 py-2">
 				<button
 					type="button"
-					class="flex items-center gap-0.5 rounded-md px-1.5 py-1 text-xs text-ink-muted hover:bg-sunken hover:text-ink"
+					class="flex items-center gap-0.5 rounded-md px-1.5 py-1 text-xs text-ink-muted hover:bg-sunken hover:text-ink max-md:hidden"
 					onclick={() => (openPath = null)}
 					data-testid="review-back"
 				>

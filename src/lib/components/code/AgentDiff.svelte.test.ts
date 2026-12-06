@@ -1,4 +1,5 @@
 import AgentDiff from "./AgentDiff.svelte";
+import { sidePane } from "$lib/stores/sidePane.svelte";
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { CodeChanges } from "$lib/types/CodeAgent";
@@ -137,6 +138,22 @@ describe("AgentDiff review list", () => {
 		await expect
 			.element(legacy.getByTestId("review-note").last())
 			.toHaveTextContent(/Update galopin/);
+	});
+});
+
+describe("AgentDiff inside the phone pane", () => {
+	it("registers one file open as a step back to the list, and the sheet stays inside the pane", async () => {
+		const screen = mount();
+		await expect.element(screen.getByTestId("review-files")).toBeVisible();
+		expect(sidePane.viewBack).toBeNull();
+		await openFile(screen, "src/a.txt");
+		await expect.poll(() => sidePane.viewBack).not.toBeNull();
+		const sheet = screen.getByTestId("review-file-view").element();
+		expect(getComputedStyle(sheet).position).toBe("absolute");
+		sidePane.back();
+		await expect.element(screen.getByTestId("review-files")).toBeVisible();
+		expect(screen.baseElement.querySelector('[data-testid="review-file-view"]')).toBeNull();
+		await expect.poll(() => sidePane.viewBack).toBeNull();
 	});
 });
 
