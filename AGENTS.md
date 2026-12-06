@@ -407,6 +407,33 @@ decided once in `hooks/handle.ts`. A new or changed string needs its Italian in
 
 Full reference: [docs/dev/translations.md](docs/dev/translations.md).
 
+### Writing UI copy
+
+Every user-visible string (messages, server errors a user sees, galopin output, user guides) is
+written from the user's side: what they are doing and what they can do next, never how Cerea is
+built. Implementation language leaks in easily from briefs and code; check each string for it.
+
+- **No internals.** No storage, queues, sweeps, owner keys, collections, blob stores, caches, tags,
+  ADR or issue numbers, flag names explained as such, or "the backend/server/gateway decided".
+  Say what it means for the user: not "kept like chat attachments in the blob store" but "Kept until
+  you delete it".
+- **Know the audience.** Chat, projects, knowledge, tools and settings speak to every user: no
+  gateway, Pystino, credential, enrolment or metering words unless the user acts on them. Admin
+  pages and the /code panel speak to administrators and developers: name the things they configure
+  (the gateway, a machine, a credential, a CLI flag they type), still not internal mechanisms.
+- **Say "users"**, not "people", for the users of a deployment.
+- **No hint that repeats its control.** `[Add a reference]` needs no sentence saying "Add a
+  reference". A disabled button keeps its action label; say why it is disabled beside it only when
+  that is not obvious.
+- **Plain words.** Literal verbs and nouns; no marketing voice (supercharge, seamless, unlock).
+- **Help where it is needed.** The UI is deliberately quiet, not bare: keep explanations a user
+  needs to decide (a cost, a risk, what happens next), rewritten in their terms, rather than
+  deleting them.
+- **Badges for states that matter.** A status label or badge marks a non-default or changing state
+  (offline, failed, syncing, waiting for you); animation means work in progress.
+
+Every UI brief and review checks new and changed strings against this list.
+
 ### Projects, knowledge bases and attachments
 
 The knowledge pipeline is Cerea's own: Mongo for the named things, a chat-owned
