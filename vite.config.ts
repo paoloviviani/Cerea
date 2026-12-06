@@ -229,6 +229,11 @@ export default defineConfig({
 		loadTTFAsArrayBuffer(),
 		machineLinkDevUpgrade(),
 	],
+	build: {
+		// The Word editor's text shaper (harfbuzzjs) awaits at module level, which the default
+		// target (es2020) refuses. es2022 is Chrome 94, Firefox 93, Safari 15.
+		target: "es2022",
+	},
 	// Allow external access via ngrok tunnel host
 	server: {
 		port: process.env.PORT ? parseInt(process.env.PORT) : 5173,
@@ -239,6 +244,8 @@ export default defineConfig({
 	},
 	optimizeDeps: {
 		include: ["uuid", "sharp", "clsx"],
+		// The dev server pre-bundles the Word editor's text shaper, which awaits at module level.
+		esbuildOptions: { target: "es2022" },
 	},
 	test: {
 		coverage: {

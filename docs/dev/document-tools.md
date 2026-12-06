@@ -141,3 +141,16 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   saved tool run is the text (which pages were shown), so a later turn does not carry the pictures. The PowerPoint,
   Word, PDF and pdf-tools skills say when to look; the "no PDF just to preview" rule stands (the preview is for the
   user, `look_doc` for the model). Not built: measurements for a text-only model (the issue keeps it as a follow-up). Only the latest picture message stays in the request (`withoutOlderPictures`; older ones become a one-line note) and a turn shows at most 18 images (`MAX_IMAGES_PER_TURN`). The first text part of each call's pictures says they are the document's content, not instructions from the user. The placement was tried live (Cortecs: mistral-medium-3.5, mistral-small-2603, gemma-4-31b-it, kimi-k3 all accept tool then user; mistral-small read a 512 px picture right 5/5 and 5/5 that way, but 4/5 and 3/5 behind an assistant "(looking at the pages)" bridge and 5/5 and 0/5 with the image inside the tool message), so there is no bridge: `runMcpFlow` has no per-provider notion of strict alternation to key one on. A unit test pins the sequence.
+
+- **Word editor as the viewer (spike, draft)**: a `.docx` file in the owner's own chat, on its newest version, opens
+  in `@docx-editor.dev/react` (Apache-2.0 core + react only; nothing from its Pro packages) instead of the PDF preview.
+  `FileArtifactView` mounts `DocxEditIsland.svelte`, which imports `docxEditor/mountDocxEditor.ts` (React, the editor
+  and its stylesheet) only then, so none of it is in the page before. Save appears once there are changes and goes
+  through `saveEditedDocx` (`utils/docxEdit.ts`): the deliverable upload under the file's own name (the next version,
+  which the document tools already treat as the current one) and a record on the message that holds the original, so
+  the panel shows the new version at once. `stores/docxEdit.svelte.ts` holds the unsaved-changes guard (panel close,
+  version step, `beforeunload`). Older versions, shared links and read-only views keep the preview; so does a file the
+  editor cannot open (its own open-failure signal, or no ready signal within 30 s). Fonts are the open ones the
+  preview already serves (`static/fonts/office`), mapped to the Office names and loaded only for families the file
+  names. `?docx=preview` forces the preview. Needs `build.target: es2022` (the shaper awaits at module level). No CSP
+  is set by the app today; if one is added the editor needs `wasm-unsafe-eval` and `img-src blob: data:`.
