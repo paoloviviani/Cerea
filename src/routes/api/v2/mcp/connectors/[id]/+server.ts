@@ -255,7 +255,7 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		) {
 			error(
 				400,
-				"a connector must be served over HTTPS (or be a host listed in MCP_INTERNAL_HOSTS)"
+				"A connector must be served over HTTPS, or be on a host your administrator allows (MCP_INTERNAL_HOSTS)."
 			);
 		}
 		if (parsed.data.url && parsed.data.url !== connector.url) {
