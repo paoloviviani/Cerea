@@ -193,7 +193,7 @@ Usage:
                 fails listing the names (choose with --group NAME).
 
 Re-enrolling: when a credential file already exists (at --creds), its
-recorded issuer, gateway, Cerea origin, client id, billing group, shim port
+recorded issuer, gateway, Cerea origin, client id, billing group, port
 and opencode.json path are the defaults, so only the login is asked again;
 a flag you pass still wins. The group is asked only when the recorded one is
 no longer billable. A new machine id is minted, so Cerea shows the machine as
@@ -928,20 +928,20 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 	}
 
 	if goose {
-		fmt.Fprintf(os.Stderr, "wrote galopin's goose config under %s (provider galopin via shim %s; never ~/.config/goose) and credentials %s\n", gooseRootFor(opts.creds), shimAddr, opts.creds)
+		fmt.Fprintf(os.Stderr, "wrote galopin's goose config under %s (provider galopin via local proxy %s; never ~/.config/goose) and credentials %s\n", gooseRootFor(opts.creds), shimAddr, opts.creds)
 		fmt.Fprintf(os.Stderr, "engine: goose %s. %s\n", packaging.GooseVersion(), gooseInstalledNote())
 		fmt.Fprintf(os.Stderr, "'galopin goose setup' also points your own goose (Desktop, CLI, editor extension) at the same proxy.\n")
 	} else if vibe {
-		fmt.Fprintf(os.Stderr, "wrote galopin's Mistral Vibe config under %s (provider galopin via shim %s; never ~/.vibe) and credentials %s\n", vibeHomeFor(opts.creds), shimAddr, opts.creds)
+		fmt.Fprintf(os.Stderr, "wrote galopin's Mistral Vibe config under %s (provider galopin via local proxy %s; never ~/.vibe) and credentials %s\n", vibeHomeFor(opts.creds), shimAddr, opts.creds)
 		fmt.Fprintf(os.Stderr, "engine: Mistral Vibe %s. %s\n", packaging.VibeVersion(), vibeInstalledNote())
 	} else {
-		fmt.Fprintf(os.Stderr, "wrote opencode config %s (provider pystino via shim %s) and credentials %s\n", opts.output, shimAddr, opts.creds)
+		fmt.Fprintf(os.Stderr, "wrote opencode config %s (provider pystino via local proxy %s) and credentials %s\n", opts.output, shimAddr, opts.creds)
 		fmt.Fprintf(os.Stderr, "'galopin run' finds the opencode config through the credentials, from any directory.\n")
 	}
 	fmt.Fprintf(os.Stderr, "%s\n", billingStartupLine(creds))
 	fmt.Fprintf(os.Stderr, "next: run 'galopin run', then confirm this machine in the chat's /code panel.\n")
-	fmt.Fprintf(os.Stderr, "      (for opencode on its own without the panel, 'galopin serve' runs just the gateway shim.)\n")
-	fmt.Fprintf(os.Stderr, "spend lands in the gateway's ledger under the billing group above; see it in the console.\n")
+	fmt.Fprintf(os.Stderr, "      (for opencode on its own without the panel, 'galopin serve' runs just the local gateway proxy.)\n")
+	fmt.Fprintf(os.Stderr, "usage is billed to the billing group above; see it in the console.\n")
 	return nil
 }
 
