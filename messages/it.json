@@ -1656,6 +1656,8 @@
 	"chat.file_view.edit_discard_title": "Scartare le modifiche?",
 	"chat.file_view.edit_discard_body": "Hai modifiche a {name} non salvate. Se esci ora andranno perse.",
 	"chat.file_view.edit_keep": "Continua a modificare",
+	"chat.file_view.newer_version": "È disponibile una versione più recente di questo file.",
+	"chat.file_view.reload": "Ricarica",
 	"chat.file_view.edit_discard": "Scarta le modifiche",
 	"chat.file_view.download": "Scarica",
 	"chat.file_view.download_label": "Scarica {name}",

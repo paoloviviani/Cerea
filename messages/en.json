@@ -1641,6 +1641,8 @@
 	"chat.file_view.edit_discard_title": "Discard your changes?",
 	"chat.file_view.edit_discard_body": "You have changes to {name} that are not saved. If you leave now they are lost.",
 	"chat.file_view.edit_keep": "Keep editing",
+	"chat.file_view.newer_version": "A newer version of this file is available.",
+	"chat.file_view.reload": "Reload",
 	"chat.file_view.edit_discard": "Discard changes",
 	"chat.file_view.download": "Download",
 	"chat.file_view.download_label": "Download {name}",

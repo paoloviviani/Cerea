@@ -14,7 +14,8 @@ export function safeRequestFields(
 		user: user ? { id: String(user._id), username: user.username } : undefined,
 		isAdmin,
 		routeId: event.route?.id ?? null,
-		url: event.url.pathname,
-		params: event.params,
+		// A Document Server link carries a signed token in its path: logged as the route, not the token.
+		url: event.route?.id?.startsWith("/euro-office/") ? event.route.id : event.url.pathname,
+		params: event.route?.id?.startsWith("/euro-office/") ? undefined : event.params,
 	};
 }

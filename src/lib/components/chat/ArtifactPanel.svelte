@@ -1252,6 +1252,7 @@
 				version={fileVersion}
 				{conversationId}
 				editable={canPersistFiles && fileIsLatest}
+				ownFile={canPersistFiles}
 			/>
 		{:else if !version}
 			<div class="flex h-full items-center justify-center text-sm text-gray-400">

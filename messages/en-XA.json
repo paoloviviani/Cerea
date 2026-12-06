@@ -1717,6 +1717,8 @@
 	"chat.file_view.edit_discard_title": "[Ďíśćáŕď ýóúŕ ćȟáńǧéś?]",
 	"chat.file_view.edit_discard_body": "[Ýóú ȟáǚé ćȟáńǧéś ťó {name} ťȟáť áŕé ńóť śáǚéď. Íƒ ýóú ľéáǚé ńóŵ ťȟéý áŕé ľóśť.]",
 	"chat.file_view.edit_keep": "[Ķééþ éďíťíńǧ]",
+	"chat.file_view.newer_version": "[Á ńéŵéŕ ǚéŕśíóń óƒ ťȟíś ƒíľé íś áǚáíľáƀľé.]",
+	"chat.file_view.reload": "[Ŕéľóáď]",
 	"chat.file_view.edit_discard": "[Ďíśćáŕď ćȟáńǧéś]",
 	"chat.file_view.download": "[Ďóŵńľóáď]",
 	"chat.file_view.download_label": "[Ďóŵńľóáď {name}]",
