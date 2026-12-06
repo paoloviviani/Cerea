@@ -21,9 +21,9 @@ Usage:
   galopin auth status   [--creds PATH]
 
   login     ('refresh' is an alias) Signs in once more with the issuer, client
-            id and flow the credential file recorded, and rewrites ONLY the
-            token fields of that file (atomically, mode 0600): the machine
-            id, billing group, gateway, shim port, opencode.json path and
+            id and flow the credential file recorded, and renews ONLY the
+            sign-in in that file: the machine
+            id, billing group, gateway, port, opencode.json path and
             policy stay exactly as they are, and no new machine id is minted
             — unlike 'galopin enroll', the /code panel never shows the
             machine as a new Pending device. The new token is verified
@@ -212,7 +212,7 @@ func authLogin(ctx context.Context, opts *authCommandOptions) error {
 	if err := saveCredentials(credsPath, latest); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "signed in again: token fields of %s rewritten (mode 0600); machine id, billing group, gateway, shim port, opencode.json path and policy untouched.\n", credsPath)
+	fmt.Fprintf(os.Stderr, "signed in again: only the sign-in in %s was renewed; machine id, billing group, gateway, port, opencode.json path and policy are unchanged.\n", credsPath)
 	fmt.Fprintf(os.Stderr, "billing group %s is still billable; access token expires at %s.\n", latest.Group, latest.accessExpiry().Format("2006-01-02 15:04:05 MST"))
 	fmt.Fprintf(os.Stderr, "a running 'galopin run' adopts this at its next refresh or request — no restart needed.\n")
 	return nil
@@ -462,12 +462,12 @@ func authStatus(credsPath string) error {
 	if rec.RefreshToken != "" {
 		fmt.Printf("refresh credential: present\n")
 	} else {
-		fmt.Printf("refresh credential: ABSENT (the shim cannot renew; run 'galopin enroll' first)\n")
+		fmt.Printf("refresh credential: ABSENT (galopin cannot renew the sign-in; run 'galopin enroll' first)\n")
 	}
 	if status, err := readStatusFile(statusPathFor(credsPath)); err == nil {
-		fmt.Printf("shim verdict: %s — %s (checked %s)\n", status.State, status.Message, status.CheckedAt.Format(time.RFC3339))
+		fmt.Printf("sign-in check: %s — %s (checked %s)\n", status.State, status.Message, status.CheckedAt.Format(time.RFC3339))
 	} else {
-		fmt.Printf("shim verdict: none recorded (no status.json; 'serve' has not run here)\n")
+		fmt.Printf("sign-in check: none recorded (galopin has not run here yet)\n")
 	}
 	if revokedAt(dir, credsPath) {
 		fmt.Printf("machine: REVOKED — must re-enroll ('galopin enroll' mints a new machine id)\n")

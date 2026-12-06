@@ -142,10 +142,12 @@ describe("LocalConnectors", () => {
 		expect(screen.baseElement.querySelector('[data-testid="local-browser-card"]')).toBeNull();
 	});
 
-	it("says the gateway is not configured for the chat when it reports neither capability", async () => {
+	it("says local connectors are not available yet when it reports neither capability", async () => {
 		stubApi(() => []);
 		const screen = mount({ localConnectorsDenied: "not_configured" });
-		await expect.element(screen.getByText(/not configured for the chat/)).toBeInTheDocument();
+		await expect
+			.element(screen.getByText(/Local connectors are not available here yet/))
+			.toBeInTheDocument();
 		expect(screen.baseElement.querySelector('[data-testid="local-howto"]')).toBeNull();
 	});
 

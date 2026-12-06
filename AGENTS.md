@@ -509,6 +509,10 @@ original is never touched.
 
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 
+A connected Euro-Office Document Server (`CHAT_EURO_OFFICE_*`) is the Office editor of the side pane;
+`utils/officeViewer.ts` is the one place that picks a file's viewer. Reference:
+[docs/dev/euro-office.md](docs/dev/euro-office.md).
+
 ### File storage
 
 Every stored file goes through `BlobStore` (`src/lib/server/blobs/`). Never open

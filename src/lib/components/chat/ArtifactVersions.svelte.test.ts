@@ -48,6 +48,25 @@ function panel(registry: ArtifactRegistry, canPersistFiles = true) {
 	);
 }
 
+describe("Older versions on a phone", () => {
+	it("an older version on show is a step back to the current one", async () => {
+		sidePane.openArtifact("notes", 1);
+		panel(collectArtifacts(messages));
+		await vi.waitFor(() => expect(sidePane.viewBack).not.toBeNull());
+		sidePane.back();
+		expect(sidePane.version).toBeNull();
+		await vi.waitFor(() => expect(sidePane.viewBack).toBeNull());
+		expect(sidePane.open).toBe(true);
+	});
+
+	it("the current version is not a step", async () => {
+		sidePane.openArtifact("notes");
+		panel(collectArtifacts(messages));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(sidePane.viewBack).toBeNull();
+	});
+});
+
 describe("Delete older versions", () => {
 	it("is offered on the owner's artifact with older versions, and confirms with the count", async () => {
 		sidePane.openArtifact("notes");

@@ -6,7 +6,7 @@ describe("indexErrorForUser", () => {
 		const raw =
 			"Quota exceeded. global per user limit of 0.500000000000 cost per month exceeded (current 0.500225765)";
 		const shown = indexErrorForUser(raw);
-		expect(shown).toMatch(/^Not indexed: the usage allowance had run out/);
+		expect(shown).toMatch(/^Not searchable yet: the usage allowance had run out/);
 		expect(shown).not.toMatch(/0\.5000|cost per month|current/);
 		expect(indexErrorForUser(`429 ${raw}`)).toBe(shown);
 	});

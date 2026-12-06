@@ -4,7 +4,6 @@
 
 	import { useSettingsStore } from "$lib/stores/settings";
 	import { m } from "$lib/paraglide/messages";
-	import Rich from "$lib/i18n/Rich.svelte";
 	import { forgetLocaleCookie, localeLabel, rememberLocaleCookie } from "$lib/i18n/locale";
 	import { parseLocale, selectableLocales } from "$lib/i18n/resolve";
 	import type { StreamingMode } from "$lib/types/Settings";
@@ -249,8 +248,6 @@
 	});
 </script>
 
-{#snippet code(text: string)}<code class="font-mono">{text}</code>{/snippet}
-
 {#snippet taskModelRow()}
 	<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
 		<div>
@@ -258,10 +255,7 @@
 				{m["settings.application.task_model.title"]()}
 			</div>
 			<p class="text-[12px] text-gray-500 dark:text-gray-400">
-				<Rich
-					parts={m["settings.application.task_model.description"].parts({ name: "TASK_MODEL" })}
-					tags={{ code }}
-				/>
+				{m["settings.application.task_model.description"]()}
 			</p>
 		</div>
 		<select

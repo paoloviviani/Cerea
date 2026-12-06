@@ -16,6 +16,8 @@
 	import CarbonDocument from "~icons/carbon/document";
 	import CarbonDownload from "~icons/carbon/download";
 	import DocxEditIsland from "./DocxEditIsland.svelte";
+	import EuroOfficeIsland from "./EuroOfficeIsland.svelte";
+	import { chooseOfficeViewer, type OfficeViewer } from "$lib/utils/officeViewer";
 	import { docxEdit } from "$lib/stores/docxEdit.svelte";
 	import Modal from "$lib/components/Modal.svelte";
 	import { renderDocxPreview } from "$lib/utils/docxPreview";
@@ -52,12 +54,16 @@
 		 * editor. Anything else (a shared link, an older version) keeps the preview.
 		 */
 		editable?: boolean;
+		/** The owner's own chat, whichever version is shown: a connected Euro-Office editor opens it. */
+		ownFile?: boolean;
 	}
 
-	let { version, conversationId, editable = false }: Props = $props();
+	let { version, conversationId, editable = false, ownFile = false }: Props = $props();
 
 	// Set when the editor could not load or open this file: the preview takes over.
 	let editorFailed = $state<string | null>(null);
+	// Same, for the connected Euro-Office editor.
+	let euroFailed = $state<string | null>(null);
 	// The bytes the editor opens, with the version they belong to (never a stale one).
 	let editBytes = $state<{ sha: string; bytes: Uint8Array } | null>(null);
 
@@ -76,17 +82,29 @@
 		previewPlan(version.name, { converter, stored: downloadUrl !== undefined })
 	);
 	const kind = $derived(plan.kind);
-	// The editor is the viewer of a Word file when the user may edit it, on every screen width
-	// (the side pane is full screen on a phone); `editorFailed` falls back to the preview.
-	const useEditor = $derived(
-		editable &&
-			downloadUrl !== undefined &&
-			fileExtensionOf(version.name) === "docx" &&
-			version.size <= FILE_PREVIEW_MAX_BYTES &&
-			editorFailed !== version.sha256 &&
-			// `?docx=preview` shows the ordinary preview, to compare the two while this is a trial.
-			page.url.searchParams.get("docx") !== "preview"
+	// Which viewer this file gets: one decision, in `chooseOfficeViewer`. A viewer that could not
+	// open this version falls back to the next, the preview last.
+	const viewer = $derived(
+		chooseOfficeViewer({
+			name: version.name,
+			euroOffice: page.data?.euroOfficeEnabled === true,
+			ownFile: ownFile && !!conversationId,
+			editable,
+			stored: downloadUrl !== undefined,
+			withinInPageLimit: version.size <= FILE_PREVIEW_MAX_BYTES,
+			failed: new Set<OfficeViewer>([
+				...(euroFailed === version.sha256 ? (["euro-office"] as const) : []),
+				...(editorFailed === version.sha256 ? (["docx-editor"] as const) : []),
+			]),
+			// `?viewer=preview` (or `docx-editor`, `euro-office`) picks one, to compare them while this is a trial;
+			// `?docx=preview` is the earlier spelling of the first.
+			forced:
+				page.url.searchParams.get("viewer") ??
+				(page.url.searchParams.get("docx") === "preview" ? "preview" : null),
+		})
 	);
+	const useEditor = $derived(viewer === "docx-editor");
+	const useEuroOffice = $derived(viewer === "euro-office");
 	const baseName = $derived(fileBaseName(version.name));
 
 	type Payload =
@@ -131,7 +149,7 @@
 		const { kind: selected, fallback } = plan;
 		const ext = fileExtensionOf(name);
 		const here = available;
-		if (useEditor) {
+		if (useEditor || useEuroOffice) {
 			// The editor reads the bytes itself (below); no preview to make.
 			status = "idle";
 			payload = null;
@@ -292,7 +310,16 @@
 </script>
 
 <div class="flex h-full flex-col" data-testid="file-artifact-view" data-kind={kind}>
-	{#if useEditor}
+	{#if useEuroOffice && conversationId}
+		<EuroOfficeIsland
+			{conversationId}
+			name={version.name}
+			sha256={version.sha256}
+			messageId={version.messageId}
+			{editable}
+			onfail={() => (euroFailed = version.sha256)}
+		/>
+	{:else if useEditor}
 		{#if editBytes && editBytes.sha === version.sha256 && conversationId}
 			{#key version.sha256}
 				<DocxEditIsland

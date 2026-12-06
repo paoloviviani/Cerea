@@ -36,6 +36,7 @@ import {
 	type FileVersion,
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
+import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
 export const DOC_READ_TOOL_NAME = "doc_read";
@@ -438,6 +439,8 @@ async function loadDocument(
 	}
 	const version = parseVersion(rawVersion);
 	if (!version.ok) return version;
+	// A user with the file open in the editor: have it saved first, so the tool sees their edits.
+	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,

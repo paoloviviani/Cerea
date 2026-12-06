@@ -48,7 +48,7 @@ describe("ContextMeter gateway usage", () => {
 		await expect.element(browserPage.getByText("14.1k")).toBeInTheDocument();
 	});
 
-	it("keeps the engine's percentage and shows the cost as metered by the gateway", async () => {
+	it("keeps the engine's percentage and shows the cost of the requests sent through the gateway", async () => {
 		gatewayUsage.mockResolvedValue({
 			available: true,
 			currency: "EUR",
@@ -60,7 +60,9 @@ describe("ContextMeter gateway usage", () => {
 		await browserPage.getByTitle("Context usage").click();
 		await expect.element(browserPage.getByTestId("gateway-session")).toHaveTextContent("€0.042");
 		await expect.element(browserPage.getByTestId("gateway-turn")).toHaveTextContent("€0.01");
-		await expect.element(browserPage.getByText(/As metered by the gateway/)).toBeInTheDocument();
+		await expect
+			.element(browserPage.getByText(/Cost of the requests this session sent through the gateway/))
+			.toBeInTheDocument();
 	});
 
 	it("shows nothing without any figures from either side", async () => {

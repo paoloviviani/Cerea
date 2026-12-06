@@ -29,7 +29,7 @@ import type { KnowledgeConfig } from "$lib/types/VectorStore";
 export const GET: RequestHandler = async ({ locals }) => {
 	await requireAdmin(locals);
 	if (!knowledgeEnabled()) {
-		error(404, "Knowledge bases are not enabled in this deployment.");
+		error(404, "Knowledge bases are not turned on here.");
 	}
 	const { adminStatus } = await import("$lib/server/knowledge/service");
 	return json(await adminStatus(locals.token));
@@ -38,7 +38,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 export const PUT: RequestHandler = async ({ locals, request }) => {
 	const identity = await requireAdmin(locals);
 	if (!knowledgeEnabled()) {
-		error(404, "Knowledge bases are not enabled in this deployment.");
+		error(404, "Knowledge bases are not turned on here.");
 	}
 	const body = (await request.json()) as {
 		enabled?: boolean;

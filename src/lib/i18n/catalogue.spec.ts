@@ -82,7 +82,7 @@ describe("i18n-check: usedKeys", () => {
 		const used = await usedKeys([
 			new URL(import.meta.url).pathname.replace("catalogue.spec.ts", "rich.spec.ts"),
 		]);
-		expect(used.has("settings.application.task_model.description")).toBe(true);
+		expect(used.has("admin.knowledge.extractor.env_hint")).toBe(true);
 	});
 });
 

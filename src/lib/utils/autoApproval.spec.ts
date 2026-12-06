@@ -23,7 +23,7 @@ describe("whether a reviewer answers", () => {
 });
 
 describe("the rows of a session on Auto (no machine limits)", () => {
-	it("by the user's default rows: edits, web, agents and tools run; commands are reviewed and outside access follows the secret rules; secrets and loops come to you", () => {
+	it("by the user's default rows: edits, web, agents and tools run; commands are reviewed and outside access follows the secret rules; secrets and repeated actions come to you", () => {
 		expect(outcomes()).toMatchObject({
 			edit: "run",
 			web: "run",
@@ -35,7 +35,7 @@ describe("the rows of a session on Auto (no machine limits)", () => {
 			loop: "you",
 		});
 		expect(expectationLine("studio-laptop", classRows(reviewer))).toBe(
-			"Auto on studio-laptop: edits, web, agents and tools run · secret rules for outside access · commands are reviewed · secrets and loops come to you"
+			"Auto on studio-laptop: edits, web, agents and tools run · secret rules for outside access · commands are reviewed · secrets and repeated actions come to you"
 		);
 	});
 

@@ -228,7 +228,7 @@ describe("Settings > Application, hidden values in the turn details", () => {
 		await expect
 			.element(
 				screen.getByText(
-					"The values come from the gateway for that answer only and are kept with the chat, where the original text already is."
+					"The values are fetched for that answer only and are kept with the chat, where the original text already is."
 				)
 			)
 			.toBeVisible();

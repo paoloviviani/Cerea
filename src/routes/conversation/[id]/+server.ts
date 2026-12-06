@@ -432,7 +432,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		// request for one from a browser would run the call twice.
 		const { isServerResumed } = await import("$lib/server/mcp/elicitation");
 		if (await isServerResumed(convId, resumeElicitationId)) {
-			error(409, "This approval is applied by the server.");
+			error(409, "This approval is handled automatically.");
 		}
 		messageToWriteToId = parked.id;
 		messagesForPrompt = buildSubtree(conv, parked.id);
