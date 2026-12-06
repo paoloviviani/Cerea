@@ -103,7 +103,9 @@ describe("ScheduleEditor permission mode", () => {
 
 		await screen.getByRole("radio", { name: "Auto" }).click();
 		expect(screen.getByTestId("ask-warning").elements()).toHaveLength(0);
-		await expect.element(screen.getByText(/never past the fixed floor/)).toBeVisible();
+		await expect
+			.element(screen.getByText(/Actions that are always refused stay refused/))
+			.toBeVisible();
 	});
 });
 

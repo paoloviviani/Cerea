@@ -841,7 +841,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			expect(await docFor(new ObjectId(stored.memoryBaseId), gone)).toBeNull();
 			const row = await docFor(new ObjectId(stored.memoryBaseId), conv);
 			expect(row?.status).toBe("failed");
-			expect(row?.error).toMatch(/embedding model/);
+			expect(row?.error).toMatch(/search model/);
 		});
 	});
 

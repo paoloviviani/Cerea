@@ -134,13 +134,13 @@ for (const [label, width] of [
 			await screen.getByPlaceholder("Follow up with the agent…").fill("/new");
 			await screen.getByRole("button", { name: "More ways to send" }).click();
 			await screen.getByRole("menuitem", { name: "Stop and send" }).click();
-			await vi.waitFor(() => expect(get(errorToast)).toMatch(/mid-turn/));
+			await vi.waitFor(() => expect(get(errorToast)).toMatch(/still working/));
 			expect(onstop).not.toHaveBeenCalled();
 			expect(onsend).not.toHaveBeenCalled();
 
 			errorToast.set(undefined);
 			await screen.getByRole("button", { name: "Send message" }).click();
-			await vi.waitFor(() => expect(get(errorToast)).toMatch(/mid-turn/));
+			await vi.waitFor(() => expect(get(errorToast)).toMatch(/still working/));
 			expect(onsend).not.toHaveBeenCalled();
 		});
 

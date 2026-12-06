@@ -179,7 +179,7 @@ describe("ToolApprovalCard, galopin approvals", () => {
 		const facts = screen.getByTestId("galopin-approval");
 		await expect
 			.element(facts)
-			.toHaveTextContent("This chain has passed 3 hops, so each further message needs you");
+			.toHaveTextContent("This chain has passed 3 handoffs, so each further message needs you");
 	});
 
 	it("answers Allow once as an accept without a scope", async () => {
@@ -299,7 +299,7 @@ describe("ToolApprovalCard, galopin approvals", () => {
 			const chip = screen.getByTestId("first-turn-chip");
 			await expect.element(chip).toHaveTextContent("New subagent · first turn asks");
 			expect(chip.element().getAttribute("title")).toContain(
-				"before Cerea can hand it your permission setting"
+				"before its first step, whatever your permission setting is"
 			);
 			expect(ensured).toEqual([["child-1", "gp_1"]]);
 		});

@@ -44,7 +44,7 @@ describe("fetchWithinCap", () => {
 			)
 		);
 		await expect(fetchWithinCap(`${server}/big.csv`, 1024)).rejects.toThrow(
-			/the runtime accepts files up to 50 MB/
+			/code can use files up to 50 MB/
 		);
 		// The refusal happened on the declared length; the body was never read.
 		expect(bodyPulled).toBe(false);
@@ -67,7 +67,7 @@ describe("fetchWithinCap", () => {
 			)
 		);
 		await expect(fetchWithinCap(`${server}/trickle.bin`, 1024)).rejects.toThrow(
-			/accepts files up to 50 MB/
+			/code can use files up to 50 MB/
 		);
 	});
 

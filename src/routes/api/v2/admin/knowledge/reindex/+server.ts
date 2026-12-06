@@ -21,12 +21,12 @@ import { KnowledgeError } from "$lib/server/knowledge/service";
 export const POST: RequestHandler = async ({ locals, request }) => {
 	await requireAdmin(locals);
 	if (!knowledgeEnabled()) {
-		error(404, "Knowledge bases are not enabled in this deployment.");
+		error(404, "Knowledge bases are not turned on here.");
 	}
 	// The embeddings carry the acting administrator's own token; without one
 	// there is nobody to bill the re-embedding to.
 	if (!locals.token) {
-		error(401, "This needs a session from the identity provider. Log out and sign in through it.");
+		error(401, "Sign out and sign back in through your organisation's sign-in to do this.");
 	}
 
 	const body = (await request.json()) as { base_id?: string };

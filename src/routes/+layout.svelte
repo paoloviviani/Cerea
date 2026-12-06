@@ -11,6 +11,7 @@
 	import { error } from "$lib/stores/errors";
 	import { createSettingsStore } from "$lib/stores/settings";
 	import { applyPalette } from "$lib/utils/palettes";
+	import { settleStalePaneEntries } from "$lib/utils/paneHistory.svelte";
 	import { setHapticsEnabled } from "$lib/utils/haptics";
 	import { initWithServers } from "$lib/stores/mcpServers";
 	import { getExecutionSession } from "$lib/utils/execution/runtime";
@@ -204,6 +205,8 @@
 		// is lost. `load` does not say so (nothing delays it once no image is in the
 		// shell), so the e2e fixtures wait for this attribute after a navigation.
 		document.documentElement.dataset.hydrated = "true";
+		// A reload with the phone's side pane open left its history entry behind.
+		settleStalePaneEntries();
 		// A lazily loaded chunk that 404s after a deploy: reload the page once.
 		const stopChunkWatch = watchChunkErrors();
 		// A tab or PWA that slept (or lost the network) re-reads what the

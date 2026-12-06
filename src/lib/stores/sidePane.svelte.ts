@@ -136,11 +136,67 @@ class SidePaneStore {
 	/** Versions we already auto-opened for, so closing the panel mid-stream sticks */
 	private autoOpenedKeys = new Set<string>();
 
+	/**
+	 * Where Back goes from a view that was opened out of another: an artifact
+	 * picked from the deliverables list returns to the list. Null for a view
+	 * opened from the chat. Only the phone's full-screen pane uses it.
+	 */
+	returnTo = $state<"library" | null>(null);
+
+	/**
+	 * The view's own step back, set while it shows something it was taken into
+	 * (a file opened from the list, an older version, one file of a diff) and
+	 * cleared when it is back at its top. Registered with `setViewBack`.
+	 */
+	viewBack = $state<(() => void) | null>(null);
+
+	setViewBack(back: (() => void) | null) {
+		this.viewBack = back;
+	}
+
+	/** Clears the registration only if it is still this one (a view that is
+	 * being replaced must not wipe its successor's). */
+	clearViewBack(back: () => void) {
+		if (this.viewBack === back) this.viewBack = null;
+	}
+
+	/** How many steps Back can take before the pane closes. */
+	get depth(): number {
+		return (this.viewBack ? 1 : 0) + (this.returnTo ? 1 : 0);
+	}
+
+	/**
+	 * One step back, or close at the top: the phone's header arrow and the
+	 * phone's own Back share this. Closing can be refused by the unsaved-edits
+	 * guard, like any close.
+	 */
+	back() {
+		if (this.viewBack) {
+			this.viewBack();
+			return;
+		}
+		if (this.returnTo) {
+			this.openLibrary();
+			return;
+		}
+		this.close();
+	}
+
+	/** Called by every open method before it switches view. */
+	private noteOpening(next: SidePaneView) {
+		if (!this.open) this.returnTo = null;
+		else if (next === "library") this.returnTo = null;
+		else if (this.view === "library") this.returnTo = "library";
+		else if (next === "files" || next === "diff" || next === "terminal" || next === "tasks")
+			this.returnTo = null;
+	}
+
 	openArtifact(identifier: string, version: number | null = null) {
 		if (this.identifier !== identifier) {
 			this.tab = "preview";
 			this.userPinnedTab = false;
 		}
+		this.noteOpening("artifact");
 		this.view = "artifact";
 		this.identifier = identifier;
 		this.version = version;
@@ -164,6 +220,7 @@ class SidePaneStore {
 	}
 
 	openTrackio(url: string, label: string) {
+		this.noteOpening("trackio");
 		this.view = "trackio";
 		this.trackio = { url, label };
 		this.open = true;
@@ -176,6 +233,7 @@ class SidePaneStore {
 	 * on the same block twice still brings the pane back.
 	 */
 	openPreview(preview: FencePreview) {
+		this.noteOpening("preview");
 		this.view = "preview";
 		this.preview = preview;
 		this.open = true;
@@ -189,6 +247,7 @@ class SidePaneStore {
 	 * selection of its own.
 	 */
 	openLibrary() {
+		this.noteOpening("library");
 		this.view = "library";
 		this.open = true;
 		this.revealNonce += 1;
@@ -201,6 +260,7 @@ class SidePaneStore {
 	 */
 	openDiff() {
 		if (!this.mayLeaveFiles("diff")) return;
+		this.noteOpening("diff");
 		this.view = "diff";
 		this.open = true;
 		this.revealNonce += 1;
@@ -208,6 +268,7 @@ class SidePaneStore {
 
 	/** The /code explorer: the workspace's files, read-only (ADR 0090). */
 	openFiles() {
+		this.noteOpening("files");
 		this.view = "files";
 		this.open = true;
 		this.revealNonce += 1;
@@ -227,6 +288,7 @@ class SidePaneStore {
 	 * panel itself (CodeTerminals.svelte) owns, not this store. */
 	openTerminal() {
 		if (!this.mayLeaveFiles("terminal")) return;
+		this.noteOpening("terminal");
 		this.view = "terminal";
 		this.open = true;
 		this.revealNonce += 1;
@@ -245,6 +307,7 @@ class SidePaneStore {
 	 * holds no selection; the list is derived from the timeline by the caller. */
 	openTasks() {
 		if (!this.mayLeaveFiles("tasks")) return;
+		this.noteOpening("tasks");
 		this.view = "tasks";
 		this.open = true;
 		this.revealNonce += 1;
@@ -327,11 +390,14 @@ class SidePaneStore {
 	close() {
 		if (!this.mayLeaveFiles()) return;
 		this.open = false;
+		this.returnTo = null;
 	}
 
 	/** Full reset, used when switching conversations. */
 	reset() {
 		this.open = false;
+		this.returnTo = null;
+		this.viewBack = null;
 		this.view = "artifact";
 		this.trackio = null;
 		this.preview = null;

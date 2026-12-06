@@ -9,10 +9,10 @@ import { KnowledgeError } from "$lib/server/knowledge/service";
 export const POST: RequestHandler = async ({ locals, params }) => {
 	const { project, owned } = await requireProjectAccess(locals, params.id);
 	if (!owned) error(403, "Only the project owner can retry past chats.");
-	if (!knowledgeEnabled()) error(404, "Knowledge bases are not enabled in this deployment.");
-	if (!project.memoryBaseId) error(404, "This project has no past-chats index yet.");
+	if (!knowledgeEnabled()) error(404, "Knowledge bases are not turned on here.");
+	if (!project.memoryBaseId) error(404, "Past chats are not searchable in this project yet.");
 	if (!locals.token) {
-		error(401, "This needs a session from the identity provider. Log out and sign in through it.");
+		error(401, "Sign out and sign back in through your organisation's sign-in to do this.");
 	}
 	const { callerFrom, retryDocument, reindexTarget } =
 		await import("$lib/server/knowledge/service");

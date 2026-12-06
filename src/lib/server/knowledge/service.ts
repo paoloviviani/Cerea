@@ -197,7 +197,7 @@ async function resolveChosenModel(
 	}
 	const allowed = await embeddingModelsFor(token);
 	if (!allowed?.includes(name)) {
-		throw new KnowledgeError(400, `“${name}” is not an embedding model you can use.`);
+		throw new KnowledgeError(400, `“${name}” is not a search model you can use.`);
 	}
 	// The deployment's prefixes belong to its default model, not to this one:
 	// a chosen model takes its own card's, where it is one we know (e5, nomic).
@@ -278,9 +278,9 @@ export async function reachableStore(
 	try {
 		base = await collections.vectorStores.findOne({ _id: new ObjectId(storeId) });
 	} catch {
-		throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+		throw new KnowledgeError(404, "No such knowledge base.");
 	}
-	if (!base) throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+	if (!base) throw new KnowledgeError(404, "No such knowledge base.");
 	if (base.ownerId.equals(caller.userId)) return base;
 	const share = base.shares.find(
 		(s) =>
@@ -288,9 +288,12 @@ export async function reachableStore(
 			((s.kind === "user" && s.principal === caller.email) ||
 				(s.kind === "group" && caller.groups.includes(s.principal)))
 	);
-	if (!share) throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+	if (!share) throw new KnowledgeError(404, "No such knowledge base.");
 	if (role === "editor" && share.role !== "editor") {
-		throw new KnowledgeError(403, "You have read-only access to this vector store.");
+		throw new KnowledgeError(
+			403,
+			"You can read this knowledge base, but only its owner can change it."
+		);
 	}
 	return base;
 }
@@ -306,7 +309,7 @@ export async function reachableStore(
 export async function reachableStores(storeIds: string[], caller: Caller): Promise<VectorStore[]> {
 	const ids = storeIds.map((id) => {
 		if (!/^[0-9a-f]{24}$/.test(id)) {
-			throw new KnowledgeError(404, `No such vector store: ${id}`);
+			throw new KnowledgeError(404, "No such knowledge base.");
 		}
 		return new ObjectId(id);
 	});
@@ -315,7 +318,7 @@ export async function reachableStores(storeIds: string[], caller: Caller): Promi
 	for (const id of storeIds) {
 		const base = byId.get(id);
 		if (!base || !mayReach(base, caller, "viewer")) {
-			throw new KnowledgeError(404, `No such vector store: ${id}`);
+			throw new KnowledgeError(404, "No such knowledge base.");
 		}
 	}
 	return storeIds.map((id) => byId.get(id) as VectorStore);
@@ -460,11 +463,11 @@ export async function statusObject(
 	if (config.embeddingModel && mine && !mine.includes(config.embeddingModel)) {
 		// The model must exist in the caller's catalogue: a name the gateway
 		// does not know would fail on first use, and saying so now is kinder.
-		detail = `The default embedding model “${config.embeddingModel}” is not in this deployment's catalogue.`;
+		detail = `The default search model “${config.embeddingModel}” is no longer available.`;
 	} else if (!config.embeddingModel && !(mine && mine.length > 0)) {
 		// Only when there is neither a default nor anything to choose per base.
 		detail =
-			"No embedding model has been chosen. An administrator sets a default on the Knowledge screen.";
+			"No default search model is set up yet. An administrator can choose one under Administration, Knowledge.";
 	}
 	return {
 		enabled: true,
@@ -562,7 +565,7 @@ export async function adminStatus(token: string | undefined): Promise<{
 	let extractorCandidates: ExtractorCandidate[] = [];
 	if (!pipeline.embeddingModel) {
 		detail =
-			"No default embedding model has been chosen. Users can still choose one for each base.";
+			"No default embedding model has been chosen. Users can still choose one for each knowledge base.";
 	}
 	// Listed either way: with no model chosen yet, the pickers are how one gets chosen.
 	if (token) {
@@ -578,7 +581,7 @@ export async function adminStatus(token: string | undefined): Promise<{
 				.filter((model) => model.kind === "ocr")
 				.map((model) => ({ id: model.id, local: model.local === true }));
 			if (pipeline.embeddingModel && !ids.includes(pipeline.embeddingModel)) {
-				detail = `The default embedding model “${pipeline.embeddingModel}” is not in this deployment's catalogue.`;
+				detail = `The default embedding model “${pipeline.embeddingModel}” is not in the gateway's model list.`;
 			}
 		} catch (err) {
 			logger.warn({ err }, "knowledge_status_model_probe_failed");
@@ -772,7 +775,7 @@ export async function updateStoreReader(
 export async function deleteStore(storeId: string, caller: Caller): Promise<void> {
 	const base = await reachableStore(storeId, caller, "editor");
 	if (!base.ownerId.equals(caller.userId)) {
-		throw new KnowledgeError(403, "Only the owner can delete a vector store.");
+		throw new KnowledgeError(403, "Only the owner can delete a knowledge base.");
 	}
 	await deleteDerived({ storeIds: base._id, dropStores: true });
 }
@@ -787,7 +790,10 @@ async function embedChunks(
 ): Promise<number[][]> {
 	const model = base.embeddingModel;
 	if (!model) {
-		throw new KnowledgeError(400, "This base has no embedding model configured.");
+		throw new KnowledgeError(
+			400,
+			"This knowledge base has no search model set. Choose one, or ask an administrator."
+		);
 	}
 	// Batched: one call per document, in slices the gateway will accept. A base
 	// that has indexed before knows its width — every embed for it asks for
@@ -958,7 +964,7 @@ export async function failInterruptedIngests(bootedAt: Date): Promise<number> {
 		{
 			$set: {
 				status: "failed",
-				error: "Indexing was interrupted by a restart; upload it again or reindex.",
+				error: "This was interrupted before it finished. Add it again or reindex.",
 				updatedAt: new Date(),
 			},
 		}
@@ -993,7 +999,7 @@ export async function ingestDocument(
 	const document = await collections.knowledgeDocuments.findOne({ _id: documentId });
 	if (!document) throw new KnowledgeError(404, "No such document.");
 	const base = await collections.vectorStores.findOne({ _id: document.storeId });
-	if (!base) throw new KnowledgeError(404, "No such vector store.");
+	if (!base) throw new KnowledgeError(404, "No such knowledge base.");
 
 	// Everything from here can fail, and every failure lands on the row: the
 	// reading phase used to sit outside this try, so a document whose text
@@ -1027,7 +1033,7 @@ export async function ingestDocument(
 				if (decoded === null) {
 					throw new KnowledgeError(
 						415,
-						`${document.filename ?? "This file"} is not text and cannot be indexed. ${refusalMessage(bytes)}`
+						`${document.filename ?? "This file"} is not text and cannot be made searchable. ${refusalMessage(bytes)}`
 					);
 				}
 				text = decoded;
@@ -1089,7 +1095,8 @@ export async function ingestDocument(
 				}
 			);
 			const settled = await collections.knowledgeDocuments.findOne({ _id: document._id });
-			if (!settled) throw new KnowledgeError(500, "The document vanished while indexing.");
+			if (!settled)
+				throw new KnowledgeError(500, "The document was removed before it was ready for search.");
 			return settled;
 		}
 		let vectors = await embedChunks(
@@ -1149,7 +1156,7 @@ export async function ingestDocument(
 					toUuid(document._id.toString()),
 				])
 			);
-			throw new KnowledgeError(404, "The document was deleted while it was being indexed.");
+			throw new KnowledgeError(404, "The document was deleted before it was ready for search.");
 		}
 		if (base.dimensions === null || base.dimensions !== vectors[0].length) {
 			await collections.vectorStores.updateOne(
@@ -1174,7 +1181,7 @@ export async function ingestDocument(
 		const message =
 			err instanceof GatewayCallFailed || err instanceof KnowledgeError
 				? err.message
-				: "Indexing failed.";
+				: "Could not be prepared for search.";
 		logger.warn({ err, document: document._id.toString() }, "knowledge_ingest_failed");
 		await collections.knowledgeDocuments.updateOne(
 			{ _id: document._id },
@@ -1182,7 +1189,8 @@ export async function ingestDocument(
 		);
 	}
 	const finished = await collections.knowledgeDocuments.findOne({ _id: document._id });
-	if (!finished) throw new KnowledgeError(500, "The document vanished while indexing.");
+	if (!finished)
+		throw new KnowledgeError(500, "The document was removed before it was ready for search.");
 	return finished;
 }
 
@@ -1358,7 +1366,7 @@ export async function addText(
 	if (!base.embeddingModel && !configReady(config)) {
 		throw new KnowledgeError(
 			400,
-			"No embedding model has been configured, so text cannot be indexed yet."
+			"No search model is set up yet, so documents cannot be made searchable. Ask your administrator."
 		);
 	}
 	let document = body.source_ref
@@ -1708,7 +1716,10 @@ export async function rereadDocument(
 		{ $set: { status: "pending", error: "", updatedAt: new Date() } }
 	);
 	if (claimed.modifiedCount === 0) {
-		throw new KnowledgeError(409, "This document is already being indexed. Wait for it to finish.");
+		throw new KnowledgeError(
+			409,
+			"This document is already being prepared for search. Wait for it to finish."
+		);
 	}
 	ingestQueue.start(
 		document._id,
@@ -1728,7 +1739,7 @@ export function unavailableModelMessage(model: string): string {
 }
 
 /** What a base built with an older embedding model says when it cannot be searched. */
-export const OLD_MODEL_MESSAGE = "Built with an older embedding model. Reindex to search it.";
+export const OLD_MODEL_MESSAGE = "Prepared with an older search model. Reindex to search it.";
 
 export async function search(
 	storeId: string,
@@ -1868,15 +1879,15 @@ export async function reindexTarget(
 	if (!opts.asAdmin) {
 		const base = await reachableStore(storeId, caller, "editor");
 		if (!base.ownerId.equals(caller.userId)) {
-			throw new KnowledgeError(403, "Only the owner can reindex a vector store.");
+			throw new KnowledgeError(403, "Only the owner can reindex a knowledge base.");
 		}
 		return base;
 	}
 	if (!/^[0-9a-f]{24}$/.test(storeId)) {
-		throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+		throw new KnowledgeError(404, "No such knowledge base.");
 	}
 	const base = await collections.vectorStores.findOne({ _id: new ObjectId(storeId) });
-	if (!base) throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+	if (!base) throw new KnowledgeError(404, "No such knowledge base.");
 	return base;
 }
 
@@ -1906,8 +1917,8 @@ export async function reindex(
 			throw new KnowledgeError(
 				400,
 				opts.asAdmin
-					? `This base uses ${base.embeddingModel}, which its owner chose and you can't use. Its owner can reindex it.`
-					: `This base uses ${base.embeddingModel}, which isn't available to you. Choose another embedding model.`
+					? `This knowledge base uses ${base.embeddingModel}, which its owner chose and you can't use. Its owner can reindex it.`
+					: `This knowledge base uses ${base.embeddingModel}, which isn't available to you. Choose another search model.`
 			);
 		}
 		target = {
@@ -1920,7 +1931,7 @@ export async function reindex(
 		target = await resolveChosenModel("", token, config);
 	}
 	if (!target.model) {
-		throw new KnowledgeError(400, "No embedding model has been configured.");
+		throw new KnowledgeError(400, "No search model is set up yet. Ask your administrator.");
 	}
 
 	// One reindex at a time per base: claimed atomically, so a second click (or
@@ -1938,7 +1949,10 @@ export async function reindex(
 		{ $set: { reindexingSince: now } }
 	);
 	if (claimed.modifiedCount === 0) {
-		throw new KnowledgeError(409, "This base is already being reindexed. Wait for it to finish.");
+		throw new KnowledgeError(
+			409,
+			"This knowledge base is already being reindexed. Wait for it to finish."
+		);
 	}
 	const release = () =>
 		collections.vectorStores.updateOne({ _id: base._id }, { $unset: { reindexingSince: "" } });
@@ -2020,7 +2034,7 @@ export async function listShares(
 ): Promise<{ data: { principal_kind: "user" | "group"; principal_id: string; role: string }[] }> {
 	const base = await reachableStore(storeId, caller);
 	if (!base.ownerId.equals(caller.userId)) {
-		throw new KnowledgeError(404, `No such vector store: ${storeId}`);
+		throw new KnowledgeError(404, "No such knowledge base.");
 	}
 	return {
 		data: base.shares.map((share) => ({
@@ -2043,7 +2057,7 @@ export async function addShare(
 ): Promise<void> {
 	const base = await reachableStore(storeId, caller);
 	if (!base.ownerId.equals(caller.userId)) {
-		throw new KnowledgeError(403, "Only the owner can share a vector store.");
+		throw new KnowledgeError(403, "Only the owner can share a knowledge base.");
 	}
 	const principal =
 		body.principal_kind === "user" ? body.principal_email?.trim() : body.group_name?.trim();

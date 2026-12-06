@@ -109,7 +109,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const rootMessageId: Message["id"] = messages[0].id;
 
 	if (model && isUnlistedForUsers(model, defaultModel?.id)) {
-		error(400, "Can't start a conversation with an unlisted model");
+		error(400, "This model is not available for new chats.");
 	}
 
 	// The model's own preprompt, never the body's.

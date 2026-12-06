@@ -1,6 +1,6 @@
 import CodeFiles from "./CodeFiles.svelte";
 import { render } from "vitest-browser-svelte";
-import { userEvent } from "@vitest/browser/context";
+import { page as browserPage, userEvent } from "@vitest/browser/context";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { navigation } from "$lib/components/__tests__/appMocks";
 import { clearFileTabs } from "$lib/stores/codeFileTabs";
@@ -123,7 +123,9 @@ async function open(screen: ReturnType<typeof render>, name: string) {
 	await screen.getByRole("button", { name }).click();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+	// Wide: the in-view "Back to files" is for wide screens; on a phone the pane's own Back does it.
+	await browserPage.viewport(1100, 800);
 	clearFileTabs();
 	apiMock.listWorkspaceFiles.mockReset();
 	apiMock.readWorkspaceFile.mockReset();
@@ -298,6 +300,19 @@ describe("CodeFiles editor (files.write)", () => {
 			.toBe("the agent's version");
 		await expect.element(screen.getByTestId("file-edit")).toBeVisible();
 		expect(apiMock.writeWorkspaceFile).toHaveBeenCalledTimes(1);
+	});
+
+	it("registers an open file as a step back to the list, which keeps the file's tab", async () => {
+		apiMock.readWorkspaceFile.mockResolvedValueOnce(textResult("a.txt", "hello"));
+		const screen = mount(["a.txt"], true);
+		await open(screen, "a.txt");
+		await expect.poll(() => sidePane.viewBack).not.toBeNull();
+		sidePane.back();
+		await expect
+			.poll(() => screen.baseElement.querySelector('[data-testid="file-viewer"]'))
+			.toBeNull();
+		await expect.element(screen.getByRole("tree")).toBeVisible();
+		await expect.poll(() => sidePane.viewBack).toBeNull();
 	});
 
 	it("keeps large, binary and image files read-only, saying why", async () => {
