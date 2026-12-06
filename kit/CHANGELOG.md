@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Clearer wording across the app (C264).** Every screen was reviewed so that messages talk about what you are doing, not how Cerea is built: no more "daemon", "backend", "blob store", "tombstone", "metered by the gateway" or "embedding" on screens for every user (the knowledge screens now say **Search model** and **Searchable**), with the Italian updated alongside. Explanations a user needs to decide were kept and reworded, not removed. Small fixes found on the way: the share dialog says "opened once" and shows "Document" instead of the raw type, a Knowledge tip pointed to a button that is called **Reindex**, and the admin Browser page no longer calls the browser runtime "coming". Contributors: the rules are in `AGENTS.md`, "Writing UI copy".
+
 ## v0.76.0 — 2026-12-05
 
 Pins: Cerea `0.76.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.
