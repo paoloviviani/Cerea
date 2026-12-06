@@ -302,7 +302,7 @@ test.describe("scheduled actions, hermetic", () => {
 		expect(stored?.target.workspaceId).toBe("ws-created");
 	});
 
-	test("Ask is explained next to the selector, and Auto is held to the fixed floor", async ({
+	test("Ask is explained next to the selector, and Auto keeps the always-refused actions refused", async ({
 		page,
 		db,
 		session,
@@ -315,7 +315,7 @@ test.describe("scheduled actions, hermetic", () => {
 		await expect(editor.getByTestId("ask-warning")).toContainText("Needs-you inbox");
 		await editor.getByRole("radio", { name: "Auto" }).click();
 		await expect(editor.getByTestId("ask-warning")).toHaveCount(0);
-		await expect(editor).toContainText("never past the fixed floor");
+		await expect(editor).toContainText("Actions that are always refused stay refused");
 	});
 
 	/** Fill the editor for a fresh schedule on the machine's one workspace. */

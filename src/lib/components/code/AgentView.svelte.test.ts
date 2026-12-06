@@ -297,7 +297,7 @@ describe("AgentView stale-Deny banner", () => {
 		const screen = mount();
 		await expect
 			.element(screen.getByTestId("stale-policy"))
-			.toHaveTextContent("An earlier computer policy is stuck");
+			.toHaveTextContent("This session still carries an earlier policy");
 		expect(screen.getByTestId("stale-deny").elements()).toHaveLength(0);
 	});
 });
