@@ -62,6 +62,16 @@
 	let { conversationId, artifact, onclose }: Props = $props();
 
 	const artifactId = $derived(artifact.kind === "text" ? artifact.identifier : artifact.name);
+	const KIND_LABELS: Record<string, () => string> = {
+		html: m["chat.artifact.kind.html"],
+		react: m["chat.artifact.kind.react"],
+		svg: m["chat.artifact.kind.svg"],
+		markdown: m["chat.artifact.kind.markdown"],
+		mermaid: m["chat.artifact.kind.mermaid"],
+		slides: m["chat.artifact.kind.slides"],
+		table: m["chat.artifact.kind.table"],
+		code: m["chat.artifact.kind.code"],
+	};
 	const heading = $derived(artifact.kind === "text" ? artifact.title : artifact.name);
 
 	let loading = $state(true);
@@ -175,7 +185,10 @@
 			<p class="font-medium text-gray-800 dark:text-gray-200">{heading}</p>
 			<p class="text-xs text-gray-500 dark:text-gray-400">
 				{#if artifact.kind === "text"}
-					{m["share.dialog.preview_text"]({ type: artifact.type, version: artifact.version })}
+					{m["share.dialog.preview_text"]({
+						type: (KIND_LABELS[artifact.type] ?? KIND_LABELS.code)(),
+						version: artifact.version,
+					})}
 				{:else}
 					{m["share.dialog.preview_file"]({ type: artifact.mime })}
 				{/if}

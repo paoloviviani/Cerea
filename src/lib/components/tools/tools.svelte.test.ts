@@ -154,7 +154,7 @@ describe("Transcription", () => {
 		await expect.element(view.getByText(/Up to 25 MB per file/)).toBeVisible();
 		await expect
 			.element(view.getByTestId("transcription-kept"))
-			.toHaveTextContent(/Kept until you delete it, like a chat's attachments/);
+			.toHaveTextContent(/Kept until you delete it/);
 	});
 
 	it("sends the file with the language, shows the transcript, and copies and downloads it", async () => {
@@ -454,7 +454,7 @@ describe("Recent: the Tools history", () => {
 		const view = mount({ runs: [], hasMore: false });
 		await expect
 			.element(view.getByTestId("transcription-kept"))
-			.toHaveTextContent("Kept until you delete it, like a chat's attachments.");
+			.toHaveTextContent("Kept until you delete it.");
 		await expect.element(view.getByTestId("transcription-recent-empty")).toBeVisible();
 		unmountRendered();
 		const docs = renderWithApp(
@@ -464,7 +464,7 @@ describe("Recent: the Tools history", () => {
 		);
 		await expect
 			.element(docs.getByTestId("extraction-kept"))
-			.toHaveTextContent("Kept until you delete it, like a chat's attachments.");
+			.toHaveTextContent("Kept until you delete it.");
 	});
 
 	it("lists the entries as given (newest first) with name, size, tool and model", async () => {

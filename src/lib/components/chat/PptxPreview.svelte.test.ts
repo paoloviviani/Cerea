@@ -70,13 +70,13 @@ describe("pptx-glimpse fallback", () => {
 			title: "d.pptx",
 			content: "",
 			slides: [{ number: 1, src: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" }],
-			note: "Approximate rendering: this deck uses features the browser preview does not draw. Download it for the real thing.",
+			note: "Approximate preview: this deck uses features the preview cannot show. Download it to see it exactly.",
 			details: ["Chart not supported"],
 		});
 		const screen = render(PreviewPane, {});
 		await tick();
 		const note = screen.baseElement.querySelector('[data-testid="pptx-approximate"]');
-		expect(note?.textContent).toContain("Approximate rendering");
+		expect(note?.textContent).toContain("Approximate preview");
 		expect(note?.getAttribute("title")).toBe("Chart not supported");
 	});
 

@@ -27,8 +27,8 @@ export async function GET({ url }) {
 	}
 
 	if (!isValidUrl(targetUrl, { blockInternalNetworks: true })) {
-		logger.warn({ targetUrl }, "Invalid or unsafe URL (only HTTPS is supported)");
-		throw error(400, "Invalid or unsafe URL (only HTTPS is supported)");
+		logger.warn({ targetUrl }, "Enter a web address that starts with https://.");
+		throw error(400, "Enter a web address that starts with https://.");
 	}
 
 	// Fetch with timeout, following redirects manually to validate each hop
@@ -53,12 +53,12 @@ export async function GET({ url }) {
 			if (response.status >= 300 && response.status < 400) {
 				redirectCount++;
 				if (redirectCount > MAX_REDIRECTS) {
-					throw error(502, "Too many redirects");
+					throw error(502, "That address redirects too many times.");
 				}
 
 				const location = response.headers.get("location");
 				if (!location) {
-					throw error(502, "Redirect without Location header");
+					throw error(502, "That address redirects to a place that cannot be followed.");
 				}
 
 				// Resolve relative redirects against the current URL
@@ -69,7 +69,7 @@ export async function GET({ url }) {
 						{ redirectUrl, originalUrl: targetUrl },
 						"Redirect to unsafe URL blocked (SSRF)"
 					);
-					throw error(403, "Redirect target is not allowed");
+					throw error(403, "That address redirects to a place that is not allowed.");
 				}
 
 				currentUrl = redirectUrl;
@@ -84,13 +84,13 @@ export async function GET({ url }) {
 
 	if (!response.ok) {
 		logger.error({ targetUrl, response }, "Error fetching URL. Response not ok.");
-		throw error(response.status, `Failed to fetch: ${response.statusText}`);
+		throw error(response.status, `Could not get that web address: ${response.statusText}`);
 	}
 
 	// Check content length if available
 	const contentLength = response.headers.get("content-length");
 	if (contentLength && parseInt(contentLength) > MAX_FILE_SIZE) {
-		throw error(413, `File too large (max ${MAX_FILE_MB}MB)`);
+		throw error(413, `That file is too large (up to ${MAX_FILE_MB} MB).`);
 	}
 
 	// Stream the response back
@@ -139,7 +139,7 @@ export async function GET({ url }) {
 	const arrayBuffer = await response.arrayBuffer();
 
 	if (arrayBuffer.byteLength > MAX_FILE_SIZE) {
-		throw error(413, `File too large (max ${MAX_FILE_MB}MB)`);
+		throw error(413, `That file is too large (up to ${MAX_FILE_MB} MB).`);
 	}
 
 	return new Response(arrayBuffer, { headers });

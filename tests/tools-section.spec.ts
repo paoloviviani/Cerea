@@ -94,9 +94,7 @@ test("@smoke Tools on a phone: switch between Schedules, Transcription and Docum
 	await page.getByRole("link", { name: "Transcription" }).click();
 	await expect(page).toHaveURL(/\/tools\/transcription$/);
 	await expect(page.getByText(/Up to 25 MB per file/)).toBeVisible();
-	await expect(page.getByTestId("transcription-kept")).toContainText(
-		"Kept until you delete it, like a chat's attachments"
-	);
+	await expect(page.getByTestId("transcription-kept")).toContainText("Kept until you delete it");
 	await expect(page.getByTestId("transcription-recent-empty")).toBeVisible();
 
 	await page.getByTestId("transcription-input").setInputFiles({
