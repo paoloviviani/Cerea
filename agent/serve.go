@@ -243,7 +243,7 @@ func (s *shim) transitionLocked(state credState, checkedAt time.Time, message st
 	}
 	switch state {
 	case stateExpired:
-		fmt.Fprintf(os.Stderr, "\n!!! galopin shim: credential EXPIRED — sign in again, or enroll again !!!\n%s\n\n", message)
+		fmt.Fprintf(os.Stderr, "\n!!! galopin: credential EXPIRED — sign in again, or enroll again !!!\n%s\n\n", message)
 		if s.onExpired != nil {
 			// Run outside s.mu: the callback (run's link) does its own I/O
 			// and must never be able to deadlock against this shim's lock.
@@ -251,9 +251,9 @@ func (s *shim) transitionLocked(state credState, checkedAt time.Time, message st
 			go onExpired(msg)
 		}
 	case stateUnreachable:
-		fmt.Fprintf(os.Stderr, "galopin shim: refresh failed, will retry — %s\n", message)
+		fmt.Fprintf(os.Stderr, "galopin: refresh failed, will retry — %s\n", message)
 	case stateOK:
-		fmt.Fprintf(os.Stderr, "galopin shim: credential OK — %s\n", message)
+		fmt.Fprintf(os.Stderr, "galopin: credential OK — %s\n", message)
 	}
 	if err := writeStatusFile(s.statusPath, s.status); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not write status file: %v\n", err)
@@ -304,7 +304,7 @@ func (s *shim) refreshLocked() error {
 	if errors.As(err, &retry) {
 		wait := s.backoff.fail(now, retry.retryAfter, retry.msg)
 		werr := &refreshWaitError{wait: wait, cause: retry.msg}
-		fmt.Fprintf(os.Stderr, "galopin shim: the sign-in server is rate-limiting; retrying in %s (%s)\n", humanWait(wait), retry.msg)
+		fmt.Fprintf(os.Stderr, "galopin: the sign-in server is rate-limiting; retrying in %s (%s)\n", humanWait(wait), retry.msg)
 		s.transitionLocked(stateUnreachable, now, werr.Error())
 		return werr
 	}
@@ -819,9 +819,9 @@ func runServe(args []string) error {
 		// design, so a write or idle deadline here would cut it off.
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	fmt.Fprintf(os.Stderr, "galopin shim on http://%s (opencode baseURL http://%s/v1)\n", addr, addr)
+	fmt.Fprintf(os.Stderr, "galopin proxy on http://%s (opencode baseURL http://%s/v1)\n", addr, addr)
 	fmt.Fprintf(os.Stderr, "forwarding to %s as the enrolled user; %s\n", creds.Gateway, billingStartupLine(creds))
-	fmt.Fprintf(os.Stderr, "spend is not visible here — /v1 has no usage surface; watch it in the console.\n")
+	fmt.Fprintf(os.Stderr, "usage is not shown here; watch it in the console.\n")
 	fmt.Fprintf(os.Stderr, "health: http://%s/galopin/health, status file %s\n", addr, sh.statusPath)
 	return server.ListenAndServe()
 }
