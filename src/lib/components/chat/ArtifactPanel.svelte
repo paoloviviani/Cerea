@@ -869,6 +869,23 @@
 	}
 
 	/** The nearest version that is not deleted in a direction, or `from` when there is none. */
+	// An older version on show is one step into the pane: Back (the phone's too) returns to the current one.
+	let viewingOlder = $derived(
+		artifact
+			? displayVersionNumber < totalVersions
+			: fileArtifact
+				? fileDisplayVersionNumber < fileTotalVersions
+				: false
+	);
+	$effect(() => {
+		if (!viewingOlder) return;
+		const back = () => {
+			sidePane.version = null;
+		};
+		sidePane.setViewBack(back);
+		return () => sidePane.clearViewBack(back);
+	});
+
 	function stepVersion(versions: Array<{ deleted?: true }>, from: number, dir: 1 | -1): number {
 		for (let n = from + dir; n >= 1 && n <= versions.length; n += dir) {
 			if (!versions[n - 1]?.deleted) return n;
@@ -1013,8 +1030,9 @@
 			{#if isStreamingVersion || pendingDraft || editingDraft}
 				<EosIconsLoading class="flex-none text-sm text-gray-400" />
 			{/if}
+			<!-- On a phone the pane's own header carries the title, with Back and Close -->
 			<h2
-				class="line-clamp-2 text-sm leading-tight font-semibold break-words text-gray-800 dark:text-gray-200"
+				class="line-clamp-2 text-sm leading-tight font-semibold break-words text-gray-800 max-md:hidden dark:text-gray-200"
 				title={panelTitle}
 			>
 				{panelTitle}
@@ -1096,7 +1114,7 @@
 				{#if fullscreenSupported}
 					<button
 						type="button"
-						class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+						class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 max-md:hidden dark:hover:bg-gray-800 dark:hover:text-gray-300"
 						title={m["chat.panel.fullscreen"]()}
 						onclick={() => (fullscreenOpen = true)}
 					>
@@ -1129,7 +1147,7 @@
 			     p-1 keeps the button footprint identical to its p-1.5 text-xs siblings -->
 			<button
 				type="button"
-				class="ml-0.5 btn rounded-md p-1 text-base hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+				class="ml-0.5 btn rounded-md p-1 text-base hover:bg-gray-100 hover:text-gray-600 max-md:hidden dark:hover:bg-gray-800 dark:hover:text-gray-300"
 				title={m["chat.panel.close"]()}
 				onclick={() => sidePane.close()}
 			>
@@ -1463,7 +1481,11 @@
 <!-- A tool-mode draft of a new artifact has no registry entry until its call
      runs; it still mounts the pane, so the preview streams in while it is written. -->
 {#if sidePane.open && sidePane.view === "artifact" && (artifact || fileArtifact || pendingDraft || writingDraft)}
-	<SidePane label={m["chat.panel.label"]()} escapeDisabled={fullscreenOpen || loading}>
+	<SidePane
+		label={m["chat.panel.label"]()}
+		mobileTitle={panelTitle ?? undefined}
+		escapeDisabled={fullscreenOpen || loading}
+	>
 		{#snippet children(resizing)}
 			{@render panelContent(resizing)}
 		{/snippet}

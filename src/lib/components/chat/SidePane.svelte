@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import type { Snippet } from "svelte";
-	import { fade, fly } from "svelte/transition";
+	import { fly } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
+	import { untrack } from "svelte";
 	import CarbonClose from "~icons/carbon/close";
+	import CarbonArrowLeft from "~icons/carbon/arrow-left";
 	import CarbonMaximize from "~icons/carbon/maximize";
 	import CarbonMinimize from "~icons/carbon/minimize";
 
 	import { sidePane, SIDE_PANE_DEFAULT_FRACTION } from "$lib/stores/sidePane.svelte";
 	import { useIsDesktop } from "$lib/utils/isDesktop.svelte";
+	import { paneHistory } from "$lib/utils/paneHistory.svelte";
 
 	interface Props {
 		/** Accessible name for the pane, e.g. "Artifact panel". */
@@ -30,6 +33,12 @@
 		 * version and tab controls) leave this unset.
 		 */
 		title?: string;
+		/**
+		 * The heading on a phone, for a view that draws its own header on a wider
+		 * screen (the artifact panel): there the pane gets the phone header, with
+		 * Back and Close, and the view's own controls go below it.
+		 */
+		mobileTitle?: string;
 		actions?: Snippet;
 		/** The pane may be expanded over the chat (desktop): the header gets an
 		 * Expand / Collapse button, and Escape collapses before it closes. */
@@ -41,6 +50,7 @@
 		escapeDisabled = false,
 		children,
 		title,
+		mobileTitle,
 		actions,
 		expandable = false,
 	}: Props = $props();
@@ -52,6 +62,22 @@
 	 * mounting on `sidePane.view`, so only one of them is ever rendered here.
 	 */
 	const isDesktop = useIsDesktop();
+
+	// Below desktop the pane holds history entries of its own (so the phone's Back
+	// steps back or closes it) and the page behind stays put; see paneHistory.
+	$effect(() => {
+		if (isDesktop.current) return;
+		return untrack(() => paneHistory.attach());
+	});
+
+	/** Moves focus into the phone pane when it opens. */
+	function focusPane(node: HTMLElement) {
+		node.focus({ preventScroll: true });
+	}
+	/** The slide-in is skipped for users who ask for less motion. */
+	function slideDuration(): number {
+		return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
+	}
 
 	let resizing = $state(false);
 	let asideEl: HTMLElement | undefined = $state();
@@ -169,43 +195,54 @@
 		{/if}
 	</aside>
 {:else}
-	<!-- Below desktop this is a drawer, and deliberately the *same* drawer the
-	     navigation uses at the other edge: 85% of the width, a fading black/30
-	     backdrop that closes on tap, rounded and shadowed on the side it comes
-	     from. It used to be a bare `fixed inset-0` panel that simply appeared,
-	     which made one app look like two — the chat list slid, this did not.
-	     The nav drawer animates with a spring because it is always mounted and
-	     merely translated off-screen; this one is mounted only while open, so
-	     it uses the fly/fade pair (Modal.svelte's easing and duration) which
-	     can also animate on the way out. Matching the motion matters more than
-	     matching the mechanism. Not carried over: the nav's drag-to-close
-	     gesture, which is bound to its own edge zone. -->
-	<!-- `pointer-events-auto` is load-bearing and was missing: the chat column
-	     this renders inside is `pointer-events-none` (it sits under the
-	     composer's stacking context), so without it every tap on the backdrop
-	     went straight through to the page and the drawer could only be closed
-	     from its own header — the one thing a backdrop exists to fix. -->
-	<button
-		type="button"
-		class="pointer-events-auto fixed inset-0 z-20 cursor-default bg-black/30"
-		transition:fade|local={{ easing: cubicOut, duration: 300 }}
-		onclick={() => sidePane.close()}
-		aria-label={m["chat.side_pane.close"]({ label })}
-	></button>
+	<!-- On a phone the pane is a page of its own: the whole viewport (dynamic, so the
+	     browser's bars do not cut it; the safe-area insets keep the notch and the
+	     home bar clear), no backdrop and no swipe. Back (the arrow, and the
+	     phone's own) steps back inside the view or closes at the top; the X always
+	     closes. The history entries that make the phone's Back work are
+	     paneHistory's. `pointer-events-auto` is load-bearing: the chat column this
+	     renders inside is `pointer-events-none`. -->
 	<div
-		class="pointer-events-auto fixed top-0 right-0 bottom-0 z-30 flex max-h-dvh w-[85%] flex-col
-			overflow-hidden rounded-l-xl bg-white shadow-[-5px_0_15px_0_rgba(0,0,0,0.3)] dark:bg-gray-900"
-		transition:fly|local={{ x: "100%", easing: cubicOut, duration: 300 }}
+		class="pointer-events-auto fixed inset-0 z-30 flex h-[var(--app-dvh,100dvh)] w-dvw flex-col overflow-hidden overscroll-contain bg-white pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none dark:bg-gray-900"
+		in:fly|global={{ x: "100%", easing: cubicOut, duration: slideDuration() }}
 		role="dialog"
+		aria-modal="true"
 		aria-label={label}
+		tabindex="-1"
+		data-side-pane
+		data-testid="side-pane-mobile"
+		use:focusPane
 	>
-		{#if title}
-			{@render frameHeader(title)}
-			<div class="flex min-h-0 flex-1 flex-col">
-				{@render children(false)}
-			</div>
-		{:else}
+		<header
+			class="flex h-12 flex-none items-center gap-1 border-b border-gray-100 px-1.5 dark:border-gray-800"
+			data-testid="side-pane-header"
+		>
+			<button
+				type="button"
+				class="flex size-10 flex-none items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				aria-label={m["chat.side_pane.back"]()}
+				data-testid="side-pane-back"
+				onclick={() => sidePane.back()}
+			>
+				<CarbonArrowLeft class="size-5" />
+			</button>
+			<h2 class="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-ink">
+				{title ?? mobileTitle ?? label}
+			</h2>
+			{@render actions?.()}
+			<button
+				type="button"
+				class="flex size-10 flex-none items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				aria-label={m["chat.side_pane.close"]({ label })}
+				title={m["chat.side_pane.close_title"]()}
+				data-testid="side-pane-close"
+				onclick={() => sidePane.close()}
+			>
+				<CarbonClose class="size-5" />
+			</button>
+		</header>
+		<div class="flex min-h-0 flex-1 flex-col">
 			{@render children(false)}
-		{/if}
+		</div>
 	</div>
 {/if}

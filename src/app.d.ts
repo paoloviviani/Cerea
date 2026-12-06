@@ -52,6 +52,11 @@ declare global {
 			pendingMessage?: string;
 			/** Nonce for looking up File[] in the client-side pendingFiles Map. */
 			pendingFilesNonce?: string;
+			/**
+			 * Set on the history entries the phone's full-screen side pane holds: how many
+			 * (1 = open, more = steps inside it). See `$lib/utils/paneHistory.svelte`.
+			 */
+			paneStep?: number;
 		}
 	}
 }

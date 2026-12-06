@@ -354,3 +354,15 @@ lines / 32 KiB), and the forwarder passes the details on for the panel's hook-ou
 `sidePane.expanded`) makes the aside absolute inside the `relative` row of `AgentView` / `WorkspaceScreen`. The forwarder routes are `git/{status,diff,branches}` (GET) and
 `git/{stage,unstage,commit,branch}` (POST), gated by `requireGitAllowed`, which adds the save gates for the writes.
 `CodeGitPanel.svelte` is a view over them; `utils/codeGit.ts` reads the status letters.
+
+**The side pane on a phone (below 768 px).** `SidePane` is a full-screen dialog there (`100dvw` x the app's `--app-dvh`, safe-area
+insets, no backdrop, no swipe) with its own bar: Back, title, the view's `actions`, Close. `sidePane.back()` takes one step back
+inside the view (`sidePane.viewBack`, registered by the view with `setViewBack` and cleared with `clearViewBack` while it shows
+something it was taken into: a file in `CodeFiles`, one file of `AgentDiff`, an older artifact version) or, for a view opened
+out of the deliverables list (`sidePane.returnTo`), back to the list, and closes at the top; Close always closes, and both ask
+`filesLeaveGuard` first. `utils/paneHistory.svelte.ts` keeps the phone's own Back in step with that: the pane holds 1 + `depth`
+shallow-routing entries (`page.state.paneStep`, same URL); it pushes as the pane opens or steps and goes back over them (one
+`history.go`) when it closes by any other way; a popstate below its count is a Back, which it turns into `back()` or `close()`
+and, when the guard refuses, pushes the entry again. A reload leaves its last entry behind; `settleStalePaneEntries` (root
+layout) goes back over it. Navigating away with the pane open leaves the entries (the URL changed; going back would leave the new
+page). A view that draws its own header on wide screens passes `mobileTitle` and hides its title and Close below `md`.

@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { page as browserPage } from "@vitest/browser/context";
 import { createRawSnippet } from "svelte";
 import { render } from "vitest-browser-svelte";
 import SidePane from "./SidePane.svelte";
 import { sidePane } from "$lib/stores/sidePane.svelte";
+import { paneHistory } from "$lib/utils/paneHistory.svelte";
 
 const children = createRawSnippet(() => ({
 	render: () => `<div data-testid="view-body">the view</div>`,
@@ -106,26 +107,186 @@ describe("SidePane desktop frame", () => {
 	});
 });
 
-describe("SidePane mobile drawer", () => {
+describe("SidePane on a phone", () => {
+	let pushes: number[];
+	let pops: number[];
 	beforeEach(async () => {
 		await browserPage.viewport(400, 800);
+		pushes = [];
+		pops = [];
+		paneHistory.reset();
+		paneHistory.useAdapter({
+			push: (step) => pushes.push(step),
+			go: (delta) => pops.push(delta),
+		});
+	});
+	afterEach(() => {
+		paneHistory.reset();
+		document.documentElement.classList.remove("side-pane-open");
 	});
 
-	it("renders a dialog with a backdrop instead of the column, and closes on the backdrop", async () => {
+	it("is a labelled dialog over the whole viewport, with no backdrop", async () => {
 		const screen = mount();
-		await expect.element(screen.getByRole("dialog", { name: "Tasks" })).toBeVisible();
+		const dialog = screen.getByRole("dialog", { name: "Tasks" });
+		await expect.element(dialog).toBeVisible();
 		expect(screen.container.querySelector("aside")).toBeNull();
-		// The drawer covers the right 85%, so the backdrop's centre is under it:
-		// tap the strip left of the drawer, where a person would. (Clicking the
-		// centre only passed when it landed before the drawer had flown in.)
-		await screen.getByRole("button", { name: "Close Tasks" }).click({ position: { x: 5, y: 5 } });
-		expect(sidePane.open).toBe(false);
+		await vi.waitFor(() => {
+			const r = (dialog.element() as HTMLElement).getBoundingClientRect();
+			expect(r.left).toBe(0);
+			expect(r.top).toBe(0);
+			expect(r.width).toBe(window.innerWidth);
+			expect(r.height).toBe(window.innerHeight);
+		});
+		// Only the header's Close: the old backdrop button is gone.
+		expect(screen.getByRole("button", { name: "Close Tasks" }).elements()).toHaveLength(1);
+		// The page behind does not scroll.
+		expect(document.documentElement.classList.contains("side-pane-open")).toBe(true);
 	});
 
-	it("carries the same frame header, so a migrated view keeps its title and close", async () => {
+	it("carries the frame header with the title, the view's actions, Back and Close", async () => {
 		const screen = mount({ title: "Files", actions });
 		await expect.element(screen.getByTestId("side-pane-header")).toHaveTextContent("Files");
 		await expect.element(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Back" })).toBeVisible();
+		await expect.element(screen.getByRole("button", { name: "Close Tasks" })).toBeVisible();
+		// Back on the left, Close on the right.
+		const back = screen.getByRole("button", { name: "Back" }).element().getBoundingClientRect();
+		const close = screen
+			.getByRole("button", { name: "Close Tasks" })
+			.element()
+			.getBoundingClientRect();
+		expect(back.left).toBeLessThan(close.left);
+	});
+
+	it("shows the view's mobileTitle when it draws its own header on a wide screen", async () => {
+		const screen = mount({ mobileTitle: "Landing page" });
+		await expect.element(screen.getByTestId("side-pane-header")).toHaveTextContent("Landing page");
+	});
+
+	it("closes from the X, from any step", async () => {
+		const screen = mount({ title: "Files" });
+		sidePane.setViewBack(() => {});
+		await screen.getByRole("button", { name: "Close Tasks" }).click();
+		expect(sidePane.open).toBe(false);
+	});
+
+	it("goes back one step at a time with the arrow, and closes at the root", async () => {
+		const screen = mount({ title: "Files" });
+		let steps = 1;
+		sidePane.setViewBack(() => {
+			steps -= 1;
+			sidePane.setViewBack(null);
+		});
+		await screen.getByRole("button", { name: "Back" }).click();
+		expect(steps).toBe(0);
+		expect(sidePane.open).toBe(true);
+		await screen.getByRole("button", { name: "Back" }).click();
+		expect(sidePane.open).toBe(false);
+	});
+
+	it("goes back to the deliverables list when the view was opened from it", async () => {
+		sidePane.openLibrary();
+		sidePane.openArtifact("report", null);
+		expect(sidePane.depth).toBe(1);
+		const screen = render(SidePane, { label: "Tasks", children, title: "Report" });
+		await screen.getByRole("button", { name: "Back" }).click();
+		expect(sidePane.view).toBe("library");
+		expect(sidePane.open).toBe(true);
+		expect(sidePane.depth).toBe(0);
+	});
+
+	it("closes on Escape", async () => {
+		mount();
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+		expect(sidePane.open).toBe(false);
+	});
+
+	it("moves focus into the pane when it opens, and back to the opener when it closes", async () => {
+		const opener = document.createElement("button");
+		opener.textContent = "Open pane";
+		document.body.append(opener);
+		opener.focus();
+		const screen = mount();
+		await expect.element(screen.getByRole("dialog", { name: "Tasks" })).toHaveFocus();
+		sidePane.close();
+		screen.unmount();
+		await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+		opener.remove();
+	});
+
+	it("does not move the pane on a swipe", async () => {
+		const screen = mount();
+		const dialog = screen.getByRole("dialog", { name: "Tasks" }).element() as HTMLElement;
+		await vi.waitFor(() => expect(dialog.getBoundingClientRect().left).toBe(0));
+		dialog.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10 }));
+		dialog.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 300 }));
+		dialog.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 300 }));
+		expect(sidePane.open).toBe(true);
+		expect(dialog.getBoundingClientRect().left).toBe(0);
+	});
+
+	it("pushes one history entry when it opens, one more per step, and pops them all on close", async () => {
+		const screen = mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		sidePane.setViewBack(() => sidePane.setViewBack(null));
+		await vi.waitFor(() => expect(pushes).toEqual([1, 2]));
+		await screen.getByRole("button", { name: "Close Tasks" }).click();
+		await vi.waitFor(() => expect(pops).toEqual([-2]));
+	});
+
+	it("keeps its entries when the window is widened with the pane open, and pops them when it closes", async () => {
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		await browserPage.viewport(1200, 800);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(pops).toEqual([]);
+		expect(sidePane.open).toBe(true);
+		sidePane.close();
+		await vi.waitFor(() => expect(pops).toEqual([-1]));
+	});
+
+	it("the phone's own Back does what the arrow does: a step, then close", async () => {
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		let stepped = false;
+		sidePane.setViewBack(() => {
+			stepped = true;
+			sidePane.setViewBack(null);
+		});
+		await vi.waitFor(() => expect(pushes).toEqual([1, 2]));
+		paneHistory.observe(1); // the user pressed Back
+		expect(stepped).toBe(true);
+		expect(sidePane.open).toBe(true);
+		await vi.waitFor(() => expect(sidePane.depth).toBe(0));
+		paneHistory.observe(0); // and again
+		expect(sidePane.open).toBe(false);
+		expect(pops).toEqual([]); // the browser already popped them; nothing more to pop
+	});
+
+	it("asks again when the unsaved-edits guard refuses the phone's Back, and keeps its entry", async () => {
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		sidePane.view = "files";
+		sidePane.filesLeaveGuard = () => false;
+		paneHistory.observe(0);
+		expect(sidePane.open).toBe(true);
+		await vi.waitFor(() => expect(pushes).toEqual([1, 1]));
+		sidePane.filesLeaveGuard = () => true;
+		paneHistory.observe(0);
+		expect(sidePane.open).toBe(false);
+	});
+
+	it("asks before the X and the arrow close it too", async () => {
+		const screen = mount({ title: "Files" });
+		sidePane.view = "files";
+		let allow = false;
+		sidePane.filesLeaveGuard = () => allow;
+		await screen.getByRole("button", { name: "Close Tasks" }).click();
+		await screen.getByRole("button", { name: "Back" }).click();
+		expect(sidePane.open).toBe(true);
+		allow = true;
+		await screen.getByRole("button", { name: "Back" }).click();
+		expect(sidePane.open).toBe(false);
 	});
 });
 

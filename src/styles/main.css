@@ -190,6 +190,12 @@ body {
 	touch-action: pan-x pan-y;
 }
 
+/* The phone's full-screen side pane is open: the page behind it does not scroll. */
+html.side-pane-open,
+html.side-pane-open body {
+	overflow: hidden;
+}
+
 @utility btn {
 	@apply inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap outline-hidden transition-all select-none focus:ring-3 focus:ring-blue-500/50 disabled:cursor-default;
 }

@@ -1983,6 +1983,7 @@
 	"chat.run.stderr": "Stderr",
 	"chat.run_files.label": "File",
 	"chat.side_pane.close": "Chiudi {label}",
+	"chat.side_pane.back": "Indietro",
 	"chat.side_pane.close_title": "Chiudi (Esc)",
 	"chat.side_pane.expand": "Espandi",
 	"chat.side_pane.collapse": "Riduci",
