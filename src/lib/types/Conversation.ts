@@ -148,4 +148,18 @@ export interface Conversation extends Timestamps {
 	 * Written only with a targeted `$addToSet`, never by the messages-only writes.
 	 */
 	prunedArtifactVersions?: string[];
+
+	/**
+	 * Editors open on a text artifact of this conversation (the pane's Markdown editor), each
+	 * with the time of its last heartbeat. The assistant's turn locks them out while it reads or
+	 * writes the artifact (`artifactEdits/turnLock.ts`).
+	 */
+	artifactEditors?: ArtifactEditorRecord[];
+}
+
+export interface ArtifactEditorRecord {
+	key: string;
+	identifier: string;
+	beatAt: Date;
+	lock?: { messageId: string; leaseUntil: Date; ackAt?: Date };
 }

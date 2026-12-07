@@ -51,6 +51,8 @@
 	import { page } from "$app/state";
 	import { base } from "$app/paths";
 
+	import ArtifactEditor from "./ArtifactEditor.svelte";
+	import { clientArtifactEdits } from "$lib/stores/artifactEdits.svelte";
 	import SidePane from "./SidePane.svelte";
 	import PaneItemNav from "./PaneItemNav.svelte";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
@@ -71,6 +73,7 @@
 	import CarbonCamera from "~icons/carbon/camera";
 	import CarbonDownload from "~icons/carbon/download";
 	import CarbonShare from "~icons/carbon/share";
+	import CarbonEdit from "~icons/carbon/edit";
 	import CarbonTrashCan from "~icons/carbon/trash-can";
 	import CarbonMaximize from "~icons/carbon/maximize";
 	import CarbonPlayFilledAlt from "~icons/carbon/play-filled-alt";
@@ -969,6 +972,65 @@
 	let deleteOlderBusy = $state(false);
 	let deleteOlderNote = $state<string | null>(null);
 
+	// Native documents (C273): a Markdown artifact of the owner's own chat opens in an editor in
+	// the pane. One editing session = one `user` version; the assistant's turn closes it and the
+	// editor reopens on the result (`ArtifactEditor`).
+	let editing = $state(false);
+	let editorSession = $state(0);
+	let canEdit = $derived(
+		canPersistFiles &&
+			(page.route.id ?? "").startsWith("/conversation/[id]") &&
+			Boolean(conversationId) &&
+			version?.type === "markdown" &&
+			version.complete &&
+			!version.interrupted &&
+			displayVersionNumber === totalVersions &&
+			!version.deleted &&
+			!fileVersion
+	);
+	function startEditing() {
+		if (!canEdit || loading) return;
+		sidePane.selectTab("preview");
+		editorSession += 1;
+		editing = true;
+	}
+	// Another document, or none: the editor goes with it (it saves what it holds as it leaves).
+	$effect(() => {
+		void sidePane.identifier;
+		untrack(() => (editing = false));
+	});
+
+	let exportError = $state<string | null>(null);
+	async function exportAs(format: "docx" | "pdf") {
+		if (!version || !conversationId) return;
+		exportError = null;
+		const query = new URLSearchParams({
+			identifier: version.identifier,
+			version: String(displayVersionNumber),
+			format,
+		});
+		try {
+			const res = await fetch(`${base}/conversation/${conversationId}/artifact-export?${query}`);
+			if (!res.ok) throw new Error(String(res.status));
+			const blob = await res.blob();
+			const link = document.createElement("a");
+			const href = URL.createObjectURL(blob);
+			link.href = href;
+			link.download = `${version.identifier}.${format}`;
+			document.body.appendChild(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(href), 60_000);
+		} catch {
+			exportError = m["chat.panel.export.failed"]();
+		}
+	}
+	// A note about one document says nothing about the next one.
+	$effect(() => {
+		void sidePane.identifier;
+		untrack(() => (exportError = null));
+	});
+
 	async function confirmDeleteOlder() {
 		const target = artifact ?? fileArtifact;
 		const latest = target?.versions.at(-1);
@@ -1067,6 +1129,16 @@
 				>
 					{m["chat.panel.version"]({ number: displayVersionNumber })}
 				</span>
+				{#if version?.author === "user"}
+					<span
+						class="flex-none rounded-sm bg-blue-50 px-1 py-px text-xxs text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+						data-testid="version-author"
+					>
+						{version.beforeAssistant
+							? m["chat.panel.edit.before_assistant"]()
+							: m["chat.panel.edit.your_edits"]()}
+					</span>
+				{/if}
 			{/if}
 		</div>
 
@@ -1091,6 +1163,19 @@
 		{/if}
 
 		<div class="flex flex-none items-center gap-0.5 text-gray-500 dark:text-gray-400">
+			{#if canEdit && !editing}
+				<button
+					type="button"
+					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					title={m["chat.panel.edit.button"]()}
+					data-testid="artifact-edit-button"
+					disabled={loading}
+					onclick={startEditing}
+				>
+					<CarbonEdit />
+					<span class="font-medium max-md:hidden">{m["chat.panel.edit.button"]()}</span>
+				</button>
+			{/if}
 			{#if canShare}
 				<button
 					type="button"
@@ -1117,6 +1202,29 @@
 				>
 					<CarbonDownload />
 				</button>
+				{#if exportError}
+					<span
+						class="px-1 text-xs text-red-600 dark:text-red-400"
+						role="alert"
+						data-testid="export-error"
+					>
+						{exportError}
+					</span>
+				{/if}
+				{#if canEdit}
+					{#each [["docx", m["chat.panel.export.word"](), m["chat.panel.export.word_title"]()], ["pdf", m["chat.panel.export.pdf"](), m["chat.panel.export.pdf_title"]()]] as [fmt, label, title] (fmt)}
+						<button
+							type="button"
+							class="btn rounded-md px-1.5 py-1 text-xs font-medium hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+							{title}
+							aria-label={title}
+							data-testid="export-{fmt}"
+							onclick={() => void exportAs(fmt as "docx" | "pdf")}
+						>
+							{label}
+						</button>
+					{/each}
+				{/if}
 				{#if fullscreenSupported}
 					<button
 						type="button"
@@ -1186,7 +1294,21 @@
 			</div>
 		{/if}
 		{#snippet previewBody()}
-			{#if previewedKind === "markdown" && previewedContent !== undefined}
+			{#if previewedKind === "markdown" && previewedContent !== undefined && editing && version && conversationId}
+				{#key editorSession}
+					<ArtifactEditor
+						{conversationId}
+						identifier={version.identifier}
+						messageId={version.messageId}
+						baseVersion={totalVersions}
+						content={version.content}
+						{loading}
+						onclose={() => (editing = false)}
+						onsaved={(messageId, edit) => clientArtifactEdits.add(messageId, edit)}
+						onreopen={() => (editorSession += 1)}
+					/>
+				{/key}
+			{:else if previewedKind === "markdown" && previewedContent !== undefined}
 				<div bind:this={previewScrollEl} class="scrollbar-custom h-full overflow-y-auto px-6 py-5">
 					<div
 						class="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-gray-800 dark:prose-pre:bg-gray-900"

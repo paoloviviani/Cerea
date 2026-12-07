@@ -6,6 +6,7 @@ import { MessageUpdateType } from "$lib/types/MessageUpdate";
 import { collectArtifacts, type ArtifactKind } from "$lib/utils/artifacts";
 import { versionWriteFor } from "$lib/utils/turnVersions";
 import { turnLockKey, withTurnLock } from "$lib/server/execution/turnRows";
+import { lockForAssistantTurn } from "$lib/server/artifactEdits/turnLock";
 import { ARTIFACT_TOOL_GUIDANCE } from "../artifacts";
 import { markUntrustedResult } from "../untrusted";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
@@ -430,6 +431,18 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 			const data = parsed.data;
 			const identifier = data.identifier;
 			if (!ctx.conversationId || !identifier) return applyCall(data, ctx);
+			// The user's editor open on this artifact saves and stops first (turn-based editing):
+			// the call below then reads the text as the user left it.
+			if (data.command !== "create") {
+				await lockForAssistantTurn(
+					{
+						conversationId: ctx.conversationId,
+						messageId: ctx.messageId,
+						abortSignal: ctx.abortSignal,
+					},
+					identifier
+				);
+			}
 			return withTurnLock(
 				turnLockKey(ctx.conversationId, `artifact:${identifier}`, ctx.messageId ?? "current-turn"),
 				() => applyCall(data, ctx)

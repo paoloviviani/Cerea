@@ -88,6 +88,7 @@ function withIds(messages: EndpointMessage[]) {
 		from: m.from,
 		content: m.content,
 		oneVersionPerTurn: m.oneVersionPerTurn,
+		artifactEdits: m.artifactEdits,
 	}));
 }
 

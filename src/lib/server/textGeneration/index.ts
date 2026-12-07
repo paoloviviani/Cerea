@@ -21,6 +21,7 @@ import { projectContext } from "$lib/server/projects";
 import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "$lib/server/adminInstructions";
 import { executionBackend } from "$lib/server/codeExecution/backend";
+import { releaseTurnLock } from "$lib/server/artifactEdits/turnLock";
 
 /** Updates that mean the user has already been shown something for this turn. */
 function isVisibleWork(update: MessageUpdate): boolean {
@@ -64,6 +65,8 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 			);
 			throw err;
 		} finally {
+			// The turn is over, however it ended: the user's editors get their documents back.
+			if (ctx.messageId) await releaseTurnLock(ctx.conv._id, ctx.messageId).catch(() => undefined);
 			replyDone();
 		}
 	})();

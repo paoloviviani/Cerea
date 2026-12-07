@@ -16,6 +16,7 @@
 	import { trackioStatus } from "$lib/stores/trackioStatus.svelte";
 	import { collectFileArtifacts, withLiveRunFiles } from "$lib/utils/fileArtifacts";
 	import { prunedVersions } from "$lib/stores/prunedVersions.svelte";
+	import { clientArtifactEdits } from "$lib/stores/artifactEdits.svelte";
 	import { runFiles } from "$lib/stores/runFiles.svelte";
 	import { collectPaneItems } from "$lib/utils/paneItems";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
@@ -281,7 +282,11 @@
 	// Only the message currently receiving tokens can have a streaming artifact;
 	// unclosed tags anywhere else are interrupted generations, not live ones.
 	let artifactRegistry = $derived(
-		collectArtifacts(messages, loading ? messages.at(-1)?.id : undefined, prunedVersions.all)
+		collectArtifacts(
+			clientArtifactEdits.merge(messages),
+			loading ? messages.at(-1)?.id : undefined,
+			prunedVersions.all
+		)
 	);
 
 	// On a phone the panel is a fullscreen overlay that covers the chat, so a

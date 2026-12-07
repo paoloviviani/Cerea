@@ -58,7 +58,14 @@ export interface PruneOptions {
 
 type PathMessage = Pick<
 	Message,
-	"id" | "from" | "content" | "updates" | "ancestors" | "children" | "oneVersionPerTurn"
+	| "id"
+	| "from"
+	| "content"
+	| "updates"
+	| "ancestors"
+	| "children"
+	| "oneVersionPerTurn"
+	| "artifactEdits"
 >;
 
 const MAX_LEAVES = 200;
@@ -139,6 +146,7 @@ export async function pruneConversation(
 				"messages.from": 1,
 				"messages.content": 1,
 				"messages.oneVersionPerTurn": 1,
+				"messages.artifactEdits": 1,
 				"messages.updates": 1,
 				"messages.ancestors": 1,
 				"messages.children": 1,

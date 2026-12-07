@@ -1,0 +1,63 @@
+/*
+ * Crepe's structure in Cerea's colours. The tokens are the
+ * app's own custom properties, which change under `.dark`, so light and dark need no second sheet.
+ */
+@import "@milkdown/crepe/theme/common/style.css";
+
+.cerea-md .milkdown {
+	--crepe-color-background: var(--colour-surface);
+	--crepe-color-on-background: var(--colour-text);
+	--crepe-color-surface: var(--colour-surface-sunken);
+	--crepe-color-surface-low: var(--colour-border-quiet);
+	--crepe-color-on-surface: var(--colour-text);
+	--crepe-color-on-surface-variant: var(--colour-text-muted);
+	--crepe-color-outline: var(--colour-border-strong);
+	--crepe-color-primary: var(--colour-accent);
+	--crepe-color-secondary: var(--colour-accent-subtle);
+	--crepe-color-on-secondary: var(--colour-text);
+	--crepe-color-inverse: var(--colour-text);
+	--crepe-color-on-inverse: var(--colour-surface);
+	--crepe-color-inline-code: var(--colour-danger);
+	--crepe-color-error: var(--colour-danger);
+	--crepe-color-hover: var(--colour-surface-sunken);
+	--crepe-color-selected: var(--colour-accent-subtle);
+	--crepe-color-inline-area: var(--colour-border);
+	--crepe-base-font-size: 15px;
+	--crepe-font-title: var(--font-sans);
+	--crepe-font-default: var(--font-sans);
+	--crepe-font-code: var(--font-mono);
+	--crepe-shadow-1: 0 1px 3px rgb(0 0 0 / 0.18);
+	--crepe-shadow-2: 0 4px 12px rgb(0 0 0 / 0.22);
+	background: transparent;
+}
+
+/* The pane is narrow: less side padding than Crepe's page, more room for tables and long lines. */
+.cerea-md .milkdown .ProseMirror {
+	padding: 20px 28px 96px;
+}
+
+@media (max-width: 767px) {
+	.cerea-md .milkdown .ProseMirror {
+		padding: 14px 14px 96px;
+	}
+}
+
+/* On a phone the fixed toolbar takes two rows, not three: touch targets stay 32px wide. */
+@media (max-width: 767px) {
+	.cerea-md .milkdown .milkdown-top-bar {
+		padding: 0 4px;
+		min-height: 40px;
+	}
+
+	.cerea-md .milkdown .milkdown-top-bar .top-bar-item {
+		margin: 2px;
+	}
+
+	.cerea-md .milkdown .milkdown-top-bar .top-bar-divider {
+		margin: 4px 3px;
+	}
+
+	.cerea-md .milkdown .milkdown-top-bar .top-bar-heading-selector {
+		padding: 2px;
+	}
+}
