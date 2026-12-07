@@ -107,6 +107,9 @@ export async function buildEditorSession(options: {
 				// an explicit "keep this as a version" (`forcesave`): see `commitEditorSave`.
 				autosave: true,
 				forcesave: true,
+				// No "New: ..." feature tips on first open (v9.3.8: `features.featuresTips`; the flat
+				// `featuresTips` is ignored there).
+				features: { featuresTips: false },
 				uiTheme: options.dark ? "theme-dark" : "theme-light",
 				// Reading on a phone, laying out pages on a desktop.
 				...(options.mobile ? {} : { zoom: -2 }),

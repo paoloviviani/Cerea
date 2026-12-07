@@ -357,6 +357,10 @@ describe("session route (the page opening a file)", () => {
 			autosave: true,
 			forcesave: true,
 		});
+		// No first-run tips, in any layout, reading or the phone's editor.
+		for (const over of [{}, { layout: "full" }, { mode: "view" }, { mobile: true }]) {
+			expect((await custom(over)).features).toEqual({ featuresTips: false });
+		}
 		const full = await custom({ layout: "full" });
 		expect(full).toMatchObject({
 			compactHeader: false,
