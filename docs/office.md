@@ -100,9 +100,10 @@ were.
     find the assistant's.
   - **LibreOffice Writer:** Edit, Track Changes, Manage (Accept or Reject
     one change, Accept All, Reject All).
-  - **Euro-Office and other ONLYOFFICE-based editors:** click a change to see
-    who made it, then the tick (accept) or the cross (reject) on its balloon,
-    or Accept all changes and Reject all changes in the Review changes menus.
+  - **The [Office editor](office-editor.md)** (Euro-Office), when your
+    administrator has connected one: click a change to see who made it, then
+    the tick (accept) or the cross (reject) on its balloon, or **Accept all
+    changes** and **Reject all changes** in the Review changes menus.
 
   Or tell the assistant: "accept your changes" or "reject your changes"
   makes a new version with all of the assistant's changes accepted or rejected,
@@ -374,6 +375,12 @@ as Python in your browser (see [Python in the browser](pyodide.md)). That works,
 but without the precise, all-or-nothing edits: a deck is built from a markdown
 outline, and checks are less thorough. Ask your administrator if the tools are
 missing.
+
+## Editing in the browser
+
+With an [Office editor](office-editor.md) connected, Word, Excel and PowerPoint files open in an editor in the
+side pane, and the assistant and you work on the same file. [Setting up the Office editor](office-editor-setup.md)
+is for administrators.
 
 ## For administrators
 

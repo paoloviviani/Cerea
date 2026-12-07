@@ -35,6 +35,8 @@ import {
 	type FileVersion,
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
+import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
+import { EDITOR_TOOL, editorNewsFor } from "$lib/server/euroOffice/store";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
 export const DOC_READ_TOOL_NAME = "doc_read";
@@ -447,7 +449,15 @@ function userMessage(error: unknown): string {
 }
 
 type Loaded =
-	{ ok: true; file: Extract<ConversationFile, { ok: true }> } | { ok: false; error: string };
+	| {
+			ok: true;
+			file: Extract<ConversationFile, { ok: true }>;
+			/** News for the assistant: the user edited this file in the Office editor since it last read it. */
+			editorNews?: string;
+			/** Called when a result carrying the news is on its way: only then is the news used up. */
+			newsSeen?: () => Promise<void>;
+	  }
+	| { ok: false; error: string };
 
 async function loadDocument(
 	ctx: BuiltinToolContext,
@@ -464,6 +474,8 @@ async function loadDocument(
 	}
 	const version = parseVersion(rawVersion);
 	if (!version.ok) return version;
+	// A user with the file open in the Office editor: have it saved first, so the tool sees their edits.
+	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,
@@ -476,7 +488,16 @@ async function loadDocument(
 			error: `"${file.name}" is larger than the ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB the document tools accept.`,
 		};
 	}
-	return { ok: true, file };
+	// What the user did in the editor since the assistant last read this file, said plainly once.
+	const news =
+		file.origin === "output" && file.tool === EDITOR_TOOL
+			? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+			: null;
+	return {
+		ok: true,
+		file,
+		...(news ? { editorNews: news.text, newsSeen: news.markSeen } : {}),
+	};
 }
 
 type LoadedImages =
@@ -499,6 +520,14 @@ async function loadImages(ctx: BuiltinToolContext, references: unknown): Promise
 		images.push({ name: bareName(reference), bytes: image.bytes });
 	}
 	return { ok: true, images };
+}
+
+/** The news about the user's edits goes first, where the length cap never reaches. */
+function withNews(news: string | undefined, value: unknown): unknown {
+	if (!news) return value;
+	return value && typeof value === "object" && !Array.isArray(value)
+		? { user_edit: news, ...(value as object) }
+		: { user_edit: news, content: value };
 }
 
 function capped(value: unknown): string {
@@ -683,13 +712,17 @@ export function createDocumentBuiltins(
 								file_versions: listing.versions.map(versionEntry),
 							}
 						: {};
+					await loaded.newsSeen?.();
 					return {
 						resultText: capped(
-							outline && typeof outline === "object" && !Array.isArray(outline)
-								? { ...header, ...outline }
-								: listing
-									? { ...header, outline }
-									: outline
+							withNews(
+								loaded.editorNews,
+								outline && typeof outline === "object" && !Array.isArray(outline)
+									? { ...header, ...outline }
+									: listing
+										? { ...header, outline }
+										: outline
+							)
 						),
 					};
 				} catch (err) {
@@ -750,7 +783,8 @@ export function createDocumentBuiltins(
 					const content = await readDocument(loaded.file, args.targets, {
 						signal: ctx.abortSignal,
 					});
-					return { resultText: capped(content) };
+					await loaded.newsSeen?.();
+					return { resultText: capped(withNews(loaded.editorNews, content)) };
 				} catch (err) {
 					return { error: userMessage(err) };
 				}
@@ -971,9 +1005,11 @@ export function createDocumentBuiltins(
 					if (slides.length > 0) turn.touchedSlides.set(stored.ref.name, slides);
 					else turn.touchedSlides.delete(stored.ref.name);
 				}
+				await loaded.newsSeen?.();
 				return {
 					resultText: capped({
 						saved: true,
+						...(loaded.editorNews ? { user_edit: loaded.editorNews } : {}),
 						file: stored.ref.name,
 						version,
 						started_from: startedFrom,

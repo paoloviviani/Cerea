@@ -10,7 +10,7 @@
 # dev/build.sh builds the same images from source and points .env at them.
 #
 # Add-ons are compose profiles chosen by COMPOSE_PROFILES in .env: gateway,
-# chat, authelia, redaction, documents, fetch, office. Profiles select services; they never change
+# chat, authelia, redaction, documents, fetch, office, euro-office. Profiles select services; they never change
 # what a service is.
 #
 # Caddy and Authelia run their stock images. Their configuration is the
@@ -112,7 +112,7 @@ services:
     image: ${CADDY_IMAGE:-caddy:2.11-alpine}
     restart: unless-stopped
     labels:
-      cerea.config-rev: "sha256:4d7b2ad0228d498d"
+      cerea.config-rev: "sha256:9fdbe8589ac6dac0"
     ports:
       - "${PUBLIC_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${PUBLIC_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
@@ -146,6 +146,9 @@ services:
       # Operator and component snippets (*.caddy), imported inside the site
       # block. Git ignores them, so an upgrade never conflicts with yours.
       - ./proxy.d:/etc/caddy.d:ro
+    # `editor` carries the browser's traffic to the Office editor under /office (euro-office
+    # profile); empty, and harmless, without it. Naming it replaces the implicit default.
+    networks: [default, editor]
     depends_on:
       gateway:
         condition: service_started
@@ -531,6 +534,13 @@ services:
       # is run again.
       CHAT_DOCUMENTS_URL: ${CHAT_DOCUMENTS_URL-http://documents:8090}
       CHAT_DOCUMENTS_SECRET: ${CHAT_DOCUMENTS_SECRET:-}
+      # The Office editor (docs/office-editor.md): Word, Excel and PowerPoint files open in a
+      # Euro-Office Document Server. With the euro-office profile ./configure sets all four; to point
+      # at a server you already run, set them by hand. URL and secret empty = off.
+      CHAT_EURO_OFFICE_URL: ${CHAT_EURO_OFFICE_URL:-}
+      CHAT_EURO_OFFICE_JWT_SECRET: ${CHAT_EURO_OFFICE_JWT_SECRET:-}
+      CHAT_EURO_OFFICE_INTERNAL_URL: ${CHAT_EURO_OFFICE_INTERNAL_URL:-}
+      CHAT_EURO_OFFICE_CALLBACK_URL: ${CHAT_EURO_OFFICE_CALLBACK_URL:-}
       CHAT_CODE_EXECUTION: ${CHAT_CODE_EXECUTION:-}
       CODE_PAUSED_WAIT_MS: ${CODE_PAUSED_WAIT_MS:-}
       CHAT_CODE_TOOL_ENABLED: ${CHAT_CODE_TOOL_ENABLED-true}
@@ -669,10 +679,11 @@ services:
       NODE_OPTIONS: --dns-result-order=ipv4first
     # `default` is the stack's network; `office`, `docs` and `objects` are the
     # internal-only ones the document converter, the document service and the
-    # bundled object store live on, and `fetch` is the headless browser's own
+    # bundled object store live on, `editor` is the Office editor's (euro-office
+    # profile), and `fetch` is the headless browser's own
     # (see below), and `sandbox-api` reaches the sandbox manager when it runs
     # here. Listing a network replaces the implicit default, so all are named.
-    networks: [default, office, docs, objects, fetch, sandbox-api, machines-edge]
+    networks: [default, office, docs, objects, editor, fetch, sandbox-api, machines-edge]
     depends_on:
       chat-mongo:
         condition: service_healthy
@@ -911,6 +922,58 @@ services:
       retries: 5
       start_period: 30s
 
+  # --- profile: euro-office (the Office editor: Euro-Office Document Server) ----
+  #
+  # Word, Excel and PowerPoint files of a user's own chats open in this editor in the side
+  # pane (docs/office-editor.md). Euro-Office is AGPL-3.0 and runs here as its own service,
+  # untouched, from its own image; the chat loads its editor script from it at run time and
+  # bundles none of its code. It is a large program (postgres, rabbitmq, redis, nginx and the
+  # editor's conversion tools in one image), so it is boxed in as far as it can be:
+  #   - only the `editor` network, which is `internal: true` (no route out, no published port):
+  #     the chat reaches it, the proxy serves it to browsers under /office, and it reaches the
+  #     chat (the file and the save report, `http://chat:3000/chat`) and nothing else;
+  #   - its own named volumes (data, logs, library, database), shared with no service;
+  #   - no capabilities beyond what its start-up needs, no privilege escalation, a process cap,
+  #     memory and CPU limits;
+  #   - JWT on in both directions: the secret is CHAT_EURO_OFFICE_JWT_SECRET, which ./configure
+  #     --office-editor bundled mints (./configure --check refuses the profile without it). The
+  #     server never runs without one: given none it makes up its own, which the chat does not
+  #     know, so the editor stays unusable rather than open.
+  # It cannot run with a read-only root filesystem (it writes its configuration, its caches and
+  # its database at start). About 1.3 GB of memory idle, 2 CPUs recommended, 4.2 GB image.
+  # The image is pinned to an exact version: upgrade by editing EURO_OFFICE_IMAGE after reading
+  # its release notes. The files themselves are the chat's: the editor's volumes are working
+  # space, so losing them loses only an editing session that was still open.
+
+  euro-office:
+    profiles: [euro-office]
+    image: ${EURO_OFFICE_IMAGE:-ghcr.io/euro-office/documentserver:v9.3.8}
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${CHAT_EURO_OFFICE_JWT_SECRET:-}
+      # The editor calls the chat by its compose name, a private address, which it refuses by
+      # default. The network it is on holds nothing else.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+    networks: [editor]
+    volumes:
+      - euro-office-data:/var/www/euro-office/Data
+      - euro-office-logs:/var/log/euro-office
+      - euro-office-lib:/var/lib/euro-office
+      - euro-office-db:/var/lib/postgresql
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, NET_BIND_SERVICE, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${EURO_OFFICE_MEM_LIMIT:-3g}
+    cpus: ${EURO_OFFICE_CPUS:-2}
+    pids_limit: 4096
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/healthcheck | grep -q true"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
   # --- profile: rustfs (an S3-compatible object store for the chat's files) ---
   #
   # RustFS (Apache-2.0) as the chat's blob store, instead of files inside
@@ -1136,6 +1199,11 @@ volumes:
   caddy-data:
   caddy-config:
   rustfs-data:
+  # The Office editor's working space (euro-office profile).
+  euro-office-data:
+  euro-office-logs:
+  euro-office-lib:
+  euro-office-db:
   # The sandbox manager's append-only audit log (sandbox profile).
   sandbox-audit:
 
@@ -1151,6 +1219,10 @@ networks:
   # The bundled object store's own (rustfs profile), the same shape: the chat
   # and RustFS are the only members.
   objects:
+    internal: true
+  # The Office editor's own (euro-office profile), the same shape: the chat, the proxy and the
+  # editor are the only members. Created on every `up` (empty without the profile).
+  editor:
     internal: true
   # The headless browser's own (fetch profile): the chat and the browser are the
   # only members. Not internal, because fetching public pages needs the

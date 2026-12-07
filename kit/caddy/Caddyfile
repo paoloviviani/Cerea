@@ -74,6 +74,21 @@ import /etc/caddy/share/site-{$SHARE_MODE:off}.caddy
 	}
 	redir /chat /chat/
 
+	# The Office editor (the euro-office profile): Euro-Office's Document Server, served under
+	# /office. The prefix is stripped, and the server is told it lives under it (X-Forwarded-Host
+	# with the port, X-Forwarded-Proto from to_app), or the addresses it hands the browser would
+	# point at the root of the site. The editor holds a WebSocket and a save can take a while.
+	# With the profile off the upstream does not resolve and the route answers 502.
+	handle_path /office/* {
+		reverse_proxy euro-office:80 {
+			import to_app
+			header_up X-Forwarded-Host {http.request.hostport}/office
+			transport http {
+				read_timeout 10m
+			}
+		}
+	}
+
 	# Cerea's look for the bundled Authelia's sign-in page. Authelia lets an
 	# operator replace the logo, the favicon and the wording (authelia/assets)
 	# but not the stylesheet, so its stylesheet is served here with

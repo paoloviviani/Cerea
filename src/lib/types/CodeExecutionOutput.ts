@@ -50,6 +50,24 @@ export interface CodeExecutionOutput {
 	/** One line on what it is, for the version list ("replace_text x2; from version 1"). */
 	summary?: string;
 	/**
+	 * A version the Office editor saved (`tool: "office_editor"`): the editing session it came from
+	 * (the editor's document key), a digest of the file's content that ignores what changes on every
+	 * save (dates, revision), so "nothing new since the last save" is told by content, and the
+	 * version the session was opened on.
+	 */
+	editorSession?: string;
+	contentDigest?: string;
+	basedOnVersion?: number;
+	/**
+	 * Set when the editing session was opened before a newer version existed that it does not
+	 * contain (the assistant wrote one while the editor was open): that version's content hash and
+	 * number. Both versions are kept; this one is the newest.
+	 */
+	supersededSha256?: string;
+	supersededVersion?: number;
+	/** The assistant has read this version; a user's save the assistant has not read is news to it. */
+	modelSeen?: boolean;
+	/**
 	 * Set when an older version was made the current one again (a restore):
 	 * the file is keyed by content, so the row is not copied, it is marked.
 	 * The current version of a name is the row with the latest `latestAt ?? createdAt`.

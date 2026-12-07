@@ -1,0 +1,423 @@
+<!--
+	A Word, Excel or PowerPoint file in the connected Office editor (a Euro-Office server), inside
+	the side pane.
+
+	The page asks Cerea for a signed editor configuration (`POST /conversation/<id>/euro-office`),
+	loads the server's `api.js` from its public URL and mounts `DocsAPI.DocEditor`. Saving is the
+	server's: it calls Cerea back, and Cerea stores what it sends as a version of the file (one per
+	editing session: docs/dev/euro-office.md). This component only watches for what that did to the
+	file: a save of its own it lists in the panel; a newer version the assistant wrote it loads at
+	once when there is nothing unsaved, and otherwise says that the user's changes will be kept as
+	a new version. When the editor cannot load the file, `onfail` lets the caller show the
+	ordinary preview instead.
+
+	Phones get the server's phone editor (`type: "mobile"`: reflowed, reading first), desktops the
+	page layout. Older versions open read-only.
+-->
+<script lang="ts">
+	import { onDestroy, onMount } from "svelte";
+	import { base } from "$app/paths";
+	import { m } from "$lib/paraglide/messages";
+	import { activeLocale } from "$lib/i18n/locale";
+	import Skeleton from "$lib/components/skeleton/Skeleton.svelte";
+	import { runFiles } from "$lib/stores/runFiles.svelte";
+	import {
+		MessageCodeExecutionUpdateType,
+		MessageUpdateType,
+		type MessageCodeExecutionOutputsUpdate,
+	} from "$lib/types/MessageUpdate";
+	import { page } from "$app/state";
+	import { editorTypeFor } from "$lib/utils/officeViewer";
+	import {
+		loadOfficeEditorPrefs,
+		saveOfficeEditorPrefs,
+		type OfficeEditorPrefs,
+	} from "$lib/utils/officeEditorPrefs";
+	import { loadEuroOfficeApi, type DocEditorHandle } from "./euroOffice/loadApi";
+
+	interface Props {
+		conversationId: string;
+		/** The version the panel shows (the newest, or an older one opened read-only). */
+		name: string;
+		sha256: string;
+		messageId: string;
+		/** The owner's chat and the newest version: the editor may change the file. */
+		editable: boolean;
+		/** The editor could not load or open the file. */
+		onfail: () => void;
+	}
+
+	let { conversationId, name, sha256, messageId, editable, onfail }: Props = $props();
+
+	// A desktop opens a file for reading first and edits after the Edit button, in the compact editor
+	// or the full one; a phone's editor has its own reading view and its own edit button.
+	const phone = () => editorTypeFor(window.matchMedia("(max-width: 767px)").matches) === "mobile";
+	const userKey = $derived(
+		String(
+			(page.data?.user as { id?: string; _id?: string; username?: string } | undefined)?.id ??
+				(page.data?.user as { username?: string } | undefined)?.username ??
+				"anonymous"
+		)
+	);
+	let prefs = $state<OfficeEditorPrefs>({ readingFirst: true, layout: "compact" });
+	let editing = $state(false);
+	let onPhone = $state(false);
+
+	let host: HTMLDivElement;
+	let editor: DocEditorHandle | undefined;
+	let phase = $state<"loading" | "ready" | "error">("loading");
+	// The assistant wrote a newer version while the user has unsaved changes in the editor.
+	let changedMeanwhile = $state(false);
+	// This version holds the user's changes made while the assistant was editing the same file.
+	let keptBoth = $state(false);
+	// The page lost its sign-in while the editor was open: editing and saving go on, the page cannot tell.
+	let signedOut = $state(false);
+	let gone = false;
+	// The version the editor was opened on, and the versions the panel has shown since (saves of its own).
+	let openedSha = "";
+	let dirty = false;
+	let readyTimer: ReturnType<typeof setTimeout> | undefined;
+	let poll: ReturnType<typeof setInterval> | undefined;
+	// A big workbook takes a while to open; past this the preview takes over.
+	const OPEN_TIMEOUT_MS = 60_000;
+	const POLL_MS = 4000;
+	const endpoint = $derived(`${base}/conversation/${conversationId}/euro-office`);
+
+	function fail() {
+		if (gone || phase === "ready") return;
+		phase = "error";
+		onfail();
+	}
+
+	async function open(shaToOpen: string, messageToOpen: string) {
+		const mobile = phone();
+		const res = await fetch(endpoint, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				name,
+				sha256: shaToOpen,
+				messageId: messageToOpen,
+				mode: editable && (editing || mobile) ? "edit" : "view",
+				mobile,
+				layout: prefs.layout,
+				lang: activeLocale().startsWith("it") ? "it" : "en",
+				dark: document.documentElement.classList.contains("dark"),
+			}),
+		});
+		if (!res.ok) throw new Error(`session ${res.status}`);
+		const session = (await res.json()) as {
+			apiUrl: string;
+			config: Record<string, unknown>;
+			keptBoth?: boolean;
+		};
+		keptBoth = session.keptBoth === true;
+		const DocsAPI = await loadEuroOfficeApi(session.apiUrl);
+		if (gone) return;
+		editor?.destroyEditor();
+		host.replaceChildren();
+		const mount = document.createElement("div");
+		mount.id = `eo_${Math.random().toString(36).slice(2)}`;
+		mount.style.height = "100%";
+		host.appendChild(mount);
+		openedSha = shaToOpen;
+		dirty = false;
+		changedMeanwhile = false;
+		phase = "loading";
+		clearTimeout(readyTimer);
+		readyTimer = setTimeout(fail, OPEN_TIMEOUT_MS);
+		editor = new DocsAPI.DocEditor(mount.id, {
+			...session.config,
+			events: {
+				onDocumentReady: () => {
+					phase = "ready";
+					clearTimeout(readyTimer);
+				},
+				onDocumentStateChange: (event: { data: boolean }) => {
+					dirty = event.data === true;
+					if (!dirty && changedMeanwhile && !gone) void reload();
+				},
+				onError: () => {
+					clearTimeout(readyTimer);
+					fail();
+				},
+			},
+		});
+	}
+
+	/** Open the version the panel now shows (the model wrote one, or a restore happened). */
+	let reloading = false;
+	async function reload() {
+		// Already open on the version the panel shows (a status answer that crossed a reload).
+		if (reloading || openedSha === sha256) return;
+		reloading = true;
+		try {
+			await open(sha256, messageId);
+		} catch {
+			fail();
+		} finally {
+			reloading = false;
+		}
+	}
+
+	/** Tell the panel about versions the server stored for this editor session. */
+	async function checkStatus() {
+		if (gone || !openedSha) return;
+		const asked = openedSha;
+		try {
+			const query = new URLSearchParams({ name, sha: openedSha, shown: sha256 });
+			const res = await fetch(`${endpoint}/status?${query}`);
+			// A sign-in that ended answers with a redirect to the sign-in page (or a 401/403).
+			const signedOutNow =
+				res.status === 401 ||
+				res.status === 403 ||
+				res.redirected ||
+				!(res.headers.get("content-type") ?? "").includes("json");
+			if (signedOutNow) {
+				// Signed out while editing: the editor keeps its own session and its saves still arrive.
+				signedOut = true;
+				clearInterval(poll);
+				return;
+			}
+			if (!res.ok || gone) return;
+			const body = (await res.json()) as {
+				shownOwn: boolean;
+				update: {
+					messageId: string;
+					runKey: string;
+					files: MessageCodeExecutionOutputsUpdate["files"];
+				} | null;
+			};
+			// The editor was reopened while this was in flight: the answer is about the one that went.
+			if (asked !== openedSha) return;
+			if (body.update) {
+				runFiles.add(body.update.messageId, {
+					type: MessageUpdateType.CodeExecution,
+					subtype: MessageCodeExecutionUpdateType.Outputs,
+					runKey: body.update.runKey,
+					files: body.update.files,
+				});
+			}
+			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
+			if (!body.shownOwn || (!editing && !onPhone && sha256 !== openedSha)) {
+				// Another version than the one the editor holds is on show. An older one opens read-only
+				// at once; a newer one replaces the open editor unless it has unsaved changes.
+				if (!editable || !dirty) void reload();
+				else changedMeanwhile = true;
+			}
+		} catch {
+			// The next poll tries again.
+		}
+	}
+
+	// The panel shows another version of this file: is the open editor still current?
+	$effect(() => {
+		const shown = sha256;
+		if (!openedSha || shown === openedSha) return;
+		void checkStatus();
+	});
+
+	/** Reopen the version on show with the editor now asked for (reading or editing, compact or full). */
+	async function reopen() {
+		if (reloading) return;
+		reloading = true;
+		try {
+			await open(sha256, messageId);
+		} catch {
+			fail();
+		} finally {
+			reloading = false;
+		}
+	}
+
+	function startEditing() {
+		editing = true;
+		void reopen();
+	}
+	function startReading() {
+		editing = false;
+		void reopen();
+	}
+	function setLayout(layout: OfficeEditorPrefs["layout"]) {
+		if (prefs.layout === layout) return;
+		prefs = { ...prefs, layout };
+		saveOfficeEditorPrefs(userKey, prefs);
+		if (editing) void reopen();
+	}
+	function setReadingFirst(readingFirst: boolean) {
+		prefs = { ...prefs, readingFirst };
+		saveOfficeEditorPrefs(userKey, prefs);
+	}
+
+	onMount(() => {
+		onPhone = phone();
+		prefs = loadOfficeEditorPrefs(userKey);
+		editing = editable && !onPhone && !prefs.readingFirst;
+		void open(sha256, messageId).catch(() => fail());
+		poll = setInterval(() => void checkStatus(), POLL_MS);
+	});
+
+	onDestroy(() => {
+		gone = true;
+		clearTimeout(readyTimer);
+		clearInterval(poll);
+		editor?.destroyEditor();
+		editor = undefined;
+		// The server saves after the editor closes; list that version in the panel once it exists.
+		if (typeof window !== "undefined" && openedSha) {
+			const query = new URLSearchParams({ name, sha: openedSha });
+			const url = `${endpoint}/status?${query}`;
+			let tries = 0;
+			const later = setInterval(async () => {
+				tries += 1;
+				try {
+					const res = await fetch(url);
+					const body = (await res.json()) as {
+						update: {
+							messageId: string;
+							runKey: string;
+							files: MessageCodeExecutionOutputsUpdate["files"];
+						} | null;
+					};
+					if (body.update) {
+						runFiles.add(body.update.messageId, {
+							type: MessageUpdateType.CodeExecution,
+							subtype: MessageCodeExecutionUpdateType.Outputs,
+							runKey: body.update.runKey,
+							files: body.update.files,
+						});
+						clearInterval(later);
+					}
+				} catch {
+					// Try again.
+				}
+				if (tries >= 10) clearInterval(later);
+			}, 3000);
+		}
+	});
+</script>
+
+<div
+	class="flex h-full flex-col"
+	data-testid="office-editor"
+	data-phase={phase}
+	data-editing={editing}
+>
+	{#if editable && !onPhone}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-700"
+			data-testid="office-editor-bar"
+		>
+			{#if editing}
+				<button
+					type="button"
+					class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+					onclick={startReading}
+					data-testid="office-editor-read"
+				>
+					{m["chat.file_view.editor_reading"]()}
+				</button>
+				<div
+					class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
+					role="group"
+					aria-label={m["chat.file_view.editor_layout"]()}
+				>
+					{#each ["compact", "full"] as const as option (option)}
+						<button
+							type="button"
+							class="btn rounded-md px-2 py-0.5 {prefs.layout === option
+								? 'bg-gray-200 font-semibold dark:bg-gray-700'
+								: 'text-gray-600 dark:text-gray-300'}"
+							aria-pressed={prefs.layout === option}
+							onclick={() => setLayout(option)}
+							data-testid="office-editor-layout-{option}"
+						>
+							{option === "compact"
+								? m["chat.file_view.editor_compact"]()
+								: m["chat.file_view.editor_full"]()}
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<button
+					type="button"
+					class="btn rounded-lg border border-blue-600 bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
+					onclick={startEditing}
+					data-testid="office-editor-edit"
+				>
+					{m["chat.file_view.editor_edit"]()}
+				</button>
+				<label
+					class="ml-auto flex cursor-pointer items-center gap-1.5 text-gray-600 dark:text-gray-300"
+				>
+					<input
+						type="checkbox"
+						checked={prefs.readingFirst}
+						onchange={(event) => setReadingFirst(event.currentTarget.checked)}
+						data-testid="office-editor-reading-first"
+					/>
+					{m["chat.file_view.editor_reading_first"]()}
+				</label>
+			{/if}
+		</div>
+	{/if}
+	{#if changedMeanwhile}
+		<div
+			class="flex-none border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+			role="status"
+			data-testid="office-editor-changed"
+		>
+			{m["chat.file_view.editor_changed_meanwhile"]()}
+		</div>
+	{:else if keptBoth && phase === "ready"}
+		<div
+			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			role="status"
+			data-testid="office-editor-kept-both"
+		>
+			{m["chat.file_view.editor_kept_both"]()}
+		</div>
+	{:else if signedOut}
+		<div
+			class="flex-none border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+			role="status"
+			data-testid="office-editor-signed-out"
+		>
+			{m["chat.file_view.editor_signed_out"]()}
+		</div>
+	{:else if !editable && phase === "ready"}
+		<div
+			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			role="status"
+			data-testid="office-editor-read-only"
+		>
+			{m["chat.file_view.editor_read_only"]()}
+		</div>
+	{/if}
+	<div class="relative min-h-0 flex-1">
+		{#if phase === "loading"}
+			<div class="absolute inset-0 z-10 flex flex-col gap-3 bg-white p-6 dark:bg-gray-900">
+				<Skeleton variant="block" height="2rem" />
+				<Skeleton variant="line" width="60%" />
+				<Skeleton variant="line" />
+				<Skeleton variant="line" width="80%" />
+			</div>
+		{/if}
+		<div bind:this={host} class="relative h-full w-full" data-testid="office-editor-host"></div>
+	</div>
+</div>
+
+<style>
+	/*
+	 * The phone editor (`type: "mobile"`) puts its frame at `position: fixed`, which the full-screen
+	 * pane turns into the whole window, starting below the pane's header: its bottom edge, and the
+	 * round pencil that switches Word to editing, end up off the screen. The frame belongs inside
+	 * the pane that holds it.
+	 */
+	[data-testid="office-editor-host"] :global(iframe) {
+		position: absolute !important;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+</style>

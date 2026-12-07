@@ -412,7 +412,7 @@ class TestFreshInstall(unittest.TestCase):
     def test_the_interview_asks_about_coding_agents_defaulting_to_yes(self):
         printed = []
         a = answers(agents=True)
-        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "upstream_base_url"}
+        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "office_editor", "rustfs", "upstream_base_url"}
         with mock.patch("builtins.input", return_value=""), \
                 mock.patch.object(cfg, "refuse_authelia", return_value=None), \
                 mock.patch("builtins.print", side_effect=lambda *x, **k: printed.append(" ".join(map(str, x)))):
@@ -422,7 +422,7 @@ class TestFreshInstall(unittest.TestCase):
         self.assertTrue(any("per group in the Pystino console" in p for p in printed), printed)
 
     def test_the_interview_agents_answer_no_and_a_rerun_default(self):
-        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "upstream_base_url"}
+        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "office_editor", "rustfs", "upstream_base_url"}
         with mock.patch("builtins.input", return_value="no"), \
                 mock.patch.object(cfg, "refuse_authelia", return_value=None), \
                 mock.patch("builtins.print"):
@@ -435,7 +435,7 @@ class TestFreshInstall(unittest.TestCase):
 
     def test_the_agents_flag_is_not_asked_and_a_rerun_keeps_the_value(self):
         printed = []
-        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "agents"}
+        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "office_editor", "rustfs", "agents"}
         with mock.patch("builtins.input", return_value=""), \
                 mock.patch.object(cfg, "refuse_authelia", return_value=None), \
                 mock.patch("builtins.print", side_effect=lambda *x, **k: printed.append(" ".join(map(str, x)))):
@@ -461,7 +461,7 @@ class TestFreshInstall(unittest.TestCase):
             prompts.append(prompt)
             return ""
 
-        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "agents"}
+        given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "office", "office_editor", "rustfs", "agents"}
         with mock.patch("builtins.input", side_effect=fake_input), \
                 mock.patch("getpass.getpass", side_effect=AssertionError("key asked")), \
                 mock.patch.object(cfg, "refuse_authelia", return_value=None), \
@@ -682,7 +682,7 @@ class TestFreshInstall(unittest.TestCase):
 
         a = answers(**self._EXTERNAL)
         given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "oidc_issuer",
-                 "oidc_console_client_secret", "oidc_chat_client_secret", "office", "rustfs", "agents"}
+                 "oidc_console_client_secret", "oidc_chat_client_secret", "office", "office_editor", "rustfs", "agents"}
         with mock.patch("builtins.input", side_effect=fake_input), \
                 mock.patch("builtins.print", side_effect=lambda *x, **k: printed.append(" ".join(map(str, x)))):
             result = cfg.interview(a, given, {})
@@ -1815,7 +1815,7 @@ class TestMachineClientId(Deploy):
             return next(typed_replies, "") if "galopin" in prompt else ""
 
         given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "oidc_issuer",
-                 "office", "rustfs", "agents", "upstream_base_url", "group_import", "join_mode",
+                 "office", "office_editor", "rustfs", "agents", "upstream_base_url", "group_import", "join_mode",
                  "oidc_console_client_secret", "oidc_chat_client_secret"}
         # The secrets are "given", so the client questions are skipped; drop the
         # chat secret from `given` to ask for the chat client.
@@ -2071,7 +2071,7 @@ class TestEnvSafety(Deploy):
             return ""
 
         given = {"share_mode", "origin", "admin_email", "preset", "tls", "idp", "oidc_issuer",
-                 "office", "rustfs", "agents", "upstream_base_url", "group_import", "join_mode"}
+                 "office", "office_editor", "rustfs", "agents", "upstream_base_url", "group_import", "join_mode"}
         a = answers(**dict(self.EXT, agents=True, oidc_console_client_secret=None,
                            oidc_chat_client_secret=None))
         with mock.patch("builtins.input", side_effect=fake_input), \
@@ -2929,7 +2929,7 @@ class TestShareLinks(Deploy):
 class TestShareInterview(unittest.TestCase):
     """The interview offers the subdomain first where the app has a DNS name, and the path where it cannot."""
 
-    GIVEN = {"origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "agents", "upstream_base_url"}
+    GIVEN = {"origin", "admin_email", "preset", "tls", "idp", "office", "office_editor", "rustfs", "agents", "upstream_base_url"}
 
     def ask(self, origin, tls, replies, existing=None, extra=()):
         replies = iter(replies)
@@ -2961,3 +2961,167 @@ class TestShareInterview(unittest.TestCase):
         self.assertIsNone(result.share_mode)
         result, printed = self.ask("https://chat.example.org", "acme", [], existing={"SHARE_MODE": "path"})
         self.assertFalse(any("Artifact share links" in line for line in printed))
+
+
+class TestOfficeEditor(Deploy):
+    """The Office editor: bundled (the euro-office profile), a server you already run, or off."""
+
+    SECRET = "s" * 40
+
+    def editor_keys(self, values):
+        return {k: values.get(k) for k in cfg.EURO_OFFICE_KEYS}
+
+    def test_it_is_off_by_default_in_every_preset(self):
+        for preset in ("homelab", "team", "enterprise"):
+            values = build(preset=preset).values
+            self.assertNotIn("euro-office", values["COMPOSE_PROFILES"].split(","), preset)
+            self.assertEqual(set(self.editor_keys(values).values()), {None}, preset)
+
+    def test_bundled_adds_the_profile_and_all_four_settings(self):
+        values = build(office_editor="bundled").values
+        self.assertIn("euro-office", values["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(values["CHAT_EURO_OFFICE_URL"], "https://chat.example.org/office")
+        self.assertEqual(values["CHAT_EURO_OFFICE_INTERNAL_URL"], cfg.EURO_OFFICE_ENDPOINT)
+        self.assertEqual(values["CHAT_EURO_OFFICE_CALLBACK_URL"], cfg.EURO_OFFICE_CALLBACK)
+        self.assertGreaterEqual(len(values["CHAT_EURO_OFFICE_JWT_SECRET"]), cfg.EURO_OFFICE_MIN_SECRET)
+
+    def test_the_secret_is_minted_once_and_a_rerun_keeps_everything(self):
+        first = dict(build(office_editor="bundled").values)
+        again = build(existing=first).values
+        self.assertEqual(self.editor_keys(again), self.editor_keys(first))
+        self.assertIn("euro-office", again["COMPOSE_PROFILES"].split(","))
+        # An explicit repeat of the choice does not mint another either.
+        self.assertEqual(
+            build(existing=first, office_editor="bundled").values["CHAT_EURO_OFFICE_JWT_SECRET"],
+            first["CHAT_EURO_OFFICE_JWT_SECRET"],
+        )
+        # A different origin moves the browser's address, not the secret.
+        moved = build(existing=first, origin="https://other.example.org").values
+        self.assertEqual(moved["CHAT_EURO_OFFICE_URL"], "https://other.example.org/office")
+        self.assertEqual(moved["CHAT_EURO_OFFICE_JWT_SECRET"], first["CHAT_EURO_OFFICE_JWT_SECRET"])
+
+    def test_off_removes_the_profile_and_every_setting(self):
+        on = dict(build(office_editor="bundled").values)
+        off = build(existing=on, office_editor="off").values
+        self.assertNotIn("euro-office", off["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(set(self.editor_keys(off).values()), {None})
+
+    def test_an_existing_server_is_kept_as_the_operator_wrote_it(self):
+        values = build(
+            office_editor="existing",
+            office_editor_url="https://office.example.org/",
+            office_editor_secret=self.SECRET,
+            office_editor_internal_url="http://office.internal:8080",
+        ).values
+        self.assertNotIn("euro-office", values["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(values["CHAT_EURO_OFFICE_URL"], "https://office.example.org")
+        self.assertEqual(values["CHAT_EURO_OFFICE_JWT_SECRET"], self.SECRET)
+        self.assertEqual(values["CHAT_EURO_OFFICE_INTERNAL_URL"], "http://office.internal:8080")
+        # A re-run changes none of it.
+        self.assertEqual(self.editor_keys(build(existing=dict(values)).values), self.editor_keys(values))
+
+    def test_an_existing_server_that_cannot_work_is_refused_naming_the_setting(self):
+        with self.assertRaisesRegex(cfg.ConfigError, "CHAT_EURO_OFFICE_URL must start with http"):
+            build(office_editor="existing", office_editor_url="ftp://office", office_editor_secret=self.SECRET)
+        with self.assertRaisesRegex(cfg.ConfigError, "CHAT_EURO_OFFICE_JWT_SECRET is shorter than 32"):
+            build(office_editor="existing", office_editor_url="https://o.example.org", office_editor_secret="short")
+        with self.assertRaisesRegex(cfg.ConfigError, "CHAT_EURO_OFFICE_JWT_SECRET is empty"):
+            build(office_editor="existing", office_editor_url="https://o.example.org")
+        with self.assertRaisesRegex(cfg.ConfigError, "http:// but the chat is served over https"):
+            build(office_editor="existing", office_editor_url="http://o.example.org", office_editor_secret=self.SECRET)
+        with self.assertRaisesRegex(cfg.ConfigError, r"must include the chat's path \(/chat\)"):
+            build(
+                office_editor="existing", office_editor_url="https://o.example.org",
+                office_editor_secret=self.SECRET, office_editor_callback_url="http://chat:3000",
+            )
+
+    def test_a_problem_never_prints_the_secret(self):
+        with self.assertRaises(cfg.ConfigError) as caught:
+            build(office_editor="existing", office_editor_url="ftp://x", office_editor_secret="topsecretvalue")
+        self.assertNotIn("topsecretvalue", str(caught.exception))
+
+    def test_switching_between_bundled_and_existing_never_carries_a_secret_across(self):
+        bundled = dict(build(office_editor="bundled").values)
+        existing = build(
+            existing=bundled, office_editor="existing",
+            office_editor_url="https://office.example.org", office_editor_secret=self.SECRET,
+        ).values
+        self.assertNotIn("euro-office", existing["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(existing["CHAT_EURO_OFFICE_JWT_SECRET"], self.SECRET)
+        self.assertNotEqual(existing.get("CHAT_EURO_OFFICE_INTERNAL_URL"), cfg.EURO_OFFICE_ENDPOINT)
+        # Back to bundled: a new secret, the server elsewhere never learns this one.
+        back = build(existing=dict(existing), office_editor="bundled").values
+        self.assertNotEqual(back["CHAT_EURO_OFFICE_JWT_SECRET"], self.SECRET)
+        # Bundled to existing without a secret of its own: refused, the minted one is not the server's.
+        with self.assertRaisesRegex(cfg.ConfigError, "CHAT_EURO_OFFICE_JWT_SECRET is empty"):
+            build(existing=bundled, office_editor="existing", office_editor_url="https://office.example.org")
+
+    def test_check_is_quiet_when_it_agrees_and_says_what_is_wrong_otherwise(self):
+        for mode in ("off", "bundled"):
+            values = build(office_editor=mode).values
+            report = cfg.Report()
+            cfg.check_values(values, report)
+            self.assertFalse(any("Office editor" in e or "euro-office" in e for e in report.errors + report.warnings))
+        bundled = dict(build(office_editor="bundled").values)
+        report = cfg.Report()
+        cfg.check_values(bundled | {"CHAT_EURO_OFFICE_JWT_SECRET": "short"}, report)
+        self.assertTrue(any("CHAT_EURO_OFFICE_JWT_SECRET is shorter than 32" in e for e in report.errors), report.errors)
+        report = cfg.Report()
+        cfg.check_values(bundled | {"CHAT_EURO_OFFICE_INTERNAL_URL": ""}, report)
+        self.assertTrue(any("euro-office profile is on" in w for w in report.warnings), report.warnings)
+        # The profile removed by hand while the address stays.
+        profiles = [p for p in bundled["COMPOSE_PROFILES"].split(",") if p != "euro-office"]
+        report = cfg.Report()
+        cfg.check_values(bundled | {"COMPOSE_PROFILES": ",".join(profiles)}, report)
+        self.assertTrue(any("euro-office profile is off" in w for w in report.warnings), report.warnings)
+        # The profile on with nothing written is an error that says how to write it.
+        report = cfg.Report()
+        cfg.check_values(
+            dict(bundled) | {"CHAT_EURO_OFFICE_JWT_SECRET": "", "CHAT_EURO_OFFICE_URL": ""}, report
+        )
+        self.assertTrue(
+            any("euro-office profile is on but CHAT_EURO_OFFICE_URL / CHAT_EURO_OFFICE_JWT_SECRET" in e for e in report.errors),
+            report.errors,
+        )
+        # A half-set configuration is an error naming the missing half.
+        report = cfg.Report()
+        cfg.check_values(dict(build().values) | {"CHAT_EURO_OFFICE_JWT_SECRET": self.SECRET}, report)
+        self.assertTrue(any("CHAT_EURO_OFFICE_URL is empty" in e for e in report.errors), report.errors)
+
+    def test_the_command_line_writes_the_secret_with_mode_600_and_never_prints_it(self):
+        env = {**os.environ, "EO_SECRET": self.SECRET}
+        with mock.patch.dict(os.environ, env):
+            code, out, err = self.run_cli(
+                "--non-interactive", "--origin", "https://chat.example.org", "--admin-email", "ops@example.org",
+                "--office-editor", "existing", "--office-editor-url", "https://office.example.org",
+                "--office-editor-secret-env", "EO_SECRET",
+            )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.env()["CHAT_EURO_OFFICE_JWT_SECRET"], self.SECRET)
+        self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o600)
+        self.assertNotIn(self.SECRET, out + err)
+        self.assertIn("editor    https://office.example.org", out)
+
+    def test_the_bundled_command_line_prints_where_the_editor_is_and_not_the_secret(self):
+        code, out, err = self.run_cli(
+            "--non-interactive", "--origin", "https://chat.example.org", "--admin-email", "ops@example.org",
+            "--office-editor", "bundled",
+        )
+        self.assertEqual(code, 0, err)
+        env = self.env()
+        self.assertIn("editor    bundled Euro-Office at https://chat.example.org/office", out)
+        self.assertNotIn(env["CHAT_EURO_OFFICE_JWT_SECRET"], out + err)
+        self.assertEqual(stat.S_IMODE((self.dir / ".env").stat().st_mode), 0o600)
+
+    def test_the_interview_asks_for_the_address_and_secret_of_an_existing_server(self):
+        given = {"origin", "admin_email", "preset", "tls", "idp", "office", "rustfs", "agents", "upstream_base_url",
+                 "share_mode"}
+        replies = iter(["existing", "https://office.example.org", self.SECRET])
+        with mock.patch("builtins.input", side_effect=lambda prompt="": next(replies)), \
+                mock.patch("getpass.getpass", side_effect=lambda prompt="": next(replies)), \
+                mock.patch.object(cfg, "refuse_authelia", return_value=None), \
+                mock.patch("builtins.print"):
+            result = cfg.interview(answers(), given, {})
+        self.assertEqual(result.office_editor, "existing")
+        self.assertEqual(result.office_editor_url, "https://office.example.org")
+        self.assertEqual(result.office_editor_secret, self.SECRET)
