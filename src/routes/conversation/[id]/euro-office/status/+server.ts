@@ -60,8 +60,9 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 					{ conversationId, name, sha256: shown },
 					{ projection: { tool: 1, editorSession: 1 } }
 				);
-	const shownOwn =
-		shown === sha || (shownRow?.tool === EDITOR_TOOL && shownRow.editorSession === sessionKey);
+	// A version this session wrote is its own, whoever pressed the key: the user's saves and the
+	// assistant's live edits (the assistant is in this session), so the open editor is not reloaded.
+	const shownOwn = shown === sha || shownRow?.editorSession === sessionKey;
 	return json({
 		shownOwn,
 		own,

@@ -52,6 +52,18 @@ export async function forceSave(
 	return "failed";
 }
 
+/**
+ * Whether the server still holds a document under this key (the Command Service's `info`): `false`
+ * when it does not know the key (nobody has it open any more), `null` when it cannot be asked.
+ */
+export async function isSessionOpen(key: string): Promise<boolean | null> {
+	const result = await command({ c: "info", key });
+	if (!result) return null;
+	if (result.error === 0) return true;
+	if (result.error === 1) return false;
+	return null;
+}
+
 const WAIT_MS = 10_000;
 const POLL_MS = 250;
 

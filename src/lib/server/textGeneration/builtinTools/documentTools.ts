@@ -21,8 +21,20 @@ import {
 import { markCurrentVersion } from "$lib/server/execution/deliverables";
 import {
 	readAheadForAssistant,
+	snapshotBeforeAssistant,
+	snapshotWorking,
 	storeAssistantDeliverable as storeDeliverable,
 } from "$lib/server/euroOffice/liveDocument";
+import {
+	applyLive,
+	liveOutline,
+	liveRead,
+	openLive,
+	translateOperations,
+	type LiveHandle,
+} from "$lib/server/euroOffice/liveTools";
+import { coeditorSettings, stopParticipant } from "$lib/server/euroOffice/participant";
+import { officeExtension } from "$lib/server/euroOffice/kinds";
 import { logger } from "$lib/server/logger";
 import {
 	MessageCodeExecutionUpdateType,
@@ -189,6 +201,12 @@ function pdfNote(caps: DocumentCapabilities): string {
 function sharedPreprompt(caps: DocumentCapabilities): string {
 	const place = caps.formats.pdf?.operations.includes("place_text") === true;
 	return (
+		(coeditorSettings()
+			? "When the person has a Word, Excel or PowerPoint file open in their Office editor, doc_outline and doc_read " +
+				"give the open document as it is right now (their typing included) and doc_edit changes it live, as " +
+				'"Cerea assistant", directly (tracked changes only when they ask for them); the result says so. ' +
+				"A call with an operation that cannot be made live is applied to the saved copy instead, and says so. "
+			: "") +
 		"Word, Excel and PowerPoint files: use doc_outline to see a file's structure, doc_read for exact content, " +
 		"and doc_edit to change it. Never write code to edit a supplied Office file, and never rewrite a whole file " +
 		"to change a part of it; the edit tools touch only what the operations name. Files are given by name (an " +
@@ -426,6 +444,25 @@ async function authorFor(userId: BuiltinToolContext["userId"]): Promise<string> 
 	return (user?.name || user?.username || "Cerea").slice(0, 120);
 }
 
+/** The open document for a call on the latest version of an Office file, else nothing (or why not). */
+async function liveFor(
+	ctx: BuiltinToolContext,
+	reference: unknown,
+	version: unknown
+): Promise<{ live?: LiveHandle; note?: string }> {
+	if (!ctx.conversationId || typeof reference !== "string") return {};
+	if (version !== undefined && version !== null && version !== "") return {};
+	const name = bareName(reference);
+	if (!officeExtension(name)) return {};
+	const opened = await openLive(ctx.conversationId, name);
+	if (opened.ok) return { live: opened.live };
+	return opened.quiet
+		? {}
+		: {
+				note: `${name} is open in the person's editor, but ${opened.reason}: this is its saved copy, which may be behind what they see.`,
+			};
+}
+
 type Loaded =
 	| {
 			ok: true;
@@ -440,7 +477,8 @@ type Loaded =
 async function loadDocument(
 	ctx: BuiltinToolContext,
 	reference: unknown,
-	rawVersion?: unknown
+	rawVersion?: unknown,
+	extraNote?: string
 ): Promise<Loaded> {
 	if (!ctx.conversationId)
 		return { ok: false, error: "There is no conversation to take the file from." };
@@ -482,10 +520,11 @@ async function loadDocument(
 		: file.origin === "output" && file.tool === EDITOR_TOOL
 			? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
 			: null;
+	const text = [extraNote, news?.text].filter(Boolean).join(" ");
 	return {
 		ok: true,
 		file,
-		...(news ? { editorNews: news.text, newsSeen: news.markSeen } : {}),
+		...(text ? { editorNews: text, ...(news ? { newsSeen: news.markSeen } : {}) } : {}),
 	};
 }
 
@@ -623,6 +662,97 @@ function withSuffix(name: string, suffix: string): string {
  * belongs to this conversation), and an edit comes back as a stored file the
  * person sees as an ordinary file card.
  */
+/**
+ * `doc_edit` on a document the person has open (ADR 0135 §3): the operations are applied in the open
+ * document through the assistant's participant, direct unless `track_changes`. The person's own
+ * unsaved typing is saved and kept as a version first ("Before the assistant's changes"), so the
+ * assistant's changes can be undone by restoring it; after the operations the editor saves and the
+ * result is kept as the assistant's version of the reply (one per reply once the per-reply rule
+ * lands: it is the same `storeDeliverable` path).
+ */
+async function editLive(
+	ctx: BuiltinToolContext,
+	live: LiveHandle,
+	translated: Extract<ReturnType<typeof translateOperations>, { ok: true }>,
+	args: Record<string, unknown>,
+	canTrack: boolean,
+	turn: DocumentTurnState | undefined
+): Promise<BuiltinToolResult> {
+	const conversationId = ctx.conversationId;
+	if (!conversationId) return { error: "There is no conversation to save the file in." };
+	const name = live.name;
+	const track = canTrack && args.track_changes === true && live.editor === "word";
+	// What the person typed so far is in the working copy, and in a version of its own before the assistant writes.
+	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	await snapshotBeforeAssistant(conversationId, name);
+	let outcome: Awaited<ReturnType<typeof applyLive>>;
+	try {
+		outcome = await applyLive(live, translated);
+	} catch (err) {
+		logger.warn({ err: (err as Error)?.message }, "live_edit_failed");
+		return {
+			error:
+				"The edit could not be made in the open document (the live editing service did not answer). " +
+				"Nothing was reported as changed; read the document again, and try once more.",
+		};
+	}
+	if (!outcome.ok && outcome.applied === 0) return { error: outcome.error };
+
+	// The editor saves what the assistant did, and that is kept as the assistant's version.
+	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	const summary = operationsSummary(args.operations as unknown[]);
+	const snapshot = await snapshotWorking({
+		conversationId,
+		userId: ctx.userId,
+		name,
+		reason: "assistant",
+		messageId: ctx.messageId,
+		sessionKey: live.key,
+		tool: DOC_EDIT_TOOL_NAME,
+		summary,
+	}).catch((err) => {
+		logger.warn({ err: (err as Error)?.message }, "live_edit_snapshot_failed");
+		return { kind: "nothing" as const };
+	});
+	if (turn && live.editor === "slide") {
+		const slides = slidesTouched(args.operations as unknown[]);
+		if (slides.length > 0) turn.touchedSlides.set(name, slides);
+	}
+	const saved = snapshot.kind === "stored" ? snapshot : null;
+	const body = {
+		live: true,
+		saved: saved !== null,
+		file: name,
+		...(saved ? { version: saved.version } : {}),
+		...(outcome.ok
+			? { applied: outcome.applied }
+			: { applied_before_stop: outcome.applied, error: outcome.error }),
+		tracked: track,
+		note:
+			(track
+				? 'Applied in the open document as tracked changes by "Cerea assistant" (the person accepts or rejects them in Review). '
+				: 'Applied directly in the open document, as "Cerea assistant": the person sees it now. ') +
+			(saved
+				? "It is kept as a version of the file (the person's own typing before it is a version of its own), so it can be restored."
+				: "No new version was made yet: it will be kept when the editor saves or closes."),
+	};
+	return {
+		resultText: capped(body),
+		...(saved
+			? {
+					extraUpdates: [
+						{
+							type: MessageUpdateType.CodeExecution,
+							subtype: MessageCodeExecutionUpdateType.Outputs,
+							runKey: `${DOC_EDIT_TOOL_NAME}:${randomUUID()}`,
+							files: [saved.ref],
+						} satisfies MessageUpdate,
+					],
+				}
+			: {}),
+	};
+}
+
 export function createDocumentBuiltins(
 	caps: DocumentCapabilities | null | undefined,
 	turn?: DocumentTurnState
@@ -676,7 +806,21 @@ export function createDocumentBuiltins(
 			async execute(args, ctx) {
 				const limit = countCall();
 				if (limit) return { error: limit };
-				const loaded = await loadDocument(ctx, args.file, args.version);
+				const open = await liveFor(ctx, args.file, args.version);
+				if (open.live) {
+					try {
+						return {
+							resultText: capped({
+								file: open.live.name,
+								...(await liveOutline(open.live)),
+							}),
+						};
+					} catch (err) {
+						logger.warn({ err: (err as Error)?.message }, "live_outline_failed");
+						open.note = `${open.live.name} is open in the person's editor, but its live content could not be read: this is the saved copy, which may be behind what they see.`;
+					}
+				}
+				const loaded = await loadDocument(ctx, args.file, args.version, open.note);
 				if (!loaded.ok) return { error: loaded.error };
 				try {
 					const outline = await outlineDocument(loaded.file, { signal: ctx.abortSignal });
@@ -754,7 +898,25 @@ export function createDocumentBuiltins(
 				if (!Array.isArray(args.targets) || args.targets.length === 0) {
 					return { error: "Give `targets`: a non-empty list of what to read." };
 				}
-				const loaded = await loadDocument(ctx, args.file, args.version);
+				const open = await liveFor(ctx, args.file, args.version);
+				if (open.live) {
+					try {
+						const read = await liveRead(open.live, args.targets);
+						if (!read.ok) return { error: read.error };
+						return {
+							resultText: capped({
+								live: true,
+								file: open.live.name,
+								note: "The open document as it is right now, including what the person has typed.",
+								content: read.content,
+							}),
+						};
+					} catch (err) {
+						logger.warn({ err: (err as Error)?.message }, "live_read_failed");
+						open.note = `${open.live.name} is open in the person's editor, but its live content could not be read: this is the saved copy, which may be behind what they see.`;
+					}
+				}
+				const loaded = await loadDocument(ctx, args.file, args.version, open.note);
 				if (!loaded.ok) return { error: loaded.error };
 				if (/\.pdf$/i.test(loaded.file.name)) {
 					return {
@@ -789,6 +951,13 @@ export function createDocumentBuiltins(
 						"(p3, t1, slide numbers) always mean the file as it is now, not as earlier operations in the same " +
 						"call leave it. The result is saved as a new version of the file (the original is kept) with a " +
 						"diff and a verification report. " +
+						(coeditorSettings()
+							? "A file the person has open in the Office editor is edited live instead, in the open document " +
+								"(the operations replace_text, set_paragraph_text, insert_paragraph_after, set_table_cell and " +
+								"add_comment with `find` for Word; set_cells for Excel; set_placeholder_text for PowerPoint, " +
+								"with a shape number as `placeholder`): one version per reply, kept for you to restore. " +
+								"Anything else in the call makes the whole call apply to the saved copy, and the result says so. "
+							: "") +
 						pdfNote(caps) +
 						"Operations, `?` marking an optional property: " +
 						`${operationLines(caps).join(" | ")}.`,
@@ -868,7 +1037,29 @@ export function createDocumentBuiltins(
 						error: `Each operation needs an \`op\` from this list: ${operations.join(", ")}.`,
 					};
 				}
-				const loaded = await loadDocument(ctx, args.file, args.version);
+				// A file the person has open in the Office editor: the edit goes into the open document, live.
+				let liveNote: string | undefined;
+				let liveHandle: LiveHandle | undefined;
+				const wantsImages = Array.isArray(args.images) && args.images.length > 0;
+				if (!restoring && !wantsImages) {
+					const open = await liveFor(ctx, args.file, args.version);
+					liveNote = open.note;
+					if (open.live) {
+						const editor = open.live.editor;
+						const translated = translateOperations(editor, args.operations as unknown[], {
+							track: canTrack && args.track_changes === true,
+						});
+						if (!translated.ok) {
+							liveHandle = open.live;
+							liveNote =
+								`${open.live.name} is open in the person's editor, but ${translated.unsupported.join(", ")} cannot be ` +
+								"made in an open document: the edit was applied to the saved copy instead, and their editor reloads onto it.";
+						} else {
+							return await editLive(ctx, open.live, translated, args, canTrack, turn);
+						}
+					}
+				}
+				const loaded = await loadDocument(ctx, args.file, args.version, liveNote);
 				if (!loaded.ok) return { error: loaded.error };
 				const source = loaded.file;
 				const startedFrom = `version ${source.version}${source.version === source.currentVersion ? " (the latest)" : ""}`;
@@ -990,6 +1181,8 @@ export function createDocumentBuiltins(
 					else turn.touchedSlides.delete(stored.ref.name);
 				}
 				await loaded.newsSeen?.();
+				// The editor reloads onto this version: the assistant's place in the old session is gone.
+				if (liveHandle) await stopParticipant(liveHandle.key);
 				return {
 					resultText: capped({
 						saved: true,

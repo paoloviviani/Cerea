@@ -115,6 +115,12 @@ export async function snapshotWorking(options: {
 	name: string;
 	reason: SaveReason;
 	label?: string;
+	/** The message the version belongs to (the assistant's, for its live edits); else the live document's. */
+	messageId?: string;
+	/** The editing session whose snapshot it is; else the one that wrote the working copy last. */
+	sessionKey?: string;
+	tool?: string;
+	summary?: string;
 }): Promise<CommitResult | { kind: "nothing" }> {
 	const { conversationId, name } = options;
 	const ahead = await workingAhead(conversationId, name);
@@ -124,20 +130,28 @@ export async function snapshotWorking(options: {
 		? await collections.blobStore.read("codeOutputs", live.gridFsId).catch(() => null)
 		: null;
 	if (!bytes) return { kind: "nothing" };
-	const sessionKey = live.workingSession ?? `live:${conversationId.toString()}`;
+	const sessionKey =
+		options.sessionKey ?? live.workingSession ?? `live:${conversationId.toString()}`;
 	const saved = await commitEditorSave({
 		conversationId,
 		userId: options.userId ?? live.userId,
-		messageId: live.messageId ?? "",
+		messageId: options.messageId ?? live.messageId ?? "",
 		name,
 		baseSha: live.baseSha,
 		sessionKey,
 		bytes,
 		reason: options.reason,
 		...(options.label ? { label: options.label } : {}),
+		...(options.tool ? { tool: options.tool } : {}),
+		...(options.summary ? { summary: options.summary } : {}),
 	});
 	if (saved.kind === "stored") {
-		await pointWorkingAtSnapshot(conversationId, name, saved.ref.sha256, live.workingSession);
+		await pointWorkingAtSnapshot(
+			conversationId,
+			name,
+			saved.ref.sha256,
+			options.sessionKey ?? live.workingSession
+		);
 	}
 	return saved;
 }

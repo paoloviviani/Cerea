@@ -24,6 +24,8 @@ vi.mock("$lib/server/database", () => ({
 	collections: {
 		conversations: { findOne: vi.fn(async () => db.conversation) },
 		users: { findOne: vi.fn(async () => null) },
+		// A created Office file has no live document (the assistant's write looks for one first).
+		liveDocuments: { findOne: vi.fn(async () => null) },
 		codeExecutionOutputs: {
 			updateOne: vi.fn(async () => ({})),
 			find: (query: { name: string }) => ({

@@ -110,12 +110,15 @@ export type SaveReason =
 	/** The user asked for a version (the editor's Save, or "Save a version"). */
 	| "saved"
 	/** The assistant is about to write and the user's changes are not in any snapshot yet. */
-	| "before_assistant";
+	| "before_assistant"
+	/** The assistant's edits to the open document (applied live), kept as a snapshot. */
+	| "assistant";
 
 const REASON_TEXT: Record<SaveReason, string> = {
 	closed: "Edited in the Office editor",
 	saved: "Saved from the Office editor",
 	before_assistant: "Your changes, before the assistant's",
+	assistant: "Changes by the assistant",
 };
 
 export type CommitResult =
@@ -168,6 +171,10 @@ export async function commitEditorSave(options: {
 	reason: SaveReason;
 	/** A name the user gave the snapshot. */
 	label?: string;
+	/** The tool that made it (the assistant's live edits: `doc_edit`); the editor's own by default. */
+	tool?: string;
+	/** What the version list says it is, instead of the reason's words. */
+	summary?: string;
 }): Promise<CommitResult> {
 	const { conversationId, userId, messageId, name, baseSha, sessionKey, bytes, reason, label } =
 		options;
@@ -194,7 +201,7 @@ export async function commitEditorSave(options: {
 		// panel lists it after that version), not with the message the editor was opened from.
 		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
-			(label ? label.slice(0, 120) : REASON_TEXT[reason]) +
+			(label ? label.slice(0, 120) : (options.summary ?? REASON_TEXT[reason]).slice(0, 300)) +
 			(supersededVersion
 				? `, started from version ${basedOnVersion} (version ${supersededVersion} was made meanwhile and is kept)`
 				: "");
@@ -206,7 +213,7 @@ export async function commitEditorSave(options: {
 			mime: officeMime(name),
 			bytes,
 			derivedFrom: { sha256: baseSha, name },
-			tool: EDITOR_TOOL,
+			tool: options.tool ?? EDITOR_TOOL,
 			summary,
 			messageId: placeOn,
 			// The user's save: never part of an assistant turn's version (ADR 0135).

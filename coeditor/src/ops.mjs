@@ -35,12 +35,30 @@ export const OPERATIONS = {
 			replace: [text(MAX_TEXT), true],
 			track: [bool, false],
 			first: [bool, false],
+			match_case: [bool, false],
 		},
 	},
 	insert_after: {
 		editors: ["word"],
 		plugin: "insert_after",
-		args: { anchor: [text(MAX_FIND, 1), true], text: [text(MAX_TEXT), true], track: [bool, false] },
+		// The paragraph to insert after: by its text (`anchor`) or by its place (`paragraph`, 0-based among
+		// the document's top-level paragraphs); one of the two.
+		args: {
+			anchor: [text(MAX_FIND, 1), false],
+			paragraph: [int(100_000), false],
+			text: [text(MAX_TEXT), true],
+			track: [bool, false],
+		},
+		oneOf: ["anchor", "paragraph"],
+	},
+	set_paragraph: {
+		editors: ["word"],
+		plugin: "set_paragraph",
+		args: {
+			paragraph: [int(100_000), true],
+			text: [text(MAX_TEXT), true],
+			track: [bool, false],
+		},
 	},
 	table_cell: {
 		editors: ["word"],
@@ -97,6 +115,8 @@ export function checkOperation(input, editor) {
 		if (checked === undefined) return { ok: false, error: `${name}: ${key} is not valid` };
 		args[key] = checked;
 	}
+	if (spec.oneOf && !spec.oneOf.some((key) => args[key] !== undefined))
+		return { ok: false, error: `${name}: one of ${spec.oneOf.join(", ")} is required` };
 	return { ok: true, op: name, plugin: spec.plugin, args };
 }
 

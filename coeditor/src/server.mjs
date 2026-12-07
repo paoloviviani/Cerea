@@ -319,7 +319,13 @@ export function createService(options) {
 				}
 				if (m[2] === "text" && req.method === "GET") {
 					try {
-						const content = await call(p, READERS[p.editor], {});
+						// A workbook is read one sheet at a time: `?sheet=` names it (else the active one).
+						const sheet = url.searchParams.get("sheet");
+						const args =
+							p.editor === "cell" && sheet && sheet.length <= 31 && !/[\u0000-\u001f]/.test(sheet)
+								? { sheet }
+								: {};
+						const content = await call(p, READERS[p.editor], args);
 						p.touched = now();
 						return sendJson(res, 200, { editor: p.editor, content });
 					} catch (err) {

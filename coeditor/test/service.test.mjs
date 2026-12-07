@@ -247,6 +247,16 @@ test("operation checks: typed, bounded, per document kind", () => {
 			.ok,
 		true
 	);
+	// Insert after a paragraph by its text or by its place: one of the two; set a paragraph's text by place.
+	assert.equal(
+		checkOperation({ op: "insert_after", anchor: "Results", text: "x" }, "word").ok,
+		true
+	);
+	assert.equal(checkOperation({ op: "insert_after", paragraph: 3, text: "x" }, "word").ok, true);
+	assert.equal(checkOperation({ op: "insert_after", text: "x" }, "word").ok, false);
+	assert.equal(checkOperation({ op: "set_paragraph", paragraph: 0, text: "x" }, "word").ok, true);
+	assert.equal(checkOperation({ op: "set_paragraph", paragraph: -1, text: "x" }, "word").ok, false);
+	assert.equal(checkOperation({ op: "set_paragraph", paragraph: 0, text: "x" }, "cell").ok, false);
 	assert.equal(checkOperation({ op: "replace", find: "a", replace: "b" }, "cell").ok, false);
 	assert.equal(
 		checkOperation({ op: "replace", find: "x".repeat(2001), replace: "b" }, "word").ok,

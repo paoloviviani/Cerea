@@ -3,7 +3,8 @@ import type { ObjectId } from "mongodb";
 import { logger } from "$lib/server/logger";
 import { euroOfficeConfig } from "./config";
 import { buildEditorSession } from "./session";
-import { getLive } from "./liveDocument";
+import { getLive, removeSession } from "./liveDocument";
+import { isSessionOpen } from "./commandService";
 
 /**
  * The assistant as a participant in an open document (ADR 0135 §2): a client of the co-editor
@@ -94,8 +95,18 @@ async function start(conversationId: ObjectId, name: string): Promise<Participan
 	const settings = coeditorSettings();
 	if (!settings || !euroOfficeConfig()) return { ok: false, reason: "off" };
 	const live = await getLive(conversationId, name);
-	// The newest open session that can be joined (one recorded with what a join needs).
-	const session = [...(live?.sessions ?? [])].reverse().find((s) => s.sha && s.messageId && s.key);
+	// The newest open session that can be joined (one recorded with what a join needs). A recorded
+	// session the server no longer holds is forgotten: joining its key would open the file afresh.
+	let session: NonNullable<typeof live>["sessions"][number] | undefined;
+	for (const candidate of [...(live?.sessions ?? [])].reverse()) {
+		if (!candidate.sha || !candidate.messageId || !candidate.key) continue;
+		if ((await isSessionOpen(candidate.key)) === false) {
+			await removeSession(conversationId, name, candidate.key);
+			continue;
+		}
+		session = candidate;
+		break;
+	}
 	if (!live || !session?.sha || !session.messageId) return { ok: false, reason: "no_editor_open" };
 	const have = joined.get(session.key);
 	if (have) {
@@ -165,11 +176,18 @@ export async function applyOperations(
 	return res.body.results as never;
 }
 
-/** The live content of the open document, as the assistant's own session reads it. */
-export async function readLiveContent(room: string): Promise<unknown> {
+/**
+ * The live content of the open document, as the assistant's own session reads it. A workbook is read
+ * one sheet at a time (`sheet`, else the active one).
+ */
+export async function readLiveContent(
+	room: string,
+	options?: { sheet?: string }
+): Promise<unknown> {
 	const settings = coeditorSettings();
 	if (!settings) throw new Error("the co-editor is not configured");
-	const res = await api(settings, `/v1/participants/${encodeURIComponent(room)}/text`);
+	const query = options?.sheet ? `?sheet=${encodeURIComponent(options.sheet)}` : "";
+	const res = await api(settings, `/v1/participants/${encodeURIComponent(room)}/text${query}`);
 	if (res.status !== 200)
 		throw new Error(String(res.body.error ?? `co-editor answered ${res.status}`));
 	return res.body.content;
