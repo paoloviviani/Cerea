@@ -505,10 +505,17 @@ the gateway's `context_window`, read in `models.ts`.
 talk to the `documents/` service (`CHAT_DOCUMENTS_URL`). `doc_edit`'s operations
 are generated from the service's `/v1/capabilities`; `documentsContract.spec.ts`
 guards the fixture. Edits store a new version under the source's name; the
+<<<<<<< HEAD
 original is never touched. All of one assistant turn's writes to a file (or text
 artifact) are ONE version (ADR 0135): ask `utils/turnVersions.ts`
 (`versionWriteFor`), never decide "new version or update" elsewhere; messages
 carry `oneVersionPerTurn`, and older ones keep their versions.
+=======
+original is never touched. When the user has the file open in the Office editor
+and the co-editor is on, the same calls go through the assistant's participant
+instead (live, direct unless `track_changes`; `liveTools.ts`, docs/dev/euro-office.md);
+an operation it cannot do sends the whole call to the stored file, and says so.
+>>>>>>> 9d84c6db (Live tools: wait for a pause in the user's typing before the first write; real check with Cerea, Euro-Office and the participant)
 
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 

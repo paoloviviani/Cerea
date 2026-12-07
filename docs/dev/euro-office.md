@@ -114,9 +114,53 @@ most `COEDITOR_MAX` (3) at once; the next join is answered 429 (`busy`). The bro
 editor's origin and the service's own loopback by the service, and the compose service has no route out
 (`editor` network, internal), a read-only root, no capabilities.
 
-Not wired yet (milestone 3): the document tools do not call the participant; today it is an API
-and a lifecycle. Run the service's tests with `cd coeditor && npm test` (a fake browser); the real
-editor is checked with `coeditor/test/real-editor.mjs` (see the PR).
+Run the service's tests with `cd coeditor && npm test` (a fake browser); the real editor is checked with
+`coeditor/test/real-editor.mjs` and, through Cerea, with `tests/office-editor-live-real.spec.ts` (local only).
+
+## The document tools on an open document (ADR 0135 §3, `liveTools.ts`, `documentTools.ts`)
+
+With the co-editor on (`CHAT_COEDITOR_URL`), a call on the **latest version** of an Office file the user has
+open goes through the participant (no `version` argument, no images, not a restore). Otherwise nothing
+changes: no editor open, the service off, or the server no longer holding the session (checked with the
+Command Service's `info`; a recorded session it does not know is forgotten) all mean the stored file.
+
+- **`doc_outline` / `doc_read`** read the live content: no forced save, the user's last keystroke is in it.
+  Word reads as `p1..`/`t1..` (top-level paragraphs and tables in order, the same numbering as the stored
+  outline), Excel by sheet and range (displayed values; formulas are not part of the live read, 2000 rows by
+  100 columns at most), PowerPoint by slide and shape number. The result says the document is open and live.
+  If the live read fails, the call answers from the saved copy and says so.
+- **`doc_edit`** takes the engine's operations; the participant can make: `replace_text` (whole body,
+  `match_case`), `set_paragraph_text`, `insert_paragraph_after` (a paragraph anchor, no style),
+  `set_table_cell`, `add_comment` with `find` (Word); `set_cells` with plain values or formulas, at most 200
+  cells (Excel); `set_placeholder_text` with a shape number (PowerPoint). **Direct by default**;
+  `track_changes: true` (Word) makes them tracked changes by "Cerea assistant" (`author` is ignored live:
+  the assistant is one participant with one name). References mean the document as it was before the
+  call (paragraph numbers are remapped across inserts of the same call); every reference is checked against
+  the live document first and **nothing is applied when one is wrong**. An operation the participant cannot
+  do (delete, add row, images, other styles, other scopes, anything with dates or styles) sends the **whole
+  call** to the saved copy, as today, and the result says which operation and why; the assistant then
+  leaves the old session (the editor reloads onto the new version). A live call that the editor stops
+  halfway reports how many operations went in (the editor has no transaction).
+- **Versions.** Before the first live write the editor is asked to save (`syncOpenEditor`), and the user's
+  unsaved typing is snapshotted as "Before the assistant's changes" (milestone 1). After the operations the
+  editor saves again and the working copy is kept as the assistant's version (`reason: "assistant"`,
+  `tool: doc_edit`, the operations as the summary, on the assistant's message). It is recorded **with the
+  editing session's key**: the status route then treats it as the session's own and the open editor is not
+  reloaded onto it (a reload would end the co-editing session and drop what the user is typing). It is made
+  by the same `storeDeliverable` path as every assistant write, so the one-version-per-reply rule
+  (`feat/one-version-per-turn`) applies when it lands, with no change here.
+- **The first write and the user's keyboard.** Measured on Euro-Office v9.3.8 with real Chromium
+  (`coeditor/test/typing-loss.mjs`: numbered tokens typed at a steady pace, one write at a chosen moment):
+  the **first change a participant makes in a session makes the user's editor ignore the keyboard for
+  about 0.8 s** (the keydowns arrive in the editor frame with focus in its text area, no text is entered,
+  nothing is queued; about three 5-character tokens lost). It does not depend on the kind of change (a
+  replacement, a tracked one and a comment all do it), a write that matches nothing and so changes nothing
+  does not, a read does not, the join does not, and the second and later changes do not. So the service
+  makes the first write of a Word session **wait for a pause in the user's typing** (the document's
+  fingerprint unchanged for 1.2 s, at most 8 s: `quietMs`, `quietMaxMs`): with the pauses a person makes,
+  the same run lost nothing (waited 1.6 s); a user who types without a pause for 8 s still loses that
+  second. Excel and PowerPoint were not measured and do not wait.
+- **Not live:** `look_doc` and `convert_document` still read the stored file.
 
 ## Snapshot rules (`commitEditorSave`)
 

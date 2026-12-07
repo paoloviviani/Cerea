@@ -24,8 +24,15 @@ function fakeLauncher(state) {
 		ws.on("message", (raw) => {
 			const msg = JSON.parse(raw.toString());
 			state.calls.push(msg);
+			if (msg.op === "signature") {
+				state.signatures = (state.signatures ?? 0) + 1;
+				return ws.send(
+					JSON.stringify({ id: msg.id, result: state.signature?.(state.signatures) ?? "1:10" })
+				);
+			}
 			if (msg.op === "read_word")
 				return ws.send(JSON.stringify({ id: msg.id, result: ["Title", "Body text"] }));
+			if (msg.args?.find === "miss-zero") return ws.send(JSON.stringify({ id: msg.id, result: 0 }));
 			if (msg.args?.find === "boom")
 				return ws.send(JSON.stringify({ id: msg.id, error: "editor said no" }));
 			ws.send(JSON.stringify({ id: msg.id, result: 1 }));
@@ -41,6 +48,8 @@ async function start(extra = {}) {
 		token: TOKEN,
 		launch: fakeLauncher(state),
 		log: (event, fields) => logs.push({ event, ...fields }),
+		// The wait for a pause in the user's typing is tested on its own below.
+		quietMs: 0,
 		...extra,
 	});
 	const port = await service.listen(0, "127.0.0.1");
@@ -262,4 +271,79 @@ test("operation checks: typed, bounded, per document kind", () => {
 		checkOperation({ op: "replace", find: "x".repeat(2001), replace: "b" }, "word").ok,
 		false
 	);
+});
+
+test("the first write waits for a pause in the user's typing, and only the first", async () => {
+	const { service, state, logs, api } = await start({
+		quietMs: 120,
+		quietMaxMs: 3_000,
+		pollMs: 20,
+	});
+	try {
+		// The document changes for the first 6 polls (the user is typing), then holds still.
+		state.signature = (n) => (n <= 6 ? `1:${n}` : "1:6");
+		const { room } = await join(api);
+		const first = await api(`/v1/participants/${room}/ops`, {
+			method: "POST",
+			body: JSON.stringify({ ops: [{ op: "replace", find: "a", replace: "b" }] }),
+		});
+		const body = await first.json();
+		assert.equal(first.status, 200);
+		assert.ok(body.waited_ms >= 120 + 5 * 20, `waited ${body.waited_ms} ms`);
+		const polled = state.signatures;
+		assert.ok(polled >= 8);
+		// The replace ran after the polling stopped.
+		const order = state.calls.map((c) => c.op);
+		assert.equal(order.at(-1), "replace");
+		assert.equal(order.filter((o) => o === "signature").length, polled);
+		// A second call does not wait or poll.
+		const second = await api(`/v1/participants/${room}/ops`, {
+			method: "POST",
+			body: JSON.stringify({ ops: [{ op: "replace", find: "c", replace: "d" }] }),
+		});
+		assert.equal((await second.json()).waited_ms, undefined);
+		assert.equal(state.signatures, polled);
+		assert.ok(logs.some((l) => l.event === "quiet_wait"));
+	} finally {
+		await service.stop();
+	}
+});
+
+test("a user who never stops typing delays the first write by a bounded time", async () => {
+	const { service, state, api } = await start({ quietMs: 100, quietMaxMs: 250, pollMs: 20 });
+	try {
+		state.signature = (n) => `1:${n}`;
+		const { room } = await join(api);
+		const started = Date.now();
+		const res = await api(`/v1/participants/${room}/ops`, {
+			method: "POST",
+			body: JSON.stringify({ ops: [{ op: "replace", find: "a", replace: "b" }] }),
+		});
+		assert.equal(res.status, 200);
+		assert.ok(Date.now() - started < 1_500);
+		assert.ok((await res.json()).waited_ms >= 250);
+	} finally {
+		await service.stop();
+	}
+});
+
+test("a write that changed nothing does not count as the first", async () => {
+	const { service, state, api } = await start({ quietMs: 50, quietMaxMs: 500, pollMs: 10 });
+	try {
+		const { room } = await join(api);
+		// The fake answers 1 to every operation; "miss" answers 0, like a phrase that is not there.
+		const miss = await api(`/v1/participants/${room}/ops`, {
+			method: "POST",
+			body: JSON.stringify({ ops: [{ op: "replace", find: "miss-zero", replace: "x" }] }),
+		});
+		assert.equal(miss.status, 200);
+		const before = state.signatures;
+		await api(`/v1/participants/${room}/ops`, {
+			method: "POST",
+			body: JSON.stringify({ ops: [{ op: "replace", find: "a", replace: "b" }] }),
+		});
+		assert.ok(state.signatures > before, "the next write waited again");
+	} finally {
+		await service.stop();
+	}
 });

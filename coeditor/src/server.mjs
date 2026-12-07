@@ -62,6 +62,7 @@ new DocsAPI.DocEditor("ph", config);
  *   max?: number,
  *   idleMs?: number,
  *   readyMs?: number,
+ *   quietMs?: number, quietMaxMs?: number, pollMs?: number,
  *   launch: (room: string, hostUrl: string, allowedOrigin: string) => Promise<{ close(): Promise<void> }>,
  *   log?: (event: string, fields?: Record<string, unknown>) => void,
  *   now?: () => number,
@@ -69,6 +70,7 @@ new DocsAPI.DocEditor("ph", config);
  */
 export function createService(options) {
 	const { token, max = 3, idleMs = 60_000, readyMs = 60_000 } = options;
+	const { quietMs = 1_200, quietMaxMs = 8_000, pollMs = 300 } = options;
 	const log = options.log ?? (() => {});
 	const now = options.now ?? Date.now;
 	/** room -> participant */
@@ -233,6 +235,31 @@ export function createService(options) {
 		return [201, { room, editor }];
 	}
 
+	/**
+	 * The first change a participant makes to a document makes the user's editor ignore the keyboard for
+	 * about a second (measured on Euro-Office v9.3.8: keydowns arrive, no text is entered, nothing is
+	 * queued); later changes do not. So the first write waits for a pause in the user's typing (the
+	 * document's fingerprint unchanged for `quietMs`), for at most `quietMaxMs`.
+	 */
+	async function waitForQuiet(p) {
+		const started = now();
+		let last = null;
+		let lastChange = started;
+		for (;;) {
+			let signature;
+			try {
+				signature = await call(p, "signature", {});
+			} catch {
+				return now() - started;
+			}
+			const t = now();
+			if (signature !== last) lastChange = t;
+			last = signature;
+			if (t - lastChange >= quietMs || t - started >= quietMaxMs) return t - started;
+			await new Promise((resolve) => setTimeout(resolve, pollMs));
+		}
+	}
+
 	async function apply(p, body) {
 		const list = Array.isArray(body?.ops) ? body.ops : null;
 		if (!list || list.length === 0 || list.length > MAX_OPERATIONS_PER_CALL) {
@@ -241,6 +268,11 @@ export function createService(options) {
 		const checked = list.map((o) => checkOperation(o, p.editor));
 		const bad = checked.findIndex((c) => !c.ok);
 		if (bad >= 0) return [400, { error: checked[bad].error, index: bad }];
+		let waited = 0;
+		if (p.editor === "word" && !p.written && quietMs > 0) {
+			waited = await waitForQuiet(p);
+			log("quiet_wait", { participant: label(p.room), ms: waited });
+		}
 		const results = [];
 		for (const c of checked) {
 			const started = now();
@@ -256,7 +288,8 @@ export function createService(options) {
 			}
 		}
 		p.touched = now();
-		return [200, { results }];
+		if (results.some((r) => r.ok && r.result !== 0 && r.result !== null)) p.written = true;
+		return [200, { results, ...(waited ? { waited_ms: waited } : {}) }];
 	}
 
 	const server = http.createServer(async (req, res) => {

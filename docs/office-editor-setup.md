@@ -153,7 +153,7 @@ of a core while idle, for each document the assistant is editing at that moment.
 edits a document you have open, leaves a minute after its last edit and as soon as you close the
 editor. `COEDITOR_MAX` (default 3) caps how many at once; a further document waits (the assistant edits
 the stored file instead). The container's limit defaults to 3.2 GB (`COEDITOR_MEM_LIMIT`) and 2 cores
-(`COEDITOR_CPUS`); allow 1 GB plus 0.7 GB per participant. Image: `cerea-coeditor` (about 2 GB).
+(`COEDITOR_CPUS`); allow 1 GB plus 0.7 GB per participant. Image: `cerea-coeditor` (about 3.7 GB: it is the official Playwright image with Chromium).
 
 **What it can reach.** Only the editor and the chat, on the editor's internal network: no route to the
 internet, nothing published, a read-only filesystem. It holds the token and the configurations the

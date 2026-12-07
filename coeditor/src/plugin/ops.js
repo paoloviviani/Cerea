@@ -143,6 +143,23 @@
 				return "ERR " + e;
 			}
 		},
+		signature: function () {
+			// A cheap fingerprint of a Word document (blocks and characters), polled to see whether the
+			// user is typing. Only the service asks for it; it is not an operation a request can name.
+			try {
+				var doc = Api.GetDocument();
+				var n = doc.GetElementsCount();
+				var total = 0;
+				for (var i = 0; i < n; i++) {
+					var el = doc.GetElement(i);
+					if (typeof el.GetText === "function") total += el.GetText().length;
+					else if (typeof el.GetRowsCount === "function") total += el.GetRowsCount();
+				}
+				return n + ":" + total;
+			} catch (e) {
+				return "ERR " + e;
+			}
+		},
 		read_word: function () {
 			// The top-level blocks in order: a paragraph is {k:"p", t, s} (text, style name), a table is
 			// {k:"t", rows: [[cell text]]}, anything else {k:"o", t: type}. Cerea numbers them p1.., t1...

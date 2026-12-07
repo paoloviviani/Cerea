@@ -260,6 +260,13 @@ export default defineConfig({
 				CHAT_EURO_OFFICE_CALLBACK_URL: process.env.E2E_REAL_DS_URL
 					? `http://${process.env.E2E_REAL_DS_HOST ?? "172.17.0.1"}:${E2E_APP_PORT}`
 					: E2E_APP_URL,
+				// E2E_REAL_COEDITOR_URL (with E2E_REAL_COEDITOR_TOKEN_FILE): a co-editor service started by
+				// hand, for tests/office-editor-live-real.spec.ts. Empty otherwise: the assistant has no
+				// participant and edits stored files, as in every other spec.
+				CHAT_COEDITOR_URL: process.env.E2E_REAL_COEDITOR_URL ?? "",
+				CHAT_COEDITOR_TOKEN: process.env.E2E_REAL_COEDITOR_TOKEN_FILE
+					? readFileSync(process.env.E2E_REAL_COEDITOR_TOKEN_FILE, "utf8").trim()
+					: "",
 				// The execute_code tool runs live in the sandbox specs.
 				CHAT_CODE_TOOL_ENABLED: "true",
 				// Scaled down together (production is 60000 / 90000 / 10000) so a reaper
