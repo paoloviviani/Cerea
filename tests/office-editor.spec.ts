@@ -214,7 +214,8 @@ test("a Word file opens in the editor, signed and fetched by the server, and clo
 		basedOnVersion: 1,
 		summary: "Edited in the Office editor",
 	});
-	const callback = (await events(request)).find((e) => e.kind === "callback");
+	// The reading session closed without changes (status 4) before this one (status 2).
+	const callback = (await events(request)).find((e) => e.kind === "callback" && e.status === 2);
 	expect(callback).toMatchObject({ status: 2, httpStatus: 200, answer: { error: 0 } });
 });
 
