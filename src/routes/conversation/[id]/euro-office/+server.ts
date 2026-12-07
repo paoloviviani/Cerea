@@ -6,6 +6,7 @@ import { authCondition } from "$lib/server/auth";
 import { collections } from "$lib/server/database";
 import { statFile } from "$lib/server/files/downloadFile";
 import { euroOfficeConfig } from "$lib/server/euroOffice/config";
+import { isTurnAlive } from "$lib/server/generation/turnLog";
 import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { buildEditorSession } from "$lib/server/euroOffice/session";
 import { attachmentShaOf, latestVersionOf, officeExtension } from "$lib/server/euroOffice/store";
@@ -54,14 +55,22 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	// The version must be this conversation's own (a withheld or foreign file refuses here too).
 	const produced = await collections.codeExecutionOutputs.findOne(
 		{ conversationId, name, sha256, tool: { $ne: "mcp_app" } },
-		{ projection: { withheld: 1, supersededSha256: 1 } }
+		{ projection: { withheld: 1, supersededSha256: 1, turnMessageId: 1 } }
 	);
 	if (produced?.withheld) error(403, "This file is not available.");
 	if (!produced) await statFile(sha256, conversationId);
 
 	const latest = await latestVersionOf(conversationId, name);
 	const newest = latest ? latest.sha256 : await attachmentShaOf(conversationId, name);
-	const mode = parsed.data.mode === "edit" && newest === sha256 ? "edit" : "view";
+	// A version the assistant is still writing in its running turn is read, not edited: the turn
+	// replaces its bytes in place, so an edit started now would be based on bytes that are about to go.
+	const turnBusy = Boolean(
+		produced?.turnMessageId &&
+		parsed.data.mode === "edit" &&
+		newest === sha256 &&
+		(await isTurnAlive(conversationId, produced.turnMessageId)).alive
+	);
+	const mode = parsed.data.mode === "edit" && newest === sha256 && !turnBusy ? "edit" : "view";
 
 	const user = locals.user;
 	const session = await buildEditorSession({
@@ -88,5 +97,6 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		config: session.config,
 		mode,
 		keptBoth: Boolean(produced?.supersededSha256),
+		...(turnBusy ? { turnBusy: true } : {}),
 	});
 };

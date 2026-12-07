@@ -271,6 +271,31 @@ describe("a report that is wrong", () => {
 		expect(await rows()).toHaveLength(1);
 	});
 
+	it("refuses the editor configuration token a browser holds: it is signed with the secret but is not a report", async () => {
+		const spy = serves(makeOffice("docx", "x"));
+		const config = await signJwt(
+			{
+				documentType: "word",
+				document: { key: sessionKey, url: "https://office.test/x" },
+				editorConfig: { mode: "edit" },
+				key: sessionKey,
+				status: 2,
+				url,
+			},
+			SECRET,
+			{ expiresInSeconds: 3600 }
+		);
+		const out = await handleDocumentServerCallback({
+			token: await mintLink("eo-callback", scope),
+			body: JSON.stringify({ key: sessionKey, status: 2, url, token: config }),
+			authorization: null,
+			address: "10.0.0.2",
+		});
+		expect(out.status).toBe(403);
+		expect(spy).not.toHaveBeenCalled();
+		expect(await rows()).toHaveLength(1);
+	});
+
 	it("refuses an expired callback link", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		try {

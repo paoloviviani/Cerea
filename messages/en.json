@@ -4160,6 +4160,7 @@
 	"admin.services.note.office_degraded": "Answering, but reports a problem.",
 	"admin.services.note.office_down": "Set up, but not answering.",
 	"admin.services.note.editor_ok": "Connected, version {value}.",
+	"admin.services.note.editor_connected": "Connected.",
 	"admin.services.note.editor_down": "Set up, but not answering. Files open as previews until it is back.",
 	"admin.services.note.editor_invalid": "Not used: a setting is missing or wrong. The log says which.",
 	"admin.services.note.fetch_direct": "Pages are fetched directly, without a browser.",

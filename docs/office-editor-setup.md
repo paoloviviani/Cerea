@@ -21,7 +21,9 @@ You have two ways. Nothing configured: nothing changes, files keep their preview
 
 The kit has a `euro-office` profile: the server at a pinned version (`ghcr.io/euro-office/documentserver:v9.3.8`),
 served by the kit's own proxy under `/office` on the same address as Cerea, on an internal network that only the
-chat and the proxy share.
+chat and the proxy share. The proxy passes only the paths the editor needs (its pages, scripts, fonts, the
+document files and the live-editing connection) and answers 404 to the server's other pages, so its start page and
+version are not public.
 
 ```sh
 cd ~/cerea/kit
@@ -58,16 +60,24 @@ healthy about a minute after it starts on this box (the health check waits up to
 Files are Cerea's: the server's volumes (`euro-office-data`, `-logs`, `-lib`, `-db`) are working space, and
 losing them only loses an editing session that was still open.
 
-**Hardening in the profile.** On its own internal network (no route out, no published port); only the chat and
-the proxy share it. Its own volumes; no capability beyond what its start-up needs, no privilege escalation, a
+**Hardening in the profile.** On its own internal network (no internet, no published port); only the chat and
+the proxy share it, so it can reach the chat and everything the proxy serves, and nothing else. Its own volumes; no capability beyond what its start-up needs, no privilege escalation, a
 process cap, memory and CPU limits. It can run neither with a read-only filesystem nor as a non-root user, which
 is why the network is the boundary. It is allowed private addresses (`ALLOW_PRIVATE_IP_ADDRESS`) because it
-calls the chat by its compose name, and nothing else is on that network (`ALLOW_META_IP_ADDRESS` is not needed and
-is not set).
+calls the chat by its compose name (`ALLOW_META_IP_ADDRESS` is not needed and is not set).
+
+The server signs the download addresses of its own cached files with a built-in default key that the kit does not
+change, so treat a document key like a secret: only your users' browsers and the server see it, and
+a download address is useful only for the last saved copy of that one document.
 
 ## Pointing Cerea at your own Euro-Office
 
 You need the server's **address as users' browsers reach it** and its **JWT secret**.
+
+**Trust.** Cerea's page loads the editor script (`api.js`) from this server and runs it inside Cerea's own page,
+with the same access as Cerea's code: whoever controls the server, or can change what it sends, can read your
+users' chats and act as them. Connecting an existing server therefore means trusting it like Cerea itself. Connect
+only a server your organisation runs, over https, and keep it patched.
 
 ```sh
 export EO_SECRET='the-server-jwt-secret-at-least-32-characters'
@@ -155,6 +165,15 @@ The log never contains the signed links or the secret: a request is logged by it
 - Cerea fetches a saved file only from the server it is configured for, without following redirects, up to the
   deliverable size limit, and stores it only if it is a well-formed Office file of the kind opened.
 - No cookie travels in either direction, and the routes the server calls have rate limits.
-- A server that has the secret can read the file versions Cerea gave it a link for and write new versions of
-  those files; it cannot read other chats, make Cerea fetch other hosts, or act as a user. Treat the secret like
-  a password, and give each Cerea its own.
+- With the secret, a server can read the file versions Cerea gave it a link for and write new versions of those
+  files; through Cerea's own routes it cannot read other chats or make Cerea fetch other hosts. Treat the secret
+  like a password, and give each Cerea its own.
+- **The server's code runs in Cerea's page.** The editor script is loaded from the server and runs with Cerea's
+  own access, so a server that is controlled by someone else, or changed by them, can act as any user who opens
+  an Office file. The kit's own container is part of your installation; a server you connect with
+  `--office-editor existing` must be one you operate or trust as much as Cerea itself, over https.
+- The two routes the server calls accept only its own request tokens: the editor configuration a browser holds
+  is signed with the same secret and is refused there. A link alone, or a link with a browser's configuration,
+  opens nothing.
+- The server's save reports are signed and short-lived (about five minutes). A report seen on the network could
+  be sent again within that time; it makes no second version, because a save with the same content is dropped.

@@ -118,10 +118,11 @@ class EditorBox(unittest.TestCase):
 class EditorRoute(unittest.TestCase):
     """Caddy serves the editor under /office and tells it where it lives (it needs the prefix to build its addresses)."""
 
-    ROUTE = re.search(r"handle_path /office/\* \{\n((?:\t\t.*\n|\n|\t\t\t.*\n|\t\t\t\t.*\n)*?)\t\}\n", CADDYFILE)
+    ROUTE = re.search(r"handle @office_editor \{\n((?:\t\t.*\n|\n|\t\t\t.*\n|\t\t\t\t.*\n)*?)\t\}\n", CADDYFILE)
 
     def test_the_route_strips_the_prefix_and_goes_to_the_editor(self):
         self.assertTrue(self.ROUTE, "no /office route")
+        self.assertIn("uri strip_prefix /office", self.ROUTE.group(1))
         self.assertIn("reverse_proxy euro-office:80", self.ROUTE.group(1))
 
     def test_the_editor_is_told_the_host_with_its_port_and_the_prefix_and_https(self):

@@ -929,9 +929,10 @@ services:
   # untouched, from its own image; the chat loads its editor script from it at run time and
   # bundles none of its code. It is a large program (postgres, rabbitmq, redis, nginx and the
   # editor's conversion tools in one image), so it is boxed in as far as it can be:
-  #   - only the `editor` network, which is `internal: true` (no route out, no published port):
-  #     the chat reaches it, the proxy serves it to browsers under /office, and it reaches the
-  #     chat (the file and the save report, `http://chat:3000/chat`) and nothing else;
+  #   - only the `editor` network, which is `internal: true` (no internet, no published port):
+  #     the chat reaches it, the proxy serves the editor's own paths to browsers under /office, and
+  #     it reaches the chat (the file and the save report, `http://chat:3000/chat`) and the proxy
+  #     (so everything the proxy serves), and nothing else;
   #   - its own named volumes (data, logs, library, database), shared with no service;
   #   - no capabilities beyond what its start-up needs, no privilege escalation, a process cap,
   #     memory and CPU limits;

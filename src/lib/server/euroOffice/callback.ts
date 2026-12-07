@@ -91,7 +91,8 @@ export async function handleDocumentServerCallback(input: {
 		(fromHeader?.payload && typeof fromHeader.payload === "object"
 			? (fromHeader.payload as Record<string, unknown>)
 			: null) ?? (fromBody as Record<string, unknown> | null);
-	if (!verified) {
+	// The editor configuration a browser holds carries the same signature; it is not a report.
+	if (!verified || "editorConfig" in verified || "document" in verified) {
 		logger.warn({}, "euro_office_callback_unsigned");
 		return refuse(403);
 	}

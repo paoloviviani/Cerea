@@ -4223,6 +4223,7 @@
 	"admin.services.note.office_degraded": "Risponde, ma segnala un problema.",
 	"admin.services.note.office_down": "Configurato, ma non risponde.",
 	"admin.services.note.editor_ok": "Collegato, versione {value}.",
+	"admin.services.note.editor_connected": "Collegato.",
 	"admin.services.note.editor_down": "Configurato, ma non risponde. I file si aprono come anteprime finché non torna disponibile.",
 	"admin.services.note.editor_invalid": "Non in uso: un'impostazione manca o è sbagliata. Il log dice quale.",
 	"admin.services.note.fetch_direct": "Le pagine vengono recuperate direttamente, senza un browser.",

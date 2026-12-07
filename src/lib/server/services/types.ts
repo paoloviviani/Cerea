@@ -60,6 +60,7 @@ export const NOTE_CODES = [
 	"office_degraded",
 	"office_down",
 	"editor_ok",
+	"editor_connected",
 	"editor_down",
 	"editor_invalid",
 	"fetch_direct",
