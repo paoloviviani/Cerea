@@ -338,9 +338,9 @@ describe("the user and the assistant take turns on the file (ADR 0135)", () => {
 
 		// The turn takes the file: the page sees it on its next status check.
 		assistantWorking = true;
-		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
-			timeout: 8000,
-		});
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"), { timeout: 8000 })
+			.toBeVisible();
 		await expect
 			.element(screen.getByTestId("office-editor"))
 			.toHaveAttribute("data-editing", "false");
@@ -353,8 +353,8 @@ describe("the user and the assistant take turns on the file (ADR 0135)", () => {
 		// The turn ends: the editor reopens for editing, the note goes.
 		assistantWorking = false;
 		await expect
-			.element(screen.getByTestId("office-editor"))
-			.toHaveAttribute("data-editing", "true", { timeout: 8000 });
+			.element(screen.getByTestId("office-editor"), { timeout: 8000 })
+			.toHaveAttribute("data-editing", "true");
 		expect(sessions.at(-1)?.body).toMatchObject({ mode: "edit" });
 		await expect
 			.element(screen.getByTestId("office-editor-assistant-working"))
@@ -368,13 +368,13 @@ describe("the user and the assistant take turns on the file (ADR 0135)", () => {
 			.toHaveAttribute("data-phase", "ready");
 		const count = sessions.length;
 		assistantWorking = true;
-		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
-			timeout: 8000,
-		});
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"), { timeout: 8000 })
+			.toBeVisible();
 		assistantWorking = false;
 		await expect
-			.element(screen.getByTestId("office-editor-assistant-working"))
-			.not.toBeInTheDocument({ timeout: 8000 });
+			.element(screen.getByTestId("office-editor-assistant-working"), { timeout: 8000 })
+			.not.toBeInTheDocument();
 		expect(sessions).toHaveLength(count);
 		await expect
 			.element(screen.getByTestId("office-editor"))
@@ -396,14 +396,14 @@ describe("the user and the assistant take turns on the file (ADR 0135)", () => {
 			.toHaveAttribute("data-phase", "ready");
 		const count = sessions.length;
 		assistantWorking = true;
-		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
-			timeout: 8000,
-		});
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"), { timeout: 8000 })
+			.toBeVisible();
 		await vi.waitFor(() => expect(sessions.length).toBeGreaterThan(count), { timeout: 8000 });
 		assistantWorking = false;
 		await expect
-			.element(screen.getByTestId("office-editor-assistant-working"))
-			.not.toBeInTheDocument({ timeout: 8000 });
+			.element(screen.getByTestId("office-editor-assistant-working"), { timeout: 8000 })
+			.not.toBeInTheDocument();
 		expect(sessions.at(-1)?.body).toMatchObject({ mobile: true });
 	});
 });

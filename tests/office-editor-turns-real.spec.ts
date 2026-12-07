@@ -29,7 +29,7 @@ const rowsOf = (db: Db, conversationId: ObjectId) =>
 		.toArray();
 
 /** The text of a stored version's document.xml. */
-async function textOf(db: Db, row: { gridFsId?: ObjectId }): Promise<string> {
+async function textOf(db: Db, row: Record<string, unknown>): Promise<string> {
 	const bucket = new GridFSBucket(db, { bucketName: "codeOutputs" });
 	const chunks: Buffer[] = [];
 	for await (const chunk of bucket.openDownloadStream(row.gridFsId as ObjectId))

@@ -384,10 +384,18 @@ test("the user and the assistant take turns: the editor goes to reading with a n
 		verified: true,
 		cookie: null,
 	});
-	// ...it reopened in reading, then for editing again on the assistant's version.
-	const opens = all.filter((e) => e.kind === "open");
-	expect(opens.map((e) => e.mode)).toEqual(["view", "edit", "view", "edit"]);
-	expect(Buffer.from(String(opens[3].fileBytes), "base64").equals(MOCK_EDITED_DOCX)).toBe(true);
+	// ...it reopened in reading (and showed the assistant's version there once it was written), then
+	// for editing again on that version.
+	const openEvents = async () => (await events(request)).filter((e) => e.kind === "open");
+	// The server hears of the last open a moment after the page shows it.
+	await expect
+		.poll(async () => (await openEvents()).at(-1)?.mode, { timeout: 30_000 })
+		.toBe("edit");
+	const opens = await openEvents();
+	expect(opens.map((e) => e.mode).slice(0, 3)).toEqual(["view", "edit", "view"]);
+	expect(Buffer.from(String(opens.at(-1)?.fileBytes), "base64").equals(MOCK_EDITED_DOCX)).toBe(
+		true
+	);
 
 	// One version for the turn, and the user's words kept before it, as a version of their own.
 	await expect
@@ -413,7 +421,7 @@ test("the user and the assistant take turns: the editor goes to reading with a n
 	expect(live?.turnLock).toBeUndefined();
 });
 
-test("a phone's editor goes to reading and back the same way", async ({
+test("a phone's editor goes to its reading view while the assistant works, and is the user's again after", async ({
 	page,
 	request,
 	db,
@@ -450,12 +458,36 @@ test("a phone's editor goes to reading and back the same way", async ({
 	const note = page.getByTestId("office-editor-assistant-working");
 	await expect(note).toBeVisible({ timeout: 90_000 });
 	await expect(editor).toHaveAttribute("data-mode", "view", { timeout: 30_000 });
-	// The turn ends: the note goes and the phone's editor is open for editing again.
-	await expect(note).toHaveCount(0, { timeout: 90_000 });
-	await expect(editor).toHaveAttribute("data-mode", "edit", { timeout: 30_000 });
+	// The turn ends: on a phone the pane closes with the reply, and the file is the user's again.
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+		"nothing else.",
+		{ timeout: 90_000 }
+	);
+	await expect
+		.poll(
+			async () =>
+				(
+					await db
+						.collection("liveDocuments")
+						.findOne({ conversationId: new ObjectId(seeded.conversationId), name: NAME })
+				)?.turnLock,
+			{ timeout: 30_000 }
+		)
+		.toBeUndefined();
+	// Opening the file again gives the phone's editor for editing, on the assistant's version, no note.
+	await page.getByRole("button", { name: "Open files panel" }).click();
+	await page
+		.getByLabel("Files panel", { exact: true })
+		.getByRole("button", { name: `Open ${NAME} in panel` })
+		.click();
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "edit", {
+		timeout: 30_000,
+	});
+	await expect(page.getByTestId("office-editor-assistant-working")).toHaveCount(0);
 	const opens = (await events(request)).filter((e) => e.kind === "open");
-	expect(opens.map((e) => e.mode)).toEqual(["edit", "view", "edit"]);
-	expect(opens.every((e) => e.type === "mobile")).toBe(true);
+	expect(opens[0]).toMatchObject({ mode: "edit", type: "mobile" });
+	expect(opens.some((e) => e.mode === "view" && e.type === "mobile")).toBe(true);
+	expect(opens.at(-1)).toMatchObject({ mode: "edit", type: "mobile" });
 	await expect
 		.poll(async () => (await rowsOf(db, seeded)).map((r) => r.tool), { timeout: 30_000 })
 		.toEqual(["doc_create", "office_editor", "doc_edit"]);
