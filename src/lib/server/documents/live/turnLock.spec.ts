@@ -57,7 +57,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
 	for (const [k, v] of Object.entries(ENV)) process.env[k] = v;
-	Object.assign(timing, { pollMs: 20, closeWaitMs: 2000 });
+	Object.assign(timing, { pollMs: 20, closeWaitMs: 2000, settleMs: 20 });
 	// The Command Service: nothing to save (the user typed nothing since the last save).
 	vi.stubGlobal(
 		"fetch",
@@ -122,15 +122,21 @@ async function fixture(options: { open?: boolean } = {}) {
 			bytes: makeOffice("docx", text),
 			save,
 		});
-	/** What the page does on seeing the lock: the editor closes, the server reports it. */
+	/** What the page does on seeing the lock: the editor is reopened in reading (the open route says so). */
 	const editorCloses = (afterMs = 50, closingText?: string) =>
 		setTimeout(() => {
 			void (async () => {
 				if (closingText) await editor(closingText, "working");
-				await removeSession(conversationId, NAME, sessionKey);
+				await collections.liveDocuments.updateOne(
+					{ conversationId, name: NAME },
+					{ $set: { "turnLock.reopenedAt": new Date() } }
+				);
 			})();
 		}, afterMs);
-	return { conversationId, baseSha, sessionKey, rows, editor, editorCloses };
+	/** The editors went away altogether (closed with the pane): the server reports it. */
+	const editorsGone = (afterMs = 50) =>
+		setTimeout(() => void removeSession(conversationId, NAME, sessionKey), afterMs);
+	return { conversationId, baseSha, sessionKey, rows, editor, editorCloses, editorsGone };
 }
 
 describe("taking the file for a turn", () => {
@@ -145,11 +151,20 @@ describe("taking the file for a turn", () => {
 		const live = await getLive(f.conversationId, NAME);
 		expect(lockActive(live)).toBe(true);
 		expect(live?.turnLock).toMatchObject({ messageId: "turn-1", keys: [f.sessionKey] });
+		expect(live?.turnLock?.reopenedAt).toBeInstanceOf(Date);
 		// The lock's reference point is the working copy after the editor's last words.
 		expect(live?.turnLock?.sha).toBe(live?.workingSha);
 		expect(live?.workingSha).not.toBe(f.baseSha);
 		// A save of the working copy, never a version.
 		expect(await f.rows()).toHaveLength(1);
+	});
+
+	it("also goes ahead when the editors simply go away (the pane was closed)", async () => {
+		const f = await fixture();
+		f.editorsGone(60);
+		expect(
+			await lockForAssistantTurn({ conversationId: f.conversationId, messageId: "turn-1" }, NAME)
+		).toBe(true);
 	});
 
 	it("asks the open editor to save first, signed, before anything is locked", async () => {
@@ -172,6 +187,8 @@ describe("taking the file for a turn", () => {
 		expect(a && b).toBe(true);
 		const forced = () => vi.mocked(fetch).mock.calls.length;
 		const afterFirst = forced();
+		// Both parallel calls waited for the lock to be complete.
+		expect((await getLive(f.conversationId, NAME))?.turnLock?.sha).toBeDefined();
 		expect(await lockForAssistantTurn(call, NAME)).toBe(true);
 		// The third call only renewed the lease: the editor is not asked to save again.
 		expect(forced()).toBe(afterFirst);
@@ -211,12 +228,14 @@ describe("taking the file for a turn", () => {
 	it("goes ahead when the editor does not close in time, and says where it stands", async () => {
 		const f = await fixture();
 		timing.closeWaitMs = 150;
+		// Nobody reopens the editor and its session stays: the call goes ahead after the wait.
 		const taken = await lockForAssistantTurn(
 			{ conversationId: f.conversationId, messageId: "turn-1" },
 			NAME
 		);
 		expect(taken).toBe(true);
 		expect(lockActive(await getLive(f.conversationId, NAME))).toBe(true);
+		expect((await getLive(f.conversationId, NAME))?.turnLock?.sha).toBeDefined();
 	});
 });
 
@@ -386,5 +405,25 @@ describe("saves from an editor the lock closed", () => {
 			messageId: "turn-1",
 		});
 		expect(lockedSessionMayWrite(await getLive(f.conversationId, NAME), f.sessionKey)).toBe(false);
+	});
+
+	it("while the lock is still settling, the editors' saves still move the working copy", async () => {
+		const f = await fixture();
+		await collections.liveDocuments.updateOne(
+			{ conversationId: f.conversationId, name: NAME },
+			{
+				$set: {
+					turnLock: {
+						messageId: "turn-1",
+						keys: [f.sessionKey],
+						lockedAt: new Date(),
+						leaseUntil: new Date(Date.now() + 60_000),
+					},
+				},
+			}
+		);
+		const live = await getLive(f.conversationId, NAME);
+		await f.editor("typed while settling", "working");
+		expect(lockedSessionMayWrite(live, f.sessionKey)).toBe(true);
 	});
 });

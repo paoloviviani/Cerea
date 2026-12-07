@@ -12,7 +12,8 @@ import { getLive } from "./liveDocumentStore";
  * When the assistant first reads or writes a file that has an editor open during a turn, the open
  * editors save into the working copy (a forced save), the lock is recorded on the live document and
  * the user's editors go to reading (the page does that: it sees the lock in the status route and
- * reopens the file in reading). The assistant then works on the working copy with the ordinary
+ * reopens the file in reading, which the open route records), the editors save one last time, and the
+ * assistant then works on the working copy with the ordinary
  * document engine. When the turn ends, for any reason, the lock is released and the page reopens the
  * editor on the result.
  *
@@ -28,10 +29,17 @@ import { getLive } from "./liveDocumentStore";
 /**
  * `leaseMs`: how long a lock holds without being renewed. `heartbeatMs`: how often the running turn
  * renews it. `closeWaitMs`: how long the first read waits for the user's editors to close after the
- * lock (they close on the page's next status check). `pollMs`: how often that wait looks.
+ * lock (the page reopens them on its next status check); `settleMs`: how long after the first reopening
+ * the other windows of the user get; `pollMs`: how often that wait looks.
  * Mutable only for the tests.
  */
-export const timing = { leaseMs: 90_000, heartbeatMs: 20_000, closeWaitMs: 12_000, pollMs: 250 };
+export const timing = {
+	leaseMs: 90_000,
+	heartbeatMs: 20_000,
+	closeWaitMs: 12_000,
+	settleMs: 2_200,
+	pollMs: 250,
+};
 
 export function lockActive(
 	live: Pick<LiveDocument, "turnLock"> | null | undefined,
@@ -96,14 +104,14 @@ export async function lockForAssistantTurn(
 	const { conversationId, messageId } = call;
 	if (!conversationId || !messageId || !euroOfficeConfig()) return false;
 	const key = keyOf(conversationId, name, messageId);
-	const mine = held.get(key);
-	if (mine) {
+	// Being taken by a call of this turn: wait for it (parallel tool calls share one lock).
+	const pending = taking.get(key);
+	if (pending) return pending;
+	if (held.has(key)) {
 		// Already the turn's: say it is still going on.
 		await renew(conversationId, name, messageId).catch(() => undefined);
 		return true;
 	}
-	const pending = taking.get(key);
-	if (pending) return pending;
 	const run = takeLock(call as Required<Pick<typeof call, "conversationId" | "messageId">>, name)
 		.catch((err) => {
 			logger.warn({ err: (err as Error)?.message }, "turn_lock_failed");
@@ -123,12 +131,14 @@ async function takeLock(
 	if (!before || before.sessions.length === 0) return false;
 	if (call.abortSignal?.aborted) return false;
 
-	// 1. The editors save what the user typed into the working copy.
+	// 1. The editors save what the user typed into the working copy (an editor the server no
+	//    longer knows is forgotten here).
 	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	const open = await getLive(conversationId, name);
+	if (!open || open.sessions.length === 0) return false;
 
 	// 2. The lock: from here the page puts the user's editors in reading.
 	const now = Date.now();
-	const open = (await getLive(conversationId, name)) ?? before;
 	const keys = open.sessions.map((s) => s.key);
 	await collections.liveDocuments.updateOne(
 		{ conversationId, name },
@@ -137,7 +147,6 @@ async function takeLock(
 				turnLock: {
 					messageId,
 					keys,
-					sha: open.workingSha,
 					lockedAt: new Date(now),
 					leaseUntil: new Date(now + timing.leaseMs),
 				},
@@ -151,28 +160,32 @@ async function takeLock(
 		{ once: true }
 	);
 
-	// 3. The editors close (their last words arrive as saves of the working copy); then the assistant reads.
+	// 3. The page reopens the editor in reading (a request for the file while locked), or the
+	//    editors went away. Another window of the user reopens within one status check of the
+	//    first: give it that long.
 	const deadline = Date.now() + timing.closeWaitMs;
+	let reopened = false;
 	for (;;) {
 		const live = await getLive(conversationId, name);
 		if (!live?.turnLock || live.turnLock.messageId !== messageId) return false;
-		if (!live.sessions.some((s) => keys.includes(s.key))) {
-			await collections.liveDocuments.updateOne(
-				{ _id: live._id, "turnLock.messageId": messageId },
-				{ $set: { "turnLock.sha": live.workingSha } }
-			);
-			return true;
-		}
+		reopened = !!live.turnLock.reopenedAt;
+		if (reopened || !live.sessions.some((s) => keys.includes(s.key))) break;
 		if (Date.now() >= deadline) {
-			logger.warn({ name }, "turn_lock_editors_did_not_close");
-			await collections.liveDocuments.updateOne(
-				{ _id: live._id, "turnLock.messageId": messageId },
-				{ $set: { "turnLock.sha": live.workingSha } }
-			);
-			return true;
+			logger.warn({ name }, "turn_lock_editors_did_not_reopen");
+			break;
 		}
 		await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
 	}
+	if (reopened) await new Promise((resolve) => setTimeout(resolve, timing.settleMs));
+
+	// 4. Their last words: one more save of whatever the editors still hold, then the assistant
+	//    starts from the working copy as it is. From here a late save of theirs no longer moves it.
+	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	const armed = await collections.liveDocuments.updateOne(
+		{ conversationId, name, "turnLock.messageId": messageId },
+		[{ $set: { "turnLock.sha": "$workingSha" } }]
+	);
+	return armed.matchedCount > 0;
 }
 
 /**
@@ -216,7 +229,8 @@ export async function releaseTurnLock(
 export function lockedSessionMayWrite(live: LiveDocument | null, sessionKey: string): boolean {
 	const lock = live?.turnLock;
 	if (!live || !lock || !lock.keys.includes(sessionKey)) return true;
-	return live.workingSha === lock.sha;
+	// While the lock is still settling the user's editors may still say their last words.
+	return !lock.sha || live.workingSha === lock.sha;
 }
 
 /** The sessions the lock closed: their closing save moves the working copy only (no version). */

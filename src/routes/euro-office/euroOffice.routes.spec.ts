@@ -713,6 +713,8 @@ describe("turn-based editing: the routes the page follows (ADR 0135)", () => {
 		};
 		expect(during).toMatchObject({ mode: "view", assistantWorking: true });
 		expect(during.config.document.permissions.edit).toBe(false);
+		// The turn waiting for the editors to go to reading is told they have.
+		expect((await getLive(conversationId, NAME))?.turnLock?.reopenedAt).toBeInstanceOf(Date);
 		// No editing session is recorded for a reading editor.
 		expect((await getLive(conversationId, NAME))?.sessions ?? []).toHaveLength(0);
 

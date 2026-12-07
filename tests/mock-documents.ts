@@ -35,6 +35,9 @@ export interface RecordedDocumentsCall {
 
 export function createMockDocuments(): { server: Server; calls: RecordedDocumentsCall[] } {
 	const calls: RecordedDocumentsCall[] = [];
+	// What /v1/edit answers instead of MOCK_EDITED_DOCX: a real editor needs a file it can open
+	// (the by-hand real-editor specs set it; reset clears it).
+	let editResult: Buffer | null = null;
 	const server = createServer((req, res) => {
 		const send = (status: number, value: unknown) => {
 			res.writeHead(status, { "Content-Type": "application/json" });
@@ -44,11 +47,19 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 		if (req.url === "/__control/calls") return send(200, calls);
 		if (req.url === "/__control/reset") {
 			calls.length = 0;
+			editResult = null;
 			return send(200, {});
 		}
 		const chunks: Buffer[] = [];
 		req.on("data", (chunk) => chunks.push(chunk));
 		req.on("end", () => {
+			if (req.url === "/__control/edit-result") {
+				editResult = Buffer.from(
+					JSON.parse(Buffer.concat(chunks).toString("utf8")).base64 as string,
+					"base64"
+				);
+				return send(200, {});
+			}
 			const secret = req.headers["x-cerea-documents-secret"] as string | undefined;
 			if (secret !== MOCK_DOCUMENTS_SECRET) {
 				return send(401, { error: { code: "unauthorized", message: "wrong secret" } });
@@ -137,8 +148,8 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 					passed_through: [],
 					file_name: "contract.docx",
 					content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-					file_bytes: MOCK_EDITED_DOCX.byteLength,
-					file_base64: MOCK_EDITED_DOCX.toString("base64"),
+					file_bytes: (editResult ?? MOCK_EDITED_DOCX).byteLength,
+					file_base64: (editResult ?? MOCK_EDITED_DOCX).toString("base64"),
 				});
 			}
 			if (req.url === "/v1/create") {

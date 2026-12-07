@@ -38,12 +38,15 @@ export interface LiveDocument {
 	/**
 	 * The assistant's turn has the file (ADR 0135, turn-based editing): the user's editors are in
 	 * reading until the turn ends or the lease runs out. `keys` are the editing sessions that were
-	 * open when the lock was taken; `sha` is the working copy the assistant started from.
+	 * open when the lock was taken; `reopenedAt` is when an editor of the page asked for the file
+	 * again and was given reading; `sha` is the working copy the assistant started from, set once
+	 * the user's editors have said their last words (until then their saves still move it).
 	 */
 	turnLock?: {
 		messageId: string;
 		keys: string[];
-		sha: string;
+		reopenedAt?: Date;
+		sha?: string;
 		lockedAt: Date;
 		/** Renewed while the turn runs (a heartbeat); a server that died leaves a lock that expires by itself. */
 		leaseUntil: Date;

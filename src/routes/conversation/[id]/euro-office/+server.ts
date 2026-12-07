@@ -72,6 +72,13 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	// The assistant has the file this turn (ADR 0135, turn-based editing): it opens for reading, and the
 	// page reopens it for editing when the turn ends.
 	const locked = lockActive(live);
+	// Say so to the turn waiting for the editors to go to reading (turnLock.ts).
+	if (locked) {
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name, "turnLock.reopenedAt": { $exists: false } },
+			{ $set: { "turnLock.reopenedAt": new Date() } }
+		);
+	}
 	const mode = parsed.data.mode === "edit" && onLive && !locked ? "edit" : "view";
 	const openSha = onLive && live ? live.workingSha : sha256;
 	if (onLive && !live && newest) {

@@ -186,3 +186,11 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
 - **With the Office editor connected** (`CHAT_EURO_OFFICE_*`), `loadDocument` first asks an open editor to save
   (`syncOpenEditor`) and puts `user_edit` first in the result when the user's own save has not been read yet
   (`editorNewsFor`). See [euro-office.md](euro-office.md).
+
+## A file the user has open (ADR 0135, turn-based editing)
+
+The tools' schemas and descriptions do not mention editors. When the file has an open editing session, the
+first call of the turn that reads or writes it (`loadDocument`) takes the file for the turn: the user's editor
+saves, goes to reading, and reopens when the turn ends. See [euro-office.md](euro-office.md#turn-based-editing-adr-0135-amendment)
+for the sequence, the lease and the late-save rules. With no editor configured the tools are exactly the
+stored-file engine.

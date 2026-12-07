@@ -519,7 +519,11 @@ A connected Euro-Office Document Server (`CHAT_EURO_OFFICE_*`) is the editor of 
 PowerPoint files in the owner's own chats; unset, files keep their previews. `utils/officeViewer.ts` is the one
 place that picks editor or preview. The server is AGPL: its own service, its own image, none of its code in this
 repo (ADR 0094). One editing session is one version (`server/euroOffice/store.ts`, the rules are written in the
-reference); every call to and from the server is signed and bounded, with a test each.
+reference); every call to and from the server is signed and bounded, with a test each. The user and the
+assistant take turns on a file (ADR 0135, amended): a document tool that reads or writes a file with an editor
+open locks the user's editors into reading until the turn ends (`documents/live/turnLock.ts`, a lease so it never
+sticks); new code that touches a file the user may have open goes through `loadDocument`, never around it, and
+releases on every end of a turn.
 
 Full reference: [docs/dev/euro-office.md](docs/dev/euro-office.md). Operators:
 [docs/office-editor-setup.md](docs/office-editor-setup.md).

@@ -128,7 +128,9 @@ async function serverUp(page: Page, request: APIRequestContext, seeded: Seeded, 
 				);
 				return res.status();
 			},
-			{ timeout: 30_000, intervals: [500, 1000] }
+			// The app remembers "up" for 30 s (health.ts), so noticing the server went down can take that
+			// long after the last check: wait longer than the memory, never exactly as long.
+			{ timeout: up ? 30_000 : 50_000, intervals: [500, 1000] }
 		)
 		.toBe(up ? 200 : 503);
 }
@@ -309,13 +311,31 @@ test("a phone gets the phone editor", async ({ page, request, db, seedConversati
 	await expect(page.getByTestId("office-editor-bar")).toHaveCount(0);
 });
 
-test("the assistant reads what the user typed in the open editor, and is told so", async ({
+/** A reply that goes on for a few seconds after the tool call, so the lock can be looked at. */
+const slowEdit = {
+	toolCalls: [
+		{
+			id: "call_edit",
+			name: "doc_edit",
+			arguments: JSON.stringify({
+				file: NAME,
+				operations: [{ op: "replace_text", find: "Acme", replace: "Beta" }],
+			}),
+		},
+	],
+	content: ["Done", " with", " the", " edit", " just", " now", " and", " nothing", " else", "."],
+	chunkDelayMs: 700,
+	finishReason: "stop" as const,
+};
+
+test("the user and the assistant take turns: the editor goes to reading with a note while the assistant works, then reopens on its result", async ({
 	page,
 	request,
 	db,
 	seedConversation,
 	mockOpenAI,
 }) => {
+	test.setTimeout(180_000);
 	const seeded = await seedChat(db, seedConversation);
 	await request.post(`http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control/reset`, { data: {} });
 	await serverUp(page, request, seeded);
@@ -331,34 +351,49 @@ test("the assistant reads what the user typed in the open editor, and is told so
 		)
 	);
 
-	await mockOpenAI.setDefaultScenario({
-		toolCalls: [
-			{
-				id: "call_edit",
-				name: "doc_edit",
-				arguments: JSON.stringify({
-					file: NAME,
-					operations: [{ op: "replace_text", find: "Acme", replace: "Beta" }],
-				}),
-			},
-		],
-		content: ["Done", "."],
-		chunkDelayMs: 10,
-		finishReason: "stop",
-	});
+	await mockOpenAI.setDefaultScenario(slowEdit);
 	await page.getByPlaceholder("Ask anything").fill("change Acme to Beta in hello.docx");
 	await page.getByRole("button", { name: "Send message" }).click();
-	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Done.", {
-		timeout: 60_000,
-	});
 
-	// The editor was asked, signed and without a cookie, to save what it held first...
-	const command = (await events(request)).find((e) => e.kind === "command");
-	expect(command).toMatchObject({ c: "forcesave", verified: true, cookie: null });
-	// ...which moved the working copy only (reading is not an event: ADR 0135). The assistant's
-	// write then kept the user's words first, as a version of their own, and its edit is the next.
+	// The assistant took the file: the editor is in reading and says why; the Edit button waits.
+	const note = panel(page).getByTestId("office-editor-assistant-working");
+	await expect(note).toBeVisible({ timeout: 60_000 });
+	await expect(note).toContainText("Cerea assistant is working on this file");
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-mode", "view", {
+		timeout: 30_000,
+	});
+	await expect(panel(page).getByTestId("office-editor-edit")).toBeDisabled();
+
+	// The turn ends: the note goes, and the editor is open for editing on the assistant's version.
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+		"nothing else.",
+		{
+			timeout: 60_000,
+		}
+	);
+	await expect(note).toHaveCount(0, { timeout: 30_000 });
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-mode", "edit", {
+		timeout: 30_000,
+	});
+	await expect(panel(page).getByTestId("office-editor-edit")).toHaveCount(0);
+
+	// The editor was asked, signed and without a cookie, to save what it held before the lock...
+	const all = await events(request);
+	expect(all.find((e) => e.kind === "command" && e.c === "forcesave")).toMatchObject({
+		c: "forcesave",
+		verified: true,
+		cookie: null,
+	});
+	// ...it reopened in reading, then for editing again on the assistant's version.
+	const opens = all.filter((e) => e.kind === "open");
+	expect(opens.map((e) => e.mode)).toEqual(["view", "edit", "view", "edit"]);
+	expect(Buffer.from(String(opens[3].fileBytes), "base64").equals(MOCK_EDITED_DOCX)).toBe(true);
+
+	// One version for the turn, and the user's words kept before it, as a version of their own.
+	await expect
+		.poll(async () => (await rowsOf(db, seeded)).map((r) => r.tool), { timeout: 30_000 })
+		.toEqual(["doc_create", "office_editor", "doc_edit"]);
 	const rows = await rowsOf(db, seeded);
-	expect(rows.map((r) => r.tool)).toEqual(["doc_create", "office_editor", "doc_edit"]);
 	expect(rows[1].summary).toBe("Before the assistant's changes");
 	// The assistant's next round was told plainly what the user did.
 	const requests = await mockOpenAI.requests();
@@ -371,9 +406,59 @@ test("the assistant reads what the user typed in the open editor, and is told so
 				)
 		)
 	).toBe(true);
-	// The user typed after the last save and the file changed under them: the editor says what
-	// happens to their words (it does not take the file away).
-	await expect(panel(page).getByTestId("office-editor-changed")).toBeVisible({ timeout: 30_000 });
+	// The lock is gone for good.
+	const live = await db
+		.collection("liveDocuments")
+		.findOne({ conversationId: new ObjectId(seeded.conversationId), name: NAME });
+	expect(live?.turnLock).toBeUndefined();
+});
+
+test("a phone's editor goes to reading and back the same way", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+	mockOpenAI,
+}) => {
+	test.setTimeout(180_000);
+	const seeded = await seedChat(db, seedConversation);
+	await request.post(`http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control/reset`, { data: {} });
+	await page.setViewportSize({ width: 393, height: 851 });
+	await serverUp(page, request, seeded);
+	await page.goto(`${E2E_APP_BASE}/conversation/${seeded.conversationId}`);
+	await waitForHydration(page);
+	// Ask first; the reply starts late, so the file can be opened before the assistant reaches for it.
+	await mockOpenAI.setDefaultScenario({ ...slowEdit, initialDelayMs: 9000 });
+	await page.getByPlaceholder("Ask anything").fill("change Acme to Beta in hello.docx");
+	await page.getByRole("button", { name: "Send message" }).click();
+	await page.getByRole("button", { name: "Open files panel" }).click();
+	await page
+		.getByLabel("Files panel", { exact: true })
+		.getByRole("button", { name: `Open ${NAME} in panel` })
+		.click();
+	const editor = page.getByTestId("stub-editor");
+	await expect(editor).toHaveAttribute("data-type", "mobile", { timeout: 30_000 });
+	await expect(editor).toHaveAttribute("data-mode", "edit");
+	await expect(editor).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+	await page.evaluate(() =>
+		(window as unknown as { __stubEditor: { type(t: string): Promise<void> } }).__stubEditor.type(
+			"typed on the phone"
+		)
+	);
+
+	// The assistant reaches for the file: the phone's editor is reopened in its reading view, with the note.
+	const note = page.getByTestId("office-editor-assistant-working");
+	await expect(note).toBeVisible({ timeout: 90_000 });
+	await expect(editor).toHaveAttribute("data-mode", "view", { timeout: 30_000 });
+	// The turn ends: the note goes and the phone's editor is open for editing again.
+	await expect(note).toHaveCount(0, { timeout: 90_000 });
+	await expect(editor).toHaveAttribute("data-mode", "edit", { timeout: 30_000 });
+	const opens = (await events(request)).filter((e) => e.kind === "open");
+	expect(opens.map((e) => e.mode)).toEqual(["edit", "view", "edit"]);
+	expect(opens.every((e) => e.type === "mobile")).toBe(true);
+	await expect
+		.poll(async () => (await rowsOf(db, seeded)).map((r) => r.tool), { timeout: 30_000 })
+		.toEqual(["doc_create", "office_editor", "doc_edit"]);
 });
 
 test("with nothing typed, the editor follows the assistant's edit by itself", async ({

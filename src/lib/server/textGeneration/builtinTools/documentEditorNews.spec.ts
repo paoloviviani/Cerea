@@ -290,9 +290,10 @@ describe("turn-based editing: the first call that touches the file takes it", ()
 		let live = await getLive(conversationId, NAME);
 		expect(lockActive(live)).toBe(true);
 		expect(live?.turnLock?.messageId).toBe("turn-1");
-		// Later calls of the turn only keep it.
+		// Later calls of the turn only keep it: the editor is not asked to save again.
+		const asked = vi.mocked(fetch).mock.calls.length;
 		await run("doc_read", { file: NAME, targets: ["p1"] });
-		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(asked);
 		await releaseTurnLock(conversationId, "turn-1");
 		live = await getLive(conversationId, NAME);
 		expect(live?.turnLock).toBeUndefined();
