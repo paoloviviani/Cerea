@@ -70,6 +70,8 @@
 	let changedMeanwhile = $state(false);
 	// This version holds the user's changes made while the assistant was editing the same file.
 	let keptBoth = $state(false);
+	/** The version the open session's document key stands for: the live document's working copy when it was ahead. */
+	let sessionSha = "";
 	// The page lost its sign-in while the editor was open: editing and saving go on, the page cannot tell.
 	let signedOut = $state(false);
 	let gone = false;
@@ -110,7 +112,9 @@
 			apiUrl: string;
 			config: Record<string, unknown>;
 			keptBoth?: boolean;
+			sessionSha?: string;
 		};
+		sessionSha = session.sessionSha ?? shaToOpen;
 		keptBoth = session.keptBoth === true;
 		const DocsAPI = await loadEuroOfficeApi(session.apiUrl);
 		if (gone) return;
@@ -165,7 +169,7 @@
 		if (gone || !openedSha) return;
 		const asked = openedSha;
 		try {
-			const query = new URLSearchParams({ name, sha: openedSha, shown: sha256 });
+			const query = new URLSearchParams({ name, sha: sessionSha || openedSha, shown: sha256 });
 			const res = await fetch(`${endpoint}/status?${query}`);
 			// A sign-in that ended answers with a redirect to the sign-in page (or a 401/403).
 			const signedOutNow =
@@ -265,7 +269,7 @@
 		editor = undefined;
 		// The server saves after the editor closes; list that version in the panel once it exists.
 		if (typeof window !== "undefined" && openedSha) {
-			const query = new URLSearchParams({ name, sha: openedSha });
+			const query = new URLSearchParams({ name, sha: sessionSha || openedSha });
 			const url = `${endpoint}/status?${query}`;
 			let tries = 0;
 			const later = setInterval(async () => {

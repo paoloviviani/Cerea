@@ -24,6 +24,7 @@ import {
 import { verifyJwt } from "./jwt";
 import { documentKey } from "./tokens";
 import { syncOpenEditor } from "./commandService";
+import { saveFromEditor } from "./liveDocument";
 import { commitEditorSave, editorNewsFor, latestVersionOf, EDITOR_TOOL } from "./store";
 import { makeOffice } from "./testOoxml";
 
@@ -73,7 +74,11 @@ async function fixture() {
 	if (!stored.ok) throw new Error("store failed");
 	const baseSha = stored.ref.sha256;
 	const sessionKey = documentKey({ cid: conversationId.toString(), name: NAME, sha: baseSha });
-	const save = (text: string, reason: "closed" | "saved" | "assistant", stamp = "2026-01-01") =>
+	const save = (
+		text: string,
+		reason: "closed" | "saved" | "before_assistant",
+		stamp = "2026-01-01"
+	) =>
 		commitEditorSave({
 			conversationId,
 			messageId: "m1",
@@ -138,11 +143,11 @@ describe("one version per editing session", () => {
 		expect(await f.rows()).toHaveLength(3);
 	});
 
-	it("a save made for the assistant says why in the version list", async () => {
+	it("a snapshot taken before the assistant writes says why in the version list", async () => {
 		const f = await fixture();
-		await f.save("typing", "assistant");
+		await f.save("typing", "before_assistant");
 		const [, row] = await f.rows();
-		expect(row.summary).toBe("Saved from the Office editor so the assistant could read it");
+		expect(row.summary).toBe("Your changes, before the assistant's");
 	});
 
 	it("two saves arriving together make one version", async () => {
@@ -239,7 +244,7 @@ describe("a session that closes after the assistant wrote a newer version", () =
 	it("does not shadow the assistant's version with a session that has nothing new since the assistant read it", async () => {
 		const f = await fixture();
 		// The assistant asked the editor to save so it could read (the user's edits so far), then edited on top.
-		const first = await f.save("typed so far", "assistant");
+		const first = await f.save("typed so far", "before_assistant");
 		expect(first.kind).toBe("stored");
 		const [, row] = await f.rows();
 		await f.assistantEdit("typed so far, and the assistant's change", row.sha256);
@@ -251,7 +256,7 @@ describe("a session that closes after the assistant wrote a newer version", () =
 
 	it("keeps both when the user typed after the assistant read", async () => {
 		const f = await fixture();
-		await f.save("typed so far", "assistant");
+		await f.save("typed so far", "before_assistant");
 		const [, row] = await f.rows();
 		await f.assistantEdit("assistant's change", row.sha256);
 		const result = await f.save("typed so far and more", "closed");
@@ -260,7 +265,7 @@ describe("a session that closes after the assistant wrote a newer version", () =
 
 	it("an earlier save of the same session is not 'newer': the close just continues the session", async () => {
 		const f = await fixture();
-		await f.save("one", "assistant");
+		await f.save("one", "saved");
 		const result = await f.save("two", "closed");
 		expect(result).toMatchObject({ kind: "stored", version: 3 });
 		expect((result as { supersededVersion?: number }).supersededVersion).toBeUndefined();
@@ -322,7 +327,19 @@ describe("saving the open editor before the assistant reads (syncOpenEditor)", (
 			vi.fn(async (url: string, init: RequestInit) => {
 				request = { url, init };
 				// The server answers, then reports the save to Cerea a moment later.
-				setTimeout(() => void f.save("typed in the editor", "assistant"), 120);
+				setTimeout(
+					() =>
+						void saveFromEditor({
+							conversationId: f.conversationId,
+							messageId: "m1",
+							name: NAME,
+							linkSha: f.baseSha,
+							sessionKey: f.sessionKey,
+							bytes: makeOffice("docx", "typed in the editor"),
+							save: "working",
+						}),
+					120
+				);
 				return new Response(JSON.stringify({ error: 0 }));
 			})
 		);
@@ -349,7 +366,7 @@ describe("saving the open editor before the assistant reads (syncOpenEditor)", (
 
 	it("tries the session the newest version's lineage came from, too", async () => {
 		const f = await fixture();
-		await f.save("one", "assistant");
+		await f.save("one", "saved");
 		const keys: string[] = [];
 		vi.stubGlobal(
 			"fetch",

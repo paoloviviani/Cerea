@@ -11,6 +11,11 @@ import type { Conversation } from "$lib/types/Conversation";
 import type { User } from "$lib/types/User";
 import type { WithheldByPrivacy } from "$lib/types/Message";
 import { versionWriteFor, type VersionAuthor } from "$lib/utils/turnVersions";
+import {
+	deleteLiveDocuments,
+	heldBlobIds,
+	sweepStaleLiveDocuments,
+} from "$lib/server/euroOffice/liveDocumentStore";
 import { isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
 import {
 	earlierShasOf,
@@ -626,6 +631,8 @@ export async function deleteConversationDeliverables(
 	await deleteRows(rows);
 	// The records naming which message those files belonged to go with them.
 	await collections.codeRunFiles.deleteMany({ conversationId: { $in: ids } });
+	// The working copies of the conversation's Office files (ADR 0135).
+	await deleteLiveDocuments(ids);
 }
 
 const SWEEP_BATCH = 200;
@@ -666,6 +673,7 @@ export async function sweepExpiredDeliverables(
 		if (stale.length < SWEEP_BATCH) break;
 	}
 	await collections.codeRunFiles.deleteMany({ createdAt: { $lt: cutoff } });
+	removed += await sweepStaleLiveDocuments(cutoff);
 	if (removed > 0) logger.info({ count: removed }, "[code-execution] swept expired deliverables");
 	return removed;
 }
@@ -699,8 +707,9 @@ export async function sweepOrphanedDeliverableBytes(now = Date.now()): Promise<n
 					.toArray()
 			).map((row) => row.gridFsId.toString())
 		);
+		const held = await heldBlobIds(page.map((o) => o.id));
 		for (const file of page) {
-			if (named.has(file.id.toString())) continue;
+			if (named.has(file.id.toString()) || held.has(file.id.toString())) continue;
 			await collections.blobStore
 				.delete("codeOutputs", file.id)
 				.then(() => {

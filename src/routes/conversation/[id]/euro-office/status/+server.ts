@@ -11,6 +11,7 @@ import {
 	recordedUpdateFor,
 } from "$lib/server/euroOffice/store";
 import { documentKey } from "$lib/server/euroOffice/tokens";
+import { getLive } from "$lib/server/euroOffice/liveDocumentStore";
 
 /**
  * Where a file stands relative to the editing session the page opened on `sha`.
@@ -40,7 +41,12 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 
 	const sessionKey = documentKey({ cid: conversationId.toString(), name, sha });
 	const latest = await latestVersionOf(conversationId, name);
-	const own = isOwnSave(latest, sha, sessionKey);
+	// The editor is current while the working copy is what it opened on or what it wrote last; a
+	// newer snapshot that does not come from it (the assistant, a restore) makes it stale.
+	const live = await getLive(conversationId, name);
+	const own = live
+		? live.workingSha === sha || live.workingSession === sessionKey
+		: isOwnSave(latest, sha, sessionKey);
 	// A save the panel may not list yet: the session's own, or one of an earlier editing session
 	// that came after the assistant's edit (both are the user's words, kept and shown).
 	const update =

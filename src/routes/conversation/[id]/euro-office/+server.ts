@@ -9,6 +9,8 @@ import { euroOfficeConfig } from "$lib/server/euroOffice/config";
 import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { buildEditorSession } from "$lib/server/euroOffice/session";
 import { attachmentShaOf, latestVersionOf, officeExtension } from "$lib/server/euroOffice/store";
+import { addSession, ensureLive, getLive } from "$lib/server/euroOffice/liveDocument";
+import { documentKey } from "$lib/server/euroOffice/tokens";
 
 const body = z.object({
 	name: z.string().min(1).max(512),
@@ -62,14 +64,28 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 
 	const latest = await latestVersionOf(conversationId, name);
 	const newest = latest ? latest.sha256 : await attachmentShaOf(conversationId, name);
-	const mode = parsed.data.mode === "edit" && newest === sha256 ? "edit" : "view";
+	// The live document (ADR 0135): the newest version is shown and edited through its working copy,
+	// which may hold the user's changes that are in no version yet. Older versions open as they are.
+	const live = await getLive(conversationId, name);
+	const onLive = newest === sha256 || live?.workingSha === sha256;
+	const mode = parsed.data.mode === "edit" && onLive ? "edit" : "view";
+	const openSha = onLive && live ? live.workingSha : sha256;
+	if (onLive && !live && newest) {
+		await ensureLive({
+			conversationId,
+			userId: locals.user?._id,
+			name,
+			sha: sha256,
+			messageId,
+		});
+	}
 
 	const user = locals.user;
 	const session = await buildEditorSession({
 		scope: {
 			cid: conversationId.toString(),
 			name,
-			sha: sha256,
+			sha: openSha,
 			mid: messageId,
 			...(user ? { uid: user._id.toString() } : {}),
 		},
@@ -84,11 +100,21 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		},
 	});
 	if (!session) error(404, "Not available");
+	if (onLive && mode === "edit") {
+		// Remember which session is open, and on which snapshot it started: the forced saves of the
+		// assistant's reads and of "Save a version" are asked of exactly these.
+		const liveNow = await getLive(conversationId, name);
+		await addSession(conversationId, name, {
+			key: documentKey({ cid: conversationId.toString(), name, sha: openSha }),
+			baseSha: liveNow?.baseSha ?? newest ?? sha256,
+		});
+	}
 	// A version made while the assistant was editing the same file (it leaves the assistant's behind).
 	return json({
 		apiUrl: session.apiUrl,
 		config: session.config,
 		mode,
+		sessionSha: openSha,
 		keptBoth: Boolean(produced?.supersededSha256),
 	});
 };

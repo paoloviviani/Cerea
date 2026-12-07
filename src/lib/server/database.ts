@@ -42,6 +42,7 @@ import type { MigrationResult } from "$lib/types/MigrationResult";
 import type { ErasureRecord } from "$lib/types/Erasure";
 import type { Semaphore } from "$lib/types/Semaphore";
 import type { CodeExecutionOutput } from "$lib/types/CodeExecutionOutput";
+import type { LiveDocument } from "$lib/types/LiveDocument";
 import type { CodeRunFiles } from "$lib/types/CodeRunFiles";
 import type { WebFetchCacheEntry } from "$lib/types/WebFetchCache";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -363,6 +364,8 @@ export class Database {
 		// Which message a code block's or an artifact cell's stored files belong
 		// to (see CodeRunFiles.ts); the bytes stay in `codeOutputs`.
 		const codeRunFiles = db.collection<CodeRunFiles>("codeRunFiles");
+		// The working copy of each editable Office file (ADR 0135); versions stay in `codeExecutionOutputs`.
+		const liveDocuments = db.collection<LiveDocument>("liveDocuments");
 		// Text web_fetch extracted, per conversation (see WebFetchCache.ts).
 		const webFetchCache = db.collection<WebFetchCacheEntry>("webFetchCache");
 
@@ -428,6 +431,7 @@ export class Database {
 			blobStore,
 			codeExecutionOutputs,
 			codeRunFiles,
+			liveDocuments,
 			webFetchCache,
 			migrationResults,
 			semaphores,
@@ -491,6 +495,7 @@ export class Database {
 			config,
 			codeExecutionOutputs,
 			codeRunFiles,
+			liveDocuments,
 			webFetchCache,
 			blobStore,
 			erasures,
@@ -1097,6 +1102,13 @@ export class Database {
 		codeExecutionOutputs
 			.createIndex({ gridFsId: 1 })
 			.catch((e) => logger.error(e, "Error creating index for codeExecutionOutputs by gridFsId"));
+
+		liveDocuments
+			.createIndex({ conversationId: 1, name: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for liveDocuments"));
+		liveDocuments
+			.createIndex({ updatedAt: 1 })
+			.catch((e) => logger.error(e, "Error creating index for liveDocuments by updatedAt"));
 
 		// One record per distinct output of a run, and the loader's lookup.
 		codeRunFiles

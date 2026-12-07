@@ -10,6 +10,7 @@ import { attachmentNamed } from "$lib/server/execution/fileVersions";
 import { logger } from "$lib/server/logger";
 import type { PersistedDeliverableRef } from "$lib/types/ParkedCall";
 import { inspectOoxml } from "./ooxml";
+import { readWorkingBytes } from "./liveDocumentStore";
 
 export { EDITOR_TOOL, officeExtension, officeMime, isOwnSave } from "./kinds";
 import { EDITOR_TOOL, officeExtension, officeMime } from "./kinds";
@@ -32,7 +33,8 @@ export async function readVersionBytes(
 	} catch {
 		// Not an attachment of this conversation either (or withheld by a privacy rule).
 	}
-	return null;
+	// The live document's working copy (ADR 0135): what an editor session opens, never a version.
+	return readWorkingBytes(conversationId, sha256);
 }
 
 export interface LatestVersion {
@@ -101,19 +103,19 @@ export async function versionNumberOf(
 	return attached?.planned.file.version ?? 1;
 }
 
-/** Why a version was stored; the summary says it in the file's version list. */
+/** Why a snapshot was taken; the summary says it in the file's version list (ADR 0135 §1). */
 export type SaveReason =
-	/** The editor was closed (or its connection ended) after changes. */
+	/** The last editor session closed with changes. */
 	| "closed"
-	/** The user pressed Save. */
+	/** The user asked for a version (the editor's Save, or "Save a version"). */
 	| "saved"
-	/** The assistant needed to read the file while the editor was open. */
-	| "assistant";
+	/** The assistant is about to write and the user's changes are not in any snapshot yet. */
+	| "before_assistant";
 
 const REASON_TEXT: Record<SaveReason, string> = {
 	closed: "Edited in the Office editor",
 	saved: "Saved from the Office editor",
-	assistant: "Saved from the Office editor so the assistant could read it",
+	before_assistant: "Your changes, before the assistant's",
 };
 
 export type CommitResult =
@@ -164,8 +166,11 @@ export async function commitEditorSave(options: {
 	sessionKey: string;
 	bytes: Buffer;
 	reason: SaveReason;
+	/** A name the user gave the snapshot. */
+	label?: string;
 }): Promise<CommitResult> {
-	const { conversationId, userId, messageId, name, baseSha, sessionKey, bytes, reason } = options;
+	const { conversationId, userId, messageId, name, baseSha, sessionKey, bytes, reason, label } =
+		options;
 	const kind = officeExtension(name);
 	if (!kind) return { kind: "refused", error: "not an Office file" };
 	const inspected = inspectOoxml(bytes, kind);
@@ -189,7 +194,7 @@ export async function commitEditorSave(options: {
 		// panel lists it after that version), not with the message the editor was opened from.
 		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
-			REASON_TEXT[reason] +
+			(label ? label.slice(0, 120) : REASON_TEXT[reason]) +
 			(supersededVersion
 				? `, started from version ${basedOnVersion} (version ${supersededVersion} was made meanwhile and is kept)`
 				: "");
@@ -217,6 +222,7 @@ export async function commitEditorSave(options: {
 				{
 					$set: {
 						editorSession: sessionKey,
+						...(label ? { snapshotLabel: label.slice(0, 120) } : {}),
 						contentDigest: inspected.digest,
 						basedOnVersion,
 						...(stale && latest && supersededVersion

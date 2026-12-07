@@ -161,24 +161,23 @@ describe("a report that is right", () => {
 
 	it("turns each kind of forced save into the right thing", async () => {
 		const spy = serves(makeOffice("docx", "x"));
-		// A timer's or a form's forced save: nothing to keep, nothing fetched.
+		// A timer's or a form's forced save moves the working copy only: no version.
 		for (const type of [2, 3]) {
 			expect(
 				(await call({ key: sessionKey, status: 6, forcesavetype: type, url: URL_OK })).body.error
 			).toBe(0);
 		}
-		expect(spy).not.toHaveBeenCalled();
+		expect(spy).toHaveBeenCalledTimes(2);
 		expect(await rows()).toHaveLength(1);
-		// The Save button: a version. The assistant's request: a version that says why.
+		// The Save button: a version. The assistant's request: the working copy only (ADR 0135).
 		serves(makeOffice("docx", "pressed save"));
 		await call({ key: sessionKey, status: 6, forcesavetype: 1, url: URL_OK });
 		serves(makeOffice("docx", "assistant asked"));
 		await call({ key: sessionKey, status: 6, forcesavetype: 0, url: URL_OK });
 		const all = await rows();
-		expect(all.map((r) => r.summary).slice(1)).toEqual([
-			"Saved from the Office editor",
-			"Saved from the Office editor so the assistant could read it",
-		]);
+		expect(all.map((r) => r.summary).slice(1)).toEqual(["Saved from the Office editor"]);
+		const live = await collections.liveDocuments.findOne({ conversationId, name: NAME });
+		expect(live?.workingSha).not.toBe(all[1].sha256);
 	});
 
 	it("a Save press followed by the close makes one version when nothing changed in between", async () => {
