@@ -51,7 +51,8 @@ import { POST as callbackRoute } from "./callback/[token]/+server";
 import { POST as sessionRoute } from "../conversation/[id]/euro-office/+server";
 import { GET as statusRoute } from "../conversation/[id]/euro-office/status/+server";
 import { POST as snapshotRoute } from "../conversation/[id]/euro-office/snapshot/+server";
-import { saveFromEditor, getLive } from "$lib/server/euroOffice/liveDocument";
+import { saveFromEditor, getLive, ensureLive } from "$lib/server/euroOffice/liveDocument";
+import { markAssistantEditing } from "$lib/server/euroOffice/liveDocumentStore";
 
 const SECRET = "t".repeat(48);
 const ENV = {
@@ -477,7 +478,9 @@ describe("session route (the page opening a file)", () => {
 interface StatusBody {
 	own: boolean;
 	shownOwn: boolean;
-	update: { messageId: string; files?: Array<{ name: string }> } | null;
+	update: { messageId: string; files?: Array<{ name: string; sha256?: string }> } | null;
+	updates?: Array<{ messageId: string; files?: Array<{ name: string; sha256?: string }> }>;
+	assistantEditing?: boolean;
 }
 
 describe("status route (where the file stands for an open editor)", () => {
@@ -562,6 +565,67 @@ describe("status route (where the file stands for an open editor)", () => {
 		expect(body.own).toBe(false);
 		expect(body.update?.messageId).toBe("m2");
 		expect(body.update?.files?.[0]?.name).toBe(NAME);
+	});
+
+	it("lists the assistant's live edit of this session, so the panel follows it while the editor stays open", async () => {
+		const key = documentKey(scope());
+		const live = await ensureLive({ conversationId, name: NAME, sha, messageId: "m1" });
+		expect(live.name).toBe(NAME);
+		// The user's typing is kept first ("Before the assistant's changes"), then the assistant's edit.
+		const before = await commitEditorSave({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			baseSha: sha,
+			sessionKey: key,
+			bytes: makeOffice("docx", "the user's typing"),
+			reason: "before_assistant",
+			label: "Before the assistant's changes",
+		});
+		expect(before.kind).toBe("stored");
+		const beforeSha = (before as { ref: { sha256: string } }).ref.sha256;
+		const assistant = await commitEditorSave({
+			conversationId,
+			messageId: "m2",
+			name: NAME,
+			baseSha: sha,
+			sessionKey: key,
+			bytes: makeOffice("docx", "the assistant, live"),
+			reason: "assistant",
+			tool: "doc_edit",
+			summary: "replace_text",
+		});
+		expect(assistant.kind).toBe("stored");
+		const after = (assistant as { ref: { sha256: string } }).ref.sha256;
+		// The editor (opened on the original) is not stale for it: it is in its session.
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{ $set: { workingSha: after, workingSession: key } }
+		);
+		const body = (await (await ask(owner.locals, query({ shown: sha }))).json()) as StatusBody;
+		expect(body.own).toBe(true);
+		expect(body.update?.messageId).toBe("m2");
+		expect(body.update?.files?.[0]?.sha256).toBe(after);
+		// Every version the panel may be missing, in order: a gap would make its "v3" read "v2".
+		expect(body.updates?.map((u) => u.files?.[0]?.sha256)).toEqual([beforeSha, after]);
+		// The panel then shows it; still the same session, so no reload.
+		const shown = (await (await ask(owner.locals, query({ shown: after }))).json()) as StatusBody;
+		expect(shown.shownOwn).toBe(true);
+	});
+
+	it("says the assistant is editing from the moment its live edit starts until a few seconds after", async () => {
+		await ensureLive({ conversationId, name: NAME, sha, messageId: "m1" });
+		let body = (await (await ask(owner.locals, query())).json()) as StatusBody;
+		expect(body.assistantEditing).toBe(false);
+		await markAssistantEditing(conversationId, NAME, 30_000);
+		body = (await (await ask(owner.locals, query())).json()) as StatusBody;
+		expect(body.assistantEditing).toBe(true);
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{ $set: { assistantEditingUntil: new Date(Date.now() - 1) } }
+		);
+		body = (await (await ask(owner.locals, query())).json()) as StatusBody;
+		expect(body.assistantEditing).toBe(false);
 	});
 
 	it("is for the owner only", async () => {

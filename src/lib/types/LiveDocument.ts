@@ -43,6 +43,11 @@ export interface LiveDocument {
 	}>;
 	/** A "Save a version" request waiting for the editor's save to arrive. */
 	pendingSnapshot?: { label?: string; at: Date };
+	/**
+	 * While the assistant is writing into the open document (the pane says so): set when its live
+	 * edit starts and shortly past its end, so a page that asks every few seconds sees it.
+	 */
+	assistantEditingUntil?: Date;
 	/** The working copy the assistant was last told about. */
 	newsSeenSha?: string;
 	updatedAt: Date;

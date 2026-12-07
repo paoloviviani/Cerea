@@ -17,7 +17,6 @@ import http from "node:http";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
-import { unzipSync, strFromU8 } from "fflate";
 import { createService } from "../src/server.mjs";
 import { makeLauncher } from "../src/browser.mjs";
 import { docx } from "./fixtures.mjs";
@@ -29,6 +28,29 @@ const SHOTS = process.env.SHOTS ?? "/tmp";
 const INTEG_PORT = Number(process.env.INTEG_PORT ?? 19290);
 const SERVICE_PORT = Number(process.env.SERVICE_PORT ?? 19291);
 const HOST_FOR_DS = process.env.HOST_FOR_DS ?? "172.17.0.1";
+// DOC=word (default) | cell | slide: which editor the user types in. For cell and slide, FILE is the
+// workbook or deck (a real one: see coeditor/test/fixtures.mjs for the Word file).
+const DOC = process.env.DOC ?? "word";
+const KIND = {
+	word: {
+		documentType: "word",
+		fileType: "docx",
+		frame: /documenteditor\/main/,
+		title: "report.docx",
+	},
+	cell: {
+		documentType: "cell",
+		fileType: "xlsx",
+		frame: /spreadsheeteditor\/main/,
+		title: "sheet.xlsx",
+	},
+	slide: {
+		documentType: "slide",
+		fileType: "pptx",
+		frame: /presentationeditor\/main/,
+		title: "deck.pptx",
+	},
+}[DOC];
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const b64 = (b) => Buffer.from(b).toString("base64url");
@@ -50,7 +72,7 @@ const say = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 const hostHtml = (conf) =>
 	`<!doctype html><html><head><style>html,body,#ph{margin:0;height:100%}</style><script src="${DS}/web-apps/apps/api/documents/api.js"></script></head><body><div id="ph"></div><script>var c=${JSON.stringify(conf)};c.events={onDocumentReady:function(){window.__ready=true}};new DocsAPI.DocEditor("ph",c);</script></body></html>`;
 const KEY = `real${Date.now()}`;
-let current = docx();
+let current = DOC === "word" ? docx() : fs.readFileSync(process.env.FILE);
 let saved = null;
 const integrator = http.createServer(async (req, res) => {
 	const u = new URL(req.url, "http://x");
@@ -99,13 +121,13 @@ await new Promise((r) => integrator.listen(INTEG_PORT, "0.0.0.0", r));
 
 const config = (user, extra = {}) => {
 	const c = {
-		documentType: "word",
+		documentType: KIND.documentType,
 		width: "100%",
 		height: "100%",
 		document: {
-			fileType: "docx",
+			fileType: KIND.fileType,
 			key: KEY,
-			title: "report.docx",
+			title: KIND.title,
 			url: `http://${HOST_FOR_DS}:${INTEG_PORT}/file`,
 			permissions: { edit: true, review: true, comment: true, download: true },
 		},
@@ -143,22 +165,28 @@ const api = (path, init = {}) =>
 	}).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-let failed = 0;
-const check = (name, ok, detail = "") => {
-	say(ok ? "PASS" : "FAIL", name, detail);
-	if (!ok) failed += 1;
-};
 try {
 	const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 	const page = await ctx.newPage();
 	await page.goto(`http://127.0.0.1:${INTEG_PORT}/user`);
 	await page.waitForFunction(() => window.__ready, null, { timeout: 90_000 });
 	await sleep(1500);
-	await page.mouse.click(700, 500);
-	await page.keyboard.press("Control+End");
-	await page.keyboard.press("Enter");
+	if (DOC === "word") {
+		await page.mouse.click(700, 500);
+		await page.keyboard.press("Control+End");
+		await page.keyboard.press("Enter");
+	} else {
+		// Where the user types: a cell (double click enters it) or the first text box of the first slide.
+		const [x, y] = (process.env.CLICK ?? (DOC === "cell" ? "420,330" : "720,380"))
+			.split(",")
+			.map(Number);
+		await page.mouse.click(x, y);
+		if (DOC === "cell") await page.mouse.dblclick(x, y);
+		else await page.mouse.dblclick(x, y);
+		await sleep(500);
+	}
 	// Where do the keys go? Log every keydown with the focused element, in the editor's own frame.
-	const frame = page.frames().find((f) => /documenteditor\/main/.test(f.url()));
+	const frame = page.frames().find((f) => KIND.frame.test(f.url()));
 	await frame.evaluate(() => {
 		window.__keys = [];
 		const log = (kind) => (e) =>
@@ -241,6 +269,29 @@ try {
 				}),
 			});
 			say("op", JSON.stringify(r.body));
+		} else if (step === "op-cell") {
+			const r = await api(`/v1/participants/${room}/ops`, {
+				method: "POST",
+				body: JSON.stringify({
+					ops: [{ op: "set_cell", cell: process.env.CELL ?? "F9", value: "assistant" }],
+				}),
+			});
+			say("op-cell", JSON.stringify(r.body));
+		} else if (step === "op-slide") {
+			const r = await api(`/v1/participants/${room}/ops`, {
+				method: "POST",
+				body: JSON.stringify({
+					ops: [
+						{
+							op: "set_slide_text",
+							slide: 1,
+							shape: Number(process.env.SHAPE ?? 2),
+							text: "Set by the assistant",
+						},
+					],
+				}),
+			});
+			say("op-slide", JSON.stringify(r.body));
 		} else if (step === "op-miss") {
 			const r = await api(`/v1/participants/${room}/ops`, {
 				method: "POST",
@@ -326,7 +377,13 @@ try {
 	await page.screenshot({ path: `${SHOTS}/typing-loss.png` });
 	await ctx.close();
 	await api(`/v1/participants/${room}`, { method: "DELETE" }).catch(() => {});
-	console.log(lost.length ? `LOST ${lost.length}` : "NOTHING LOST");
+	if (DOC === "word") console.log(lost.length ? `LOST ${lost.length}` : "NOTHING LOST");
+	// A cell or a slide's text is not in the live content until it is committed: count the keys the
+	// editor received against the text it took in (an input event per character).
+	else
+		console.log(
+			`KEYS ${downs.length} INPUTS ${inputs.length} DROPPED ${downs.length - inputs.length}`
+		);
 } finally {
 	await browser.close();
 	await service.stop();

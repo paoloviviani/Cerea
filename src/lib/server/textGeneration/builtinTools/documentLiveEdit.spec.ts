@@ -163,6 +163,9 @@ const TEXT = [
 	{ k: "t", rows: [["Region", "Sales"]] },
 ];
 const created: ObjectId[] = [];
+/** What the pane would be told while the participant's operations were being applied. */
+let editingDuringOps: Date | null | undefined;
+let liveIdForOps: ObjectId | null = null;
 
 beforeAll(async () => {
 	await ready;
@@ -185,6 +188,10 @@ beforeAll(async () => {
 		if (path === "/v1/participants" && req.method === "POST") return json(201, { editor: "word" });
 		if (path.endsWith("/ops")) {
 			const ops = (JSON.parse(raw) as { ops: unknown[] }).ops;
+			if (liveIdForOps)
+				editingDuringOps = (
+					await collections.liveDocuments.findOne({ conversationId: liveIdForOps })
+				)?.assistantEditingUntil;
 			// The assistant's change is in the user's editor from now on.
 			editor.ops += 1;
 			editor.bytes = makeOffice("docx", `after the assistant ${editor.ops}`);
@@ -365,6 +372,28 @@ describe("editing an open document", () => {
 		expect((await getLive(conversationId, NAME))?.workingSession).toBe(key);
 		// The engine never saw it, and the file card is on the call.
 		expect(vi.mocked(editDocument)).not.toHaveBeenCalled();
+	});
+
+	it("tells the pane the assistant is editing while the operations are applied, and for a few seconds after", async () => {
+		const { run, conversationId } = await setup();
+		liveIdForOps = conversationId;
+		editingDuringOps = undefined;
+		try {
+			await run("doc_edit", {
+				file: NAME,
+				operations: [{ op: "replace_text", find: "ten percent", replace: "eleven percent" }],
+			});
+		} finally {
+			liveIdForOps = null;
+		}
+		// While the editor was being changed: well ahead (the wait for a pause can be long).
+		expect(editingDuringOps).toBeInstanceOf(Date);
+		expect((editingDuringOps as Date).getTime() - Date.now()).toBeGreaterThan(20_000);
+		// After: a short tail, longer than a page's poll, so a page always sees it once.
+		const live = await getLive(conversationId, NAME);
+		const left = (live?.assistantEditingUntil as Date).getTime() - Date.now();
+		expect(left).toBeGreaterThan(0);
+		expect(left).toBeLessThanOrEqual(5000);
 	});
 
 	it("makes one version of a reply's live edits, until the user's own version comes between", async () => {

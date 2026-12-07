@@ -20,6 +20,30 @@ export async function getLive(
 	return collections.liveDocuments.findOne({ conversationId, name });
 }
 
+/** How long the pane keeps saying the assistant is editing: past a page's poll, so it is always seen. */
+export const ASSISTANT_EDITING_TAIL_MS = 5000;
+/** The most a live edit is expected to take (the wait for a pause in the user's typing is up to 8 s). */
+export const ASSISTANT_EDITING_MAX_MS = 60_000;
+
+/** Say the assistant is (or, with a short `ms`, just was) editing the open document. Never throws. */
+export async function markAssistantEditing(
+	conversationId: ObjectId,
+	name: string,
+	ms: number
+): Promise<void> {
+	try {
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name },
+			{ $set: { assistantEditingUntil: new Date(Date.now() + ms) } }
+		);
+	} catch {
+		// A hint only.
+	}
+}
+
+export const assistantEditingNow = (live: Pick<LiveDocument, "assistantEditingUntil"> | null) =>
+	!!live?.assistantEditingUntil && live.assistantEditingUntil.getTime() > Date.now();
+
 /** Make sure the live document exists, its working copy being the snapshot `sha` when new. */
 export async function ensureLive(options: {
 	conversationId: ObjectId;

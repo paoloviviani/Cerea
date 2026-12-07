@@ -18,6 +18,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { defineConfig, devices } from "playwright/test";
 import { MOCK_DOCUMENTS_PORT, MOCK_DOCUMENTS_SECRET } from "./tests/mock-documents.ts";
 import { MOCK_DS_ORIGIN, MOCK_DS_SECRET } from "./tests/mock-document-server.ts";
+import {
+	MOCK_COEDITOR_ORIGIN,
+	MOCK_COEDITOR_PORT,
+	MOCK_COEDITOR_TOKEN,
+} from "./tests/mock-coeditor.ts";
 import { MOCK_RENDERER_PORT } from "./tests/mock-renderer-port.ts";
 import {
 	MOCK_MANAGER_ORIGIN,
@@ -154,6 +159,17 @@ export default defineConfig({
 			stderr: "pipe",
 		},
 		{
+			// The co-editor service (the assistant as a participant in an open editor, ADR 0135), stood in
+			// by a table that edits the mock document server's session. Starts unhealthy: every other spec
+			// keeps the assistant editing the stored file.
+			command: `${NODE_TS} tests/mock-coeditor.ts`,
+			url: `http://127.0.0.1:${MOCK_COEDITOR_PORT}/__control/health`,
+			reuseExistingServer: !isCI,
+			timeout: 30_000,
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+		{
 			// The sandbox manager's hosted-machine routes (ADR 0130), stood in by a table: the Agents panel's
 			// cloud environments spec creates, stops, starts and deletes through the app's real API.
 			command: `${NODE_TS} tests/mock-sandbox-manager.ts`,
@@ -260,13 +276,14 @@ export default defineConfig({
 				CHAT_EURO_OFFICE_CALLBACK_URL: process.env.E2E_REAL_DS_URL
 					? `http://${process.env.E2E_REAL_DS_HOST ?? "172.17.0.1"}:${E2E_APP_PORT}`
 					: E2E_APP_URL,
-				// E2E_REAL_COEDITOR_URL (with E2E_REAL_COEDITOR_TOKEN_FILE): a co-editor service started by
-				// hand, for tests/office-editor-live-real.spec.ts. Empty otherwise: the assistant has no
-				// participant and edits stored files, as in every other spec.
-				CHAT_COEDITOR_URL: process.env.E2E_REAL_COEDITOR_URL ?? "",
+				// The co-editor service: E2E_REAL_COEDITOR_URL (with E2E_REAL_COEDITOR_TOKEN_FILE) is one
+				// started by hand, for tests/office-editor-live-real.spec.ts; otherwise the mock, which is
+				// down until tests/office-editor-live.spec.ts turns it on, so every other spec has the
+				// assistant edit the stored file.
+				CHAT_COEDITOR_URL: process.env.E2E_REAL_COEDITOR_URL ?? MOCK_COEDITOR_ORIGIN,
 				CHAT_COEDITOR_TOKEN: process.env.E2E_REAL_COEDITOR_TOKEN_FILE
 					? readFileSync(process.env.E2E_REAL_COEDITOR_TOKEN_FILE, "utf8").trim()
-					: "",
+					: MOCK_COEDITOR_TOKEN,
 				// The execute_code tool runs live in the sandbox specs.
 				CHAT_CODE_TOOL_ENABLED: "true",
 				// Scaled down together (production is 60000 / 90000 / 10000) so a reaper

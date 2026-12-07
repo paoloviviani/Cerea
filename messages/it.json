@@ -1653,6 +1653,7 @@
 	"chat.file_kind.word": "Word",
 	"chat.file_view.editor_changed_meanwhile": "L'assistente ha modificato questo file mentre lo modificavi. Le tue modifiche vengono salvate come nuova versione quando lo chiudi, e la versione dell'assistente viene conservata.",
 	"chat.file_view.editor_kept_both": "Questa versione contiene le tue modifiche, fatte mentre l'assistente modificava lo stesso file. La modifica dell'assistente è conservata nell'elenco delle versioni.",
+	"chat.file_view.editor_assistant_editing": "L'assistente Cerea sta modificando…",
 	"chat.file_view.editor_edit": "Modifica",
 	"chat.file_view.editor_reading": "Lettura",
 	"chat.file_view.editor_save_version": "Salva una versione",

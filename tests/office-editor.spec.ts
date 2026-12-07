@@ -128,7 +128,9 @@ async function serverUp(page: Page, request: APIRequestContext, seeded: Seeded, 
 				);
 				return res.status();
 			},
-			{ timeout: 30_000, intervals: [500, 1000] }
+			// The app remembers "up" for 30 s (health.ts), so noticing the server went down can take that
+			// long after the last check: wait longer than the memory, never exactly as long.
+			{ timeout: up ? 30_000 : 50_000, intervals: [500, 1000] }
 		)
 		.toBe(up ? 200 : 503);
 }
@@ -354,7 +356,7 @@ test("the assistant reads what the user typed in the open editor, and is told so
 	});
 
 	// The editor was asked, signed and without a cookie, to save what it held first...
-	const command = (await events(request)).find((e) => e.kind === "command");
+	const command = (await events(request)).find((e) => e.kind === "command" && e.c === "forcesave");
 	expect(command).toMatchObject({ c: "forcesave", verified: true, cookie: null });
 	// ...which moved the working copy only (reading is not an event: ADR 0135). The assistant's
 	// write then kept the user's words first, as a version of their own, and its edit is the next.

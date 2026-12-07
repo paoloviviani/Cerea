@@ -11,7 +11,7 @@ import {
 	recordedUpdateFor,
 } from "$lib/server/euroOffice/store";
 import { documentKey } from "$lib/server/euroOffice/tokens";
-import { getLive } from "$lib/server/euroOffice/liveDocumentStore";
+import { assistantEditingNow, getLive } from "$lib/server/euroOffice/liveDocumentStore";
 
 /**
  * Where a file stands relative to the editing session the page opened on `sha`.
@@ -47,12 +47,35 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 	const own = live
 		? live.workingSha === sha || live.workingSession === sessionKey
 		: isOwnSave(latest, sha, sessionKey);
-	// A save the panel may not list yet: the session's own, or one of an earlier editing session
-	// that came after the assistant's edit (both are the user's words, kept and shown).
-	const update =
-		latest && latest.sha256 !== sha && latest.tool === EDITOR_TOOL
-			? await recordedUpdateFor(conversationId, latest.sha256)
-			: null;
+	// The versions the panel may not list yet: this session's own saves, the assistant's live edits in
+	// this session (the panel follows them while the editor stays open), and the saves of an earlier
+	// editing session that came after the assistant's edit (both sides' words, kept and shown). All of
+	// them, in order, not only the newest: the panel numbers the versions it knows, so a gap would
+	// make "v3" read "v2".
+	const baseRow = await collections.codeExecutionOutputs.findOne(
+		{ conversationId, name, sha256: sha },
+		{ projection: { version: 1 } }
+	);
+	const unlisted = (
+		await collections.codeExecutionOutputs
+			.find(
+				{
+					conversationId,
+					name,
+					sha256: { $ne: sha },
+					...(typeof baseRow?.version === "number" ? { version: { $gt: baseRow.version } } : {}),
+					$or: [{ tool: EDITOR_TOOL }, { editorSession: sessionKey }],
+				},
+				{ projection: { sha256: 1 } }
+			)
+			.sort({ version: -1, createdAt: -1 })
+			.limit(20)
+			.toArray()
+	).reverse();
+	const updates = (
+		await Promise.all(unlisted.map((row) => recordedUpdateFor(conversationId, row.sha256)))
+	).filter((u): u is NonNullable<typeof u> => u !== null);
+	const update = updates.at(-1) ?? null;
 	const shownRow =
 		shown === sha
 			? null
@@ -68,5 +91,8 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 		own,
 		latest: latest ? { sha256: latest.sha256, size: latest.size } : null,
 		update,
+		updates,
+		/** The assistant is writing into the open document now (or did a moment ago): the pane says so. */
+		assistantEditing: assistantEditingNow(live),
 	});
 };

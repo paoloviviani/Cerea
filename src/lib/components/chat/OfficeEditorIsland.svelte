@@ -35,6 +35,12 @@
 	} from "$lib/utils/officeEditorPrefs";
 	import { loadEuroOfficeApi, type DocEditorHandle } from "./euroOffice/loadApi";
 
+	interface ListedVersion {
+		messageId: string;
+		runKey: string;
+		files: MessageCodeExecutionOutputsUpdate["files"];
+	}
+
 	interface Props {
 		conversationId: string;
 		/** The version the panel shows (the newest, or an older one opened read-only). */
@@ -70,6 +76,8 @@
 	let changedMeanwhile = $state(false);
 	// This version holds the user's changes made while the assistant was editing the same file.
 	let keptBoth = $state(false);
+	// The assistant is writing into the open document now: its cursor and name are in the editor.
+	let assistantEditing = $state(false);
 	/** The version the open session's document key stands for: the live document's working copy when it was ahead. */
 	let sessionSha = "";
 	// The page lost its sign-in while the editor was open: editing and saving go on, the page cannot tell.
@@ -78,6 +86,8 @@
 	// The version the editor was opened on, and the versions the panel has shown since (saves of its own).
 	let openedSha = "";
 	let dirty = false;
+	// Versions already handed to the panel (the poll answers with them again until the editor closes).
+	const listedKeys = new Set<string>();
 	let readyTimer: ReturnType<typeof setTimeout> | undefined;
 	let poll: ReturnType<typeof setInterval> | undefined;
 	// A big workbook takes a while to open; past this the preview takes over.
@@ -186,20 +196,25 @@
 			if (!res.ok || gone) return;
 			const body = (await res.json()) as {
 				shownOwn: boolean;
-				update: {
-					messageId: string;
-					runKey: string;
-					files: MessageCodeExecutionOutputsUpdate["files"];
-				} | null;
+				assistantEditing?: boolean;
+				update: ListedVersion | null;
+				/** Every version of this session the panel may not list yet, oldest first. */
+				updates?: ListedVersion[];
 			};
 			// The editor was reopened while this was in flight: the answer is about the one that went.
 			if (asked !== openedSha) return;
-			if (body.update) {
-				runFiles.add(body.update.messageId, {
+			assistantEditing = body.assistantEditing === true;
+			// All of the session's versions, oldest first: the panel numbers the ones it knows, so a
+			// version it missed (the user's own before the assistant's) would shift every number.
+			for (const listed of body.updates ?? (body.update ? [body.update] : [])) {
+				const once = `${listed.messageId}:${listed.runKey}`;
+				if (listedKeys.has(once)) continue;
+				listedKeys.add(once);
+				runFiles.add(listed.messageId, {
 					type: MessageUpdateType.CodeExecution,
 					subtype: MessageCodeExecutionUpdateType.Outputs,
-					runKey: body.update.runKey,
-					files: body.update.files,
+					runKey: listed.runKey,
+					files: listed.files,
 				});
 			}
 			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
@@ -426,6 +441,17 @@
 					{m["chat.file_view.editor_reading_first"]()}
 				</label>
 			{/if}
+		</div>
+	{/if}
+	{#if assistantEditing}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200"
+			role="status"
+			data-testid="office-editor-assistant-editing"
+		>
+			<span class="size-2 flex-none animate-pulse rounded-full bg-blue-600" aria-hidden="true"
+			></span>
+			{m["chat.file_view.editor_assistant_editing"]()}
 		</div>
 	{/if}
 	{#if changedMeanwhile}

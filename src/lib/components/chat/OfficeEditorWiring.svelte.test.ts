@@ -25,6 +25,7 @@ const opened: Opened[] = [];
 let sessions: Array<{ url: string; body: Record<string, unknown> }> = [];
 let sessionStatus = 200;
 let statusAnswer: "ok" | "signed-out" = "ok";
+let assistantEditing = false;
 let sessionKeptBoth = false;
 let destroyed = 0;
 
@@ -60,6 +61,7 @@ beforeEach(() => {
 	sessions = [];
 	sessionStatus = 200;
 	statusAnswer = "ok";
+	assistantEditing = false;
 	sessionKeptBoth = false;
 	destroyed = 0;
 	state.data = { euroOfficeEnabled: true };
@@ -103,7 +105,13 @@ beforeEach(() => {
 					return redirected;
 				}
 				return new Response(
-					JSON.stringify({ shownOwn: true, own: true, latest: null, update: null }),
+					JSON.stringify({
+						shownOwn: true,
+						own: true,
+						latest: null,
+						update: null,
+						assistantEditing,
+					}),
 					{ headers: { "Content-Type": "application/json" } }
 				);
 			}
@@ -293,6 +301,37 @@ describe("FileArtifactView with an Office editor connected", () => {
 		});
 		await expect.element(screen.getByTestId("office-editor-kept-both")).toBeVisible();
 	});
+
+	for (const phone of [false, true]) {
+		it(`says the assistant is editing while it writes into the open document, on a ${phone ? "phone" : "desktop"}`, async () => {
+			setPhone(phone);
+			const screen = render(FileArtifactView, {
+				version: VERSION,
+				conversationId: "c1",
+				editable: true,
+				ownFile: true,
+			});
+			await expect
+				.element(screen.getByTestId("office-editor"))
+				.toHaveAttribute("data-phase", "ready");
+			expect(
+				screen.baseElement.querySelector('[data-testid="office-editor-assistant-editing"]')
+			).toBeNull();
+			assistantEditing = true;
+			await expect
+				.element(screen.getByTestId("office-editor-assistant-editing"), { timeout: 10_000 })
+				.toHaveTextContent("Cerea assistant is editing");
+			// The editor itself is left alone: no reload, no close.
+			expect(destroyed).toBe(0);
+			assistantEditing = false;
+			await expect
+				.poll(
+					() => screen.baseElement.querySelector('[data-testid="office-editor-assistant-editing"]'),
+					{ timeout: 10_000 }
+				)
+				.toBeNull();
+		}, 30_000);
+	}
 
 	it("closes the editor when the pane goes away", async () => {
 		const screen = render(FileArtifactView, {

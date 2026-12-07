@@ -20,6 +20,11 @@ import {
 } from "$lib/server/documents/client";
 import { markCurrentVersion } from "$lib/server/execution/deliverables";
 import {
+	ASSISTANT_EDITING_MAX_MS,
+	ASSISTANT_EDITING_TAIL_MS,
+	markAssistantEditing,
+} from "$lib/server/euroOffice/liveDocumentStore";
+import {
 	readAheadForAssistant,
 	snapshotBeforeAssistant,
 	snapshotWorking,
@@ -671,6 +676,26 @@ function withSuffix(name: string, suffix: string): string {
  * lands: it is the same `storeDeliverable` path).
  */
 async function editLive(
+	ctx: BuiltinToolContext,
+	live: LiveHandle,
+	translated: Extract<ReturnType<typeof translateOperations>, { ok: true }>,
+	args: Record<string, unknown>,
+	canTrack: boolean,
+	turn: DocumentTurnState | undefined
+): Promise<BuiltinToolResult> {
+	// The pane says "Cerea assistant is editing" from here until a few seconds past the end.
+	const conversationId = ctx.conversationId;
+	if (conversationId)
+		await markAssistantEditing(conversationId, live.name, ASSISTANT_EDITING_MAX_MS);
+	try {
+		return await editLiveNow(ctx, live, translated, args, canTrack, turn);
+	} finally {
+		if (conversationId)
+			await markAssistantEditing(conversationId, live.name, ASSISTANT_EDITING_TAIL_MS);
+	}
+}
+
+async function editLiveNow(
 	ctx: BuiltinToolContext,
 	live: LiveHandle,
 	translated: Extract<ReturnType<typeof translateOperations>, { ok: true }>,
