@@ -50,6 +50,8 @@ import { GET as fileRoute } from "./file/[token]/+server";
 import { POST as callbackRoute } from "./callback/[token]/+server";
 import { POST as sessionRoute } from "../conversation/[id]/euro-office/+server";
 import { GET as statusRoute } from "../conversation/[id]/euro-office/status/+server";
+import { POST as snapshotRoute } from "../conversation/[id]/euro-office/snapshot/+server";
+import { saveFromEditor, getLive } from "$lib/server/euroOffice/liveDocument";
 
 const SECRET = "t".repeat(48);
 const ENV = {
@@ -565,5 +567,101 @@ describe("status route (where the file stands for an open editor)", () => {
 	it("is for the owner only", async () => {
 		expect(await status(() => ask(stranger.locals, query()))).toBe(404);
 		expect(await status(() => ask(owner.locals, { name: NAME, sha: "nope" }))).toBe(400);
+	});
+});
+
+describe("session route and the live document (ADR 0135)", () => {
+	it("opens the working copy when it is ahead, and says which version the session is on (sessionSha)", async () => {
+		healthy();
+		const first = (await (await sessionCall(owner.locals)).json()) as { sessionSha: string };
+		expect(first.sessionSha).toBe(sha);
+		// A forced save moves the working copy only: the next session opens that copy.
+		const edited = makeOffice("docx", "typed but not saved as a version");
+		const put = await saveFromEditor({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			linkSha: sha,
+			sessionKey: documentKey(scope()),
+			bytes: edited,
+			save: "working",
+		});
+		expect(put.kind).toBe("working");
+		const live = await getLive(conversationId, NAME);
+		expect(live?.workingSha).not.toBe(sha);
+		const again = (await (await sessionCall(owner.locals)).json()) as {
+			sessionSha: string;
+			mode: string;
+			config: { document: { key: string } };
+		};
+		expect(again.mode).toBe("edit");
+		expect(again.sessionSha).toBe(live?.workingSha);
+		expect(again.config.document.key).toBe(
+			documentKey({ ...scope(), sha: live?.workingSha as string })
+		);
+		// An older version stays read-only and on its own sha.
+		const old = (await (await sessionCall(owner.locals, { mode: "edit" })).json()) as {
+			sessionSha: string;
+		};
+		expect(old.sessionSha).toBe(live?.workingSha);
+	});
+});
+
+describe("snapshot route (Save a version)", () => {
+	const snap = (locals: App.Locals, over: Record<string, unknown> = {}) =>
+		snapshotRoute({
+			params: { id: conversationId.toString() },
+			locals,
+			request: new Request("http://x/", {
+				method: "POST",
+				body: JSON.stringify({ name: NAME, ...over }),
+			}),
+		} as never);
+
+	const noEditorOpen = () =>
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(JSON.stringify({ error: 1 })))
+		);
+
+	it("keeps the working copy as one named snapshot when no editor is open", async () => {
+		noEditorOpen();
+		await saveFromEditor({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			linkSha: sha,
+			sessionKey: documentKey(scope()),
+			bytes: makeOffice("docx", "worth keeping"),
+			save: "working",
+		});
+		const before = await collections.codeExecutionOutputs.countDocuments({
+			conversationId,
+			name: NAME,
+		});
+		const res = await snap(owner.locals, { label: "Before the budget" });
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { result: string }).result).toBe("saved");
+		const rows = await collections.codeExecutionOutputs
+			.find({ conversationId, name: NAME })
+			.sort({ version: 1 })
+			.toArray();
+		expect(rows.length).toBe(before + 1);
+		expect(JSON.stringify(rows[rows.length - 1])).toContain("Before the budget");
+		// Nothing changed since: asking again makes no second version.
+		const again = (await (await snap(owner.locals)).json()) as { result: string };
+		expect(again.result).toBe("unchanged");
+		expect(
+			await collections.codeExecutionOutputs.countDocuments({ conversationId, name: NAME })
+		).toBe(before + 1);
+	});
+
+	it("is for the owner only, and for Office files only", async () => {
+		noEditorOpen();
+		expect(await status(() => snap(stranger.locals))).toBe(404);
+		expect(await status(() => snap(owner.locals, { name: "a.txt" }))).toBe(400);
+		expect(await status(() => snap(owner.locals, { label: "x".repeat(200) }))).toBe(400);
+		delete process.env.CHAT_EURO_OFFICE_URL;
+		expect(await status(() => snap(owner.locals))).toBe(404);
 	});
 });
