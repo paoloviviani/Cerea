@@ -390,7 +390,7 @@ work.
 | Service                         | What it does                                            | Setting                                                                |
 | ------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `documents` (`cerea-documents`) | creates and edits Word, Excel, PowerPoint and PDF files | `CHAT_DOCUMENTS_URL`, `CHAT_DOCUMENTS_SECRET`; on with the chat        |
-| `gotenberg`                     | Office previews as PDF and the `convert_document` tool  | `CHAT_GOTENBERG_URL`; off until you run `./configure --office-preview` |
+| `gotenberg`                     | Office previews as PDF and the `convert_document` tool  | `CHAT_GOTENBERG_URL`; on in the `team` and `enterprise` presets; elsewhere off until you run `./configure --office-preview` |
 
 The settings are in [Configuration](configuration.md) and the kit's runbook
 ([the deploy kit](deploy-kit.md)) covers resources, the secret and upgrading
@@ -417,8 +417,9 @@ limits above are its defaults; the service's own settings (all prefixed
 
 ### Office previews (Gotenberg, the `office` profile)
 
-Run `./configure --office-preview && docker compose up -d` in the kit
-(`--no-office-preview` removes it). Previews are made the first time a file is
+The `team` and `enterprise` presets include it (a 2.43 GB image); an existing
+deployment keeps its profiles until you run `./configure --office-preview && docker compose up -d` in the kit.
+(`--no-office-preview` removes it.) Previews are made the first time a file is
 opened, except for files the assistant made, which are converted when they are
 saved. A preview is kept in the chat's file store under the hash of the file and
 a converter version, so identical files share one preview, an edited file gets
