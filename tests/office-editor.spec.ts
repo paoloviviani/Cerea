@@ -469,3 +469,45 @@ test("the choice of the full editor is asked of the server and remembered", asyn
 		layout: "full",
 	});
 });
+
+test("the text view opens the reflowed phone editor in the desktop pane, and is remembered", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+}) => {
+	const seeded = await seedChat(db, seedConversation);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.emulateMedia({ colorScheme: "light" });
+	await serverUp(page, request, seeded);
+	await openFile(page, seeded);
+	const editor = panel(page).getByTestId("stub-editor");
+	await expect(editor).toHaveAttribute("data-type", "desktop", { timeout: 30_000 });
+	// Offered beside Compact and Full, also while reading.
+	await expect(panel(page).getByTestId("office-editor-layout-compact")).toBeVisible();
+	await expect(panel(page).getByTestId("office-editor-layout-full")).toBeVisible();
+	await panel(page).getByTestId("office-editor-layout-text").click();
+	await expect(editor).toHaveAttribute("data-type", "mobile", { timeout: 30_000 });
+	// The reflowed view has its own pencil: no Edit button of ours.
+	await expect(panel(page).getByTestId("office-editor-edit")).toHaveCount(0);
+	await expect(panel(page).getByTestId("office-editor-layout-text")).toHaveAttribute(
+		"aria-pressed",
+		"true"
+	);
+	// A reload: the pane opens straight into the text view.
+	await page.reload();
+	await waitForHydration(page);
+	await page.getByRole("button", { name: "Open files panel" }).click();
+	await page
+		.getByLabel("Files panel", { exact: true })
+		.getByRole("button", { name: `Open ${NAME} in panel` })
+		.click();
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile", {
+		timeout: 30_000,
+	});
+	// Back to Compact: the desktop editor again.
+	await panel(page).getByTestId("office-editor-layout-compact").click();
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "desktop", {
+		timeout: 30_000,
+	});
+});

@@ -26,6 +26,12 @@ describe("office editor preferences", () => {
 		expect(loadOfficeEditorPrefs("u2", store)).toEqual(DEFAULT_OFFICE_EDITOR_PREFS);
 	});
 
+	it("remember the text view", () => {
+		const store = memory();
+		saveOfficeEditorPrefs("u1", { readingFirst: true, layout: "text" }, store);
+		expect(loadOfficeEditorPrefs("u1", store).layout).toBe("text");
+	});
+
 	it("survive garbage, a missing store and a store that throws", () => {
 		const store = memory();
 		store.setItem("cerea.officeEditor.u1", "{not json");

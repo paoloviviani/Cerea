@@ -15,7 +15,9 @@ assistant still edits files as before). Administrators: [Setting up the Office e
   reading first" to open straight into editing.
 - **Compact or full.** While editing you choose **Compact** (the tabs in one row, the toolbar behind them, no
   rulers, no side panel: the most room for the page in a narrow pane) or **Full** (the whole editor). Both
-  choices are remembered, per user, in this browser.
+  choices are remembered, per user, in this browser. **Text view**, next to them, opens the file in the editor
+  server's reflowed reading view (the one a phone gets) inside the pane: easy to read, with its own pencil to
+  start editing. It is remembered too, and **Compact** or **Full** goes back.
 - **Only your own chats.** The editor opens for files in chats you own. A link someone shared with you, or a
   chat you can only read, shows the preview.
 - **Your changes are saved as you type, and kept as a version** (see below). Nothing is lost if you close the
