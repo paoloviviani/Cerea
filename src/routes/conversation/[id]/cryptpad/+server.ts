@@ -17,7 +17,7 @@ const body = z.object({
 
 const DOCUMENT_TYPE = { docx: "doc", xlsx: "sheet", pptx: "presentation" } as const;
 /** Seconds between CryptPad's autosaves to Cerea (it saves only when something changed). */
-export const AUTOSAVE_SECONDS = 5;
+const AUTOSAVE_SECONDS = 5;
 
 /**
  * What the page needs to open one file in CryptPad: the script URL, the collaborative session key
