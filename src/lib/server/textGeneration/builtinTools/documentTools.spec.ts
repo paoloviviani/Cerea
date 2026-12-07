@@ -17,6 +17,9 @@ const db = vi.hoisted(() => ({
 vi.mock("$lib/server/database", () => ({
 	collections: {
 		conversations: { findOne: vi.fn(async () => db.conversation) },
+		// No live document: the files here have no editor session (ADR 0135).
+		liveDocuments: { findOne: vi.fn(async () => null) },
+		users: { findOne: vi.fn(async () => (db.userName ? { name: db.userName } : null)) },
 		codeExecutionOutputs: {
 			updateOne: vi.fn(async () => ({})),
 			find: (query: { name: string; conversationId?: unknown }) => {

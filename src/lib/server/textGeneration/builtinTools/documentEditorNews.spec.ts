@@ -22,6 +22,7 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { commitEditorSave } from "$lib/server/euroOffice/store";
+import { saveFromEditor } from "$lib/server/euroOffice/liveDocument";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 
@@ -117,7 +118,7 @@ async function setup() {
 		name: NAME,
 		sha: base.ref.sha256,
 	});
-	const userSaves = (text: string, reason: "closed" | "saved" | "assistant" = "closed") =>
+	const userSaves = (text: string, reason: "closed" | "saved" | "before_assistant" = "closed") =>
 		commitEditorSave({
 			conversationId,
 			messageId: "m1",
@@ -206,7 +207,7 @@ describe("the document tools say plainly that the user edited the file", () => {
 	});
 
 	it("saves the open editor first, so the read sees what the user typed", async () => {
-		const { run, userSaves, sessionKey } = await setup();
+		const { run, sessionKey, conversationId, baseSha } = await setup();
 		process.env.CHAT_EURO_OFFICE_URL = "https://office.test/ds";
 		process.env.CHAT_EURO_OFFICE_JWT_SECRET = "x".repeat(48);
 		process.env.CHAT_EURO_OFFICE_INTERNAL_URL = "http://ds.internal";
@@ -217,14 +218,29 @@ describe("the document tools say plainly that the user edited the file", () => {
 			vi.fn(async (_url: string, init: RequestInit) => {
 				asked.push((JSON.parse(String(init.body)) as { key: string }).key);
 				// The editor reports the forced save a moment later.
-				setTimeout(() => void userSaves("typed and not saved yet", "assistant"), 100);
+				setTimeout(
+					() =>
+						void saveFromEditor({
+							conversationId,
+							messageId: "m1",
+							name: NAME,
+							linkSha: baseSha,
+							sessionKey,
+							bytes: makeOffice("docx", "typed and not saved yet"),
+							save: "working",
+						}),
+					100
+				);
 				return new Response(JSON.stringify({ error: 0 }));
 			})
 		);
 		const out = body(await run("doc_outline", { file: NAME }));
 		expect(asked).toContain(sessionKey);
 		expect(out.user_edit).toContain("edited this document");
-		expect(out.file_version).toBe(2);
+		// The forced save moved the working copy only: it is read, but it is not a version.
+		expect(
+			await collections.codeExecutionOutputs.countDocuments({ conversationId, name: NAME })
+		).toBe(1);
 	});
 });
 
