@@ -42,7 +42,12 @@ new key, as the server requires. Rows the session saves carry `tool: "office_edi
 3. **Ordering with the assistant.** If the newest version is neither the session's base nor one of the
    session's own saves (the assistant wrote one meanwhile), the save is stored as the newest version and records
    `supersededVersion`/`supersededSha256`; the assistant's version stays in the list, the summary says "started
-   from version N (version M was made meanwhile and is kept)". Usually there is no conflict at all: a `doc_*`
+   from version N (version M was made meanwhile and is kept)". It is recorded on the assistant's message (not the
+   one the editor was opened from), so the panel lists it after the assistant's version; the status route hands
+   its `update` (with that message id) to a page whose editor is on the assistant's version, which then reopens on
+   it; the session route says `keptBoth` for it and the pane says the assistant's edit is kept. Seen on the real
+   server: the user typed and the assistant edited in the same second (the editor had not yet told its server), v3
+   assistant, v4 the user's, the editor ended on v4. Usually there is no conflict at all: a `doc_*`
    call first asks the editor to save (rule 1c), so the assistant's edit is built on the user's text, the editor
    reloads onto it (nothing unsaved) and the old session closes with the same content as its last save: rule 1
    drops it, so the close never shadows the assistant's version. A conflict needs the user to type after the
@@ -72,13 +77,20 @@ and, for a conflicting save, which version it does not contain). Told once per v
 
 ## Failure modes (decided)
 
-- **Server down or unhealthy:** the session route answers 503 and the page shows the preview with one line;
-  the log says so once a minute. The editor failing to open within 60 s does the same.
-- **Server restarted during a session:** the editor reconnects on its own when the server keeps its state (the
-  kit keeps its database in a volume); otherwise its unsaved changes are lost with it.
-- **Signed out while editing:** editing and saves go on (no cookie is involved); the page stops polling and says
-  so. A session open longer than 24 h can no longer save (the callback link expired): reopen.
-- **Two windows of the owner:** one session, co-editing. **Another user:** not the owner, so the preview; the
+- **Server down or unhealthy:** the layout's `euroOfficeEnabled` is `editorLooksUp()`: configured and not
+  known to be down, from a cached probe (30 s up, 5 s down, refreshed in the background, never waited for), so
+  while it is down pages show the plain preview at once. The first open after it went down gets a 503 from the
+  session route and shows the preview with one line; the log says so once a minute. The editor failing to open
+  within 60 s does the same.
+- **Server restarted during a session** (tried on the real server): the editor says "Connection is lost", then
+  "Connection is restored" about a minute later, the typed text is still there and the close saves it as a version.
+  The kit keeps the server's database in a volume.
+- **Signed out while editing** (tried on the real server: cookies cleared mid-session): editing and saves go on
+  (no cookie is involved) and the close saved the typed text as a version; the page notices a status answer that is
+  a redirect or not JSON, stops polling and says so. A session open longer than 24 h can no longer save (the
+  callback link expired): reopen.
+- **Two windows of the owner:** one session (same document key), the editor's own co-editing. Not tried on the
+  real server. **Another user:** not the owner, so the preview; the
   editor is never offered on a shared link.
 - **Several chat replicas:** nothing is kept in process except rate counters; sessions are found from the
   files' own records.

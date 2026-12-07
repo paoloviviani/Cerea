@@ -223,7 +223,7 @@ export function createMockDocumentServer(): { server: Server } {
 						callbackUrl: config.editorConfig.callbackUrl,
 						text: "",
 						dirty: false,
-						config,
+						config: config as unknown as Record<string, unknown>,
 					});
 					return send(200, { ok: true });
 				}

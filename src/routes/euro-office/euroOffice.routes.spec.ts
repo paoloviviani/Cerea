@@ -246,7 +246,7 @@ describe("through the real hook", () => {
 	it("answers the server's routes without a session: none looked up, no cookie set, no sign-in asked for", async () => {
 		const token = await mintLink("eo-file", scope());
 		const jwt = await signJwt({}, SECRET);
-		const call = (routeId: string) =>
+		const call = (routeId: "/euro-office/file/[token]" | "/healthcheck") =>
 			testRequest(fileRoute as unknown as Parameters<typeof testRequest>[0], {
 				path: `/euro-office/file/${token}`,
 				params: { token },
@@ -260,7 +260,7 @@ describe("through the real hook", () => {
 		expect(res.headers.get("cache-control")).toBe("no-store");
 		expect(sessionLookups.count).toBe(0);
 		// Any other route does look the session up: the check above would otherwise prove nothing.
-		await call("/some/other/route");
+		await call("/healthcheck");
 		expect(sessionLookups.count).toBeGreaterThan(0);
 	});
 });

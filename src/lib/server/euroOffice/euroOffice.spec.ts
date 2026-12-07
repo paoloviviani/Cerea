@@ -34,6 +34,7 @@ import {
 	versionFromDiscovery,
 } from "./health";
 import { isDocumentServerRoute, loggablePath } from "./hook";
+import { safeRequestFields } from "$lib/server/hooks/safeLogFields";
 import { makeOffice } from "./testOoxml";
 
 const SECRET = "s".repeat(48);
@@ -468,6 +469,30 @@ describe("is the server up", () => {
 });
 
 describe("no session on the server's routes", () => {
+	it("logs the route, never the signed token, in the fields a request is logged with", () => {
+		const token = "eyJhbGciOiJIUzI1NiJ9.payload.signature";
+		const fields = safeRequestFields({
+			locals: {},
+			route: { id: "/euro-office/callback/[token]" },
+			url: new URL(`http://x/chat/euro-office/callback/${token}`),
+			params: { token },
+		} as never);
+		expect(JSON.stringify(fields)).not.toContain(token);
+		expect(fields).toMatchObject({
+			url: "/euro-office/callback/[token]",
+			routeId: "/euro-office/callback/[token]",
+		});
+		expect(fields.params).toBeUndefined();
+		// Every other route keeps its path and params.
+		const other = safeRequestFields({
+			locals: {},
+			route: { id: "/conversation/[id]" },
+			url: new URL("http://x/chat/conversation/1"),
+			params: { id: "1" },
+		} as never);
+		expect(other).toMatchObject({ url: "/chat/conversation/1", params: { id: "1" } });
+	});
+
 	it("knows its two routes and logs the route instead of the signed path", () => {
 		expect(isDocumentServerRoute("/euro-office/file/[token]")).toBe(true);
 		expect(isDocumentServerRoute("/euro-office/callback/[token]")).toBe(true);
