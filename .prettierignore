@@ -45,3 +45,6 @@ agent/internal/browserrt/cerea-browser.mjs
 desktop/dist/
 desktop/release/
 desktop/resources/
+
+# Vendored upstream plugin helper
+coeditor/src/plugin/plugins.js

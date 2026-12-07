@@ -21,3 +21,7 @@ agent/internal/browserrt
 
 # The desktop app is linted by its own `npm run lint` (prettier and tsc), like the browser runtime.
 desktop
+
+# The co-editor service is plain Node plus an editor plugin (globals Asc and Api); the vendored plugins.js is upstream.
+coeditor/src/plugin
+coeditor/node_modules

@@ -171,7 +171,13 @@ export async function pointWorkingAtSnapshot(
 export async function addSession(
 	conversationId: ObjectId,
 	name: string,
-	session: { key: string; baseSha: string }
+	session: {
+		key: string;
+		baseSha: string;
+		sha?: string;
+		messageId?: string;
+		userId?: ObjectId;
+	}
 ): Promise<void> {
 	const live = await getLive(conversationId, name);
 	if (!live) return;

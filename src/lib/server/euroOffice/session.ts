@@ -67,6 +67,11 @@ export async function buildEditorSession(options: {
 	dark?: boolean;
 	user: { id: string; name: string };
 	title?: string;
+	/**
+	 * The assistant's participant (ADR 0135 §2): its browser loads the editor from the server's
+	 * internal address and starts the plugin the co-editor service hosts.
+	 */
+	participant?: { pluginConfigUrl: string; pluginGuid: string };
 }): Promise<EditorSession | null> {
 	const cfg = euroOfficeConfig();
 	const ext = officeExtension(options.scope.name);
@@ -102,6 +107,17 @@ export async function buildEditorSession(options: {
 			lang: options.lang,
 			callbackUrl: `${cfg.callbackBase}/euro-office/callback/${callbackToken}`,
 			user: { id: options.user.id, name: options.user.name },
+			// Fast co-editing is the only mode in which a second participant's edits show at once (the
+			// spike: strict shows nothing until a save). Nobody switches it, so every session of a key is fast.
+			coEditing: { mode: "fast", change: false },
+			...(options.participant
+				? {
+						plugins: {
+							autostart: [options.participant.pluginGuid],
+							pluginsData: [options.participant.pluginConfigUrl],
+						},
+					}
+				: {}),
 			customization: {
 				// The editor saves into its own session as the user types (`autosave`); its Save button is
 				// an explicit "keep this as a version" (`forcesave`): see `commitEditorSave`.
@@ -119,7 +135,7 @@ export async function buildEditorSession(options: {
 	};
 	const token = await signJwt(config, cfg.secret, { expiresInSeconds: 24 * 60 * 60 });
 	return {
-		apiUrl: `${cfg.publicUrl}/web-apps/apps/api/documents/api.js`,
+		apiUrl: `${options.participant ? cfg.internalUrl : cfg.publicUrl}/web-apps/apps/api/documents/api.js`,
 		config: { ...config, token },
 		key,
 	};

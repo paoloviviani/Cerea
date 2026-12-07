@@ -8,6 +8,7 @@ import { callerAllowed, linkAllowed } from "./rateLimit";
 import { removeSession, saveFromEditor, type EditorSaveKind } from "./liveDocument";
 import { getLive } from "./liveDocumentStore";
 import { documentKey, readLink } from "./tokens";
+import { onEditorUsers, stopParticipant } from "./participant";
 
 /** The server's report is a few hundred bytes; anything larger is not one. */
 export const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
@@ -129,11 +130,14 @@ export async function handleDocumentServerCallback(input: {
 	// 4 (closed without changes) ends the session without a save.
 	if (status === 4) {
 		await removeSession(conversationId, scope.name, key).catch(() => undefined);
+		await stopParticipant(key);
 		return ok;
 	}
 	const pending = (await getLive(conversationId, scope.name).catch(() => null))?.pendingSnapshot;
 	const save = saveOf(status, verified, pending?.label);
-	// 1 (someone connected): nothing to keep.
+	// 1 (someone connected or left): nothing to keep; but when only the assistant is left, the
+	// user's last editor has closed and the assistant must leave too, or no closing save comes.
+	if (status === 1) await onEditorUsers(key, verified.users);
 	if (!save) return ok;
 
 	const url = typeof verified.url === "string" ? toServerUrl(verified.url, cfg) : null;
@@ -173,7 +177,10 @@ export async function handleDocumentServerCallback(input: {
 			return refuse(422);
 		}
 		// The last session closed: it is no longer open (a new key is made for the next editor).
-		if (status === 2) await removeSession(conversationId, scope.name, key).catch(() => undefined);
+		if (status === 2) {
+			await removeSession(conversationId, scope.name, key).catch(() => undefined);
+			await stopParticipant(key);
+		}
 		return ok;
 	} catch (err) {
 		logger.error(

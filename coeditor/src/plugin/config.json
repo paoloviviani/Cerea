@@ -1,0 +1,23 @@
+{
+	"name": "Cerea assistant",
+	"nameLocale": { "en": "Cerea assistant" },
+	"guid": "asc.{CEREA-0000-0000-0000-000000000001}",
+	"version": "1.0.0",
+	"variations": [
+		{
+			"description": "Applies the assistant's edits",
+			"url": "index.html",
+			"icons": ["icon.png"],
+			"isViewer": false,
+			"EditorsSupport": ["word", "cell", "slide"],
+			"isVisual": false,
+			"isModal": false,
+			"isInsideMode": false,
+			"initDataType": "none",
+			"initData": "",
+			"isUpdateOleOnResize": false,
+			"buttons": []
+		}
+	],
+	"isSystem": true
+}

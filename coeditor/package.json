@@ -1,0 +1,19 @@
+{
+	"name": "cerea-coeditor",
+	"version": "0.1.0",
+	"private": true,
+	"description": "The assistant's participant in a Euro-Office document (ADR 0135): a headless browser that joins the document as \"Cerea assistant\" and applies typed edits.",
+	"license": "Apache-2.0",
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"start": "node src/main.mjs",
+		"test": "node --test --test-concurrency=1 test/*.test.mjs"
+	},
+	"dependencies": {
+		"playwright-core": "1.65.2",
+		"ws": "8.21.1"
+	}
+}

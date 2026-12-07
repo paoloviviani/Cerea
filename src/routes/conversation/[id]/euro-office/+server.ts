@@ -107,6 +107,9 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		await addSession(conversationId, name, {
 			key: documentKey({ cid: conversationId.toString(), name, sha: openSha }),
 			baseSha: liveNow?.baseSha ?? newest ?? sha256,
+			sha: openSha,
+			messageId,
+			...(user ? { userId: user._id } : {}),
 		});
 	}
 	// A version made while the assistant was editing the same file (it leaves the assistant's behind).

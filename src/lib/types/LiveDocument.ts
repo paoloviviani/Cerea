@@ -32,7 +32,15 @@ export interface LiveDocument {
 	/** The message that holds the file (where a snapshot is recorded). */
 	messageId?: string;
 	/** Editor sessions opened for editing and not closed yet, with the snapshot each opened on. */
-	sessions: Array<{ key: string; baseSha: string; openedAt: Date }>;
+	sessions: Array<{
+		key: string;
+		baseSha: string;
+		openedAt: Date;
+		/** What the assistant's participant needs to join the same session (ADR 0135 §2). */
+		sha?: string;
+		messageId?: string;
+		userId?: User["_id"];
+	}>;
 	/** A "Save a version" request waiting for the editor's save to arrive. */
 	pendingSnapshot?: { label?: string; at: Date };
 	/** The working copy the assistant was last told about. */
