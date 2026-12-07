@@ -505,7 +505,8 @@ the gateway's `context_window`, read in `models.ts`.
 talk to the `documents/` service (`CHAT_DOCUMENTS_URL`). `doc_edit`'s operations
 are generated from the service's `/v1/capabilities`; `documentsContract.spec.ts`
 guards the fixture. Edits store a new version under the source's name; the
-original is never touched.
+original is never touched. Word edits are direct by default; `track_changes`
+(tracked changes by "Cerea assistant") only when the user asks for suggestions.
 
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 

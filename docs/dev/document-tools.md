@@ -123,6 +123,29 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   skill's rule: when `doc_edit` is offered a form is filled only through it; the sandbox helper is the last,
   labelled section (`officeSkills.spec.ts` pins it). Fixtures are built in `documents/tests/pdf_fixtures.py`.
 
+- Word tracked changes and comments (C261, ADR 0135). **Direct editing is the default.** `doc_edit` takes
+  `track_changes` (boolean, offered when a format reports `track_changes`); its description and the shared
+  preprompt (`reviewNote` in `documentTools.ts`, built from the operations the service lists) tell the model to set
+  it only when the user asks for suggestions, tracked changes, a redline or a review, or to see what it changed,
+  and never otherwise. The chat sends `author: "Cerea assistant"` (`ASSISTANT_AUTHOR`, also the service's own
+  default) whenever it tracks: the model cannot pick an author and the user's name is not used (the author is the
+  name the Euro-Office plugin channel of ADR 0135 will use too, so both look the same to the user). A tracked
+  call on a file that is not `.docx`/`.docm`/`.dotx`/`.dotm` is refused in the tool before the service is called
+  (the service refuses too, for Excel, PowerPoint and PDF: `NO_TRACKING` in `errors.py`). Operations come from
+  the capabilities as usual: `add_comment` (paragraph or table cell, optional exact `find`) and
+  `accept_tracked_changes` / `reject_tracked_changes` (one author's revisions, default the assistant's) need no
+  chat change; the preprompt names them only when listed. `verifySummary` passes `written` (revisions and comments
+  this edit wrote), `tracked`, `tracked_by_author` and `comments` to the model. How the engine writes each
+  operation (runs split with their properties kept on both sides, a deletion inside another author's insertion
+  splits it, ids unique across revisions, comments and bookmarks, comments.xml created when absent, what is out of
+  scope: `replace_image` and formatting revisions) is in `documents/README.md`, "Tracked changes and comments".
+  The Word skill carries the same rule. Tests: `documents/tests/test_word_tracked.py` (structure, run splitting,
+  foreign revisions kept, accept and reject against an independent reading of the XML), the tool's spec, and
+  `tests/chat-doc-edit.spec.ts` (the mock documents service answers a tracked request with `verify.written`).
+  Round trips done by hand for the PR: LibreOffice (Gotenberg's image, uno `AcceptAllTrackedChanges` /
+  `RejectAllTrackedChanges`) and Euro-Office v9.3.8 read the revisions, name "Cerea assistant", and accept and
+  reject them to the intended text.
+
 - `look_doc` (Cerea #38): `builtinTools/lookDocTool.ts`. The model sees pages or slides of a Word, Excel,
   PowerPoint or PDF file in the conversation (at most 6 per call, 1-based numbers or ranges, `parsePages`).
   An Office file goes to PDF through the preview cache (`getOrCreatePreview`, owner `att:`/`out:` as the preview

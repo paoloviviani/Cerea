@@ -60,7 +60,8 @@ describe("the service's contract reaches the edit tool", () => {
 	});
 
 	it("keeps the tool description within its budget", () => {
-		expect(text.length).toBeLessThan(3_000);
+		// 3,000 before the Word review operations (add_comment, accept/reject_tracked_changes) joined the list
+		expect(text.length).toBeLessThan(3_300);
 	});
 
 	it("does not offer deferred operations", () => {

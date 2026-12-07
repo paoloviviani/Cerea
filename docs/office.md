@@ -51,8 +51,8 @@ downloads anything for a document. Only PNG, JPEG and GIF work.
 
 An edit can replace text, fill placeholders, set cells and formulas, change
 table cells, add or swap pictures, and reorder, copy or delete slides. Word
-edits can be tracked changes, under your name unless you say another. The
-result lists what changed.
+edits can also be tracked changes, if you ask for them (see "Suggested edits
+and comments"). The result lists what changed.
 
 - All the changes in one request apply, or none do.
 - Only the parts you named change. Everything else stays exactly as it was.
@@ -76,6 +76,42 @@ result lists what changed.
   attached and what was made since, by the document tools or by code) is in the
   sandbox at `/mnt/data/<name>` as its latest version; earlier versions are not
   mounted there.
+
+### Suggested edits and comments
+
+By default the assistant edits a Word file **directly**: the new version has
+the change in it. To review changes instead, ask for them: "suggest
+changes", "show them as tracked changes", "give me a redline", "show me what
+you changed". The new version then holds **tracked changes credited to
+"Cerea assistant"**, so you can tell them from yours and from a colleague's:
+replaced, inserted and deleted text, new or removed paragraphs, table cells
+and rows, in the body, headers and footers. The text around a change keeps its
+formatting, and tracked changes and comments already in the file stay as they
+were.
+
+- **Comments.** Ask for comments ("comment on the payment terms", "leave
+  notes in the margin") and the assistant adds comments by "Cerea assistant"
+  on a paragraph, on a stretch of text in it, or on a table cell. A comment
+  does not change the text.
+- **Accepting and rejecting.** Open the new version and review the changes in
+  the editor you use:
+  - **Word:** Review, then Accept or Reject on each change, or the arrow under
+    Accept or Reject for all changes in the document. Filter by reviewer to
+    find the assistant's.
+  - **LibreOffice Writer:** Edit, Track Changes, Manage (Accept or Reject
+    one change, Accept All, Reject All).
+  - **Euro-Office and other ONLYOFFICE-based editors:** click a change to see
+    who made it, then the tick (accept) or the cross (reject) on its balloon,
+    or Accept all changes and Reject all changes in the Review changes menus.
+
+  Or tell the assistant: "accept your changes" or "reject your changes"
+  makes a new version with all of the assistant's changes accepted or rejected,
+  and leaves other people's untouched.
+
+- **Only Word.** Excel, PowerPoint and PDF files have no tracked changes that
+  other programs show, so the assistant edits them directly and tells you what
+  it changed. Swapping a picture cannot be tracked either; ask for it
+  directly. Changes to formatting alone (bold, a style) are not tracked.
 
 ### Charts
 
@@ -319,8 +355,8 @@ provides, or `CHAT_OCR_BASE_URL`.
 - **Editing a workbook:** you cannot insert or delete rows, or add charts to an
   existing workbook. New formulas have no value until the file is opened in
   Excel; numbers the assistant quotes come from your data, not from a formula.
-- **Editing a Word file:** comments, footnote text, content controls and fields
-  are not available.
+- **Editing a Word file:** footnote text, content controls and fields are
+  not available, and formatting changes are not tracked.
 - **Editing a PDF** is limited to filling its form or writing text onto its pages (see above): merging,
   splitting, rotating and similar work on an existing PDF is the `pdf-tools`
   skill, in the browser. A PDF may have up to 2,000 pages and 5,000 form fields.

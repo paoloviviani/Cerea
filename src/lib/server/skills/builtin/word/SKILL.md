@@ -46,11 +46,17 @@ service checks the spec before it builds anything and, if something is wrong, an
   placeholders); `doc_read` gives exact content with run formatting. Look before you edit.
 - `doc_edit` applies typed operations, all or none: replace text (across runs, keeping formatting), fill
   `{{placeholders}}`, set or insert or delete paragraphs, set table cells, add table rows, insert or replace images.
-  `track_changes` with an `author` records the edit as revisions the person can accept or reject: use it when they
-  say "suggest", "redline" or "track", and for contracts under review.
+  Edit the document **directly** unless the user asks otherwise. Only when they ask for suggestions, tracked
+  changes, a redline or a review, or to see what you changed, set `track_changes: true`: the edit is written as
+  revisions credited to "Cerea assistant" that they accept or reject in Word, LibreOffice or the editor (never for a
+  contract or any file just because it is formal). `add_comment` puts a comment by the same name on a paragraph, on
+  exact text in it (`find`) or on a table cell; use it when they ask for comments. When they tell you to accept or
+  reject what you suggested, use `accept_tracked_changes` or `reject_tracked_changes`. Excel, PowerPoint and PDF
+  files have no tracked changes: edit them directly and say what you changed. Picture swaps (`replace_image`) cannot
+  be tracked; say so and offer to edit directly.
 - An edit is saved as a new version under the same name; the original stays. Edit again by that name to build on it.
 - If an operation fails, the message names what exists (ids, styles); fix the call, do not work around it. Anything
-  an operation cannot do (comments, footnote text, content controls, fields) is said plainly to the person.
+  an operation cannot do (footnote text, content controls, fields, formatting changes as tracked changes) is said plainly to the person.
 - Never rebuild a whole document to change a part of it unless they asked for a redesign.
 
 ## Reporting
@@ -172,8 +178,9 @@ print(rep["changed"], "\n".join(rep["text_diff"]))
   headers and footers); `rep["unfilled"]` lists placeholders with no value and
   `rep["missing"]` keys that matched nothing. Mention both.
 - `track_changes=True, author="..."` on any edit writes real `w:ins` /
-  `w:del` revisions the reviewer accepts or rejects in Word. Use it when the
-  person says "suggest", "redline" or "track" and for contracts under review.
+  `w:del` revisions the reviewer accepts or rejects in Word. Use it only when
+  the person asks for suggestions, tracked changes or a redline; edit directly
+  otherwise.
 - Comments, styles, numbering, settings and every part you did not edit stay
   byte-identical; comment text is not searched.
 

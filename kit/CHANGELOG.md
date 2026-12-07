@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Word edits as tracked changes, comments and accept/reject, on request (C261).** The assistant still edits a Word file **directly** by default. When you ask for suggestions, tracked changes, a redline, or to see what it changed, `doc_edit` writes the edit as **tracked changes credited to "Cerea assistant"** (replaced, inserted and deleted text, new and removed paragraphs, table cells and rows, in the body, headers and footers), so you can accept or reject them in Word, LibreOffice or Euro-Office; text around a change keeps its formatting, and tracked changes and comments already in the file stay. New operations in the document service: `add_comment` (a comment by "Cerea assistant" on a paragraph, on exact text in it, or on a table cell) and `accept_tracked_changes` / `reject_tracked_changes` (resolve one author's changes, by default the assistant's, when you say "accept your changes"). The assistant's tracked author is always "Cerea assistant" (it no longer uses your name). Excel, PowerPoint and PDF have no tracked changes: the tool refuses with a message to relay, and swapping a picture (`replace_image`) cannot be tracked. The edit result reports how many revisions and comments it wrote. Rebuild the `cerea-documents` image to get it. No action needed on update.
+
 ## v0.77.0 — 2026-12-07
 
 Pins: Cerea `0.77.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

@@ -10,7 +10,7 @@ from typing import Any
 
 from . import ENGINE, excel, pdfops, powerpoint, word
 from .config import Limits
-from .errors import InvalidDocument, PatchError, UnsupportedFormat
+from .errors import NO_TRACKING, InvalidDocument, PatchError, UnsupportedFormat
 from .images import inspect_image
 from .images_ref import ImageSet, Img
 from .pkg import Pkg
@@ -134,6 +134,8 @@ def _edit(
     data: bytes, filename_format: str | None, body: dict[str, Any], raw_images: dict[str, bytes], limits: Limits
 ) -> tuple[dict[str, Any], bytes]:
     if _is_pdf(data, filename_format):
+        if body.get("track_changes"):
+            raise PatchError(NO_TRACKING)
         validate_edit("pdf", body, limits)
         return pdfops.edit(data, body, limits)
     pkg = Pkg(data, limits)
@@ -142,7 +144,7 @@ def _edit(
     validate_edit(fmt, body, limits)
     images = _images(raw_images, limits)
     engine = ENGINES[fmt]
-    ctx = engine.start(pkg, bool(body.get("track_changes")), body.get("author") or "Cerea", images)
+    ctx = engine.start(pkg, bool(body.get("track_changes")), body.get("author") or word.ASSISTANT_AUTHOR, images)
     applied: list[dict[str, Any]] = []
     for i, op in enumerate(body["operations"]):
         _schema, fn = engine.OPS[op["op"]]
@@ -164,6 +166,8 @@ def _edit(
     expected = set(pkg.changed)
     out_bytes = pkg.save()
     report, out = verify(orig, out_bytes, limits, engine, expected, fmt)
+    if "written" in finish:
+        report["written"] = finish.pop("written")
     return {
         "format": fmt,
         "engine": ENGINE,
