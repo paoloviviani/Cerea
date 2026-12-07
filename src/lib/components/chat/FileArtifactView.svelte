@@ -4,6 +4,7 @@
 	import { onDestroy } from "svelte";
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
+	import Skeleton from "$lib/components/skeleton/Skeleton.svelte";
 	import SlideImages from "./SlideImages.svelte";
 	import PdfViewer from "./PdfViewer.svelte";
 	import {
@@ -14,6 +15,12 @@
 	} from "$lib/utils/officePreview";
 	import CarbonDocument from "~icons/carbon/document";
 	import CarbonDownload from "~icons/carbon/download";
+	import DocxEditIsland from "./DocxEditIsland.svelte";
+	import EuroOfficeIsland from "./EuroOfficeIsland.svelte";
+	import CryptPadIsland from "./CryptPadIsland.svelte";
+	import { chooseOfficeViewer, type OfficeViewer } from "$lib/utils/officeViewer";
+	import { docxEdit } from "$lib/stores/docxEdit.svelte";
+	import Modal from "$lib/components/Modal.svelte";
 	import { renderDocxPreview } from "$lib/utils/docxPreview";
 	import type { FileArtifactVersion } from "$lib/utils/fileArtifacts";
 	import { readFileBytes, triggerBrowserDownload } from "$lib/utils/fileBytes";
@@ -43,9 +50,25 @@
 	interface Props {
 		version: FileArtifactVersion;
 		conversationId: string | undefined;
+		/**
+		 * The owner's own chat, on the file's newest version: a Word file then opens in the
+		 * editor. Anything else (a shared link, an older version) keeps the preview.
+		 */
+		editable?: boolean;
+		/** The owner's own chat, whichever version is shown: a connected Euro-Office editor opens it. */
+		ownFile?: boolean;
 	}
 
-	let { version, conversationId }: Props = $props();
+	let { version, conversationId, editable = false, ownFile = false }: Props = $props();
+
+	// Set when the editor could not load or open this file: the preview takes over.
+	let editorFailed = $state<string | null>(null);
+	// Same, for the connected Euro-Office editor.
+	let euroFailed = $state<string | null>(null);
+	// Same, for the connected CryptPad editor.
+	let cryptpadFailed = $state<string | null>(null);
+	// The bytes the editor opens, with the version they belong to (never a stale one).
+	let editBytes = $state<{ sha: string; bytes: Uint8Array } | null>(null);
 
 	const stored = $derived(version.uploaded !== false);
 	const downloadUrl = $derived(
@@ -62,6 +85,32 @@
 		previewPlan(version.name, { converter, stored: downloadUrl !== undefined })
 	);
 	const kind = $derived(plan.kind);
+	// Which viewer this file gets: one decision, in `chooseOfficeViewer`. A viewer that could not
+	// open this version falls back to the next, the preview last.
+	const viewer = $derived(
+		chooseOfficeViewer({
+			name: version.name,
+			cryptpad: page.data?.cryptpadEnabled === true,
+			euroOffice: page.data?.euroOfficeEnabled === true,
+			ownFile: ownFile && !!conversationId,
+			editable,
+			stored: downloadUrl !== undefined,
+			withinInPageLimit: version.size <= FILE_PREVIEW_MAX_BYTES,
+			failed: new Set<OfficeViewer>([
+				...(cryptpadFailed === version.sha256 ? (["cryptpad"] as const) : []),
+				...(euroFailed === version.sha256 ? (["euro-office"] as const) : []),
+				...(editorFailed === version.sha256 ? (["docx-editor"] as const) : []),
+			]),
+			// `?viewer=preview` (or `docx-editor`, `euro-office`) picks one, to compare them while this is a trial;
+			// `?docx=preview` is the earlier spelling of the first.
+			forced:
+				page.url.searchParams.get("viewer") ??
+				(page.url.searchParams.get("docx") === "preview" ? "preview" : null),
+		})
+	);
+	const useEditor = $derived(viewer === "docx-editor");
+	const useCryptpad = $derived(viewer === "cryptpad");
+	const useEuroOffice = $derived(viewer === "euro-office");
 	const baseName = $derived(fileBaseName(version.name));
 
 	type Payload =
@@ -106,6 +155,14 @@
 		const { kind: selected, fallback } = plan;
 		const ext = fileExtensionOf(name);
 		const here = available;
+		if (useEditor || useEuroOffice || useCryptpad) {
+			// The editor reads the bytes itself (below); no preview to make.
+			status = "idle";
+			payload = null;
+			error = null;
+			revokeObjectUrl();
+			return;
+		}
 		if (!here || selected === "none") {
 			status = "idle";
 			payload = null;
@@ -230,6 +287,28 @@
 		}
 	}
 
+	// The editor's own copy of the bytes, read when it is to be shown.
+	$effect(() => {
+		const url = downloadUrl;
+		const sha = version.sha256;
+		const name = version.name;
+		const size = version.size;
+		if (!useEditor) return;
+		let cancelled = false;
+		editBytes = null;
+		void readFileBytes({ file: { path: name, size }, sha256: sha, downloadUrl: url })
+			.then((data) => {
+				if (!cancelled)
+					editBytes = { sha, bytes: data instanceof Uint8Array ? data : new Uint8Array(data) };
+			})
+			.catch(() => {
+				if (!cancelled) editorFailed = sha;
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	const docxChannel = `file_${Math.random().toString(36).slice(2)}`;
 	let docxSrcdoc = $derived(
 		payload?.kind === "docx" ? buildDocxSrcdoc(payload.html, docxChannel) : ""
@@ -237,7 +316,43 @@
 </script>
 
 <div class="flex h-full flex-col" data-testid="file-artifact-view" data-kind={kind}>
-	{#if !available}
+	{#if useCryptpad && conversationId}
+		<CryptPadIsland
+			{conversationId}
+			name={version.name}
+			sha256={version.sha256}
+			messageId={version.messageId}
+			{editable}
+			onfail={() => (cryptpadFailed = version.sha256)}
+		/>
+	{:else if useEuroOffice && conversationId}
+		<EuroOfficeIsland
+			{conversationId}
+			name={version.name}
+			sha256={version.sha256}
+			messageId={version.messageId}
+			{editable}
+			onfail={() => (euroFailed = version.sha256)}
+		/>
+	{:else if useEditor}
+		{#if editBytes && editBytes.sha === version.sha256 && conversationId}
+			{#key version.sha256}
+				<DocxEditIsland
+					bytes={editBytes.bytes}
+					name={version.name}
+					{conversationId}
+					messageId={version.messageId}
+					onfail={() => (editorFailed = version.sha256)}
+				/>
+			{/key}
+		{:else}
+			<div class="flex flex-1 flex-col gap-3 p-6" aria-busy="true">
+				<Skeleton variant="block" height="2rem" />
+				<Skeleton variant="line" width="60%" />
+				<Skeleton variant="line" />
+			</div>
+		{/if}
+	{:else if !available}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
 			<p class="max-w-sm text-center text-sm text-gray-400">
 				{stored ? m["chat.file_view.gone"]() : m["chat.file_view.gone_unsaved"]()}
@@ -334,3 +449,38 @@
 		</div>
 	{/if}
 </div>
+
+{#if docxEdit.pendingLeave}
+	<Modal onclose={() => (docxEdit.pendingLeave = null)} width="w-[90dvh] md:w-[480px]">
+		<div class="flex w-full flex-col gap-5 p-6" data-testid="docx-discard-modal">
+			<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+				{m["chat.file_view.edit_discard_title"]()}
+			</h2>
+			<p class="text-sm text-gray-600 dark:text-gray-400">
+				{m["chat.file_view.edit_discard_body"]({ name: baseName })}
+			</p>
+			<div class="flex items-center justify-end gap-2">
+				<button
+					type="button"
+					class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+					onclick={() => (docxEdit.pendingLeave = null)}
+				>
+					{m["chat.file_view.edit_keep"]()}
+				</button>
+				<button
+					type="button"
+					data-testid="docx-discard-confirm"
+					class="inline-flex items-center rounded-xl border border-red-600 bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 dark:border-red-500 dark:bg-red-500 dark:hover:bg-red-600"
+					onclick={() => {
+						const leave = docxEdit.pendingLeave;
+						docxEdit.dirty = false;
+						docxEdit.pendingLeave = null;
+						leave?.();
+					}}
+				>
+					{m["chat.file_view.edit_discard"]()}
+				</button>
+			</div>
+		</div>
+	</Modal>
+{/if}

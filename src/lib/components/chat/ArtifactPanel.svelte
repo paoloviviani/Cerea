@@ -56,6 +56,7 @@
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
 	import TableGrid from "./TableGrid.svelte";
 	import FileArtifactView from "./FileArtifactView.svelte";
+	import { docxEdit } from "$lib/stores/docxEdit.svelte";
 	import CopyToClipBoardBtn from "../CopyToClipBoardBtn.svelte";
 	import ExternalLinkModal from "../ExternalLinkModal.svelte";
 	import HtmlPreviewModal from "../HtmlPreviewModal.svelte";
@@ -149,6 +150,12 @@
 			: undefined
 	);
 	let liveVersions = $derived(artifact?.versions.filter((v) => !v.deleted).length ?? 0);
+	// Only the newest version of a file opens in the editor; an older one stays a preview.
+	let fileIsLatest = $derived(
+		fileDisplayVersionNumber > 0 &&
+			fileDisplayVersionNumber ===
+				(fileArtifact?.versions.findLastIndex((v) => !v.deleted) ?? -2) + 1
+	);
 	let fileLiveVersions = $derived(fileArtifact?.versions.filter((v) => !v.deleted).length ?? 0);
 	let isStreamingVersion = $derived(!!version && !version.complete);
 	// Live tool-mode drafts for the open artifact: a create/rewrite still
@@ -902,7 +909,7 @@
 	function gotoFileVersion(n: number) {
 		if (!fileArtifact) return;
 		const clamped = Math.max(1, Math.min(n, fileTotalVersions));
-		sidePane.version = clamped >= fileTotalVersions ? null : clamped;
+		docxEdit.leave(() => (sidePane.version = clamped >= fileTotalVersions ? null : clamped));
 	}
 
 	function fileKindLabel(name: string): string {
@@ -1149,7 +1156,7 @@
 				type="button"
 				class="ml-0.5 btn rounded-md p-1 text-base hover:bg-gray-100 hover:text-gray-600 max-md:hidden dark:hover:bg-gray-800 dark:hover:text-gray-300"
 				title={m["chat.panel.close"]()}
-				onclick={() => sidePane.close()}
+				onclick={() => docxEdit.leave(() => sidePane.close())}
 			>
 				<CarbonCloseLarge />
 			</button>
@@ -1241,7 +1248,12 @@
 				</div>
 			</div>
 		{:else if fileVersion}
-			<FileArtifactView version={fileVersion} {conversationId} />
+			<FileArtifactView
+				version={fileVersion}
+				{conversationId}
+				editable={canPersistFiles && fileIsLatest}
+				ownFile={canPersistFiles}
+			/>
 		{:else if !version}
 			<div class="flex h-full items-center justify-center text-sm text-gray-400">
 				{#if writingDraft}

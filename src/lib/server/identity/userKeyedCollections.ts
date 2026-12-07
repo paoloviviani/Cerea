@@ -990,6 +990,16 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (_userId, ctx) => eraseByConversation(collections.codeRunFiles, ctx),
 	},
 	{
+		name: "cryptpadWorkingCopies",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// The latest CryptPad autosave of a file (CryptpadWorkingCopy.ts). Conversation deletion removes
+		// these with the deliverables; this is account erasure's half.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.cryptpadWorkingCopies, ctx),
+	},
+	{
 		name: "webFetchCache",
 		owner: "userId, and conversationId",
 		mergeRule: "reassign",

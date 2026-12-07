@@ -89,6 +89,10 @@ const INTERNAL_SERVICE_ROUTES = new Set([
 	"/internal/erasure",
 	"/internal/erasure/preview",
 	...CLOUD_ENV_ROUTES,
+	// The connected Document Server's two calls: it has no session. Each carries a link Cerea signed
+	// for one file version and the server's own JWT, checked by the route itself.
+	"/euro-office/file/[token]",
+	"/euro-office/callback/[token]",
 ]);
 
 /**
@@ -644,6 +648,11 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 
 			return response;
 		},
-		{ requestId, url: event.url.pathname, ip: getClientAddressSafe(event) }
+		{
+			requestId,
+			// A Document Server link carries a signed token in its path: logged as the route instead.
+			url: event.route?.id?.startsWith("/euro-office/") ? event.route.id : event.url.pathname,
+			ip: getClientAddressSafe(event),
+		}
 	);
 }

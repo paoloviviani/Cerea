@@ -10,6 +10,8 @@
  * visitors and sessions the gateway refuses both get `false`, which hides
  * the link and nothing else — the panel's own gate still decides.
  */
+import { isEuroOfficeEnabled } from "$lib/server/euroOffice/config";
+import { isCryptpadEnabled } from "$lib/server/cryptpad/config";
 import { callerIdentity } from "$lib/server/admin";
 import {
 	byokAllowedFor,
@@ -102,5 +104,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// Office files preview as PDF through Gotenberg (the kit's `office` profile); off, a
 		// PowerPoint deck previews in the browser and the rest keep today's behaviour.
 		officePreviewEnabled: isGotenbergEnabled(),
+		// A Euro-Office Document Server is connected: Word, Excel and PowerPoint files open in its editor.
+		euroOfficeEnabled: isEuroOfficeEnabled(),
+		cryptpadEnabled: isCryptpadEnabled(),
 	};
 };

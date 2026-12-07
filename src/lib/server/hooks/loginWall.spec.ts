@@ -51,6 +51,10 @@ const WALL_EXEMPT: Record<string, string> = {
 	"/api/v2/code/cloud/token":
 		"a cloud environment's refresh grant (ADR 0130); the environment's credential in the body",
 	"/api/v2/code/cloud/revoke": "a cloud environment revoking its own credential (ADR 0130)",
+	"/euro-office/file/[token]":
+		"the connected Document Server fetching a file version: a signed link plus its own JWT",
+	"/euro-office/callback/[token]":
+		"the connected Document Server reporting a save: a signed link plus its own JWT",
 };
 
 interface DiscoveredRoute {

@@ -78,6 +78,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	messageEvents: true,
 	codeExecutionOutputs: true,
 	codeRunFiles: true, // conversation-keyed, no owner field of its own
+	cryptpadWorkingCopies: true, // the latest CryptPad autosave of a file; conversation-keyed, no owner field of its own
 	webFetchCache: true, // text web_fetch extracted; userId and conversationId
 	migrationResults: false,
 	semaphores: false,

@@ -492,6 +492,7 @@ export async function deleteConversationDeliverables(
 	await deleteRows(rows);
 	// The records naming which message those files belonged to go with them.
 	await collections.codeRunFiles.deleteMany({ conversationId: { $in: ids } });
+	await collections.cryptpadWorkingCopies.deleteMany({ conversationId: { $in: ids } });
 }
 
 const SWEEP_BATCH = 200;
