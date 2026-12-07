@@ -60,7 +60,11 @@ export interface LiveEditorBackend {
 		translation: Extract<LiveTranslation, { ok: true }>
 	): Promise<LiveEditOutcome>;
 	/** Ask the editor to hand over what the user typed, so a read sees it. Never needed to throw. */
-	sync?(conversationId: ObjectId, name: string): Promise<unknown>;
+	sync?(
+		conversationId: ObjectId,
+		name: string,
+		options?: { expectChanges?: boolean }
+	): Promise<unknown>;
 	/** Let the assistant leave the open document (its edits went to the saved copy instead). */
 	stop?(handle: LiveHandle): Promise<unknown>;
 }

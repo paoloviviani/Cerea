@@ -113,11 +113,20 @@ async function forceSaveAll(
 export async function syncOpenEditor(
 	conversationId: ObjectId,
 	name: string,
-	options?: { waitMs?: number }
+	options?: { waitMs?: number; retryMs?: number }
 ): Promise<"saved" | "unchanged"> {
 	if (!euroOfficeConfig()) return "unchanged";
 	const before = (await getLive(conversationId, name))?.workingSha;
-	if (!(await forceSaveAll(conversationId, name, "assistant"))) return "unchanged";
+	// Right after the assistant's own write the server may not have registered the change yet and
+	// answers "nothing to save": with `retryMs` the request is repeated until it does (seen on the real
+	// server: without it the assistant's edit made no version until the editor closed).
+	const retryUntil = Date.now() + (options?.retryMs ?? 0);
+	let asked = await forceSaveAll(conversationId, name, "assistant");
+	while (!asked && Date.now() < retryUntil) {
+		await new Promise((resolve) => setTimeout(resolve, 700));
+		asked = await forceSaveAll(conversationId, name, "assistant");
+	}
+	if (!asked) return "unchanged";
 	const deadline = Date.now() + (options?.waitMs ?? WAIT_MS);
 	while (Date.now() < deadline) {
 		await new Promise((resolve) => setTimeout(resolve, POLL_MS));

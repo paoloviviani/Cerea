@@ -34,7 +34,8 @@ export const euroOfficeBackend: LiveEditorBackend = {
 	read: liveRead,
 	translate: translateOperations,
 	apply: (handle, translation) => applyLive(handle, translation as Parameters<typeof applyLive>[1]),
-	sync: syncOpenEditor,
+	sync: (conversationId, name, options) =>
+		syncOpenEditor(conversationId, name, options?.expectChanges ? { retryMs: 8000 } : undefined),
 	stop: (handle) => stopParticipant(handle.key),
 };
 

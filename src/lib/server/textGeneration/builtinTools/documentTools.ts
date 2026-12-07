@@ -727,7 +727,7 @@ async function editLiveNow(
 	if (!outcome.ok && outcome.applied === 0) return { error: outcome.error };
 
 	// The editor saves what the assistant did, and that is kept as the assistant's version.
-	await backend.sync?.(conversationId, name).catch(() => undefined);
+	await backend.sync?.(conversationId, name, { expectChanges: true }).catch(() => undefined);
 	const summary = operationsSummary(args.operations as unknown[]);
 	const snapshot = await snapshotWorking({
 		conversationId,
