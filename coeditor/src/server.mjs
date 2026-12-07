@@ -90,7 +90,11 @@ export function createService(options) {
 		try {
 			await p.handle?.close();
 		} catch {}
-		log("participant_closed", { participant: label(room), reason, lifetimeMs: now() - p.startedAt });
+		log("participant_closed", {
+			participant: label(room),
+			reason,
+			lifetimeMs: now() - p.startedAt,
+		});
 		return true;
 	}
 
@@ -135,7 +139,11 @@ export function createService(options) {
 	}
 
 	const send = (res, status, body, headers = {}) => {
-		res.writeHead(status, { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers });
+		res.writeHead(status, {
+			"cache-control": "no-store",
+			"x-content-type-options": "nosniff",
+			...headers,
+		});
 		res.end(body);
 	};
 	const sendJson = (res, status, value) =>
@@ -158,17 +166,21 @@ export function createService(options) {
 
 	async function create(body) {
 		const { room, apiUrl, config } = body ?? {};
-		if (typeof room !== "string" || !ROOM.test(room)) return [400, { error: "room must be 16 to 128 URL-safe characters" }];
+		if (typeof room !== "string" || !ROOM.test(room))
+			return [400, { error: "room must be 16 to 128 URL-safe characters" }];
 		let api;
 		try {
 			api = new URL(String(apiUrl));
 		} catch {
 			return [400, { error: "apiUrl is not a URL" }];
 		}
-		if (api.protocol !== "http:" && api.protocol !== "https:") return [400, { error: "apiUrl must be http(s)" }];
-		if (!config || typeof config !== "object" || typeof config.token !== "string") return [400, { error: "config must be a signed editor configuration" }];
+		if (api.protocol !== "http:" && api.protocol !== "https:")
+			return [400, { error: "apiUrl must be http(s)" }];
+		if (!config || typeof config !== "object" || typeof config.token !== "string")
+			return [400, { error: "config must be a signed editor configuration" }];
 		const editor = config.documentType;
-		if (!["word", "cell", "slide"].includes(editor)) return [400, { error: "unknown documentType" }];
+		if (!["word", "cell", "slide"].includes(editor))
+			return [400, { error: "unknown documentType" }];
 		if (participants.has(room)) return [409, { error: "already exists" }];
 		if (participants.size >= max) {
 			log("participant_refused", { reason: "cap", open: participants.size, max });
@@ -190,7 +202,11 @@ export function createService(options) {
 		const hello = new Promise((resolve) => (p.helloResolve = resolve));
 		participants.set(room, p);
 		try {
-			p.handle = await options.launch(room, `http://127.0.0.1:${selfPort}/host/${room}`, api.origin);
+			p.handle = await options.launch(
+				room,
+				`http://127.0.0.1:${selfPort}/host/${room}`,
+				api.origin
+			);
 			let timer;
 			await Promise.race([
 				hello,
@@ -200,12 +216,20 @@ export function createService(options) {
 			]).finally(() => clearTimeout(timer));
 		} catch (err) {
 			await close(room, "start_failed");
-			log("participant_start_failed", { participant: label(room), error: String(err.message).slice(0, 200) });
+			log("participant_start_failed", {
+				participant: label(room),
+				error: String(err.message).slice(0, 200),
+			});
 			return [502, { error: "the participant could not join the document" }];
 		}
 		p.touched = now();
 		p.idleTimer = null;
-		log("participant_ready", { participant: label(room), editor, ms: now() - p.startedAt, open: participants.size });
+		log("participant_ready", {
+			participant: label(room),
+			editor,
+			ms: now() - p.startedAt,
+			open: participants.size,
+		});
 		return [201, { room, editor }];
 	}
 
@@ -245,7 +269,9 @@ export function createService(options) {
 			if (req.method === "GET" && (m = path.match(/^\/host\/([^/]+)$/))) {
 				const p = isLoopback(req.socket.remoteAddress) ? participants.get(m[1]) : null;
 				if (!p) return send(res, 404, "");
-				return send(res, 200, hostPage(p.apiUrl, p.config), { "content-type": "text/html; charset=utf-8" });
+				return send(res, 200, hostPage(p.apiUrl, p.config), {
+					"content-type": "text/html; charset=utf-8",
+				});
 			}
 			if (req.method === "GET" && (m = path.match(/^\/plugin\/([^/]+)\/([^/]+)$/))) {
 				const p = isLoopback(req.socket.remoteAddress) ? participants.get(m[1]) : null;
@@ -263,7 +289,8 @@ export function createService(options) {
 
 			// Everything else is Cerea's, and needs the shared token.
 			const auth = String(req.headers.authorization ?? "");
-			if (!auth.startsWith("Bearer ") || !sameSecret(auth.slice(7), token)) return sendJson(res, 401, { error: "unauthorized" });
+			if (!auth.startsWith("Bearer ") || !sameSecret(auth.slice(7), token))
+				return sendJson(res, 401, { error: "unauthorized" });
 
 			if (path === "/v1/info" && req.method === "GET") {
 				return sendJson(res, 200, {
@@ -284,7 +311,8 @@ export function createService(options) {
 					await close(m[1], "asked");
 					return sendJson(res, 200, { closed: true });
 				}
-				if (!m[2] && req.method === "GET") return sendJson(res, 200, { room: p.room, editor: p.editor });
+				if (!m[2] && req.method === "GET")
+					return sendJson(res, 200, { room: p.room, editor: p.editor });
 				if (m[2] === "ops" && req.method === "POST") {
 					const [status, out] = await apply(p, await readJson(req));
 					return sendJson(res, status, out);
@@ -303,7 +331,9 @@ export function createService(options) {
 		} catch (err) {
 			const status = err?.status ?? 500;
 			if (status === 500) log("request_failed", { error: String(err?.message).slice(0, 200) });
-			return sendJson(res, status, { error: status === 500 ? "internal error" : String(err.message) });
+			return sendJson(res, status, {
+				error: status === 500 ? "internal error" : String(err.message),
+			});
 		}
 	});
 	server.on("upgrade", (req, socket, head) => {
@@ -312,11 +342,14 @@ export function createService(options) {
 		wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 	});
 
-	const sweeper = setInterval(() => {
-		for (const [room, p] of participants) {
-			if (p.ws && now() - p.touched > idleMs) void close(room, "idle");
-		}
-	}, Math.min(5_000, Math.max(50, Math.floor(idleMs / 4))));
+	const sweeper = setInterval(
+		() => {
+			for (const [room, p] of participants) {
+				if (p.ws && now() - p.touched > idleMs) void close(room, "idle");
+			}
+		},
+		Math.min(5_000, Math.max(50, Math.floor(idleMs / 4)))
+	);
 	sweeper.unref();
 
 	return {

@@ -73,7 +73,14 @@ const integrator = http.createServer(async (req, res) => {
 			return res.end('{"error":1}');
 		}
 		events.push({ status: p.status, users: p.users, actions: p.actions, at: Date.now() });
-		say("callback status", p.status, "users", JSON.stringify(p.users), "actions", JSON.stringify(p.actions));
+		say(
+			"callback status",
+			p.status,
+			"users",
+			JSON.stringify(p.users),
+			"actions",
+			JSON.stringify(p.actions)
+		);
 		if ((p.status === 2 || p.status === 6) && p.url) {
 			const url = p.url.replace(/^https?:\/\/[^/]+/, DS);
 			const r = await fetch(url, { headers: { Authorization: "Bearer " + sign({ url }) } });
@@ -106,7 +113,12 @@ const config = (user, extra = {}) => {
 			callbackUrl: `http://${HOST_FOR_DS}:${INTEG_PORT}/callback`,
 			user,
 			coEditing: { mode: "fast", change: false },
-			customization: { autosave: true, forcesave: true, compactToolbar: true, hideRightMenu: false },
+			customization: {
+				autosave: true,
+				forcesave: true,
+				compactToolbar: true,
+				hideRightMenu: false,
+			},
 			...extra,
 		},
 	};
@@ -140,8 +152,13 @@ try {
 	const page = await ctx.newPage();
 	if (process.env.DEBUG_PAGE) {
 		page.on("console", (m) => say("page console", m.text().slice(0, 200)));
-		page.on("requestfailed", (r) => say("request failed", r.url().slice(0, 120), r.failure()?.errorText));
-		page.on("response", (r) => r.status() >= 400 && say("response", r.status(), r.url().slice(0, 120)));
+		page.on("requestfailed", (r) =>
+			say("request failed", r.url().slice(0, 120), r.failure()?.errorText)
+		);
+		page.on(
+			"response",
+			(r) => r.status() >= 400 && say("response", r.status(), r.url().slice(0, 120))
+		);
 	}
 	await page.goto(`http://127.0.0.1:${INTEG_PORT}/user`);
 	await page.waitForFunction(() => window.__ready, null, { timeout: 90_000 });
@@ -158,19 +175,36 @@ try {
 	const room = crypto.randomBytes(18).toString("base64url");
 	const asst = config(
 		{ id: "cerea-assistant:conv1", name: "Cerea assistant" },
-		{ plugins: { autostart: [info.pluginGuid], pluginsData: [`${info.pluginBase}/${room}/config.json`] } }
+		{
+			plugins: {
+				autostart: [info.pluginGuid],
+				pluginsData: [`${info.pluginBase}/${room}/config.json`],
+			},
+		}
 	);
 	const t0 = Date.now();
 	const joined = await api("/v1/participants", {
 		method: "POST",
-		body: JSON.stringify({ room, apiUrl: `${DS}/web-apps/apps/api/documents/api.js`, config: asst }),
+		body: JSON.stringify({
+			room,
+			apiUrl: `${DS}/web-apps/apps/api/documents/api.js`,
+			config: asst,
+		}),
 	});
-	check("the assistant joins the open document", joined.status === 201, `${joined.status} in ${Date.now() - t0} ms`);
+	check(
+		"the assistant joins the open document",
+		joined.status === 201,
+		`${joined.status} in ${Date.now() - t0} ms`
+	);
 	await sleep(1500);
 
 	// 3. It reads what the user typed (no save needed), then edits.
 	const text1 = (await api(`/v1/participants/${room}/text`)).body.content;
-	check("the participant reads the user's typing live", JSON.stringify(text1).includes("typed this"), JSON.stringify(text1).slice(0, 200));
+	check(
+		"the participant reads the user's typing live",
+		JSON.stringify(text1).includes("typed this"),
+		JSON.stringify(text1).slice(0, 200)
+	);
 	const ops = await api(`/v1/participants/${room}/ops`, {
 		method: "POST",
 		body: JSON.stringify({
@@ -183,18 +217,33 @@ try {
 		}),
 	});
 	say("ops", JSON.stringify(ops.body));
-	check("typed operations apply", ops.body.results?.every((r) => r.ok) && ops.body.results.length === 4);
+	check(
+		"typed operations apply",
+		ops.body.results?.every((r) => r.ok) && ops.body.results.length === 4
+	);
 	await sleep(1200);
 	await page.screenshot({ path: `${SHOTS}/real-user-view-after-assistant.png` });
 	const text2 = JSON.stringify((await api(`/v1/participants/${room}/text`)).body.content);
-	check("the replacement, the paragraph and the cell are in the live text", /swift red fox/.test(text2) && /assistant added/.test(text2) && /250/.test(text2) && /typed this/.test(text2));
+	check(
+		"the replacement, the paragraph and the cell are in the live text",
+		/swift red fox/.test(text2) &&
+			/assistant added/.test(text2) &&
+			/250/.test(text2) &&
+			/typed this/.test(text2)
+	);
 
 	// 4. Tracked: a replacement as a suggestion.
 	const tracked = await api(`/v1/participants/${room}/ops`, {
 		method: "POST",
-		body: JSON.stringify({ ops: [{ op: "replace", find: "Alpha beta", replace: "Gamma delta", track: true }] }),
+		body: JSON.stringify({
+			ops: [{ op: "replace", find: "Alpha beta", replace: "Gamma delta", track: true }],
+		}),
 	});
-	check("a tracked replacement applies", tracked.body.results?.[0]?.ok === true, JSON.stringify(tracked.body));
+	check(
+		"a tracked replacement applies",
+		tracked.body.results?.[0]?.ok === true,
+		JSON.stringify(tracked.body)
+	);
 	await sleep(1200);
 	await page.screenshot({ path: `${SHOTS}/real-user-view-tracked.png` });
 
@@ -204,24 +253,44 @@ try {
 	const deadline = Date.now() + 40_000;
 	let only = null;
 	while (Date.now() < deadline && !only) {
-		only = events.find((e) => e.status === 1 && Array.isArray(e.users) && e.users.length > 0 && e.users.every((u) => String(u).startsWith("cerea-assistant:")));
+		only = events.find(
+			(e) =>
+				e.status === 1 &&
+				Array.isArray(e.users) &&
+				e.users.length > 0 &&
+				e.users.every((u) => String(u).startsWith("cerea-assistant:"))
+		);
 		if (!only) await sleep(500);
 	}
-	check("the server's status 1 report lists only the assistant after the user left", Boolean(only), JSON.stringify(events.map((e) => [e.status, e.users])));
+	check(
+		"the server's status 1 report lists only the assistant after the user left",
+		Boolean(only),
+		JSON.stringify(events.map((e) => [e.status, e.users]))
+	);
 	const left = Date.now();
 	const del = await api(`/v1/participants/${room}`, { method: "DELETE" });
 	check("the participant leaves on request", del.status === 200);
 	const closeDeadline = Date.now() + 60_000;
 	while (Date.now() < closeDeadline && !events.some((e) => e.status === 2)) await sleep(500);
 	const two = events.find((e) => e.status === 2);
-	check("the closing save (status 2) arrives after it left", Boolean(two), `${two ? two.at - left : "never"} ms after`);
+	check(
+		"the closing save (status 2) arrives after it left",
+		Boolean(two),
+		`${two ? two.at - left : "never"} ms after`
+	);
 	check("saved file holds both sides' words", Boolean(saved));
 	if (saved) {
 		const xml = strFromU8(unzipSync(new Uint8Array(saved))["word/document.xml"]);
 		const plain = xml.replace(/<[^>]+>/g, "");
 		check("user's typing is in the saved file", plain.includes("typed this with the keyboard"));
-		check("assistant's edits are in the saved file", plain.includes("swift red fox") && plain.includes("assistant added") && plain.includes("250"));
-		check("the tracked replacement is authored Cerea assistant", /w:author="Cerea assistant"/.test(xml));
+		check(
+			"assistant's edits are in the saved file",
+			plain.includes("swift red fox") && plain.includes("assistant added") && plain.includes("250")
+		);
+		check(
+			"the tracked replacement is authored Cerea assistant",
+			/w:author="Cerea assistant"/.test(xml)
+		);
 	}
 	void frame;
 } finally {

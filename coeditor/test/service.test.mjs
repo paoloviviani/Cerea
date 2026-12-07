@@ -16,17 +16,21 @@ function fakeLauncher(state) {
 		const page = await fetch(hostUrl);
 		state.hostStatus = page.status;
 		state.hostHtml = await page.text();
-		const ws = new WebSocket(`${hostUrl.replace(/\/host\/.*/, "")}/bus?room=${room}`.replace("http", "ws"));
+		const ws = new WebSocket(
+			`${hostUrl.replace(/\/host\/.*/, "")}/bus?room=${room}`.replace("http", "ws")
+		);
 		await new Promise((resolve) => ws.on("open", resolve));
 		ws.send(JSON.stringify({ hello: true }));
 		ws.on("message", (raw) => {
 			const msg = JSON.parse(raw.toString());
 			state.calls.push(msg);
-			if (msg.op === "read_word") return ws.send(JSON.stringify({ id: msg.id, result: ["Title", "Body text"] }));
-			if (msg.args?.find === "boom") return ws.send(JSON.stringify({ id: msg.id, error: "editor said no" }));
+			if (msg.op === "read_word")
+				return ws.send(JSON.stringify({ id: msg.id, result: ["Title", "Body text"] }));
+			if (msg.args?.find === "boom")
+				return ws.send(JSON.stringify({ id: msg.id, error: "editor said no" }));
 			ws.send(JSON.stringify({ id: msg.id, result: 1 }));
 		});
-		return { close: async () => (state.closed += 1, ws.close()) };
+		return { close: async () => ((state.closed += 1), ws.close()) };
 	};
 }
 
@@ -44,7 +48,11 @@ async function start(extra = {}) {
 	const api = (path, init = {}) =>
 		fetch(base + path, {
 			...init,
-			headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", ...(init.headers ?? {}) },
+			headers: {
+				authorization: `Bearer ${TOKEN}`,
+				"content-type": "application/json",
+				...(init.headers ?? {}),
+			},
 		});
 	return { service, state, logs, base, api };
 }
@@ -52,15 +60,31 @@ async function start(extra = {}) {
 const join = (api, room = newRoom(), config = CONFIG) =>
 	api("/v1/participants", {
 		method: "POST",
-		body: JSON.stringify({ room, apiUrl: "http://ds.test/web-apps/apps/api/documents/api.js", config }),
+		body: JSON.stringify({
+			room,
+			apiUrl: "http://ds.test/web-apps/apps/api/documents/api.js",
+			config,
+		}),
 	}).then(async (res) => ({ res, room, body: await res.json() }));
 
 test("every call but the browser's and the health check needs the token", async () => {
 	const { service, base } = await start();
 	try {
-		for (const [method, path] of [["GET", "/v1/info"], ["POST", "/v1/participants"], ["GET", "/v1/participants/x/text"]]) {
+		for (const [method, path] of [
+			["GET", "/v1/info"],
+			["POST", "/v1/participants"],
+			["GET", "/v1/participants/x/text"],
+		]) {
 			assert.equal((await fetch(base + path, { method })).status, 401);
-			assert.equal((await fetch(base + path, { method, headers: { authorization: `Bearer ${"x".repeat(40)}` } })).status, 401);
+			assert.equal(
+				(
+					await fetch(base + path, {
+						method,
+						headers: { authorization: `Bearer ${"x".repeat(40)}` },
+					})
+				).status,
+				401
+			);
 		}
 		assert.equal((await fetch(`${base}/health`)).status, 200);
 		assert.equal((await fetch(`${base}/host/${newRoom()}`)).status, 404);
@@ -81,10 +105,18 @@ test("joins a document with the signed configuration, applies typed operations, 
 		assert.match(state.hostHtml, /api\.js/);
 		const ops = await api(`/v1/participants/${room}/ops`, {
 			method: "POST",
-			body: JSON.stringify({ ops: [{ op: "replace", find: "Acme", replace: "Beta" }, { op: "comment", find: "Beta", text: "check" }] }),
+			body: JSON.stringify({
+				ops: [
+					{ op: "replace", find: "Acme", replace: "Beta" },
+					{ op: "comment", find: "Beta", text: "check" },
+				],
+			}),
 		});
 		assert.equal(ops.status, 200);
-		assert.deepEqual((await ops.json()).results, [{ ok: true, result: 1 }, { ok: true, result: 1 }]);
+		assert.deepEqual((await ops.json()).results, [
+			{ ok: true, result: 1 },
+			{ ok: true, result: 1 },
+		]);
 		// The comment is credited to the assistant by the service, not by the caller.
 		assert.equal(state.calls[1].args.uid, "cerea-assistant");
 		const text = await (await api(`/v1/participants/${room}/text`)).json();
@@ -105,7 +137,8 @@ test("refuses what is not a fixed operation, and an operation for the wrong kind
 	const { service, api, state } = await start();
 	try {
 		const { room } = await join(api);
-		const post = (ops) => api(`/v1/participants/${room}/ops`, { method: "POST", body: JSON.stringify({ ops }) });
+		const post = (ops) =>
+			api(`/v1/participants/${room}/ops`, { method: "POST", body: JSON.stringify({ ops }) });
 		for (const bad of [
 			[{ op: "eval", code: "alert(1)" }],
 			[{ op: "replace", find: "", replace: "x" }],
@@ -134,7 +167,12 @@ test("reports an editor error for one operation and stops the rest", async () =>
 		const out = await (
 			await api(`/v1/participants/${room}/ops`, {
 				method: "POST",
-				body: JSON.stringify({ ops: [{ op: "replace", find: "boom", replace: "x" }, { op: "replace", find: "a", replace: "b" }] }),
+				body: JSON.stringify({
+					ops: [
+						{ op: "replace", find: "boom", replace: "x" },
+						{ op: "replace", find: "a", replace: "b" },
+					],
+				}),
 			})
 		).json();
 		assert.deepEqual(out.results, [{ ok: false, error: "editor said no" }]);
@@ -159,7 +197,11 @@ test("caps the participants at once, and one document has one participant", asyn
 });
 
 test("a bad join is refused, and a launch that fails leaves nothing behind", async () => {
-	const { service, api } = await start({ launch: async () => { throw new Error("no chromium"); } });
+	const { service, api } = await start({
+		launch: async () => {
+			throw new Error("no chromium");
+		},
+	});
 	try {
 		assert.equal((await join(api, "short")).res.status, 400);
 		assert.equal((await join(api, newRoom(), { documentType: "word" })).res.status, 400);
@@ -188,10 +230,26 @@ test("leaves a document nobody asked about for a while", async () => {
 
 test("operation checks: typed, bounded, per document kind", () => {
 	assert.equal(checkOperation({ op: "set_cell", cell: "B2", value: "=B2*10" }, "cell").ok, true);
-	assert.equal(checkOperation({ op: "set_cell", cell: "B2; alert(1)", value: 1 }, "cell").ok, false);
-	assert.equal(checkOperation({ op: "set_slide_text", slide: 0, shape: 1, text: "x" }, "slide").ok, true);
-	assert.equal(checkOperation({ op: "set_slide_text", slide: -1, shape: 1, text: "x" }, "slide").ok, false);
-	assert.equal(checkOperation({ op: "table_cell", table: 0, row: 1, col: 2, text: "5", track: true }, "word").ok, true);
+	assert.equal(
+		checkOperation({ op: "set_cell", cell: "B2; alert(1)", value: 1 }, "cell").ok,
+		false
+	);
+	assert.equal(
+		checkOperation({ op: "set_slide_text", slide: 0, shape: 1, text: "x" }, "slide").ok,
+		true
+	);
+	assert.equal(
+		checkOperation({ op: "set_slide_text", slide: -1, shape: 1, text: "x" }, "slide").ok,
+		false
+	);
+	assert.equal(
+		checkOperation({ op: "table_cell", table: 0, row: 1, col: 2, text: "5", track: true }, "word")
+			.ok,
+		true
+	);
 	assert.equal(checkOperation({ op: "replace", find: "a", replace: "b" }, "cell").ok, false);
-	assert.equal(checkOperation({ op: "replace", find: "x".repeat(2001), replace: "b" }, "word").ok, false);
+	assert.equal(
+		checkOperation({ op: "replace", find: "x".repeat(2001), replace: "b" }, "word").ok,
+		false
+	);
 });

@@ -7,11 +7,16 @@
 const MAX_TEXT = 20_000;
 const MAX_FIND = 2_000;
 
-const text = (max, min = 0) => (v) =>
-	typeof v === "string" && v.length >= min && v.length <= max ? v : undefined;
+const text =
+	(max, min = 0) =>
+	(v) =>
+		typeof v === "string" && v.length >= min && v.length <= max ? v : undefined;
 const int = (max) => (v) => (Number.isInteger(v) && v >= 0 && v <= max ? v : undefined);
 const bool = (v) => (typeof v === "boolean" ? v : undefined);
-const cell = (v) => (typeof v === "string" && /^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$/.test(v) ? v : undefined);
+const cell = (v) =>
+	typeof v === "string" && /^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$/.test(v)
+		? v
+		: undefined;
 const value = (v) =>
 	typeof v === "number" && Number.isFinite(v)
 		? v
@@ -25,7 +30,12 @@ export const OPERATIONS = {
 	replace: {
 		editors: ["word"],
 		plugin: "replace",
-		args: { find: [text(MAX_FIND, 1), true], replace: [text(MAX_TEXT), true], track: [bool, false], first: [bool, false] },
+		args: {
+			find: [text(MAX_FIND, 1), true],
+			replace: [text(MAX_TEXT), true],
+			track: [bool, false],
+			first: [bool, false],
+		},
 	},
 	insert_after: {
 		editors: ["word"],
@@ -35,7 +45,13 @@ export const OPERATIONS = {
 	table_cell: {
 		editors: ["word"],
 		plugin: "table_cell",
-		args: { table: [int(10_000), true], row: [int(10_000), true], col: [int(1_000), true], text: [text(MAX_TEXT), true], track: [bool, false] },
+		args: {
+			table: [int(10_000), true],
+			row: [int(10_000), true],
+			col: [int(1_000), true],
+			text: [text(MAX_TEXT), true],
+			track: [bool, false],
+		},
 	},
 	comment: {
 		editors: ["word"],
@@ -62,11 +78,14 @@ export const READERS = { word: "read_word", cell: "read_cell", slide: "read_slid
  * `{ ok: false, error }` (the error names the operation and the argument, never the content).
  */
 export function checkOperation(input, editor) {
-	if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "an operation is an object" };
+	if (!input || typeof input !== "object" || Array.isArray(input))
+		return { ok: false, error: "an operation is an object" };
 	const name = input.op;
-	const spec = typeof name === "string" && Object.hasOwn(OPERATIONS, name) ? OPERATIONS[name] : null;
+	const spec =
+		typeof name === "string" && Object.hasOwn(OPERATIONS, name) ? OPERATIONS[name] : null;
 	if (!spec) return { ok: false, error: "unknown operation" };
-	if (!spec.editors.includes(editor)) return { ok: false, error: `${name} is not for this kind of document` };
+	if (!spec.editors.includes(editor))
+		return { ok: false, error: `${name} is not for this kind of document` };
 	const args = {};
 	for (const [key, [check, required]] of Object.entries(spec.args)) {
 		const raw = input[key];
