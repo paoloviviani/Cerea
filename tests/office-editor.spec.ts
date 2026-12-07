@@ -244,16 +244,15 @@ test("Save then close, with nothing typed between, is one version", async ({
 	});
 	await expect.poll(async () => (await rowsOf(db, seeded)).length, { timeout: 30_000 }).toBe(2);
 	await panel(page).getByTitle("Close panel (Esc)").click();
-	await expect
-		.poll(async () => (await events(request)).filter((e) => e.kind === "callback").length, {
-			timeout: 30_000,
-		})
-		.toBe(3);
+	// The reading session closed without changes (status 4) when editing started, 200 ms after the
+	// editing session opened, so its report lands anywhere between the Saves and the close: it is
+	// not part of what this test counts. The editing session reports two Saves and a close.
+	const editingCallbacks = async () =>
+		(await events(request)).filter((e) => e.kind === "callback" && e.status !== 4);
+	await expect.poll(async () => (await editingCallbacks()).length, { timeout: 30_000 }).toBe(3);
 	// Two Saves and a close carried the same content: still one version beyond the original.
 	expect(await rowsOf(db, seeded)).toHaveLength(2);
-	const answers = (await events(request))
-		.filter((e) => e.kind === "callback")
-		.map((e) => (e.answer as { error: number }).error);
+	const answers = (await editingCallbacks()).map((e) => (e.answer as { error: number }).error);
 	expect(answers).toEqual([0, 0, 0]);
 });
 
