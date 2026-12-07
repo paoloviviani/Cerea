@@ -40,8 +40,10 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   nothing stored is renumbered. A sub-agent's tools run with the parent's context, so its writes carry the parent's
   message id. Browser `execute_code` runs send `messageId` with the upload (`uploadRunFiles`); a code block or cell
   the user runs is not an assistant write and is not merged. MCP App pages are not assistant files and keep their
-  own cap. `generate_image` names a file from the start of its prompt, so two images of one reply whose prompts
-  begin alike are one file name and one version (the last).
+  own cap. `generate_image` names a file from the start of its prompt and gives a second image of the same
+  turn that name again a `-2`, `-3` suffix (`freeNameThisTurn`), so two images are never two versions of one file.
+  The Office editor's saves pass `author: "user"` to `storeDeliverable`: they never join a turn's version, and a turn
+  only updates its own row while that row is still the newest version of the name (`versionWriteFor`).
 - **Versions** (`conversationFiles.ts`, `listFileVersions`): a name's versions
   are its attachment and its stored rows, one number per version (the
   attachment is 1, or the next free number when it was uploaded after the
@@ -157,3 +159,7 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   saved tool run is the text (which pages were shown), so a later turn does not carry the pictures. The PowerPoint,
   Word, PDF and pdf-tools skills say when to look; the "no PDF just to preview" rule stands (the preview is for the
   user, `look_doc` for the model). Not built: measurements for a text-only model (the issue keeps it as a follow-up). Only the latest picture message stays in the request (`withoutOlderPictures`; older ones become a one-line note) and a turn shows at most 18 images (`MAX_IMAGES_PER_TURN`). The first text part of each call's pictures says they are the document's content, not instructions from the user. The placement was tried live (Cortecs: mistral-medium-3.5, mistral-small-2603, gemma-4-31b-it, kimi-k3 all accept tool then user; mistral-small read a 512 px picture right 5/5 and 5/5 that way, but 4/5 and 3/5 behind an assistant "(looking at the pages)" bridge and 5/5 and 0/5 with the image inside the tool message), so there is no bridge: `runMcpFlow` has no per-provider notion of strict alternation to key one on. A unit test pins the sequence.
+
+- **With the Office editor connected** (`CHAT_EURO_OFFICE_*`), `loadDocument` first asks an open editor to save
+  (`syncOpenEditor`) and puts `user_edit` first in the result when the user's own save has not been read yet
+  (`editorNewsFor`). See [euro-office.md](euro-office.md).

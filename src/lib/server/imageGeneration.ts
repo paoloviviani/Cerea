@@ -283,6 +283,29 @@ export function imageFileStem(prompt: string): string {
 	return `image-${slug || "generated"}`;
 }
 
+/**
+ * The file name for an image: the prompt's stem, unless this same assistant turn already made a
+ * file of that name (two prompts that begin alike, or the same prompt again). One version per
+ * turn (ADR 0135) would make those two versions of one file and keep only the last, so each
+ * image is its own file: the second is `-2`, the third `-3`.
+ */
+async function freeNameThisTurn(
+	conversationId: ObjectId,
+	messageId: string | undefined,
+	stem: string,
+	ext: string
+): Promise<string> {
+	if (!messageId) return `${stem}.${ext}`;
+	for (let n = 1; ; n += 1) {
+		const name = `${n === 1 ? stem : `${stem}-${n}`}.${ext}`;
+		const taken = await collections.codeExecutionOutputs.findOne(
+			{ conversationId, name, turnMessageId: messageId },
+			{ projection: { _id: 1 } }
+		);
+		if (!taken) return name;
+	}
+}
+
 /** Reads a response body up to a cap; null when it is larger. */
 async function readCapped(response: Response, cap: number): Promise<Buffer | null> {
 	const length = Number(response.headers.get("content-length"));
@@ -538,7 +561,12 @@ export async function generateImages(options: {
 			);
 			continue;
 		}
-		const name = `${stem}${entries.length > 1 ? `-${index + 1}` : ""}.${kind.ext}`;
+		const name = await freeNameThisTurn(
+			options.conversationId,
+			options.messageId,
+			`${stem}${entries.length > 1 ? `-${index + 1}` : ""}`,
+			kind.ext
+		);
 		const stored = await storeDeliverable({
 			conversationId: options.conversationId,
 			userId: options.userId,

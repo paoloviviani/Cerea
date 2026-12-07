@@ -7,7 +7,9 @@ vi.mock("$lib/server/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock("$lib/server/config", () => ({ config: { OPENAI_BASE_URL: "http://gw" } }));
-vi.mock("$lib/server/database", () => ({ collections: {} }));
+vi.mock("$lib/server/database", () => ({
+	collections: { codeExecutionOutputs: { findOne: vi.fn(async () => null) } },
+}));
 vi.mock("$lib/server/execution/deliverables", () => ({ storeDeliverable: store }));
 vi.mock("$lib/server/urlSafety", () => ({ contentFetch: vi.fn() }));
 vi.mock("$lib/server/gatewayServer", async () => {

@@ -10,6 +10,7 @@ import type { PersistedDeliverableRef } from "$lib/types/ParkedCall";
 import type { Conversation } from "$lib/types/Conversation";
 import type { User } from "$lib/types/User";
 import type { WithheldByPrivacy } from "$lib/types/Message";
+import { versionWriteFor, type VersionAuthor } from "$lib/utils/turnVersions";
 import { isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
 import {
 	earlierShasOf,
@@ -145,7 +146,8 @@ export async function storeDeliverable(
 ): Promise<StoreDeliverableResult> {
 	// ADR 0135 decision 3: all of one assistant turn's writes to a name are one version. The
 	// turn's writes to one name are applied one at a time (two parallel tool calls: last wins).
-	if (!args.messageId || args.appPage) return storeDeliverableOnce(args);
+	// A user's own save (the Office editor) is not an assistant write: it never joins a turn.
+	if (!args.messageId || args.appPage || args.author === "user") return storeDeliverableOnce(args);
 	const { messageId } = args;
 	// Queued before anything is awaited, so the writes run in the order they were made.
 	return withTurnLock(turnLockKey(args.conversationId, args.name, messageId), async () =>
@@ -182,6 +184,8 @@ async function storeDeliverableOnce(
 		 * again on another branch add that message to the same row.
 		 */
 		messageId?: string;
+		/** A "user" write (the Office editor's save) never joins an assistant turn's version. */
+		author?: VersionAuthor;
 		/** Set for an MCP App page: it takes the app caps instead of the deliverable ones. */
 		appPage?: { connector: string; uri: string };
 	},
@@ -202,13 +206,26 @@ async function storeDeliverableOnce(
 	// its own version history, never this one's row.
 	const existing = await collections.codeExecutionOutputs.findOne({ conversationId, name, sha256 });
 	// The version this turn already made of this name, if it has.
-	const own = turnId
-		? await collections.codeExecutionOutputs.findOne({
-				conversationId,
-				name,
-				turnMessageId: turnId,
-			})
+	// Only when it is still the newest version of the name: a version made since (the user's
+	// editor save) is not this turn's to overwrite, and the write is a version of its own.
+	const newest = turnId
+		? await collections.codeExecutionOutputs
+				.aggregate<NonNullable<typeof existing>>([
+					{ $match: { conversationId, name, tool: { $ne: MCP_APP_FILE_TOOL } } },
+					{ $addFields: { liveAt: { $ifNull: ["$latestAt", "$createdAt"] } } },
+					{ $sort: { liveAt: -1, _id: -1 } },
+					{ $limit: 1 },
+				])
+				.next()
 		: null;
+	const own =
+		newest &&
+		versionWriteFor(
+			{ turnId: newest.turnMessageId, oneVersionPerTurn: true },
+			{ turnId, author: "assistant" }
+		) === "update-in-turn"
+			? newest
+			: null;
 	if (own && existing && !existing._id.equals(own._id)) {
 		// The turn is back at bytes an earlier version has: it ends where it started and makes
 		// no version of its own. Its row goes, its links and cards follow the earlier one.

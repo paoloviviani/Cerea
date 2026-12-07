@@ -75,6 +75,8 @@ ENV_ALLOWLIST = frozenset(
         "REDACTION_LANGUAGE",
         "FETCH_BACKEND",
         "CHAT_GOTENBERG_URL",
+        "CHAT_EURO_OFFICE_URL",
+        "CHAT_EURO_OFFICE_INTERNAL_URL",
         "CHAT_BLOB_STORE",
         "CHAT_S3_BUCKET",
         "CHAT_S3_REGION",

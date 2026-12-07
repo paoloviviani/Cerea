@@ -410,11 +410,33 @@ describe("one version per assistant turn (ADR 0135)", () => {
 		expect(registry.artifacts.get("a.pdf")?.versions.map((v) => v.sha256)).toEqual(["s1", "s2"]);
 	});
 
+	it("tool outputs (a document edit) are assistant writes and fold; the editor's saves do not", () => {
+		const outputs = (runKey: string, sha: string) => ({
+			type: MessageUpdateType.CodeExecution as const,
+			subtype: MessageCodeExecutionUpdateType.Outputs as const,
+			runKey,
+			files: [file(sha)],
+		});
+		const registry = collectFileArtifacts([
+			{
+				id: "t1",
+				from: "assistant" as const,
+				oneVersionPerTurn: true as const,
+				updates: [
+					outputs("doc_edit:1", "s1") as never,
+					outputs("doc_edit:2", "s2") as never,
+					outputs("office_editor:a:b", "s3") as never,
+				],
+			},
+		]);
+		expect(registry.artifacts.get("a.pdf")?.versions.map((v) => v.sha256)).toEqual(["s2", "s3"]);
+	});
+
 	it("a run the user started on a code block is not an assistant write and keeps its own version", () => {
 		const outputs = {
 			type: MessageUpdateType.CodeExecution as const,
 			subtype: MessageCodeExecutionUpdateType.Outputs as const,
-			runKey: "k",
+			runKey: "chat:abc",
 			files: [file("s2")],
 		};
 		const registry = collectFileArtifacts([

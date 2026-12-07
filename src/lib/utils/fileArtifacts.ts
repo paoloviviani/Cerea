@@ -1,6 +1,6 @@
 import type { Message } from "$lib/types/Message";
 import { followsOneVersionPerTurn, versionWriteFor, type VersionAuthor } from "./turnVersions";
-import { chatRunKey } from "./execution/keys";
+import { chatRunKey, isCodeRunKey } from "./execution/keys";
 import {
 	MessageCodeExecutionUpdateType,
 	MessageUpdateType,
@@ -61,6 +61,11 @@ export interface FileArtifactVersion {
 	author?: VersionAuthor;
 }
 
+/** Whether an outputs record is the user's own doing (a run they started, the editor's save). */
+function isUserRunKey(runKey: string | undefined): boolean {
+	return !!runKey && (isCodeRunKey(runKey) || runKey.startsWith("office_editor:"));
+}
+
 /** The key under which a deleted file version is recorded on the conversation. */
 export function fileVersionKey(messageId: string, name: string, sha256: string): string {
 	return `file:${messageId}:${sha256}:${name}`;
@@ -108,10 +113,15 @@ export function collectFileArtifacts(
 			) {
 				continue;
 			}
-			// The assistant's own `execute_code` runs resolve; a run the user starts on a code
-			// block or an artifact cell is recorded as outputs, and is not an assistant write.
+			// The assistant's own runs and tools are assistant writes (`execute_code` resolves;
+			// the document tools and image generation record outputs). What the user did is not: a
+			// run they started on a code block or cell, and the Office editor's saves.
 			const author: VersionAuthor =
-				update.subtype === MessageCodeExecutionUpdateType.Resolved ? "assistant" : "user";
+				update.subtype === MessageCodeExecutionUpdateType.Resolved
+					? "assistant"
+					: isUserRunKey(update.runKey)
+						? "user"
+						: "assistant";
 			const runKey =
 				update.subtype === MessageCodeExecutionUpdateType.Outputs
 					? update.runKey

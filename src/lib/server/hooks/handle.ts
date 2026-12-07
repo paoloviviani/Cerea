@@ -25,6 +25,11 @@ import { runWithLocale } from "$lib/server/requestLocale";
 import { safeRequestFields } from "./safeLogFields";
 import { superjsonResponse } from "$lib/server/api/utils/superjsonResponse";
 import { handlePublicShare, isPublicShareRoute } from "$lib/server/sharing/publicHook";
+import {
+	handleDocumentServer,
+	isDocumentServerRoute,
+	loggablePath,
+} from "$lib/server/euroOffice/hook";
 
 type HandleInput = Parameters<Handle>[0];
 
@@ -239,6 +244,12 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// any session is looked up or created, and before the login wall.
 			if (isPublicShareRoute(event.route.id)) {
 				return handlePublicShare(event, resolve);
+			}
+
+			// The Office editor server's two calls (a file version, a save report): no session, no
+			// cookie either way, before the login wall. Each checks its own signed link and the server's JWT.
+			if (isDocumentServerRoute(event.route.id)) {
+				return handleDocumentServer(event, resolve);
 			}
 
 			function errorResponse(status: number, message: string) {
@@ -644,6 +655,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 
 			return response;
 		},
-		{ requestId, url: event.url.pathname, ip: getClientAddressSafe(event) }
+		// A Document Server link carries a signed token in its path: logged as the route instead.
+		{ requestId, url: loggablePath(event), ip: getClientAddressSafe(event) }
 	);
 }

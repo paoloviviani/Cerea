@@ -149,6 +149,12 @@
 			: undefined
 	);
 	let liveVersions = $derived(artifact?.versions.filter((v) => !v.deleted).length ?? 0);
+	// Only the newest version of a file opens in the Office editor for editing; an older one opens read-only.
+	let fileIsLatest = $derived(
+		fileDisplayVersionNumber > 0 &&
+			fileDisplayVersionNumber ===
+				(fileArtifact?.versions.findLastIndex((v) => !v.deleted) ?? -2) + 1
+	);
 	let fileLiveVersions = $derived(fileArtifact?.versions.filter((v) => !v.deleted).length ?? 0);
 	let isStreamingVersion = $derived(!!version && !version.complete);
 	// Live tool-mode drafts for the open artifact: a create/rewrite still
@@ -1241,7 +1247,12 @@
 				</div>
 			</div>
 		{:else if fileVersion}
-			<FileArtifactView version={fileVersion} {conversationId} />
+			<FileArtifactView
+				version={fileVersion}
+				{conversationId}
+				editable={canPersistFiles && fileIsLatest}
+				ownFile={canPersistFiles}
+			/>
 		{:else if !version}
 			<div class="flex h-full items-center justify-center text-sm text-gray-400">
 				{#if writingDraft}

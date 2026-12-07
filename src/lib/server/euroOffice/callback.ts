@@ -1,0 +1,165 @@
+import { ObjectId } from "mongodb";
+import { collections } from "$lib/server/database";
+import { MAX_DELIVERABLE_BYTES } from "$lib/server/execution/deliverables";
+import { logger } from "$lib/server/logger";
+import { euroOfficeConfig, toServerUrl } from "./config";
+import { bearerOf, verifyJwt } from "./jwt";
+import { callerAllowed, linkAllowed } from "./rateLimit";
+import { commitEditorSave, type SaveReason } from "./store";
+import { documentKey, readLink } from "./tokens";
+
+/** The server's report is a few hundred bytes; anything larger is not one. */
+export const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
+/** The saved file is fetched from the server for at most this long. */
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+
+export interface CallbackAnswer {
+	status: number;
+	/** `{"error": 0}` tells the server the file was kept; anything else makes it retry and keep its copy. */
+	body: { error: number };
+}
+
+const refuse = (status: number): CallbackAnswer => ({ status, body: { error: 1 } });
+const ok: CallbackAnswer = { status: 200, body: { error: 0 } };
+
+/** The body of a response, read up to a cap; null when it is larger. */
+export async function readCapped(res: Response, max: number): Promise<Buffer | null> {
+	const declared = Number(res.headers.get("content-length"));
+	if (Number.isFinite(declared) && declared > max) return null;
+	if (!res.body) return Buffer.alloc(0);
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	const reader = res.body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > max) {
+			await reader.cancel().catch(() => undefined);
+			return null;
+		}
+		chunks.push(value);
+	}
+	return Buffer.concat(chunks);
+}
+
+function reasonOf(status: number, body: Record<string, unknown>): SaveReason | null {
+	if (status === 2) return "closed";
+	if (status === 6) {
+		// `forcesavetype`: 0 the Command Service (the assistant's read), 1 the Save button, 2 a timer, 3 a form.
+		if (body.forcesavetype === 0 || body.userdata === "assistant") return "assistant";
+		if (body.forcesavetype === 1) return "saved";
+	}
+	return null;
+}
+
+/**
+ * What the Document Server reports about an open document. Nothing in the body is believed until
+ * its signature checks out, and nothing is fetched or stored until the report matches the link:
+ *
+ * 1. the caller and the file are within their rate limits;
+ * 2. the body's JWT (the `Authorization` header's `payload`, or the body's own `token`) verifies
+ *    with the shared secret; what was signed is acted on, never the unsigned copy next to it;
+ * 3. the URL's link (signed by Cerea, scoped to one file version) verifies, and the body's document
+ *    key is that version's key;
+ * 4. a save's result URL passes the allow-list (`toServerUrl`: only the configured server, no
+ *    redirect), arrives within the size cap, and is an Office package of the kind opened.
+ */
+export async function handleDocumentServerCallback(input: {
+	token: string;
+	body: string;
+	authorization: string | null;
+	address: string | undefined;
+}): Promise<CallbackAnswer> {
+	const cfg = euroOfficeConfig();
+	if (!cfg) return refuse(404);
+	if (!callerAllowed(input.address)) return refuse(429);
+	if (Buffer.byteLength(input.body) > MAX_CALLBACK_BODY_BYTES) return refuse(413);
+
+	let raw: Record<string, unknown>;
+	try {
+		const parsed: unknown = JSON.parse(input.body);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400);
+		raw = parsed as Record<string, unknown>;
+	} catch {
+		return refuse(400);
+	}
+
+	const fromHeader = await verifyJwt(bearerOf(input.authorization), cfg.secret);
+	const fromBody = typeof raw.token === "string" ? await verifyJwt(raw.token, cfg.secret) : null;
+	const verified =
+		(fromHeader?.payload && typeof fromHeader.payload === "object"
+			? (fromHeader.payload as Record<string, unknown>)
+			: null) ?? (fromBody as Record<string, unknown> | null);
+	if (!verified) {
+		logger.warn({}, "euro_office_callback_unsigned");
+		return refuse(403);
+	}
+
+	const scope = await readLink("eo-callback", input.token);
+	if (!scope || !ObjectId.isValid(scope.cid)) {
+		logger.warn({}, "euro_office_callback_link_refused");
+		return refuse(403);
+	}
+	if (!linkAllowed(scope.cid, scope.name)) return refuse(429);
+	const key = documentKey(scope);
+	if (verified.key !== key) {
+		logger.warn({ name: scope.name }, "euro_office_callback_key_mismatch");
+		return refuse(403);
+	}
+
+	const status = Number(verified.status);
+	if (status === 3 || status === 7) {
+		logger.warn({ status, name: scope.name }, "euro_office_save_error");
+		return ok;
+	}
+	const reason = reasonOf(status, verified);
+	// 1 (someone connected), 4 (closed without changes), a timer's or a form's forcesave: nothing to keep.
+	if (!reason) return ok;
+
+	const url = typeof verified.url === "string" ? toServerUrl(verified.url, cfg) : null;
+	if (!url) {
+		logger.warn({ name: scope.name }, "euro_office_callback_url_refused");
+		return refuse(403);
+	}
+	const conversationId = new ObjectId(scope.cid);
+	try {
+		const conversation = await collections.conversations.findOne(
+			{ _id: conversationId },
+			{ projection: { _id: 1 } }
+		);
+		if (!conversation) {
+			// Deleted while open: nothing to keep the file in, and nothing for the server to retry.
+			logger.info({}, "euro_office_callback_conversation_gone");
+			return ok;
+		}
+		const res = await fetch(url, {
+			redirect: "error",
+			signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+		});
+		if (!res.ok) throw new Error(`download ${res.status}`);
+		const bytes = await readCapped(res, MAX_DELIVERABLE_BYTES);
+		if (!bytes || bytes.byteLength === 0) throw new Error("result empty or too large");
+		const saved = await commitEditorSave({
+			conversationId,
+			userId: scope.uid && ObjectId.isValid(scope.uid) ? new ObjectId(scope.uid) : undefined,
+			messageId: scope.mid,
+			name: scope.name,
+			baseSha: scope.sha,
+			sessionKey: key,
+			bytes,
+			reason,
+		});
+		if (saved.kind === "refused") {
+			logger.warn({ name: scope.name, why: saved.error }, "euro_office_save_refused");
+			return refuse(422);
+		}
+		return ok;
+	} catch (err) {
+		logger.error(
+			{ err: (err as Error)?.message, name: scope.name, status },
+			"euro_office_callback_failed"
+		);
+		return refuse(502);
+	}
+}

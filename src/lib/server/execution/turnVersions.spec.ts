@@ -258,4 +258,37 @@ describe("stored files: one version per assistant turn", () => {
 		expect(share?.snapshot).toMatchObject({ sha256: sha("kept") });
 		expect(await rows(chat._id)).toHaveLength(2);
 	});
+
+	it("an editor save (author user) is never part of an assistant turn's version, in either order", async () => {
+		const { chat } = await chatWith(reply("t1"));
+		await write(chat._id, "t1", "assistant draft");
+		// The user's own save, recorded against the same message.
+		const saved = await storeDeliverable({
+			conversationId: chat._id,
+			name: "report.docx",
+			mime: "text/plain",
+			bytes: Buffer.from("user edit"),
+			tool: "office_editor",
+			messageId: "t1",
+			author: "user",
+		});
+		expect(saved.ok).toBe(true);
+		expect(await rows(chat._id)).toHaveLength(2);
+		// The assistant writes again in the same turn: the newest version is the user's, so
+		// this is a version of its own, and the user's save is untouched.
+		await write(chat._id, "t1", "assistant after the user");
+		const found = await rows(chat._id);
+		expect(found.map((row) => row.sha256)).toEqual([
+			sha("assistant draft"),
+			sha("user edit"),
+			sha("assistant after the user"),
+		]);
+		// And a further write of that turn updates the third, not the first.
+		await write(chat._id, "t1", "assistant, once more");
+		expect((await rows(chat._id)).map((row) => row.sha256)).toEqual([
+			sha("assistant draft"),
+			sha("user edit"),
+			sha("assistant, once more"),
+		]);
+	});
 });
