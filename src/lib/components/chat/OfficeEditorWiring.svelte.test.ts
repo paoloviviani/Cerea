@@ -26,6 +26,7 @@ let sessions: Array<{ url: string; body: Record<string, unknown> }> = [];
 let sessionStatus = 200;
 let statusAnswer: "ok" | "signed-out" = "ok";
 let sessionKeptBoth = false;
+let assistantWorking = false;
 let destroyed = 0;
 
 const VERSION = {
@@ -61,6 +62,7 @@ beforeEach(() => {
 	sessionStatus = 200;
 	statusAnswer = "ok";
 	sessionKeptBoth = false;
+	assistantWorking = false;
 	destroyed = 0;
 	state.data = { euroOfficeEnabled: true };
 	// The editor script is the server's: a stand-in `DocsAPI` that reports ready.
@@ -87,7 +89,8 @@ beforeEach(() => {
 							JSON.stringify({
 								apiUrl: "http://office.test/api.js",
 								config: { document: { key: "k" }, editorConfig: { mode: "edit" }, type: "desktop" },
-								mode: "edit",
+								mode: assistantWorking ? "view" : "edit",
+								assistantWorking,
 								keptBoth: sessionKeptBoth,
 							})
 						)
@@ -103,7 +106,13 @@ beforeEach(() => {
 					return redirected;
 				}
 				return new Response(
-					JSON.stringify({ shownOwn: true, own: true, latest: null, update: null }),
+					JSON.stringify({
+						shownOwn: true,
+						own: true,
+						latest: null,
+						update: null,
+						assistantWorking,
+					}),
 					{ headers: { "Content-Type": "application/json" } }
 				);
 			}
@@ -306,5 +315,95 @@ describe("FileArtifactView with an Office editor connected", () => {
 			.toHaveAttribute("data-phase", "ready");
 		screen.unmount();
 		expect(destroyed).toBeGreaterThanOrEqual(1);
+	});
+});
+
+describe("the user and the assistant take turns on the file (ADR 0135)", () => {
+	const mount = () =>
+		render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+
+	it("a user who is editing goes to reading with a note when the assistant takes the file, and edits again when it is done", async () => {
+		const screen = mount();
+		await screen.getByTestId("office-editor-edit").click();
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-editing", "true");
+		const before = sessions.length;
+		const closed = destroyed;
+
+		// The turn takes the file: the page sees it on its next status check.
+		assistantWorking = true;
+		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
+			timeout: 8000,
+		});
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-editing", "false");
+		// The editor was closed and reopened in reading, and the Edit button waits.
+		expect(destroyed).toBeGreaterThan(closed);
+		expect(sessions.at(-1)?.body).toMatchObject({ mode: "view" });
+		expect(sessions.length).toBeGreaterThan(before);
+		await expect.element(screen.getByTestId("office-editor-edit")).toBeDisabled();
+
+		// The turn ends: the editor reopens for editing, the note goes.
+		assistantWorking = false;
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-editing", "true", { timeout: 8000 });
+		expect(sessions.at(-1)?.body).toMatchObject({ mode: "edit" });
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"))
+			.not.toBeInTheDocument();
+	});
+
+	it("a pane that was only reading says so but is not reloaded, and stays reading after", async () => {
+		const screen = mount();
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-phase", "ready");
+		const count = sessions.length;
+		assistantWorking = true;
+		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
+			timeout: 8000,
+		});
+		assistantWorking = false;
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"))
+			.not.toBeInTheDocument({ timeout: 8000 });
+		expect(sessions).toHaveLength(count);
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-editing", "false");
+	});
+
+	it("a pane opened while the assistant has the file shows the note and no way to edit yet", async () => {
+		assistantWorking = true;
+		const screen = mount();
+		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible();
+		await expect.element(screen.getByTestId("office-editor-edit")).toBeDisabled();
+	});
+
+	it("a phone's editor goes to reading and back, by itself", async () => {
+		setPhone(true);
+		const screen = mount();
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-phase", "ready");
+		const count = sessions.length;
+		assistantWorking = true;
+		await expect.element(screen.getByTestId("office-editor-assistant-working")).toBeVisible({
+			timeout: 8000,
+		});
+		await vi.waitFor(() => expect(sessions.length).toBeGreaterThan(count), { timeout: 8000 });
+		assistantWorking = false;
+		await expect
+			.element(screen.getByTestId("office-editor-assistant-working"))
+			.not.toBeInTheDocument({ timeout: 8000 });
+		expect(sessions.at(-1)?.body).toMatchObject({ mobile: true });
 	});
 });

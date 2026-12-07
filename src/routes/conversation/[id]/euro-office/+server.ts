@@ -10,6 +10,7 @@ import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { buildEditorSession } from "$lib/server/euroOffice/session";
 import { attachmentShaOf, latestVersionOf, officeExtension } from "$lib/server/euroOffice/store";
 import { addSession, ensureLive, getLive } from "$lib/server/documents/live/liveDocument";
+import { lockActive } from "$lib/server/documents/live/turnLock";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 
 const body = z.object({
@@ -68,7 +69,10 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	// which may hold the user's changes that are in no version yet. Older versions open as they are.
 	const live = await getLive(conversationId, name);
 	const onLive = newest === sha256 || live?.workingSha === sha256;
-	const mode = parsed.data.mode === "edit" && onLive ? "edit" : "view";
+	// The assistant has the file this turn (ADR 0135, turn-based editing): it opens for reading, and the
+	// page reopens it for editing when the turn ends.
+	const locked = lockActive(live);
+	const mode = parsed.data.mode === "edit" && onLive && !locked ? "edit" : "view";
 	const openSha = onLive && live ? live.workingSha : sha256;
 	if (onLive && !live && newest) {
 		await ensureLive({
@@ -115,6 +119,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		config: session.config,
 		mode,
 		sessionSha: openSha,
+		assistantWorking: locked,
 		keptBoth: Boolean(produced?.supersededSha256),
 	});
 };

@@ -35,6 +35,19 @@ export interface LiveDocument {
 	sessions: Array<{ key: string; baseSha: string; openedAt: Date }>;
 	/** A "Save a version" request waiting for the editor's save to arrive. */
 	pendingSnapshot?: { label?: string; at: Date };
+	/**
+	 * The assistant's turn has the file (ADR 0135, turn-based editing): the user's editors are in
+	 * reading until the turn ends or the lease runs out. `keys` are the editing sessions that were
+	 * open when the lock was taken; `sha` is the working copy the assistant started from.
+	 */
+	turnLock?: {
+		messageId: string;
+		keys: string[];
+		sha: string;
+		lockedAt: Date;
+		/** Renewed while the turn runs (a heartbeat); a server that died leaves a lock that expires by itself. */
+		leaseUntil: Date;
+	};
 	/** The working copy the assistant was last told about. */
 	newsSeenSha?: string;
 	updatedAt: Date;

@@ -11,6 +11,10 @@
 	a new version. When the editor cannot load the file, `onfail` lets the caller show the
 	ordinary preview instead.
 
+	The user and the assistant take turns on a file (ADR 0135): when the assistant first reads or
+	writes it during a turn, the status route says so (`assistantWorking`), the editor is reopened in
+	reading with a note, and when the turn ends it is reopened for editing again.
+
 	Phones get the server's phone editor (`type: "mobile"`: reflowed, reading first), desktops the
 	page layout. Older versions open read-only.
 -->
@@ -34,6 +38,12 @@
 		type OfficeEditorPrefs,
 	} from "$lib/utils/officeEditorPrefs";
 	import { loadEuroOfficeApi, type DocEditorHandle } from "./euroOffice/loadApi";
+
+	interface ListedVersion {
+		messageId: string;
+		runKey: string;
+		files: MessageCodeExecutionOutputsUpdate["files"];
+	}
 
 	interface Props {
 		conversationId: string;
@@ -72,6 +82,12 @@
 	let changedMeanwhile = $state(false);
 	// This version holds the user's changes made while the assistant was editing the same file.
 	let keptBoth = $state(false);
+	// The assistant has the file for its turn (ADR 0135, turn-based editing): the editor is in reading
+	// until it is done, then reopens for editing if the user was editing.
+	let assistantWorking = $state(false);
+	let resumeEditing = false;
+	// Versions already handed to the panel (the poll answers with them again until the editor closes).
+	const listedKeys = new Set<string>();
 	/** The version the open session's document key stands for: the live document's working copy when it was ahead. */
 	let sessionSha = "";
 	// The page lost its sign-in while the editor was open: editing and saving go on, the page cannot tell.
@@ -84,7 +100,7 @@
 	let poll: ReturnType<typeof setInterval> | undefined;
 	// A big workbook takes a while to open; past this the preview takes over.
 	const OPEN_TIMEOUT_MS = 60_000;
-	const POLL_MS = 4000;
+	const POLL_MS = 2000;
 	const endpoint = $derived(`${base}/conversation/${conversationId}/euro-office`);
 
 	function fail() {
@@ -116,8 +132,10 @@
 			config: Record<string, unknown>;
 			keptBoth?: boolean;
 			sessionSha?: string;
+			assistantWorking?: boolean;
 		};
 		sessionSha = session.sessionSha ?? shaToOpen;
+		assistantWorking = session.assistantWorking === true;
 		keptBoth = session.keptBoth === true;
 		const DocsAPI = await loadEuroOfficeApi(session.apiUrl);
 		if (gone) return;
@@ -189,21 +207,30 @@
 			if (!res.ok || gone) return;
 			const body = (await res.json()) as {
 				shownOwn: boolean;
-				update: {
-					messageId: string;
-					runKey: string;
-					files: MessageCodeExecutionOutputsUpdate["files"];
-				} | null;
+				assistantWorking?: boolean;
+				update: ListedVersion | null;
+				/** Every version of this session the panel may not list yet, oldest first. */
+				updates?: ListedVersion[];
 			};
 			// The editor was reopened while this was in flight: the answer is about the one that went.
 			if (asked !== openedSha) return;
-			if (body.update) {
-				runFiles.add(body.update.messageId, {
+			// All of the session's versions, oldest first: the panel numbers the ones it knows, so a
+			// version it missed (the user's own before the assistant's) would shift every number.
+			for (const listed of body.updates ?? (body.update ? [body.update] : [])) {
+				const once = `${listed.messageId}:${listed.runKey}`;
+				if (listedKeys.has(once)) continue;
+				listedKeys.add(once);
+				runFiles.add(listed.messageId, {
 					type: MessageUpdateType.CodeExecution,
 					subtype: MessageCodeExecutionUpdateType.Outputs,
-					runKey: body.update.runKey,
-					files: body.update.files,
+					runKey: listed.runKey,
+					files: listed.files,
 				});
+			}
+			// The assistant took the file, or gave it back: the editor changes with it.
+			if ((body.assistantWorking === true) !== assistantWorking) {
+				await turnChanged(body.assistantWorking === true);
+				return;
 			}
 			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
 			if (!body.shownOwn || (!editing && !onPhone && !textView && sha256 !== openedSha)) {
@@ -223,6 +250,31 @@
 		if (!openedSha || shown === openedSha) return;
 		void checkStatus();
 	});
+
+	/**
+	 * The assistant's turn took the file or gave it back. Taking: the editor saved what the user typed
+	 * (the server asked it to, before locking), so it reopens in reading, whatever was typed since is
+	 * kept by the close. Giving back: it reopens for editing when the user was editing.
+	 */
+	async function turnChanged(working: boolean) {
+		// The phone's editor and the text view open for editing by themselves (their own pencil).
+		const typing = editable && (editing || onPhone || textView);
+		if (working) {
+			assistantWorking = true;
+			resumeEditing = typing;
+			editing = false;
+			naming = false;
+			// A pane that was only reading has nothing to close.
+			if (!typing) return;
+		} else {
+			assistantWorking = false;
+			const again = resumeEditing;
+			resumeEditing = false;
+			editing = again && !onPhone && !textView;
+			if (!again) return;
+		}
+		await reopen();
+	}
 
 	/** Reopen the version on show with the editor now asked for (reading or editing, compact or full). */
 	async function reopen() {
@@ -425,8 +477,9 @@
 			{:else}
 				<button
 					type="button"
-					class="btn rounded-lg border border-blue-600 bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
+					class="btn rounded-lg border border-blue-600 bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
 					onclick={startEditing}
+					disabled={assistantWorking}
 					data-testid="office-editor-edit"
 				>
 					{m["chat.file_view.editor_edit"]()}
@@ -444,6 +497,17 @@
 				</label>
 				{@render layoutChoice()}
 			{/if}
+		</div>
+	{/if}
+	{#if assistantWorking}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200"
+			role="status"
+			data-testid="office-editor-assistant-working"
+		>
+			<span class="size-2 flex-none animate-pulse rounded-full bg-blue-600" aria-hidden="true"
+			></span>
+			{m["chat.file_view.editor_assistant_working"]()}
 		</div>
 	{/if}
 	{#if changedMeanwhile}

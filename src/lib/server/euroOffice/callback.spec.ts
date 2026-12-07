@@ -24,6 +24,12 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { handleDocumentServerCallback, MAX_CALLBACK_BODY_BYTES } from "./callback";
+import {
+	addSession,
+	adoptSnapshot,
+	ensureLive,
+	getLive,
+} from "$lib/server/documents/live/liveDocument";
 import { signJwt } from "./jwt";
 import { documentKey, mintLink, type FileScope } from "./tokens";
 import { LINK_PER_MINUTE, resetEuroOfficeLimits } from "./rateLimit";
@@ -380,5 +386,93 @@ describe("a report that is wrong", () => {
 		} finally {
 			process.env.CHAT_EURO_OFFICE_URL = saved;
 		}
+	});
+});
+
+describe("a report from an editor the assistant's turn closed (turn-based editing)", () => {
+	const lockWith = (sha: string) =>
+		collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{
+				$set: {
+					turnLock: {
+						messageId: "turn-1",
+						keys: [sessionKey],
+						sha,
+						lockedAt: new Date(),
+						leaseUntil: new Date(Date.now() + 60_000),
+					},
+				},
+			}
+		);
+	const open = async () => {
+		await ensureLive({ conversationId, name: NAME, sha: scope.sha, messageId: "m1" });
+		await addSession(conversationId, NAME, { key: sessionKey, baseSha: scope.sha });
+	};
+
+	it("its closing save moves the working copy and makes no version: the assistant's own snapshot comes first", async () => {
+		await open();
+		await lockWith(scope.sha);
+		serves(makeOffice("docx", "typed up to the lock"));
+		expect(await call({ key: sessionKey, status: 2, url: URL_OK })).toEqual({
+			status: 200,
+			body: { error: 0 },
+		});
+		expect(await rows()).toHaveLength(1);
+		const live = await getLive(conversationId, NAME);
+		expect(live?.workingSha).not.toBe(scope.sha);
+		// The session is closed: the lock's wait sees it go.
+		expect(live?.sessions).toHaveLength(0);
+	});
+
+	it("after the assistant changed the working copy, a closing save is kept as a version of its own, never over the assistant's", async () => {
+		await open();
+		const assistant = await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: scope.sha, name: NAME },
+			messageId: "turn-1",
+		});
+		if (!assistant.ok) throw new Error("store failed");
+		await adoptSnapshot(conversationId, NAME, assistant.ref.sha256);
+		await lockWith(scope.sha);
+		serves(makeOffice("docx", "typed at the last second"));
+		await call({ key: sessionKey, status: 2, url: URL_OK });
+		const all = await rows();
+		// The assistant's version is still in the list, and the user's words are a version too.
+		expect(all.map((r) => r.tool)).toEqual(["doc_create", "doc_edit", "office_editor"]);
+		expect(all[2].supersededSha256).toBe(assistant.ref.sha256);
+	});
+
+	it("after the assistant changed the working copy, a late forced save is dropped", async () => {
+		await open();
+		const assistant = await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: scope.sha, name: NAME },
+			messageId: "turn-1",
+		});
+		if (!assistant.ok) throw new Error("store failed");
+		await adoptSnapshot(conversationId, NAME, assistant.ref.sha256);
+		await lockWith(scope.sha);
+		const spy = serves(makeOffice("docx", "stale"));
+		const out = await call({ key: sessionKey, status: 6, forcesavetype: 0, url: URL_OK });
+		expect(out).toEqual({ status: 200, body: { error: 0 } });
+		expect(spy).not.toHaveBeenCalled();
+		expect((await getLive(conversationId, NAME))?.workingSha).toBe(assistant.ref.sha256);
+		expect(await rows()).toHaveLength(2);
+	});
+
+	it("without a lock a close after changes is a snapshot, as before", async () => {
+		await open();
+		serves(makeOffice("docx", "edited"));
+		await call({ key: sessionKey, status: 2, url: URL_OK });
+		expect(await rows()).toHaveLength(2);
 	});
 });

@@ -2,10 +2,10 @@
 import { zipSync, strToU8 } from "fflate";
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
-const p = (text, style) =>
+const p = (text: string, style?: string) =>
 	`<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
-const cell = (text) => `<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>${p(text)}</w:tc>`;
-const row = (a, b) => `<w:tr>${cell(a)}${cell(b)}</w:tr>`;
+const cell = (text: string) => `<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>${p(text)}</w:tc>`;
+const row = (a: string, b: string) => `<w:tr>${cell(a)}${cell(b)}</w:tr>`;
 
 export function docx(): Buffer {
 	const body = [

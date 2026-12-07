@@ -51,7 +51,7 @@ import { POST as callbackRoute } from "./callback/[token]/+server";
 import { POST as sessionRoute } from "../conversation/[id]/euro-office/+server";
 import { GET as statusRoute } from "../conversation/[id]/euro-office/status/+server";
 import { POST as snapshotRoute } from "../conversation/[id]/euro-office/snapshot/+server";
-import { saveFromEditor, getLive } from "$lib/server/documents/live/liveDocument";
+import { saveFromEditor, getLive, ensureLive } from "$lib/server/documents/live/liveDocument";
 
 const SECRET = "t".repeat(48);
 const ENV = {
@@ -477,6 +477,8 @@ describe("session route (the page opening a file)", () => {
 interface StatusBody {
 	own: boolean;
 	shownOwn: boolean;
+	assistantWorking: boolean;
+	updates: Array<{ messageId: string }>;
 	update: { messageId: string; files?: Array<{ name: string }> } | null;
 }
 
@@ -663,5 +665,74 @@ describe("snapshot route (Save a version)", () => {
 		expect(await status(() => snap(owner.locals, { label: "x".repeat(200) }))).toBe(400);
 		delete process.env.CHAT_EURO_OFFICE_URL;
 		expect(await status(() => snap(owner.locals))).toBe(404);
+	});
+});
+
+describe("turn-based editing: the routes the page follows (ADR 0135)", () => {
+	const lock = async (leaseMs: number) => {
+		await ensureLive({ conversationId, name: NAME, sha, messageId: "m1" });
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{
+				$set: {
+					turnLock: {
+						messageId: "turn-1",
+						keys: [],
+						sha,
+						lockedAt: new Date(),
+						leaseUntil: new Date(Date.now() + leaseMs),
+					},
+				},
+			}
+		);
+	};
+	const ask = async () =>
+		(await (
+			await statusRoute({
+				params: { id: conversationId.toString() },
+				locals: owner.locals,
+				url: new URL(`http://x/?${new URLSearchParams({ name: NAME, sha })}`),
+			} as never)
+		).json()) as StatusBody;
+
+	it("the status says the assistant is working while the lock holds, and stops saying it when the lease runs out", async () => {
+		expect((await ask()).assistantWorking).toBe(false);
+		await lock(60_000);
+		expect((await ask()).assistantWorking).toBe(true);
+		await lock(-1000);
+		expect((await ask()).assistantWorking).toBe(false);
+	});
+
+	it("opens for reading, whatever the page asked, while the assistant has the file; editing again after", async () => {
+		healthy();
+		await lock(60_000);
+		const during = (await (await sessionCall(owner.locals, { mode: "edit" })).json()) as {
+			mode: string;
+			assistantWorking: boolean;
+			config: { document: { permissions: { edit: boolean } }; editorConfig: { mode: string } };
+		};
+		expect(during).toMatchObject({ mode: "view", assistantWorking: true });
+		expect(during.config.document.permissions.edit).toBe(false);
+		// No editing session is recorded for a reading editor.
+		expect((await getLive(conversationId, NAME))?.sessions ?? []).toHaveLength(0);
+
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{ $unset: { turnLock: "" } }
+		);
+		const after = (await (await sessionCall(owner.locals, { mode: "edit" })).json()) as {
+			mode: string;
+			assistantWorking: boolean;
+		};
+		expect(after).toMatchObject({ mode: "edit", assistantWorking: false });
+	});
+
+	it("a phone's editor is handled the same way: reading while locked", async () => {
+		healthy();
+		await lock(60_000);
+		const out = (await (
+			await sessionCall(owner.locals, { mode: "edit", mobile: true })
+		).json()) as { mode: string; config: { type: string } };
+		expect(out).toMatchObject({ mode: "view", config: { type: "mobile" } });
 	});
 });

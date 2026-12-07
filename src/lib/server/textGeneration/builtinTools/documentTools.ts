@@ -40,6 +40,7 @@ import {
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
+import { lockForAssistantTurn } from "$lib/server/documents/live/turnLock";
 import { EDITOR_TOOL, editorNewsFor } from "$lib/server/euroOffice/store";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
@@ -478,8 +479,11 @@ async function loadDocument(
 	}
 	const version = parseVersion(rawVersion);
 	if (!version.ok) return version;
-	// A user with the file open in the Office editor: have it saved first, so the tool sees their edits.
-	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
+	// A user with the file open in an editor: the turn takes the file (the editor saves what they typed,
+	// then goes to reading until the turn ends), so the tool sees their edits and nothing is typed
+	// over the assistant's. With no editor open nothing is locked, and a late save is asked for anyway.
+	const taken = await lockForAssistantTurn(ctx, bareName(reference)).catch(() => false);
+	if (!taken) await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,

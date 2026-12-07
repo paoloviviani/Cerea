@@ -22,7 +22,14 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { commitEditorSave } from "$lib/server/euroOffice/store";
-import { saveFromEditor } from "$lib/server/documents/live/liveDocument";
+import {
+	addSession,
+	ensureLive,
+	getLive,
+	removeSession,
+	saveFromEditor,
+} from "$lib/server/documents/live/liveDocument";
+import { lockActive, releaseTurnLock } from "$lib/server/documents/live/turnLock";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 
@@ -241,6 +248,81 @@ describe("the document tools say plainly that the user edited the file", () => {
 		expect(
 			await collections.codeExecutionOutputs.countDocuments({ conversationId, name: NAME })
 		).toBe(1);
+	});
+});
+
+describe("turn-based editing: the first call that touches the file takes it", () => {
+	const configure = () => {
+		process.env.CHAT_EURO_OFFICE_URL = "https://office.test/ds";
+		process.env.CHAT_EURO_OFFICE_JWT_SECRET = "x".repeat(48);
+		process.env.CHAT_EURO_OFFICE_INTERNAL_URL = "http://ds.internal";
+		process.env.CHAT_EURO_OFFICE_CALLBACK_URL = "http://chat:3000/chat";
+	};
+	const turn = (conversationId: ObjectId, messageId: string) => {
+		const builtins = createDocumentBuiltins(CAPS as never);
+		return (tool: string, args: Record<string, unknown>) =>
+			builtins
+				.find((t) => t.name === tool)
+				?.execute(args, {
+					uuid: "u",
+					toolCallId: "t",
+					conversationId,
+					userId: new ObjectId(),
+					messageId,
+				} as never);
+	};
+
+	it("doc_outline locks the file for the turn once the user's editor has closed; the turn's end gives it back", async () => {
+		const { conversationId, baseSha, sessionKey } = await setup();
+		configure();
+		await ensureLive({ conversationId, name: NAME, sha: baseSha, messageId: "m1" });
+		await addSession(conversationId, NAME, { key: sessionKey, baseSha });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				// The page reopens the editor in reading a moment after the lock: the session ends.
+				setTimeout(() => void removeSession(conversationId, NAME, sessionKey), 120);
+				return new Response(JSON.stringify({ error: 4 }));
+			})
+		);
+		const run = turn(conversationId, "turn-1");
+		await run("doc_outline", { file: NAME });
+		let live = await getLive(conversationId, NAME);
+		expect(lockActive(live)).toBe(true);
+		expect(live?.turnLock?.messageId).toBe("turn-1");
+		// Later calls of the turn only keep it.
+		await run("doc_read", { file: NAME, targets: ["p1"] });
+		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+		await releaseTurnLock(conversationId, "turn-1");
+		live = await getLive(conversationId, NAME);
+		expect(live?.turnLock).toBeUndefined();
+	});
+
+	it("a turn that does not touch the file locks nothing", async () => {
+		const { conversationId, baseSha, sessionKey } = await setup();
+		configure();
+		await ensureLive({ conversationId, name: NAME, sha: baseSha, messageId: "m1" });
+		await addSession(conversationId, NAME, { key: sessionKey, baseSha });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(JSON.stringify({ error: 4 })))
+		);
+		const run = turn(conversationId, "turn-1");
+		// Another file of the conversation: not the one the user has open.
+		await run("doc_outline", { file: "other.docx" });
+		expect((await getLive(conversationId, NAME))?.turnLock).toBeUndefined();
+	});
+
+	it("with no editor configured the tools behave as they always did: nothing locked, no call out", async () => {
+		const { conversationId, baseSha, sessionKey } = await setup();
+		await ensureLive({ conversationId, name: NAME, sha: baseSha, messageId: "m1" });
+		await addSession(conversationId, NAME, { key: sessionKey, baseSha });
+		const fetchSpy = vi.fn();
+		vi.stubGlobal("fetch", fetchSpy);
+		const out = body(await turn(conversationId, "turn-1")("doc_outline", { file: NAME }));
+		expect(out.format).toBe("docx");
+		expect((await getLive(conversationId, NAME))?.turnLock).toBeUndefined();
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });
 
