@@ -25,6 +25,8 @@ import {
 	storedTranscriptionModel,
 } from "$lib/server/transcription";
 import { getCapabilities, isDocumentsConfigured } from "$lib/server/documents/client";
+import { euroOfficeState } from "$lib/server/euroOffice/config";
+import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { gotenbergUrl } from "$lib/server/office/gotenberg";
 import { configuredBackend } from "$lib/server/fetching";
 import { probePlaywrightHealth } from "$lib/server/fetching/playwright";
@@ -252,6 +254,20 @@ export async function probeOffice(): Promise<ProbeResult> {
 	} catch {
 		return { health: "down", note: "office_down" };
 	}
+}
+
+/** The Office editor (a connected Euro-Office server): off, a setting that keeps it off, down, or up with its version. */
+export async function probeEditor(): Promise<ProbeResult> {
+	const state = euroOfficeState();
+	if (state.state === "off") return off();
+	if (state.state === "invalid") return { health: "down", note: "editor_invalid" };
+	const health = await euroOfficeHealth();
+	if (!health?.reachable) return { health: "down", note: "editor_down" };
+	return {
+		health: "ok",
+		note: "editor_ok",
+		...(health.version ? { param: shortParam(health.version) } : {}),
+	};
 }
 
 // -- fetching and search ---------------------------------------------------------

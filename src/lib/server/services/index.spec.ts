@@ -18,6 +18,7 @@ vi.mock("./probes", async () => {
 		"probeRedaction",
 		"probeDocuments",
 		"probeOffice",
+		"probeEditor",
 		"probeFetch",
 		"probeSearch",
 		"probeImage",

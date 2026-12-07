@@ -10,6 +10,7 @@
  * visitors and sessions the gateway refuses both get `false`, which hides
  * the link and nothing else — the panel's own gate still decides.
  */
+import { editorLooksUp } from "$lib/server/euroOffice/health";
 import { callerIdentity } from "$lib/server/admin";
 import {
 	byokAllowedFor,
@@ -102,5 +103,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		// Office files preview as PDF through Gotenberg (the kit's `office` profile); off, a
 		// PowerPoint deck previews in the browser and the rest keep today's behaviour.
 		officePreviewEnabled: isGotenbergEnabled(),
+		// An Office editor server is connected and not known to be down: Word, Excel and PowerPoint
+		// files of the user's own chats open in its editor. While it is down the page shows the
+		// ordinary preview straight away (the state is cached, never waited for here).
+		euroOfficeEnabled: editorLooksUp(),
 	};
 };

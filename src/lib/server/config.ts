@@ -188,6 +188,12 @@ type ExtraConfigKeys =
 	| "CHAT_DOCUMENTS_URL"
 	/** The shared secret the document service expects in `X-Cerea-Documents-Secret`. */
 	| "CHAT_DOCUMENTS_SECRET"
+	/** Where browsers reach a Euro-Office Document Server; with the secret, Word, Excel and PowerPoint files open in its editor. */
+	| "CHAT_EURO_OFFICE_URL"
+	/** Where Cerea itself reaches the server, when that is not the public URL. */
+	| "CHAT_EURO_OFFICE_INTERNAL_URL"
+	/** Where the server reaches Cerea (base path included); the public origin when empty. */
+	| "CHAT_EURO_OFFICE_CALLBACK_URL"
 	/** The issuer a machine link's bearer must carry (`iss`, exact match after
 	 * trailing-slash normalization). Defaults to `OPENID_PROVIDER_URL` so a
 	 * normal deployment needs nothing extra; set separately so a test harness

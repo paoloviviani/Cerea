@@ -509,6 +509,17 @@ original is never touched.
 
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 
+### Office editor (Euro-Office)
+
+A connected Euro-Office Document Server (`CHAT_EURO_OFFICE_*`) is the editor of the side pane for Word, Excel and
+PowerPoint files in the owner's own chats; unset, files keep their previews. `utils/officeViewer.ts` is the one
+place that picks editor or preview. The server is AGPL: its own service, its own image, none of its code in this
+repo (ADR 0094). One editing session is one version (`server/euroOffice/store.ts`, the rules are written in the
+reference); every call to and from the server is signed and bounded, with a test each.
+
+Full reference: [docs/dev/euro-office.md](docs/dev/euro-office.md). Operators:
+[docs/office-editor-setup.md](docs/office-editor-setup.md).
+
 ### File storage
 
 Every stored file goes through `BlobStore` (`src/lib/server/blobs/`). Never open

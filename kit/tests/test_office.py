@@ -34,7 +34,7 @@ class GotenbergBox(unittest.TestCase):
         self.assertRegex(GOTENBERG, r"profiles: \[office\]")
         for other in re.findall(r"^  (\w[\w-]*):\n", COMPOSE, re.MULTILINE):
             if other != "gotenberg":
-                self.assertNotIn("office]", service(other).split("\n    image")[0], other)
+                self.assertNotIn("[office]", service(other).split("\n    image")[0], other)
 
     def test_the_image_is_an_exact_pinned_version(self):
         self.assertRegex(GOTENBERG, r"image: \$\{GOTENBERG_IMAGE:-gotenberg/gotenberg:8\.\d+\.\d+\}")
@@ -87,7 +87,7 @@ class ChatSide(unittest.TestCase):
     def test_the_chat_learns_the_url_from_one_variable_that_defaults_to_off(self):
         chat = service("chat")
         self.assertIn("CHAT_GOTENBERG_URL: ${CHAT_GOTENBERG_URL:-}", chat)
-        self.assertRegex(chat, r"networks: \[default, office, docs, objects, fetch, sandbox-api, machines-edge\]")
+        self.assertRegex(chat, r"networks: \[default, office, docs, objects, editor, fetch, sandbox-api, machines-edge\]")
 
     def test_the_example_documents_it_commented_out(self):
         self.assertRegex(EXAMPLE, re.compile(r"^# CHAT_GOTENBERG_URL='http://gotenberg:3000'$", re.MULTILINE))

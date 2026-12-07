@@ -339,6 +339,12 @@ but without the precise, all-or-nothing edits: a deck is built from a markdown
 outline, and checks are less thorough. Ask your administrator if the tools are
 missing.
 
+## Editing in the browser
+
+With an [Office editor](office-editor.md) connected, Word, Excel and PowerPoint files open in an editor in the
+side pane, and the assistant and you work on the same file. [Setting up the Office editor](office-editor-setup.md)
+is for administrators.
+
 ## For administrators
 
 Two services are involved, both in the kit and both optional for the chat to

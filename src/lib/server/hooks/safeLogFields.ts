@@ -1,4 +1,5 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { isDocumentServerRoute, loggablePath } from "$lib/server/euroOffice/hook";
 
 /**
  * The parts of a request that are safe to write to the logs. `event.locals`
@@ -14,7 +15,8 @@ export function safeRequestFields(
 		user: user ? { id: String(user._id), username: user.username } : undefined,
 		isAdmin,
 		routeId: event.route?.id ?? null,
-		url: event.url.pathname,
-		params: event.params,
+		// A Document Server link carries a signed token in its path and params: the route is logged instead.
+		url: loggablePath(event),
+		params: isDocumentServerRoute(event.route?.id) ? undefined : event.params,
 	};
 }
