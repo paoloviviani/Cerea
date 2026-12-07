@@ -87,6 +87,6 @@ and, for a conflicting save, which version it does not contain). Told once per v
 
 Unit and route tests run in CI (`src/lib/server/euroOffice/*.spec.ts`, `src/routes/euro-office`, kit
 `tests/test_euro_office.py`, `test_configure.py`). The real server (a 4.2 GB image) is **not** pulled in CI: a
-Playwright contract spec (`tests/e2e/office-editor.spec.ts`) runs the whole page flow against a stub Document
+Playwright contract spec (`tests/office-editor.spec.ts`) runs the whole page flow against a stub Document
 Server that signs and calls back like the real one. The real thing was run end to end on a throwaway kit stack
 (see the PR) with the numbers in docs/office-editor-setup.md.

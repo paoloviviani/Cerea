@@ -122,7 +122,8 @@
 	/** Open the version the panel now shows (the model wrote one, or a restore happened). */
 	let reloading = false;
 	async function reload() {
-		if (reloading) return;
+		// Already open on the version the panel shows (a status answer that crossed a reload).
+		if (reloading || openedSha === sha256) return;
 		reloading = true;
 		try {
 			await open(sha256, messageId);
@@ -136,6 +137,7 @@
 	/** Tell the panel about versions the server stored for this editor session. */
 	async function checkStatus() {
 		if (gone || !openedSha) return;
+		const asked = openedSha;
 		try {
 			const query = new URLSearchParams({
 				name,
@@ -155,6 +157,8 @@
 				shownOwn: boolean;
 				update: { runKey: string; files: MessageCodeExecutionOutputsUpdate["files"] } | null;
 			};
+			// The editor was reopened while this was in flight: the answer is about the one that went.
+			if (asked !== openedSha) return;
 			if (body.update) {
 				runFiles.add(openedMessageId, {
 					type: MessageUpdateType.CodeExecution,

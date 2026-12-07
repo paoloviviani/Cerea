@@ -92,9 +92,10 @@ class EditorBox(unittest.TestCase):
         start = int(re.search(r"start_period: (\d+)s", EDITOR).group(1))
         self.assertGreaterEqual(start, 180)
 
-    def test_the_stack_refuses_to_start_it_without_the_secret_and_signs_both_ways(self):
+    def test_it_signs_both_ways_with_the_one_secret_and_never_has_a_default_one(self):
         self.assertRegex(EDITOR, r'JWT_ENABLED: "true"')
-        self.assertRegex(EDITOR, r"JWT_SECRET: \$\{CHAT_EURO_OFFICE_JWT_SECRET:\?[^}]+\}")
+        # Never a default after `:-` (the server makes up its own when it is empty).
+        self.assertRegex(EDITOR, r"JWT_SECRET: \$\{CHAT_EURO_OFFICE_JWT_SECRET:-\}")
         # The same secret reaches the chat, from the same variable.
         self.assertIn("CHAT_EURO_OFFICE_JWT_SECRET: ${CHAT_EURO_OFFICE_JWT_SECRET:-}", service("chat"))
 

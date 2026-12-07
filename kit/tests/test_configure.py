@@ -3074,6 +3074,15 @@ class TestOfficeEditor(Deploy):
         report = cfg.Report()
         cfg.check_values(bundled | {"COMPOSE_PROFILES": ",".join(profiles)}, report)
         self.assertTrue(any("euro-office profile is off" in w for w in report.warnings), report.warnings)
+        # The profile on with nothing written is an error that says how to write it.
+        report = cfg.Report()
+        cfg.check_values(
+            dict(bundled) | {"CHAT_EURO_OFFICE_JWT_SECRET": "", "CHAT_EURO_OFFICE_URL": ""}, report
+        )
+        self.assertTrue(
+            any("euro-office profile is on but CHAT_EURO_OFFICE_URL / CHAT_EURO_OFFICE_JWT_SECRET" in e for e in report.errors),
+            report.errors,
+        )
         # A half-set configuration is an error naming the missing half.
         report = cfg.Report()
         cfg.check_values(dict(build().values) | {"CHAT_EURO_OFFICE_JWT_SECRET": self.SECRET}, report)

@@ -24,7 +24,9 @@ pull from their publishers under their own licences: Authelia
 Licence), Valkey (BSD-3-Clause) and MongoDB 8 or 4.4 (Server Side Public
 License v1, run here as Cerea's internal database, not offered as a
 service). The optional `office` profile runs Gotenberg (MIT) with LibreOffice
-(MPL-2.0 and others) inside it, unmodified. The optional backup sidecar's image, built on your machine from
+(MPL-2.0 and others) inside it, unmodified. The optional `euro-office` profile runs
+Euro-Office's Document Server (AGPL-3.0) from its own image, unmodified, as a separate service the chat talks
+to over the network. The optional backup sidecar's image, built on your machine from
 `tools/backup/`, copies in the official restic (BSD-2-Clause) and rclone
 (MIT) binaries and installs Alpine's PostgreSQL client (PostgreSQL Licence),
 MongoDB Database Tools (Apache-2.0) and supercronic (MIT). The Cerea and
@@ -177,6 +179,7 @@ again. Keep the old directory until the new stack works.
 | `extractor` | `documents`, `redaction` | the local document reader (Word, Excel, PowerPoint and old `.doc` files, scanned-PDF pages as images; with a [locally built variant](#a-better-document-reader-extractor-options), scans and layouts read as text); `homelab` runs it through `documents`, without redaction |
 | `playwright` | `fetch` | a headless browser for the chat's web fetch. On in the `enterprise` preset; on any other preset, add it later with `./configure --fetch && docker compose up -d`, and remove it with `./configure --no-fetch`. Boxed in: its own `fetch` network shared only with the chat, Chromium's sandbox on, read-only filesystem, no capabilities, limits ([browser](https://paoloviviani.github.io/Cerea/docs/browser/)) |
 | `gotenberg` | `office` | Office files as PDF previews in the chat, and the `convert_document` tool for models (Gotenberg: LibreOffice and Chromium). Off in every preset; add it with `./configure --office-preview && docker compose up -d`, remove it with `--no-office-preview` |
+| `euro-office` | `euro-office` | the Office editor: Euro-Office's Document Server (AGPL-3.0, its own image, unmodified) behind the proxy at `/office`, where Word, Excel and PowerPoint files open for editing in the chat's side pane. Off in every preset; add it with `./configure --office-editor bundled && docker compose up -d` (a 4.2 GB image, about 1.3 GB of memory, 2 CPUs), point the chat at a server you already run with `--office-editor existing`, remove it with `--office-editor off`. Boxed in: an `internal` network shared only with the chat and the proxy, its own volumes, limits ([Setting up the Office editor](https://paoloviviani.github.io/Cerea/docs/office-editor-setup/)) |
 | `sandbox-manager`, `sandbox-socket-proxy`, `sandbox-egress` | `sandbox` | server sandboxes for code execution (ADR 0115): a manager of gVisor sandboxes, the Docker socket proxy it reaches Docker through, and the egress proxy that is the only way out of a cloud environment (see below). Off in every preset; `./configure --sandbox local` adds them (needs the `runsc` runtime registered with Docker), `--sandbox remote` uses a manager on another host (`kit/sandbox/compose.yaml`), `--sandbox off` removes both. See `docs/sandboxes.md` ("Server sandboxes") |
 | `rustfs` | `rustfs` | RustFS, an S3-compatible object store that holds the chat's files (attachments, generated files, uploads, previews) instead of MongoDB. Off in every preset; add it with `./configure --object-store && docker compose up -d`. A fresh install uses it at once; an existing one keeps its files in MongoDB until they are copied ([Storage](https://paoloviviani.github.io/Cerea/docs/storage/)). Your own S3 works without the profile |
 

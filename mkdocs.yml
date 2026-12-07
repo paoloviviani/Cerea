@@ -136,12 +136,14 @@ nav:
       - "The headless browser": browser.md
       - "Browser use": browser-use.md
       - "Word, Excel, PowerPoint and PDF files": office.md
+      - "Office editor (Euro-Office)": office-editor.md
   - Operating Cerea:
       - Deploying: deploy.md
       - "The deploy kit": deploy-kit.md
       - "Server sandboxes": sandboxes.md
       - Configuration: configuration.md
       - "File storage": storage.md
+      - "Setting up the Office editor": office-editor-setup.md
       - "Administering the chat": chat-admin.md
       - "The /code panel": code-panel.md
   - Reference:

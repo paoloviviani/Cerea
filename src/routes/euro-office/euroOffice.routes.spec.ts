@@ -16,6 +16,18 @@ vi.mock("$lib/server/config", async (importOriginal) => {
 		}),
 	};
 });
+// How often the request hook looked a session up: the server's routes must never cause one.
+const sessionLookups = vi.hoisted(() => ({ count: 0 }));
+vi.mock("$lib/server/auth", async (importOriginal) => {
+	const original = await importOriginal<typeof import("$lib/server/auth")>();
+	return {
+		...original,
+		authenticateRequest: (...args: Parameters<typeof original.authenticateRequest>) => {
+			sessionLookups.count += 1;
+			return original.authenticateRequest(...args);
+		},
+	};
+});
 import {
 	deleteConversationDeliverables,
 	storeDeliverable,
@@ -231,18 +243,25 @@ describe("no session and no cookie on the server's routes", () => {
 });
 
 describe("through the real hook", () => {
-	it("answers the server's routes without a session: no cookie read, none set, no sign-in asked for", async () => {
+	it("answers the server's routes without a session: none looked up, no cookie set, no sign-in asked for", async () => {
 		const token = await mintLink("eo-file", scope());
 		const jwt = await signJwt({}, SECRET);
-		const res = await testRequest(fileRoute as unknown as Parameters<typeof testRequest>[0], {
-			path: `/euro-office/file/${token}`,
-			params: { token },
-			routeId: "/euro-office/file/[token]",
-			headers: { authorization: `Bearer ${jwt}`, cookie: "hf-chat=a-stale-session" },
-		});
+		const call = (routeId: string) =>
+			testRequest(fileRoute as unknown as Parameters<typeof testRequest>[0], {
+				path: `/euro-office/file/${token}`,
+				params: { token },
+				routeId,
+				headers: { authorization: `Bearer ${jwt}`, cookie: "hf-chat=a-stale-session" },
+			});
+		sessionLookups.count = 0;
+		const res = await call("/euro-office/file/[token]");
 		expect(res.status).toBe(200);
 		expect(res.headers.get("set-cookie")).toBeNull();
 		expect(res.headers.get("cache-control")).toBe("no-store");
+		expect(sessionLookups.count).toBe(0);
+		// Any other route does look the session up: the check above would otherwise prove nothing.
+		await call("/some/other/route");
+		expect(sessionLookups.count).toBeGreaterThan(0);
 	});
 });
 

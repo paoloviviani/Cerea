@@ -2899,6 +2899,11 @@ def check_values(values: dict, report: Report) -> None:
     for problem in office_editor_problems(values, values.get("PUBLIC_ORIGIN", "")):
         report.errors.append(f"Office editor: {problem}")
     if "euro-office" in profiles:
+        if not (values.get("CHAT_EURO_OFFICE_JWT_SECRET") and values.get("CHAT_EURO_OFFICE_URL")):
+            report.errors.append(
+                "the euro-office profile is on but CHAT_EURO_OFFICE_URL / CHAT_EURO_OFFICE_JWT_SECRET are empty: "
+                "run ./configure --office-editor bundled to write them"
+            )
         if values.get("CHAT_EURO_OFFICE_INTERNAL_URL") != EURO_OFFICE_ENDPOINT:
             report.warnings.append(
                 "the euro-office profile is on but CHAT_EURO_OFFICE_INTERNAL_URL is not "
