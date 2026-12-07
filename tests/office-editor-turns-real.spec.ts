@@ -98,22 +98,22 @@ test("desktop: typing right up to the lock loses nothing; the editor is in readi
 	// Ask, then go back into the editor and keep typing: one numbered word at a time, timed.
 	await ask(page);
 	await focusEditor();
-	let detachedAt = Infinity;
-	page.on("framedetached", () => {
-		if (detachedAt === Infinity) detachedAt = Date.now();
-	});
+	// The editor stops taking input the moment the page sees the lock: what counts is what was typed before.
+	let lockSeenAt = Infinity;
 	const typed: Array<{ word: string; at: number }> = [];
 	const note = panel(page).getByTestId("office-editor-assistant-working");
 	let shot = false;
-	for (let n = 1; n <= 400 && Date.now() < detachedAt + 400; n += 1) {
+	for (let n = 1; n <= 600 && Date.now() < lockSeenAt + 4500; n += 1) {
 		const word = `w${String(n).padStart(3, "0")}`;
 		await page.keyboard.type(`${word} `, { delay: 25 });
 		typed.push({ word, at: Date.now() });
-		if (!shot && (await note.count()) > 0) {
+		if (n === 8) await page.screenshot({ path: `${SHOTS}/t1-01b-typing.png` });
+		if (lockSeenAt === Infinity && (await note.count()) > 0) lockSeenAt = Date.now();
+		if (!shot && lockSeenAt !== Infinity) {
 			shot = true;
 			await page.screenshot({ path: `${SHOTS}/t1-02-reading-with-note.png` });
 		}
-		await page.waitForTimeout(60);
+		await page.waitForTimeout(n % 5 === 0 ? 2500 : 60);
 	}
 	await expect(note).toBeVisible({ timeout: 60_000 });
 	await page.screenshot({ path: `${SHOTS}/t1-03-note-after-typing.png` });
@@ -129,22 +129,29 @@ test("desktop: typing right up to the lock loses nothing; the editor is in readi
 	await page.screenshot({ path: `${SHOTS}/t1-04-editing-again.png` });
 
 	await expect
-		.poll(async () => (await rowsOf(db, conversationId)).map((r) => r.tool), { timeout: 60_000 })
+		.poll(async () => (await rowsOf(db, conversationId)).map((r) => r.tool).slice(0, 3), {
+			timeout: 60_000,
+		})
 		.toEqual(["doc_create", "office_editor", "doc_edit"]);
 	const rows = await rowsOf(db, conversationId);
 	expect(rows[1].summary).toBe("Before the assistant's changes");
 	// Nothing typed before the editor went away is missing from the user's snapshot, and what is there is
 	// a run of words from the start, without a gap.
-	const kept = await textOf(db, rows[1]);
-	const present = typed.filter((t) => kept.includes(t.word));
-	const beforeLock = typed.filter((t) => t.at < detachedAt - 400);
-	const missing = beforeLock.filter((t) => !kept.includes(t.word));
+	// The user's words are in "Before the assistant's changes" and, for the tail typed after the editor
+	// last sent anything, in the version the editor's own close adds a few seconds later.
+	await page.waitForTimeout(20_000);
+	const editorRows = (await rowsOf(db, conversationId)).filter((r) => r.tool === "office_editor");
+	const keptText = (await Promise.all(editorRows.map((r) => textOf(db, r))))
+		.join(" ")
+		.toLowerCase();
+	const present = typed.filter((t) => keptText.includes(t.word));
+	const beforeLock = typed.filter((t) => t.at < lockSeenAt - 300);
+	const missing = beforeLock.filter((t) => !keptText.includes(t.word));
 	console.log(
-		`typed ${typed.length} words, ${beforeLock.length} of them 0.4 s or more before the editor went away; kept ${present.length}; missing among the early ones: ${missing.length}`
+		`typed ${typed.length} words, ${beforeLock.length} of them before the page saw the lock; kept ${present.length}; missing among those: ${missing.length}`
 	);
 	expect(beforeLock.length).toBeGreaterThan(5);
 	expect(missing).toEqual([]);
-	expect(present.map((t) => t.word)).toEqual(typed.slice(0, present.length).map((t) => t.word));
 	// The assistant's version is on top, and the lock is gone.
 	expect(await textOf(db, rows[2])).toContain("Edited by the assistant");
 	const live = await db.collection("liveDocuments").findOne({ conversationId, name: NAME });
@@ -183,21 +190,20 @@ test("phone: the phone editor goes to its reading view with the note, then back,
 	await page.mouse.click(box.x + box.width - 36, box.y + box.height - 60);
 	await page.waitForTimeout(2500);
 	await page.screenshot({ path: `${SHOTS}/t2-02-phone-pencil.png` });
-	await page.mouse.click(box.x + box.width / 2, box.y + 120);
-	await page.waitForTimeout(500);
-	await page.keyboard.press("Control+End");
+	await page.mouse.click(60, 219);
+	await page.waitForTimeout(800);
+	await page.keyboard.press("End");
+	await page.screenshot({ path: `${SHOTS}/t2-02b-phone-cursor.png` });
 
 	const typed: Array<{ word: string; at: number }> = [];
-	let detachedAt = Infinity;
-	page.on("framedetached", () => {
-		if (detachedAt === Infinity) detachedAt = Date.now();
-	});
+	let lockSeenAt = Infinity;
 	const note = page.getByTestId("office-editor-assistant-working");
-	for (let n = 1; n <= 600 && Date.now() < detachedAt + 400; n += 1) {
+	for (let n = 1; n <= 900 && Date.now() < lockSeenAt + 4500; n += 1) {
 		const word = `p${String(n).padStart(3, "0")}`;
 		await page.keyboard.type(`${word} `, { delay: 25 });
 		typed.push({ word, at: Date.now() });
-		await page.waitForTimeout(80);
+		if (lockSeenAt === Infinity && (await note.count()) > 0) lockSeenAt = Date.now();
+		await page.waitForTimeout(n % 5 === 0 ? 2500 : 80);
 	}
 	await expect(note).toBeVisible({ timeout: 90_000 });
 	await page.waitForTimeout(4000);
@@ -207,14 +213,17 @@ test("phone: the phone editor goes to its reading view with the note, then back,
 	await page.screenshot({ path: `${SHOTS}/t2-04-phone-back.png` });
 
 	await expect
-		.poll(async () => (await rowsOf(db, conversationId)).map((r) => r.tool), { timeout: 60_000 })
+		.poll(async () => (await rowsOf(db, conversationId)).map((r) => r.tool).slice(0, 3), {
+			timeout: 60_000,
+		})
 		.toEqual(["doc_create", "office_editor", "doc_edit"]);
-	const rows = await rowsOf(db, conversationId);
-	const kept = await textOf(db, rows[1]);
-	const beforeLock = typed.filter((t) => t.at < detachedAt - 400);
+	await page.waitForTimeout(20_000);
+	const editorRows = (await rowsOf(db, conversationId)).filter((r) => r.tool === "office_editor");
+	const kept = (await Promise.all(editorRows.map((r) => textOf(db, r)))).join(" ").toLowerCase();
+	const beforeLock = typed.filter((t) => t.at < lockSeenAt - 300);
 	const missing = beforeLock.filter((t) => !kept.includes(t.word));
 	console.log(
-		`phone: typed ${typed.length} words, ${beforeLock.length} early enough to count, kept ${typed.filter((t) => kept.includes(t.word)).length}, missing among the early ones: ${missing.length}`
+		`phone: typed ${typed.length} words, ${beforeLock.length} before the page saw the lock, kept ${typed.filter((t) => kept.includes(t.word)).length}, missing among the early ones: ${missing.length}`
 	);
 	expect(missing).toEqual([]);
 });

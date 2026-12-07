@@ -91,6 +91,8 @@ The user and the assistant take turns on a file; there is no live co-editor. The
 the forced save (`syncOpenEditor`) and the page reopening its editor; everything else is neutral, so a client-only
 editor would use the same lock.
 
+**Keyed on the file, not the editor.** The lock is `liveDocuments.turnLock` for (conversation, file name) and a turn's message id; nothing in it is Euro-Office's. The editor-specific parts are a thin adapter: save (`syncOpenEditor`), switch to reading, reopen (the island). Another editor for another kind of file would plug into the same three.
+
 **Trigger.** `loadDocument` (the one path of `doc_outline`, `doc_read`, `doc_edit` and the template reads) calls
 `lockForAssistantTurn({conversationId, messageId, abortSignal}, name)` before anything is read: from the **first
 read**, not only the first write, so the assistant never edits text the user is about to change. It locks only
@@ -111,6 +113,17 @@ parallel calls share one lock (`taking`), later calls only renew the lease.
 4. One more `syncOpenEditor` (the user's last words), then `turnLock.sha = workingSha`: the lock is armed and the
    tool reads the working copy. The editors stay on the same document key as the reading editor (the server
    holds one document per key), so the closing save is not waited for.
+
+**The user's last words** (measured on the real server, v9.3.8). The editor does not send keystrokes to its
+server one by one: it sends what was typed when typing pauses (about 1.5 s), and a forced save only sees what
+the server has. A user typing without a pause has an unsent tail that a forced save cannot reach. So on the
+lock the page makes the editor `inert` (nothing more is typed), leaves it `FLUSH_MS` (3 s) to send what it
+holds, then reopens in reading; the server's second save (step 4) takes it. Whatever the editor still
+sends later (its own close, about ten seconds after it left the document) arrives as a closing save from a
+locked session and is kept as a version of its own, newest, with the assistant's version kept in the list
+(`keptBoth`). Real-server runs (desktop and phone editor, typing in bursts with 2.5 s pauses): every word typed
+before the page saw the lock was kept, and so were the ones typed into the editor in the 3 s after. Typing
+with no pause for the whole turn loses what was never sent (the real check without pauses lost it).
 
 **Versions.** Unchanged rules: `storeAssistantDeliverable` snapshots the user's unsnapshotted working copy as
 "Before the assistant's changes" before the turn's first write, and the turn's writes are one version

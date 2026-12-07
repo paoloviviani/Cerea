@@ -101,6 +101,10 @@
 	// A big workbook takes a while to open; past this the preview takes over.
 	const OPEN_TIMEOUT_MS = 60_000;
 	const POLL_MS = 2000;
+	// The editor sends what was typed to its server when typing pauses (about a second and a half on
+	// the real server), not keystroke by keystroke: after the lock, input stops at once and the editor
+	// is left this long to send before it is reopened in reading, so the last words are kept.
+	const FLUSH_MS = 3000;
 	const endpoint = $derived(`${base}/conversation/${conversationId}/euro-office`);
 
 	function fail() {
@@ -266,6 +270,10 @@
 			naming = false;
 			// A pane that was only reading has nothing to close.
 			if (!typing) return;
+			// Nothing more is typed from here; let the editor send what it holds, then reopen.
+			host.inert = true;
+			await new Promise((resolve) => setTimeout(resolve, FLUSH_MS));
+			if (gone) return;
 		} else {
 			assistantWorking = false;
 			const again = resumeEditing;
@@ -273,7 +281,11 @@
 			editing = again && !onPhone && !textView;
 			if (!again) return;
 		}
-		await reopen();
+		try {
+			await reopen();
+		} finally {
+			host.inert = false;
+		}
 	}
 
 	/** Reopen the version on show with the editor now asked for (reading or editing, compact or full). */
