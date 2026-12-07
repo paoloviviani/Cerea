@@ -120,15 +120,17 @@ parallel calls share one lock (`taking`), later calls only renew the lease.
 **The user's last words** (measured on the real server, v9.3.8). The editor does not send keystrokes to its
 server one by one: it sends what was typed when typing pauses (about 1.5 s), and a forced save only sees what
 the server has. A user typing without a pause has an unsent tail that a forced save cannot reach. So on the
-lock the page makes the editor `inert` (nothing more is typed), leaves it `FLUSH_MS` (3 s) to send what it
-holds, then reopens in reading; the server's second save (step 4) takes it. Whatever the editor still
+lock the page makes the editor `inert` (nothing more is typed), leaves it up to `FLUSH_MS` (10 s, until the editor says it has no unsent changes) to send what it
+holds, then reopens in reading (meanwhile the server keeps asking the editors to save, every 2 s); the server's second save (step 4) takes it. Whatever the editor still
 sends later (its own close, about ten seconds after it left the document) arrives as a closing save from a
 locked session and is a **side version**: dropped when a version or the working copy already holds the same content, else kept as
 "Your unsaved typing, kept" (`sideVersion: true`, `latestAt` just before the newest), never the working copy and
 never the current version; the pane says so once (`sideKept` in the status route). The lock's keys are kept in
 `liveDocuments.lockedKeys` until the editor's closing report arrives, so this holds after the turn too. Real-server runs (desktop and phone editor, typing in bursts with 2.5 s pauses): every word typed
-before the page saw the lock was kept, and so were the ones typed into the editor in the 3 s after. Typing
-with no pause for the whole turn loses what was never sent (the real check without pauses lost it).
+before the page saw the lock was kept, and so were the ones typed into the editor just after. Typing with no pause at all (55 words, 34 before the
+lock): with a 3 s wait every unsent word was lost; with the wait for the editor to send, **none** was lost, but
+they arrive as the side version after the assistant's result, not before it: the assistant did not read them
+that turn (a forced save of the editor, whose document had them, still returned nothing).
 
 **Versions.** Unchanged rules: `storeAssistantDeliverable` snapshots the user's unsnapshotted working copy as
 "Before the assistant's changes" before the turn's first write, and the turn's writes are one version

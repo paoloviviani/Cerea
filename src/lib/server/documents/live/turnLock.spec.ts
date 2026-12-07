@@ -57,7 +57,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
 	for (const [k, v] of Object.entries(ENV)) process.env[k] = v;
-	Object.assign(timing, { pollMs: 20, closeWaitMs: 2000, settleMs: 20 });
+	Object.assign(timing, { pollMs: 20, closeWaitMs: 2000, settleMs: 20, resyncMs: 60_000 });
 	// The Command Service: nothing to save (the user typed nothing since the last save).
 	vi.stubGlobal(
 		"fetch",

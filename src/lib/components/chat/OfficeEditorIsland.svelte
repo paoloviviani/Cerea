@@ -109,7 +109,7 @@
 	// The editor sends what was typed to its server when typing pauses (about a second and a half on
 	// the real server), not keystroke by keystroke: after the lock, input stops at once and the editor
 	// is left this long to send before it is reopened in reading, so the last words are kept.
-	const FLUSH_MS = 3000;
+	const FLUSH_MS = 10_000;
 	const endpoint = $derived(`${base}/conversation/${conversationId}/euro-office`);
 
 	function fail() {
@@ -285,7 +285,8 @@
 			if (!typing) return;
 			// Nothing more is typed from here; let the editor send what it holds, then reopen.
 			host.inert = true;
-			await new Promise((resolve) => setTimeout(resolve, FLUSH_MS));
+			const until = Date.now() + FLUSH_MS;
+			while (dirty && Date.now() < until && !gone) await new Promise((r) => setTimeout(r, 200));
 			if (gone) return;
 		} else {
 			assistantWorking = false;

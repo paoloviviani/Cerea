@@ -36,8 +36,9 @@ import { getLive } from "./liveDocumentStore";
 export const timing = {
 	leaseMs: 90_000,
 	heartbeatMs: 20_000,
-	closeWaitMs: 12_000,
+	closeWaitMs: 16_000,
 	settleMs: 2_200,
+	resyncMs: 2_000,
 	pollMs: 250,
 };
 
@@ -167,6 +168,7 @@ async function takeLock(
 	//    first: give it that long.
 	const deadline = Date.now() + timing.closeWaitMs;
 	let reopened = false;
+	let lastSync = Date.now();
 	for (;;) {
 		const live = await getLive(conversationId, name);
 		if (!live?.turnLock || live.turnLock.messageId !== messageId) return false;
@@ -175,6 +177,13 @@ async function takeLock(
 		if (Date.now() >= deadline) {
 			logger.warn({ name }, "turn_lock_editors_did_not_reopen");
 			break;
+		}
+		// While the page lets the editor send its last words (input stopped), keep asking it to save: once
+		// the server has them, the working copy has them before the editor goes away.
+		if (Date.now() - lastSync >= timing.resyncMs) {
+			lastSync = Date.now();
+			await syncOpenEditor(conversationId, name, { waitMs: 3000 }).catch(() => undefined);
+			continue;
 		}
 		await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
 	}

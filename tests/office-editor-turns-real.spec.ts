@@ -158,7 +158,7 @@ test("desktop: typing right up to the lock loses nothing; the editor is in readi
 	expect(live?.turnLock).toBeUndefined();
 });
 
-test("desktop, typing without a single pause: what the editor never sent is lost, the assistant's result stays current", async ({
+test("desktop, typing without a single pause: the tail is kept as a side version, the assistant's result stays current", async ({
 	page,
 	request,
 	db,
@@ -228,13 +228,18 @@ test("desktop, typing without a single pause: what the editor never sent is lost
 	await page.screenshot({ path: `${SHOTS}/t1-04-editing-again.png` });
 
 	// The editor's own close reaches the server about ten seconds later. What the editor never sent
-	// (typing with no pause at all: measured, it does not send during the lock either) cannot be
-	// kept; whatever it did send is a side version, never the current one.
+	// (typing with no pause at all) arrives as a side version, never the current one.
 	await page.waitForTimeout(25_000);
 	const rows = await rowsOf(db, conversationId);
 	const side = rows.find((r) => r.sideVersion === true);
+	const editorText = (
+		await Promise.all(rows.filter((r) => r.tool === "office_editor").map((r) => textOf(db, r)))
+	)
+		.join(" ")
+		.toLowerCase();
+	const early = typed.filter((t) => t.at < lockSeenAt - 300);
 	console.log(
-		`continuous: ${typed.length} words typed, rows ${rows.map((r) => r.tool).join(",")}, side version: ${side ? "yes" : "no (nothing was sent)"}`
+		`continuous: ${typed.length} words typed, ${early.length} before the page saw the lock, kept in editor versions: ${typed.filter((t) => editorText.includes(t.word)).length}, early ones missing: ${early.filter((t) => !editorText.includes(t.word)).length}, rows ${rows.map((r) => r.tool).join(",")}, side version: ${side ? "yes" : "no"}`
 	);
 	if (side) {
 		expect(side.snapshotLabel).toBe("Your unsaved typing, kept");
