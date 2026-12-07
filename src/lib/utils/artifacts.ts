@@ -1,5 +1,6 @@
 import { thinkBlockPattern } from "$lib/utils/thinkTags";
 import type { Message } from "$lib/types/Message";
+import { followsOneVersionPerTurn, versionWriteFor } from "$lib/utils/turnVersions";
 
 /**
  * Artifacts: substantial, self-contained pieces of content (apps, documents,
@@ -13,7 +14,9 @@ import type { Message } from "$lib/types/Message";
  *   first-occurrence string replacements on the latest version. This lets the
  *   model make targeted edits without re-emitting the whole artifact.
  *
- * Every operation produces a new version, so the panel can navigate history.
+ * An operation produces a new version, so the panel can navigate history, except that all
+ * the operations one assistant answer makes on the same artifact are ONE version (ADR 0135
+ * decision 3, `utils/turnVersions.ts`): the first makes it, later ones update it.
  * Parsing is streaming-safe: unterminated tags yield `closed: false` blocks
  * whose content grows as tokens arrive, and partially-received tags are kept
  * out of the rendered markdown.
@@ -320,6 +323,11 @@ export interface ArtifactVersion {
 	failedPairs?: number;
 	/** `artifactVersionKey` of the operation that made it: how a deleted version is named. */
 	opKey?: string;
+	/**
+	 * Every operation of the answer that went into this version, the first being `opKey`: a
+	 * version deleted by the owner is recorded under the first, and cards point at them all.
+	 */
+	opKeys?: string[];
 	/** The owner deleted this version: it stays in the list (numbers never shift) but shows no content. */
 	deleted?: true;
 	/**
@@ -363,6 +371,29 @@ export function artifactOpKey(messageId: Message["id"], opIndex: number): string
 /** The key under which a deleted text version is recorded on the conversation. */
 export const artifactVersionKey = artifactOpKey;
 
+/**
+ * The artifact's latest version when this answer already made it and the answer follows
+ * the one-version-per-turn rule: the version a further write of the answer updates.
+ */
+function ownVersion(
+	artifact: Artifact,
+	message: Pick<Message, "id" | "oneVersionPerTurn">
+): ArtifactVersion | undefined {
+	const latest = artifact.versions.at(-1);
+	if (!latest) return undefined;
+	const write = versionWriteFor(
+		{ turnId: latest.messageId, oneVersionPerTurn: followsOneVersionPerTurn(message) },
+		{ turnId: message.id }
+	);
+	return write === "update-in-turn" ? latest : undefined;
+}
+
+/** Add a further operation of the answer to its version. */
+function extend(version: ArtifactVersion, key: string, pruned?: ReadonlySet<string>): void {
+	version.opKeys = [...(version.opKeys ?? (version.opKey ? [version.opKey] : [])), key];
+	if (pruned?.has(key)) version.deleted = true;
+}
+
 /** Case/whitespace-insensitive identifier key, for tolerant update linking. */
 function normalizeIdentifier(id: string): string {
 	return id.trim().toLowerCase();
@@ -379,7 +410,7 @@ function normalizeIdentifier(id: string): string {
  * version is final and flagged `interrupted` instead of spinning forever.
  */
 export function collectArtifacts(
-	messages: Array<Pick<Message, "id" | "from" | "content">>,
+	messages: Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>,
 	liveMessageId?: Message["id"],
 	/** Keys of versions the owner deleted: they are still applied (later updates build on them) but flagged. */
 	pruned?: ReadonlySet<string>
@@ -413,6 +444,23 @@ export function collectArtifacts(
 					artifact = { identifier: op.identifier, versions: [] };
 					artifacts.set(op.identifier, artifact);
 				}
+				const own = ownVersion(artifact, message);
+				if (own) {
+					// A second write of the answer: the answer's version takes the new content.
+					Object.assign(own, {
+						type: op.type,
+						title: op.title,
+						language: op.language,
+						content: op.content,
+						complete: !isLive,
+						interrupted,
+						op: own.op === "create" ? "create" : "rewrite",
+					});
+					extend(own, key, pruned);
+					byMessageOp.set(key, { identifier: op.identifier, version: own.version });
+					if (isLive) streaming = { identifier: op.identifier, version: own.version };
+					continue;
+				}
 				const version: ArtifactVersion = {
 					identifier: op.identifier,
 					type: op.type,
@@ -425,6 +473,7 @@ export function collectArtifacts(
 					version: artifact.versions.length + 1,
 					messageId: message.id,
 					opKey: key,
+					opKeys: [key],
 					...(pruned?.has(key) ? { deleted: true as const } : {}),
 				};
 				artifact.versions.push(version);
@@ -457,6 +506,22 @@ export function collectArtifacts(
 				continue;
 			}
 			const result = applyArtifactUpdate(base.content, op.pairs);
+			const failedPairs = Math.max(result.failed, !isLive && op.pairs.length === 0 ? 1 : 0);
+			const own = ownVersion(artifact, message);
+			if (own) {
+				// A later write of the answer on the artifact it already wrote: same version.
+				Object.assign(own, {
+					title: op.title || base.title,
+					content: result.content,
+					complete: !isLive,
+					interrupted,
+					failedPairs: (own.failedPairs ?? 0) + failedPairs,
+				});
+				extend(own, key, pruned);
+				byMessageOp.set(key, { identifier: artifact.identifier, version: own.version });
+				if (isLive) streaming = { identifier: artifact.identifier, version: own.version };
+				continue;
+			}
 			// Use the resolved artifact's identifier (not op.identifier, which may be the
 			// renamed/mismatched one) so the new version attaches to the right artifact and
 			// the card resolves it.
@@ -472,11 +537,12 @@ export function collectArtifacts(
 				version: artifact.versions.length + 1,
 				messageId: message.id,
 				opKey: key,
+				opKeys: [key],
 				...(pruned?.has(key) ? { deleted: true as const } : {}),
 				// A finished update with zero parsed pairs is a no-op the model
 				// didn't intend — surface it as a failed edit instead of silently
 				// showing "Edited" with unchanged content.
-				failedPairs: Math.max(result.failed, !isLive && op.pairs.length === 0 ? 1 : 0),
+				failedPairs,
 			};
 			artifact.versions.push(version);
 			byMessageOp.set(key, { identifier: artifact.identifier, version: version.version });

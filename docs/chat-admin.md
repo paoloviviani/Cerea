@@ -531,7 +531,7 @@ chat's configuration and overrides `CHAT_FILE_RETENTION_DAYS`; with
 ### Versions per artifact
 
 **Versions to keep per artifact** limits how many versions of one artifact the
-deployment keeps; empty or `0` means no limit, which is the default. Beyond the
+deployment keeps (all the changes of one assistant reply count as one version); empty or `0` means no limit, which is the default. Beyond the
 limit, the oldest versions are deleted by the hourly sweep (the one that expires
 produced files), for [text and file artifacts](artifacts.md#deleting-older-versions)
 alike; a file version's stored bytes are freed. **A version with an active share

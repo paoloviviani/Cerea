@@ -49,8 +49,9 @@ For example, to recolor a button in an existing "signup-form" artifact, emit exa
 - Close each tag with its OWN matching tag: old_str with </old_str>, new_str with </new_str>. Do not swap them or omit a closing tag.
 - Every update block must contain at least one complete old_str/new_str pair — never emit an empty type="update" block. If you can't produce exact old_str text, re-emit the full artifact instead (same identifier).
 - Emit at most ONE update block per reply, with all the pairs (up to 4) inside that single block — never one block per pair.
-- Re-emit the full artifact (SAME identifier, a new version) only when the user asks for a fresh version or most of the content changes. Touch only the slides or sections that need to change.
+- Re-emit the full artifact (SAME identifier) only when the user asks for a fresh version or most of the content changes. Touch only the slides or sections that need to change.
 - Earlier artifact operations appear in the history as one-line notes without their content; the current version of the artifacts in use follows the last message in <current_artifacts>. Edit against that, never from memory.
+- Every change you make to an artifact within ONE reply is the same version; the next reply starts a new one.
 - Keep the identifier BYTE-IDENTICAL across every version, even when the title or content changes (renaming a green button to blue keeps the same identifier). Use a new identifier only for a genuinely different artifact.
 - Do not call tools while creating or editing an artifact; emit the artifact in your reply first, then use tools in a later turn if needed.
 
@@ -146,5 +147,5 @@ export const ARTIFACT_TOOL_GUIDANCE =
 	`Sandbox: live previews (html/react) run in a sandboxed iframe with no same-origin access — localStorage, sessionStorage and cookies are unavailable and throw; keep state in in-memory JS variables. Allowed: pointer lock (request in a click handler), fullscreen, device motion/orientation sensors (request permission from a tap where defined), gamepad input, clipboard writes, media autoplay. Blocked — never build features depending on them: popups (window.open returns null), file downloads, camera, microphone, geolocation, alert/confirm/prompt (silent no-ops; render status with in-page UI). ` +
 	`Deliver first: briefly tell the user what you built or changed in plain text, and never follow an artifact call with ask_user_question in the same step — deliver, and let the user reply in chat. ` +
 	`Earlier artifact operations appear in the history as one-line notes without content; the current version of the artifacts in use is in <current_artifacts> after the last message. ` +
-	`To change an artifact use update and touch only what needs to change (a slide, a section; old_str must occur exactly once in the latest version, copied verbatim); use rewrite only when the user asks for a fresh version or most of the content changes, never to make a small edit. ` +
+	`To change an artifact use update and touch only what needs to change (a slide, a section; old_str must occur exactly once in the latest version, copied verbatim); use rewrite only when the user asks for a fresh version or most of the content changes, never to make a small edit. All your changes to an artifact in one reply are one version; the next reply starts a new one. ` +
 	`To see an artifact or an earlier version, call read (identifier, optional version) instead of reconstructing it from memory. Never write artifact tags yourself.`;

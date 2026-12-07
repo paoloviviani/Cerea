@@ -229,7 +229,11 @@
 		void (async () => {
 			// One reference per produced file whether or not its upload worked: a
 			// failed save is recorded `uploaded: false`, never silently absent.
-			const fileRefs = await uploadAndDescribe(conversationId, state.outputFiles ?? []);
+			const fileRefs = await uploadAndDescribe(
+				conversationId,
+				state.outputFiles ?? [],
+				messageRun?.messageId
+			);
 			if (messageRun?.messageId) noteLiveRunFiles(messageRun.messageId, runKey, fileRefs);
 			const response = await fetch(`${base}/conversation/${conversationId}/code-execution`, {
 				method: "POST",

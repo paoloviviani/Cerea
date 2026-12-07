@@ -376,7 +376,7 @@
 							messages,
 							rootMessageId,
 						},
-						{ from: "assistant", content: "" },
+						{ from: "assistant", content: "", oneVersionPerTurn: true },
 						newUserMessageId,
 						assistantMessageId
 					);
@@ -390,7 +390,7 @@
 							messages,
 							rootMessageId,
 						},
-						{ from: "assistant", content: "" },
+						{ from: "assistant", content: "", oneVersionPerTurn: true },
 						messageId,
 						assistantMessageId
 					);
@@ -425,6 +425,7 @@
 					{
 						from: "assistant",
 						content: "",
+						oneVersionPerTurn: true,
 					},
 					newUserMessageId,
 					assistantMessageId

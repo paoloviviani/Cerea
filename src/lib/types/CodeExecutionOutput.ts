@@ -83,6 +83,18 @@ export interface CodeExecutionOutput {
 	 */
 	messageIds?: string[];
 	/**
+	 * The assistant message whose write made this version of its name. A further write of that
+	 * same message to the name updates this row instead of adding a version (ADR 0135
+	 * decision 3, `execution/turnRows.ts`). Absent on rows from before the rule, and on rows
+	 * made by a message that does not follow it.
+	 */
+	turnMessageId?: string;
+	/**
+	 * The hashes this version had earlier in its turn, before the turn's last write: a card of
+	 * the turn that names one of them still opens this version, the turn's final state.
+	 */
+	earlierShas?: string[];
+	/**
 	 * Set when a privacy rule of the gateway refused to let the document reader read this
 	 * file (`doc_extract`): the same withholding an upload gets (`MessageFile.withheld`).
 	 * `downloadDeliverable`, `openDeliverable` and the share route refuse it.

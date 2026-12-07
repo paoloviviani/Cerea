@@ -26,6 +26,24 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   name), with `derivedFromSha256/Name` on the store row, and listed through an
   `Outputs` update (`runKey` `doc_edit:<uuid>`, so it renders as a file card).
   The original is never touched.
+- **One version per assistant turn** (ADR 0135 decision 3; `utils/turnVersions.ts` decides, `storeDeliverable` and
+  `execution/turnRows.ts` apply it). All of one assistant message's writes to a name are one version: the first
+  stores a row stamped `turnMessageId`, a later write of the same message **updates that row in place** (new bytes,
+  `latestAt`, `earlierShas` gets the old hash) and frees the old bytes (`freeBytes`; a failure leaves the blob to
+  `sweepOrphanedDeliverableBytes`, which deletes bytes no row names). A turn that returns to the bytes of an earlier
+  version (the unique `(conversation, name, sha256)` row) deletes its own row and marks that one, so it makes no
+  version. Writes of one turn to one name are queued per `(conversation, name, message)` (`withTurnLock`, in call
+  order, last wins). Cards naming an earlier state of the turn still open the turn's version (`earlierShas`,
+  `rowBySha`; the client folds the same way in `collectFileArtifacts`). A share link to the turn's version is
+  re-pointed to the new bytes (`repointShares`). The rule applies only when the message is stored with
+  `oneVersionPerTurn` (`turnIdFor`): older answers, and any write with no message id, keep one row per write, and
+  nothing stored is renumbered. A sub-agent's tools run with the parent's context, so its writes carry the parent's
+  message id. Browser `execute_code` runs send `messageId` with the upload (`uploadRunFiles`); a code block or cell
+  the user runs is not an assistant write and is not merged. MCP App pages are not assistant files and keep their
+  own cap. `generate_image` names a file from the start of its prompt and gives a second image of the same
+  turn that name again a `-2`, `-3` suffix (`freeNameThisTurn`), so two images are never two versions of one file.
+  The Office editor's saves pass `author: "user"` to `storeDeliverable`: they never join a turn's version, and a turn
+  only updates its own row while that row is still the newest version of the name (`versionWriteFor`).
 - **Versions** (`conversationFiles.ts`, `listFileVersions`): a name's versions
   are its attachment and its stored rows, one number per version (the
   attachment is 1, or the next free number when it was uploaded after the

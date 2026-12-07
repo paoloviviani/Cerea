@@ -204,6 +204,8 @@ export async function commitEditorSave(options: {
 			tool: EDITOR_TOOL,
 			summary,
 			messageId: placeOn,
+			// The user's save: never part of an assistant turn's version (ADR 0135).
+			author: "user",
 		});
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
 		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };

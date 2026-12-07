@@ -58,11 +58,16 @@ export function tailBudgetChars(contextLengthTokens?: number): number {
  * counts), all fixed once the message is stored, so the same message renders to the same
  * bytes on every turn and the cached prefix stays valid.
  */
-export function artifactStub(version: ArtifactVersion, pairCount?: number): string {
+export function artifactStub(
+	version: ArtifactVersion,
+	pairCount?: number,
+	/** What this operation did, when several of one answer share the version (default: the version's). */
+	op: ArtifactVersion["op"] = version.op
+): string {
 	const title = version.title.replace(/["\n\r]/g, " ").trim();
 	let what: string;
-	if (version.op === "create") what = "created";
-	else if (version.op === "rewrite") what = "rewritten";
+	if (op === "create") what = "created";
+	else if (op === "rewrite") what = "rewritten";
 	else {
 		what = "updated";
 		if (typeof pairCount === "number" && pairCount > 0)
@@ -82,6 +87,7 @@ function withIds(messages: EndpointMessage[]) {
 		id: (m as { id?: string }).id ?? `msg${i}`,
 		from: m.from,
 		content: m.content,
+		oneVersionPerTurn: m.oneVersionPerTurn,
 	}));
 }
 
@@ -117,6 +123,9 @@ function stubContent(
 	// Think blocks stay as they are (the replay moves them to reasoning); the opIndex
 	// numbering counts only artifacts outside them, as collectArtifacts does.
 	let opIndex = 0;
+	// Operations of this message on an artifact that an earlier one of it already wrote: they
+	// share its version, and the note says what each did.
+	const written = new Set<string>();
 	let out = "";
 	let cursor = 0;
 	let changed = false;
@@ -135,7 +144,15 @@ function stubContent(
 					? registry.artifacts.get(ref.identifier)?.versions[ref.version - 1]
 					: undefined;
 			const pairs = segment.op.kind === "update" ? segment.op.pairs.length : undefined;
-			piece += version ? artifactStub(version, pairs) : unlinkedStub(segment.op.identifier);
+			const identifier = version?.identifier ?? segment.op.identifier;
+			const op: ArtifactVersion["op"] | undefined =
+				segment.op.kind === "update"
+					? "update"
+					: version && written.has(identifier)
+						? "rewrite"
+						: version?.op;
+			if (version) written.add(identifier);
+			piece += version ? artifactStub(version, pairs, op) : unlinkedStub(segment.op.identifier);
 			changed = true;
 		}
 		return piece;

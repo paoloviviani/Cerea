@@ -3,6 +3,7 @@ import { authCondition } from "$lib/server/auth";
 import { collections } from "$lib/server/database";
 import { storeDeliverable } from "$lib/server/execution/deliverables";
 import { branchOf, branchOfGeneration, onBranch } from "$lib/server/execution/fileVersions";
+import { turnIdFor } from "$lib/server/execution/turnRows";
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import type { CodeExecutionOutput } from "$lib/types/CodeExecutionOutput";
@@ -41,6 +42,12 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		.filter((entry): entry is File => entry instanceof File && entry.size > 0);
 	if (files.length === 0) error(400, "No file provided");
 
+	// The assistant message the run belongs to (an `execute_code` run of the browser): its
+	// writes to a name are one version (ADR 0135). Ignored unless it is a message of this chat.
+	const rawMessageId = form.get("messageId");
+	const messageId =
+		typeof rawMessageId === "string" ? await turnIdFor(conversationId, rawMessageId) : undefined;
+
 	const refs = [];
 	for (const file of files) {
 		const bytes = Buffer.from(await file.arrayBuffer());
@@ -50,6 +57,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 			name: file.name,
 			mime: file.type || "application/octet-stream",
 			bytes,
+			...(messageId ? { messageId } : {}),
 		});
 		if (!result.ok) error(result.status, result.error);
 		refs.push(result.ref);

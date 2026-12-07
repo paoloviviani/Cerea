@@ -6,7 +6,12 @@ const { post, get, contentFetch, store, state } = vi.hoisted(() => ({
 	get: vi.fn(),
 	contentFetch: vi.fn(),
 	store: vi.fn(),
-	state: { stored: null as string | null, askFirst: undefined as boolean | undefined, env: "" },
+	state: {
+		stored: null as string | null,
+		askFirst: undefined as boolean | undefined,
+		env: "",
+		turnNames: [] as string[],
+	},
 }));
 
 vi.mock("$lib/server/logger", () => ({
@@ -26,6 +31,12 @@ vi.mock("$lib/server/config", () => ({
 }));
 vi.mock("$lib/server/database", () => ({
 	collections: {
+		// The files this turn already made, by name (`freeNameThisTurn`).
+		codeExecutionOutputs: {
+			findOne: vi.fn(async (filter: { name: string }) =>
+				state.turnNames.includes(filter.name) ? { _id: 1 } : null
+			),
+		},
 		imageConfig: {
 			findOne: vi.fn(async () =>
 				state.stored || state.askFirst !== undefined
@@ -77,6 +88,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	clearImageModelCache();
 	state.stored = null;
+	state.turnNames = [];
 	state.env = "";
 	state.askFirst = undefined;
 	get.mockResolvedValue({
@@ -260,6 +272,18 @@ describe("generateImages", () => {
 		userId: new ObjectId(),
 		messageId: "m1",
 	};
+
+	it("never gives two images of one turn the same name: one version per turn would keep only the last", async () => {
+		post.mockResolvedValue({ data: [{ b64_json: b64(PNG) }] });
+		state.turnNames = ["image-a-red-fox.png"];
+		const second = await generateImages({ ...base });
+		if (!second.ok) throw new Error("expected ok");
+		expect(second.files[0].ref.name).toBe("image-a-red-fox-2.png");
+		state.turnNames = ["image-a-red-fox.png", "image-a-red-fox-2.png"];
+		const third = await generateImages({ ...base });
+		if (!third.ok) throw new Error("expected ok");
+		expect(third.files[0].ref.name).toBe("image-a-red-fox-3.png");
+	});
 
 	it("sends the gateway's request as the user, asks for b64_json, and stores the result", async () => {
 		post.mockResolvedValue({ data: [{ b64_json: b64(PNG), revised_prompt: "a red fox in snow" }] });

@@ -6,7 +6,12 @@ import {
 } from "$lib/types/MessageUpdate";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
 import { prepareMessagesWithFiles } from "./utils/prepareFiles";
-import { MAX_TAIL_ARTIFACTS, tailBudgetChars } from "./artifactHistory";
+import {
+	MAX_TAIL_ARTIFACTS,
+	buildCurrentArtifactsBlock,
+	stubArtifactHistory,
+	tailBudgetChars,
+} from "./artifactHistory";
 
 const FILLER = "<p>FILLER_LINE_XYZ</p>\n".repeat(50);
 const deck = (marker: string) => `<section><h1>${marker}</h1></section>\n${FILLER}`;
@@ -236,5 +241,72 @@ describe("artifact-aware history", () => {
 		const before = JSON.stringify(msgs);
 		await build(msgs);
 		expect(JSON.stringify(msgs)).toBe(before);
+	});
+});
+
+describe("one version per reply: the notes the model sees", () => {
+	const flagged = (m: Msg): Msg => ({ ...m, oneVersionPerTurn: true }) as Msg;
+
+	it("a reply's writes to one artifact share a version, and each note says what it did", () => {
+		const messages: Msg[] = [
+			user("u1", "make a page"),
+			flagged(
+				assistant(
+					"a1",
+					[
+						`<artifact identifier="page" type="html" title="Page"><p>a</p></artifact>`,
+						`<artifact identifier="page" type="update"><old_str>a</old_str><new_str>b</new_str></artifact>`,
+						`<artifact identifier="page" type="html" title="Page"><p>whole</p></artifact>`,
+					].join("\n")
+				)
+			),
+		];
+		const stubbed = stubArtifactHistory(messages, { mode: "tool" });
+		expect(stubbed.registry.artifacts.get("page")?.versions).toHaveLength(1);
+		const text = stubbed.messages[1].content;
+		expect(text).toContain('[artifact "Page" (html) → v1: created]');
+		expect(text).toContain('[artifact "Page" (html) → v1: updated, 1 edit]');
+		expect(text).toContain('[artifact "Page" (html) → v1: rewritten]');
+	});
+
+	it("shows the model the reply's final content once, as the current version", () => {
+		const messages: Msg[] = [
+			user("u1", "make a page"),
+			flagged(
+				assistant(
+					"a1",
+					[
+						`<artifact identifier="page" type="html" title="Page"><p>draft</p></artifact>`,
+						`<artifact identifier="page" type="update"><old_str>draft</old_str><new_str>final</new_str></artifact>`,
+					].join("\n")
+				)
+			),
+			user("u2", "thanks"),
+		];
+		const { registry } = stubArtifactHistory(messages, { mode: "tool" });
+		const tail = buildCurrentArtifactsBlock(registry, messages, {
+			mode: "tool",
+			budgetChars: 10_000,
+		});
+		expect(tail).toContain("<p>final</p>");
+		expect(tail).toContain('version="1"');
+		expect(tail).not.toContain("draft");
+	});
+
+	it("older replies keep one note and one version per write", () => {
+		const messages: Msg[] = [
+			user("u1", "make a page"),
+			assistant(
+				"a1",
+				[
+					`<artifact identifier="page" type="html" title="Page"><p>a</p></artifact>`,
+					`<artifact identifier="page" type="update"><old_str>a</old_str><new_str>b</new_str></artifact>`,
+				].join("\n")
+			),
+		];
+		const stubbed = stubArtifactHistory(messages, { mode: "tool" });
+		expect(stubbed.registry.artifacts.get("page")?.versions).toHaveLength(2);
+		expect(stubbed.messages[1].content).toContain("→ v1: created");
+		expect(stubbed.messages[1].content).toContain("→ v2: updated, 1 edit");
 	});
 });

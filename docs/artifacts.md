@@ -30,10 +30,17 @@ Previews run in **sandboxed frames with no network access**: no cookies, no
 storage, no requests out, no remote images. See
 [what rendered artifacts can do](pyodide.md#what-rendered-artifacts-can-do).
 
-**Every change is a new version.** When you ask for an edit, the model can
+**Each reply makes at most one version.** When you ask for an edit, the model can
 rewrite the artifact whole, or send targeted replacements that are applied to
 the latest version, so it does not re-emit a long document to change a
-sentence. The panel keeps the history and lets you move between versions.
+sentence. However many times the assistant changes an artifact while it answers,
+that reply is one version: the first change makes it and the later ones update it,
+so the panel shows the finished result of the reply, not every step on the way.
+The next reply starts a new version, and asking for a new answer (**Regenerate**)
+starts another one. The panel keeps the history and lets you move between
+versions, and comparing a version with the one before it shows everything the
+assistant changed in that reply. Chats from before this change keep the versions
+they already have.
 
 ### How the assistant sees artifacts
 
@@ -95,8 +102,8 @@ PDF, a Word document, a chart) is a file artifact. The card under the output
 looks like a text artifact's: name, kind and size, with **Download** and **Open
 in panel**.
 
-- **Versions follow the name.** When you ask for a change and the assistant writes `report.pdf` again, that is v2 of the same artifact; an identical file adds nothing.
-- **A card always opens what it showed.** An older card in the chat opens the version it produced at the time, even after later versions exist; the panel moves you between versions.
+- **Versions follow the name.** When you ask for a change and the assistant writes `report.pdf` again, that is v2 of the same artifact; an identical file adds nothing. Within one reply it is still one version: if the assistant saves `report.pdf` three times while answering, you get one new version with the last one, and if it ends up with the file you started with, no new version at all.
+- **A card always opens what it showed.** An older card in the chat opens the version it produced at the time, even after later versions exist; the panel moves you between versions. A card from the middle of a reply opens that reply's version, which is its final state.
 - **Deleting older versions** works the same way as for text artifacts (see [Deleting older versions](#deleting-older-versions)); the stored files are freed.
 - **Produced files are kept for 30 days** by default (an administrator sets the period, or no expiry, under [Administration → Storage](chat-admin.md#storage)), per user, and survive reloads and
   other devices, so a chart or a document is still there the next day, however the assistant ran the code.
@@ -185,7 +192,10 @@ on the tab: an artifact belongs to its chat and goes when you delete the chat
 **Share link…** in the artifact panel's header makes a public link to the
 artifact you are looking at. The link shows a **frozen copy of that version**:
 later changes in the chat do not appear unless you press **Update to latest
-version**. It never includes the chat, the prompt or any other artifact.
+version**. It never includes the chat, the prompt or any other artifact. If you
+make a link to a file while the assistant is still working on it, the link follows
+that reply's version and ends up showing the finished file; a link to a text
+artifact keeps the copy you made it from.
 
 ![The Share link dialog: a preview, who can open it, when it expires, and a note on exactly what the link shows.](assets/screenshots/chat-share-dialog.webp)
 

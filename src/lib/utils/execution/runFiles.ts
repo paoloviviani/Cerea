@@ -34,7 +34,9 @@ const KEEPALIVE_SAFE_BYTES = 60_000;
  */
 export async function uploadRunFiles(
 	conversationId: string,
-	files: Array<{ path: string; sha256?: string }>
+	files: Array<{ path: string; sha256?: string }>,
+	/** The assistant message whose `execute_code` run made them: its writes to a name are one version. */
+	messageId?: string
 ): Promise<PersistedDeliverableRef[]> {
 	if (files.length === 0) return [];
 	const session = getExecutionSession();
@@ -58,6 +60,7 @@ export async function uploadRunFiles(
 		}
 	}
 	if (!any) return [];
+	if (messageId) form.append("messageId", messageId);
 
 	return postUpload(conversationId, form, totalBytes);
 }
@@ -90,9 +93,10 @@ async function postUpload(
  */
 export async function uploadAndDescribe(
 	conversationId: string,
-	files: RunOutputFile[]
+	files: RunOutputFile[],
+	messageId?: string
 ): Promise<PersistedDeliverableRef[]> {
-	const stored = await uploadRunFiles(conversationId, files);
+	const stored = await uploadRunFiles(conversationId, files, messageId);
 	const storedShas = new Set(stored.map((ref) => ref.sha256));
 	return describeRunFiles(files, storedShas);
 }
