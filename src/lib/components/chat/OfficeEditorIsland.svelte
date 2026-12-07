@@ -26,7 +26,13 @@
 		MessageUpdateType,
 		type MessageCodeExecutionOutputsUpdate,
 	} from "$lib/types/MessageUpdate";
+	import { page } from "$app/state";
 	import { editorTypeFor } from "$lib/utils/officeViewer";
+	import {
+		loadOfficeEditorPrefs,
+		saveOfficeEditorPrefs,
+		type OfficeEditorPrefs,
+	} from "$lib/utils/officeEditorPrefs";
 	import { loadEuroOfficeApi, type DocEditorHandle } from "./euroOffice/loadApi";
 
 	interface Props {
@@ -42,6 +48,20 @@
 	}
 
 	let { conversationId, name, sha256, messageId, editable, onfail }: Props = $props();
+
+	// A desktop opens a file for reading first and edits after the Edit button, in the compact editor
+	// or the full one; a phone's editor has its own reading view and its own edit button.
+	const phone = () => editorTypeFor(window.matchMedia("(max-width: 767px)").matches) === "mobile";
+	const userKey = $derived(
+		String(
+			(page.data?.user as { id?: string; _id?: string; username?: string } | undefined)?.id ??
+				(page.data?.user as { username?: string } | undefined)?.username ??
+				"anonymous"
+		)
+	);
+	let prefs = $state<OfficeEditorPrefs>({ readingFirst: true, layout: "compact" });
+	let editing = $state(false);
+	let onPhone = $state(false);
 
 	let host: HTMLDivElement;
 	let editor: DocEditorHandle | undefined;
@@ -70,7 +90,7 @@
 	}
 
 	async function open(shaToOpen: string, messageToOpen: string) {
-		const mobile = editorTypeFor(window.matchMedia("(max-width: 767px)").matches) === "mobile";
+		const mobile = phone();
 		const res = await fetch(endpoint, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -78,8 +98,9 @@
 				name,
 				sha256: shaToOpen,
 				messageId: messageToOpen,
-				mode: editable ? "edit" : "view",
+				mode: editable && (editing || mobile) ? "edit" : "view",
 				mobile,
+				layout: prefs.layout,
 				lang: activeLocale().startsWith("it") ? "it" : "en",
 				dark: document.documentElement.classList.contains("dark"),
 			}),
@@ -177,7 +198,8 @@
 					files: body.update.files,
 				});
 			}
-			if (!body.shownOwn) {
+			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
+			if (!body.shownOwn || (!editing && !onPhone && sha256 !== openedSha)) {
 				// Another version than the one the editor holds is on show. An older one opens read-only
 				// at once; a newer one replaces the open editor unless it has unsaved changes.
 				if (!editable || !dirty) void reload();
@@ -195,7 +217,42 @@
 		void checkStatus();
 	});
 
+	/** Reopen the version on show with the editor now asked for (reading or editing, compact or full). */
+	async function reopen() {
+		if (reloading) return;
+		reloading = true;
+		try {
+			await open(sha256, messageId);
+		} catch {
+			fail();
+		} finally {
+			reloading = false;
+		}
+	}
+
+	function startEditing() {
+		editing = true;
+		void reopen();
+	}
+	function startReading() {
+		editing = false;
+		void reopen();
+	}
+	function setLayout(layout: OfficeEditorPrefs["layout"]) {
+		if (prefs.layout === layout) return;
+		prefs = { ...prefs, layout };
+		saveOfficeEditorPrefs(userKey, prefs);
+		if (editing) void reopen();
+	}
+	function setReadingFirst(readingFirst: boolean) {
+		prefs = { ...prefs, readingFirst };
+		saveOfficeEditorPrefs(userKey, prefs);
+	}
+
 	onMount(() => {
+		onPhone = phone();
+		prefs = loadOfficeEditorPrefs(userKey);
+		editing = editable && !onPhone && !prefs.readingFirst;
 		void open(sha256, messageId).catch(() => fail());
 		poll = setInterval(() => void checkStatus(), POLL_MS);
 	});
@@ -240,7 +297,70 @@
 	});
 </script>
 
-<div class="flex h-full flex-col" data-testid="office-editor" data-phase={phase}>
+<div
+	class="flex h-full flex-col"
+	data-testid="office-editor"
+	data-phase={phase}
+	data-editing={editing}
+>
+	{#if editable && !onPhone}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-700"
+			data-testid="office-editor-bar"
+		>
+			{#if editing}
+				<button
+					type="button"
+					class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+					onclick={startReading}
+					data-testid="office-editor-read"
+				>
+					{m["chat.file_view.editor_reading"]()}
+				</button>
+				<div
+					class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
+					role="group"
+					aria-label={m["chat.file_view.editor_layout"]()}
+				>
+					{#each ["compact", "full"] as const as option (option)}
+						<button
+							type="button"
+							class="btn rounded-md px-2 py-0.5 {prefs.layout === option
+								? 'bg-gray-200 font-semibold dark:bg-gray-700'
+								: 'text-gray-600 dark:text-gray-300'}"
+							aria-pressed={prefs.layout === option}
+							onclick={() => setLayout(option)}
+							data-testid="office-editor-layout-{option}"
+						>
+							{option === "compact"
+								? m["chat.file_view.editor_compact"]()
+								: m["chat.file_view.editor_full"]()}
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<button
+					type="button"
+					class="btn rounded-lg border border-blue-600 bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
+					onclick={startEditing}
+					data-testid="office-editor-edit"
+				>
+					{m["chat.file_view.editor_edit"]()}
+				</button>
+				<label
+					class="ml-auto flex cursor-pointer items-center gap-1.5 text-gray-600 dark:text-gray-300"
+				>
+					<input
+						type="checkbox"
+						checked={prefs.readingFirst}
+						onchange={(event) => setReadingFirst(event.currentTarget.checked)}
+						data-testid="office-editor-reading-first"
+					/>
+					{m["chat.file_view.editor_reading_first"]()}
+				</label>
+			{/if}
+		</div>
+	{/if}
 	{#if changedMeanwhile}
 		<div
 			class="flex-none border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -283,6 +403,21 @@
 				<Skeleton variant="line" width="80%" />
 			</div>
 		{/if}
-		<div bind:this={host} class="h-full w-full" data-testid="office-editor-host"></div>
+		<div bind:this={host} class="relative h-full w-full" data-testid="office-editor-host"></div>
 	</div>
 </div>
+
+<style>
+	/*
+	 * The phone editor (`type: "mobile"`) puts its frame at `position: fixed`, which the full-screen
+	 * pane turns into the whole window, starting below the pane's header: its bottom edge, and the
+	 * round pencil that switches Word to editing, end up off the screen. The frame belongs inside
+	 * the pane that holds it.
+	 */
+	[data-testid="office-editor-host"] :global(iframe) {
+		position: absolute !important;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+</style>

@@ -4,6 +4,8 @@ import { documentKey, mintLink, type FileScope } from "./tokens";
 import { officeExtension } from "./store";
 
 export type EditorMode = "edit" | "view";
+/** How much editor a desktop user gets while editing: the tabs in one row, or the whole thing. */
+export type EditorLayout = "compact" | "full";
 
 export interface EditorSession {
 	/** The script the page loads, on the public URL of the server. */
@@ -12,6 +14,35 @@ export interface EditorSession {
 	config: Record<string, unknown>;
 	/** The session's document key (the server's cache key for this version). */
 	key: string;
+}
+
+/**
+ * What the editor shows around the page. Tried against the v9.3.8 build (docs/dev/euro-office.md):
+ * `compactToolbar` folds the toolbar behind the tabs, `hideRulers` and `hideRightMenu` work, and
+ * `toolbarNoTabs` has no effect in this build, so "compact" is the tabs in the header row with the
+ * toolbar behind them. Reading (`mode: "view"`) is one header row whatever is asked.
+ */
+export function layoutCustomization(
+	layout: "compact" | "full" | "mobile"
+): Record<string, boolean> {
+	if (layout === "full") {
+		return {
+			compactHeader: false,
+			toolbarHideFileName: false,
+			hideRightMenu: false,
+			hideRulers: false,
+		};
+	}
+	if (layout === "compact") {
+		return {
+			compactHeader: true,
+			compactToolbar: true,
+			toolbarHideFileName: true,
+			hideRulers: true,
+			hideRightMenu: true,
+		};
+	}
+	return { compactHeader: true, toolbarHideFileName: true, hideRightMenu: true };
 }
 
 const DOCUMENT_TYPE = { docx: "word", xlsx: "cell", pptx: "slide" } as const;
@@ -27,6 +58,8 @@ export async function buildEditorSession(options: {
 	scope: FileScope;
 	mode: EditorMode;
 	mobile: boolean;
+	/** Desktop only: the phone editor has its own layout. */
+	layout?: EditorLayout;
 	lang: "en" | "it";
 	dark?: boolean;
 	user: { id: string; name: string };
@@ -71,12 +104,10 @@ export async function buildEditorSession(options: {
 				// an explicit "keep this as a version" (`forcesave`): see `commitEditorSave`.
 				autosave: true,
 				forcesave: true,
-				compactHeader: true,
-				toolbarHideFileName: true,
-				hideRightMenu: true,
 				uiTheme: options.dark ? "theme-dark" : "theme-light",
 				// Reading on a phone, laying out pages on a desktop.
 				...(options.mobile ? {} : { zoom: -2 }),
+				...layoutCustomization(options.mobile ? "mobile" : (options.layout ?? "compact")),
 			},
 		},
 	};

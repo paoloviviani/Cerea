@@ -143,6 +143,14 @@ async function openFile(page: Page, seeded: Seeded) {
 		.click();
 }
 
+/** A desktop opens for reading; the Edit button reopens the same version for editing. */
+async function startEditing(page: Page) {
+	await panel(page).getByTestId("office-editor-edit").click();
+	const editor = panel(page).getByTestId("stub-editor");
+	await expect(editor).toHaveAttribute("data-mode", "edit", { timeout: 30_000 });
+	await expect(editor).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+}
+
 const panel = (page: Page) => page.getByLabel("File panel", { exact: true });
 const rowsOf = (db: Db, seeded: Seeded) =>
 	db
@@ -174,14 +182,20 @@ test("a Word file opens in the editor, signed and fetched by the server, and clo
 	const editor = panel(page).getByTestId("stub-editor");
 	await expect(editor).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
 	await expect(editor).toHaveAttribute("data-type", "desktop");
-	await expect(editor).toHaveAttribute("data-mode", "edit");
+	// A desktop reads first: nothing can be typed until the Edit button is pressed.
+	await expect(editor).toHaveAttribute("data-mode", "view");
 	await expect(editor).toHaveAttribute("data-lang", "en");
+	const reading = (await events(request)).find((e) => e.kind === "open");
+	expect(reading).toMatchObject({ signedOk: true, edit: false, mode: "view", type: "desktop" });
+	await startEditing(page);
 
 	// What the server saw: a configuration signed with the shared secret, and the exact stored bytes.
-	const open = (await events(request)).find((e) => e.kind === "open");
+	const open = (await events(request)).filter((e) => e.kind === "open").at(-1);
 	expect(open).toMatchObject({ signedOk: true, edit: true, type: "desktop", fileStatus: 200 });
 	expect(Buffer.from(String(open?.fileBytes), "base64").equals(seeded.bytes)).toBe(true);
 	expect(String(open?.callbackUrl)).toContain("/euro-office/callback/");
+	// Switching from reading to editing is not a change: no version yet.
+	expect(await rowsOf(db, seeded)).toHaveLength(1);
 
 	await page.evaluate(() =>
 		(window as unknown as { __stubEditor: { type(t: string): Promise<void> } }).__stubEditor.type(
@@ -216,6 +230,7 @@ test("Save then close, with nothing typed between, is one version", async ({
 	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
 		timeout: 30_000,
 	});
+	await startEditing(page);
 	await page.evaluate(async () => {
 		const editor = (
 			window as unknown as {
@@ -255,6 +270,9 @@ test("a phone gets the phone editor", async ({ page, request, db, seedConversati
 	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile", {
 		timeout: 30_000,
 	});
+	// The phone editor has its own reading view and edit button: no bar of ours, asked to edit.
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "edit");
+	await expect(page.getByTestId("office-editor-bar")).toHaveCount(0);
 });
 
 test("the assistant reads what the user typed in the open editor, and is told so", async ({
@@ -271,6 +289,7 @@ test("the assistant reads what the user typed in the open editor, and is told so
 	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
 		timeout: 30_000,
 	});
+	await startEditing(page);
 	// Typed, not saved: only the editor has it.
 	await page.evaluate(() =>
 		(window as unknown as { __stubEditor: { type(t: string): Promise<void> } }).__stubEditor.type(
@@ -363,7 +382,8 @@ test("with nothing typed, the editor follows the assistant's edit by itself", as
 		})
 		.toBe(2);
 	const opens = (await events(request)).filter((e) => e.kind === "open");
-	expect(opens[1]).toMatchObject({ signedOk: true, edit: true });
+	// Reading, so the editor follows the assistant's version as a reader.
+	expect(opens[1]).toMatchObject({ signedOk: true, edit: false, mode: "view" });
 	expect(opens[1].key).not.toBe(opens[0].key);
 	expect(Buffer.from(String(opens[1].fileBytes), "base64").equals(MOCK_EDITED_DOCX)).toBe(true);
 });
@@ -380,4 +400,71 @@ test("an editor server that is down leaves the file as a preview", async ({
 	await expect(panel(page).getByTestId("file-artifact-view")).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByTestId("stub-editor")).toHaveCount(0);
 	await expect(page.getByTestId("office-editor")).toHaveCount(0);
+});
+
+test("switching to editing and back to reading, with nothing typed, makes no version", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+}) => {
+	const seeded = await seedChat(db, seedConversation);
+	await serverUp(page, request, seeded);
+	await openFile(page, seeded);
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
+		timeout: 30_000,
+	});
+	await startEditing(page);
+	await panel(page).getByTestId("office-editor-read").click();
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-mode", "view", {
+		timeout: 30_000,
+	});
+	await panel(page).getByTitle("Close panel (Esc)").click();
+	// The sessions closed without changes: the server reports "nothing to save", Cerea keeps nothing.
+	await expect
+		.poll(async () => (await events(request)).filter((e) => e.kind === "callback").length, {
+			timeout: 30_000,
+		})
+		.toBeGreaterThan(0);
+	expect(await rowsOf(db, seeded)).toHaveLength(1);
+});
+
+test("the choice of the full editor is asked of the server and remembered", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+}) => {
+	const seeded = await seedChat(db, seedConversation);
+	await serverUp(page, request, seeded);
+	await openFile(page, seeded);
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
+		timeout: 30_000,
+	});
+	await startEditing(page);
+	await panel(page).getByTestId("office-editor-layout-full").click();
+	await expect
+		.poll(async () => (await events(request)).filter((e) => e.kind === "open").length, {
+			timeout: 30_000,
+		})
+		.toBe(3);
+	const last = (await events(request)).filter((e) => e.kind === "open").at(-1);
+	expect(last).toMatchObject({ mode: "edit", layout: "full" });
+	// A reload of the page: the pane opens for reading, in the full editor.
+	await page.reload();
+	await waitForHydration(page);
+	await page.getByRole("button", { name: "Open files panel" }).click();
+	await page
+		.getByLabel("Files panel", { exact: true })
+		.getByRole("button", { name: `Open ${NAME} in panel` })
+		.click();
+	await expect
+		.poll(async () => (await events(request)).filter((e) => e.kind === "open").length, {
+			timeout: 30_000,
+		})
+		.toBe(4);
+	expect((await events(request)).filter((e) => e.kind === "open").at(-1)).toMatchObject({
+		mode: "view",
+		layout: "full",
+	});
 });

@@ -36,7 +36,26 @@ const VERSION = {
 	messageId: "m1",
 };
 
+/** The pane is a phone's (narrow) or a desktop's. */
+function setPhone(phone: boolean) {
+	vi.spyOn(window, "matchMedia").mockImplementation(
+		(query: string) =>
+			({
+				matches: phone && /max-width: 767px/.test(query),
+				media: query,
+				addEventListener() {},
+				removeEventListener() {},
+				addListener() {},
+				removeListener() {},
+				onchange: null,
+				dispatchEvent: () => false,
+			}) as unknown as MediaQueryList
+	);
+}
+
 beforeEach(() => {
+	localStorage.clear();
+	setPhone(false);
 	opened.length = 0;
 	sessions = [];
 	sessionStatus = 200;
@@ -97,12 +116,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	delete (window as unknown as { DocsAPI?: unknown }).DocsAPI;
 });
 
 describe("FileArtifactView with an Office editor connected", () => {
-	it("opens the user's own Word file in the editor, asking for edit on the newest version", async () => {
+	it("opens the user's own Word file for reading first, and edits after the Edit button", async () => {
 		const screen = render(FileArtifactView, {
 			version: VERSION,
 			conversationId: "c1",
@@ -117,11 +137,78 @@ describe("FileArtifactView with an Office editor connected", () => {
 			name: "report.docx",
 			sha256: VERSION.sha256,
 			messageId: "m1",
-			mode: "edit",
+			mode: "view",
+			mobile: false,
+			layout: "compact",
 		});
-		expect(opened).toHaveLength(1);
-		// An editable version carries no read-only line.
+		// An editable version carries no read-only line, and offers Edit.
 		expect(screen.baseElement.querySelector('[data-testid="office-editor-read-only"]')).toBeNull();
+		await screen.getByTestId("office-editor-edit").click();
+		await expect.poll(() => sessions.length).toBe(2);
+		expect(sessions[1].body).toMatchObject({
+			sha256: VERSION.sha256,
+			mode: "edit",
+			layout: "compact",
+		});
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-editing", "true");
+		// Back to reading: the same version, asked to view; nothing is stored by switching.
+		await screen.getByTestId("office-editor-read").click();
+		await expect.poll(() => sessions.length).toBe(3);
+		expect(sessions[2].body.mode).toBe("view");
+		expect(opened).toHaveLength(3);
+	});
+
+	it("remembers the choice of the compact or the full editor, and of opening for editing", async () => {
+		const first = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await first.getByTestId("office-editor-edit").click();
+		await first.getByTestId("office-editor-layout-full").click();
+		await expect.poll(() => sessions.length).toBe(3);
+		expect(sessions[2].body).toMatchObject({ mode: "edit", layout: "full" });
+		first.unmount();
+		// The next pane starts with the full editor, still reading first...
+		sessions = [];
+		const second = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect.poll(() => sessions.length).toBe(1);
+		expect(sessions[0].body).toMatchObject({ mode: "view", layout: "full" });
+		// ...until the user says to open for editing straight away.
+		await second.getByTestId("office-editor-reading-first").click();
+		second.unmount();
+		sessions = [];
+		render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect.poll(() => sessions.length).toBe(1);
+		expect(sessions[0].body).toMatchObject({ mode: "edit", layout: "full" });
+	});
+
+	it("keeps the phone editor as it is: no bar, its own reading view, asked to edit", async () => {
+		setPhone(true);
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-phase", "ready");
+		expect(sessions[0].body).toMatchObject({ mode: "edit", mobile: true });
+		expect(screen.baseElement.querySelector('[data-testid="office-editor-bar"]')).toBeNull();
 	});
 
 	it("asks to view, and says so, for an older version", async () => {
@@ -136,6 +223,8 @@ describe("FileArtifactView with an Office editor connected", () => {
 			.toHaveAttribute("data-phase", "ready");
 		expect(sessions[0].body.mode).toBe("view");
 		await expect.element(screen.getByTestId("office-editor-read-only")).toBeVisible();
+		// Nothing to switch to: an older version is only read.
+		expect(screen.baseElement.querySelector('[data-testid="office-editor-bar"]')).toBeNull();
 	});
 
 	it("leaves a file that is not the user's own (a shared link, a read-only view) as a preview", async () => {

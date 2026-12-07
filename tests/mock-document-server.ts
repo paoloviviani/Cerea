@@ -38,7 +38,12 @@ interface EditorConfig {
 	type?: string;
 	documentType?: string;
 	document: { key: string; url: string; title?: string; permissions?: { edit?: boolean } };
-	editorConfig: { callbackUrl: string; mode?: string; lang?: string };
+	editorConfig: {
+		callbackUrl: string;
+		mode?: string;
+		lang?: string;
+		customization?: { compactToolbar?: boolean };
+	};
 }
 
 interface Session {
@@ -212,6 +217,8 @@ export function createMockDocumentServer(): { server: Server } {
 						signedOk,
 						type: config?.type,
 						mode: config?.editorConfig?.mode,
+						// What the page asked the editor to show: the full editor never folds its toolbar.
+						layout: config?.editorConfig?.customization?.compactToolbar ? "compact" : "full",
 						edit: config?.document?.permissions?.edit,
 						key: config?.document?.key,
 						fileStatus: file?.status,

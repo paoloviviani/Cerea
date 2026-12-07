@@ -338,6 +338,45 @@ describe("session route (the page opening a file)", () => {
 		expect(desktop.config.type).toBe("desktop");
 	});
 
+	it("asks the editor for the compact layout by default, the whole editor on request, and leaves the phone editor alone", async () => {
+		healthy();
+		type Custom = Record<string, unknown>;
+		const custom = async (over: Record<string, unknown>) =>
+			(
+				(await (await sessionCall(owner.locals, over)).json()) as {
+					config: { editorConfig: { customization: Custom } };
+				}
+			).config.editorConfig.customization;
+		const compact = await custom({});
+		expect(compact).toMatchObject({
+			compactHeader: true,
+			compactToolbar: true,
+			hideRulers: true,
+			hideRightMenu: true,
+			autosave: true,
+			forcesave: true,
+		});
+		const full = await custom({ layout: "full" });
+		expect(full).toMatchObject({
+			compactHeader: false,
+			hideRulers: false,
+			hideRightMenu: false,
+			autosave: true,
+			forcesave: true,
+		});
+		expect(full.compactToolbar).toBeUndefined();
+		// The phone's editor keeps its own layout whatever the page says.
+		const phone = await custom({ mobile: true, layout: "full" });
+		expect(phone).toMatchObject({ compactHeader: true, hideRightMenu: true });
+		expect(phone.compactToolbar).toBeUndefined();
+		expect(phone.zoom).toBeUndefined();
+	});
+
+	it("asks for a layout it does not know: refused", async () => {
+		healthy();
+		expect(await status(() => sessionCall(owner.locals, { layout: "huge" }))).toBe(400);
+	});
+
 	it("opens an older version read-only, whatever the page asked", async () => {
 		healthy();
 		await storeDeliverable({
