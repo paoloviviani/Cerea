@@ -10,7 +10,7 @@ import { attachmentNamed } from "$lib/server/execution/fileVersions";
 import { logger } from "$lib/server/logger";
 import type { PersistedDeliverableRef } from "$lib/types/ParkedCall";
 import { inspectOoxml } from "./ooxml";
-import { readWorkingBytes } from "./liveDocumentStore";
+import { readWorkingBytes } from "$lib/server/documents/live/liveDocumentStore";
 
 export { EDITOR_TOOL, officeExtension, officeMime, isOwnSave } from "./kinds";
 import { EDITOR_TOOL, officeExtension, officeMime } from "./kinds";

@@ -8,6 +8,15 @@ import {
 	type ParticipantResult,
 } from "./participant";
 import { officeExtension } from "./kinds";
+import type {
+	LiveEditor,
+	LiveEditOutcome,
+	LiveHandle,
+	LiveReadResult,
+	OpenLive,
+} from "$lib/server/documents/live/backend";
+
+export type { LiveEditor, LiveEditOutcome, LiveHandle, LiveReadResult, OpenLive };
 
 /**
  * The document tools on a document the user has open (ADR 0135 §3). `doc_outline` and `doc_read` read
@@ -19,22 +28,7 @@ import { officeExtension } from "./kinds";
  * participant.ts.
  */
 
-export type LiveEditor = "word" | "cell" | "slide";
-
-export interface LiveHandle {
-	room: string;
-	editor: LiveEditor;
-	/** The editing session's document key the participant joined. */
-	key: string;
-	name: string;
-}
-
 const EDITOR_OF = { docx: "word", xlsx: "cell", pptx: "slide" } as const;
-
-export type OpenLive =
-	| { ok: true; live: LiveHandle }
-	/** `quiet`: no editor is open or the co-editor is off, nothing to say; else the model is told why. */
-	| { ok: false; quiet: boolean; reason: string };
 
 /**
  * The assistant's participant in the document the user has open, started when needed. Not an Office
@@ -224,8 +218,6 @@ export function parseRange(
 	const r2 = m[4] ? Number(m[4]) - 1 : r1;
 	return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
 }
-
-export type LiveReadResult = { ok: true; content: unknown[] } | { ok: false; error: string };
 
 /** What `doc_read` asks for, answered from the open document. */
 export async function liveRead(live: LiveHandle, targets: unknown[]): Promise<LiveReadResult> {
@@ -580,10 +572,6 @@ export async function liveState(live: LiveHandle): Promise<LiveState> {
 	}
 	return { editor: "slide", word: [], sheets: [], slides: await slideContent(live) };
 }
-
-export type LiveEditOutcome =
-	| { ok: true; applied: Array<{ op: string; changed: number | string }> }
-	| { ok: false; error: string; applied: number };
 
 /** Check the operations against the open document, then apply them. Nothing is applied when a check fails. */
 export async function applyLive(

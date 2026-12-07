@@ -24,7 +24,7 @@ import {
 } from "$lib/server/execution/deliverables";
 import { documentKey } from "./tokens";
 import { verifyJwt } from "./jwt";
-import { addSession, ensureLive, getLive } from "./liveDocument";
+import { addSession, ensureLive, getLive } from "$lib/server/documents/live/liveDocument";
 import {
 	applyOperations,
 	assistantUserId,

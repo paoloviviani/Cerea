@@ -30,6 +30,10 @@ import {
 	isDocumentServerRoute,
 	loggablePath,
 } from "$lib/server/euroOffice/hook";
+import { registerEuroOfficeBackend } from "$lib/server/euroOffice/backend";
+
+// The editor behind the document tools (quiet unless the Office editor and co-editor are configured).
+registerEuroOfficeBackend();
 
 type HandleInput = Parameters<Handle>[0];
 

@@ -3,7 +3,7 @@ import type { ObjectId } from "mongodb";
 import { logger } from "$lib/server/logger";
 import { euroOfficeConfig } from "./config";
 import { buildEditorSession } from "./session";
-import { getLive, removeSession } from "./liveDocument";
+import { getLive, removeSession } from "$lib/server/documents/live/liveDocument";
 import { isSessionOpen } from "./commandService";
 
 /**

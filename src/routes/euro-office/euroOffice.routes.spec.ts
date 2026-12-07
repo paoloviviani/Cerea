@@ -51,8 +51,8 @@ import { POST as callbackRoute } from "./callback/[token]/+server";
 import { POST as sessionRoute } from "../conversation/[id]/euro-office/+server";
 import { GET as statusRoute } from "../conversation/[id]/euro-office/status/+server";
 import { POST as snapshotRoute } from "../conversation/[id]/euro-office/snapshot/+server";
-import { saveFromEditor, getLive, ensureLive } from "$lib/server/euroOffice/liveDocument";
-import { markAssistantEditing } from "$lib/server/euroOffice/liveDocumentStore";
+import { saveFromEditor, getLive, ensureLive } from "$lib/server/documents/live/liveDocument";
+import { markAssistantEditing } from "$lib/server/documents/live/liveDocumentStore";
 
 const SECRET = "t".repeat(48);
 const ENV = {

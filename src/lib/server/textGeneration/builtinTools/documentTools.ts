@@ -23,22 +23,19 @@ import {
 	ASSISTANT_EDITING_MAX_MS,
 	ASSISTANT_EDITING_TAIL_MS,
 	markAssistantEditing,
-} from "$lib/server/euroOffice/liveDocumentStore";
+} from "$lib/server/documents/live/liveDocumentStore";
 import {
 	readAheadForAssistant,
 	snapshotBeforeAssistant,
 	snapshotWorking,
 	storeAssistantDeliverable as storeDeliverable,
-} from "$lib/server/euroOffice/liveDocument";
+} from "$lib/server/documents/live/liveDocument";
 import {
-	applyLive,
-	liveOutline,
-	liveRead,
-	openLive,
-	translateOperations,
+	getLiveEditorBackend,
+	type LiveEditorBackend,
 	type LiveHandle,
-} from "$lib/server/euroOffice/liveTools";
-import { coeditorSettings, stopParticipant } from "$lib/server/euroOffice/participant";
+	type LiveTranslation,
+} from "$lib/server/documents/live/backend";
 import { officeExtension } from "$lib/server/euroOffice/kinds";
 import { logger } from "$lib/server/logger";
 import {
@@ -57,7 +54,6 @@ import {
 	type FileVersion,
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
-import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
 import { EDITOR_TOOL, editorNewsFor } from "$lib/server/euroOffice/store";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
@@ -206,12 +202,7 @@ function pdfNote(caps: DocumentCapabilities): string {
 function sharedPreprompt(caps: DocumentCapabilities): string {
 	const place = caps.formats.pdf?.operations.includes("place_text") === true;
 	return (
-		(coeditorSettings()
-			? "When the person has a Word, Excel or PowerPoint file open in their Office editor, doc_outline and doc_read " +
-				"give the open document as it is right now (their typing included) and doc_edit changes it live, as " +
-				'"Cerea assistant", directly (tracked changes only when they ask for them); the result says so. ' +
-				"A call with an operation that cannot be made live is applied to the saved copy instead, and says so. "
-			: "") +
+		(liveBackend()?.liveDescription() ?? "") +
 		"Word, Excel and PowerPoint files: use doc_outline to see a file's structure, doc_read for exact content, " +
 		"and doc_edit to change it. Never write code to edit a supplied Office file, and never rewrite a whole file " +
 		"to change a part of it; the edit tools touch only what the operations name. Files are given by name (an " +
@@ -449,6 +440,12 @@ async function authorFor(userId: BuiltinToolContext["userId"]): Promise<string> 
 	return (user?.name || user?.username || "Cerea").slice(0, 120);
 }
 
+/** The registered editor backend when it can edit live, else nothing (the stored file is the document). */
+function liveBackend(): LiveEditorBackend | null {
+	const backend = getLiveEditorBackend();
+	return backend?.live ? backend : null;
+}
+
 /** The open document for a call on the latest version of an Office file, else nothing (or why not). */
 async function liveFor(
 	ctx: BuiltinToolContext,
@@ -459,7 +456,9 @@ async function liveFor(
 	if (version !== undefined && version !== null && version !== "") return {};
 	const name = bareName(reference);
 	if (!officeExtension(name)) return {};
-	const opened = await openLive(ctx.conversationId, name);
+	const backend = liveBackend();
+	if (!backend) return {};
+	const opened = await backend.open(ctx.conversationId, name);
 	if (opened.ok) return { live: opened.live };
 	return opened.quiet
 		? {}
@@ -496,7 +495,9 @@ async function loadDocument(
 	const version = parseVersion(rawVersion);
 	if (!version.ok) return version;
 	// A user with the file open in the Office editor: have it saved first, so the tool sees their edits.
-	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
+	await getLiveEditorBackend()
+		?.sync?.(ctx.conversationId, bareName(reference))
+		.catch(() => undefined);
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,
@@ -678,7 +679,7 @@ function withSuffix(name: string, suffix: string): string {
 async function editLive(
 	ctx: BuiltinToolContext,
 	live: LiveHandle,
-	translated: Extract<ReturnType<typeof translateOperations>, { ok: true }>,
+	translated: Extract<LiveTranslation, { ok: true }>,
 	args: Record<string, unknown>,
 	canTrack: boolean,
 	turn: DocumentTurnState | undefined
@@ -698,21 +699,23 @@ async function editLive(
 async function editLiveNow(
 	ctx: BuiltinToolContext,
 	live: LiveHandle,
-	translated: Extract<ReturnType<typeof translateOperations>, { ok: true }>,
+	translated: Extract<LiveTranslation, { ok: true }>,
 	args: Record<string, unknown>,
 	canTrack: boolean,
 	turn: DocumentTurnState | undefined
 ): Promise<BuiltinToolResult> {
 	const conversationId = ctx.conversationId;
 	if (!conversationId) return { error: "There is no conversation to save the file in." };
+	const backend = liveBackend();
+	if (!backend) return { error: "The open document's editor is no longer available." };
 	const name = live.name;
 	const track = canTrack && args.track_changes === true && live.editor === "word";
 	// What the person typed so far is in the working copy, and in a version of its own before the assistant writes.
-	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	await backend.sync?.(conversationId, name).catch(() => undefined);
 	await snapshotBeforeAssistant(conversationId, name);
-	let outcome: Awaited<ReturnType<typeof applyLive>>;
+	let outcome: Awaited<ReturnType<LiveEditorBackend["apply"]>>;
 	try {
-		outcome = await applyLive(live, translated);
+		outcome = await backend.apply(live, translated);
 	} catch (err) {
 		logger.warn({ err: (err as Error)?.message }, "live_edit_failed");
 		return {
@@ -724,7 +727,7 @@ async function editLiveNow(
 	if (!outcome.ok && outcome.applied === 0) return { error: outcome.error };
 
 	// The editor saves what the assistant did, and that is kept as the assistant's version.
-	await syncOpenEditor(conversationId, name).catch(() => undefined);
+	await backend.sync?.(conversationId, name).catch(() => undefined);
 	const summary = operationsSummary(args.operations as unknown[]);
 	const snapshot = await snapshotWorking({
 		conversationId,
@@ -837,7 +840,7 @@ export function createDocumentBuiltins(
 						return {
 							resultText: capped({
 								file: open.live.name,
-								...(await liveOutline(open.live)),
+								...(await (liveBackend() as LiveEditorBackend).outline(open.live)),
 							}),
 						};
 					} catch (err) {
@@ -926,7 +929,7 @@ export function createDocumentBuiltins(
 				const open = await liveFor(ctx, args.file, args.version);
 				if (open.live) {
 					try {
-						const read = await liveRead(open.live, args.targets);
+						const read = await (liveBackend() as LiveEditorBackend).read(open.live, args.targets);
 						if (!read.ok) return { error: read.error };
 						return {
 							resultText: capped({
@@ -976,13 +979,7 @@ export function createDocumentBuiltins(
 						"(p3, t1, slide numbers) always mean the file as it is now, not as earlier operations in the same " +
 						"call leave it. The result is saved as a new version of the file (the original is kept) with a " +
 						"diff and a verification report. " +
-						(coeditorSettings()
-							? "A file the person has open in the Office editor is edited live instead, in the open document " +
-								"(the operations replace_text, set_paragraph_text, insert_paragraph_after, set_table_cell and " +
-								"add_comment with `find` for Word; set_cells for Excel; set_placeholder_text for PowerPoint, " +
-								"with a shape number as `placeholder`): one version per reply, kept for you to restore. " +
-								"Anything else in the call makes the whole call apply to the saved copy, and the result says so. "
-							: "") +
+						(liveBackend()?.liveEditDescription() ?? "") +
 						pdfNote(caps) +
 						"Operations, `?` marking an optional property: " +
 						`${operationLines(caps).join(" | ")}.`,
@@ -1071,9 +1068,13 @@ export function createDocumentBuiltins(
 					liveNote = open.note;
 					if (open.live) {
 						const editor = open.live.editor;
-						const translated = translateOperations(editor, args.operations as unknown[], {
-							track: canTrack && args.track_changes === true,
-						});
+						const translated = (liveBackend() as LiveEditorBackend).translate(
+							editor,
+							args.operations as unknown[],
+							{
+								track: canTrack && args.track_changes === true,
+							}
+						);
 						if (!translated.ok) {
 							liveHandle = open.live;
 							liveNote =
@@ -1207,7 +1208,7 @@ export function createDocumentBuiltins(
 				}
 				await loaded.newsSeen?.();
 				// The editor reloads onto this version: the assistant's place in the old session is gone.
-				if (liveHandle) await stopParticipant(liveHandle.key);
+				if (liveHandle) await liveBackend()?.stop?.(liveHandle);
 				return {
 					resultText: capped({
 						saved: true,

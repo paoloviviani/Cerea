@@ -15,7 +15,7 @@ import {
 	deleteLiveDocuments,
 	heldBlobIds,
 	sweepStaleLiveDocuments,
-} from "$lib/server/euroOffice/liveDocumentStore";
+} from "$lib/server/documents/live/liveDocumentStore";
 import { isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
 import {
 	earlierShasOf,

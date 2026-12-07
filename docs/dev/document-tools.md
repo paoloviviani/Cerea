@@ -163,3 +163,24 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
 - **With the Office editor connected** (`CHAT_EURO_OFFICE_*`), `loadDocument` first asks an open editor to save
   (`syncOpenEditor`) and puts `user_edit` first in the result when the user's own save has not been read yet
   (`editorNewsFor`). See [euro-office.md](euro-office.md).
+
+## Editor backends
+
+The tools (`doc_outline`, `doc_read`, `doc_edit`) know no editor. `documentTools.ts` talks to one small
+interface, `LiveEditorBackend` (`src/lib/server/documents/live/backend.ts`): `open`, `outline`, `read`,
+`translate`, `apply`, optional `sync` and `stop`, a `live` flag, and the two sentences about live editing
+that the tool descriptions carry. The working copy and snapshots (`liveDocuments`, `snapshotWorking`,
+`snapshotBeforeAssistant`, `readAheadForAssistant`, `storeAssistantDeliverable`) are in
+`src/lib/server/documents/live/` and need no backend.
+
+- **No backend registered** (no Office editor configured): every call edits the stored file with the
+  document service, and the descriptions say nothing about live editing. This is what every deployment
+  without Euro-Office runs; `documentBackends.spec.ts` asserts it, and the e2e that run without Euro-Office
+  cover it too.
+- **Euro-Office** registers `euroOfficeBackend` (`euroOffice/backend.ts`, from `hooks/handle.ts`). It is
+  `live` only while the co-editor is configured and the user has the file open; otherwise, and for any
+  operation it cannot make live, the call falls back to the stored-file path, and the live sentence is
+  not in the descriptions.
+- **A client-only editor** (a light in-browser editor with no server) registers a backend with `live: false`
+  and only writes the user's saves into the working copy (`saveFromEditor`); the tools read those first
+  (`documentBackends.spec.ts` runs a fake one). A new live operation or tool needs a stored-file fallback.

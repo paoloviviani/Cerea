@@ -24,7 +24,7 @@ import {
 import { verifyJwt } from "./jwt";
 import { documentKey } from "./tokens";
 import { syncOpenEditor } from "./commandService";
-import { saveFromEditor } from "./liveDocument";
+import { saveFromEditor } from "$lib/server/documents/live/liveDocument";
 import { commitEditorSave, editorNewsFor, latestVersionOf, EDITOR_TOOL } from "./store";
 import { makeOffice } from "./testOoxml";
 

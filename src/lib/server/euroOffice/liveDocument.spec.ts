@@ -33,7 +33,7 @@ import {
 	saveFromEditor,
 	storeAssistantDeliverable,
 	workingAhead,
-} from "./liveDocument";
+} from "$lib/server/documents/live/liveDocument";
 import { readVersionBytes } from "./store";
 import { makeOffice } from "./testOoxml";
 

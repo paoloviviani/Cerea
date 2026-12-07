@@ -5,8 +5,12 @@ import { logger } from "$lib/server/logger";
 import { euroOfficeConfig, toServerUrl } from "./config";
 import { bearerOf, verifyJwt } from "./jwt";
 import { callerAllowed, linkAllowed } from "./rateLimit";
-import { removeSession, saveFromEditor, type EditorSaveKind } from "./liveDocument";
-import { getLive } from "./liveDocumentStore";
+import {
+	removeSession,
+	saveFromEditor,
+	type EditorSaveKind,
+} from "$lib/server/documents/live/liveDocument";
+import { getLive } from "$lib/server/documents/live/liveDocumentStore";
 import { documentKey, readLink } from "./tokens";
 import { onEditorUsers, stopParticipant } from "./participant";
 

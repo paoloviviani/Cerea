@@ -40,7 +40,7 @@ vi.mock("$lib/server/euroOffice/commandService", async (importOriginal) => {
 		syncOpenEditor: vi.fn(async (conversationId: ObjectId, name: string) => {
 			editor.saves += 1;
 			if (!editor.bytes || !editor.open) return "unchanged";
-			const { getLive, saveFromEditor } = await import("$lib/server/euroOffice/liveDocument");
+			const { getLive, saveFromEditor } = await import("$lib/server/documents/live/liveDocument");
 			const live = await getLive(conversationId, name);
 			const session = live?.sessions.at(-1);
 			if (!live || !session) return "unchanged";
@@ -80,8 +80,10 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { documentKey } from "$lib/server/euroOffice/tokens";
-import { addSession, ensureLive, getLive } from "$lib/server/euroOffice/liveDocument";
+import { addSession, ensureLive, getLive } from "$lib/server/documents/live/liveDocument";
 import { latestVersionOf } from "$lib/server/euroOffice/store";
+import { registerLiveEditorBackend } from "$lib/server/documents/live/backend";
+import { euroOfficeBackend } from "$lib/server/euroOffice/backend";
 import { resetParticipantsForTests } from "$lib/server/euroOffice/participant";
 import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
@@ -168,6 +170,7 @@ let editingDuringOps: Date | null | undefined;
 let liveIdForOps: ObjectId | null = null;
 
 beforeAll(async () => {
+	registerLiveEditorBackend(euroOfficeBackend);
 	await ready;
 	server = http.createServer(async (req, res) => {
 		let raw = "";

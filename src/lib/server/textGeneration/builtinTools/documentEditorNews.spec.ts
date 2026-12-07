@@ -22,7 +22,7 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { commitEditorSave } from "$lib/server/euroOffice/store";
-import { saveFromEditor } from "$lib/server/euroOffice/liveDocument";
+import { saveFromEditor } from "$lib/server/documents/live/liveDocument";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 
@@ -45,6 +45,9 @@ vi.mock("$lib/server/documents/client", async (importOriginal) => ({
 		bytes: makeOffice("docx", `assistant over ${file.bytes.length}`),
 	})),
 }));
+
+import { registerLiveEditorBackend } from "$lib/server/documents/live/backend";
+import { euroOfficeBackend } from "$lib/server/euroOffice/backend";
 
 const { createDocumentBuiltins } = await import("./documentTools");
 
@@ -69,6 +72,7 @@ const NAME = "letter.docx";
 const created: ObjectId[] = [];
 
 beforeAll(async () => {
+	registerLiveEditorBackend(euroOfficeBackend);
 	await ready;
 });
 afterEach(async () => {
