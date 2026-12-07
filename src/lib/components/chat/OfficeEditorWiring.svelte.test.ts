@@ -368,7 +368,8 @@ describe("the user and the assistant take turns on the file (ADR 0135)", () => {
 			.element(screen.getByTestId("office-editor"))
 			.toHaveAttribute("data-editing", "false");
 		// The editor was closed and reopened in reading, and the Edit button waits.
-		expect(destroyed).toBeGreaterThan(closed);
+		// (it is left a moment to send what was typed first)
+		await vi.waitFor(() => expect(destroyed).toBeGreaterThan(closed), { timeout: 8000 });
 		expect(sessions.at(-1)?.body).toMatchObject({ mode: "view" });
 		expect(sessions.length).toBeGreaterThan(before);
 		await expect.element(screen.getByTestId("office-editor-edit")).toBeDisabled();
