@@ -257,6 +257,40 @@ test("Save then close, with nothing typed between, is one version", async ({
 	expect(answers).toEqual([0, 0, 0]);
 });
 
+test("Save a version keeps what is typed as one named version, and closing afterwards adds none", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+}) => {
+	const seeded = await seedChat(db, seedConversation);
+	await serverUp(page, request, seeded);
+	await openFile(page, seeded);
+	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
+		timeout: 30_000,
+	});
+	await startEditing(page);
+	await page.evaluate(() =>
+		(window as unknown as { __stubEditor: { type(t: string): Promise<void> } }).__stubEditor.type(
+			"worth keeping"
+		)
+	);
+	await panel(page).getByTestId("office-editor-save-version").click();
+	await panel(page).getByTestId("office-editor-version-name").fill("Before the budget");
+	await panel(page).getByTestId("office-editor-version-confirm").click();
+	await expect.poll(async () => (await rowsOf(db, seeded)).length, { timeout: 30_000 }).toBe(2);
+	const [, saved] = await rowsOf(db, seeded);
+	expect(JSON.stringify(saved)).toContain("Before the budget");
+	// The close carries the same content: no second version.
+	await panel(page).getByTitle("Close panel (Esc)").click();
+	await expect
+		.poll(async () => (await events(request)).filter((e) => e.kind === "callback").length, {
+			timeout: 30_000,
+		})
+		.toBeGreaterThanOrEqual(2);
+	expect(await rowsOf(db, seeded)).toHaveLength(2);
+});
+
 test("a phone gets the phone editor", async ({ page, request, db, seedConversation }) => {
 	const seeded = await seedChat(db, seedConversation);
 	await page.setViewportSize({ width: 393, height: 851 });
@@ -322,17 +356,20 @@ test("the assistant reads what the user typed in the open editor, and is told so
 	// The editor was asked, signed and without a cookie, to save what it held first...
 	const command = (await events(request)).find((e) => e.kind === "command");
 	expect(command).toMatchObject({ c: "forcesave", verified: true, cookie: null });
-	// ...which became a version saying so, and the assistant's edit is the one after it.
+	// ...which moved the working copy only (reading is not an event: ADR 0135). The assistant's
+	// write then kept the user's words first, as a version of their own, and its edit is the next.
 	const rows = await rowsOf(db, seeded);
 	expect(rows.map((r) => r.tool)).toEqual(["doc_create", "office_editor", "doc_edit"]);
-	expect(rows[1].summary).toBe("Saved from the Office editor so the assistant could read it");
+	expect(rows[1].summary).toBe("Before the assistant's changes");
 	// The assistant's next round was told plainly what the user did.
 	const requests = await mockOpenAI.requests();
 	expect(
 		requests.some(
 			(r) =>
 				r.path === "/v1/chat/completions" &&
-				JSON.stringify(r.body).includes("The user edited this document in the Office editor")
+				JSON.stringify(r.body).includes(
+					"The user has edited this document in the Office editor since its last saved version"
+				)
 		)
 	).toBe(true);
 	// The user typed after the last save and the file changed under them: the editor says what
