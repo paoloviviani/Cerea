@@ -1,0 +1,17 @@
+import { launch, openEditor, bus, sleep } from './lib.mjs';
+import { ops } from './ops.mjs';
+const key = 'rc' + Date.now(); const b = await launch(); const bs = bus(key); await bs.opened;
+const mark = () => console.log(new Date().toISOString().slice(11, 19));
+let human = await openEditor(b, { key, uid: 'u1', name: 'Human User', plugin: 1 });
+const asst = await openEditor(b, { key, uid: 'cerea-assistant', name: 'Cerea assistant', plugin: 1 }); await sleep(2500);
+await bs.call('cerea-assistant', ops.insertAfterHeading(false), { heading: 'Results', text: 'EDIT-1 by assistant' }); await sleep(1500);
+console.log('1. human reloads page'); await human.page.reload(); await human.page.waitForFunction(() => window.__docReady, null, { timeout: 60000 }); await sleep(3000);
+let t = (await bs.call('u1', ops.readText())).result; console.log('   new human session sees EDIT-1:', t.some((x) => x.includes('EDIT-1')));
+await bs.call('cerea-assistant', ops.insertAfterHeading(false), { heading: 'Results', text: 'EDIT-2 after human reload' }); await sleep(2000);
+t = (await bs.call('u1', ops.readText())).result; console.log('   human sees EDIT-2 (plugin of reloaded human alive):', t.some((x) => x.includes('EDIT-2')));
+console.log('2. human closes; assistant stays'); mark(); await human.ctx.close(); await sleep(25000); mark();
+console.log('3. forcesave'); console.log(await (await fetch(`http://127.0.0.1:9211/command?c=forcesave&key=${key}`)).text()); await sleep(4000);
+console.log('4. assistant reloads (new participant)'); await asst.page.reload(); await asst.page.waitForFunction(() => window.__docReady, null, { timeout: 60000 }); await sleep(3000);
+t = (await bs.call('cerea-assistant', ops.readText())).result; console.log('   reloaded assistant sees both edits:', t.some((x) => x.includes('EDIT-1')) && t.some((x) => x.includes('EDIT-2')));
+console.log('5. assistant closes (last session)'); mark(); await asst.ctx.close(); await sleep(15000); mark();
+console.log(key); await b.close(); bs.close(); process.exit(0);
