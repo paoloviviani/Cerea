@@ -218,7 +218,7 @@ new `team` install without it, `./configure --no-office-preview`.
 |---|---|---|---|---|
 | `documents` service (creates and edits files), `chat` profile | yes | yes | yes | 309 MB |
 | Reader for uploaded files (`extractor`) | yes (`documents` profile) | yes (with `redaction`) | yes (with `redaction`) | 1.1 GB |
-| Gotenberg (`office`): PDF previews, conversion, PDFs for documents and slides | no | yes | yes | 2.43 GB |
+| Gotenberg (`office`): PDF previews and conversion | no | yes | yes | 2.43 GB |
 | Euro-Office editor (`euro-office`) | opt-in `--office-editor bundled` | opt-in | opt-in | 4.2 GB |
 | Playwright `fetch` (web access) | no | opt-in `--fetch` | yes | 3.65 GB |
 
