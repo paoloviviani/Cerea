@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { unzipSync } from "fflate";
+import { Unzip, UnzipInflate, UnzipPassThrough, unzipSync } from "fflate";
 
 /**
  * What Cerea checks on the bytes a Document Server hands back before it stores them as a version.
@@ -20,8 +20,11 @@ const MAIN_PART: Record<OfficeKind, string> = {
 const VOLATILE_PARTS = new Set(["docProps/core.xml", "docProps/app.xml"]);
 
 export const MAX_ENTRIES = 20_000;
-/** What the entries may add up to once unpacked (declared in the zip's directory). */
-export const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
+/** What the entries may add up to once unpacked (declared in the zip's directory, and counted as they unpack). */
+export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
+/** A part over this size may expand by at most `MAX_RATIO` times what it weighs packed (the documents service's rule). */
+const RATIO_EXEMPT_BYTES = 1024 * 1024;
+export const MAX_RATIO = 200;
 
 export type OoxmlVerdict = { ok: true; digest: string } | { ok: false; reason: string };
 
@@ -37,12 +40,18 @@ export function inspectOoxml(
 	const names: string[] = [];
 	let declared = 0;
 	let tooMany = false;
+	let bomb = false;
 	try {
 		unzipSync(bytes, {
 			filter(file) {
 				if (names.length >= MAX_ENTRIES) tooMany = true;
 				else names.push(file.name);
 				declared += file.originalSize;
+				if (
+					file.originalSize > RATIO_EXEMPT_BYTES &&
+					file.originalSize > MAX_RATIO * Math.max(file.size, 1)
+				)
+					bomb = true;
 				return false;
 			},
 		});
@@ -50,8 +59,8 @@ export function inspectOoxml(
 		return { ok: false, reason: "the zip directory is damaged" };
 	}
 	if (tooMany) return { ok: false, reason: "too many entries" };
-	if (declared > (limits.maxUnpackedBytes ?? MAX_UNPACKED_BYTES))
-		return { ok: false, reason: "unpacks to too much data" };
+	const maxUnpacked = limits.maxUnpackedBytes ?? MAX_UNPACKED_BYTES;
+	if (declared > maxUnpacked || bomb) return { ok: false, reason: "unpacks to too much data" };
 	for (const name of names) {
 		if (name.startsWith("/") || name.includes("\\") || name.split("/").includes("..")) {
 			return { ok: false, reason: "an entry has an unsafe path" };
@@ -60,21 +69,52 @@ export function inspectOoxml(
 	if (!names.includes("[Content_Types].xml") || !names.includes(MAIN_PART[kind])) {
 		return { ok: false, reason: `not a ${kind} package` };
 	}
-	// Second pass: the content digest, over everything that is not a volatile part. The declared
-	// sizes bound what is unpacked (the first pass added them up).
-	let files: Record<string, Uint8Array>;
+	// Second pass: the content digest, over everything that is not a volatile part. Streamed, one
+	// part at a time and counted as it inflates (the directory's sizes are only a claim), so what
+	// is held in memory is a chunk and a 32-byte hash per part, never the unpacked package.
+	const hashes = new Map<string, Buffer>();
+	let unpacked = 0;
+	let failure: string | null = null;
+	const unzip = new Unzip((file) => {
+		if (failure) return;
+		const name = file.name;
+		if (name.startsWith("/") || name.includes("\\") || name.split("/").includes("..")) {
+			failure = "an entry has an unsafe path";
+			return;
+		}
+		const skip = name.endsWith("/") || VOLATILE_PARTS.has(name);
+		const hash = createHash("sha256");
+		file.ondata = (err, chunk, final) => {
+			if (failure) return;
+			if (err) {
+				failure = "an entry cannot be unpacked";
+				file.terminate();
+				return;
+			}
+			unpacked += chunk.byteLength;
+			if (unpacked > maxUnpacked) {
+				failure = "unpacks to too much data";
+				file.terminate();
+				return;
+			}
+			if (skip) return;
+			hash.update(chunk);
+			if (final) hashes.set(name, hash.digest());
+		};
+		file.start();
+	});
+	unzip.register(UnzipInflate);
+	unzip.register(UnzipPassThrough);
 	try {
-		files = unzipSync(bytes, {
-			filter: (file) => !VOLATILE_PARTS.has(file.name) && file.originalSize >= 0,
-		});
+		unzip.push(bytes, true);
 	} catch {
 		return { ok: false, reason: "an entry cannot be unpacked" };
 	}
+	if (failure) return { ok: false, reason: failure };
 	const digest = createHash("sha256");
-	for (const name of Object.keys(files).sort()) {
-		if (name.endsWith("/")) continue;
+	for (const name of [...hashes.keys()].sort()) {
 		digest.update(name).update("\0");
-		digest.update(createHash("sha256").update(files[name]).digest());
+		digest.update(hashes.get(name) as Buffer);
 	}
 	return { ok: true, digest: digest.digest("hex") };
 }

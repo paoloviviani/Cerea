@@ -199,8 +199,25 @@ and, for a conflicting save, which version it does not contain). Told once per v
 ## Security (each one has a test)
 
 - Links Cerea signs are scoped to chat + file + version, 15 min (file) / 24 h (callback), signed with a key
-  derived from `CHAT_SECRET_KEY` (else from the shared secret); the file route also needs the server's JWT; every
-  failure is a 404.
+  derived from `CHAT_SECRET_KEY` (else from the shared secret); the file route also needs the server's own download
+  token (`isDownloadRequestFor`: a signed token that names this very file link in `url` or `payload.url` and
+  carries no `document` or `editorConfig`, so the editor configuration a browser holds is refused); every failure
+  is a 404. The callback likewise refuses a body that carries an editor configuration.
+- The kit's proxy passes only the editor's own paths under `/office` (an allow-list in `kit/caddy/Caddyfile`,
+  tested against the real Caddy image in `kit/tests/test_caddy_office_paths.py`; the list is the set of paths a real
+  v9.3.8 desktop and phone session asked for). Everything else answers 404, including `/welcome`, `/index.html`
+  (the version) and `/healthcheck`, and so does any path with `..`, a backslash or an encoded dot, slash or
+  backslash, because the server folds those back to a path the list does not allow. A new server version that
+  asks for another path shows as a 404 in the proxy's log: add it to the list and the test.
+- The page runs the server's `api.js` in Cerea's origin; that is the editor's integration model and cannot be
+  pinned by a hash (it changes with the server). The app sets no `script-src` today (only `frame-ancestors`), so
+  naming the Office origin there would first need nonces for SvelteKit's own inline start-up script. Not done; the
+  setup guide says plainly that a connected server is trusted like Cerea itself.
+- A server-signed save report can be replayed for as long as its token lives (the server's outbox tokens last
+  about five minutes, with a minute of clock tolerance). Replay is harmless: the same content digest in the same
+  editing session is dropped, so no second version is made. The per-process session locks and rate counters are the
+  same with several chat replicas: each counts for itself, and a Save and a close reaching different replicas can
+  each store the same content once.
 - The server's calls are believed only when their JWT verifies (header `payload` or body `token`); what was
   signed is acted on, never the unsigned copy.
 - A result URL is fetched only if `toServerUrl` accepts it (same origin and path prefix as the configured

@@ -97,4 +97,3 @@ own edit button, so Edit, Reading view and Full/Text view are not shown):
 
 - The assistant's edits do not appear live while you watch: the editor reopens on the new version when it is
   done.
-- The editor shows its own "what's new" tips the first time you open a file.

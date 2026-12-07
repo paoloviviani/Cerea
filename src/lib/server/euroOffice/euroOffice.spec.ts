@@ -32,6 +32,7 @@ import {
 	peekEuroOfficeHealth,
 	resetEuroOfficeHealth,
 	versionFromDiscovery,
+	versionFromIndex,
 } from "./health";
 import { isDocumentServerRoute, loggablePath } from "./hook";
 import { safeRequestFields } from "$lib/server/hooks/safeLogFields";
@@ -347,8 +348,36 @@ describe("Office package check", () => {
 			ok: false,
 			reason: "unpacks to too much data",
 		});
-		// The real limit is a gigabyte: an ordinary package is far under it.
+		// The real limit is 256 MiB: an ordinary package is far under it.
 		expect(inspectOoxml(makeOffice("docx", "x"), "docx").ok).toBe(true);
+	});
+
+	it("refuses a large part that expands far more than a document ever does, whatever the total", () => {
+		// 4 MiB of zeros packs to a few KB: over the 200x ratio for a part past 1 MiB.
+		const bomb = makeOffice("docx", "x", {
+			extra: { "word/media/zeros.bin": new Uint8Array(4 * 1024 * 1024) },
+		});
+		expect(inspectOoxml(bomb, "docx")).toMatchObject({
+			ok: false,
+			reason: "unpacks to too much data",
+		});
+		// A small part may compress as well as it likes.
+		const small = makeOffice("docx", "x", {
+			extra: { "word/media/zeros.bin": new Uint8Array(512 * 1024) },
+		});
+		expect(inspectOoxml(small, "docx").ok).toBe(true);
+	});
+
+	it("counts what actually unpacks, not what the directory claims", () => {
+		const bytes = makeOffice("docx", "x", {
+			extra: { "word/media/a.bin": new Uint8Array(900 * 1024) },
+		});
+		// The claim is within the cap but what inflates is not: refused while streaming.
+		expect(inspectOoxml(bytes, "docx", { maxUnpackedBytes: 1024 * 1024 }).ok).toBe(true);
+		expect(inspectOoxml(bytes, "docx", { maxUnpackedBytes: 800 * 1024 })).toMatchObject({
+			ok: false,
+			reason: "unpacks to too much data",
+		});
 	});
 });
 
@@ -402,6 +431,11 @@ describe("version from the server's discovery document", () => {
 		).toBe("9.3.8");
 		expect(versionFromDiscovery("<wopi-discovery/>")).toBeUndefined();
 	});
+
+	it("reads it from the stock server's start page when there is no discovery document", () => {
+		expect(versionFromIndex("<html><body>Version: 9.3.8. Build: 37</body></html>")).toBe("9.3.8");
+		expect(versionFromIndex("<html>no version here</html>")).toBeUndefined();
+	});
 });
 
 describe("is the server up", () => {
@@ -428,6 +462,21 @@ describe("is the server up", () => {
 			vi.fn(async () => Promise.reject(new Error("connect ECONNREFUSED")))
 		);
 		expect(await euroOfficeHealth(1_000)).toEqual({ reachable: false });
+	});
+
+	it("finds the version on the start page when discovery answers 404 (the stock server), and leaves it out when neither says", async () => {
+		const stock = (index: string | null) =>
+			vi.fn(async (url: string) => {
+				const u = String(url);
+				if (u.endsWith("/healthcheck")) return new Response("true");
+				if (u.endsWith("/index.html") && index !== null) return new Response(index);
+				return new Response("not found", { status: 404 });
+			});
+		vi.stubGlobal("fetch", stock("<p>Version: 9.3.8. Build: 37</p>"));
+		expect(await euroOfficeHealth(1_000)).toEqual({ reachable: true, version: "9.3.8" });
+		resetEuroOfficeHealth();
+		vi.stubGlobal("fetch", stock(null));
+		expect(await euroOfficeHealth(1_000)).toEqual({ reachable: true });
 	});
 
 	it("remembers an answer for a while, and a down answer for less", async () => {

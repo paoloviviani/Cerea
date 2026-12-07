@@ -129,30 +129,68 @@ const get = (token: string, authorization?: string) =>
 		getClientAddress: () => "10.0.0.2",
 	} as never);
 
+/** The Document Server's own request for a file link: a JWT over the address it fetches. */
+const serverJwt = (token: string, wrapped = true) =>
+	signJwt(
+		wrapped
+			? { payload: { url: `https://chat.example/chat/euro-office/file/${token}` } }
+			: { url: `https://chat.example/chat/euro-office/file/${token}` },
+		SECRET
+	);
+const getAsServer = async (token: string) => get(token, `Bearer ${await serverJwt(token)}`);
+
 describe("file route (the server fetching a version)", () => {
 	it("serves the exact version to the server only", async () => {
 		const token = await mintLink("eo-file", scope());
-		const jwt = await signJwt({ any: "thing" }, SECRET);
-		const ok = await get(token, `Bearer ${jwt}`);
+		const ok = await getAsServer(token);
 		expect(ok.status).toBe(200);
 		expect(Buffer.from(await ok.arrayBuffer()).equals(bytes)).toBe(true);
 		expect(ok.headers.get("cache-control")).toBe("no-store");
 		expect(ok.headers.get("x-content-type-options")).toBe("nosniff");
 		expect(ok.headers.has("set-cookie")).toBe(false);
+		// The same request with the url at the top level of the token is the server's too.
+		expect((await get(token, `Bearer ${await serverJwt(token, false)}`)).status).toBe(200);
 		// Without the server's JWT (a leaked URL alone), with another secret's, with a callback link.
 		expect(await status(() => get(token))).toBe(404);
-		const wrong = await signJwt({}, "w".repeat(48));
+		const wrong = await signJwt({ payload: { url: `/euro-office/file/${token}` } }, "w".repeat(48));
 		expect(await status(() => get(token, `Bearer ${wrong}`))).toBe(404);
-		expect(
-			await status(async () => get(await mintLink("eo-callback", scope()), `Bearer ${jwt}`))
-		).toBe(404);
-		expect(await status(() => get("garbage", `Bearer ${jwt}`))).toBe(404);
+		const callbackLink = await mintLink("eo-callback", scope());
+		expect(await status(() => getAsServer(callbackLink))).toBe(404);
+		expect(await status(() => getAsServer("garbage"))).toBe(404);
+	});
+
+	it("refuses a token that is signed with the secret but is not the server's request for this file", async () => {
+		const token = await mintLink("eo-file", scope());
+		// The editor configuration the browser holds (document + editorConfig, signed with the secret).
+		const config = await signJwt(
+			{
+				documentType: "word",
+				document: { key: "k", url: `https://chat.example/chat/euro-office/file/${token}` },
+				editorConfig: { mode: "edit" },
+			},
+			SECRET,
+			{ expiresInSeconds: 3600 }
+		);
+		expect(await status(() => get(token, `Bearer ${config}`))).toBe(404);
+		// A server token that names another file link.
+		const other = await mintLink("eo-file", { ...scope(), mid: "m2" });
+		const otherJwt = await serverJwt(other);
+		expect(await status(() => get(token, `Bearer ${otherJwt}`))).toBe(404);
+		// A signed token with no address at all.
+		const bare = await signJwt({ any: "thing" }, SECRET);
+		expect(await status(() => get(token, `Bearer ${bare}`))).toBe(404);
+		// A token that carries a document next to the address is not a download request either.
+		const mixed = await signJwt(
+			{ url: `https://x/euro-office/file/${token}`, document: { key: "k" } },
+			SECRET
+		);
+		expect(await status(() => get(token, `Bearer ${mixed}`))).toBe(404);
+		expect((await getAsServer(token)).status).toBe(200);
 	});
 
 	it("refuses a link for a version the chat does not have, and one that has expired", async () => {
-		const jwt = await signJwt({}, SECRET);
 		const foreign = await mintLink("eo-file", { ...scope(), sha: "0".repeat(64) });
-		expect(await status(() => get(foreign, `Bearer ${jwt}`))).toBe(404);
+		expect(await status(() => getAsServer(foreign))).toBe(404);
 		// A version of another chat is not reachable through this chat's link.
 		const other = new ObjectId();
 		created.push(other);
@@ -164,12 +202,12 @@ describe("file route (the server fetching a version)", () => {
 		});
 		if (!secret.ok) throw new Error("store failed");
 		const crossed = await mintLink("eo-file", { ...scope(), sha: secret.ref.sha256 });
-		expect(await status(() => get(crossed, `Bearer ${jwt}`))).toBe(404);
+		expect(await status(() => getAsServer(crossed))).toBe(404);
 		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
 			const link = await mintLink("eo-file", scope());
 			vi.setSystemTime(Date.now() + 16 * 60 * 1000);
-			expect(await status(() => get(link, `Bearer ${jwt}`))).toBe(404);
+			expect(await status(() => getAsServer(link))).toBe(404);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -177,12 +215,11 @@ describe("file route (the server fetching a version)", () => {
 
 	it("answers 404 when no editor is configured, and 429 past the rate limit", async () => {
 		const token = await mintLink("eo-file", scope());
-		const jwt = await signJwt({}, SECRET);
-		for (let i = 0; i < 40; i += 1) await status(() => get(token, `Bearer ${jwt}`));
-		expect(await status(() => get(token, `Bearer ${jwt}`))).toBe(429);
+		for (let i = 0; i < 40; i += 1) await status(() => getAsServer(token));
+		expect(await status(() => getAsServer(token))).toBe(429);
 		resetEuroOfficeLimits();
 		delete process.env.CHAT_EURO_OFFICE_URL;
-		expect(await status(() => get(token, `Bearer ${jwt}`))).toBe(404);
+		expect(await status(() => getAsServer(token))).toBe(404);
 	});
 });
 
@@ -247,7 +284,7 @@ describe("no session and no cookie on the server's routes", () => {
 describe("through the real hook", () => {
 	it("answers the server's routes without a session: none looked up, no cookie set, no sign-in asked for", async () => {
 		const token = await mintLink("eo-file", scope());
-		const jwt = await signJwt({}, SECRET);
+		const jwt = await serverJwt(token);
 		const call = (routeId: "/euro-office/file/[token]" | "/healthcheck") =>
 			testRequest(fileRoute as unknown as Parameters<typeof testRequest>[0], {
 				path: `/euro-office/file/${token}`,
@@ -389,6 +426,50 @@ describe("session route (the page opening a file)", () => {
 		expect(out.mode).toBe("view");
 		expect(out.config.document.permissions.edit).toBe(false);
 		expect(out.config.editorConfig.mode).toBe("view");
+	});
+
+	it("opens a version that a running turn owns for reading only, and for editing once the turn is over", async () => {
+		healthy();
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId, name: NAME, sha256: sha },
+			{ $set: { turnMessageId: "m1" } }
+		);
+		const generation = {
+			conversationId,
+			messageId: "m1",
+			status: "running",
+			startedAt: new Date(),
+		};
+		const inserted = await collections.generations.insertOne(generation as never);
+		try {
+			const busy = (await (await sessionCall(owner.locals, { mode: "edit" })).json()) as {
+				mode: string;
+				turnBusy?: boolean;
+				config: { document: { permissions: { edit: boolean } } };
+			};
+			expect(busy.mode).toBe("view");
+			expect(busy.turnBusy).toBe(true);
+			expect(busy.config.document.permissions.edit).toBe(false);
+			// Reading is fine, and so is a version no turn owns.
+			const reading = (await (await sessionCall(owner.locals, { mode: "view" })).json()) as {
+				mode: string;
+				turnBusy?: boolean;
+			};
+			expect(reading).toMatchObject({ mode: "view" });
+			expect(reading.turnBusy).toBeUndefined();
+			await collections.generations.updateOne(
+				{ _id: inserted.insertedId },
+				{ $set: { status: "completed" } }
+			);
+			const done = (await (await sessionCall(owner.locals, { mode: "edit" })).json()) as {
+				mode: string;
+				turnBusy?: boolean;
+			};
+			expect(done.mode).toBe("edit");
+			expect(done.turnBusy).toBeUndefined();
+		} finally {
+			await collections.generations.deleteOne({ _id: inserted.insertedId });
+		}
 	});
 
 	it("says when the version asked for is the user's own save made while the assistant was editing", async () => {

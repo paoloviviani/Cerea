@@ -77,6 +77,7 @@
 		office_degraded: (v) => m["admin.services.note.office_degraded"]({ value: v }),
 		office_down: (v) => m["admin.services.note.office_down"]({ value: v }),
 		editor_ok: (v) => m["admin.services.note.editor_ok"]({ value: v }),
+		editor_connected: (v) => m["admin.services.note.editor_connected"]({ value: v }),
 		editor_down: (v) => m["admin.services.note.editor_down"]({ value: v }),
 		editor_invalid: (v) => m["admin.services.note.editor_invalid"]({ value: v }),
 		fetch_direct: (v) => m["admin.services.note.fetch_direct"]({ value: v }),

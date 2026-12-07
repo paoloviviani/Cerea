@@ -263,11 +263,9 @@ export async function probeEditor(): Promise<ProbeResult> {
 	if (state.state === "invalid") return { health: "down", note: "editor_invalid" };
 	const health = await euroOfficeHealth();
 	if (!health?.reachable) return { health: "down", note: "editor_down" };
-	return {
-		health: "ok",
-		note: "editor_ok",
-		...(health.version ? { param: shortParam(health.version) } : {}),
-	};
+	return health.version
+		? { health: "ok", note: "editor_ok", param: shortParam(health.version) }
+		: { health: "ok", note: "editor_connected" };
 }
 
 // -- fetching and search ---------------------------------------------------------

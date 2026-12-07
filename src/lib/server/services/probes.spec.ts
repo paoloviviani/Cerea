@@ -371,7 +371,7 @@ describe("office editor", () => {
 		h.state.editorHealth = { reachable: true, version: "9.3.8" };
 		expect(await probes.probeEditor()).toEqual({ health: "ok", note: "editor_ok", param: "9.3.8" });
 		h.state.editorHealth = { reachable: true };
-		expect(await probes.probeEditor()).toEqual({ health: "ok", note: "editor_ok" });
+		expect(await probes.probeEditor()).toEqual({ health: "ok", note: "editor_connected" });
 	});
 });
 

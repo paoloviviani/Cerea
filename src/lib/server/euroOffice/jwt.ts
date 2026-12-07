@@ -34,3 +34,32 @@ export function bearerOf(header: string | null | undefined): string | null {
 	const match = /^Bearer\s+(\S+)$/i.exec(header ?? "");
 	return match ? match[1] : null;
 }
+
+/** What a token of the editor's own configuration (held by the browser) carries. */
+const CONFIG_CLAIMS = ["document", "editorConfig"] as const;
+
+/**
+ * Whether the claims are the server's request for one file: the download token names the address it
+ * fetches (`url`, or `payload.url` when the server wraps it) and that address is the file link this
+ * request arrived on. The editor configuration Cerea hands the browser is signed with the same
+ * secret, so a signature alone does not say who is asking: a token that carries a document or an
+ * editor configuration, or that names another address, is not the server's request for this file.
+ */
+export function isDownloadRequestFor(claims: JWTPayload | null, linkToken: string): boolean {
+	if (!claims) return false;
+	const record = claims as Record<string, unknown>;
+	if (CONFIG_CLAIMS.some((name) => name in record)) return false;
+	const wrapped =
+		record.payload && typeof record.payload === "object"
+			? (record.payload as Record<string, unknown>)
+			: undefined;
+	if (wrapped && CONFIG_CLAIMS.some((name) => name in wrapped)) return false;
+	const url = typeof wrapped?.url === "string" ? wrapped.url : record.url;
+	if (typeof url !== "string") return false;
+	try {
+		const parsed = new URL(url);
+		return parsed.pathname.endsWith(`/euro-office/file/${linkToken}`);
+	} catch {
+		return false;
+	}
+}
