@@ -56,7 +56,10 @@ export interface PruneOptions {
 	leafMessageId?: string;
 }
 
-type PathMessage = Pick<Message, "id" | "from" | "content" | "updates" | "ancestors" | "children">;
+type PathMessage = Pick<
+	Message,
+	"id" | "from" | "content" | "updates" | "ancestors" | "children" | "oneVersionPerTurn"
+>;
 
 const MAX_LEAVES = 200;
 
@@ -135,6 +138,7 @@ export async function pruneConversation(
 				"messages.id": 1,
 				"messages.from": 1,
 				"messages.content": 1,
+				"messages.oneVersionPerTurn": 1,
 				"messages.updates": 1,
 				"messages.ancestors": 1,
 				"messages.children": 1,

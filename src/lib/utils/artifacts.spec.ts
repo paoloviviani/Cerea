@@ -719,3 +719,144 @@ describe("think blocks are ignored by the registry", () => {
 		expect(withFallback.artifacts.has("draft")).toBe(false);
 	});
 });
+
+describe("one version per assistant turn (ADR 0135)", () => {
+	const create = (id: string, body: string) =>
+		`<artifact identifier="page" type="html" title="Page">${body}</artifact>`;
+	const update = (from: string, to: string) =>
+		`<artifact identifier="page" type="update"><old_str>${from}</old_str><new_str>${to}</new_str></artifact>`;
+	const turn = (id: string, content: string, flagged = true) => ({
+		id,
+		from: "assistant" as const,
+		content,
+		...(flagged ? { oneVersionPerTurn: true as const } : {}),
+	});
+
+	it("collapses a create and three updates of one answer into one version with the last content", () => {
+		const registry = collectArtifacts([
+			turn(
+				"t1",
+				[create("t1", "<p>a</p>"), update("a", "b"), update("b", "c"), update("c", "d")].join(
+					"\n\n"
+				)
+			),
+		]);
+		const versions = registry.artifacts.get("page")?.versions ?? [];
+		expect(versions).toHaveLength(1);
+		expect(versions[0]).toMatchObject({
+			version: 1,
+			content: "<p>d</p>",
+			op: "create",
+			complete: true,
+		});
+		expect(versions[0].opKeys).toEqual(["t1:0", "t1:1", "t1:2", "t1:3"]);
+		// Every card of the answer shows the answer's final state: the same version.
+		for (let i = 0; i < 4; i++) {
+			expect(registry.byMessageOp.get(`t1:${i}`)).toEqual({ identifier: "page", version: 1 });
+		}
+	});
+
+	it("makes one version per answer across answers", () => {
+		const registry = collectArtifacts([
+			turn("t1", [create("t1", "<p>a</p>"), update("a", "b")].join("\n\n")),
+			turn("t2", [update("b", "c"), update("c", "d")].join("\n\n")),
+			turn("t3", update("d", "e")),
+		]);
+		const versions = registry.artifacts.get("page")?.versions ?? [];
+		expect(versions.map((v) => [v.version, v.messageId, v.content, v.op])).toEqual([
+			[1, "t1", "<p>b</p>", "create"],
+			[2, "t2", "<p>d</p>", "update"],
+			[3, "t3", "<p>e</p>", "update"],
+		]);
+	});
+
+	it("a rewrite after an update in the same answer is still the answer's one version", () => {
+		const registry = collectArtifacts([
+			turn("t0", create("t0", "<p>old</p>")),
+			turn("t1", [update("old", "mid"), create("t1", "<p>whole new</p>")].join("\n\n")),
+		]);
+		const versions = registry.artifacts.get("page")?.versions ?? [];
+		expect(versions).toHaveLength(2);
+		expect(versions[1]).toMatchObject({ version: 2, content: "<p>whole new</p>", op: "rewrite" });
+	});
+
+	it("keeps the previous turn's version as it was (what a diff compares against)", () => {
+		const registry = collectArtifacts([
+			turn("t0", create("t0", "<p>before</p>")),
+			turn("t1", [update("before", "x"), update("x", "after")].join("\n\n")),
+		]);
+		const versions = registry.artifacts.get("page")?.versions ?? [];
+		expect(versions[0].content).toBe("<p>before</p>");
+		expect(versions[1].content).toBe("<p>after</p>");
+	});
+
+	it("adds up the edits that did not apply across the answer's writes", () => {
+		const registry = collectArtifacts([
+			turn(
+				"t1",
+				[create("t1", "<p>a</p>"), update("nope", "x"), update("missing", "y")].join("\n\n")
+			),
+		]);
+		expect(registry.artifacts.get("page")?.versions[0].failedPairs).toBe(2);
+	});
+
+	it("a regenerate (a sibling message) is another turn and another version", () => {
+		const registry = collectArtifacts([
+			turn("first", create("first", "<p>one</p>")),
+			turn("regenerated", create("regenerated", "<p>two</p>")),
+		]);
+		expect(registry.artifacts.get("page")?.versions).toHaveLength(2);
+	});
+
+	it("leaves answers from before the rule alone: one version per write, numbers unchanged", () => {
+		const registry = collectArtifacts([
+			turn("old", [create("old", "<p>a</p>"), update("a", "b")].join("\n\n"), false),
+		]);
+		expect(registry.artifacts.get("page")?.versions.map((v) => v.content)).toEqual([
+			"<p>a</p>",
+			"<p>b</p>",
+		]);
+	});
+
+	it("keeps updating in place while the answer is still streaming", () => {
+		const live = turn(
+			"t1",
+			`${create("t1", "<p>a</p>")}\n\n<artifact identifier="page" type="update"><old_str>a</old_str><new_str>par`
+		);
+		const registry = collectArtifacts([live], "t1");
+		const versions = registry.artifacts.get("page")?.versions ?? [];
+		expect(versions).toHaveLength(1);
+		expect(versions[0].complete).toBe(false);
+		expect(registry.streaming).toEqual({ identifier: "page", version: 1 });
+	});
+
+	it("a version deleted by the owner stays deleted whichever write of the answer was named", () => {
+		const registry = collectArtifacts(
+			[turn("t1", [create("t1", "<p>a</p>"), update("a", "b")].join("\n\n"))],
+			undefined,
+			new Set(["t1:0"])
+		);
+		expect(registry.artifacts.get("page")?.versions[0].deleted).toBe(true);
+	});
+
+	it("an interrupted answer keeps the version it made", () => {
+		const cut = turn(
+			"t1",
+			`${create("t1", "<p>a</p>")}\n\n<artifact identifier="page" type="update"><old_str>a</old_str><new_str>par`
+		);
+		const registry = collectArtifacts([cut]);
+		const version = registry.artifacts.get("page")?.versions[0];
+		expect(registry.artifacts.get("page")?.versions).toHaveLength(1);
+		expect(version?.interrupted).toBe(true);
+	});
+
+	it("tracks separate artifacts of one answer separately", () => {
+		const other = `<artifact identifier="notes" type="markdown" title="Notes"># n</artifact>`;
+		const registry = collectArtifacts([
+			turn("t1", [create("t1", "<p>a</p>"), other, update("a", "b")].join("\n\n")),
+		]);
+		expect(registry.artifacts.get("page")?.versions).toHaveLength(1);
+		expect(registry.artifacts.get("notes")?.versions).toHaveLength(1);
+		expect(registry.artifacts.get("page")?.versions[0].content).toBe("<p>b</p>");
+	});
+});

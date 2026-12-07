@@ -4,9 +4,11 @@ import { logger } from "$lib/server/logger";
 import type { Message } from "$lib/types/Message";
 import { MessageUpdateType } from "$lib/types/MessageUpdate";
 import { collectArtifacts, type ArtifactKind } from "$lib/utils/artifacts";
+import { versionWriteFor } from "$lib/utils/turnVersions";
+import { turnLockKey, withTurnLock } from "$lib/server/execution/turnRows";
 import { ARTIFACT_TOOL_GUIDANCE } from "../artifacts";
 import { markUntrustedResult } from "../untrusted";
-import type { BuiltinTool } from "./types";
+import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 
 export const ARTIFACT_TOOL_NAME = "artifact";
 
@@ -32,7 +34,7 @@ export const artifactToolDefinition = {
 		name: ARTIFACT_TOOL_NAME,
 		description:
 			"Create or edit a live artifact in the side panel (apps, pages, components, documents, diagrams, longer code). " +
-			"Every create, update and rewrite makes a new version with history; the result is short and never echoes the content. " +
+			"Each reply makes at most one version of an artifact: the first create, update or rewrite of the reply makes it and later ones in the same reply change that same version (earlier replies keep their versions); the result is short and never echoes the content. " +
 			"read returns the content of an artifact (the current version, or an earlier one) without changing anything. " +
 			ARTIFACT_TOOL_GUIDANCE,
 		parameters: {
@@ -112,7 +114,7 @@ export type ResolvedArtifactOp =
 	| { ok: true; block: string; resultText: string; version: number; identifier: string }
 	| { ok: false; error: string };
 
-type HistoryMessage = Pick<Message, "id" | "from" | "content">;
+type HistoryMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">;
 
 /** The most one read returns; the rest is fetched with `offset`. */
 export const MAX_READ_CHARS = 40_000;
@@ -233,7 +235,9 @@ function countOccurrences(haystack: string, needle: string): number {
  */
 export function resolveArtifactOp(
 	history: HistoryMessage[],
-	args: ArtifactArgs
+	args: ArtifactArgs,
+	/** The assistant message this call writes into: its earlier writes to an artifact are its version. */
+	turnId?: string
 ): ResolvedArtifactOp {
 	const identifierError = invalidIdentifier(args.identifier);
 	if (identifierError) {
@@ -244,7 +248,13 @@ export function resolveArtifactOp(
 	const registry = collectArtifacts(history.filter((m) => m.from === "assistant"));
 	const existing = registry.artifacts.get(identifier);
 	const latest = existing?.versions.at(-1);
-	const nextVersion = (existing?.versions.length ?? 0) + 1;
+	// All of one answer's writes to an artifact are one version (ADR 0135): a further write
+	// of this answer is the version it already made, not the next number.
+	const inTurn =
+		latest !== undefined &&
+		versionWriteFor({ turnId: latest.messageId, oneVersionPerTurn: true }, { turnId }) ===
+			"update-in-turn";
+	const nextVersion = inTurn ? (latest?.version ?? 1) : (existing?.versions.length ?? 0) + 1;
 
 	if (args.command === "create") {
 		if (existing) {
@@ -289,7 +299,7 @@ export function resolveArtifactOp(
 		return {
 			ok: true,
 			block,
-			resultText: `created ${identifier} v1 (${type})`,
+			resultText: `created ${identifier} v${nextVersion} (${type})`,
 			version: nextVersion,
 			identifier,
 		};
@@ -327,7 +337,7 @@ export function resolveArtifactOp(
 		return {
 			ok: true,
 			block,
-			resultText: `rewrote ${existing.identifier} → v${nextVersion}`,
+			resultText: `rewrote ${existing.identifier} → v${nextVersion}${inTurn ? " (this reply's version)" : ""}`,
 			version: nextVersion,
 			identifier: existing.identifier,
 		};
@@ -375,7 +385,7 @@ export function resolveArtifactOp(
 	return {
 		ok: true,
 		block,
-		resultText: `updated ${existing.identifier} → v${nextVersion}`,
+		resultText: `updated ${existing.identifier} → v${nextVersion}${inTurn ? " (this reply's version)" : ""}`,
 		version: nextVersion,
 		identifier: existing.identifier,
 	};
@@ -414,46 +424,63 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 					error: `Invalid artifact arguments${path ? ` at ${path}` : ""}: ${issue?.message ?? "unknown"}. Retry with a corrected call.`,
 				};
 			}
-			let history: HistoryMessage[] = [];
-			let pruned: ReadonlySet<string> = new Set();
-			try {
-				if (ctx.conversationId) {
-					const conv = await collections.conversations.findOne(
-						{ _id: ctx.conversationId },
-						{ projection: { messages: 1, prunedArtifactVersions: 1 } }
-					);
-					pruned = new Set(conv?.prunedArtifactVersions ?? []);
-					const stored = (conv?.messages ?? []) as Array<Pick<Message, "id" | "from" | "content">>;
-					// The message this turn writes into may already be stored with
-					// this turn's earlier blocks in it; those come from `turnBlocks`
-					// below instead, so they are counted once, and in order.
-					history = stored.filter((m) => m?.from === "assistant" && m.id !== ctx.messageId);
-				}
-			} catch (err) {
-				logger.warn({ err: String(err) }, "[artifact] failed to load conversation history");
-				return { error: "The conversation history could not be read. Retry the call." };
-			}
-			if (turnBlocks.length > 0) {
-				history = [
-					...history,
-					{
-						id: ctx.messageId ?? "current-turn",
-						from: "assistant" as const,
-						content: turnBlocks.join("\n\n"),
-					},
-				];
-			}
-			if (parsed.data.command === "read") {
-				const read = readArtifact(history, pruned, parsed.data);
-				return read.ok ? { resultText: read.text } : { error: read.error };
-			}
-			const resolved = resolveArtifactOp(history, parsed.data);
-			if (!resolved.ok) return { error: resolved.error };
-			turnBlocks.push(resolved.block);
-			return {
-				resultText: resolved.resultText,
-				extraUpdates: [{ type: MessageUpdateType.Stream, token: `\n\n${resolved.block}` }],
-			};
+			// Parallel calls of one turn on one artifact are applied one after the other, in the
+			// order they were made: each sees the blocks the earlier ones appended, and the last
+			// write wins (ADR 0135).
+			const data = parsed.data;
+			const identifier = data.identifier;
+			if (!ctx.conversationId || !identifier) return applyCall(data, ctx);
+			return withTurnLock(
+				turnLockKey(ctx.conversationId, `artifact:${identifier}`, ctx.messageId ?? "current-turn"),
+				() => applyCall(data, ctx)
+			);
 		},
 	};
+
+	async function applyCall(
+		data: ArtifactArgs,
+		ctx: BuiltinToolContext
+	): Promise<BuiltinToolResult> {
+		let history: HistoryMessage[] = [];
+		let pruned: ReadonlySet<string> = new Set();
+		try {
+			if (ctx.conversationId) {
+				const conv = await collections.conversations.findOne(
+					{ _id: ctx.conversationId },
+					{ projection: { messages: 1, prunedArtifactVersions: 1 } }
+				);
+				pruned = new Set(conv?.prunedArtifactVersions ?? []);
+				const stored = (conv?.messages ?? []) as HistoryMessage[];
+				// The message this turn writes into may already be stored with
+				// this turn's earlier blocks in it; those come from `turnBlocks`
+				// below instead, so they are counted once, and in order.
+				history = stored.filter((m) => m?.from === "assistant" && m.id !== ctx.messageId);
+			}
+		} catch (err) {
+			logger.warn({ err: String(err) }, "[artifact] failed to load conversation history");
+			return { error: "The conversation history could not be read. Retry the call." };
+		}
+		if (turnBlocks.length > 0) {
+			history = [
+				...history,
+				{
+					id: ctx.messageId ?? "current-turn",
+					from: "assistant" as const,
+					content: turnBlocks.join("\n\n"),
+					oneVersionPerTurn: true as const,
+				},
+			];
+		}
+		if (data.command === "read") {
+			const read = readArtifact(history, pruned, data);
+			return read.ok ? { resultText: read.text } : { error: read.error };
+		}
+		const resolved = resolveArtifactOp(history, data, ctx.messageId ?? "current-turn");
+		if (!resolved.ok) return { error: resolved.error };
+		turnBlocks.push(resolved.block);
+		return {
+			resultText: resolved.resultText,
+			extraUpdates: [{ type: MessageUpdateType.Stream, token: `\n\n${resolved.block}` }],
+		};
+	}
 }

@@ -301,7 +301,8 @@ describe("resolveArtifactOp", () => {
 		);
 		if (!("resultText" in updated))
 			throw new Error(`expected update to succeed: ${JSON.stringify(updated)}`);
-		expect(updated.resultText).toBe("updated snake-game → v2");
+		// One version per reply (ADR 0135): the update changes the version the create made.
+		expect(updated.resultText).toBe("updated snake-game → v1 (this reply's version)");
 	});
 
 	it("counts a same-turn block once when the live message is already stored with it", async () => {
@@ -322,7 +323,7 @@ describe("resolveArtifactOp", () => {
 			{ ...ctx, toolCallId: "call_2", uuid: "u2" }
 		);
 		if (!("resultText" in rewritten)) throw new Error("expected rewrite to succeed");
-		expect(rewritten.resultText).toBe("rewrote snake-game → v2");
+		expect(rewritten.resultText).toBe("rewrote snake-game → v1 (this reply's version)");
 	});
 
 	it("appends the canonical block as a Stream extra update with a short result", async () => {
@@ -358,6 +359,105 @@ describe("resolveArtifactOp", () => {
 		const tool = createArtifactTool();
 		const outcome = await tool.execute({ identifier: "x" }, { uuid: "u1", toolCallId: "call_1" });
 		expect("error" in outcome).toBe(true);
+	});
+});
+
+describe("one version per reply (ADR 0135)", () => {
+	const ctx = (messageId: string, n = 1) => ({
+		uuid: `u${n}`,
+		toolCallId: `call_${n}`,
+		conversationId: "conv" as never,
+		messageId,
+	});
+	const text = (r: unknown) => (r as { resultText?: string }).resultText;
+
+	it("edits three times in one reply and stays on one version, in a later reply starts the next", async () => {
+		findOne.mockResolvedValue({ messages: [] });
+		const turnBlocks: string[] = [];
+		const tool = createArtifactTool({ turnBlocks });
+		expect(text(await tool.execute({ ...CREATE_HTML }, ctx("r1", 1)))).toBe(
+			"created snake-game v1 (html)"
+		);
+		const edit = (from: string, to: string, n: number) =>
+			tool.execute(
+				{ command: "update", identifier: "snake-game", old_str: from, new_str: to },
+				ctx("r1", n)
+			);
+		expect(text(await edit("snake", "snek", 2))).toContain("→ v1");
+		expect(text(await edit("snek", "sneks", 3))).toContain("→ v1");
+		expect(text(await edit("sneks", "worm", 4))).toContain("→ v1");
+		// The reply is now stored; the next reply is another turn.
+		findOne.mockResolvedValue({
+			messages: [
+				{ ...msg("r1", `\n\n${turnBlocks.join("\n\n")}`), oneVersionPerTurn: true as const },
+			],
+		});
+		const next = await createArtifactTool({ turnBlocks: [] }).execute(
+			{ command: "update", identifier: "snake-game", old_str: "worm", new_str: "eel" },
+			ctx("r2", 5)
+		);
+		expect(text(next)).toBe("updated snake-game → v2");
+	});
+
+	it("reads inside the reply return the reply's latest write", async () => {
+		findOne.mockResolvedValue({ messages: [] });
+		const tool = createArtifactTool({ turnBlocks: [] });
+		await tool.execute({ ...CREATE_HTML }, ctx("r1", 1));
+		await tool.execute(
+			{ command: "update", identifier: "snake-game", old_str: "snake", new_str: "snek" },
+			ctx("r1", 2)
+		);
+		const read = await tool.execute({ command: "read", identifier: "snake-game" }, ctx("r1", 3));
+		expect(text(read)).toContain("v1 of 1 (current)");
+		expect(text(read)).toContain("snek");
+		expect(text(read)).not.toContain("snake</body>");
+	});
+
+	it("a regenerate is another turn: it starts from the stored versions and makes its own", async () => {
+		const first = resolveArtifactOp([], { ...CREATE_HTML }, "r1");
+		if (!first.ok) throw new Error("create failed");
+		const stored = [{ ...msg("r1", first.block), oneVersionPerTurn: true as const }];
+		const again = resolveArtifactOp(
+			stored,
+			{ command: "rewrite", identifier: "snake-game", content: "<p>other answer</p>" },
+			"r1-regenerated"
+		);
+		expect(again.ok && again.version).toBe(2);
+	});
+
+	it("applies parallel calls on one artifact one after the other: none is lost, the last wins", async () => {
+		findOne.mockResolvedValue({ messages: [] });
+		const turnBlocks: string[] = [];
+		const tool = createArtifactTool({ turnBlocks });
+		await tool.execute({ ...CREATE_HTML }, ctx("r1", 1));
+		const results = await Promise.all([
+			tool.execute(
+				{ command: "update", identifier: "snake-game", old_str: "snake", new_str: "A" },
+				ctx("r1", 2)
+			),
+			tool.execute(
+				{ command: "update", identifier: "snake-game", old_str: "A", new_str: "B" },
+				ctx("r1", 3)
+			),
+			tool.execute(
+				{ command: "update", identifier: "snake-game", old_str: "B", new_str: "C" },
+				ctx("r1", 4)
+			),
+		]);
+		// Each saw the one before it (an old_str that only exists after the earlier edit matched).
+		for (const r of results) expect(text(r)).toContain("→ v1");
+		expect(turnBlocks).toHaveLength(4);
+	});
+
+	it("a sub-agent's call runs with the parent's message id, so it joins the parent's version", () => {
+		const parent = resolveArtifactOp([], { ...CREATE_HTML }, "parent-reply");
+		if (!parent.ok) throw new Error("create failed");
+		const subAgent = resolveArtifactOp(
+			[{ ...msg("parent-reply", parent.block), oneVersionPerTurn: true as const }],
+			{ command: "rewrite", identifier: "snake-game", content: "<p>from the sub-agent</p>" },
+			"parent-reply"
+		);
+		expect(subAgent.ok && subAgent.version).toBe(1);
 	});
 });
 

@@ -97,6 +97,13 @@ export type Message = Partial<Timestamps> & {
 	 */
 	turnTagVersion?: 2;
 
+	/**
+	 * True on an answer whose writes follow ADR 0135: everything the assistant writes to one
+	 * file or artifact in this answer is one version (`utils/turnVersions.ts`). Absent on older
+	 * answers, whose versions are never merged or renumbered.
+	 */
+	oneVersionPerTurn?: true;
+
 	// needed for conversation trees
 	ancestors?: Message["id"][];
 

@@ -1,4 +1,5 @@
 import type { Message } from "$lib/types/Message";
+import { followsOneVersionPerTurn, versionWriteFor, type VersionAuthor } from "./turnVersions";
 import { chatRunKey } from "./execution/keys";
 import {
 	MessageCodeExecutionUpdateType,
@@ -22,10 +23,12 @@ import {
  * once the run settles. How a file was produced changes nothing about how it
  * is kept or shown.
  *
- * Versioning mirrors text artifacts: every run that writes the same filename
+ * Versioning mirrors text artifacts: a run that writes the same filename
  * appends a version, so a re-run that rewrites `report.pdf` is v2 of the
  * same artifact. A re-run with byte-identical output (same sha256) appends
- * nothing — the store itself dedupes those bytes.
+ * nothing — the store itself dedupes those bytes. Everything one assistant answer
+ * writes to a name is ONE version (ADR 0135, `turnVersions.ts`): the last write of
+ * the answer is its content, and an answer that ends where it started adds none.
  */
 
 export interface FileArtifactVersion {
@@ -49,6 +52,13 @@ export interface FileArtifactVersion {
 	runKey?: string;
 	/** The owner deleted this version: it stays in the list (numbers never shift) but has no bytes. */
 	deleted?: true;
+	/**
+	 * The bytes the answer wrote to this name before its last write (`sha256` is the final
+	 * one): a card for one of them shows this version, the answer's final state.
+	 */
+	earlierShas?: string[];
+	/** Set on a version the user made (a run they started on a code block or cell), which never merges into an answer's. */
+	author?: VersionAuthor;
 }
 
 /** The key under which a deleted file version is recorded on the conversation. */
@@ -66,7 +76,7 @@ export interface FileArtifactRegistry {
 	artifacts: Map<string, FileArtifact>;
 }
 
-type FileMessage = Pick<Message, "id" | "from" | "updates">;
+type FileMessage = Pick<Message, "id" | "from" | "updates" | "oneVersionPerTurn">;
 
 /**
  * Walk the visible messages in order and fold every persisted run output —
@@ -98,6 +108,10 @@ export function collectFileArtifacts(
 			) {
 				continue;
 			}
+			// The assistant's own `execute_code` runs resolve; a run the user starts on a code
+			// block or an artifact cell is recorded as outputs, and is not an assistant write.
+			const author: VersionAuthor =
+				update.subtype === MessageCodeExecutionUpdateType.Resolved ? "assistant" : "user";
 			const runKey =
 				update.subtype === MessageCodeExecutionUpdateType.Outputs
 					? update.runKey
@@ -119,12 +133,42 @@ export function collectFileArtifacts(
 					if (last.uploaded === false && file.uploaded !== false) last.uploaded = true;
 					continue;
 				}
+				if (
+					last &&
+					versionWriteFor(
+						{
+							turnId: last.messageId,
+							author: last.author,
+							oneVersionPerTurn: followsOneVersionPerTurn(message),
+						},
+						{ turnId: message.id, author }
+					) === "update-in-turn"
+				) {
+					// A later write of the answer: the answer's version takes the new bytes.
+					last.earlierShas = [...(last.earlierShas ?? []), last.sha256];
+					const before = artifact.versions.at(-2);
+					if (before && before.sha256 === file.sha256) {
+						// The answer ended where it started: it made no version of its own.
+						before.earlierShas = [...(before.earlierShas ?? []), ...last.earlierShas];
+						artifact.versions.pop();
+						continue;
+					}
+					last.size = file.size;
+					last.sha256 = file.sha256;
+					if (file.uploaded === false) last.uploaded = false;
+					else delete last.uploaded;
+					if (runKey) last.runKey = runKey;
+					else delete last.runKey;
+					if (pruned?.has(fileVersionKey(message.id, file.name, file.sha256))) last.deleted = true;
+					continue;
+				}
 				artifact.versions.push({
 					name: file.name,
 					size: file.size,
 					sha256: file.sha256,
 					version: artifact.versions.length + 1,
 					messageId: message.id,
+					...(author === "user" ? { author } : {}),
 					...(file.uploaded === false ? { uploaded: false } : {}),
 					...(runKey ? { runKey } : {}),
 					...(pruned?.has(fileVersionKey(message.id, file.name, file.sha256))
@@ -149,7 +193,8 @@ export function findFileVersionsBySha(
 	const found: Array<{ name: string; version: number }> = [];
 	for (const artifact of registry.artifacts.values()) {
 		for (const v of artifact.versions) {
-			if (v.sha256 === sha256) found.push({ name: artifact.name, version: v.version });
+			if (v.sha256 === sha256 || v.earlierShas?.includes(sha256))
+				found.push({ name: artifact.name, version: v.version });
 		}
 	}
 	return found;

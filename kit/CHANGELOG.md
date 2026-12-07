@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The assistant now keeps one version per reply, for every file and artifact (#509).** However many times the assistant changes an artifact, a Word, Excel or PowerPoint file, a PDF or any file the code runs write while it answers, that reply is one version: the first change makes it, the later ones update it, and it is final when the reply ends. The panel's version list has one entry per reply; comparing with the version before shows everything the reply changed; **Regenerate** starts another version. A reply that ends with the file it started with adds no version, and the stored bytes of the steps in between are freed at once. A share link made to a file while the assistant is still working on it ends up showing the finished file. Chats from before this change keep the versions they have; nothing is renumbered or deleted. No action needed on update.
+
 ## v0.77.0 — 2026-12-07
 
 Pins: Cerea `0.77.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

@@ -11,6 +11,14 @@ import type { Conversation } from "$lib/types/Conversation";
 import type { User } from "$lib/types/User";
 import type { WithheldByPrivacy } from "$lib/types/Message";
 import { isDuplicateKeyError, nextVersionNumber } from "./fileVersions";
+import {
+	earlierShasOf,
+	freeBytes,
+	repointShares,
+	turnIdFor,
+	turnLockKey,
+	withTurnLock,
+} from "./turnRows";
 import { sweepArtifactVersions } from "$lib/server/artifactVersions/prune";
 import {
 	previewInBackground,
@@ -132,37 +140,54 @@ export type StoreDeliverableResult =
  * client — so two callers naming the same file differently, or the same
  * model retry producing byte-identical output, share one GridFS entry.
  */
-export async function storeDeliverable({
-	conversationId,
-	userId,
-	name,
-	mime,
-	bytes,
-	derivedFrom,
-	tool,
-	summary,
-	messageId,
-	appPage,
-}: {
-	conversationId: Conversation["_id"];
-	userId?: User["_id"];
-	name: string;
-	mime: string;
-	bytes: Buffer;
-	/** The stored file this one was made from (a document edit): recorded on its row. */
-	derivedFrom?: { sha256: string; name: string };
-	/** Which tool made it and what it is, for the file's version list. */
-	tool?: string;
-	summary?: string;
-	/**
-	 * The assistant message that made it. The conversation is a tree of messages and a version
-	 * counts only on the branch of its producers (`fileVersions.onBranch`); identical bytes made
-	 * again on another branch add that message to the same row.
-	 */
-	messageId?: string;
-	/** Set for an MCP App page: it takes the app caps instead of the deliverable ones. */
-	appPage?: { connector: string; uri: string };
-}): Promise<StoreDeliverableResult> {
+export async function storeDeliverable(
+	args: Parameters<typeof storeDeliverableOnce>[0]
+): Promise<StoreDeliverableResult> {
+	// ADR 0135 decision 3: all of one assistant turn's writes to a name are one version. The
+	// turn's writes to one name are applied one at a time (two parallel tool calls: last wins).
+	if (!args.messageId || args.appPage) return storeDeliverableOnce(args);
+	const { messageId } = args;
+	// Queued before anything is awaited, so the writes run in the order they were made.
+	return withTurnLock(turnLockKey(args.conversationId, args.name, messageId), async () =>
+		storeDeliverableOnce(args, await turnIdFor(args.conversationId, messageId))
+	);
+}
+
+async function storeDeliverableOnce(
+	{
+		conversationId,
+		userId,
+		name,
+		mime,
+		bytes,
+		derivedFrom,
+		tool,
+		summary,
+		messageId,
+		appPage,
+	}: {
+		conversationId: Conversation["_id"];
+		userId?: User["_id"];
+		name: string;
+		mime: string;
+		bytes: Buffer;
+		/** The stored file this one was made from (a document edit): recorded on its row. */
+		derivedFrom?: { sha256: string; name: string };
+		/** Which tool made it and what it is, for the file's version list. */
+		tool?: string;
+		summary?: string;
+		/**
+		 * The assistant message that made it. The conversation is a tree of messages and a version
+		 * counts only on the branch of its producers (`fileVersions.onBranch`); identical bytes made
+		 * again on another branch add that message to the same row.
+		 */
+		messageId?: string;
+		/** Set for an MCP App page: it takes the app caps instead of the deliverable ones. */
+		appPage?: { connector: string; uri: string };
+	},
+	/** Set when `messageId` is a turn that follows one-version-per-turn: see `storeDeliverable`. */
+	turnId?: string
+): Promise<StoreDeliverableResult> {
 	if (bytes.byteLength > MAX_DELIVERABLE_BYTES) {
 		return {
 			ok: false,
@@ -176,6 +201,27 @@ export async function storeDeliverable({
 	// One row per (name, content): the same bytes under another name are another file with
 	// its own version history, never this one's row.
 	const existing = await collections.codeExecutionOutputs.findOne({ conversationId, name, sha256 });
+	// The version this turn already made of this name, if it has.
+	const own = turnId
+		? await collections.codeExecutionOutputs.findOne({
+				conversationId,
+				name,
+				turnMessageId: turnId,
+			})
+		: null;
+	if (own && existing && !existing._id.equals(own._id)) {
+		// The turn is back at bytes an earlier version has: it ends where it started and makes
+		// no version of its own. Its row goes, its links and cards follow the earlier one.
+		await repointShares(conversationId, name, own.sha256, existing);
+		await collections.codeExecutionOutputs.updateOne(
+			{ _id: existing._id },
+			{ $addToSet: { earlierShas: { $each: earlierShasOf(own, sha256) } } }
+		);
+		await collections.codeExecutionOutputs.deleteOne({ _id: own._id });
+		await freeBytes(own);
+		await noteProducer(existing._id, messageId);
+		return { ok: true, ref: { name: existing.name, size: existing.size, sha256 }, existing: true };
+	}
 	if (existing) {
 		await noteProducer(existing._id, messageId);
 		if (appPage) {
@@ -196,6 +242,72 @@ export async function storeDeliverable({
 		.next();
 	const count = usage?.count ?? 0;
 	const totalBytes = usage?.totalBytes ?? 0;
+
+	if (own) {
+		// A further write of the turn: the turn's version takes the new bytes.
+		if (totalBytes - own.size + bytes.byteLength > MAX_DELIVERABLE_TOTAL_BYTES_PER_CONVERSATION) {
+			return {
+				ok: false,
+				status: 413,
+				error: "This conversation has reached its stored deliverable size limit.",
+			};
+		}
+		const gridFsId = new ObjectId();
+		await collections.blobStore.put(
+			"codeOutputs",
+			{
+				id: gridFsId,
+				filename: `${conversationId.toString()}-${sha256}`,
+				contentType: mime,
+				metadata: { conversation: conversationId.toString(), mime },
+			},
+			bytes
+		);
+		const refused = await collections.codeExecutionOutputs.findOne(
+			{ conversationId, sha256, withheld: { $exists: true } },
+			{ projection: { withheld: 1 } }
+		);
+		const unset: Record<string, ""> = {
+			...(derivedFrom ? {} : { derivedFromSha256: "", derivedFromName: "" }),
+			...(summary ? {} : { summary: "" }),
+			...(refused?.withheld ? {} : { withheld: "" }),
+		};
+		await collections.codeExecutionOutputs.updateOne(
+			{ _id: own._id },
+			{
+				$set: {
+					sha256,
+					mime,
+					size: bytes.byteLength,
+					gridFsId,
+					latestAt: new Date(),
+					earlierShas: earlierShasOf(own, sha256),
+					...(derivedFrom
+						? { derivedFromSha256: derivedFrom.sha256, derivedFromName: derivedFrom.name }
+						: {}),
+					...(tool ? { tool } : {}),
+					...(summary ? { summary: summary.slice(0, 200) } : {}),
+					...(refused?.withheld ? { withheld: refused.withheld } : {}),
+				},
+				...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+			}
+		);
+		await repointShares(conversationId, name, own.sha256, {
+			sha256,
+			size: bytes.byteLength,
+			mime,
+			version: own.version,
+		});
+		await freeBytes(own);
+		if (wantsEagerPreview(name, bytes.byteLength)) {
+			previewInBackground({
+				bytes,
+				name,
+				owner: previewOwner("out", conversationId.toString(), sha256),
+			});
+		}
+		return { ok: true, ref: { name, size: bytes.byteLength, sha256 } };
+	}
 
 	if (!appPage && count >= MAX_DELIVERABLES_PER_CONVERSATION) {
 		return {
@@ -256,6 +368,7 @@ export async function storeDeliverable({
 				...(appPage ? { appConnector: appPage.connector, appUri: appPage.uri } : {}),
 				...(summary ? { summary: summary.slice(0, 200) } : {}),
 				...(messageId ? { messageIds: [messageId] } : {}),
+				...(turnId ? { turnMessageId: turnId } : {}),
 				createdAt: new Date(),
 			});
 			break;
@@ -388,18 +501,26 @@ export async function withholdDeliverable(
 	);
 }
 
+/**
+ * The stored file with these bytes, or the one whose turn last wrote them: a card of an
+ * assistant turn that named an earlier state of a file still opens the turn's version.
+ */
+async function rowBySha(conversationId: Conversation["_id"], sha256: string) {
+	const filter = { conversationId, tool: { $ne: MCP_APP_FILE_TOOL } };
+	return (
+		(await collections.codeExecutionOutputs.findOne({ ...filter, sha256 })) ??
+		(await collections.codeExecutionOutputs.findOne({ ...filter, earlierShas: sha256 }))
+	);
+}
+
 /** Read one deliverable's bytes back. The caller is responsible for the access check. Throws `WithheldDeliverableError`. */
 export async function downloadDeliverable(
 	conversationId: Conversation["_id"],
 	sha256: string
 ): Promise<{ buffer: Buffer; name: string; mime: string } | undefined> {
-	const meta = await collections.codeExecutionOutputs.findOne({
-		conversationId,
-		sha256,
-		tool: { $ne: MCP_APP_FILE_TOOL },
-	});
+	const meta = await rowBySha(conversationId, sha256);
 	if (!meta) return undefined;
-	await refuseWithheld(conversationId, sha256, meta);
+	await refuseWithheld(conversationId, meta.sha256, meta);
 
 	const buffer = await collections.blobStore.read("codeOutputs", meta.gridFsId);
 
@@ -411,13 +532,9 @@ export async function openDeliverable(
 	conversationId: Conversation["_id"],
 	sha256: string
 ): Promise<{ stream: Readable; name: string; mime: string; size: number } | undefined> {
-	const meta = await collections.codeExecutionOutputs.findOne({
-		conversationId,
-		sha256,
-		tool: { $ne: MCP_APP_FILE_TOOL },
-	});
+	const meta = await rowBySha(conversationId, sha256);
 	if (!meta) return undefined;
-	await refuseWithheld(conversationId, sha256, meta);
+	await refuseWithheld(conversationId, meta.sha256, meta);
 	return {
 		stream: await collections.blobStore.open("codeOutputs", meta.gridFsId),
 		name: meta.name,
