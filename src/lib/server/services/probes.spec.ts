@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
 		docsConfigured: false,
 		caps: null as unknown,
 		gotenberg: "",
+		editor: { state: "off" } as { state: string },
+		editorHealth: null as null | { reachable: boolean; version?: string },
 		backend: "direct",
 		playwright: { reachable: true },
 		mcpBase: 0,
@@ -67,6 +69,10 @@ vi.mock("$lib/server/documents/client", () => ({
 	getCapabilities: async () => h.state.caps,
 }));
 vi.mock("$lib/server/office/gotenberg", () => ({ gotenbergUrl: () => h.state.gotenberg }));
+vi.mock("$lib/server/euroOffice/config", () => ({ euroOfficeState: () => h.state.editor }));
+vi.mock("$lib/server/euroOffice/health", () => ({
+	euroOfficeHealth: async () => h.state.editorHealth,
+}));
 vi.mock("$lib/server/fetching", () => ({ configuredBackend: () => h.state.backend }));
 vi.mock("$lib/server/fetching/playwright", () => ({
 	probePlaywrightHealth: async () => h.state.playwright,
@@ -131,6 +137,8 @@ beforeEach(() => {
 		docsConfigured: false,
 		caps: null,
 		gotenberg: "",
+		editor: { state: "off" },
+		editorHealth: null,
 		backend: "direct",
 		playwright: { reachable: true },
 		mcpBase: 0,
@@ -349,6 +357,21 @@ describe("documents and previews", () => {
 		expect(await probes.probeOffice()).toMatchObject({ health: "degraded" });
 		fetchMock.mockRejectedValueOnce(new Error("x"));
 		expect(await probes.probeOffice()).toMatchObject({ health: "down", note: "office_down" });
+	});
+});
+
+describe("office editor", () => {
+	it("is off when nothing is set, down when a setting keeps it off, and says its version when up", async () => {
+		expect(await probes.probeEditor()).toMatchObject({ health: "off", note: "not_configured" });
+		h.state.editor = { state: "invalid" };
+		expect(await probes.probeEditor()).toEqual({ health: "down", note: "editor_invalid" });
+		h.state.editor = { state: "on" };
+		h.state.editorHealth = { reachable: false };
+		expect(await probes.probeEditor()).toEqual({ health: "down", note: "editor_down" });
+		h.state.editorHealth = { reachable: true, version: "9.3.8" };
+		expect(await probes.probeEditor()).toEqual({ health: "ok", note: "editor_ok", param: "9.3.8" });
+		h.state.editorHealth = { reachable: true };
+		expect(await probes.probeEditor()).toEqual({ health: "ok", note: "editor_ok" });
 	});
 });
 

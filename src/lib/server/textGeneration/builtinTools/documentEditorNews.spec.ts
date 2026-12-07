@@ -1,0 +1,230 @@
+/**
+ * What the document tools tell the assistant when the user edited the file in the Office editor:
+ * plainly, once, before anything else in the result, and with the forced save of an open editor
+ * done first so the assistant reads what the user sees.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
+import { collections, ready } from "$lib/server/database";
+
+vi.mock("$lib/server/config", async (importOriginal) => {
+	const original = await importOriginal<typeof import("$lib/server/config")>();
+	return {
+		...original,
+		config: new Proxy(original.config, {
+			get: (target, key: string) =>
+				key.startsWith("CHAT_EURO_OFFICE") ? process.env[key] : Reflect.get(target, key),
+		}),
+	};
+});
+import {
+	deleteConversationDeliverables,
+	storeDeliverable,
+} from "$lib/server/execution/deliverables";
+import { commitEditorSave } from "$lib/server/euroOffice/store";
+import { documentKey } from "$lib/server/euroOffice/tokens";
+import { makeOffice } from "$lib/server/euroOffice/testOoxml";
+
+vi.mock("$lib/server/documents/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/server/documents/client")>()),
+	outlineDocument: vi.fn(async () => ({ format: "docx", blocks: [{ id: "p1" }] })),
+	readDocument: vi.fn(async () => ({ format: "docx", blocks: [{ id: "p1", text: "hello" }] })),
+	editDocument: vi.fn(async (file: { bytes: Buffer }) => ({
+		format: "docx",
+		engine: "test",
+		operations: [{ index: 0, op: "replace_text" }],
+		diff: [],
+		verify: { ok: true },
+		passed_through: [],
+		file_name: "x.docx",
+		content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		bytes: makeOffice("docx", `assistant over ${file.bytes.length}`),
+	})),
+}));
+
+const { createDocumentBuiltins } = await import("./documentTools");
+
+const CAPS = {
+	engine: "test",
+	formats: {
+		docx: {
+			outline: true,
+			read: true,
+			operations: ["replace_text"],
+			operation_schemas: {
+				replace_text: {
+					type: "object",
+					properties: { op: { type: "string" }, replace: { type: "string" } },
+					required: ["op", "replace"],
+				},
+			},
+		},
+	},
+};
+const NAME = "letter.docx";
+const created: ObjectId[] = [];
+
+beforeAll(async () => {
+	await ready;
+});
+afterEach(async () => {
+	vi.unstubAllGlobals();
+	delete process.env.CHAT_EURO_OFFICE_URL;
+	delete process.env.CHAT_EURO_OFFICE_JWT_SECRET;
+	delete process.env.CHAT_EURO_OFFICE_INTERNAL_URL;
+	delete process.env.CHAT_EURO_OFFICE_CALLBACK_URL;
+	await deleteConversationDeliverables(created);
+	await collections.conversations.deleteMany({ _id: { $in: created } });
+	created.length = 0;
+});
+
+async function setup() {
+	const conversationId = new ObjectId();
+	created.push(conversationId);
+	await collections.conversations.insertOne({
+		_id: conversationId,
+		title: "t",
+		model: "m",
+		messages: [],
+		createdAt: new Date(),
+		updatedAt: new Date(),
+		sessionId: "s",
+	} as never);
+	const base = await storeDeliverable({
+		conversationId,
+		name: NAME,
+		mime: "application/octet-stream",
+		bytes: makeOffice("docx", "original"),
+		tool: "doc_create",
+	});
+	if (!base.ok) throw new Error("store failed");
+	const builtins = createDocumentBuiltins(CAPS as never);
+	const run = (tool: string, args: Record<string, unknown>) => {
+		const found = builtins.find((t) => t.name === tool);
+		if (!found) throw new Error(`${tool} is not offered`);
+		return found.execute(args, {
+			uuid: "u",
+			toolCallId: "t",
+			conversationId,
+			userId: new ObjectId(),
+		} as never);
+	};
+	const sessionKey = documentKey({
+		cid: conversationId.toString(),
+		name: NAME,
+		sha: base.ref.sha256,
+	});
+	const userSaves = (text: string, reason: "closed" | "saved" | "assistant" = "closed") =>
+		commitEditorSave({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			baseSha: base.ref.sha256,
+			sessionKey,
+			bytes: makeOffice("docx", text),
+			reason,
+		});
+	return { conversationId, baseSha: base.ref.sha256, sessionKey, run, userSaves };
+}
+const body = (out: unknown) => JSON.parse((out as { resultText: string }).resultText);
+
+describe("the document tools say plainly that the user edited the file", () => {
+	it("doc_outline, doc_read and doc_edit lead with it once, and then stop saying it", async () => {
+		const { run, userSaves } = await setup();
+		await userSaves("typed by the user");
+
+		const outline = body(await run("doc_outline", { file: NAME }));
+		expect(Object.keys(outline)[0]).toBe("user_edit");
+		expect(outline.user_edit).toContain("The user edited this document in the Office editor");
+		expect(outline.user_edit).not.toMatch(/something else|changed by|another/i);
+
+		// Told once: the same version read again has no news.
+		expect(body(await run("doc_read", { file: NAME, targets: ["p1"] })).user_edit).toBeUndefined();
+		expect(body(await run("doc_outline", { file: NAME })).user_edit).toBeUndefined();
+	});
+
+	it("doc_read and doc_edit carry it when they are the first to read the user's version", async () => {
+		const a = await setup();
+		await a.userSaves("typed");
+		expect(body(await a.run("doc_read", { file: NAME, targets: ["p1"] })).user_edit).toContain(
+			"edited this document"
+		);
+		const b = await setup();
+		await b.userSaves("typed");
+		const edited = body(
+			await b.run("doc_edit", { file: NAME, operations: [{ op: "replace_text", replace: "x" }] })
+		);
+		expect(edited.saved).toBe(true);
+		expect(edited.user_edit).toContain("edited this document");
+	});
+
+	it("names the assistant's version that a conflicting save does not contain", async () => {
+		const { conversationId, baseSha, userSaves } = await setup();
+		await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: baseSha, name: NAME },
+		});
+		await userSaves("user, started before the assistant wrote");
+		const { run } = await setupRunFor(conversationId);
+		const out = body(await run("doc_outline", { file: NAME }));
+		expect(out.user_edit).toContain("does not contain the changes of version 2");
+	});
+
+	it("says nothing, and changes nothing in the result, when the user never edited the file", async () => {
+		const { run, conversationId, baseSha } = await setup();
+		const outline = body(await run("doc_outline", { file: NAME }));
+		expect(outline.user_edit).toBeUndefined();
+		expect(Object.keys(outline)).not.toContain("user_edit");
+		// The assistant's own version is not news either.
+		await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: baseSha, name: NAME },
+		});
+		expect(body(await run("doc_outline", { file: NAME })).user_edit).toBeUndefined();
+	});
+
+	it("saves the open editor first, so the read sees what the user typed", async () => {
+		const { run, userSaves, sessionKey } = await setup();
+		process.env.CHAT_EURO_OFFICE_URL = "https://office.test/ds";
+		process.env.CHAT_EURO_OFFICE_JWT_SECRET = "x".repeat(48);
+		process.env.CHAT_EURO_OFFICE_INTERNAL_URL = "http://ds.internal";
+		process.env.CHAT_EURO_OFFICE_CALLBACK_URL = "http://chat:3000/chat";
+		const asked: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				asked.push((JSON.parse(String(init.body)) as { key: string }).key);
+				// The editor reports the forced save a moment later.
+				setTimeout(() => void userSaves("typed and not saved yet", "assistant"), 100);
+				return new Response(JSON.stringify({ error: 0 }));
+			})
+		);
+		const out = body(await run("doc_outline", { file: NAME }));
+		expect(asked).toContain(sessionKey);
+		expect(out.user_edit).toContain("edited this document");
+		expect(out.file_version).toBe(2);
+	});
+});
+
+async function setupRunFor(conversationId: ObjectId) {
+	const builtins = createDocumentBuiltins(CAPS as never);
+	return {
+		run: (tool: string, args: Record<string, unknown>) =>
+			builtins
+				.find((t) => t.name === tool)
+				?.execute(args, {
+					uuid: "u",
+					toolCallId: "t",
+					conversationId,
+					userId: new ObjectId(),
+				} as never),
+	};
+}

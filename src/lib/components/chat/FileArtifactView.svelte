@@ -6,6 +6,8 @@
 	import { page } from "$app/state";
 	import SlideImages from "./SlideImages.svelte";
 	import PdfViewer from "./PdfViewer.svelte";
+	import OfficeEditorIsland from "./OfficeEditorIsland.svelte";
+	import { chooseOfficeViewer } from "$lib/utils/officeViewer";
 	import {
 		fetchPreviewPdfBytes,
 		officePreviewEnabledIn,
@@ -43,9 +45,20 @@
 	interface Props {
 		version: FileArtifactVersion;
 		conversationId: string | undefined;
+		/**
+		 * The owner's own chat, on the file's newest version: the Office editor opens it for
+		 * editing. An older version opens read-only.
+		 */
+		editable?: boolean;
+		/** The owner's own chat, whichever version is shown (never a shared link or a read-only view). */
+		ownFile?: boolean;
 	}
 
-	let { version, conversationId }: Props = $props();
+	let { version, conversationId, editable = false, ownFile = false }: Props = $props();
+
+	// Set (to the version's hash) when the Office editor could not load or open that version:
+	// the preview takes over, with a line saying so.
+	let editorFailed = $state<string | null>(null);
 
 	const stored = $derived(version.uploaded !== false);
 	const downloadUrl = $derived(
@@ -62,6 +75,19 @@
 		previewPlan(version.name, { converter, stored: downloadUrl !== undefined })
 	);
 	const kind = $derived(plan.kind);
+	// Which viewer this file gets: one decision, in `chooseOfficeViewer`.
+	const viewer = $derived(
+		chooseOfficeViewer({
+			name: version.name,
+			editorEnabled: page.data?.euroOfficeEnabled === true,
+			ownFile: ownFile && !!conversationId,
+			stored: downloadUrl !== undefined,
+			editorFailed: editorFailed === version.sha256,
+			// `?viewer=preview` shows the preview on purpose, to compare the two.
+			forced: page.url.searchParams.get("viewer"),
+		})
+	);
+	const useEditor = $derived(viewer === "editor");
 	const baseName = $derived(fileBaseName(version.name));
 
 	type Payload =
@@ -106,6 +132,14 @@
 		const { kind: selected, fallback } = plan;
 		const ext = fileExtensionOf(name);
 		const here = available;
+		if (useEditor) {
+			// The editor reads the file itself; no preview to make.
+			status = "idle";
+			payload = null;
+			error = null;
+			revokeObjectUrl();
+			return;
+		}
 		if (!here || selected === "none") {
 			status = "idle";
 			payload = null;
@@ -237,7 +271,25 @@
 </script>
 
 <div class="flex h-full flex-col" data-testid="file-artifact-view" data-kind={kind}>
-	{#if !available}
+	{#if editorFailed === version.sha256 && !useEditor}
+		<p
+			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			role="status"
+			data-testid="office-editor-unavailable"
+		>
+			{m["chat.file_view.editor_unavailable"]()}
+		</p>
+	{/if}
+	{#if useEditor && conversationId}
+		<OfficeEditorIsland
+			{conversationId}
+			name={version.name}
+			sha256={version.sha256}
+			messageId={version.messageId}
+			{editable}
+			onfail={() => (editorFailed = version.sha256)}
+		/>
+	{:else if !available}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
 			<p class="max-w-sm text-center text-sm text-gray-400">
 				{stored ? m["chat.file_view.gone"]() : m["chat.file_view.gone_unsaved"]()}

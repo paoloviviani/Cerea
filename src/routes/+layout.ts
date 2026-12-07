@@ -132,6 +132,7 @@ export const load = async ({ fetch, url, data }) => {
 		// back to its default and said "kept for 30 days" on a deployment that keeps them for ever.
 		fileRetentionDays: data.fileRetentionDays,
 		officePreviewEnabled: data.officePreviewEnabled,
+		euroOfficeEnabled: data.euroOfficeEnabled,
 		localConnectorsEnabled: data.localConnectorsEnabled,
 		localConnectorsDenied: data.localConnectorsDenied,
 		browserUseEnabled: data.browserUseEnabled,

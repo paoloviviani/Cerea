@@ -51,6 +51,11 @@ jobs:
           # The bundled object store needs its keys: ./configure --object-store mints them.
           CHAT_S3_ACCESS_KEY_ID=ci-access CHAT_S3_SECRET_ACCESS_KEY=ci-placeholder-secret \
             COMPOSE_PROFILES=gateway,chat,authelia,redaction,fetch,office,rustfs docker compose config -q
+          # The bundled Office editor needs its shared secret: ./configure --office-editor bundled mints it.
+          CHAT_EURO_OFFICE_JWT_SECRET=ci-placeholder-secret-of-at-least-32-characters \
+            COMPOSE_PROFILES=gateway,chat,authelia,redaction,euro-office docker compose config -q
+          # Without its secret the profile refuses to start, naming the setting.
+          COMPOSE_PROFILES=gateway,chat,euro-office docker compose config -q 2>&1 | grep -q CHAT_EURO_OFFICE_JWT_SECRET
           PYSTINO_REGISTRY=local PYSTINO_VERSION=ci docker compose -f compose.yaml -f dev/smoke.yaml config -q
       - name: the Caddyfile is valid in all three TLS modes
         run: |

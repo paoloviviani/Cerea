@@ -52,6 +52,21 @@ AUTHELIA_INTERNAL = "http://authelia:9091/authelia"
 PLAYWRIGHT_ENDPOINT = "ws://playwright:3000/"
 #: Where the chat reaches Gotenberg, on the office profile's internal network.
 GOTENBERG_ENDPOINT = "http://gotenberg:3000"
+#: The bundled Office editor (the euro-office profile): where the chat reaches it, and where it
+#: reaches the chat, on the profile's internal network. The browser's address is <origin>/office.
+EURO_OFFICE_ENDPOINT = "http://euro-office"
+EURO_OFFICE_CALLBACK = "http://chat:3000/chat"
+EURO_OFFICE_PATH = "/office"
+#: The shortest shared secret the chat accepts (and what ./configure mints: 64 hex characters).
+EURO_OFFICE_MIN_SECRET = 32
+OFFICE_EDITOR_MODES = ("off", "bundled", "existing")
+#: Everything the chat reads about the editor; all of it goes when the editor is turned off.
+EURO_OFFICE_KEYS = (
+    "CHAT_EURO_OFFICE_URL",
+    "CHAT_EURO_OFFICE_JWT_SECRET",
+    "CHAT_EURO_OFFICE_INTERNAL_URL",
+    "CHAT_EURO_OFFICE_CALLBACK_URL",
+)
 REDACTION_ENDPOINT = "http://redaction:8080"
 #: Where the chat reaches the bundled object store (the rustfs profile), on its
 #: internal network, and the bucket it keeps files in.
@@ -216,7 +231,7 @@ DOCLING_MEM_LIMIT = "4g"
 OCR_MEM_LIMIT = "2g"
 DOCLING_TIMEOUT = "840"
 DOCLING_GATEWAY_TIMEOUT = "900"
-PROFILES = ("gateway", "chat", "authelia", "redaction", "documents", "fetch", "office", "rustfs", "sandbox")
+PROFILES = ("gateway", "chat", "authelia", "redaction", "documents", "fetch", "office", "euro-office", "rustfs", "sandbox")
 #: SANDBOX (ADR 0115): off, a manager in this compose (the `sandbox` profile), or one on another host.
 SANDBOX_MODES = ("off", "local", "remote")
 #: CLOUD_ENVIRONMENTS (ADR 0134): independent of SANDBOX; local shares the one in-compose manager.
@@ -1259,6 +1274,14 @@ class Answers:
     # Office previews and the convert_document tool (the office profile:
     # Gotenberg). Off unless asked for; None leaves it as it is.
     office: bool | None = None
+    # The Office editor (docs/office-editor-setup.md): off, bundled (the euro-office profile: a
+    # Euro-Office server next to the chat) or existing (a server you already run: its address and
+    # the shared secret). None leaves it as it is.
+    office_editor: str | None = None
+    office_editor_url: str | None = None
+    office_editor_secret: str | None = None
+    office_editor_internal_url: str | None = None
+    office_editor_callback_url: str | None = None
     # Server sandboxes (ADR 0115): off, local (the sandbox profile) or remote
     # (a manager on another host: its URL and token). None leaves it as it is.
     sandbox: str | None = None
@@ -1360,8 +1383,69 @@ def answers_from(values: dict) -> Answers:
         terminal=values.get("CODE_TERMINAL_ENABLED", "") == "true",
         browser=values.get("CHAT_BROWSER_ENABLED", "") == "true",
         office="office" in profiles,
+        office_editor=(
+            "bundled"
+            if "euro-office" in profiles
+            else ("existing" if values.get("CHAT_EURO_OFFICE_URL") else "off")
+        ),
         rustfs="rustfs" in profiles,
     )
+
+
+def office_editor_problems(values: dict, origin: str = "") -> list:
+    """What is wrong with the Office editor's settings, one sentence each, naming the variable.
+
+    The same rules the chat applies at boot (src/lib/server/euroOffice/config.ts): a setting the chat
+    would refuse, ./configure refuses first. Nothing here prints a secret.
+    """
+    url = (values.get("CHAT_EURO_OFFICE_URL") or "").strip()
+    secret = (values.get("CHAT_EURO_OFFICE_JWT_SECRET") or "").strip()
+    internal = (values.get("CHAT_EURO_OFFICE_INTERNAL_URL") or "").strip()
+    callback = (values.get("CHAT_EURO_OFFICE_CALLBACK_URL") or "").strip()
+    if not (url or secret or internal or callback):
+        return []
+    problems = []
+
+    def bad_url(name: str, value: str) -> str:
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return f"{name} must start with http:// or https:// and name a host"
+        if parts.username or parts.password:
+            return f"{name} must not contain a user name or password"
+        if parts.query or parts.fragment:
+            return f"{name} must not contain a query or a #"
+        return ""
+
+    if not url:
+        problems.append(
+            "CHAT_EURO_OFFICE_URL is empty: set it to the address users' browsers reach the Euro-Office "
+            "server at, or clear the other CHAT_EURO_OFFICE_* settings"
+        )
+    elif bad_url("CHAT_EURO_OFFICE_URL", url):
+        problems.append(bad_url("CHAT_EURO_OFFICE_URL", url))
+    elif url.startswith("http://") and origin.startswith("https://"):
+        problems.append(
+            "CHAT_EURO_OFFICE_URL is http:// but the chat is served over https://: browsers block the "
+            "editor. Serve the Euro-Office server over https"
+        )
+    if not secret:
+        problems.append("CHAT_EURO_OFFICE_JWT_SECRET is empty: set it to the Euro-Office server's JWT secret")
+    elif len(secret) < EURO_OFFICE_MIN_SECRET:
+        problems.append(
+            f"CHAT_EURO_OFFICE_JWT_SECRET is shorter than {EURO_OFFICE_MIN_SECRET} characters: use a longer "
+            "secret, the same on both sides"
+        )
+    if internal and bad_url("CHAT_EURO_OFFICE_INTERNAL_URL", internal):
+        problems.append(bad_url("CHAT_EURO_OFFICE_INTERNAL_URL", internal))
+    if callback:
+        if bad_url("CHAT_EURO_OFFICE_CALLBACK_URL", callback):
+            problems.append(bad_url("CHAT_EURO_OFFICE_CALLBACK_URL", callback))
+        elif not urlsplit(callback).path.rstrip("/").endswith("/chat"):
+            problems.append(
+                "CHAT_EURO_OFFICE_CALLBACK_URL must include the chat's path (/chat), "
+                "for example http://chat:3000/chat"
+            )
+    return problems
 
 
 def compose_pin(root: Path, name: str) -> str:
@@ -1481,6 +1565,18 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         profiles.append("office")
     elif answers.office is False:
         profiles = [p for p in profiles if p != "office"]
+    editor_before = (
+        "bundled"
+        if "euro-office" in profiles
+        else ("existing" if values.get("CHAT_EURO_OFFICE_URL") else "off")
+    )
+    editor = answers.office_editor or editor_before
+    if editor not in OFFICE_EDITOR_MODES:
+        raise ConfigError(f"--office-editor is one of {', '.join(OFFICE_EDITOR_MODES)}, got {editor!r}")
+    if editor == "bundled" and "euro-office" not in profiles:
+        profiles.append("euro-office")
+    elif editor != "bundled":
+        profiles = [p for p in profiles if p != "euro-office"]
     if answers.rustfs is True and "rustfs" not in profiles:
         profiles.append("rustfs")
     elif answers.rustfs is False:
@@ -1700,6 +1796,57 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
             f"office previews off, but CHAT_GOTENBERG_URL points at a converter elsewhere "
             f"({values['CHAT_GOTENBERG_URL']}): left as it is"
         )
+    # The Office editor: bundled, a server you already run, or off. Bundled gets all four settings
+    # and a secret minted once (it is what both sides sign with: never re-minted); an existing server
+    # is the operator's, and a setting that cannot work is refused here, never half-written.
+    if editor == "bundled":
+        values["CHAT_EURO_OFFICE_URL"] = f"{origin}{EURO_OFFICE_PATH}"
+        values["CHAT_EURO_OFFICE_INTERNAL_URL"] = EURO_OFFICE_ENDPOINT
+        values["CHAT_EURO_OFFICE_CALLBACK_URL"] = EURO_OFFICE_CALLBACK
+        if editor_before == "existing" or not values.get("CHAT_EURO_OFFICE_JWT_SECRET"):
+            # The secret of a server elsewhere is not shared with this one.
+            values["CHAT_EURO_OFFICE_JWT_SECRET"] = mint(32)
+    elif editor == "existing":
+        if editor_before == "bundled":
+            for key in EURO_OFFICE_KEYS:
+                values.pop(key, None)
+        if answers.office_editor_url is not None:
+            values["CHAT_EURO_OFFICE_URL"] = answers.office_editor_url.strip().rstrip("/")
+        if answers.office_editor_secret is not None:
+            values["CHAT_EURO_OFFICE_JWT_SECRET"] = answers.office_editor_secret.strip()
+        if answers.office_editor_internal_url is not None:
+            values["CHAT_EURO_OFFICE_INTERNAL_URL"] = answers.office_editor_internal_url.strip().rstrip("/")
+        if answers.office_editor_callback_url is not None:
+            values["CHAT_EURO_OFFICE_CALLBACK_URL"] = answers.office_editor_callback_url.strip().rstrip("/")
+        problems = office_editor_problems(values, origin)
+        touched = editor_before != "existing" or any(
+            getattr(answers, key) is not None
+            for key in (
+                "office_editor_url",
+                "office_editor_secret",
+                "office_editor_internal_url",
+                "office_editor_callback_url",
+            )
+        )
+        if problems and touched:
+            raise ConfigError(
+                "--office-editor existing: " + "; ".join(problems)
+                + " (--office-editor-url, --office-editor-secret-env VAR)"
+            )
+        # Settings left from an earlier run are not this run's to refuse: --check says what is wrong.
+        notes.extend(f"Office editor: {problem}" for problem in problems)
+        if values.get("CHAT_EURO_OFFICE_URL", "").startswith("http://"):
+            notes.append(
+                "CHAT_EURO_OFFICE_URL is plain http: use https for a server users reach over the internet"
+            )
+    else:
+        if answers.office_editor == "off":
+            for key in EURO_OFFICE_KEYS:
+                values.pop(key, None)
+        elif values.get("CHAT_EURO_OFFICE_INTERNAL_URL") == EURO_OFFICE_ENDPOINT:
+            # The bundled one is gone from the profile list by hand: its addresses go with it.
+            for key in EURO_OFFICE_KEYS:
+                values.pop(key, None)
     # The chat's file store follows the rustfs profile. The profile always gets
     # its address, bucket and keys (minted once, never re-minted: they are what
     # the stored files are reachable with). Whether the chat *uses* it is a
@@ -2746,6 +2893,22 @@ def check_values(values: dict, report: Report) -> None:
             f"CHAT_GOTENBERG_URL points at {GOTENBERG_ENDPOINT} but the office profile is off: "
             "every preview and conversion will fail. Unset it, or add office to COMPOSE_PROFILES"
         )
+    # The Office editor: the profile (the bundled server) and the four settings must agree, and every
+    # setting must be one the chat accepts: it keeps the editor off, with a log line, when not.
+    editor_url = values.get("CHAT_EURO_OFFICE_URL", "")
+    for problem in office_editor_problems(values, values.get("PUBLIC_ORIGIN", "")):
+        report.errors.append(f"Office editor: {problem}")
+    if "euro-office" in profiles:
+        if values.get("CHAT_EURO_OFFICE_INTERNAL_URL") != EURO_OFFICE_ENDPOINT:
+            report.warnings.append(
+                "the euro-office profile is on but CHAT_EURO_OFFICE_INTERNAL_URL is not "
+                f"{EURO_OFFICE_ENDPOINT}: the chat does not reach the bundled editor. Run ./configure --office-editor bundled"
+            )
+    elif editor_url == f"{values.get('PUBLIC_ORIGIN', '')}{EURO_OFFICE_PATH}":
+        report.warnings.append(
+            f"CHAT_EURO_OFFICE_URL points at {editor_url} but the euro-office profile is off: files open "
+            "as previews. Add euro-office to COMPOSE_PROFILES, or run ./configure --office-editor off"
+        )
     # Server sandboxes: SANDBOX, the profile and the URL and token must agree. A mix is an error,
     # never a half-on feature.
     mode = values.get("SANDBOX") or "off"
@@ -3530,6 +3693,35 @@ def interview(answers: Answers, given: set, existing: dict) -> Answers:
             },
             "yes" if answers.office else "no",
         ) == "yes"
+    if "office_editor" not in given:
+        answers.office_editor = choose(
+            "Office editor (Word, Excel and PowerPoint files open in an editor in the side pane):",
+            {
+                "off": "off: files preview, and the assistant edits them (recommended unless you need editing)",
+                "bundled": "bundled: Euro-Office next to the chat, about 4.2 GB image, 1.3 GB of memory, 2 CPUs",
+                "existing": "existing: a Euro-Office or ONLYOFFICE-compatible server you already run (asks its address and secret)",
+            },
+            answers.office_editor or "off",
+        )
+        if answers.office_editor == "existing":
+            if "office_editor_url" not in given:
+                answers.office_editor_url = ask(
+                    "Where users' browsers reach it, https://host[/path]",
+                    existing.get("CHAT_EURO_OFFICE_URL", ""),
+                    validate=lambda v: None if not office_editor_problems(
+                        {"CHAT_EURO_OFFICE_URL": v, "CHAT_EURO_OFFICE_JWT_SECRET": "x" * EURO_OFFICE_MIN_SECRET},
+                        answers.origin,
+                    ) else _raise("a full https:// address, without a query"),
+                )
+            if "office_editor_secret" not in given:
+                answers.office_editor_secret = ask(
+                    f"Its JWT secret (at least {EURO_OFFICE_MIN_SECRET} characters)",
+                    existing.get("CHAT_EURO_OFFICE_JWT_SECRET", "") if answers.office_editor == "existing" else "",
+                    secret=True,
+                    validate=lambda v: None if len(v) >= EURO_OFFICE_MIN_SECRET else _raise(
+                        f"at least {EURO_OFFICE_MIN_SECRET} characters"
+                    ),
+                )
     if "rustfs" not in given and not existing:
         answers.rustfs = choose(
             "File storage (attachments, generated files, uploads):",
@@ -3718,6 +3910,9 @@ def cmd_configure(args, root: Path) -> int:
     if args.admin_password_file:
         answers.admin_password = Path(args.admin_password_file).read_text(encoding="utf-8").strip()
         given.add("admin_password")
+    if args.office_editor_secret_env:
+        answers.office_editor_secret = os.environ.get(args.office_editor_secret_env, "")
+        given.add("office_editor_secret")
     if args.sandbox_token_env:
         answers.sandbox_token = os.environ.get(args.sandbox_token_env, "")
         given.add("sandbox_token")
@@ -3885,6 +4080,9 @@ def cmd_configure(args, root: Path) -> int:
     print(f"  browser   {'on (fetch profile)' if fetch_on else 'off'}")
     office_on = "office" in values["COMPOSE_PROFILES"].split(",")
     print(f"  office    {'on (Gotenberg previews and convert_document)' if office_on else 'off'}")
+    editor_on = "euro-office" in values["COMPOSE_PROFILES"].split(",")
+    editor_url = values.get("CHAT_EURO_OFFICE_URL", "")
+    print(f"  editor    {'bundled Euro-Office at ' + editor_url if editor_on else (editor_url or 'off')}")
     sandbox = values.get("SANDBOX") or "off"
     shown = {"off": "off", "local": "local (sandbox profile)", "remote": f"remote ({values.get('SANDBOX_MANAGER_URL', '')})"}
     print(f"  sandbox   {shown.get(sandbox, sandbox)}")
@@ -4691,6 +4889,21 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--office-preview", dest="office", action=argparse.BooleanOptionalAction, default=None,
                    help="Office documents as PDF previews, and the convert_document tool, through Gotenberg "
                         "(the office profile; off by default); --no-office-preview removes it")
+    o.add_argument("--office-editor", dest="office_editor", choices=OFFICE_EDITOR_MODES,
+                   help="the Office editor, where Word, Excel and PowerPoint files open in the side pane: "
+                        "bundled (a Euro-Office server next to the chat: the euro-office profile; ~4.2 GB image, "
+                        "~1.3 GB of memory), existing (a server you already run: --office-editor-url and the "
+                        "secret) or off (default)")
+    o.add_argument("--office-editor-url", dest="office_editor_url",
+                   help="--office-editor existing: where users' browsers reach the server, https://host[/path]")
+    o.add_argument("--office-editor-secret-env", metavar="VAR",
+                   help="--office-editor existing: read the server's JWT secret (at least 32 characters) from this "
+                        "environment variable")
+    o.add_argument("--office-editor-internal-url", dest="office_editor_internal_url",
+                   help="--office-editor existing: where the chat reaches the server, when that is not its public address")
+    o.add_argument("--office-editor-callback-url", dest="office_editor_callback_url",
+                   help="--office-editor existing: where the server reaches the chat, /chat included "
+                        "(default: the public origin plus /chat)")
     o.add_argument("--object-store", dest="rustfs", action=argparse.BooleanOptionalAction, default=None,
                    help="a bundled S3-compatible object store (RustFS, the rustfs profile; off by default) for "
                         "the chat's files. A fresh install uses it at once; an existing one keeps MongoDB until "

@@ -32,6 +32,8 @@ import { logExecutionBackendAtBoot } from "$lib/server/codeExecution/backend";
 import { logSandboxAtBoot } from "$lib/server/sandbox/boot";
 import { logCloudAtBoot } from "$lib/server/sandbox/cloudBoot";
 import { startSandboxHealthWatch } from "$lib/server/codeExecution/sandboxHealth";
+import { logEuroOfficeAtBoot } from "$lib/server/euroOffice/config";
+import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 
 export async function initServer(): Promise<void> {
 	// Wait for config to be fully loaded
@@ -47,6 +49,11 @@ export async function initServer(): Promise<void> {
 	const mode = assertModelModeValid(config);
 	logger.info({ mode }, "[models] Model mode");
 	logExecutionBackendAtBoot();
+	// The Office editor (a connected Euro-Office server): one line saying it is on, or what to
+	// change when a half-set configuration keeps it off. Never a reason to refuse to boot.
+	logEuroOfficeAtBoot(logger);
+	// Ask once now, so pages know from the start whether the server is up (and an outage is in the log).
+	void euroOfficeHealth().catch(() => undefined);
 	logSandboxAtBoot();
 	logCloudAtBoot();
 	// So `execute_code` knows whether the server sandbox is usable: probe now, keep probing with

@@ -17,6 +17,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "playwright/test";
 import { MOCK_DOCUMENTS_PORT, MOCK_DOCUMENTS_SECRET } from "./tests/mock-documents.ts";
+import { MOCK_DS_ORIGIN, MOCK_DS_SECRET } from "./tests/mock-document-server.ts";
 import { MOCK_RENDERER_PORT } from "./tests/mock-renderer-port.ts";
 import {
 	MOCK_MANAGER_ORIGIN,
@@ -143,6 +144,16 @@ export default defineConfig({
 			stderr: "pipe",
 		},
 		{
+			// An Office editor server (Euro-Office), stood in by a table that signs and calls back like
+			// the real one. It starts unhealthy, so every other spec keeps its previews.
+			command: `${NODE_TS} tests/mock-document-server.ts`,
+			url: `${MOCK_DS_ORIGIN}/__control/health`,
+			reuseExistingServer: !isCI,
+			timeout: 30_000,
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+		{
 			// The sandbox manager's hosted-machine routes (ADR 0130), stood in by a table: the Agents panel's
 			// cloud environments spec creates, stops, starts and deletes through the app's real API.
 			command: `${NODE_TS} tests/mock-sandbox-manager.ts`,
@@ -237,6 +248,10 @@ export default defineConfig({
 				// The document tools (doc_outline, doc_read, doc_edit) reach the mock service.
 				CHAT_DOCUMENTS_URL: `http://127.0.0.1:${MOCK_DOCUMENTS_PORT}`,
 				CHAT_DOCUMENTS_SECRET: MOCK_DOCUMENTS_SECRET,
+				// The Office editor: a mock server that is down until the editor spec turns it on.
+				CHAT_EURO_OFFICE_URL: MOCK_DS_ORIGIN,
+				CHAT_EURO_OFFICE_JWT_SECRET: MOCK_DS_SECRET,
+				CHAT_EURO_OFFICE_CALLBACK_URL: E2E_APP_URL,
 				// The execute_code tool runs live in the sandbox specs.
 				CHAT_CODE_TOOL_ENABLED: "true",
 				// Scaled down together (production is 60000 / 90000 / 10000) so a reaper
