@@ -583,28 +583,33 @@ test("switching to editing and back to reading, with nothing typed, makes no ver
 	expect(await rowsOf(db, seeded)).toHaveLength(1);
 });
 
-test("the choice of the full editor is asked of the server and remembered", async ({
+test("a desktop offers Full and Text view only, opens for reading, and Edit works", async ({
 	page,
 	request,
 	db,
 	seedConversation,
 }) => {
 	const seeded = await seedChat(db, seedConversation);
+	await page.setViewportSize({ width: 1440, height: 900 });
 	await serverUp(page, request, seeded);
 	await openFile(page, seeded);
-	await expect(panel(page).getByTestId("stub-editor")).toHaveAttribute("data-ready", "true", {
-		timeout: 30_000,
-	});
+	const editor = panel(page).getByTestId("stub-editor");
+	// Opens in reading view, with no "open for reading first" setting.
+	await expect(editor).toHaveAttribute("data-mode", "view", { timeout: 30_000 });
+	await expect(panel(page).getByTestId("office-editor-reading-first")).toHaveCount(0);
+	const options = panel(page).locator('[data-testid^="office-editor-layout-"]');
+	await expect(options).toHaveCount(2);
+	await expect(panel(page).getByTestId("office-editor-layout-full")).toHaveAttribute(
+		"aria-pressed",
+		"true"
+	);
+	await expect(panel(page).getByTestId("office-editor-layout-text")).toBeVisible();
+	// Edit opens the same version for editing, in the compact toolbar that Full means.
 	await startEditing(page);
-	await panel(page).getByTestId("office-editor-layout-full").click();
-	await expect
-		.poll(async () => (await events(request)).filter((e) => e.kind === "open").length, {
-			timeout: 30_000,
-		})
-		.toBe(3);
+	await expect(options).toHaveCount(2);
 	const last = (await events(request)).filter((e) => e.kind === "open").at(-1);
-	expect(last).toMatchObject({ mode: "edit", layout: "full" });
-	// A reload of the page: the pane opens for reading, in the full editor.
+	expect(last).toMatchObject({ mode: "edit", layout: "compact" });
+	// A reload opens for reading again, never straight into editing.
 	await page.reload();
 	await waitForHydration(page);
 	await page.getByRole("button", { name: "Open files panel" }).click();
@@ -612,14 +617,8 @@ test("the choice of the full editor is asked of the server and remembered", asyn
 		.getByLabel("Files panel", { exact: true })
 		.getByRole("button", { name: `Open ${NAME} in panel` })
 		.click();
-	await expect
-		.poll(async () => (await events(request)).filter((e) => e.kind === "open").length, {
-			timeout: 30_000,
-		})
-		.toBe(4);
-	expect((await events(request)).filter((e) => e.kind === "open").at(-1)).toMatchObject({
-		mode: "view",
-		layout: "full",
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "view", {
+		timeout: 30_000,
 	});
 });
 
@@ -636,8 +635,7 @@ test("the text view opens the reflowed phone editor in the desktop pane, and is 
 	await openFile(page, seeded);
 	const editor = panel(page).getByTestId("stub-editor");
 	await expect(editor).toHaveAttribute("data-type", "desktop", { timeout: 30_000 });
-	// Offered beside Compact and Full, also while reading.
-	await expect(panel(page).getByTestId("office-editor-layout-compact")).toBeVisible();
+	// Offered beside Full, also while reading.
 	await expect(panel(page).getByTestId("office-editor-layout-full")).toBeVisible();
 	await panel(page).getByTestId("office-editor-layout-text").click();
 	await expect(editor).toHaveAttribute("data-type", "mobile", { timeout: 30_000 });
@@ -658,8 +656,8 @@ test("the text view opens the reflowed phone editor in the desktop pane, and is 
 	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile", {
 		timeout: 30_000,
 	});
-	// Back to Compact: the desktop editor again.
-	await panel(page).getByTestId("office-editor-layout-compact").click();
+	// Back to Full: the desktop editor again.
+	await panel(page).getByTestId("office-editor-layout-full").click();
 	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "desktop", {
 		timeout: 30_000,
 	});

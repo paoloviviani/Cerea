@@ -221,7 +221,7 @@ export function createMockDocumentServer(): { server: Server } {
 						signedOk,
 						type: config?.type,
 						mode: config?.editorConfig?.mode,
-						// What the page asked the editor to show: the full editor never folds its toolbar.
+						// What the page asked the editor to show: whether it folds the toolbar behind the tabs.
 						layout: config?.editorConfig?.customization?.compactToolbar ? "compact" : "full",
 						edit: config?.document?.permissions?.edit,
 						key: config?.document?.key,

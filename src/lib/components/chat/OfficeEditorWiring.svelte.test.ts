@@ -148,7 +148,6 @@ describe("FileArtifactView with an Office editor connected", () => {
 			messageId: "m1",
 			mode: "view",
 			mobile: false,
-			layout: "compact",
 		});
 		// An editable version carries no read-only line, and offers Edit.
 		expect(screen.baseElement.querySelector('[data-testid="office-editor-read-only"]')).toBeNull();
@@ -157,7 +156,6 @@ describe("FileArtifactView with an Office editor connected", () => {
 		expect(sessions[1].body).toMatchObject({
 			sha256: VERSION.sha256,
 			mode: "edit",
-			layout: "compact",
 		});
 		await expect
 			.element(screen.getByTestId("office-editor"))
@@ -169,19 +167,40 @@ describe("FileArtifactView with an Office editor connected", () => {
 		expect(opened).toHaveLength(3);
 	});
 
-	it("remembers the choice of the compact or the full editor, and of opening for editing", async () => {
+	it("offers Full and Text view only, no reading-first checkbox, in reading and in editing", async () => {
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-phase", "ready");
+		const options = () =>
+			[...screen.baseElement.querySelectorAll('[data-testid^="office-editor-layout-"]')].map((el) =>
+				el.getAttribute("data-testid")
+			);
+		expect(options()).toEqual(["office-editor-layout-full", "office-editor-layout-text"]);
+		expect(
+			screen.baseElement.querySelector('[data-testid="office-editor-reading-first"]')
+		).toBeNull();
+		await screen.getByTestId("office-editor-edit").click();
+		await expect.poll(() => sessions.length).toBe(2);
+		expect(options()).toEqual(["office-editor-layout-full", "office-editor-layout-text"]);
+	});
+
+	it("remembers the text view, and an older stored choice opens the full editor for reading", async () => {
 		const first = render(FileArtifactView, {
 			version: VERSION,
 			conversationId: "c1",
 			editable: true,
 			ownFile: true,
 		});
-		await first.getByTestId("office-editor-edit").click();
-		await first.getByTestId("office-editor-layout-full").click();
-		await expect.poll(() => sessions.length).toBe(3);
-		expect(sessions[2].body).toMatchObject({ mode: "edit", layout: "full" });
+		await first.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(2);
+		expect(sessions[1].body).toMatchObject({ mobile: true });
 		first.unmount();
-		// The next pane starts with the full editor, still reading first...
 		sessions = [];
 		const second = render(FileArtifactView, {
 			version: VERSION,
@@ -190,10 +209,14 @@ describe("FileArtifactView with an Office editor connected", () => {
 			ownFile: true,
 		});
 		await expect.poll(() => sessions.length).toBe(1);
-		expect(sessions[0].body).toMatchObject({ mode: "view", layout: "full" });
-		// ...until the user says to open for editing straight away.
-		await second.getByTestId("office-editor-reading-first").click();
+		expect(sessions[0].body).toMatchObject({ mobile: true });
 		second.unmount();
+		// A value stored by an older version (compact, opening for editing) is read as Full, for reading.
+		for (const key of Object.keys(localStorage)) {
+			if (key.startsWith("cerea.officeEditor.")) {
+				localStorage.setItem(key, JSON.stringify({ readingFirst: false, layout: "compact" }));
+			}
+		}
 		sessions = [];
 		render(FileArtifactView, {
 			version: VERSION,
@@ -202,7 +225,7 @@ describe("FileArtifactView with an Office editor connected", () => {
 			ownFile: true,
 		});
 		await expect.poll(() => sessions.length).toBe(1);
-		expect(sessions[0].body).toMatchObject({ mode: "edit", layout: "full" });
+		expect(sessions[0].body).toMatchObject({ mode: "view", mobile: false });
 	});
 
 	it("keeps the phone editor as it is: no bar, its own reading view, asked to edit", async () => {

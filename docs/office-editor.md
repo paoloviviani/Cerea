@@ -11,13 +11,12 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 
 - **The file opens for reading.** Click a Word, Excel or PowerPoint file card, or open the file from the
   files list. On a computer it opens as a clean page (a header row, no toolbar) in about two seconds, with an
-  **Edit** button above it. Press Edit to change the file; **Reading view** goes back. Untick "Open files for
-  reading first" to open straight into editing.
-- **Compact or full.** While editing you choose **Compact** (the tabs in one row, the toolbar behind them, no
-  rulers, no side panel: the most room for the page in a narrow pane) or **Full** (the whole editor). Both
-  choices are remembered, per user, in this browser. **Text view**, next to them, opens the file in the editor
-  server's reflowed reading view (the one a phone gets) inside the pane: easy to read, with its own pencil to
-  start editing. It is remembered too, and **Compact** or **Full** goes back.
+  **Edit** button above it. Press Edit to change the file; **Reading view** goes back.
+- **Full or Text view.** **Full** is the page as a word processor shows it. While editing it keeps the tabs in one
+  row with the toolbar behind them, no rulers and no side panel, for the most room in a narrow pane: tap a tab to
+  open its tools. **Text view** opens the file in the editor server's reflowed reading view (the one a phone gets)
+  inside the pane: easy to read, with its own pencil to start editing. The choice is remembered, per user, in this
+  browser, and **Full** goes back.
 - **Only your own chats.** The editor opens for files in chats you own. A link someone shared with you, or a
   chat you can only read, shows the preview.
 - **Your changes are saved as you type, and kept as a version** (see below). Nothing is lost if you close the
@@ -72,7 +71,7 @@ version when the last window closes. Another user cannot open your file in the e
 ## Phones
 
 On a phone the editor is the phone editor, full screen in the side pane (it has its own reading view and its
-own edit button, so Edit, Reading view and Compact/Full are not shown):
+own edit button, so Edit, Reading view and Full/Text view are not shown):
 
 - **Word** opens in a reflowed reading view that fits the screen, with a round pencil at the bottom right to
   start editing. Tap the text after that and the keyboard comes up. (Before this release the pencil was hidden

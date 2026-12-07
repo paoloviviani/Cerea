@@ -25,12 +25,15 @@ own service from its own image; Cerea loads its `api.js` from it at run time and
 | `utils/officeViewer.ts`, `OfficeEditorIsland.svelte` | `chooseOfficeViewer` is the one place that picks editor or preview; the island mounts `DocsAPI.DocEditor` and watches the file.                                    |
 | `kit/` (`euro-office` profile, Caddy `/office`)      | The reference deployment. `./configure --office-editor bundled \| existing \| off`.                                                                                |
 
-## Reading first, compact or full, and the phone
+## Reading first, Full or Text view, and the phone
 
 A desktop pane opens an editable file with `mode: "view"` (the editor's reading view: one header row, no
 toolbar) and our bar above it has **Edit**; Edit reopens the same version with `mode: "edit"`, **Reading view**
-goes back. While editing, **Compact** / **Full** choose `layoutCustomization` (`session.ts`). The two choices are
-kept per user in this browser (`utils/officeEditorPrefs.ts`, `localStorage`); a phone ignores both. Switching is a
+goes back. A desktop gets one `layoutCustomization` (`session.ts`, the compact toolbar) in both modes; the only
+choice is **Full** or **Text view** (`type: "mobile"` in the pane), kept per user in this browser
+(`utils/officeEditorPrefs.ts`, `localStorage`; an older stored `compact`/`full` reads as Full, `readingFirst` is
+ignored); a phone ignores it. The earlier non-compact desktop layout and the "open for reading first" setting were
+dropped as knobs nobody needed (#525). Switching is a
 reopen, not a change: a view session closes with "nothing to save" and creates no version, the forced save before a
 `doc_*` read and the version rules are as before. Reading follows the panel to the user's own saves too (status
 route, `!editing`), so it never shows a stale version.
@@ -38,7 +41,7 @@ route, `!editing`), so it never shows a stale version.
 Customization tried against the v9.3.8 build (a page signed locally with the shared secret, 520 px wide):
 `compactToolbar` folds the toolbar behind the tabs and `hideRulers` works; `hideRightMenu` alone left both side
 bars, `layout: { leftMenu: { mode: false }, rightMenu: { mode: false } }` takes them away; `toolbarNoTabs` has no
-effect (the tabs stay), so "compact" is the tabs in the header row with the toolbar behind them; the options change
+effect (the tabs stay), so the desktop layout is the tabs in the header row with the toolbar behind them; the options change
 nothing in view mode, which is already one header row. All are Euro-Office options, none is a paid-only one.
 `features.*`, `leftMenu` and `statusBar` were not needed.
 

@@ -33,6 +33,7 @@
 	import { page } from "$app/state";
 	import { editorTypeFor } from "$lib/utils/officeViewer";
 	import {
+		DEFAULT_OFFICE_EDITOR_PREFS,
 		loadOfficeEditorPrefs,
 		saveOfficeEditorPrefs,
 		type OfficeEditorPrefs,
@@ -59,8 +60,8 @@
 
 	let { conversationId, name, sha256, messageId, editable, onfail }: Props = $props();
 
-	// A desktop opens a file for reading first and edits after the Edit button, in the compact editor
-	// or the full one; a phone's editor has its own reading view and its own edit button.
+	// A desktop opens a file for reading and edits after the Edit button, in the full editor or the text
+	// view; a phone's editor has its own reading view and its own edit button.
 	const phone = () => editorTypeFor(window.matchMedia("(max-width: 767px)").matches) === "mobile";
 	const userKey = $derived(
 		String(
@@ -69,7 +70,7 @@
 				"anonymous"
 		)
 	);
-	let prefs = $state<OfficeEditorPrefs>({ readingFirst: true, layout: "compact" });
+	let prefs = $state<OfficeEditorPrefs>({ ...DEFAULT_OFFICE_EDITOR_PREFS });
 	let editing = $state(false);
 	// The server's phone editor inside the desktop pane: it reads and edits by itself.
 	const textView = $derived(prefs.layout === "text");
@@ -125,7 +126,6 @@
 				messageId: messageToOpen,
 				mode: editable && (editing || mobile) ? "edit" : "view",
 				mobile,
-				layout: prefs.layout === "text" ? "compact" : prefs.layout,
 				lang: activeLocale().startsWith("it") ? "it" : "en",
 				dark: document.documentElement.classList.contains("dark"),
 			}),
@@ -337,21 +337,15 @@
 	}
 	function setLayout(layout: OfficeEditorPrefs["layout"]) {
 		if (prefs.layout === layout) return;
-		const was = prefs.layout;
 		prefs = { ...prefs, layout };
 		saveOfficeEditorPrefs(userKey, prefs);
-		// The text view is a different editor: entering or leaving it reopens the file.
-		if (editing || layout === "text" || was === "text") void reopen();
-	}
-	function setReadingFirst(readingFirst: boolean) {
-		prefs = { ...prefs, readingFirst };
-		saveOfficeEditorPrefs(userKey, prefs);
+		// Both views read and edit, so the file reopens in the one asked for, in the mode it is in.
+		void reopen();
 	}
 
 	onMount(() => {
 		onPhone = phone();
 		prefs = loadOfficeEditorPrefs(userKey);
-		editing = editable && !onPhone && !prefs.readingFirst;
 		void open(sha256, messageId).catch(() => fail());
 		poll = setInterval(() => void checkStatus(), POLL_MS);
 	});
@@ -405,7 +399,7 @@
 		role="group"
 		aria-label={m["chat.file_view.editor_layout"]()}
 	>
-		{#each ["compact", "full", "text"] as const as option (option)}
+		{#each ["full", "text"] as const as option (option)}
 			<button
 				type="button"
 				class="btn rounded-md px-2 py-0.5 {prefs.layout === option
@@ -415,11 +409,7 @@
 				onclick={() => setLayout(option)}
 				data-testid="office-editor-layout-{option}"
 			>
-				{option === "compact"
-					? m["chat.file_view.editor_compact"]()
-					: option === "full"
-						? m["chat.file_view.editor_full"]()
-						: m["chat.file_view.editor_text"]()}
+				{option === "full" ? m["chat.file_view.editor_full"]() : m["chat.file_view.editor_text"]()}
 			</button>
 		{/each}
 	</div>
@@ -496,17 +486,6 @@
 				>
 					{m["chat.file_view.editor_edit"]()}
 				</button>
-				<label
-					class="ml-auto flex cursor-pointer items-center gap-1.5 text-gray-600 dark:text-gray-300"
-				>
-					<input
-						type="checkbox"
-						checked={prefs.readingFirst}
-						onchange={(event) => setReadingFirst(event.currentTarget.checked)}
-						data-testid="office-editor-reading-first"
-					/>
-					{m["chat.file_view.editor_reading_first"]()}
-				</label>
 				{@render layoutChoice()}
 			{/if}
 		</div>
