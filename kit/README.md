@@ -176,9 +176,9 @@ again. Keep the old directory until the new stack works.
 | `documents` | `chat` | the document service (`cerea-documents`): creates and edits Word, Excel, PowerPoint and PDF files for the chat's `doc_*` tools. On with the chat; internal network only (see below) |
 | `authelia` | `authelia` | the bundled identity provider at `/authelia` (stock image, `authelia/configuration.yml`) |
 | `redaction` | `redaction` | PII redaction for the gateway |
-| `extractor` | `documents`, `redaction` | the local document reader (Word, Excel, PowerPoint and old `.doc` files, scanned-PDF pages as images; with a [locally built variant](#a-better-document-reader-extractor-options), scans and layouts read as text); `homelab` runs it through `documents`, without redaction |
+| `extractor` | `documents`, `redaction` | the reader for uploaded files (the extractor; the `documents` profile runs it alone, and is not the documents service above, which is in the `chat` profile) (Word, Excel, PowerPoint and old `.doc` files, scanned-PDF pages as images; with a [locally built variant](#a-better-document-reader-extractor-options), scans and layouts read as text); `homelab` runs it through `documents`, without redaction |
 | `playwright` | `fetch` | a headless browser for the chat's web fetch. On in the `enterprise` preset; on any other preset, add it later with `./configure --fetch && docker compose up -d`, and remove it with `./configure --no-fetch`. Boxed in: its own `fetch` network shared only with the chat, Chromium's sandbox on, read-only filesystem, no capabilities, limits ([browser](https://paoloviviani.github.io/Cerea/docs/browser/)) |
-| `gotenberg` | `office` | Office files as PDF previews in the chat, and the `convert_document` tool for models (Gotenberg: LibreOffice and Chromium). Off in every preset; add it with `./configure --office-preview && docker compose up -d`, remove it with `--no-office-preview` |
+| `gotenberg` | `office` | Office files as PDF previews in the chat, and the `convert_document` tool for models (Gotenberg: LibreOffice and Chromium). On in the `team` and `enterprise` presets (2.43 GB image, 2 GB memory cap), off in `homelab`, `satellite` and `generic`; add it with `./configure --office-preview && docker compose up -d`, remove it with `--no-office-preview` |
 | `euro-office` | `euro-office` | the Office editor: Euro-Office's Document Server (AGPL-3.0, its own image, unmodified) behind the proxy at `/office`, where Word, Excel and PowerPoint files open for editing in the chat's side pane. Off in every preset; add it with `./configure --office-editor bundled && docker compose up -d` (a 4.2 GB image, about 1.3 GB of memory, 2 CPUs), point the chat at a server you already run with `--office-editor existing`, remove it with `--office-editor off`. Boxed in: an `internal` network shared only with the chat and the proxy, its own volumes, limits ([Setting up the Office editor](https://paoloviviani.github.io/Cerea/docs/office-editor-setup/)) |
 | `sandbox-manager`, `sandbox-socket-proxy`, `sandbox-egress` | `sandbox` | server sandboxes for code execution (ADR 0115): a manager of gVisor sandboxes, the Docker socket proxy it reaches Docker through, and the egress proxy that is the only way out of a cloud environment (see below). Off in every preset; `./configure --sandbox local` adds them (needs the `runsc` runtime registered with Docker), `--sandbox remote` uses a manager on another host (`kit/sandbox/compose.yaml`), `--sandbox off` removes both. See `docs/sandboxes.md` ("Server sandboxes") |
 | `rustfs` | `rustfs` | RustFS, an S3-compatible object store that holds the chat's files (attachments, generated files, uploads, previews) instead of MongoDB. Off in every preset; add it with `./configure --object-store && docker compose up -d`. A fresh install uses it at once; an existing one keeps its files in MongoDB until they are copied ([Storage](https://paoloviviani.github.io/Cerea/docs/storage/)). Your own S3 works without the profile |
@@ -201,8 +201,29 @@ the conversation, or Markdown/HTML they write, to a PDF saved in the
 conversation). `./configure` sets `CHAT_GOTENBERG_URL=http://gotenberg:3000`
 while the profile is on and removes it when off (`--no-office-preview`); empty
 means the feature is off, and PowerPoint then previews in the browser,
-approximately. It is off in every preset. The image is large (about 1.5 GB) and
-a conversion takes a few hundred MB of memory.
+approximately. It is on in the `team` and `enterprise` presets and off in
+`homelab`, `satellite` and `generic`; native documents and slides get their
+PDFs through it, and `homelab` stays light and uses fallbacks. The image is
+large (2.43 GB, Gotenberg 8.38.1), its memory is capped at 2 GB, and a
+conversion takes a few hundred MB.
+
+An existing deployment keeps its choice: a re-run of `./configure` changes the
+profiles only when the preset changes. To add Gotenberg to an existing `team`
+deployment, run `./configure --office-preview && docker compose up -d`; to run a
+new `team` install without it, `./configure --no-office-preview`.
+
+#### Which preset runs which document services
+
+| Service | `homelab` | `team` | `enterprise` | Image |
+|---|---|---|---|---|
+| `documents` service (creates and edits files), `chat` profile | yes | yes | yes | 309 MB |
+| Reader for uploaded files (`extractor`) | yes (`documents` profile) | yes (with `redaction`) | yes (with `redaction`) | 1.1 GB |
+| Gotenberg (`office`): PDF previews, conversion, PDFs for documents and slides | no | yes | yes | 2.43 GB |
+| Euro-Office editor (`euro-office`) | opt-in `--office-editor bundled` | opt-in | opt-in | 4.2 GB |
+| Playwright `fetch` (web access) | no | opt-in `--fetch` | yes | 3.65 GB |
+
+`satellite` and `generic` run the chat alone: the `documents` service, and
+nothing else in this table unless you add it.
 
 Gotenberg runs LibreOffice and Chromium on documents users upload, so it is
 boxed in: it sits alone with the chat on an `internal` Docker network (no route

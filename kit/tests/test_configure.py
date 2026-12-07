@@ -330,7 +330,7 @@ class TestFreshInstall(unittest.TestCase):
     def test_bundled_authelia(self):
         result = build(tls="internal", origin="https://chat.example.org:8443")
         v = result.values
-        self.assertEqual(v["COMPOSE_PROFILES"], "gateway,chat,authelia,redaction")
+        self.assertEqual(v["COMPOSE_PROFILES"], "gateway,chat,authelia,redaction,office")
         self.assertEqual(v["OIDC_ISSUER"], "https://chat.example.org:8443/authelia")
         self.assertEqual(v["OIDC_INTERNAL_BASE_URL"], cfg.AUTHELIA_INTERNAL)
         self.assertEqual(v["OIDC_KIND"], "authelia")
@@ -543,19 +543,45 @@ class TestFreshInstall(unittest.TestCase):
         profiles = [p for p in values["COMPOSE_PROFILES"].split(",") if p]
         return ("office" in profiles, values.get("CHAT_GOTENBERG_URL"))
 
-    def test_office_is_off_by_default_in_every_preset(self):
-        for preset in ("homelab", "team", "enterprise"):
-            self.assertEqual(self._office_state(build(preset=preset).values), (False, None), preset)
+    def test_office_is_on_in_team_and_enterprise_only(self):
+        on = (True, cfg.GOTENBERG_ENDPOINT)
+        for preset, want in (("homelab", (False, None)), ("team", on), ("enterprise", on)):
+            self.assertEqual(self._office_state(build(preset=preset).values), want, preset)
+        for name in ("satellite", "generic"):
+            self.assertNotIn("office", cfg.PRESETS[name].profiles)
 
-    def test_office_flag_adds_and_removes_gotenberg(self):
-        team = dict(build().values)
-        on = dict(build(existing=team, office=True).values)
+    def test_the_office_flags_add_and_remove_gotenberg(self):
+        home = dict(build(preset="homelab").values)
+        on = dict(build(existing=home, office=True).values)
         self.assertEqual(self._office_state(on), (True, cfg.GOTENBERG_ENDPOINT))
         # A re-run without the flag keeps the choice, and the fetch browser is untouched.
         self.assertEqual(self._office_state(build(existing=on).values), self._office_state(on))
-        self.assertEqual(self._fetch_state(on), self._fetch_state(team))
+        self.assertEqual(self._fetch_state(on), self._fetch_state(home))
         off = build(existing=on, office=False).values
         self.assertEqual(self._office_state(off), (False, None))
+
+    def test_office_off_on_a_new_team_deployment_removes_it(self):
+        values = build(preset="team", office=False).values
+        self.assertEqual(self._office_state(values), (False, None))
+        self.assertIn("redaction", values["COMPOSE_PROFILES"].split(","))
+        # ...and a re-run keeps it off.
+        self.assertEqual(self._office_state(build(existing=dict(values)).values), (False, None))
+
+    def test_a_rerun_does_not_add_office_to_an_existing_team_env(self):
+        existing = dict(build(preset="team").values)
+        profiles = [p for p in existing["COMPOSE_PROFILES"].split(",") if p and p != "office"]
+        existing["COMPOSE_PROFILES"] = ",".join(profiles)
+        existing.pop("CHAT_GOTENBERG_URL", None)
+        self.assertEqual(self._office_state(build(existing=existing).values), (False, None))
+        self.assertEqual(self._office_state(build(existing=existing, office=True).values),
+                         (True, cfg.GOTENBERG_ENDPOINT))
+
+    def test_a_preset_change_applies_the_presets_office(self):
+        home = dict(build(preset="homelab").values)
+        self.assertEqual(self._office_state(build(existing=home, preset="team").values),
+                         (True, cfg.GOTENBERG_ENDPOINT))
+        team = dict(build(preset="team").values)
+        self.assertEqual(self._office_state(build(existing=team, preset="homelab").values), (False, None))
 
     def test_redaction_url_follows_the_redaction_profile(self):
         team = build(preset="team").values  # the team preset runs redaction
@@ -597,21 +623,21 @@ class TestFreshInstall(unittest.TestCase):
             report = cfg.Report()
             cfg.check_values(values, report)
             self.assertFalse(any("GOTENBERG" in w or "office" in w for w in report.warnings), report.warnings)
-        on = dict(build(office=True).values)
+        on = dict(build(preset="homelab", office=True).values)
         on["CHAT_GOTENBERG_URL"] = ""
         report = cfg.Report()
         cfg.check_values(on, report)
         self.assertTrue(any("CHAT_GOTENBERG_URL is empty" in w for w in report.warnings), report.warnings)
-        off = dict(build().values) | {"CHAT_GOTENBERG_URL": cfg.GOTENBERG_ENDPOINT}
+        off = dict(build(preset="homelab").values) | {"CHAT_GOTENBERG_URL": cfg.GOTENBERG_ENDPOINT}
         report = cfg.Report()
         cfg.check_values(off, report)
         self.assertTrue(any("office profile is off" in w for w in report.warnings), report.warnings)
 
     def test_the_env_file_carries_the_converter_address(self):
-        text = cfg.render(TEMPLATE, build(office=True).values, "# header")
+        text = cfg.render(TEMPLATE, build(preset="homelab", office=True).values, "# header")
         self.assertIn("CHAT_GOTENBERG_URL='http://gotenberg:3000'", text)
         self.assertIn("office", [l for l in text.splitlines() if l.startswith("COMPOSE_PROFILES=")][0])
-        self.assertNotIn("\nCHAT_GOTENBERG_URL=", cfg.render(TEMPLATE, build().values, "# header"))
+        self.assertNotIn("\nCHAT_GOTENBERG_URL=", cfg.render(TEMPLATE, build(preset="homelab").values, "# header"))
 
     def test_defaults_for_the_new_adr_0093_fields(self):
         v = build().values
@@ -754,7 +780,7 @@ class TestReRun(unittest.TestCase):
             "PYSTINO_BOOTSTRAP_ADMIN_EMAIL": "ops@example.org",
         }
         v = build(existing=pystino_only).values
-        self.assertEqual(v["COMPOSE_PROFILES"], "gateway,chat,authelia,redaction")
+        self.assertEqual(v["COMPOSE_PROFILES"], "gateway,chat,authelia,redaction,office")
         self.assertEqual(v["COMPOSE_PROJECT_NAME"], "pystino")  # its volumes
         self.assertEqual((v["POSTGRES_PASSWORD"], v["GATEWAY_SECRET_KEY"]), ("kept-pg", "kept-key"))
         self.assertTrue(v["CHAT_SECRET_KEY"] and v["OIDC_CHAT_CLIENT_SECRET"] and v["AUTHELIA_CHAT_CLIENT_DIGEST"])

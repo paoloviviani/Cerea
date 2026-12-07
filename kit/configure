@@ -150,8 +150,8 @@ PRESETS = {
         ),
         Preset(
             "team",
-            "homelab + ledger, quotas and pattern-based PII redaction",
-            ("gateway", "chat", "redaction"),
+            "homelab + ledger, quotas, pattern-based PII redaction and Office previews (Gotenberg)",
+            ("gateway", "chat", "redaction", "office"),
             {
                 "GATEWAY_ACCOUNTING__ENABLED": "true",
                 "GATEWAY_QUOTA__ENABLED": "true",
@@ -167,7 +167,7 @@ PRESETS = {
         Preset(
             "enterprise",
             "team + NER redaction (image built locally) and headless-browser fetch",
-            ("gateway", "chat", "redaction", "fetch"),
+            ("gateway", "chat", "redaction", "office", "fetch"),
             {
                 "GATEWAY_ACCOUNTING__ENABLED": "true",
                 "GATEWAY_QUOTA__ENABLED": "true",
@@ -3690,13 +3690,16 @@ def interview(answers: Answers, given: set, existing: dict) -> Answers:
                     existing.get("OIDC_GROUP_FALLBACK") or "refuse",
                 )
     if "office" not in given:
+        # The preset decides on a new deployment or a preset change; a re-run keeps the choice.
+        preset_changes = not existing.get("PYSTINO_PRESET") or existing.get("PYSTINO_PRESET") != answers.preset
+        office_default = ("office" in PRESETS[answers.preset].profiles) if preset_changes else bool(answers.office)
         answers.office = choose(
-            "Office previews (Gotenberg, a LibreOffice converter: about 1.5 GB image, 2 GB of memory while converting):",
+            "Office previews (Gotenberg, LibreOffice and Chromium as a converter: 2.43 GB image, 2 GB of memory while converting):",
             {
-                "no": "off: PowerPoint previews in the browser, Word as today (recommended unless you need more)",
-                "yes": "on: Word, Excel, PowerPoint and OpenDocument files preview as PDF, and models can convert files",
+                "no": "off: PowerPoint previews in the browser, Word as today (the homelab default)",
+                "yes": "on: Word, Excel, PowerPoint and OpenDocument files preview as PDF, models can convert files, and documents and slides get their PDFs (the team and enterprise default)",
             },
-            "yes" if answers.office else "no",
+            "yes" if office_default else "no",
         ) == "yes"
     if "office_editor" not in given:
         answers.office_editor = choose(
@@ -4084,7 +4087,11 @@ def cmd_configure(args, root: Path) -> int:
     fetch_on = "fetch" in values["COMPOSE_PROFILES"].split(",")
     print(f"  browser   {'on (fetch profile)' if fetch_on else 'off'}")
     office_on = "office" in values["COMPOSE_PROFILES"].split(",")
-    print(f"  office    {'on (Gotenberg previews and convert_document)' if office_on else 'off'}")
+    if office_on:
+        in_preset = "office" in PRESETS[values["PYSTINO_PRESET"]].profiles
+        print(f"  office    on (Gotenberg previews and convert_document{'; part of the ' + values['PYSTINO_PRESET'] + ' preset' if in_preset else ''})")
+    else:
+        print("  office    off")
     editor_on = "euro-office" in values["COMPOSE_PROFILES"].split(",")
     editor_url = values.get("CHAT_EURO_OFFICE_URL", "")
     print(f"  editor    {'bundled Euro-Office at ' + editor_url if editor_on else (editor_url or 'off')}")
@@ -4893,7 +4900,9 @@ def parser() -> argparse.ArgumentParser:
         action.help = argparse.SUPPRESS
     o.add_argument("--office-preview", dest="office", action=argparse.BooleanOptionalAction, default=None,
                    help="Office documents as PDF previews, and the convert_document tool, through Gotenberg "
-                        "(the office profile; off by default); --no-office-preview removes it")
+                        "(the office profile: a 2.43 GB image, 2 GB of memory; on in the team and enterprise presets, "
+                        "off in the others; an existing deployment keeps its choice until you run this); "
+                        "--no-office-preview removes it")
     o.add_argument("--office-editor", dest="office_editor", choices=OFFICE_EDITOR_MODES,
                    help="the Office editor, where Word, Excel and PowerPoint files open in the side pane: "
                         "bundled (a Euro-Office server next to the chat: the euro-office profile; ~4.2 GB image, "
