@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { SignJWT, jwtVerify } from "jose";
 import { strToU8, zipSync } from "fflate";
 
-export const MOCK_DS_PORT = Number(process.env.MOCK_DOCUMENT_SERVER_PORT ?? 8798);
+export const MOCK_DS_PORT = Number(process.env.MOCK_DOCUMENT_SERVER_PORT ?? 8799);
 export const MOCK_DS_ORIGIN = `http://127.0.0.1:${MOCK_DS_PORT}`;
 export const MOCK_DS_SECRET = "e2e-document-server-secret-0123456789abcdef";
 
