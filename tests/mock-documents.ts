@@ -14,6 +14,8 @@ export const MOCK_DOCUMENTS_SECRET = "e2e-documents-secret";
 
 /** What the mock returns as the edited file; a spec asserts the card's download holds it. */
 export const MOCK_EDITED_DOCX = Buffer.from("PK\u0003\u0004 edited by the mock document service");
+/** What the mock returns for an edit sent with `track_changes` (the real service writes revisions into the file). */
+export const MOCK_TRACKED_DOCX = Buffer.from("PK\u0003\u0004 tracked changes by Cerea assistant");
 /** What the mock returns as a created file (`/v1/create`). */
 export const MOCK_CREATED_DOCX = Buffer.from("PK\u0003\u0004 created by the mock document service");
 
@@ -102,7 +104,29 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 					},
 				});
 			}
-			calls.push({ path: req.url ?? "", secret, body: Buffer.concat(chunks).toString("latin1") });
+			const body = Buffer.concat(chunks).toString("latin1");
+			calls.push({ path: req.url ?? "", secret, body });
+			if (req.url === "/v1/edit" && body.includes('"track_changes":true')) {
+				return send(200, {
+					format: "docx",
+					engine: "mock-documents/1",
+					operations: [{ index: 0, op: "replace_text", result: { replaced: 1 } }],
+					diff: ["word/document.xml:", "- Dear Acme", "+ Dear Beta"],
+					verify: {
+						ok: true,
+						parts: 12,
+						byte_identical: 11,
+						changed: ["word/document.xml"],
+						tracked: { ins: 1, del: 1 },
+						written: { author: "Cerea assistant", revisions: 2, comments: 0 },
+					},
+					passed_through: [],
+					file_name: "contract.docx",
+					content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+					file_bytes: MOCK_TRACKED_DOCX.byteLength,
+					file_base64: MOCK_TRACKED_DOCX.toString("base64"),
+				});
+			}
 			if (req.url === "/v1/edit") {
 				return send(200, {
 					format: "docx",

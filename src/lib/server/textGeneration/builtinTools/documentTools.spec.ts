@@ -13,12 +13,10 @@ vi.mock("$lib/server/fetching", () => ({ configuredBackend: () => "direct" }));
 const db = vi.hoisted(() => ({
 	conversation: undefined as { messages: unknown[] } | undefined,
 	outputs: [] as Array<{ name: string; sha256: string; createdAt: Date; conversationId?: unknown }>,
-	userName: "Ada Lovelace" as string | undefined,
 }));
 vi.mock("$lib/server/database", () => ({
 	collections: {
 		conversations: { findOne: vi.fn(async () => db.conversation) },
-		users: { findOne: vi.fn(async () => (db.userName ? { name: db.userName } : null)) },
 		codeExecutionOutputs: {
 			updateOne: vi.fn(async () => ({})),
 			find: (query: { name: string; conversationId?: unknown }) => {
@@ -235,7 +233,6 @@ beforeEach(() => {
 	stored.saved = [];
 	stored.nextSha = "e".repeat(64);
 	db.outputs = [];
-	db.userName = "Ada Lovelace";
 	db.conversation = { messages: [{ files: [attachment("report.docx", "sha-r")] }] };
 	stored.attachments.set(`${conversationId}:sha-r`, Buffer.from("PK original docx"));
 	config.CHAT_DOCUMENTS_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -501,19 +498,96 @@ describe("doc_edit versioning", () => {
 		expect(out.extraUpdates).toBeUndefined();
 	});
 
-	it("tracked changes default to the person's display name; an explicit author wins; off means none", async () => {
+	it("tracked changes are the assistant's, never the person's; off by default sends neither", async () => {
 		const edit = await named(DOC_EDIT_TOOL_NAME);
 		const sent = () =>
 			JSON.parse(/name="body"\r\n\r\n(.*?)\r\n--/s.exec(requests.at(-1)?.body ?? "")?.[1] ?? "{}");
 		await edit.execute({ file: "report.docx", operations: ops, track_changes: true }, ctx());
-		expect(sent()).toMatchObject({ track_changes: true, author: "Ada Lovelace" });
+		expect(sent()).toMatchObject({ track_changes: true, author: "Cerea assistant" });
+		// the model cannot choose another author, and the person's name is not used
 		await edit.execute(
-			{ file: "report.docx", operations: ops, track_changes: true, author: "Reviewer" },
+			{ file: "report.docx", operations: ops, track_changes: true, author: "Ada Lovelace" },
 			ctx()
 		);
-		expect(sent().author).toBe("Reviewer");
+		expect(sent().author).toBe("Cerea assistant");
 		await edit.execute({ file: "report.docx", operations: ops }, ctx());
 		expect(sent()).not.toHaveProperty("track_changes");
+		expect(sent()).not.toHaveProperty("author");
+		await edit.execute({ file: "report.docx", operations: ops, track_changes: false }, ctx());
+		expect(sent()).not.toHaveProperty("track_changes");
+	});
+
+	it("tells the model to edit directly and to track only on request", async () => {
+		const prompt = (await named(DOC_EDIT_TOOL_NAME)).preprompt ?? "";
+		const props = (
+			(await named(DOC_EDIT_TOOL_NAME)).definition as unknown as {
+				function: { parameters: { properties: Record<string, { description?: string }> } };
+			}
+		).function.parameters.properties;
+		expect(props.track_changes.description).toMatch(/false by default/);
+		expect(props.track_changes.description).toMatch(/ONLY when the user asks/);
+		expect(props.track_changes.description).toMatch(/redline/);
+		expect(props.track_changes.description).toMatch(/Never set it by default/);
+		expect(props.track_changes.description).toMatch(/Cerea assistant/);
+		expect(props).not.toHaveProperty("author");
+		expect(prompt).toContain("Edit documents directly by default");
+		expect(prompt).toMatch(
+			/Only when the user asks for suggestions, tracked changes, a redline or a review/
+		);
+	});
+
+	it("names the comment and accept/reject operations only when the service lists them", async () => {
+		const withReview = structuredClone(CAPS) as typeof CAPS;
+		(withReview.formats.docx.operations as string[]).push(
+			"add_comment",
+			"accept_tracked_changes",
+			"reject_tracked_changes"
+		);
+		capabilities = withReview;
+		resetCapabilitiesCache();
+		const text = (await named(DOC_EDIT_TOOL_NAME)).preprompt ?? "";
+		expect(text).toContain("add_comment puts a comment by the same name");
+		expect(text).toContain("accept_tracked_changes or reject_tracked_changes");
+		capabilities = CAPS;
+		resetCapabilitiesCache();
+		expect((await named(DOC_EDIT_TOOL_NAME)).preprompt ?? "").not.toContain("add_comment puts");
+	});
+
+	it("refuses track_changes on a file that is not Word, before calling the service", async () => {
+		db.conversation = { messages: [{ files: [attachment("sheet.xlsx", "sha-x")] }] };
+		stored.attachments.set(`${conversationId}:sha-x`, Buffer.from("PK xlsx"));
+		const out = await (
+			await named(DOC_EDIT_TOOL_NAME)
+		).execute(
+			{ file: "sheet.xlsx", operations: [{ op: "set_cells" }], track_changes: true },
+			ctx()
+		);
+		expect(out).toMatchObject({
+			error: expect.stringMatching(/only Word files have tracked changes/),
+		});
+		expect(requests.filter((r) => r.path === "/v1/edit")).toHaveLength(0);
+	});
+
+	it("reports the revisions and comments the edit wrote", async () => {
+		stored.nextSha = "sha-tracked";
+		editOverride = {
+			verify: {
+				ok: true,
+				written: { author: "Cerea assistant", revisions: 4, comments: 1 },
+				tracked: { ins: 2, del: 2 },
+				comments: 1,
+			},
+		};
+		const out = result(
+			await (
+				await named(DOC_EDIT_TOOL_NAME)
+			).execute({ file: "report.docx", operations: ops, track_changes: true }, ctx())
+		);
+		expect(JSON.parse(out.resultText).verify).toMatchObject({
+			written: { author: "Cerea assistant", revisions: 4, comments: 1 },
+			tracked: { ins: 2, del: 2 },
+			comments: 1,
+		});
 	});
 
 	it("sends images under the name the operation uses", async () => {

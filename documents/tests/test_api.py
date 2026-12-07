@@ -43,6 +43,9 @@ def test_healthz_is_open_and_capabilities_need_the_secret(client: TestClient) ->
             "add_table_row",
             "insert_image_after",
             "replace_image",
+            "add_comment",
+            "accept_tracked_changes",
+            "reject_tracked_changes",
         ]
     )
     assert caps["formats"]["xlsx"]["operations"] == ["add_sheet", "clear_cells", "insert_image", "set_cells"]
@@ -61,7 +64,7 @@ def test_healthz_is_open_and_capabilities_need_the_secret(client: TestClient) ->
             "update_shape",
         ]
     )
-    assert "add_comment" in caps["formats"]["docx"]["deferred_operations"] and caps["create"] is True
+    assert caps["formats"]["docx"]["deferred_operations"] == ["insert_chart"] and caps["create"] is True
     assert caps["limits"]["max_zip_entries"] == 5000
 
 

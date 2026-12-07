@@ -59,8 +59,9 @@ tables, lists, and consistent typography. **Verified by reading the document
 back** (headings, tables, cell values), not by rendering pages: there is no
 document renderer in the browser, so exact spacing and pagination deserve a
 look from you when layout matters. With the document service it also edits a
-Word file you supply, as tracked changes if you ask; comments, footnote text,
-content controls and fields are not available.
+Word file you supply, directly, or as tracked changes and comments by "Cerea
+assistant" if you ask; footnote text, content controls and fields are not
+available.
 
 ### excel
 

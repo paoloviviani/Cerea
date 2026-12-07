@@ -15,7 +15,7 @@ from typing import Any
 
 from lxml import etree
 
-from .errors import PatchError
+from .errors import NO_TRACKING, PatchError
 from .images_ref import ImageSet
 from .pkg import (
     OD_REL,
@@ -859,7 +859,7 @@ DEFERRED = ["insert_chart", "insert_image into a picture placeholder"]
 
 def start(pkg: Pkg, track: bool, author: str, images: ImageSet) -> Session:
     if track:
-        raise PatchError("track_changes is only available for Word documents")
+        raise PatchError(NO_TRACKING)
     return Session(pkg, images)
 
 

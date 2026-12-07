@@ -74,7 +74,7 @@ Formats and operations actually implemented, deferred ones, and the effective li
 			"outline": true,
 			"read": true,
 			"operations": ["..."],
-			"deferred_operations": ["add_comment", "insert_chart"],
+			"deferred_operations": ["insert_chart"],
 			"track_changes": true
 		},
 		"xlsx": {},
@@ -173,7 +173,7 @@ Body:
 {
 	"operations": [{ "op": "replace_text", "find": "Acme", "replace": "Beta" }],
 	"track_changes": false,
-	"author": "Cerea",
+	"author": "Cerea assistant",
 	"format": "docx"
 }
 ```
@@ -200,7 +200,10 @@ Send `Accept: application/json` or `?response=json` to get one JSON object with 
 		"changed": ["word/document.xml"],
 		"added": [],
 		"removed": [],
-		"reopened_with": "python-docx"
+		"reopened_with": "python-docx",
+		"tracked": { "ins": 0, "del": 0 },
+		"tracked_by_author": {},
+		"comments": 1
 	},
 	"passed_through": [],
 	"file_name": "report.docx",
@@ -208,6 +211,43 @@ Send `Accept: application/json` or `?response=json` to get one JSON object with 
 	"file_bytes": 38000
 }
 ```
+
+### Tracked changes and comments (Word, C261, ADR 0135)
+
+Editing is **direct by default**; `track_changes: true` is for when the user asked for suggestions. Then every
+change the operations make is written as an OOXML revision with `w:author` (`author`, default `Cerea assistant`),
+`w:date` (UTC now) and a `w:id` unique across the document's revisions, comments and bookmarks:
+
+| operation                                                            | written as                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `replace_text`, `fill_placeholders` (body, tables, headers, footers) | the matched runs wrapped in `w:del` (`w:t` becomes `w:delText`), the replacement in a `w:ins` right after, with the first matched run's `w:rPr`. A match inside a run splits it; both halves keep the original run properties |
+| `set_paragraph_text`                                                 | all live runs deleted, new text inserted with the first run's formatting                                                                                                                                                      |
+| `insert_paragraph_after`, `insert_image_after`                       | the new paragraph's content in `w:ins`, its mark as `w:rPr/w:ins`                                                                                                                                                             |
+| `delete_paragraph`                                                   | its runs deleted, its mark as `w:rPr/w:del` (section-break paragraphs are refused)                                                                                                                                            |
+| `set_table_cell`                                                     | the cell's text deleted and inserted; in a cell of several paragraphs all marks but the last are deleted, so accepting leaves one paragraph                                                                                   |
+| `add_table_row`                                                      | the row marked `w:trPr/w:ins`, its text inserted                                                                                                                                                                              |
+
+A deletion inside someone else's insertion splits that insertion, so the new `w:ins` is never nested in it.
+Other authors' revisions and comments are preserved byte for byte (comments.xml is only appended to). Not in the
+tracked mode: `replace_image` is refused (Word has no revision for it), and formatting changes
+(`w:rPrChange` / `w:pPrChange`) are out of scope because no operation changes formatting alone. Excel, PowerPoint
+and PDF refuse `track_changes` (`NO_TRACKING` in `errors.py`: the message names what to do instead).
+
+`add_comment` (with or without `track_changes`) writes a `w:comment` by the session's author (initials from the
+name) into `word/comments.xml` (created, with its relationship and content type, when absent), and
+`commentRangeStart`/`commentRangeEnd` plus a `commentReference` run in the body. It takes `paragraph` (`p3`) or
+`table`/`row`/`col`, and an optional `find`: exact text in a run sequence that does not cross a tab, line break,
+field or image (otherwise the whole paragraph is covered). Comments are body-only.
+
+`accept_tracked_changes` / `reject_tracked_changes` resolve every revision of one author (default: the session's
+author, so "the assistant's changes"; `author` names another) in the body, headers and footers: accepting
+unwraps insertions and drops deletions; rejecting does the reverse. A paragraph whose mark is removed joins the
+next paragraph (which keeps its own properties, as in Word); rejected inserted rows and pictures go, and
+orphaned media is dropped. No revision by that author is an error that lists the authors present.
+
+`verify.written` reports what the request wrote (`author`, `revisions`: `w:ins` + `w:del` elements,
+`comments`) when it wrote any; `verify.tracked`, `tracked_by_author` and `comments` count what the file holds
+now.
 
 All operations or none: a failing operation fails the whole call and no file is produced. References
 inside one request (`p3`, `t1`, slide numbers) always mean the **original** document, whatever earlier
@@ -351,17 +391,17 @@ fills change and the result has the edit report's `diff` and `verify`, plus `fil
 
 Implemented (also listed by `/v1/capabilities`):
 
-| format     | operations                                                                                                                                                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Word       | `replace_text`, `fill_placeholders`, `set_paragraph_text`, `insert_paragraph_after`, `delete_paragraph`, `set_table_cell`, `add_table_row`, `insert_image_after`, `replace_image`; `track_changes` + `author` write `w:ins`/`w:del` |
-| Excel      | `set_cells` (strings, numbers, booleans, `{"formula": "=B3*2"}`, `{"date": "2026-01-31"}`, `{"datetime": "..."}`, `style_from`), `clear_cells`, `add_sheet` (appended), `insert_image` (at a cell)                                  |
-| PowerPoint | `replace_text`, `set_placeholder_text`, `replace_image`, `insert_image`, `duplicate_slide`, `delete_slide`, `reorder_slides`, `set_notes`, `replace_slide`, `add_slide`, `update_shape`                                             |
+| format     | operations                                                                                                                                                                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Word       | `replace_text`, `fill_placeholders`, `set_paragraph_text`, `insert_paragraph_after`, `delete_paragraph`, `set_table_cell`, `add_table_row`, `insert_image_after`, `replace_image`, `add_comment`, `accept_tracked_changes`, `reject_tracked_changes`; `track_changes` writes `w:ins`/`w:del` (author `Cerea assistant` unless `author` is sent) |
+| Excel      | `set_cells` (strings, numbers, booleans, `{"formula": "=B3*2"}`, `{"date": "2026-01-31"}`, `{"datetime": "..."}`, `style_from`), `clear_cells`, `add_sheet` (appended), `insert_image` (at a cell)                                                                                                                                              |
+| PowerPoint | `replace_text`, `set_placeholder_text`, `replace_image`, `insert_image`, `duplicate_slide`, `delete_slide`, `reorder_slides`, `set_notes`, `replace_slide`, `add_slide`, `update_shape`                                                                                                                                                         |
 
 Deferred (not in capabilities as operations; an unknown name is refused with the list of what exists):
-Word `add_comment`, `insert_chart`; Excel `insert_rows`/`delete_rows` (v1.1: needs safe formula, merge
+Word `insert_chart`; Excel `insert_rows`/`delete_rows` (v1.1: needs safe formula, merge
 and table shifting), `insert_chart`; PowerPoint `insert_chart`, and `insert_image` into a
 picture placeholder (positioned images work). `set_notes` refuses a deck that has no notes master;
-`track_changes` is Word-only (Excel and PowerPoint refuse it). Conversion is a later step (`convert` is
+`track_changes` is Word-only (Excel, PowerPoint and PDF refuse it with a message the chat relays). Conversion is a later step (`convert` is
 `false` in capabilities); the edit operations also work on files this service created.
 
 ## Hardening (ADR 0103 section 6)

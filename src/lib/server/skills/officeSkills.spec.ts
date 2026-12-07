@@ -287,6 +287,10 @@ describe("pairs with the rest of the skills", () => {
 		const word = parts("word").toolsFirst;
 		expect(word).toContain("`doc_edit`");
 		expect(word).toContain("track_changes");
+		// tracked changes only on request, credited to the assistant (C261, ADR 0135)
+		expect(word).toMatch(/Edit the document \*\*directly\*\* unless the user asks otherwise/);
+		expect(word).toContain('credited to "Cerea assistant"');
+		expect(word).toContain("accept_tracked_changes");
 		expect(word).toContain("doc_create_from_template");
 		const excel = parts("excel").toolsFirst;
 		expect(excel).toMatch(/never evaluates them/);

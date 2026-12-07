@@ -226,7 +226,7 @@ def test_schema_errors_name_the_operation_and_list_what_exists(src: bytes) -> No
     with pytest.raises(DocumentError, match=r"operations\[0\] \(replace_text\): .*find"):
         edit(src, [{"op": "replace_text", "replace": "x"}])
     with pytest.raises(DocumentError, match="is planned but not implemented"):
-        edit(src, [{"op": "add_comment"}])
+        edit(src, [{"op": "insert_chart"}])
     with pytest.raises(DocumentError, match="Additional properties"):
         edit(src, [{"op": "replace_text", "find": "a", "replace": "b", "regex": True}])
 

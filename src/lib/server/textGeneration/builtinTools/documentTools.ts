@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { collections } from "$lib/server/database";
 import {
 	CREATE_FORMATS,
 	DOCUMENT_FORMATS,
@@ -75,6 +74,11 @@ export function slidesTouched(operations: unknown[]): number[] {
 	}
 	return found.sort((a, b) => a - b);
 }
+
+/** Who tracked changes and comments written by the assistant are credited to (the documents service's default too). */
+export const ASSISTANT_AUTHOR = "Cerea assistant";
+/** Word files: the only ones with tracked changes. */
+const WORD_NAME = /\.(docx|docm|dotx|dotm)$/i;
 
 /** Loop protection, not capability: a turn makes at most this many document calls. */
 export const MAX_DOCUMENT_CALLS_PER_TURN = 30;
@@ -181,6 +185,36 @@ function pdfNote(caps: DocumentCapabilities): string {
 	);
 }
 
+/**
+ * Tracked changes and comments in Word (C261, ADR 0135): direct editing is the default; suggestions only on request.
+ * Empty when the service has neither. Operation names come from the service's list.
+ */
+function reviewNote(caps: DocumentCapabilities): string {
+	const word = caps.formats.docx;
+	if (!word) return "";
+	const ops = word.operations;
+	const track = word.track_changes === true;
+	const comment = ops.includes("add_comment");
+	const resolve = ops.includes("accept_tracked_changes") && ops.includes("reject_tracked_changes");
+	if (!track && !comment && !resolve) return "";
+	return (
+		"Edit documents directly by default. " +
+		(track
+			? "Only when the user asks for suggestions, tracked changes, a redline or a review, or to see what you " +
+				`changed, set track_changes (Word only): the edit is then written as tracked changes by "${ASSISTANT_AUTHOR}" ` +
+				"that they accept or reject in the editor; say so in your reply. "
+			: "") +
+		(comment
+			? "add_comment puts a comment by the same name on a paragraph (or on the exact text `find` in it, or on a " +
+				"table cell) when they ask for comments or feedback in the margin. "
+			: "") +
+		(resolve
+			? "When they tell you to accept or reject the changes you suggested, use accept_tracked_changes or " +
+				"reject_tracked_changes (they resolve only the assistant's changes unless `author` names another). "
+			: "")
+	);
+}
+
 /** The preprompt of the document tools. place_text is named only when the service offers it. */
 function sharedPreprompt(caps: DocumentCapabilities): string {
 	const place = caps.formats.pdf?.operations.includes("place_text") === true;
@@ -192,7 +226,8 @@ function sharedPreprompt(caps: DocumentCapabilities): string {
 		"user's original stays as it was. doc_outline lists a file's versions; `version` works from an earlier one. To fill a PDF form, doc_outline lists its fields and doc_edit fill_form " +
 		"fills them; " +
 		(place ? "to write on a PDF without fields, doc_edit place_text; " : "") +
-		"fill form fields only with fill_form; never touch a digitally signed PDF, flatten unasked or rebuild a form in the sandbox."
+		"fill form fields only with fill_form; never touch a digitally signed PDF, flatten unasked or rebuild a form in the sandbox. " +
+		reviewNote(caps)
 	);
 }
 
@@ -413,15 +448,6 @@ function userMessage(error: unknown): string {
 	return "The document tool failed.";
 }
 
-/** The person's display name, the default author of tracked changes. */
-async function authorFor(userId: BuiltinToolContext["userId"]): Promise<string> {
-	if (!userId) return "Cerea";
-	const user = await collections.users
-		.findOne({ _id: userId }, { projection: { name: 1, username: 1 } })
-		.catch(() => null);
-	return (user?.name || user?.username || "Cerea").slice(0, 120);
-}
-
 type Loaded =
 	| {
 			ok: true;
@@ -529,6 +555,11 @@ function verifySummary(verify: EditResult["verify"]) {
 		...pick("flattened"),
 		...pick("items_checked"),
 		...pick("found_at_position"),
+		// Word: the revisions and comments this edit wrote, and what the file carries now
+		...pick("written"),
+		...pick("tracked"),
+		...pick("tracked_by_author"),
+		...pick("comments"),
 	};
 }
 
@@ -803,12 +834,11 @@ export function createDocumentBuiltins(
 										track_changes: {
 											type: "boolean",
 											description:
-												"Word only: record the edit as tracked changes the person can accept or reject.",
-										},
-										author: {
-											type: "string",
-											description:
-												"Author shown on tracked changes; defaults to the person's name.",
+												"Word only, false by default: edit the document directly. Set true ONLY when the user asks " +
+												'for suggestions, tracked changes, a redline or a review, or says "show me what you ' +
+												`changed"; the edit is then written as tracked changes credited to "${ASSISTANT_AUTHOR}", ` +
+												"which they accept or reject in the editor. Never set it by default, and not for Excel, " +
+												"PowerPoint or PDF files (they have no tracked changes).",
 										},
 									}
 								: {}),
@@ -863,17 +893,18 @@ export function createDocumentBuiltins(
 				const images = imageList.images;
 
 				const track = canTrack && args.track_changes === true;
+				if (track && !WORD_NAME.test(source.name)) {
+					return {
+						error:
+							`${source.name} is not a Word file, and only Word files have tracked changes (Excel, PowerPoint ` +
+							"and PDF have none). Make the edit directly, without track_changes, and tell the user what you " +
+							"changed; or offer to write your proposal into a Word document.",
+					};
+				}
+				// The assistant's changes are always its own: one author name, never the person's.
 				const request = {
 					operations: (args.operations ?? []) as unknown[],
-					...(track
-						? {
-								track_changes: true,
-								author:
-									typeof args.author === "string" && args.author.trim()
-										? args.author.trim().slice(0, 120)
-										: await authorFor(ctx.userId),
-							}
-						: {}),
+					...(track ? { track_changes: true, author: ASSISTANT_AUTHOR } : {}),
 				};
 
 				const name = savedName(source);

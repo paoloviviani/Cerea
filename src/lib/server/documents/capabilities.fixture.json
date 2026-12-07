@@ -4796,8 +4796,58 @@
 	"engine": "cerea-documents/0.1.0",
 	"formats": {
 		"docx": {
-			"deferred_operations": ["add_comment", "insert_chart"],
+			"deferred_operations": ["insert_chart"],
 			"operation_schemas": {
+				"accept_tracked_changes": {
+					"additionalProperties": false,
+					"properties": {
+						"author": {
+							"maxLength": 120,
+							"minLength": 1,
+							"type": "string"
+						},
+						"op": {
+							"type": "string"
+						}
+					},
+					"required": ["op"],
+					"type": "object"
+				},
+				"add_comment": {
+					"additionalProperties": false,
+					"properties": {
+						"col": {
+							"minimum": 0,
+							"type": "integer"
+						},
+						"find": {
+							"minLength": 1,
+							"type": "string"
+						},
+						"op": {
+							"type": "string"
+						},
+						"paragraph": {
+							"pattern": "^p[0-9]+$",
+							"type": "string"
+						},
+						"row": {
+							"minimum": 0,
+							"type": "integer"
+						},
+						"table": {
+							"pattern": "^t[0-9]+$",
+							"type": "string"
+						},
+						"text": {
+							"maxLength": 4000,
+							"minLength": 1,
+							"type": "string"
+						}
+					},
+					"required": ["op", "text"],
+					"type": "object"
+				},
 				"add_table_row": {
 					"additionalProperties": false,
 					"properties": {
@@ -4914,6 +4964,21 @@
 					"required": ["op", "anchor", "text"],
 					"type": "object"
 				},
+				"reject_tracked_changes": {
+					"additionalProperties": false,
+					"properties": {
+						"author": {
+							"maxLength": 120,
+							"minLength": 1,
+							"type": "string"
+						},
+						"op": {
+							"type": "string"
+						}
+					},
+					"required": ["op"],
+					"type": "object"
+				},
 				"replace_image": {
 					"additionalProperties": false,
 					"properties": {
@@ -5003,11 +5068,14 @@
 				}
 			},
 			"operations": [
+				"accept_tracked_changes",
+				"add_comment",
 				"add_table_row",
 				"delete_paragraph",
 				"fill_placeholders",
 				"insert_image_after",
 				"insert_paragraph_after",
+				"reject_tracked_changes",
 				"replace_image",
 				"replace_text",
 				"set_paragraph_text",

@@ -508,7 +508,8 @@ guards the fixture. Edits store a new version under the source's name; the
 original is never touched. All of one assistant turn's writes to a file (or text
 artifact) are ONE version (ADR 0135): ask `utils/turnVersions.ts`
 (`versionWriteFor`), never decide "new version or update" elsewhere; messages
-carry `oneVersionPerTurn`, and older ones keep their versions.
+carry `oneVersionPerTurn`, and older ones keep their versions. Word edits are direct by default; `track_changes`
+(tracked changes by "Cerea assistant") only when the user asks for suggestions.
 
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 

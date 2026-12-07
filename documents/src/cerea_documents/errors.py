@@ -93,3 +93,10 @@ class Unauthorized(DocumentError):
 
 class ConfigError(Exception):
     """The service is misconfigured and refuses to start."""
+
+
+NO_TRACKING = (
+    "track_changes is only available for Word documents: Excel, PowerPoint and PDF files have no tracked changes that "
+    "other programs show and accept. Make the edit directly (without track_changes) and say what was changed, or "
+    "offer to put the proposal in a Word document."
+)

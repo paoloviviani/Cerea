@@ -19,6 +19,7 @@ from .pkg import (
     OD_REL,
     Pkg,
     add_media,
+    add_override,
     add_rel,
     count_refs,
     drop_orphans,
@@ -29,6 +30,9 @@ from .pkg import (
 from .xmlsafe import El
 
 FORMAT = "docx"
+ASSISTANT_AUTHOR = "Cerea assistant"
+COMMENTS_REL = OD_REL + "/comments"
+COMMENTS_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -38,7 +42,7 @@ PLACEHOLDER = r"\{\{\s*([^{}]+?)\s*\}\}"
 IMAGE_REL = OD_REL + "/image"
 EMU_PER_CM = 360000
 EDITABLE = re.compile(
-    r"^(word/(document|header\d*|footer\d*)\.xml|word/media/[^/]+|word/_rels/document\.xml\.rels|\[Content_Types\]\.xml)$"
+    r"^(word/(document|header\d*|footer\d*|comments)\.xml|word/media/[^/]+|word/_rels/document\.xml\.rels|\[Content_Types\]\.xml)$"
 )
 
 
@@ -344,8 +348,15 @@ class Session:
     def __init__(self, pkg: Pkg, track: bool, author: str, images: ImageSet) -> None:
         self.pkg, self.tr, self.author, self.images = pkg, track, author, images
         self.date = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        ids = [int(v) for part in _content_parts(pkg) for v in _attr_ids(pkg.tree(part)) if v.isdigit()]
+        ids = [
+            int(v)
+            for part in [*_content_parts(pkg), *_related(pkg, "comments")]
+            for v in _attr_ids(pkg.tree(part))
+            if v.isdigit()
+        ]
         self.n = max(ids or [0])
+        self.revisions = 0  # w:ins / w:del elements this request wrote
+        self.comments = 0  # comments this request added
         # ids refer to the document as it was before this request, whatever earlier operations did
         self._blocks: dict[str, El | None] = {}
         np_ = nt = 0
@@ -358,10 +369,15 @@ class Session:
                 self._blocks[f"t{nt}"] = el
         self.counts = (np_, nt)
 
-    def mk(self, tag: str) -> El:
+    def next_id(self) -> int:
         self.n += 1
+        return self.n
+
+    def mk(self, tag: str) -> El:
+        """A new revision element (w:ins or w:del) credited to the session's author."""
+        self.revisions += 1
         e = etree.Element(w(tag))
-        e.set(w("id"), str(self.n))
+        e.set(w("id"), str(self.next_id()))
         e.set(w("author"), self.author)
         e.set(w("date"), self.date)
         return e
@@ -465,7 +481,10 @@ def _split(r: El, k: int) -> El:
     return right
 
 
-def _apply(ctx: Session, seg: list[El], s: int, e: int, rep: str) -> None:
+def _isolate(seg: list[El], s: int, e: int) -> list[El]:
+    """Split the runs of `seg` (in place) so that the characters s..e are covered by whole runs; return those
+    runs. Both halves of a split run keep the original run properties."""
+
     def at(pos: int) -> tuple[int, int, int]:
         o = 0
         for i, r in enumerate(seg):
@@ -482,7 +501,30 @@ def _apply(ctx: Session, seg: list[El], s: int, e: int, rep: str) -> None:
     j, o, n = at(e - 1)
     if e < o + n:
         seg.insert(j + 1, _split(seg[j], e - o))
-    cov = seg[i : j + 1]
+    return seg[i : j + 1]
+
+
+def _insert_after_deletion(ctx: Session, d: El, new: El) -> None:
+    """Put the revision `new` right after the deletion `d`. A deletion inside someone else's insertion splits
+    that insertion in two, so the new insertion sits between the halves and not nested inside the old one."""
+    host = d.getparent()
+    if host is not None and host.tag == w("ins"):
+        tail = list(d.itersiblings())
+        if tail:
+            right = etree.Element(w("ins"))
+            for k, v in host.attrib.items():
+                right.set(k, v)
+            right.set(w("id"), str(ctx.next_id()))
+            for t in tail:
+                right.append(t)
+            host.addnext(right)
+        host.addnext(new)
+    else:
+        d.addnext(new)
+
+
+def _apply(ctx: Session, seg: list[El], s: int, e: int, rep: str) -> None:
+    cov = _isolate(seg, s, e)
     rpr = cov[0].find(RPR)  # the replacement takes the FIRST matched run's formatting, as Word does
     if ctx.tr:
         for r in cov:
@@ -490,7 +532,7 @@ def _apply(ctx: Session, seg: list[El], s: int, e: int, rep: str) -> None:
         if rep:
             ins = ctx.mk("ins")
             ins.append(_mk_run(rpr, rep))
-            parent(cov[-1]).addnext(ins)
+            _insert_after_deletion(ctx, parent(cov[-1]), ins)
     else:
         if rep:
             _set_rtext(cov[0], rep, True)
@@ -635,13 +677,30 @@ def _ppr(p: El) -> El:
     return ppr
 
 
-def _mark_inserted(ctx: Session, p: El) -> None:
-    """The new paragraph mark is itself a tracked insertion."""
+def _mark_paragraph(ctx: Session, p: El, kind: str) -> None:
+    """Record the paragraph mark as a tracked insertion (`ins`) or deletion (`del`). In the schema's order: the
+    paragraph's rPr sits before sectPr and pPrChange, and the revision comes first inside it."""
     ppr = _ppr(p)
     mark = ppr.find(RPR)
     if mark is None:
-        mark = etree.SubElement(ppr, RPR)
-    mark.append(ctx.mk("ins"))
+        mark = etree.Element(RPR)
+        after = next((c for c in ppr if c.tag in (w("sectPr"), w("pPrChange"))), None)
+        if after is not None:
+            after.addprevious(mark)
+        else:
+            ppr.append(mark)
+    rev = ctx.mk(kind)
+    # w:ins, w:del, w:moveFrom, w:moveTo lead the paragraph mark's properties, in that order
+    lead = [c for c in mark if c.tag in (w("ins"), w("del"), w("moveFrom"), w("moveTo"))]
+    if kind == "ins" or not lead:
+        mark.insert(0, rev)
+    else:
+        lead[-1].addnext(rev)
+
+
+def _mark_inserted(ctx: Session, p: El) -> None:
+    """The new paragraph mark is itself a tracked insertion."""
+    _mark_paragraph(ctx, p, "ins")
 
 
 def _new_paragraph(ctx: Session, anchor: El, style: str | None) -> tuple[El, El | None]:
@@ -720,10 +779,7 @@ def op_delete_paragraph(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
     if ctx.tr:
         for r in [r for r in p.iter(R) if _live(r, p)]:
             ctx.delete_run(r)
-        mark = _ppr(p).find(RPR)
-        if mark is None:
-            mark = etree.SubElement(_ppr(p), RPR)
-        mark.append(ctx.mk("del"))
+        _mark_paragraph(ctx, p, "del")
     else:
         parent(p).remove(p)
         ctx._blocks[bid] = None
@@ -759,12 +815,18 @@ def op_set_table_cell(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
     above = rows[row - 1].findall(TC) if row else []
     fb = _first_rpr(above[col]) if col < len(above) else None
     ps = tc.findall(P)
-    for extra in ps[1:]:
-        if ctx.tr:
+    if ctx.tr and len(ps) > 1:
+        # Tracked: every paragraph mark but the last is deleted, so accepting leaves one paragraph holding the new
+        # text (the last one, whose mark survives) and rejecting restores the cell as it was.
+        fb = _first_rpr(tc) or fb
+        for extra in ps[:-1]:
             _set_text(ctx, extra, "")
-        else:
+            _mark_paragraph(ctx, extra, "del")
+        _set_text(ctx, ps[-1], a["text"], fb)
+    else:
+        for extra in ps[1:]:
             tc.remove(extra)
-    _set_text(ctx, ps[0], a["text"], fb)
+        _set_text(ctx, ps[0], a["text"], fb)
     ctx.touch_main()
     return {"cell": f"{table} r{row} c{col}"}
 
@@ -898,6 +960,12 @@ def op_insert_image_after(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
 
 
 def op_replace_image(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
+    if ctx.tr:
+        raise PatchError(
+            "replace_image cannot be written as a tracked change (Word has no revision for swapping a picture in "
+            "place). Edit without track_changes, or insert the new picture with insert_image_after and delete the old "
+            "one's paragraph, both tracked."
+        )
     pkg = ctx.pkg
     img = ctx.images.get(a["image"])
     blips = _blips(pkg)
@@ -940,6 +1008,231 @@ def op_replace_image(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
     pkg.touch(main)
     dropped = _release_rids(ctx, {old})
     return {"image": a["image_id"], "part": media, "cropped": cropped, "removed_media": dropped}
+
+
+# ---- comments ---------------------------------------------------------------------------
+
+
+def _initials(author: str) -> str:
+    words = re.findall(r"[^\W\d_]+", author)
+    return ("".join(x[0] for x in words[:3]).upper() or author[:1].upper())[:8]
+
+
+def _comments_part(ctx: Session) -> tuple[str, El]:
+    """The comments part of the document, created (with its relationship and content type) when absent."""
+    pkg = ctx.pkg
+    existing = _related(pkg, "comments")
+    if existing:
+        return existing[0], pkg.tree(existing[0])
+    name = "word/comments.xml"
+    if pkg.has(name):
+        raise PatchError("internal error: word/comments.xml exists but the document does not point at it")
+    root = etree.Element(w("comments"), nsmap={"w": W_NS})
+    pkg.add_tree(name, root)
+    add_rel(pkg, _main(pkg), COMMENTS_REL, relative_target(_main(pkg), name))
+    add_override(pkg, name, COMMENTS_CT)
+    return name, root
+
+
+def _comment_element(ctx: Session, cid: int, text: str, with_styles: bool) -> El:
+    c = etree.Element(w("comment"))
+    c.set(w("id"), str(cid))
+    c.set(w("author"), ctx.author)
+    c.set(w("date"), ctx.date)
+    c.set(w("initials"), _initials(ctx.author))
+    for n, line in enumerate(text.split("\n")):
+        p = etree.SubElement(c, P)
+        if with_styles:
+            etree.SubElement(etree.SubElement(p, w("pPr")), w("pStyle")).set(w("val"), "CommentText")
+        if n == 0:
+            r0 = etree.SubElement(p, R)
+            if with_styles:
+                etree.SubElement(etree.SubElement(r0, RPR), w("rStyle")).set(w("val"), "CommentReference")
+            etree.SubElement(r0, w("annotationRef"))
+        if line:
+            t = etree.SubElement(etree.SubElement(p, R), T)
+            t.text = line
+            t.set(XML_SPACE, "preserve")
+    return c
+
+
+def op_add_comment(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
+    """A comment by the session's author on a paragraph, a stretch of text in it, or text in a table cell."""
+    cell = [a.get(k) for k in ("table", "row", "col")]
+    if a.get("paragraph") and any(v is not None for v in cell):
+        raise PatchError("give either `paragraph`, or `table` with `row` and `col`, not both")
+    if a.get("paragraph"):
+        paras = [ctx.paragraph(a["paragraph"])]
+        where = a["paragraph"]
+    elif all(v is not None for v in cell):
+        _t, _rows, tc = _cell(ctx, a["table"], a["row"], a["col"])
+        paras = tc.findall(P)
+        where = f"{a['table']} r{a['row']} c{a['col']}"
+    else:
+        raise PatchError("say where the comment goes: `paragraph` (p3), or `table`, `row` and `col` for a table cell")
+    find = a.get("find")
+    hit: tuple[list[El], int] | None = None
+    if find:
+        for p in paras:
+            for seg in _segments(p):
+                k = "".join(_rtext(r) for r in seg).find(find)
+                if k >= 0 and hit is None:
+                    hit = (seg, k)
+        if hit is None:
+            raise PatchError(
+                f"the text {find!r} is not in {where}; copy it exactly from the outline (it cannot cross a tab, "
+                "line break, field or image), or comment on the whole paragraph by leaving `find` out"
+            )
+    _name, croot = _comments_part(ctx)
+    cid = ctx.next_id()
+    styles = _styles(ctx.pkg)
+    croot.append(_comment_element(ctx, cid, a["text"], "CommentReference" in styles and "CommentText" in styles))
+    ctx.pkg.touch(_name)
+    cs, ce = etree.Element(w("commentRangeStart")), etree.Element(w("commentRangeEnd"))
+    cs.set(w("id"), str(cid))
+    ce.set(w("id"), str(cid))
+    ref = etree.Element(R)
+    if "CommentReference" in styles:
+        etree.SubElement(etree.SubElement(ref, RPR), w("rStyle")).set(w("val"), "CommentReference")
+    etree.SubElement(ref, w("commentReference")).set(w("id"), str(cid))
+    if hit is not None:
+        assert find
+        cov = _isolate(hit[0], hit[1], hit[1] + len(find))
+        cov[0].addprevious(cs)
+        cov[-1].addnext(ce)
+    else:
+        host = paras[0]
+        ppr = host.find(w("pPr"))
+        if ppr is not None:
+            ppr.addnext(cs)
+        else:
+            host.insert(0, cs)
+        host.append(ce)
+    ce.addnext(ref)
+    ctx.comments += 1
+    ctx.touch_main()
+    return {"comment": cid, "on": where, "text_covered": find or "the whole paragraph"}
+
+
+# ---- accepting and rejecting tracked changes -----------------------------------------------
+
+
+def _is_mark(el: El) -> bool:
+    """A revision on a paragraph mark (inside the paragraph's rPr) or on a table row (inside trPr)."""
+    pe = el.getparent()
+    if pe is None:
+        return False
+    if pe.tag == w("trPr"):
+        return True
+    grand = pe.getparent()
+    return pe.tag == RPR and grand is not None and grand.tag == w("pPr")
+
+
+def _unwrap(el: El) -> None:
+    pe = parent(el)
+    for c in list(el):
+        el.addprevious(c)
+    pe.remove(el)
+
+
+def _merge_into_next(ctx: Session, p: El) -> bool:
+    """Remove paragraph p's mark: what is left of its content joins the next paragraph, which keeps its own
+    properties (as in Word). False when there is no paragraph to join (the last of a cell, before a table)."""
+    nxt = p.getnext()
+    while nxt is not None and not isinstance(nxt.tag, str):
+        nxt = nxt.getnext()
+    if nxt is None or nxt.tag != P or p.find(f"{w('pPr')}/{w('sectPr')}") is not None:
+        return False
+    rest = [c for c in p if c.tag != w("pPr")]
+    npr = nxt.find(w("pPr"))
+    anchor = npr
+    for c in rest:
+        if anchor is None:
+            nxt.insert(0, c)
+        else:
+            anchor.addnext(c)
+        anchor = c
+    parent(p).remove(p)
+    for bid, el in list(ctx._blocks.items()):
+        if el is p:
+            ctx._blocks[bid] = None
+    return True
+
+
+def _resolve(ctx: Session, accept: bool, author: str) -> dict[str, Any]:
+    pkg = ctx.pkg
+    count = {"ins": 0, "del": 0}
+    authors: dict[str, int] = {}
+    rids: set[str] = set()
+    parts_changed: list[str] = []
+    for part in _content_parts(pkg):
+        root = pkg.tree(part)
+        revs = [e for e in root.iter(w("ins"), w("del")) if e.get(w("author")) is not None]
+        for e in revs:
+            authors[e.get(w("author")) or ""] = authors.get(e.get(w("author")) or "", 0) + 1
+        mine = [e for e in revs if e.get(w("author")) == author]
+        if not mine:
+            continue
+        parts_changed.append(part)
+        marks = [e for e in mine if _is_mark(e)]
+        content = [e for e in mine if not _is_mark(e)]
+        # content first, so a paragraph whose text is all removed is empty when its mark is dealt with
+        for e in content:
+            if e.getparent() is None:  # already removed with an enclosing element
+                continue
+            gone = (e.tag == w("del")) == accept  # accept a deletion or reject an insertion: the content goes
+            if gone:
+                rids |= {b.get(f"{{{OD_REL}}}embed") or "" for b in e.iter(f"{{{A_NS}}}blip")}
+                parent(e).remove(e)
+            else:
+                for t in e.iter(w("delText")):
+                    t.tag = T
+                _unwrap(e)
+            count[e.tag.rsplit("}", 1)[1]] += 1
+        for e in marks:
+            holder = parent(e)
+            kind = e.tag.rsplit("}", 1)[1]
+            count[kind] += 1
+            if holder.tag == w("trPr"):
+                tr = parent(holder)
+                if (kind == "del") == accept:
+                    # reject an inserted row, or accept a deleted one: the row goes
+                    rids |= {b.get(f"{{{OD_REL}}}embed") or "" for b in tr.iter(f"{{{A_NS}}}blip")}
+                    parent(tr).remove(tr)
+                else:
+                    holder.remove(e)
+                continue
+            p = parent(parent(holder))  # w:p > w:pPr > w:rPr > w:ins|w:del
+            removes_mark = (kind == "del") == accept  # accept a deletion or reject an insertion
+            holder.remove(e)
+            if len(holder) == 0:
+                parent(holder).remove(holder)
+            if removes_mark and not _merge_into_next(ctx, p):
+                pass  # nothing to join: the paragraph stays, with its mark settled
+    if not parts_changed:
+        raise PatchError(
+            f"there are no tracked changes by {author!r} to {'accept' if accept else 'reject'}; "
+            f"authors of tracked changes in this document: {sorted(authors) or 'none'}"
+        )
+    for part in parts_changed:
+        pkg.touch(part)
+    released = _release_rids(ctx, rids - {""})
+    return {
+        "resolved": count["ins"] + count["del"],
+        "insertions": count["ins"],
+        "deletions": count["del"],
+        "author": author,
+        "by_part": parts_changed,
+        "removed_media": released,
+    }
+
+
+def op_accept_tracked_changes(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
+    return _resolve(ctx, True, a.get("author") or ctx.author)
+
+
+def op_reject_tracked_changes(ctx: Session, a: dict[str, Any]) -> dict[str, Any]:
+    return _resolve(ctx, False, a.get("author") or ctx.author)
 
 
 OPS: dict[str, tuple[dict[str, Any], Callable[[Session, dict[str, Any]], dict[str, Any]]]] = {}
@@ -1021,6 +1314,28 @@ OPS.update(
             ),
             op_insert_image_after,
         ),
+        "add_comment": (
+            _schema(
+                {
+                    "paragraph": _PID,
+                    "table": _TID,
+                    "row": _IDX,
+                    "col": _IDX,
+                    "find": {"type": "string", "minLength": 1},
+                    "text": {"type": "string", "minLength": 1, "maxLength": 4000},
+                },
+                ["text"],
+            ),
+            op_add_comment,
+        ),
+        "accept_tracked_changes": (
+            _schema({"author": {"type": "string", "minLength": 1, "maxLength": 120}}, []),
+            op_accept_tracked_changes,
+        ),
+        "reject_tracked_changes": (
+            _schema({"author": {"type": "string", "minLength": 1, "maxLength": 120}}, []),
+            op_reject_tracked_changes,
+        ),
         "replace_image": (
             _schema(
                 {
@@ -1034,11 +1349,18 @@ OPS.update(
         ),
     }
 )
-DEFERRED = ["add_comment", "insert_chart"]
+DEFERRED = ["insert_chart"]
 
 
 def start(pkg: Pkg, track: bool, author: str, images: ImageSet) -> Session:
     return Session(pkg, track, author, images)
+
+
+def finish(ctx: Session) -> dict[str, Any]:
+    """What the request wrote, for the verify report: revisions (w:ins / w:del) and comments."""
+    if not ctx.revisions and not ctx.comments:
+        return {}
+    return {"written": {"author": ctx.author, "revisions": ctx.revisions, "comments": ctx.comments}}
 
 
 # ---- diff -----------------------------------------------------------------------------
@@ -1067,5 +1389,20 @@ def diff_text(a: Pkg, b: Pkg) -> list[str]:
 
 
 def summary(pkg: Pkg) -> dict[str, Any]:
-    root = pkg.tree(_main(pkg))
-    return {"tracked": {"ins": len(root.findall(".//" + w("ins"))), "del": len(root.findall(".//" + w("del")))}}
+    """Revisions and comments in the file as it is now (not only the ones this edit wrote)."""
+    ins = dels = 0
+    by_author: dict[str, int] = {}
+    for part in _content_parts(pkg):
+        for e in pkg.tree(part).iter(w("ins"), w("del")):
+            if e.tag == w("ins"):
+                ins += 1
+            else:
+                dels += 1
+            who = e.get(w("author")) or ""
+            by_author[who] = by_author.get(who, 0) + 1
+    cparts = _related(pkg, "comments")
+    return {
+        "tracked": {"ins": ins, "del": dels},
+        "tracked_by_author": by_author,
+        "comments": len(pkg.tree(cparts[0]).findall(w("comment"))) if cparts else 0,
+    }

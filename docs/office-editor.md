@@ -35,6 +35,15 @@ assistant still edits files as before). Administrators: [Setting up the Office e
   editor shows your version and says so. To go back to the assistant's version, open it in the version list and
   ask the assistant to restore it, or ask it to bring your change into its version.
 
+## Suggested changes and comments
+
+Ask the assistant for suggestions ("suggest changes to the second paragraph", "show me what you changed") and the
+new version of a Word file holds **tracked changes by "Cerea assistant"**, plus comments if you asked for
+them. In the editor, click a change to see who made it, and press the tick to accept it or the cross to reject
+it; the **Review changes** menus accept or reject all of them, and the comments are in the Comments panel on the
+left. Or tell the assistant "accept your changes" or "reject your changes". Without a request for suggestions the
+assistant edits the file directly. See [Word, Excel, PowerPoint and PDF files](office.md#suggested-edits-and-comments).
+
 ## Versions
 
 Every change to a file is a new version under the same name, and the file card lists them. The editor does not
