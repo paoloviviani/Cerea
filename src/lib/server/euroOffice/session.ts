@@ -18,7 +18,8 @@ export interface EditorSession {
 
 /**
  * What the editor shows around the page. Tried against the v9.3.8 build (docs/dev/euro-office.md):
- * `compactToolbar` folds the toolbar behind the tabs, `hideRulers` and `hideRightMenu` work, and
+ * `compactToolbar` folds the toolbar behind the tabs, `hideRulers` works, `layout.leftMenu` and
+ * `layout.rightMenu` (`mode: false`) take the side bars away where `hideRightMenu` alone did not, and
  * `toolbarNoTabs` has no effect in this build, so "compact" is the tabs in the header row with the
  * toolbar behind them. Reading (`mode: "view"`) is one header row whatever is asked.
  */
@@ -40,6 +41,8 @@ export function layoutCustomization(
 			toolbarHideFileName: true,
 			hideRulers: true,
 			hideRightMenu: true,
+			// `hideRightMenu` alone left both side bars in the v9.3.8 build; these two take them away.
+			layout: { leftMenu: { mode: false }, rightMenu: { mode: false } },
 		};
 	}
 	return { compactHeader: true, toolbarHideFileName: true, hideRightMenu: true };

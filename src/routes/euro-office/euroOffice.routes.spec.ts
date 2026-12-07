@@ -353,6 +353,7 @@ describe("session route (the page opening a file)", () => {
 			compactToolbar: true,
 			hideRulers: true,
 			hideRightMenu: true,
+			layout: { leftMenu: { mode: false }, rightMenu: { mode: false } },
 			autosave: true,
 			forcesave: true,
 		});
@@ -365,6 +366,7 @@ describe("session route (the page opening a file)", () => {
 			forcesave: true,
 		});
 		expect(full.compactToolbar).toBeUndefined();
+		expect(full.layout).toBeUndefined();
 		// The phone's editor keeps its own layout whatever the page says.
 		const phone = await custom({ mobile: true, layout: "full" });
 		expect(phone).toMatchObject({ compactHeader: true, hideRightMenu: true });

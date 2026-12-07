@@ -35,7 +35,8 @@ reopen, not a change: a view session closes with "nothing to save" and creates n
 route, `!editing`), so it never shows a stale version.
 
 Customization tried against the v9.3.8 build (a page signed locally with the shared secret, 520 px wide):
-`compactToolbar` folds the toolbar behind the tabs and `hideRulers` / `hideRightMenu` work; `toolbarNoTabs` has no
+`compactToolbar` folds the toolbar behind the tabs and `hideRulers` works; `hideRightMenu` alone left both side
+bars, `layout: { leftMenu: { mode: false }, rightMenu: { mode: false } }` takes them away; `toolbarNoTabs` has no
 effect (the tabs stay), so "compact" is the tabs in the header row with the toolbar behind them; the options change
 nothing in view mode, which is already one header row. All are Euro-Office options, none is a paid-only one.
 `features.*`, `leftMenu` and `statusBar` were not needed.
