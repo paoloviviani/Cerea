@@ -1637,6 +1637,7 @@
 	"chat.file_kind.text": "Text",
 	"chat.file_kind.word": "Word",
 	"chat.file_view.editor_changed_meanwhile": "The assistant changed this file while you were editing. Your changes are saved as a new version when you close it, and the assistant's version is kept.",
+	"chat.file_view.editor_kept_both": "This version has your changes, made while the assistant was editing the same file. The assistant's edit is kept in the version list.",
 	"chat.file_view.editor_read_only": "This is an older version, so it opens read-only. Go to the latest version to edit.",
 	"chat.file_view.editor_signed_out": "You are signed out. Your changes are saved when you close this file. Sign in again to keep working.",
 	"chat.file_view.editor_unavailable": "The editor is not available right now, so this is a preview.",

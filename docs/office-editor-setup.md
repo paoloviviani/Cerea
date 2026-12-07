@@ -43,13 +43,15 @@ docker compose up -d
 Interactively, `./configure` asks "Office editor" with the same three choices (off, bundled, existing).
 `./configure --office-editor off` removes the profile and all four settings.
 
-The server needs about three minutes to start (its health check waits 180 s). `docker compose ps` says
+The first start takes a minute or two (its health check allows up to 180 s). `docker compose ps` says
 `healthy` when it is ready. Then open a Word file from a chat of your own: the editor opens in the pane.
 
-**Resources.** Measured on the reference box with the pinned version: the image is 4.2 GB on disk, memory is
-about 1.3 GB at rest and with three documents open, CPU is idle most of the time and short peaks while a
-document loads; opening a file takes 2 to 3.5 s. The profile limits it to 3 GB and 2 CPUs
-(`EURO_OFFICE_MEM_LIMIT`, `EURO_OFFICE_CPUS`). Give the host at least 2 CPUs and 4 GB of free memory for it.
+**Resources.** Measured on the reference box with the pinned version (`v9.3.8`): the image is 4.2 GB on disk
+(4,207,334,113 bytes), memory is about 0.65 GiB right after it starts and has reached 1.3 GiB with three documents
+open, CPU is idle most of the time with short peaks while a document loads, and clicking a file to the editor
+being ready takes 0.9 to 2.0 s (1.6 s the first time after a restart). The profile limits it to 3 GB and 2 CPUs
+(`EURO_OFFICE_MEM_LIMIT`, `EURO_OFFICE_CPUS`). Give the host at least 2 CPUs and 4 GB of free memory for it. It is
+healthy about a minute after it starts on this box (the health check waits up to 180 s before it can fail).
 
 **Upgrading the server.** Change `EURO_OFFICE_IMAGE` in `.env` to another `vX.Y.Z` tag of
 `ghcr.io/euro-office/documentserver`, after reading its release notes, then `docker compose pull && docker compose up -d`.
@@ -60,7 +62,8 @@ losing them only loses an editing session that was still open.
 the proxy share it. Its own volumes; no capability beyond what its start-up needs, no privilege escalation, a
 process cap, memory and CPU limits. It can run neither with a read-only filesystem nor as a non-root user, which
 is why the network is the boundary. It is allowed private addresses (`ALLOW_PRIVATE_IP_ADDRESS`) because it
-calls the chat by its compose name, and nothing else is on that network.
+calls the chat by its compose name, and nothing else is on that network (`ALLOW_META_IP_ADDRESS` is not needed and
+is not set).
 
 ## Pointing Cerea at your own Euro-Office
 
@@ -107,7 +110,8 @@ off; it never stops Cerea starting. `./configure --check` reports the same.
    address it hands out is one Cerea and the browser can both follow.
 4. **Cerea's origin allowed.** The editor runs in a frame inside Cerea's page, and the page loads the editor
    script from the server. If the server is on another host than Cerea, it must allow Cerea's origin to frame
-   it (the `frame-ancestors` of its content security policy) and to call it from the page. Serving it on the
+   it (Euro-Office 9.3.8 sends no frame restriction by default; a proxy or a security policy you add may) and to call
+   it from the page. Serving it on the
    same address under a path, as the kit does, avoids both.
 5. **https.** When Cerea is served over https, the server must be too: browsers block an http editor in an
    https page. Cerea refuses that configuration and says so.

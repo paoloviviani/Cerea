@@ -357,6 +357,40 @@ describe("session route (the page opening a file)", () => {
 		expect(out.config.editorConfig.mode).toBe("view");
 	});
 
+	it("says when the version asked for is the user's own save made while the assistant was editing", async () => {
+		healthy();
+		const assistant = await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: sha, name: NAME },
+			messageId: "m1",
+		});
+		if (!assistant.ok) throw new Error("store failed");
+		const kept = await commitEditorSave({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			baseSha: sha,
+			sessionKey: documentKey(scope()),
+			bytes: makeOffice("docx", "the user's, typed meanwhile"),
+			reason: "closed",
+		});
+		if (kept.kind !== "stored") throw new Error("not stored");
+		const own = (await (await sessionCall(owner.locals, { sha256: kept.ref.sha256 })).json()) as {
+			keptBoth: boolean;
+		};
+		expect(own.keptBoth).toBe(true);
+		const plain = (await (
+			await sessionCall(owner.locals, { sha256: assistant.ref.sha256 })
+		).json()) as {
+			keptBoth: boolean;
+		};
+		expect(plain.keptBoth).toBe(false);
+	});
+
 	it("keeps another user, and a signed-out visitor, out", async () => {
 		healthy();
 		expect(await status(() => sessionCall(stranger.locals))).toBe(404);

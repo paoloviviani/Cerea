@@ -25,6 +25,7 @@ const opened: Opened[] = [];
 let sessions: Array<{ url: string; body: Record<string, unknown> }> = [];
 let sessionStatus = 200;
 let statusAnswer: "ok" | "signed-out" = "ok";
+let sessionKeptBoth = false;
 let destroyed = 0;
 
 const VERSION = {
@@ -40,6 +41,7 @@ beforeEach(() => {
 	sessions = [];
 	sessionStatus = 200;
 	statusAnswer = "ok";
+	sessionKeptBoth = false;
 	destroyed = 0;
 	state.data = { euroOfficeEnabled: true };
 	// The editor script is the server's: a stand-in `DocsAPI` that reports ready.
@@ -67,6 +69,7 @@ beforeEach(() => {
 								apiUrl: "http://office.test/api.js",
 								config: { document: { key: "k" }, editorConfig: { mode: "edit" }, type: "desktop" },
 								mode: "edit",
+								keptBoth: sessionKeptBoth,
 							})
 						)
 					: new Response("{}", { status: sessionStatus });
@@ -189,6 +192,17 @@ describe("FileArtifactView with an Office editor connected", () => {
 			.toBeVisible();
 		expect(destroyed).toBe(0);
 		expect(opened).toHaveLength(1);
+	});
+
+	it("says that the assistant's edit is kept when the version is the user's save made alongside it", async () => {
+		sessionKeptBoth = true;
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect.element(screen.getByTestId("office-editor-kept-both")).toBeVisible();
 	});
 
 	it("closes the editor when the pane goes away", async () => {

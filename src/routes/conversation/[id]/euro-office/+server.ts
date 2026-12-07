@@ -54,7 +54,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	// The version must be this conversation's own (a withheld or foreign file refuses here too).
 	const produced = await collections.codeExecutionOutputs.findOne(
 		{ conversationId, name, sha256, tool: { $ne: "mcp_app" } },
-		{ projection: { withheld: 1 } }
+		{ projection: { withheld: 1, supersededSha256: 1 } }
 	);
 	if (produced?.withheld) error(403, "This file is not available.");
 	if (!produced) await statFile(sha256, conversationId);
@@ -82,5 +82,11 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		},
 	});
 	if (!session) error(404, "Not available");
-	return json({ apiUrl: session.apiUrl, config: session.config, mode });
+	// A version made while the assistant was editing the same file (it leaves the assistant's behind).
+	return json({
+		apiUrl: session.apiUrl,
+		config: session.config,
+		mode,
+		keptBoth: Boolean(produced?.supersededSha256),
+	});
 };

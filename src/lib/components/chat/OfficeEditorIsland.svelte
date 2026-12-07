@@ -48,6 +48,8 @@
 	let phase = $state<"loading" | "ready" | "error">("loading");
 	// The assistant wrote a newer version while the user has unsaved changes in the editor.
 	let changedMeanwhile = $state(false);
+	// This version holds the user's changes made while the assistant was editing the same file.
+	let keptBoth = $state(false);
 	// The page lost its sign-in while the editor was open: editing and saving go on, the page cannot tell.
 	let signedOut = $state(false);
 	let gone = false;
@@ -83,7 +85,12 @@
 			}),
 		});
 		if (!res.ok) throw new Error(`session ${res.status}`);
-		const session = (await res.json()) as { apiUrl: string; config: Record<string, unknown> };
+		const session = (await res.json()) as {
+			apiUrl: string;
+			config: Record<string, unknown>;
+			keptBoth?: boolean;
+		};
+		keptBoth = session.keptBoth === true;
 		const DocsAPI = await loadEuroOfficeApi(session.apiUrl);
 		if (gone) return;
 		editor?.destroyEditor();
@@ -241,6 +248,14 @@
 			data-testid="office-editor-changed"
 		>
 			{m["chat.file_view.editor_changed_meanwhile"]()}
+		</div>
+	{:else if keptBoth && phase === "ready"}
+		<div
+			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			role="status"
+			data-testid="office-editor-kept-both"
+		>
+			{m["chat.file_view.editor_kept_both"]()}
 		</div>
 	{:else if signedOut}
 		<div

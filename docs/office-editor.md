@@ -28,7 +28,7 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 - **If you type while the assistant is editing.** You may type after the assistant has read the file and before
   it saves its change. Nothing is overwritten: when you close the file, your changes are saved as a new version,
   the newest one, that says which version it started from, and the assistant's version stays in the list. The
-  editor tells you this when it happens. To go back to the assistant's version, open it in the version list and
+  editor shows your version and says so. To go back to the assistant's version, open it in the version list and
   ask the assistant to restore it, or ask it to bring your change into its version.
 
 ## Versions
@@ -62,6 +62,9 @@ On a phone the editor is the phone editor, full screen in the side pane:
 
 ## When something goes wrong
 
+- **The assistant read the file just as you typed.** The editor sends what you typed to its server about a second
+  after you type it; if you ask the assistant in that second, it reads the file without your last words, and they
+  are kept as the newer version when you close the file (the case above).
 - **The editor is not available.** If it does not answer, the file opens as a preview with a line saying so.
   Your administrator can see why on the Services page. Nothing you saved is affected.
 - **You were signed out while editing.** Editing and saving go on: the editor keeps its own session. The pane
