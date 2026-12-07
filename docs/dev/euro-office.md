@@ -102,7 +102,7 @@ participant "Cerea assistant" and apply its edits live. Two parts:
 - **Cerea's client** (`participant.ts`): `ensureParticipant` joins the newest open session of the file
   (the live document records `sha` and `messageId` per session so the configuration can be rebuilt
   with the same document key), as user `cerea-assistant:<conversation>` / "Cerea assistant", fast
-  co-editing, plugin autostart, the editor loaded from the server's *internal* address. One start per
+  co-editing, plugin autostart, the editor loaded from the server's _internal_ address. One start per
   document however many calls ask. `applyOperations`, `readLiveContent`, `stopParticipant`.
 
 **Lifecycle.** Started on demand, never without an open editor session (no session, no participant:
