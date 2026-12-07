@@ -25,7 +25,7 @@ export interface EditorSession {
  */
 export function layoutCustomization(
 	layout: "compact" | "full" | "mobile"
-): Record<string, boolean> {
+): Record<string, unknown> {
 	if (layout === "full") {
 		return {
 			compactHeader: false,
