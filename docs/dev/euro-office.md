@@ -50,7 +50,38 @@ focus on the editor's hidden input (`TEXTAREA#area_id`, the thing that raises th
 outside Cerea does the same. Proven with a Pixel 7 profile and touch events in Chromium; real Android Chrome and iOS
 Safari were not available.
 
-## Versions: the rules (`commitEditorSave`)
+## Live documents and snapshots (ADR 0135, `liveDocument.ts`, `liveDocumentStore.ts`)
+
+An editable Office file has one **live document**: the working copy, a record in `liveDocuments` (one per
+conversation and name) with its bytes in the `codeOutputs` bucket. **Versions are snapshots**: the rows of
+`codeExecutionOutputs` as before (existing versions are snapshots; nothing was migrated). The editor opens,
+and the file route serves, the working copy whenever the version shown is the newest; older versions open
+read-only as themselves. The session's document key is the working copy's hash at open (`sessionSha` in the
+session route's answer, which the island passes back to the status route).
+
+A snapshot is taken on events only (rows carry `tool: "office_editor"`, `editorSession`, `snapshotLabel`):
+
+1. the user asks: the editor's Save (`forcesavetype` 1), or **Save a version** (`POST .../euro-office/snapshot`,
+   optional name; the editors are asked to save with `userdata: "snapshot"`, the name is read from
+   `liveDocuments.pendingSnapshot`; with no editor open the working copy is the snapshot);
+2. the last session closes with changes (status 2);
+3. **before the assistant's write**: when the working copy holds changes in no snapshot, they are snapshotted
+   ("Before the assistant's changes", `snapshotBeforeAssistant`) so the assistant's snapshot never contains
+   them and "undo the assistant's turn" is "restore the snapshot before it". All assistant writes to files go
+   through `storeAssistantDeliverable`; the write then becomes the working copy (the open editor reloads);
+4. before a restore (the restore is a write through the same function).
+
+Everything else only moves the working copy: the assistant's forced save before a read (`userdata:
+"assistant"`), the editor's timer, a form. The assistant reads the working copy when it is ahead of the newest
+snapshot (`readAheadForAssistant`, told once). Open sessions are **recorded** when opened for editing
+(`liveDocuments.sessions`, with the snapshot each started from) and asked by key; a key the server does not know
+is forgotten, as is a session that sends status 2 or 4. The one-version-per-turn rule for the assistant's own
+writes is `utils/turnVersions.ts` (PR #511); a user's editing never joins an assistant turn.
+
+Known limit: a session that was open on an older working copy and saves after the assistant wrote moves the
+working copy back to its content (the close still keeps both as snapshots, rule 3 below).
+
+## Snapshot rules (`commitEditorSave`)
 
 An **editing session** is one document key: `HMAC(chat, file name, hash of the version it was opened on)`,
 so two windows on the same version are one session (the editor's own co-editing) and a saved version gets a
