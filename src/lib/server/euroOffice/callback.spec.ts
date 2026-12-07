@@ -104,7 +104,11 @@ async function call(body: Record<string, unknown>, options: CallOptions = {}) {
 	});
 }
 
-const rows = () => collections.codeExecutionOutputs.find({ conversationId, name: NAME }).toArray();
+const rows = () =>
+	collections.codeExecutionOutputs
+		.find({ conversationId, name: NAME })
+		.sort({ version: 1, createdAt: 1 })
+		.toArray();
 const serves = (bytes: Buffer, init?: ResponseInit) => {
 	const spy = vi.fn(async () => new Response(new Uint8Array(bytes), init));
 	vi.stubGlobal("fetch", spy);
