@@ -13,7 +13,10 @@
 		"test": "node --test --test-concurrency=1 test/*.test.mjs"
 	},
 	"dependencies": {
-		"playwright-core": "1.65.2",
+		"playwright-core": "1.65.0",
 		"ws": "8.21.1"
+	},
+	"devDependencies": {
+		"fflate": "^0.8.2"
 	}
 }

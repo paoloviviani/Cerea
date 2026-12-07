@@ -131,6 +131,26 @@ Cerea needs the server's internal address. Nothing else. The server never needs 
 4. Reopen it, type something without closing, and ask the assistant to "read the file and quote the last
    sentence". It quotes it, and its answer says you edited the file.
 
+## The assistant editing live (optional: the `coeditor` profile)
+
+With the bundled editor, the assistant can apply its edits to a document you have open as it types,
+appearing in the editor as "Cerea assistant" (ADR 0135). This is a separate service, off by default.
+
+1. Add `coeditor` to the profiles in `.env` (`COMPOSE_PROFILES`), together with `euro-office`.
+2. Set `CHAT_COEDITOR_URL='http://coeditor:8791'` and `CHAT_COEDITOR_TOKEN` to a secret of at least 32
+   characters (`openssl rand -hex 32`), then `docker compose up -d`.
+
+**What it costs.** One participant is a headless Chromium: about **0.6 GB of memory** and about a tenth
+of a core while idle, for each document the assistant is editing at that moment. It starts when the assistant first
+edits a document you have open, leaves a minute after its last edit and as soon as you close the
+editor. `COEDITOR_MAX` (default 3) caps how many at once; a further document waits (the assistant edits
+the stored file instead). The container's limit defaults to 3.2 GB (`COEDITOR_MEM_LIMIT`) and 2 cores
+(`COEDITOR_CPUS`); allow 1 GB plus 0.7 GB per participant. Image: `cerea-coeditor` (about 2 GB).
+
+**What it can reach.** Only the editor and the chat, on the editor's internal network: no route to the
+internet, nothing published, a read-only filesystem. It holds the token and the configurations the
+chat signs; it never holds the editor's JWT secret, and it logs no document content.
+
 ## When it does not work
 
 | What you see                                                              | Cause                                                                                                                            | Fix                                                                                                                  |

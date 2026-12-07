@@ -12,7 +12,7 @@
 (function (global) {
 	var OPS = {
 		// --- Word ---
-		replace() {
+		replace: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
 			doc.SetTrackRevisions(!!Asc.scope.track);
@@ -35,7 +35,7 @@
 				doc.SetTrackRevisions(was);
 			}
 		},
-		insert_after() {
+		insert_after: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
 			doc.SetTrackRevisions(!!Asc.scope.track);
@@ -56,7 +56,7 @@
 				doc.SetTrackRevisions(was);
 			}
 		},
-		table_cell() {
+		table_cell: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
 			doc.SetTrackRevisions(!!Asc.scope.track);
@@ -88,7 +88,7 @@
 				doc.SetTrackRevisions(was);
 			}
 		},
-		comment() {
+		comment: function () {
 			try {
 				var doc = Api.GetDocument();
 				var found = doc.Search(Asc.scope.find);
@@ -99,7 +99,7 @@
 				return "ERR " + e;
 			}
 		},
-		read_word() {
+		read_word: function () {
 			try {
 				var doc = Api.GetDocument();
 				var out = [];
@@ -107,11 +107,28 @@
 				for (var i = 0; i < n; i++) {
 					var el = doc.GetElement(i);
 					var type = el.GetClassType();
-					out.push(
-						type === "paragraph"
-							? el.GetText()
-							: "[" + type + "] " + (el.GetText ? el.GetText() : "")
-					);
+					if (type === "paragraph") {
+						out.push(el.GetText());
+					} else if (type === "table") {
+						// A table reads as one line per row, cells separated by a tab.
+						var rows = el.GetRowsCount();
+						for (var r = 0; r < rows; r++) {
+							var row = el.GetRow(r);
+							var cells = [];
+							for (var c = 0; c < row.GetCellsCount(); c++) {
+								var content = row.GetCell(c).GetContent();
+								var parts = [];
+								for (var k = 0; k < content.GetElementsCount(); k++) {
+									var inner = content.GetElement(k);
+									if (inner.GetText) parts.push(inner.GetText().replace(/[\r\n]+$/, ""));
+								}
+								cells.push(parts.join(" "));
+							}
+							out.push("[table] " + cells.join("\t"));
+						}
+					} else {
+						out.push("[" + type + "]");
+					}
 				}
 				return out;
 			} catch (e) {
@@ -119,7 +136,7 @@
 			}
 		},
 		// --- Excel ---
-		set_cell() {
+		set_cell: function () {
 			try {
 				var sheet = Asc.scope.sheet ? Api.GetSheet(Asc.scope.sheet) : Api.GetActiveSheet();
 				if (!sheet) return 0;
@@ -129,7 +146,7 @@
 				return "ERR " + e;
 			}
 		},
-		read_cell() {
+		read_cell: function () {
 			try {
 				var sheet = Asc.scope.sheet ? Api.GetSheet(Asc.scope.sheet) : Api.GetActiveSheet();
 				if (!sheet) return null;
@@ -148,7 +165,7 @@
 			}
 		},
 		// --- PowerPoint ---
-		set_slide_text() {
+		set_slide_text: function () {
 			try {
 				var slide = Api.GetPresentation().GetSlideByIndex(Asc.scope.slide);
 				if (!slide) return 0;
@@ -163,7 +180,7 @@
 				return "ERR " + e;
 			}
 		},
-		read_slide() {
+		read_slide: function () {
 			try {
 				var pres = Api.GetPresentation();
 				var count = pres.GetSlidesCount();

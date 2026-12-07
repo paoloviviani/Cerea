@@ -46,5 +46,6 @@ desktop/dist/
 desktop/release/
 desktop/resources/
 
-# Vendored upstream plugin helper
-coeditor/src/plugin/plugins.js
+# The editor plugin: its functions are sent to the editor as source text (callCommand), so the
+# formatter must not rewrite them (method shorthand is not a function expression there).
+coeditor/src/plugin

@@ -81,6 +81,40 @@ writes is `utils/turnVersions.ts` (PR #511); a user's editing never joins an ass
 Known limit: a session that was open on an older working copy and saves after the assistant wrote moves the
 working copy back to its content (the close still keeps both as snapshots, rule 3 below).
 
+## The assistant as a participant (ADR 0135 §2, `coeditor/`, `participant.ts`)
+
+While a user has an editor open on a file, the assistant can join the same editing session as the
+participant "Cerea assistant" and apply its edits live. Two parts:
+
+- **The co-editor service** (`coeditor/`, image `cerea-coeditor`, kit profile `coeditor`): one
+  headless Chromium per participant (about 0.6 GB each), a plugin inside the editor, and a small HTTP API
+  behind a bearer token (`COEDITOR_TOKEN`): `GET /v1/info`, `POST /v1/participants` (join with a
+  signed configuration), `POST /v1/participants/:room/ops` (typed operations), `GET .../text` (live
+  content), `DELETE` (leave), `GET /health`. The operations are a fixed list (`src/ops.mjs`: `replace`,
+  `insert_after`, `table_cell`, `comment` for Word; `set_cell` for Excel; `set_slide_text` for PowerPoint),
+  each argument typed and bounded; the code that runs in the editor is static (`src/plugin/ops.js`),
+  never taken from a request. Replacement is Search, Delete, AddText (`SearchAndReplace` does nothing
+  with two participants). The service never holds the editor's JWT secret: Cerea signs the
+  configuration. It logs events, durations and counts, never a document's words.
+- **Cerea's client** (`participant.ts`): `ensureParticipant` joins the newest open session of the file
+  (the live document records `sha` and `messageId` per session so the configuration can be rebuilt
+  with the same document key), as user `cerea-assistant:<conversation>` / "Cerea assistant", fast
+  co-editing, plugin autostart, the editor loaded from the server's *internal* address. One start per
+  document however many calls ask. `applyOperations`, `readLiveContent`, `stopParticipant`.
+
+**Lifecycle.** Started on demand, never without an open editor session (no session, no participant:
+callers use the stored file). It leaves (1) when the user's last editor closes: the server's status 1
+report lists who is left, and when only assistant users remain `onEditorUsers` stops it, before the
+closing save (status 2 comes about 10 s after the last session leaves, so a participant that stayed
+would hold it); (2) after `COEDITOR_IDLE_SECONDS` (60) without a call; (3) when its browser dies. At
+most `COEDITOR_MAX` (3) at once; the next join is answered 429 (`busy`). The browser is limited to the
+editor's origin and the service's own loopback by the service, and the compose service has no route out
+(`editor` network, internal), a read-only root, no capabilities.
+
+Not wired yet (milestone 3): the document tools do not call the participant; today it is an API
+and a lifecycle. Run the service's tests with `cd coeditor && npm test` (a fake browser); the real
+editor is checked with `coeditor/test/real-editor.mjs` (see the PR).
+
 ## Snapshot rules (`commitEditorSave`)
 
 An **editing session** is one document key: `HMAC(chat, file name, hash of the version it was opened on)`,

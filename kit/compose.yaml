@@ -34,6 +34,8 @@ x-redaction-image: &redaction-image ${REDACTION_IMAGE:-${PYSTINO_REGISTRY:-ghcr.
 x-extractor-image: &extractor-image ${EXTRACTOR_IMAGE:-${REDACTION_IMAGE:-${PYSTINO_REGISTRY:-ghcr.io/paoloviviani}/pystino-redaction:${PYSTINO_VERSION:-0.37.0}-pattern}}
 x-cerea-image: &cerea-image ${CEREA_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea:${CEREA_VERSION:-0.77.0}}
 x-documents-image: &documents-image ${DOCUMENTS_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-documents:${CEREA_VERSION:-0.77.0}}
+# The assistant's participant in an open Office document (ADR 0135, coeditor/): the coeditor profile.
+x-coeditor-image: &coeditor-image ${COEDITOR_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-coeditor:${CEREA_VERSION:-0.77.0}}
 # The sandbox manager and its Docker socket proxy (ADR 0115): one small image, two commands.
 x-sandbox-image: &sandbox-image ${SANDBOX_IMAGE:-${CEREA_REGISTRY:-ghcr.io/paoloviviani}/cerea-sandbox:${CEREA_VERSION:-0.77.0}}
 # The image a sandbox runs: Python 3.13 with the scientific and office stack and the exec daemon
@@ -541,6 +543,10 @@ services:
       CHAT_EURO_OFFICE_JWT_SECRET: ${CHAT_EURO_OFFICE_JWT_SECRET:-}
       CHAT_EURO_OFFICE_INTERNAL_URL: ${CHAT_EURO_OFFICE_INTERNAL_URL:-}
       CHAT_EURO_OFFICE_CALLBACK_URL: ${CHAT_EURO_OFFICE_CALLBACK_URL:-}
+      # The assistant as a co-editor (coeditor profile, ADR 0135): where the chat reaches the service,
+      # and the secret it sends. Both empty = off; the chat then edits the stored file as before.
+      CHAT_COEDITOR_URL: ${CHAT_COEDITOR_URL:-}
+      CHAT_COEDITOR_TOKEN: ${CHAT_COEDITOR_TOKEN:-}
       CHAT_CODE_EXECUTION: ${CHAT_CODE_EXECUTION:-}
       CODE_PAUSED_WAIT_MS: ${CODE_PAUSED_WAIT_MS:-}
       CHAT_CODE_TOOL_ENABLED: ${CHAT_CODE_TOOL_ENABLED-true}
@@ -973,6 +979,51 @@ services:
       timeout: 5s
       retries: 5
       start_period: 180s
+
+  # --- profile: coeditor (the assistant as a participant in an open Office document) ---
+  #
+  # With the euro-office profile (ADR 0135). While a user has a Word, Excel or PowerPoint file open
+  # in the editor, the assistant's edits can land in the document live, as the participant "Cerea
+  # assistant": this service starts one headless Chromium per open document (on demand, at most
+  # COEDITOR_MAX at once), which joins the editing session with a configuration the chat signed
+  # (the service never holds the editor's secret) and applies a fixed set of typed operations.
+  # It leaves when idle (COEDITOR_IDLE_SECONDS) and when the user's last editor closes.
+  #   - only the `editor` network, which is `internal: true`: it reaches the editor and the chat and
+  #     nothing else (no route out, no published port); the browser inside is also limited to the
+  #     editor's origin by the service;
+  #   - read-only root filesystem, no capabilities, no privilege escalation, a process cap; Chromium
+  #     runs without its own sandbox (a container's default seccomp profile has no user namespaces),
+  #     inside this box;
+  #   - one participant is about 0.6 GB of memory and 10 % of a core while idle: size mem_limit
+  #     as 1 GB + 0.7 GB per COEDITOR_MAX (the defaults fit 3 participants);
+  #   - the shared secret is CHAT_COEDITOR_TOKEN (32+ characters): the service refuses to start without
+  #     it. Set CHAT_COEDITOR_URL=http://coeditor:8791 in .env beside it.
+  # Off without the profile: nothing else changes. docs/office-editor-setup.md says how to turn it on.
+
+  coeditor:
+    profiles: [coeditor]
+    image: *coeditor-image
+    pull_policy: ${COEDITOR_PULL_POLICY:-missing}
+    restart: unless-stopped
+    environment:
+      COEDITOR_TOKEN: ${CHAT_COEDITOR_TOKEN:-}
+      COEDITOR_MAX: ${COEDITOR_MAX:-3}
+      COEDITOR_IDLE_SECONDS: ${COEDITOR_IDLE_SECONDS:-60}
+      COEDITOR_NO_SANDBOX: "1"
+    networks: [editor]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    shm_size: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${COEDITOR_MEM_LIMIT:-3200m}
+    cpus: ${COEDITOR_CPUS:-2}
+    pids_limit: 2048
+    depends_on:
+      euro-office:
+        condition: service_started
+        required: false
 
   # --- profile: rustfs (an S3-compatible object store for the chat's files) ---
   #

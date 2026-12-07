@@ -53,8 +53,9 @@ class EditorBox(unittest.TestCase):
         self.assertRegex(EDITOR, r"networks: \[editor\]")
         declared = COMPOSE.split("\nnetworks:\n", 1)[1]
         self.assertIn("\n  editor:\n    internal: true\n", "\n" + declared)
-        # The chat (to call it and be called), the proxy (to serve it to browsers) and itself.
-        self.assertEqual(members("editor"), ["chat", "euro-office", "proxy"])
+        # The chat (to call it and be called), the proxy (to serve it to browsers), itself, and the
+        # assistant's participant (coeditor profile), which reaches the editor and the chat only.
+        self.assertEqual(members("editor"), ["chat", "coeditor", "euro-office", "proxy"])
 
     def test_it_publishes_nothing_and_never_touches_the_host(self):
         for key in ("ports:", "expose:", "volumes_from", "network_mode", "extra_hosts", "privileged"):
@@ -149,3 +150,38 @@ class EditorDocumented(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+COEDITOR = service("coeditor")
+
+
+class CoeditorBox(unittest.TestCase):
+    """The assistant's participant (ADR 0135): a browser that opens documents, so it stays boxed in."""
+
+    def test_it_is_off_unless_its_profile_is_on(self):
+        self.assertRegex(COEDITOR, r"profiles: \[coeditor\]")
+        self.assertIn("image: *coeditor-image", COEDITOR)
+        line = re.search(r"^x-coeditor-image: .*$", COMPOSE, re.MULTILINE).group(0)
+        self.assertIn("/cerea-coeditor:${CEREA_VERSION:-", line)
+
+    def test_it_has_no_route_out_and_publishes_nothing(self):
+        self.assertRegex(COEDITOR, r"networks: \[editor\]")
+        for key in ("ports:", "expose:", "volumes_from", "network_mode", "extra_hosts", "privileged", "docker.sock", "volumes:"):
+            self.assertNotIn(key, COEDITOR, key)
+
+    def test_it_is_confined_and_limited(self):
+        for needle in ("cap_drop: [ALL]", "no-new-privileges:true", "pids_limit:", "read_only: true", "mem_limit:", "cpus:"):
+            self.assertIn(needle, COEDITOR)
+        self.assertNotIn("cap_add", COEDITOR)
+
+    def test_the_secret_comes_from_the_environment_and_the_chat_is_told_where_it_is(self):
+        self.assertIn("COEDITOR_TOKEN: ${CHAT_COEDITOR_TOKEN:-}", COEDITOR)
+        chat = service("chat")
+        self.assertIn("CHAT_COEDITOR_URL: ${CHAT_COEDITOR_URL:-}", chat)
+        self.assertIn("CHAT_COEDITOR_TOKEN: ${CHAT_COEDITOR_TOKEN:-}", chat)
+        # The editor's own secret is never given to the service.
+        self.assertNotIn("JWT_SECRET", COEDITOR)
+
+    def test_the_example_says_how_to_turn_it_on_and_what_it_costs(self):
+        for needle in ("CHAT_COEDITOR_URL", "CHAT_COEDITOR_TOKEN", "COEDITOR_MAX", "0.6 GB"):
+            self.assertIn(needle, EXAMPLE)
