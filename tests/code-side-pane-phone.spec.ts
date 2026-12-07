@@ -20,16 +20,29 @@ import type { Db } from "mongodb";
 
 const PHONE = devices["Pixel 7"];
 
-/** Turns the page into the phone: its size and pixel ratio, mobile layout, touch. */
+/**
+ * Turns the page into the phone: its size and pixel ratio, mobile layout, touch.
+ *
+ * A CDP metrics override belongs to the page's current document: a navigation that swaps the renderer
+ * (the sign-in redirect a stale session takes, for one) drops it, and the pane then renders as the
+ * desktop's side panel (role "complementary") instead of the phone's dialog. The CI failure of the
+ * changes test (backlog C268) shows exactly that: an "Agent changes" aside at 1280 px. So the override
+ * is applied again after every load, and the call waits until the page really is that wide.
+ */
 async function becomePhone(page: Page) {
 	const cdp = await page.context().newCDPSession(page);
-	await cdp.send("Emulation.setDeviceMetricsOverride", {
-		width: PHONE.viewport.width,
-		height: PHONE.viewport.height,
-		deviceScaleFactor: PHONE.deviceScaleFactor ?? 1,
-		mobile: true,
-	});
-	await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+	const apply = async () => {
+		await cdp.send("Emulation.setDeviceMetricsOverride", {
+			width: PHONE.viewport.width,
+			height: PHONE.viewport.height,
+			deviceScaleFactor: PHONE.deviceScaleFactor ?? 1,
+			mobile: true,
+		});
+		await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+	};
+	await apply();
+	page.on("load", () => void apply().catch(() => undefined));
+	await expect.poll(() => page.evaluate(() => innerWidth)).toBe(PHONE.viewport.width);
 }
 
 /** How many history entries the pane holds right now. */
