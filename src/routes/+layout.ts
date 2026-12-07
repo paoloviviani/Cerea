@@ -133,6 +133,7 @@ export const load = async ({ fetch, url, data }) => {
 		fileRetentionDays: data.fileRetentionDays,
 		officePreviewEnabled: data.officePreviewEnabled,
 		euroOfficeEnabled: data.euroOfficeEnabled,
+		cryptpadEnabled: data.cryptpadEnabled,
 		localConnectorsEnabled: data.localConnectorsEnabled,
 		localConnectorsDenied: data.localConnectorsDenied,
 		browserUseEnabled: data.browserUseEnabled,

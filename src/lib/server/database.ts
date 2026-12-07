@@ -43,6 +43,7 @@ import type { ErasureRecord } from "$lib/types/Erasure";
 import type { Semaphore } from "$lib/types/Semaphore";
 import type { CodeExecutionOutput } from "$lib/types/CodeExecutionOutput";
 import type { CodeRunFiles } from "$lib/types/CodeRunFiles";
+import type { CryptpadWorkingCopy } from "$lib/types/CryptpadWorkingCopy";
 import type { WebFetchCacheEntry } from "$lib/types/WebFetchCache";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { mongoMemoryVersion } from "./mongoMemoryVersion";
@@ -363,6 +364,8 @@ export class Database {
 		// Which message a code block's or an artifact cell's stored files belong
 		// to (see CodeRunFiles.ts); the bytes stay in `codeOutputs`.
 		const codeRunFiles = db.collection<CodeRunFiles>("codeRunFiles");
+		// The latest autosave of an Office file open in CryptPad (see CryptpadWorkingCopy.ts).
+		const cryptpadWorkingCopies = db.collection<CryptpadWorkingCopy>("cryptpadWorkingCopies");
 		// Text web_fetch extracted, per conversation (see WebFetchCache.ts).
 		const webFetchCache = db.collection<WebFetchCacheEntry>("webFetchCache");
 
@@ -428,6 +431,7 @@ export class Database {
 			blobStore,
 			codeExecutionOutputs,
 			codeRunFiles,
+			cryptpadWorkingCopies,
 			webFetchCache,
 			migrationResults,
 			semaphores,
@@ -491,6 +495,7 @@ export class Database {
 			config,
 			codeExecutionOutputs,
 			codeRunFiles,
+			cryptpadWorkingCopies,
 			webFetchCache,
 			blobStore,
 			erasures,
@@ -1104,6 +1109,14 @@ export class Database {
 			.catch((e) => logger.error(e, "Error creating index for codeRunFiles"));
 		// The same retention as the bytes they name, swept with them.
 		void replaceTtlIndex(codeRunFiles, "codeRunFiles");
+
+		// One working copy per conversation and file name; expires 30 days after its last autosave.
+		cryptpadWorkingCopies
+			.createIndex({ conversationId: 1, name: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for cryptpadWorkingCopies"));
+		cryptpadWorkingCopies
+			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 30 * 24 * 3600 })
+			.catch((e) => logger.error(e, "Error creating index for cryptpadWorkingCopies TTL"));
 
 		// One entry per conversation, owner and URL; the TTL index expires each at
 		// its own `expiresAt` (written from CHAT_WEBFETCH_CACHE_DAYS).

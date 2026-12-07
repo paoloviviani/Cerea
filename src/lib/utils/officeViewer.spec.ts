@@ -43,4 +43,33 @@ describe("chooseOfficeViewer", () => {
 		expect(chooseOfficeViewer({ ...base, forced: "preview" })).toBe("preview");
 		expect(chooseOfficeViewer({ ...base, forced: "docx-editor" })).toBe("docx-editor");
 	});
+
+	describe("CryptPad", () => {
+		it("is the first choice for the newest version of the owner's own Office file", () => {
+			for (const name of ["a.docx", "a.xlsx", "a.pptx"]) {
+				expect(chooseOfficeViewer({ ...base, cryptpad: true, name })).toBe("cryptpad");
+			}
+		});
+
+		it("leaves older versions, shared links and other types to the next viewer", () => {
+			expect(chooseOfficeViewer({ ...base, cryptpad: true, editable: false })).toBe("euro-office");
+			expect(chooseOfficeViewer({ ...base, cryptpad: true, ownFile: false, editable: false })).toBe(
+				"preview"
+			);
+			expect(chooseOfficeViewer({ ...base, cryptpad: true, name: "a.pdf" })).toBe("preview");
+		});
+
+		it("falls back to Euro-Office when it failed, and honours ?viewer=", () => {
+			const failed = new Set<OfficeViewer>(["cryptpad"]);
+			expect(chooseOfficeViewer({ ...base, cryptpad: true, failed })).toBe("euro-office");
+			expect(chooseOfficeViewer({ ...base, cryptpad: true, forced: "euro-office" })).toBe(
+				"euro-office"
+			);
+		});
+
+		it("changes nothing when it is not connected", () => {
+			expect(chooseOfficeViewer({ ...base, cryptpad: false })).toBe("euro-office");
+			expect(chooseOfficeViewer({ ...base })).toBe("euro-office");
+		});
+	});
 });

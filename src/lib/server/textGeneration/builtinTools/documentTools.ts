@@ -37,6 +37,8 @@ import {
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
+import { isCryptpadEnabled } from "$lib/server/cryptpad/config";
+import { commitWorkingCopy } from "$lib/server/cryptpad/store";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
 export const DOC_READ_TOOL_NAME = "doc_read";
@@ -441,6 +443,11 @@ async function loadDocument(
 	if (!version.ok) return version;
 	// A user with the file open in the editor: have it saved first, so the tool sees their edits.
 	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
+	// CryptPad keeps the user's latest autosave as a working copy; it becomes the newest version now,
+	// so the tool reads (and edits on top of) what the user last typed.
+	if (isCryptpadEnabled()) {
+		await commitWorkingCopy(ctx.conversationId, bareName(reference)).catch(() => undefined);
+	}
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,

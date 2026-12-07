@@ -190,6 +190,8 @@ type ExtraConfigKeys =
 	| "CHAT_DOCUMENTS_SECRET"
 	/** Where browsers reach a Euro-Office Document Server; with the secret, Word, Excel and PowerPoint files open in its editor. */
 	| "CHAT_EURO_OFFICE_URL"
+	/** Where browsers reach a CryptPad instance (main origin); with a key secret, Word, Excel and PowerPoint files open in its editors. */
+	| "CHAT_CRYPTPAD_URL"
 	/** Where Cerea itself reaches the server, when that is not the public URL. */
 	| "CHAT_EURO_OFFICE_INTERNAL_URL"
 	/** Where the server reaches Cerea (base path included); the public origin when empty. */

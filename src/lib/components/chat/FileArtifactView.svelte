@@ -17,6 +17,7 @@
 	import CarbonDownload from "~icons/carbon/download";
 	import DocxEditIsland from "./DocxEditIsland.svelte";
 	import EuroOfficeIsland from "./EuroOfficeIsland.svelte";
+	import CryptPadIsland from "./CryptPadIsland.svelte";
 	import { chooseOfficeViewer, type OfficeViewer } from "$lib/utils/officeViewer";
 	import { docxEdit } from "$lib/stores/docxEdit.svelte";
 	import Modal from "$lib/components/Modal.svelte";
@@ -64,6 +65,8 @@
 	let editorFailed = $state<string | null>(null);
 	// Same, for the connected Euro-Office editor.
 	let euroFailed = $state<string | null>(null);
+	// Same, for the connected CryptPad editor.
+	let cryptpadFailed = $state<string | null>(null);
 	// The bytes the editor opens, with the version they belong to (never a stale one).
 	let editBytes = $state<{ sha: string; bytes: Uint8Array } | null>(null);
 
@@ -87,12 +90,14 @@
 	const viewer = $derived(
 		chooseOfficeViewer({
 			name: version.name,
+			cryptpad: page.data?.cryptpadEnabled === true,
 			euroOffice: page.data?.euroOfficeEnabled === true,
 			ownFile: ownFile && !!conversationId,
 			editable,
 			stored: downloadUrl !== undefined,
 			withinInPageLimit: version.size <= FILE_PREVIEW_MAX_BYTES,
 			failed: new Set<OfficeViewer>([
+				...(cryptpadFailed === version.sha256 ? (["cryptpad"] as const) : []),
 				...(euroFailed === version.sha256 ? (["euro-office"] as const) : []),
 				...(editorFailed === version.sha256 ? (["docx-editor"] as const) : []),
 			]),
@@ -104,6 +109,7 @@
 		})
 	);
 	const useEditor = $derived(viewer === "docx-editor");
+	const useCryptpad = $derived(viewer === "cryptpad");
 	const useEuroOffice = $derived(viewer === "euro-office");
 	const baseName = $derived(fileBaseName(version.name));
 
@@ -149,7 +155,7 @@
 		const { kind: selected, fallback } = plan;
 		const ext = fileExtensionOf(name);
 		const here = available;
-		if (useEditor || useEuroOffice) {
+		if (useEditor || useEuroOffice || useCryptpad) {
 			// The editor reads the bytes itself (below); no preview to make.
 			status = "idle";
 			payload = null;
@@ -310,7 +316,16 @@
 </script>
 
 <div class="flex h-full flex-col" data-testid="file-artifact-view" data-kind={kind}>
-	{#if useEuroOffice && conversationId}
+	{#if useCryptpad && conversationId}
+		<CryptPadIsland
+			{conversationId}
+			name={version.name}
+			sha256={version.sha256}
+			messageId={version.messageId}
+			{editable}
+			onfail={() => (cryptpadFailed = version.sha256)}
+		/>
+	{:else if useEuroOffice && conversationId}
 		<EuroOfficeIsland
 			{conversationId}
 			name={version.name}

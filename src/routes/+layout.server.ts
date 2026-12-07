@@ -11,6 +11,7 @@
  * the link and nothing else — the panel's own gate still decides.
  */
 import { isEuroOfficeEnabled } from "$lib/server/euroOffice/config";
+import { isCryptpadEnabled } from "$lib/server/cryptpad/config";
 import { callerIdentity } from "$lib/server/admin";
 import {
 	byokAllowedFor,
@@ -105,5 +106,6 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		officePreviewEnabled: isGotenbergEnabled(),
 		// A Euro-Office Document Server is connected: Word, Excel and PowerPoint files open in its editor.
 		euroOfficeEnabled: isEuroOfficeEnabled(),
+		cryptpadEnabled: isCryptpadEnabled(),
 	};
 };
