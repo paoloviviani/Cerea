@@ -86,6 +86,10 @@
 	// The assistant has the file for its turn (ADR 0135, turn-based editing): the editor is in reading
 	// until it is done, then reopens for editing if the user was editing.
 	let assistantWorking = $state(false);
+	// Typing that reached the server after the assistant had the file is kept as a version of its own: say so once.
+	let typingKept = $state(false);
+	const sideSeen = new Set<string>();
+	let sideStarted = false;
 	let resumeEditing = false;
 	// Versions already handed to the panel (the poll answers with them again until the editor closes).
 	const listedKeys = new Set<string>();
@@ -212,6 +216,7 @@
 			const body = (await res.json()) as {
 				shownOwn: boolean;
 				assistantWorking?: boolean;
+				sideKept?: string[];
 				update: ListedVersion | null;
 				/** Every version of this session the panel may not list yet, oldest first. */
 				updates?: ListedVersion[];
@@ -231,6 +236,14 @@
 					files: listed.files,
 				});
 			}
+			// The user's last typing arrived after the assistant had the file: kept as a version of its own.
+			for (const sha of body.sideKept ?? []) {
+				if (!sideSeen.has(sha)) {
+					sideSeen.add(sha);
+					if (sideStarted) typingKept = true;
+				}
+			}
+			sideStarted = true;
 			// The assistant took the file, or gave it back: the editor changes with it.
 			if ((body.assistantWorking === true) !== assistantWorking) {
 				await turnChanged(body.assistantWorking === true);
@@ -499,6 +512,18 @@
 			<span class="size-2 flex-none animate-pulse rounded-full bg-blue-600" aria-hidden="true"
 			></span>
 			{m["chat.file_view.editor_assistant_working"]()}
+		</div>
+	{/if}
+	{#if typingKept}
+		<div
+			class="flex flex-none items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+			role="status"
+			data-testid="office-editor-typing-kept"
+		>
+			{m["chat.file_view.editor_typing_kept"]()}
+			<button type="button" class="btn px-1.5" onclick={() => (typingKept = false)}>
+				{m["chat.file_view.editor_typing_kept_dismiss"]()}
+			</button>
 		</div>
 	{/if}
 	{#if changedMeanwhile}

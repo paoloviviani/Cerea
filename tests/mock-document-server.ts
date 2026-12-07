@@ -115,6 +115,8 @@ const API_JS = `(function () {
 	};
 })();`;
 
+let closeGraceMs = 1500;
+
 export function createMockDocumentServer(): { server: Server } {
 	let healthy = false;
 	const sessions = new Map<string, Session>();
@@ -178,7 +180,14 @@ export function createMockDocumentServer(): { server: Server } {
 					healthy = body.value === true;
 					return send(200, { healthy });
 				}
+				// How long after its last editor left the server reports a document's close (the real one:
+				// about ten seconds), so a spec can have the close arrive after the assistant has the file.
+				if (url === "/__control/close-grace") {
+					closeGraceMs = Number(body.ms) || 1500;
+					return send(200, { closeGraceMs });
+				}
 				if (url === "/__control/reset") {
+					closeGraceMs = 1500;
 					healthy = false;
 					sessions.clear();
 					events.length = 0;
@@ -279,7 +288,7 @@ export function createMockDocumentServer(): { server: Server } {
 							{ status: session.text ? 2 : 4 },
 							session.text ? docxWith(session.text) : null
 						).catch(() => undefined);
-					}, 1500);
+					}, closeGraceMs);
 					return send(200, { ok: true });
 				}
 				if (url === "/command") {

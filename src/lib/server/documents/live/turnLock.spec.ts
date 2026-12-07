@@ -34,8 +34,8 @@ import {
 } from "./liveDocument";
 import {
 	lockActive,
-	lockedSession,
-	lockedSessionMayWrite,
+	lockedSaveRule,
+	forgetLockedKey,
 	lockForAssistantTurn,
 	releaseTurnLock,
 	timing,
@@ -385,26 +385,21 @@ describe("versions in a locked turn", () => {
 });
 
 describe("saves from an editor the lock closed", () => {
-	it("tells locked sessions apart", async () => {
+	it("tells locked sessions apart, and what their saves may do", async () => {
 		const f = await fixture();
 		f.editorCloses();
 		await lockForAssistantTurn({ conversationId: f.conversationId, messageId: "turn-1" }, NAME);
-		const live = await getLive(f.conversationId, NAME);
-		expect(lockedSession(live, f.sessionKey)).toBe(true);
-		expect(lockedSession(live, "another-key")).toBe(false);
-		expect(lockedSession(null, f.sessionKey)).toBe(false);
-		// Until the assistant changes the working copy, the session may still write it.
-		expect(lockedSessionMayWrite(live, f.sessionKey)).toBe(true);
-		await storeAssistantDeliverable({
-			conversationId: f.conversationId,
-			name: NAME,
-			mime: "application/octet-stream",
-			bytes: makeOffice("docx", "assistant"),
-			tool: "doc_edit",
-			derivedFrom: { sha256: f.baseSha, name: NAME },
-			messageId: "turn-1",
-		});
-		expect(lockedSessionMayWrite(await getLive(f.conversationId, NAME), f.sessionKey)).toBe(false);
+		const armed = await getLive(f.conversationId, NAME);
+		expect(lockedSaveRule(armed, f.sessionKey)).toBe("late");
+		expect(lockedSaveRule(armed, "another-key")).toBe("none");
+		expect(lockedSaveRule(null, f.sessionKey)).toBe("none");
+		// The lock is remembered after the turn: the editor's close comes seconds later.
+		await releaseTurnLock(f.conversationId, "turn-1");
+		const released = await getLive(f.conversationId, NAME);
+		expect(released?.lockedKeys).toEqual([f.sessionKey]);
+		expect(lockedSaveRule(released, f.sessionKey)).toBe("late");
+		await forgetLockedKey(f.conversationId, NAME, f.sessionKey);
+		expect(lockedSaveRule(await getLive(f.conversationId, NAME), f.sessionKey)).toBe("none");
 	});
 
 	it("while the lock is still settling, the editors' saves still move the working copy", async () => {
@@ -422,8 +417,6 @@ describe("saves from an editor the lock closed", () => {
 				},
 			}
 		);
-		const live = await getLive(f.conversationId, NAME);
-		await f.editor("typed while settling", "working");
-		expect(lockedSessionMayWrite(live, f.sessionKey)).toBe(true);
+		expect(lockedSaveRule(await getLive(f.conversationId, NAME), f.sessionKey)).toBe("settling");
 	});
 });

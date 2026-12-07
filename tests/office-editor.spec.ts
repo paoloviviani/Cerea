@@ -351,6 +351,7 @@ test("the user and the assistant take turns: the editor goes to reading with a n
 		)
 	);
 
+	await control(request, "close-grace", { ms: 12_000 });
 	await mockOpenAI.setDefaultScenario(slowEdit);
 	await page.getByPlaceholder("Ask anything").fill("change Acme to Beta in hello.docx");
 	await page.getByRole("button", { name: "Send message" }).click();
@@ -363,6 +364,18 @@ test("the user and the assistant take turns: the editor goes to reading with a n
 		timeout: 30_000,
 	});
 	await expect(panel(page).getByTestId("office-editor-edit")).toBeDisabled();
+
+	// The unsent tail of continuous typing reaches the server only after the assistant has the file
+	// (the lock is armed): add some to the old editor's document, which the server reports when it closes.
+	const liveOf = () =>
+		db
+			.collection("liveDocuments")
+			.findOne({ conversationId: new ObjectId(seeded.conversationId), name: NAME });
+	await expect.poll(async () => (await liveOf())?.turnLock?.sha, { timeout: 60_000 }).toBeTruthy();
+	const lockedKey = (await liveOf())?.lockedKeys?.[0];
+	await request.post(`${MOCK_DS_ORIGIN}/__editor/type`, {
+		data: { key: lockedKey, text: " and a last unsent tail" },
+	});
 
 	// The turn ends: the note goes, and the editor is open for editing on the assistant's version.
 	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
@@ -398,11 +411,21 @@ test("the user and the assistant take turns: the editor goes to reading with a n
 	);
 
 	// One version for the turn, and the user's words kept before it, as a version of their own.
+	// The tail arrives when the old editor's document closes: a side version, listed after the
+	// assistant's, which stays the current version and the working copy.
 	await expect
-		.poll(async () => (await rowsOf(db, seeded)).map((r) => r.tool), { timeout: 30_000 })
-		.toEqual(["doc_create", "office_editor", "doc_edit"]);
+		.poll(async () => (await rowsOf(db, seeded)).map((r) => r.tool), { timeout: 60_000 })
+		.toEqual(["doc_create", "office_editor", "doc_edit", "office_editor"]);
 	const rows = await rowsOf(db, seeded);
 	expect(rows[1].summary).toBe("Before the assistant's changes");
+	expect(rows[3]).toMatchObject({ sideVersion: true, snapshotLabel: "Your unsaved typing, kept" });
+	await expect(panel(page).getByTestId("office-editor-typing-kept")).toBeVisible({
+		timeout: 30_000,
+	});
+	const liveAfter = await db
+		.collection("liveDocuments")
+		.findOne({ conversationId: new ObjectId(seeded.conversationId), name: NAME });
+	expect(liveAfter?.workingSha).toBe(rows[2].sha256);
 	// The assistant's next round was told plainly what the user did.
 	const requests = await mockOpenAI.requests();
 	expect(

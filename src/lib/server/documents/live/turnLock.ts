@@ -150,6 +150,8 @@ async function takeLock(
 					lockedAt: new Date(now),
 					leaseUntil: new Date(now + timing.leaseMs),
 				},
+				// Kept after the turn: the editors' closing saves come seconds later (callback.ts).
+				lockedKeys: [...new Set([...(open.lockedKeys ?? []), ...keys])].slice(-10),
 			},
 		}
 	);
@@ -222,20 +224,32 @@ export async function releaseTurnLock(
 }
 
 /**
- * Whether a save from an editing session that was open when the file was locked may move the working
- * copy: only while the assistant has not changed it since it took the file. After that the save is
- * kept as a version of its own (the ordinary conflict rule), never over the assistant's work.
+ * What a save from an editing session means to the turn lock. `settling`: the lock is taken but
+ * not armed, the editor is still saying its last words (they move the working copy). `late`: the
+ * lock is armed or already released, and the editor was one the lock closed: nothing it says may
+ * become the working copy any more (the assistant read, or wrote, from the working copy as it was).
+ * `none`: not a locked session.
  */
-export function lockedSessionMayWrite(live: LiveDocument | null, sessionKey: string): boolean {
-	const lock = live?.turnLock;
-	if (!live || !lock || !lock.keys.includes(sessionKey)) return true;
-	// While the lock is still settling the user's editors may still say their last words.
-	return !lock.sha || live.workingSha === lock.sha;
+export function lockedSaveRule(
+	live: LiveDocument | null,
+	sessionKey: string
+): "none" | "settling" | "late" {
+	if (!live) return "none";
+	const lock = live.turnLock;
+	if (lock?.keys.includes(sessionKey)) return lock.sha ? "late" : "settling";
+	return live.lockedKeys?.includes(sessionKey) ? "late" : "none";
 }
 
-/** The sessions the lock closed: their closing save moves the working copy only (no version). */
-export function lockedSession(live: LiveDocument | null, sessionKey: string): boolean {
-	return !!live?.turnLock && live.turnLock.keys.includes(sessionKey);
+/** The editor's closing report came: it has nothing more to say, forget it was one the lock closed. */
+export async function forgetLockedKey(
+	conversationId: ObjectId,
+	name: string,
+	key: string
+): Promise<void> {
+	await collections.liveDocuments.updateOne(
+		{ conversationId, name, lockedKeys: key },
+		{ $pull: { lockedKeys: key } }
+	);
 }
 
 export const __test = { held, taking };

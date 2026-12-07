@@ -158,6 +158,101 @@ test("desktop: typing right up to the lock loses nothing; the editor is in readi
 	expect(live?.turnLock).toBeUndefined();
 });
 
+test("desktop, typing without a single pause: what the editor never sent is lost, the assistant's result stays current", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+	mockOpenAI,
+}) => {
+	test.setTimeout(300_000);
+	const conversationId = await seed(db, seedConversation);
+	await request.post(`http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control/edit-result`, {
+		data: { base64: docx("Closing paragraph. Edited by the assistant.").toString("base64") },
+	});
+	// The reply starts late: the tool call (and so the lock) comes while the user is typing.
+	await mockOpenAI.setDefaultScenario({ ...reply, initialDelayMs: 7000 });
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId.toString()}`);
+	await waitForHydration(page);
+	await page.getByRole("button", { name: "Open files panel" }).click();
+	await page
+		.getByLabel("Files panel", { exact: true })
+		.getByRole("button", { name: `Open ${NAME} in panel` })
+		.click();
+	await expect(panel(page).locator("iframe")).toBeVisible({ timeout: 120_000 });
+	await page.waitForTimeout(5000);
+	await panel(page).getByTestId("office-editor-edit").click();
+	await page.waitForTimeout(8000);
+	const box = await panel(page).locator("iframe").boundingBox();
+	if (!box) throw new Error("no editor frame");
+	const focusEditor = async () => {
+		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+		await page.keyboard.press("Control+End");
+	};
+	await focusEditor();
+	await page.screenshot({ path: `${SHOTS}/t1-01-editing.png` });
+
+	// Ask, then go back into the editor and keep typing: one numbered word at a time, timed.
+	await ask(page);
+	await focusEditor();
+	// The editor stops taking input the moment the page sees the lock: what counts is what was typed before.
+	let lockSeenAt = Infinity;
+	const typed: Array<{ word: string; at: number }> = [];
+	const note = panel(page).getByTestId("office-editor-assistant-working");
+	let shot = false;
+	for (let n = 1; n <= 600 && Date.now() < lockSeenAt + 4500; n += 1) {
+		const word = `w${String(n).padStart(3, "0")}`;
+		await page.keyboard.type(`${word} `, { delay: 25 });
+		typed.push({ word, at: Date.now() });
+		if (n === 8) await page.screenshot({ path: `${SHOTS}/t1-01b-typing.png` });
+		if (lockSeenAt === Infinity && (await note.count()) > 0) lockSeenAt = Date.now();
+		if (!shot && lockSeenAt !== Infinity) {
+			shot = true;
+			await page.screenshot({ path: `${SHOTS}/t1-02-reading-with-note.png` });
+		}
+		await page.waitForTimeout(60);
+	}
+	await expect(note).toBeVisible({ timeout: 60_000 });
+	await page.screenshot({ path: `${SHOTS}/t1-03-note-after-typing.png` });
+
+	// The turn ends: the note goes and the editor is open for editing again.
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+		"nothing else.",
+		{ timeout: 120_000 }
+	);
+	await expect(note).toHaveCount(0, { timeout: 60_000 });
+	await expect(panel(page).getByTestId("office-editor-edit")).toHaveCount(0);
+	await page.waitForTimeout(8000);
+	await page.screenshot({ path: `${SHOTS}/t1-04-editing-again.png` });
+
+	// The editor's own close reaches the server about ten seconds later. What the editor never sent
+	// (typing with no pause at all: measured, it does not send during the lock either) cannot be
+	// kept; whatever it did send is a side version, never the current one.
+	await page.waitForTimeout(25_000);
+	const rows = await rowsOf(db, conversationId);
+	const side = rows.find((r) => r.sideVersion === true);
+	console.log(
+		`continuous: ${typed.length} words typed, rows ${rows.map((r) => r.tool).join(",")}, side version: ${side ? "yes" : "no (nothing was sent)"}`
+	);
+	if (side) {
+		expect(side.snapshotLabel).toBe("Your unsaved typing, kept");
+		await expect(panel(page).getByTestId("office-editor-typing-kept")).toBeVisible({
+			timeout: 30_000,
+		});
+	}
+	// The assistant's version is the newest and the working copy; the pane told the user once.
+	const latest = rows.filter((r) => r.tool === "doc_edit").at(-1);
+	const live = await db.collection("liveDocuments").findOne({ conversationId, name: NAME });
+	expect(live?.workingSha).toBe(latest?.sha256);
+	expect(live?.turnLock).toBeUndefined();
+	await expect(panel(page).getByTestId("office-editor-typing-kept")).toBeVisible({
+		timeout: 30_000,
+	});
+	await page.screenshot({ path: `${SHOTS}/t3-continuous-typing-kept.png` });
+});
+
 test("phone: the phone editor goes to its reading view with the note, then back, and what was typed is kept", async ({
 	page,
 	request,

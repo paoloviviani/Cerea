@@ -168,9 +168,21 @@ export async function commitEditorSave(options: {
 	reason: SaveReason;
 	/** A name the user gave the snapshot. */
 	label?: string;
+	/** A side version: listed, but never the newest or the current one (the assistant's result stays). */
+	side?: boolean;
 }): Promise<CommitResult> {
-	const { conversationId, userId, messageId, name, baseSha, sessionKey, bytes, reason, label } =
-		options;
+	const {
+		conversationId,
+		userId,
+		messageId,
+		name,
+		baseSha,
+		sessionKey,
+		bytes,
+		reason,
+		label,
+		side,
+	} = options;
 	const kind = officeExtension(name);
 	if (!kind) return { kind: "refused", error: "not an Office file" };
 	const inspected = inspectOoxml(bytes, kind);
@@ -185,14 +197,22 @@ export async function commitEditorSave(options: {
 		if (ownLast?.contentDigest === inspected.digest) return { kind: "unchanged" } as const;
 
 		const latest = await latestVersionOf(conversationId, name);
-		const stale = latest && latest.sha256 !== baseSha && latest.editorSession !== sessionKey;
+		const newestRow = side
+			? await collections.codeExecutionOutputs.findOne(
+					{ conversationId, name, sha256: latest?.sha256 },
+					{ projection: { latestAt: 1, createdAt: 1 } }
+				)
+			: null;
+		const newestAt = newestRow ? (newestRow.latestAt ?? newestRow.createdAt) : undefined;
+		const stale =
+			!side && latest && latest.sha256 !== baseSha && latest.editorSession !== sessionKey;
 		const supersededVersion = stale
 			? await versionNumberOf(conversationId, name, latest.sha256)
 			: undefined;
 		const basedOnVersion = await versionNumberOf(conversationId, name, baseSha);
 		// A save that is newest after the assistant's belongs with the assistant's message (where the
 		// panel lists it after that version), not with the message the editor was opened from.
-		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
+		const placeOn = ((stale || side) && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
 			(label ? label.slice(0, 120) : REASON_TEXT[reason]) +
 			(supersededVersion
@@ -215,13 +235,17 @@ export async function commitEditorSave(options: {
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
 		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };
 		// The same bytes as an earlier version of the name: that version is the newest now.
-		if (result.existing) await markCurrentVersion(conversationId, name, ref.sha256);
-		else {
+		if (result.existing) {
+			if (!side) await markCurrentVersion(conversationId, name, ref.sha256);
+		} else {
 			await collections.codeExecutionOutputs.updateOne(
 				{ conversationId, name, sha256: ref.sha256 },
 				{
 					$set: {
 						editorSession: sessionKey,
+						...(side ? { sideVersion: true } : {}),
+						// Just before the newest: listed with its number, never the current version.
+						...(side && newestAt ? { latestAt: new Date(newestAt.getTime() - 1) } : {}),
 						...(label ? { snapshotLabel: label.slice(0, 120) } : {}),
 						contentDigest: inspected.digest,
 						basedOnVersion,

@@ -34,6 +34,8 @@ import { signJwt } from "./jwt";
 import { documentKey, mintLink, type FileScope } from "./tokens";
 import { LINK_PER_MINUTE, resetEuroOfficeLimits } from "./rateLimit";
 import { makeOffice } from "./testOoxml";
+import { inspectOoxml } from "./ooxml";
+import { latestVersionOf } from "./store";
 
 const SECRET = "c".repeat(48);
 const ENV = {
@@ -390,7 +392,7 @@ describe("a report that is wrong", () => {
 });
 
 describe("a report from an editor the assistant's turn closed (turn-based editing)", () => {
-	const lockWith = (sha: string) =>
+	const lockWith = (sha?: string) =>
 		collections.liveDocuments.updateOne(
 			{ conversationId, name: NAME },
 			{
@@ -398,7 +400,7 @@ describe("a report from an editor the assistant's turn closed (turn-based editin
 					turnLock: {
 						messageId: "turn-1",
 						keys: [sessionKey],
-						sha,
+						...(sha ? { sha } : {}),
 						lockedAt: new Date(),
 						leaseUntil: new Date(Date.now() + 60_000),
 					},
@@ -410,9 +412,9 @@ describe("a report from an editor the assistant's turn closed (turn-based editin
 		await addSession(conversationId, NAME, { key: sessionKey, baseSha: scope.sha });
 	};
 
-	it("its closing save moves the working copy and makes no version: the assistant's own snapshot comes first", async () => {
+	it("while the lock settles, its closing save moves the working copy and makes no version: the assistant's own snapshot comes first", async () => {
 		await open();
-		await lockWith(scope.sha);
+		await lockWith();
 		serves(makeOffice("docx", "typed up to the lock"));
 		expect(await call({ key: sessionKey, status: 2, url: URL_OK })).toEqual({
 			status: 200,
@@ -425,8 +427,7 @@ describe("a report from an editor the assistant's turn closed (turn-based editin
 		expect(live?.sessions).toHaveLength(0);
 	});
 
-	it("after the assistant changed the working copy, a closing save is kept as a version of its own, never over the assistant's", async () => {
-		await open();
+	const assistantWrites = async () => {
 		const assistant = await storeDeliverable({
 			conversationId,
 			name: NAME,
@@ -438,13 +439,73 @@ describe("a report from an editor the assistant's turn closed (turn-based editin
 		});
 		if (!assistant.ok) throw new Error("store failed");
 		await adoptSnapshot(conversationId, NAME, assistant.ref.sha256);
+		return assistant.ref.sha256;
+	};
+
+	it("after the assistant had the file, a closing save with new typing is a side version: listed, never the newest, the working copy stays the assistant's", async () => {
+		await open();
+		const assistantSha = await assistantWrites();
 		await lockWith(scope.sha);
 		serves(makeOffice("docx", "typed at the last second"));
 		await call({ key: sessionKey, status: 2, url: URL_OK });
 		const all = await rows();
-		// The assistant's version is still in the list, and the user's words are a version too.
 		expect(all.map((r) => r.tool)).toEqual(["doc_create", "doc_edit", "office_editor"]);
-		expect(all[2].supersededSha256).toBe(assistant.ref.sha256);
+		expect(all[2]).toMatchObject({ sideVersion: true, snapshotLabel: "Your unsaved typing, kept" });
+		expect(all[2].supersededSha256).toBeUndefined();
+		// The assistant's version is still the current one, in the working copy and in the version list.
+		const live = await getLive(conversationId, NAME);
+		expect(live?.workingSha).toBe(assistantSha);
+		expect((await latestVersionOf(conversationId, NAME))?.sha256).toBe(assistantSha);
+	});
+
+	it("the same holds after the turn is over (the lock released, the editor's close still to come)", async () => {
+		await open();
+		const assistantSha = await assistantWrites();
+		await lockWith(scope.sha);
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name: NAME },
+			{ $set: { lockedKeys: [sessionKey] }, $unset: { turnLock: "" } }
+		);
+		serves(makeOffice("docx", "typed at the last second"));
+		await call({ key: sessionKey, status: 2, url: URL_OK });
+		expect((await rows()).map((r) => r.tool)).toEqual(["doc_create", "doc_edit", "office_editor"]);
+		expect((await getLive(conversationId, NAME))?.workingSha).toBe(assistantSha);
+		// The close was the last word of that editor: it is no longer one the lock closed.
+		expect((await getLive(conversationId, NAME))?.lockedKeys).toEqual([]);
+	});
+
+	it("a closing save that only repeats a version the file has (typically the user's snapshot before the assistant's) is dropped, no version", async () => {
+		await open();
+		// The user's words, already a snapshot: what the editor's close repeats.
+		const before = await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "typed up to the lock"),
+			tool: "office_editor",
+			derivedFrom: { sha256: scope.sha, name: NAME },
+			author: "user",
+		});
+		if (!before.ok) throw new Error("store failed");
+		await collections.codeExecutionOutputs.updateOne(
+			{ conversationId, name: NAME, sha256: before.ref.sha256 },
+			{
+				$set: {
+					contentDigest: inspectOoxml(makeOffice("docx", "typed up to the lock"), "docx").ok
+						? (
+								inspectOoxml(makeOffice("docx", "typed up to the lock"), "docx") as {
+									digest: string;
+								}
+							).digest
+						: "",
+				},
+			}
+		);
+		await assistantWrites();
+		await lockWith(scope.sha);
+		serves(makeOffice("docx", "typed up to the lock"));
+		await call({ key: sessionKey, status: 2, url: URL_OK });
+		expect((await rows()).map((r) => r.tool)).toEqual(["doc_create", "office_editor", "doc_edit"]);
 	});
 
 	it("after the assistant changed the working copy, a late forced save is dropped", async () => {

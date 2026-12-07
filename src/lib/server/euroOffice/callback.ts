@@ -11,7 +11,7 @@ import {
 	type EditorSaveKind,
 } from "$lib/server/documents/live/liveDocument";
 import { getLive } from "$lib/server/documents/live/liveDocumentStore";
-import { lockedSession, lockedSessionMayWrite } from "$lib/server/documents/live/turnLock";
+import { forgetLockedKey, lockedSaveRule } from "$lib/server/documents/live/turnLock";
 import { documentKey, readLink } from "./tokens";
 
 /** The server's report is a few hundred bytes; anything larger is not one. */
@@ -134,24 +134,26 @@ export async function handleDocumentServerCallback(input: {
 	// 4 (closed without changes) ends the session without a save.
 	if (status === 4) {
 		await removeSession(conversationId, scope.name, key).catch(() => undefined);
+		await forgetLockedKey(conversationId, scope.name, key).catch(() => undefined);
 		return ok;
 	}
 	const liveNow = await getLive(conversationId, scope.name).catch(() => null);
 	let save = saveOf(status, verified, liveNow?.pendingSnapshot?.label);
 	// 1 (someone connected): nothing to keep.
 	if (!save) return ok;
-	// An editor the assistant's turn closed (docs/dev/euro-office.md, "Turn-based editing"): its last
-	// words move the working copy and are not a version of their own, so the assistant's
-	// "Before the assistant's changes" is the one snapshot of them. Once the assistant has changed the
-	// working copy they never overwrite it: a closing save is kept as a version (the conflict rule),
-	// any other late save is dropped.
-	if (lockedSession(liveNow, key)) {
-		if (lockedSessionMayWrite(liveNow, key)) {
-			if (status === 2) save = "working";
-		} else if (save === "working") {
+	// An editor the assistant's turn closed (docs/dev/euro-office.md, "Turn-based editing"). While the
+	// lock settles, its last words move the working copy and are no version of their own ("Before the
+	// assistant's changes" is the snapshot of them). Afterwards nothing it says may become the working
+	// copy: its closing save is a side version (dropped when it only repeats a version the file has),
+	// and any other late save is dropped.
+	const rule = lockedSaveRule(liveNow, key);
+	if (rule === "settling" && status === 2) save = "working";
+	if (rule === "late") {
+		if (status !== 2) {
 			logger.warn({ name: scope.name }, "euro_office_late_save_dropped");
 			return ok;
 		}
+		save = "side";
 	}
 
 	const url = typeof verified.url === "string" ? toServerUrl(verified.url, cfg) : null;
@@ -191,7 +193,10 @@ export async function handleDocumentServerCallback(input: {
 			return refuse(422);
 		}
 		// The last session closed: it is no longer open (a new key is made for the next editor).
-		if (status === 2) await removeSession(conversationId, scope.name, key).catch(() => undefined);
+		if (status === 2) {
+			await removeSession(conversationId, scope.name, key).catch(() => undefined);
+			await forgetLockedKey(conversationId, scope.name, key).catch(() => undefined);
+		}
 		return ok;
 	} catch (err) {
 		logger.error(

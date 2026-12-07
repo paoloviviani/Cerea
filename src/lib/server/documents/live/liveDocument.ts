@@ -35,6 +35,11 @@ import type { LiveDocument } from "$lib/types/LiveDocument";
 export type EditorSaveKind =
 	/** Move the working copy only. */
 	| "working"
+	/**
+	 * The unsent typing of an editor the assistant's turn closed: kept as a side version (never the
+	 * working copy, never the newest), or dropped when a version the file has already holds it.
+	 */
+	| "side"
 	/** Move the working copy, then take a snapshot. */
 	| { snapshot: SaveReason; label?: string };
 
@@ -67,6 +72,26 @@ export async function saveFromEditor(options: {
 	const inspected = inspectOoxml(bytes, kind);
 	if (!inspected.ok) return { kind: "refused", error: inspected.reason };
 	const live = await ensureLive({ conversationId, userId, name, sha: linkSha, messageId });
+	if (save === "side") {
+		// Already in a version of the file, or in the working copy: nothing to keep.
+		const same = await collections.codeExecutionOutputs.findOne(
+			{ conversationId, name, contentDigest: inspected.digest },
+			{ projection: { _id: 1 } }
+		);
+		if (same || live.workingDigest === inspected.digest) return { kind: "unchanged" };
+		return commitEditorSave({
+			conversationId,
+			userId,
+			messageId,
+			name,
+			baseSha: await sessionBase(live, sessionKey, linkSha),
+			sessionKey,
+			bytes,
+			reason: "saved",
+			label: SIDE_LABEL,
+			side: true,
+		});
+	}
 	const put = await putWorkingBytes({
 		conversationId,
 		name,
@@ -142,6 +167,7 @@ export async function snapshotWorking(options: {
 	return saved;
 }
 
+export const SIDE_LABEL = "Your unsaved typing, kept";
 export const BEFORE_ASSISTANT_LABEL = "Before the assistant's changes";
 
 /**

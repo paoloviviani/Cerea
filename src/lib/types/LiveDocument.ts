@@ -42,6 +42,8 @@ export interface LiveDocument {
 	 * again and was given reading; `sha` is the working copy the assistant started from, set once
 	 * the user's editors have said their last words (until then their saves still move it).
 	 */
+	/** Editing sessions a turn lock closed whose closing report has not come yet (their late words are a side version). */
+	lockedKeys?: string[];
 	turnLock?: {
 		messageId: string;
 		keys: string[];

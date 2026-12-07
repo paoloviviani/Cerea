@@ -91,6 +91,14 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 		latest: latest ? { sha256: latest.sha256, size: latest.size } : null,
 		update,
 		updates,
+		/** Versions that hold typing the editor sent late (kept beside the assistant's result); the pane says so once. */
+		sideKept: (
+			await collections.codeExecutionOutputs
+				.find({ conversationId, name, sideVersion: true }, { projection: { sha256: 1 } })
+				.sort({ createdAt: -1 })
+				.limit(5)
+				.toArray()
+		).map((row) => row.sha256),
 		/** The assistant has the file this turn: editors are in reading until it is done (a lease, so never for good). */
 		assistantWorking: lockActive(live),
 	});
