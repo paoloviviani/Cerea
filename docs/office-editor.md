@@ -9,9 +9,13 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 
 ## What you get
 
-- **The file opens in an editor.** Click a Word, Excel or PowerPoint file card, or open the file from the
-  files list. The editor has the usual ribbon, comments, tracked changes and printing. It opens in about two
-  to three seconds.
+- **The file opens for reading.** Click a Word, Excel or PowerPoint file card, or open the file from the
+  files list. On a computer it opens as a clean page (a header row, no toolbar) in about two seconds, with an
+  **Edit** button above it. Press Edit to change the file; **Reading view** goes back. Untick "Open files for
+  reading first" to open straight into editing.
+- **Compact or full.** While editing you choose **Compact** (the tabs in one row, the toolbar behind them, no
+  rulers, no side panel: the most room for the page in a narrow pane) or **Full** (the whole editor). Both
+  choices are remembered, per user, in this browser.
 - **Only your own chats.** The editor opens for files in chats you own. A link someone shared with you, or a
   chat you can only read, shows the preview.
 - **Your changes are saved as you type, and kept as a version** (see below). Nothing is lost if you close the
@@ -54,9 +58,12 @@ version when the last window closes. Another user cannot open your file in the e
 
 ## Phones
 
-On a phone the editor is the phone editor, full screen in the side pane:
+On a phone the editor is the phone editor, full screen in the side pane (it has its own reading view and its
+own edit button, so Edit, Reading view and Compact/Full are not shown):
 
-- **Word** opens in a reflowed reading view that fits the screen, with a pencil to start editing.
+- **Word** opens in a reflowed reading view that fits the screen, with a round pencil at the bottom right to
+  start editing. Tap the text after that and the keyboard comes up. (Before this release the pencil was hidden
+  below the screen and the keyboard never came up.)
 - **Excel** shows the grid with the formula bar, and **PowerPoint** a slide with thumbnails.
 - The pane has the back arrow and the close button of every pane (see [Chat](chat.md)).
 

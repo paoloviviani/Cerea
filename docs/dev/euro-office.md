@@ -24,6 +24,31 @@ own service from its own image; Cerea loads its `api.js` from it at run time and
 | `utils/officeViewer.ts`, `OfficeEditorIsland.svelte` | `chooseOfficeViewer` is the one place that picks editor or preview; the island mounts `DocsAPI.DocEditor` and watches the file.                                    |
 | `kit/` (`euro-office` profile, Caddy `/office`)      | The reference deployment. `./configure --office-editor bundled \| existing \| off`.                                                                                |
 
+## Reading first, compact or full, and the phone
+
+A desktop pane opens an editable file with `mode: "view"` (the editor's reading view: one header row, no
+toolbar) and our bar above it has **Edit**; Edit reopens the same version with `mode: "edit"`, **Reading view**
+goes back. While editing, **Compact** / **Full** choose `layoutCustomization` (`session.ts`). The two choices are
+kept per user in this browser (`utils/officeEditorPrefs.ts`, `localStorage`); a phone ignores both. Switching is a
+reopen, not a change: a view session closes with "nothing to save" and creates no version, the forced save before a
+`doc_*` read and the version rules are as before. Reading follows the panel to the user's own saves too (status
+route, `!editing`), so it never shows a stale version.
+
+Customization tried against the v9.3.8 build (a page signed locally with the shared secret, 520 px wide):
+`compactToolbar` folds the toolbar behind the tabs and `hideRulers` / `hideRightMenu` work; `toolbarNoTabs` has no
+effect (the tabs stay), so "compact" is the tabs in the header row with the toolbar behind them; the options change
+nothing in view mode, which is already one header row. All are Euro-Office options, none is a paid-only one.
+`features.*`, `leftMenu` and `statusBar` were not needed.
+
+**Phone keyboard (the owner's report).** Cause: for `type: "mobile"` the editor's frame is `position: fixed`; inside
+our full-screen pane (#499) that is the whole window starting below the pane's header, so its bottom 96 px, and the
+round pencil that switches Word to editing, were off the screen (Playwright: "element is outside of the viewport").
+In reading, tapping the text only shows a caret; no keyboard appears because nothing is being edited. With the frame
+inside the pane (CSS in `OfficeEditorIsland.svelte`) the pencil is reachable and tapping it and then the text puts
+focus on the editor's hidden input (`TEXTAREA#area_id`, the thing that raises the keyboard); the same editor page
+outside Cerea does the same. Proven with a Pixel 7 profile and touch events in Chromium; real Android Chrome and iOS
+Safari were not available.
+
 ## Versions: the rules (`commitEditorSave`)
 
 An **editing session** is one document key: `HMAC(chat, file name, hash of the version it was opened on)`,
