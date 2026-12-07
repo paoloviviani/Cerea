@@ -273,14 +273,15 @@ export async function recordedUpdateFor(
 
 /**
  * What the assistant should be told about a version it is about to read: the user's own save that
- * it has not read yet, and (when one) the newer version that save does not contain. Marks the
- * version as read, so the same news is told once. Null when there is nothing to say.
+ * it has not read yet, and (when one) the newer version that save does not contain. The version
+ * is marked as read only when `markSeen` is called, which the tool does once its result is on the
+ * way: a read that fails (a bad target) must not use the news up. Null when there is nothing to say.
  */
 export async function editorNewsFor(
 	conversationId: ObjectId,
 	name: string,
 	sha256: string
-): Promise<string | null> {
+): Promise<{ text: string; markSeen: () => Promise<void> } | null> {
 	const row = await collections.codeExecutionOutputs.findOne({
 		conversationId,
 		name,
@@ -288,7 +289,6 @@ export async function editorNewsFor(
 		tool: EDITOR_TOOL,
 	});
 	if (!row || row.modelSeen) return null;
-	await collections.codeExecutionOutputs.updateOne({ _id: row._id }, { $set: { modelSeen: true } });
 	const parts = [
 		`The user edited this document in the Office editor (version ${row.version ?? "?"}` +
 			(row.basedOnVersion ? `, started from version ${row.basedOnVersion}` : "") +
@@ -300,5 +300,13 @@ export async function editorNewsFor(
 				`Read it with version ${row.supersededVersion} and bring over what is still wanted, or ask the user which to keep.`
 		);
 	}
-	return parts.join(" ");
+	return {
+		text: parts.join(" "),
+		markSeen: async () => {
+			await collections.codeExecutionOutputs.updateOne(
+				{ _id: row._id },
+				{ $set: { modelSeen: true } }
+			);
+		},
+	};
 }

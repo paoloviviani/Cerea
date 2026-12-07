@@ -251,24 +251,29 @@ describe("what the assistant is told about the user's edits", () => {
 	it("says once that the user edited the document, with the version it started from", async () => {
 		const f = await fixture();
 		await f.save("user text", "closed");
-		const first = await editorNewsFor(f.conversationId, NAME, await newest(f.conversationId));
+		const news = await editorNewsFor(f.conversationId, NAME, await newest(f.conversationId));
+		const first = news?.text;
 		expect(first).toContain(
 			"The user edited this document in the Office editor (version 2, started from version 1)"
 		);
 		expect(first).toContain("includes their changes");
 		expect(first).not.toMatch(/something else/i);
+		// Not used up until the tool says its result is on the way (a read that fails must not lose it).
+		const sha = await newest(f.conversationId);
+		expect((await editorNewsFor(f.conversationId, NAME, sha))?.text).toBe(first);
+		await news?.markSeen();
 		// Told once: the next read of the same version has nothing new.
-		expect(await editorNewsFor(f.conversationId, NAME, await newest(f.conversationId))).toBeNull();
+		expect(await editorNewsFor(f.conversationId, NAME, sha)).toBeNull();
 	});
 
 	it("tells again about a later edit", async () => {
 		const f = await fixture();
 		await f.save("one", "saved");
 		const v2 = await newest(f.conversationId);
-		await editorNewsFor(f.conversationId, NAME, v2);
+		await (await editorNewsFor(f.conversationId, NAME, v2))?.markSeen();
 		await f.save("two", "closed");
 		const v3 = await newest(f.conversationId);
-		expect(await editorNewsFor(f.conversationId, NAME, v3)).toContain("version 3");
+		expect((await editorNewsFor(f.conversationId, NAME, v3))?.text).toContain("version 3");
 	});
 
 	it("names the assistant's version a conflicting save does not contain", async () => {
@@ -276,8 +281,8 @@ describe("what the assistant is told about the user's edits", () => {
 		await f.assistantEdit("assistant", f.baseSha);
 		await f.save("user", "closed");
 		const news = await editorNewsFor(f.conversationId, NAME, await newest(f.conversationId));
-		expect(news).toContain("does not contain the changes of version 2");
-		expect(news).toContain("Read it with version 2");
+		expect(news?.text).toContain("does not contain the changes of version 2");
+		expect(news?.text).toContain("Read it with version 2");
 	});
 
 	it("has nothing to say about the assistant's own versions or an attachment", async () => {

@@ -428,6 +428,8 @@ type Loaded =
 			file: Extract<ConversationFile, { ok: true }>;
 			/** News for the assistant: the user edited this file in the Office editor since it last read it. */
 			editorNews?: string;
+			/** Called when a result carrying the news is on its way: only then is the news used up. */
+			newsSeen?: () => Promise<void>;
 	  }
 	| { ok: false; error: string };
 
@@ -461,12 +463,15 @@ async function loadDocument(
 		};
 	}
 	// What the user did in the editor since the assistant last read this file, said plainly once.
-	const editorNews =
+	const news =
 		file.origin === "output" && file.tool === EDITOR_TOOL
-			? ((await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)) ??
-				undefined)
-			: undefined;
-	return { ok: true, file, ...(editorNews ? { editorNews } : {}) };
+			? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+			: null;
+	return {
+		ok: true,
+		file,
+		...(news ? { editorNews: news.text, newsSeen: news.markSeen } : {}),
+	};
 }
 
 type LoadedImages =
@@ -676,6 +681,7 @@ export function createDocumentBuiltins(
 								file_versions: listing.versions.map(versionEntry),
 							}
 						: {};
+					await loaded.newsSeen?.();
 					return {
 						resultText: capped(
 							withNews(
@@ -746,6 +752,7 @@ export function createDocumentBuiltins(
 					const content = await readDocument(loaded.file, args.targets, {
 						signal: ctx.abortSignal,
 					});
+					await loaded.newsSeen?.();
 					return { resultText: capped(withNews(loaded.editorNews, content)) };
 				} catch (err) {
 					return { error: userMessage(err) };
@@ -967,6 +974,7 @@ export function createDocumentBuiltins(
 					if (slides.length > 0) turn.touchedSlides.set(stored.ref.name, slides);
 					else turn.touchedSlides.delete(stored.ref.name);
 				}
+				await loaded.newsSeen?.();
 				return {
 					resultText: capped({
 						saved: true,

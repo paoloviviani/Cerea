@@ -28,7 +28,10 @@ import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 vi.mock("$lib/server/documents/client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/server/documents/client")>()),
 	outlineDocument: vi.fn(async () => ({ format: "docx", blocks: [{ id: "p1" }] })),
-	readDocument: vi.fn(async () => ({ format: "docx", blocks: [{ id: "p1", text: "hello" }] })),
+	readDocument: vi.fn(async (_file: unknown, targets: unknown[]) => {
+		if (targets.includes("p99")) throw new Error("no block p99");
+		return { format: "docx", blocks: [{ id: "p1", text: "hello" }] };
+	}),
 	editDocument: vi.fn(async (file: { bytes: Buffer }) => ({
 		format: "docx",
 		engine: "test",
@@ -172,6 +175,17 @@ describe("the document tools say plainly that the user edited the file", () => {
 		const { run } = await setupRunFor(conversationId);
 		const out = body(await run("doc_outline", { file: NAME }));
 		expect(out.user_edit).toContain("does not contain the changes of version 2");
+	});
+
+	it("keeps the news for the next call when the read itself fails", async () => {
+		const { run, userSaves } = await setup();
+		await userSaves("typed by the user");
+		// A target that does not exist: the tool answers with an error, and the news is not used up.
+		const failed = await run("doc_read", { file: NAME, targets: ["p99"] });
+		expect(failed).toMatchObject({ error: expect.any(String) });
+		const outline = body(await run("doc_outline", { file: NAME }));
+		expect(outline.user_edit).toContain("The user edited this document in the Office editor");
+		expect(body(await run("doc_outline", { file: NAME })).user_edit).toBeUndefined();
 	});
 
 	it("says nothing, and changes nothing in the result, when the user never edited the file", async () => {
