@@ -1643,6 +1643,7 @@
 	"chat.file_view.editor_layout": "Editor size",
 	"chat.file_view.editor_compact": "Compact",
 	"chat.file_view.editor_full": "Full",
+	"chat.file_view.editor_text": "Text view",
 	"chat.file_view.editor_reading_first": "Open files for reading first",
 	"chat.file_view.editor_read_only": "This is an older version, so it opens read-only. Go to the latest version to edit.",
 	"chat.file_view.editor_signed_out": "You are signed out. Your changes are saved when you close this file. Sign in again to keep working.",

@@ -61,6 +61,8 @@
 	);
 	let prefs = $state<OfficeEditorPrefs>({ readingFirst: true, layout: "compact" });
 	let editing = $state(false);
+	// The server's phone editor inside the desktop pane: it reads and edits by itself.
+	const textView = $derived(prefs.layout === "text");
 	let onPhone = $state(false);
 
 	let host: HTMLDivElement;
@@ -90,7 +92,8 @@
 	}
 
 	async function open(shaToOpen: string, messageToOpen: string) {
-		const mobile = phone();
+		// The text view is the phone editor in the desktop pane: reflowed, with its own pencil.
+		const mobile = phone() || prefs.layout === "text";
 		const res = await fetch(endpoint, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -100,7 +103,7 @@
 				messageId: messageToOpen,
 				mode: editable && (editing || mobile) ? "edit" : "view",
 				mobile,
-				layout: prefs.layout,
+				layout: prefs.layout === "text" ? "compact" : prefs.layout,
 				lang: activeLocale().startsWith("it") ? "it" : "en",
 				dark: document.documentElement.classList.contains("dark"),
 			}),
@@ -199,7 +202,7 @@
 				});
 			}
 			// Reading shows a version, not a session: it follows the panel to the user's own saves too.
-			if (!body.shownOwn || (!editing && !onPhone && sha256 !== openedSha)) {
+			if (!body.shownOwn || (!editing && !onPhone && !textView && sha256 !== openedSha)) {
 				// Another version than the one the editor holds is on show. An older one opens read-only
 				// at once; a newer one replaces the open editor unless it has unsaved changes.
 				if (!editable || !dirty) void reload();
@@ -240,9 +243,11 @@
 	}
 	function setLayout(layout: OfficeEditorPrefs["layout"]) {
 		if (prefs.layout === layout) return;
+		const was = prefs.layout;
 		prefs = { ...prefs, layout };
 		saveOfficeEditorPrefs(userKey, prefs);
-		if (editing) void reopen();
+		// The text view is a different editor: entering or leaving it reopens the file.
+		if (editing || layout === "text" || was === "text") void reopen();
 	}
 	function setReadingFirst(readingFirst: boolean) {
 		prefs = { ...prefs, readingFirst };
@@ -297,6 +302,35 @@
 	});
 </script>
 
+{#snippet layoutChoice()}
+	<div
+		class="flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600 {textView ||
+		editing
+			? 'ml-auto'
+			: ''}"
+		role="group"
+		aria-label={m["chat.file_view.editor_layout"]()}
+	>
+		{#each ["compact", "full", "text"] as const as option (option)}
+			<button
+				type="button"
+				class="btn rounded-md px-2 py-0.5 {prefs.layout === option
+					? 'bg-gray-200 font-semibold dark:bg-gray-700'
+					: 'text-gray-600 dark:text-gray-300'}"
+				aria-pressed={prefs.layout === option}
+				onclick={() => setLayout(option)}
+				data-testid="office-editor-layout-{option}"
+			>
+				{option === "compact"
+					? m["chat.file_view.editor_compact"]()
+					: option === "full"
+						? m["chat.file_view.editor_full"]()
+						: m["chat.file_view.editor_text"]()}
+			</button>
+		{/each}
+	</div>
+{/snippet}
+
 <div
 	class="flex h-full flex-col"
 	data-testid="office-editor"
@@ -308,7 +342,10 @@
 			class="flex flex-none items-center gap-2 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-700"
 			data-testid="office-editor-bar"
 		>
-			{#if editing}
+			{#if textView}
+				<!-- The text view has its own pencil: no Edit or Reading button here. -->
+				{@render layoutChoice()}
+			{:else if editing}
 				<button
 					type="button"
 					class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
@@ -317,27 +354,7 @@
 				>
 					{m["chat.file_view.editor_reading"]()}
 				</button>
-				<div
-					class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
-					role="group"
-					aria-label={m["chat.file_view.editor_layout"]()}
-				>
-					{#each ["compact", "full"] as const as option (option)}
-						<button
-							type="button"
-							class="btn rounded-md px-2 py-0.5 {prefs.layout === option
-								? 'bg-gray-200 font-semibold dark:bg-gray-700'
-								: 'text-gray-600 dark:text-gray-300'}"
-							aria-pressed={prefs.layout === option}
-							onclick={() => setLayout(option)}
-							data-testid="office-editor-layout-{option}"
-						>
-							{option === "compact"
-								? m["chat.file_view.editor_compact"]()
-								: m["chat.file_view.editor_full"]()}
-						</button>
-					{/each}
-				</div>
+				{@render layoutChoice()}
 			{:else}
 				<button
 					type="button"
@@ -358,6 +375,7 @@
 					/>
 					{m["chat.file_view.editor_reading_first"]()}
 				</label>
+				{@render layoutChoice()}
 			{/if}
 		</div>
 	{/if}

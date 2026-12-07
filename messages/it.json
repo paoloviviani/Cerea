@@ -1658,6 +1658,7 @@
 	"chat.file_view.editor_layout": "Dimensione dell'editor",
 	"chat.file_view.editor_compact": "Compatto",
 	"chat.file_view.editor_full": "Completo",
+	"chat.file_view.editor_text": "Vista testo",
 	"chat.file_view.editor_reading_first": "Apri i file in lettura",
 	"chat.file_view.editor_read_only": "Questa è una versione precedente, quindi si apre in sola lettura. Vai all'ultima versione per modificarla.",
 	"chat.file_view.editor_signed_out": "Hai effettuato la disconnessione. Le tue modifiche vengono salvate quando chiudi questo file. Accedi di nuovo per continuare a lavorare.",
