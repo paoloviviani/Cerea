@@ -267,6 +267,95 @@ describe("a session that closes after the assistant wrote a newer version", () =
 	});
 });
 
+describe("an editor opened on a turn's version that the turn then updates", () => {
+	it("labels the save as based on the version before the turn changed it, and keeps the turn's version", async () => {
+		const { cleanupTestData, createTestConversation, createTestUser } =
+			await import("$lib/server/api/__tests__/testHelpers");
+		const owner = await createTestUser();
+		const turn = (id: string, extra: Record<string, unknown> = {}) =>
+			({
+				id,
+				from: "assistant",
+				content: "",
+				createdAt: new Date(),
+				updatedAt: new Date(),
+				children: [],
+				...extra,
+			}) as never;
+		const chat = await createTestConversation(owner.locals, {
+			messages: [turn("m1"), turn("m2", { oneVersionPerTurn: true })] as never,
+		});
+		const conversationId = chat._id;
+		created.push(conversationId);
+		try {
+			const base = await storeDeliverable({
+				conversationId,
+				name: NAME,
+				mime: "application/octet-stream",
+				bytes: makeOffice("docx", "original"),
+				tool: "doc_create",
+				messageId: "m1",
+			});
+			if (!base.ok) throw new Error("store failed");
+			const write = async (text: string) => {
+				const out = await storeDeliverable({
+					conversationId,
+					name: NAME,
+					mime: "application/octet-stream",
+					bytes: makeOffice("docx", text),
+					tool: "doc_edit",
+					derivedFrom: { sha256: base.ref.sha256, name: NAME },
+					messageId: "m2",
+				});
+				if (!out.ok) throw new Error("store failed");
+				return out.ref.sha256;
+			};
+			// The turn's first write is version 2; the editor is opened on it.
+			const opened = await write("turn first write");
+			const sessionKey = documentKey({ cid: conversationId.toString(), name: NAME, sha: opened });
+			// The turn writes again: version 2 takes the new bytes and the old hash is its earlier one.
+			const final = await write("turn final write");
+			expect(final).not.toBe(opened);
+			const rows = () =>
+				collections.codeExecutionOutputs
+					.find({ conversationId, name: NAME })
+					.sort({ version: 1 })
+					.toArray();
+			expect(await rows()).toHaveLength(2);
+
+			const result = await commitEditorSave({
+				conversationId,
+				messageId: "m1",
+				name: NAME,
+				baseSha: opened,
+				sessionKey,
+				bytes: makeOffice("docx", "user edit on the first write"),
+				reason: "closed",
+			});
+			expect(result).toMatchObject({ kind: "stored", version: 3, supersededVersion: 2 });
+			const [, turnRow, saved] = await rows();
+			// The turn's version is untouched (the assistant's final bytes), the save is its own version.
+			expect(turnRow).toMatchObject({ version: 2, sha256: final, earlierShas: [opened] });
+			expect(saved).toMatchObject({
+				version: 3,
+				basedOnVersion: 2,
+				supersededVersion: 2,
+				supersededSha256: final,
+			});
+			expect(saved.summary).toContain(
+				"started from version 2 before the assistant's turn changed it"
+			);
+			expect(saved.summary).not.toContain("version 1");
+			// The assistant is told the save does not contain what its turn made.
+			const news = await editorNewsFor(conversationId, NAME, saved.sha256);
+			expect(news?.text).toContain("started from version 2 before your turn changed it");
+			expect(news?.text).toContain("does not contain the changes of version 2");
+		} finally {
+			await cleanupTestData();
+		}
+	});
+});
+
 describe("what the assistant is told about the user's edits", () => {
 	it("says once that the user edited the document, with the version it started from", async () => {
 		const f = await fixture();

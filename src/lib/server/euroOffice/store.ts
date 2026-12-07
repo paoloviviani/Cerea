@@ -86,16 +86,24 @@ export async function attachmentShaOf(
 	return file && file.type === "hash" ? file.value : null;
 }
 
-/** The file's number for a version: a stored row's, else the attachment's (1 when never numbered). */
+/**
+ * The file's number for a version: a stored row's, else the attachment's (1 when never numbered).
+ * A hash a turn's version had earlier in the turn (`earlierShas`) names that same version.
+ */
 export async function versionNumberOf(
 	conversationId: ObjectId,
 	name: string,
 	sha256: string
 ): Promise<number> {
-	const row = await collections.codeExecutionOutputs.findOne(
-		{ conversationId, name, sha256 },
-		{ projection: { version: 1 } }
-	);
+	const row =
+		(await collections.codeExecutionOutputs.findOne(
+			{ conversationId, name, sha256 },
+			{ projection: { version: 1 } }
+		)) ??
+		(await collections.codeExecutionOutputs.findOne(
+			{ conversationId, name, earlierShas: sha256 },
+			{ projection: { version: 1 } }
+		));
 	if (row?.version) return row.version;
 	const attached = await attachmentNamed(conversationId, name, undefined, true).catch(() => null);
 	return attached?.planned.file.version ?? 1;
@@ -185,14 +193,28 @@ export async function commitEditorSave(options: {
 			? await versionNumberOf(conversationId, name, latest.sha256)
 			: undefined;
 		const basedOnVersion = await versionNumberOf(conversationId, name, baseSha);
+		// The session was opened on bytes the assistant's turn has since replaced in the same version
+		// (#511 updates a turn's version in place): the newest version is that very version, as the
+		// turn left it. The save does not contain the turn's changes, and says so.
+		const rebasedByTurn = Boolean(
+			stale &&
+			supersededVersion &&
+			supersededVersion === basedOnVersion &&
+			(await collections.codeExecutionOutputs.findOne(
+				{ conversationId, name, sha256: latest.sha256, earlierShas: baseSha },
+				{ projection: { _id: 1 } }
+			))
+		);
 		// A save that is newest after the assistant's belongs with the assistant's message (where the
 		// panel lists it after that version), not with the message the editor was opened from.
 		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
 			REASON_TEXT[reason] +
-			(supersededVersion
-				? `, started from version ${basedOnVersion} (version ${supersededVersion} was made meanwhile and is kept)`
-				: "");
+			(rebasedByTurn
+				? `, started from version ${basedOnVersion} before the assistant's turn changed it (version ${supersededVersion}, as the assistant left it, is kept)`
+				: supersededVersion
+					? `, started from version ${basedOnVersion} (version ${supersededVersion} was made meanwhile and is kept)`
+					: "");
 
 		const result = await storeDeliverable({
 			conversationId,
@@ -298,14 +320,20 @@ export async function editorNewsFor(
 		tool: EDITOR_TOOL,
 	});
 	if (!row || row.modelSeen) return null;
+	// The session was opened on a version's earlier state in the same turn: base and kept version are one number.
+	const rebased = !!row.supersededVersion && row.supersededVersion === row.basedOnVersion;
 	const parts = [
 		`The user edited this document in the Office editor (version ${row.version ?? "?"}` +
-			(row.basedOnVersion ? `, started from version ${row.basedOnVersion}` : "") +
+			(row.basedOnVersion
+				? rebased
+					? `, started from version ${row.basedOnVersion} before your turn changed it`
+					: `, started from version ${row.basedOnVersion}`
+				: "") +
 			"). What you read below includes their changes.",
 	];
 	if (row.supersededVersion) {
 		parts.push(
-			`It does not contain the changes of version ${row.supersededVersion}, which was written while the user had the editor open; that version is kept. ` +
+			`It does not contain the changes of version ${row.supersededVersion}, which ${rebased ? "your turn made" : "was written"} while the user had the editor open; that version is kept. ` +
 				`Read it with version ${row.supersededVersion} and bring over what is still wanted, or ask the user which to keep.`
 		);
 	}

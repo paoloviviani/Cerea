@@ -4,8 +4,10 @@ import { logger } from "$lib/server/logger";
 /**
  * Whether the connected server answers, and which version it is. Cached for a few seconds so a
  * page full of files does not probe on every open, and so an admin looking at the Services page
- * and a user opening a file share one answer. The server's own `/healthcheck` says it is up;
- * `/hosting/discovery` lists the editors' addresses, which carry the version (`/9.3.8-12/web-apps/`).
+ * and a user opening a file share one answer. The server's own `/healthcheck` says it is up. The
+ * version comes from the server's start page (`/index.html`: "Version: 9.3.8. Build: 37"), which the
+ * stock server answers on its internal address, or from `/hosting/discovery`, which lists the
+ * editors' addresses (`/9.3.8-12/web-apps/`) where the server has that turned on. Unknown is fine.
  */
 export interface EuroOfficeHealth {
 	reachable: boolean;
@@ -29,6 +31,10 @@ export function resetEuroOfficeHealth(): void {
 export function versionFromDiscovery(xml: string): string | undefined {
 	const match = /\/(\d+\.\d+\.\d+)(?:-[\w.]+)?\/web-apps\//.exec(xml);
 	return match?.[1];
+}
+
+export function versionFromIndex(html: string): string | undefined {
+	return /Version:\s*(\d+\.\d+\.\d+)/.exec(html.slice(0, 200_000))?.[1];
 }
 
 async function get(url: string): Promise<Response> {
@@ -83,10 +89,12 @@ export async function euroOfficeHealth(now = Date.now()): Promise<EuroOfficeHeal
 		value = { reachable: up };
 		if (up) {
 			const discovery = await get(`${cfg.internalUrl}/hosting/discovery`).catch(() => null);
-			if (discovery?.ok) {
-				const version = versionFromDiscovery(await discovery.text());
-				if (version) value.version = version;
+			let version = discovery?.ok ? versionFromDiscovery(await discovery.text()) : undefined;
+			if (!version) {
+				const index = await get(`${cfg.internalUrl}/index.html`).catch(() => null);
+				if (index?.ok) version = versionFromIndex(await index.text());
 			}
+			if (version) value.version = version;
 		}
 	} catch (err) {
 		value = { reachable: false };

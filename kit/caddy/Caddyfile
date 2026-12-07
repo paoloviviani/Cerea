@@ -79,7 +79,22 @@ import /etc/caddy/share/site-{$SHARE_MODE:off}.caddy
 	# with the port, X-Forwarded-Proto from to_app), or the addresses it hands the browser would
 	# point at the root of the site. The editor holds a WebSocket and a save can take a while.
 	# With the profile off the upstream does not resolve and the route answers 502.
-	handle_path /office/* {
+	#
+	# Only what the editor's page needs is passed on, with an optional version prefix
+	# (`/office/9.3.8-<build>/...`): the editor's own files (web-apps, sdkjs, sdkjs-plugins, fonts,
+	# dictionaries, the service worker, plugins.json and themes.json), the cached document files,
+	# `doc/<id>/c/` (the live-editing connection) and the browser's `downloadas`, `upload` and
+	# `printfile`. Everything else under /office answers 404 here, so the server's start page and
+	# version, its health check, its sample and info pages and its command services are not public
+	# (Cerea reaches the health check and the command service on the internal address). A path
+	# with `..`, a backslash or an encoded dot, slash or backslash is refused too: the server would
+	# fold it back to a path this list does not allow.
+	@office_editor {
+		not expression `{http.request.uri.path}.matches('[.][.]|\\\\') || {http.request.uri}.matches('^[^?]*(%2[eEfF]|%5[cC])')`
+		path_regexp office_path ^/office/(?:\d+\.\d+\.\d+[.-]\w+/)?(?:(?:web-apps|sdkjs|sdkjs-plugins|fonts|dictionaries|doc|downloadas|upload|printfile)/|cache/files/|(?:document_editor_service_worker\.js|plugins\.json|themes\.json)$)
+	}
+	handle @office_editor {
+		uri strip_prefix /office
 		reverse_proxy euro-office:80 {
 			import to_app
 			header_up X-Forwarded-Host {http.request.hostport}/office
@@ -87,6 +102,10 @@ import /etc/caddy/share/site-{$SHARE_MODE:off}.caddy
 				read_timeout 10m
 			}
 		}
+	}
+	@office_rest path /office /office/*
+	handle @office_rest {
+		respond 404
 	}
 
 	# Cerea's look for the bundled Authelia's sign-in page. Authelia lets an

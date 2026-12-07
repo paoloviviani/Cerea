@@ -208,7 +208,9 @@ export function createMockDocumentServer(): { server: Server } {
 						(token.document as { key?: string } | undefined)?.key === config.document.key;
 					const file = signedOk
 						? await fetch(config.document.url, {
-								headers: { authorization: `Bearer ${await sign({ key: config.document.key })}` },
+								headers: {
+									authorization: `Bearer ${await sign({ payload: { url: config.document.url } })}`,
+								},
 							})
 						: null;
 					const bytes = file?.ok ? Buffer.from(await file.arrayBuffer()) : null;
