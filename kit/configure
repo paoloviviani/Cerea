@@ -59,6 +59,9 @@ EURO_OFFICE_CALLBACK = "http://chat:3000/chat"
 EURO_OFFICE_PATH = "/office"
 #: The shortest shared secret the chat accepts (and what ./configure mints: 64 hex characters).
 EURO_OFFICE_MIN_SECRET = 32
+#: The assistant as a co-editor in open documents (the coeditor profile, ADR 0135): where the chat reaches it.
+COEDITOR_ENDPOINT = "http://coeditor:8791"
+COEDITOR_KEYS = ("CHAT_COEDITOR_URL", "CHAT_COEDITOR_TOKEN")
 OFFICE_EDITOR_MODES = ("off", "bundled", "existing")
 #: Everything the chat reads about the editor; all of it goes when the editor is turned off.
 EURO_OFFICE_KEYS = (
@@ -231,7 +234,7 @@ DOCLING_MEM_LIMIT = "4g"
 OCR_MEM_LIMIT = "2g"
 DOCLING_TIMEOUT = "840"
 DOCLING_GATEWAY_TIMEOUT = "900"
-PROFILES = ("gateway", "chat", "authelia", "redaction", "documents", "fetch", "office", "euro-office", "rustfs", "sandbox")
+PROFILES = ("gateway", "chat", "authelia", "redaction", "documents", "fetch", "office", "euro-office", "coeditor", "rustfs", "sandbox")
 #: SANDBOX (ADR 0115): off, a manager in this compose (the `sandbox` profile), or one on another host.
 SANDBOX_MODES = ("off", "local", "remote")
 #: CLOUD_ENVIRONMENTS (ADR 0134): independent of SANDBOX; local shares the one in-compose manager.
@@ -1282,6 +1285,9 @@ class Answers:
     office_editor_secret: str | None = None
     office_editor_internal_url: str | None = None
     office_editor_callback_url: str | None = None
+    # The assistant as a co-editor in documents the user has open (the coeditor profile: a headless
+    # browser per open document, about 0.6 GB each; needs the bundled editor). None leaves it as it is.
+    coeditor: bool | None = None
     # Server sandboxes (ADR 0115): off, local (the sandbox profile) or remote
     # (a manager on another host: its URL and token). None leaves it as it is.
     sandbox: str | None = None
@@ -1388,6 +1394,7 @@ def answers_from(values: dict) -> Answers:
             if "euro-office" in profiles
             else ("existing" if values.get("CHAT_EURO_OFFICE_URL") else "off")
         ),
+        coeditor="coeditor" in profiles,
         rustfs="rustfs" in profiles,
     )
 
@@ -1577,6 +1584,19 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         profiles.append("euro-office")
     elif editor != "bundled":
         profiles = [p for p in profiles if p != "euro-office"]
+    # The co-editor joins the bundled editor's sessions: it needs that profile, and goes with it.
+    if answers.coeditor is True and editor != "bundled":
+        raise ConfigError(
+            "--coeditor needs the bundled Office editor (--office-editor bundled): the assistant joins "
+            "the editing sessions of the Euro-Office server next to the chat"
+        )
+    if answers.coeditor is True and "coeditor" not in profiles:
+        profiles.append("coeditor")
+    elif answers.coeditor is False:
+        profiles = [p for p in profiles if p != "coeditor"]
+    elif editor != "bundled" and "coeditor" in profiles:
+        profiles = [p for p in profiles if p != "coeditor"]
+        notes.append("the co-editor goes with the bundled Office editor: its profile is removed")
     if answers.rustfs is True and "rustfs" not in profiles:
         profiles.append("rustfs")
     elif answers.rustfs is False:
@@ -1806,6 +1826,16 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         if editor_before == "existing" or not values.get("CHAT_EURO_OFFICE_JWT_SECRET"):
             # The secret of a server elsewhere is not shared with this one.
             values["CHAT_EURO_OFFICE_JWT_SECRET"] = mint(32)
+    if "coeditor" in profiles:
+        values["CHAT_COEDITOR_URL"] = COEDITOR_ENDPOINT
+        if not values.get("CHAT_COEDITOR_TOKEN"):
+            # The shared secret between the chat and the service; minted once, never re-minted.
+            values["CHAT_COEDITOR_TOKEN"] = mint(32)
+    elif values.get("CHAT_COEDITOR_URL") in ("", COEDITOR_ENDPOINT):
+        for key in COEDITOR_KEYS:
+            values.pop(key, None)
+    if editor == "bundled":
+        pass
     elif editor == "existing":
         if editor_before == "bundled":
             for key in EURO_OFFICE_KEYS:
@@ -2909,6 +2939,24 @@ def check_values(values: dict, report: Report) -> None:
                 "the euro-office profile is on but CHAT_EURO_OFFICE_INTERNAL_URL is not "
                 f"{EURO_OFFICE_ENDPOINT}: the chat does not reach the bundled editor. Run ./configure --office-editor bundled"
             )
+    if "coeditor" in profiles:
+        if "euro-office" not in profiles:
+            report.errors.append(
+                "the coeditor profile is on but the euro-office profile is not: the assistant joins the "
+                "bundled editor's sessions. Run ./configure --office-editor bundled, or --no-coeditor"
+            )
+        if values.get("CHAT_COEDITOR_URL") != COEDITOR_ENDPOINT or len(values.get("CHAT_COEDITOR_TOKEN", "")) < 32:
+            report.errors.append(
+                "the coeditor profile is on but CHAT_COEDITOR_URL / CHAT_COEDITOR_TOKEN are not set "
+                f"({COEDITOR_ENDPOINT}, 32+ characters): run ./configure --coeditor to write them"
+            )
+    elif values.get("CHAT_COEDITOR_URL") == COEDITOR_ENDPOINT:
+        report.warnings.append(
+            "CHAT_COEDITOR_URL points at the bundled co-editor but the coeditor profile is off: the "
+            "assistant edits open documents through the stored file. Run ./configure --coeditor, or clear it"
+        )
+    if "euro-office" in profiles:
+        pass
     elif editor_url == f"{values.get('PUBLIC_ORIGIN', '')}{EURO_OFFICE_PATH}":
         report.warnings.append(
             f"CHAT_EURO_OFFICE_URL points at {editor_url} but the euro-office profile is off: files open "
@@ -4899,6 +4947,10 @@ def parser() -> argparse.ArgumentParser:
                         "bundled (a Euro-Office server next to the chat: the euro-office profile; ~4.2 GB image, "
                         "~1.3 GB of memory), existing (a server you already run: --office-editor-url and the "
                         "secret) or off (default)")
+    o.add_argument("--coeditor", dest="coeditor", action=argparse.BooleanOptionalAction, default=None,
+                   help="the assistant edits a document the user has open live, as a second participant "
+                        "(the coeditor profile: a headless browser, about 0.6 GB of memory per open document; "
+                        "needs --office-editor bundled; off by default); --no-coeditor removes it")
     o.add_argument("--office-editor-url", dest="office_editor_url",
                    help="--office-editor existing: where users' browsers reach the server, https://host[/path]")
     o.add_argument("--office-editor-secret-env", metavar="VAR",

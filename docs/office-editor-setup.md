@@ -136,9 +136,17 @@ Cerea needs the server's internal address. Nothing else. The server never needs 
 With the bundled editor, the assistant can apply its edits to a document you have open as it types,
 appearing in the editor as "Cerea assistant" (ADR 0135). This is a separate service, off by default.
 
-1. Add `coeditor` to the profiles in `.env` (`COMPOSE_PROFILES`), together with `euro-office`.
-2. Set `CHAT_COEDITOR_URL='http://coeditor:8791'` and `CHAT_COEDITOR_TOKEN` to a secret of at least 32
-   characters (`openssl rand -hex 32`), then `docker compose up -d`.
+```bash
+./configure --office-editor bundled --coeditor
+./configure --check
+docker compose up -d
+```
+
+`--coeditor` adds the `coeditor` profile next to `euro-office`, sets `CHAT_COEDITOR_URL` and mints
+`CHAT_COEDITOR_TOKEN` (the secret the chat and the service share, written to `.env` at mode 600 and never
+re-minted). It needs the bundled editor. `--no-coeditor` removes the profile and both settings. By hand:
+add `coeditor` to `COMPOSE_PROFILES` with `euro-office`, set `CHAT_COEDITOR_URL='http://coeditor:8791'` and
+`CHAT_COEDITOR_TOKEN` to a secret of at least 32 characters (`openssl rand -hex 32`).
 
 **What it costs.** One participant is a headless Chromium: about **0.6 GB of memory** and about a tenth
 of a core while idle, for each document the assistant is editing at that moment. It starts when the assistant first

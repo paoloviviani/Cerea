@@ -5,9 +5,11 @@
  * validates every argument before it reaches here. The recipes are the ones tried against the
  * Euro-Office v9.3.8 build (docs/dev/euro-office.md): `SearchAndReplace` does nothing with two
  * participants, so a replacement is Search, Delete, AddText; a replacement writes the new text
- * after the old range is deleted (the range grows otherwise). Document edits run with the document's
- * track flag set to what the call asks for, then put back, in one synchronous call (the flag is
- * shared by every participant).
+ * after the old range is deleted (the range grows otherwise). Document edits run with this
+ * participant's own track flag (`asc_SetLocalTrackRevisions`: "for me", private to this session, no
+ * message to the user) set to what the call asks for; where the editor has no such call, the
+ * document-wide flag is set and put back in the same synchronous call (the user then sees "Cerea
+ * assistant disabled Track Changes for everyone").
  */
 (function (global) {
 	var OPS = {
@@ -15,7 +17,9 @@
 		replace: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
-			doc.SetTrackRevisions(!!Asc.scope.track);
+			var local = typeof Api.asc_SetLocalTrackRevisions === "function";
+			if (local) Api.asc_SetLocalTrackRevisions(!!Asc.scope.track);
+			else doc.SetTrackRevisions(!!Asc.scope.track);
 			try {
 				var found = doc.Search(Asc.scope.find);
 				var count = found.length;
@@ -32,13 +36,15 @@
 			} catch (e) {
 				return "ERR " + e;
 			} finally {
-				doc.SetTrackRevisions(was);
+				if (!local) doc.SetTrackRevisions(was);
 			}
 		},
 		insert_after: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
-			doc.SetTrackRevisions(!!Asc.scope.track);
+			var local = typeof Api.asc_SetLocalTrackRevisions === "function";
+			if (local) Api.asc_SetLocalTrackRevisions(!!Asc.scope.track);
+			else doc.SetTrackRevisions(!!Asc.scope.track);
 			try {
 				var n = doc.GetElementsCount();
 				var want = String(Asc.scope.anchor).trim();
@@ -53,13 +59,15 @@
 			} catch (e) {
 				return "ERR " + e;
 			} finally {
-				doc.SetTrackRevisions(was);
+				if (!local) doc.SetTrackRevisions(was);
 			}
 		},
 		table_cell: function () {
 			var doc = Api.GetDocument();
 			var was = doc.IsTrackRevisions();
-			doc.SetTrackRevisions(!!Asc.scope.track);
+			var local = typeof Api.asc_SetLocalTrackRevisions === "function";
+			if (local) Api.asc_SetLocalTrackRevisions(!!Asc.scope.track);
+			else doc.SetTrackRevisions(!!Asc.scope.track);
 			try {
 				var n = doc.GetElementsCount();
 				var seen = -1;
@@ -85,7 +93,7 @@
 			} catch (e) {
 				return "ERR " + e;
 			} finally {
-				doc.SetTrackRevisions(was);
+				if (!local) doc.SetTrackRevisions(was);
 			}
 		},
 		comment: function () {

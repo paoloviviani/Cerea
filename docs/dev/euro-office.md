@@ -94,7 +94,10 @@ participant "Cerea assistant" and apply its edits live. Two parts:
   `insert_after`, `table_cell`, `comment` for Word; `set_cell` for Excel; `set_slide_text` for PowerPoint),
   each argument typed and bounded; the code that runs in the editor is static (`src/plugin/ops.js`),
   never taken from a request. Replacement is Search, Delete, AddText (`SearchAndReplace` does nothing
-  with two participants). The service never holds the editor's JWT secret: Cerea signs the
+  with two participants). A tracked edit uses the participant's own "for me" track flag
+  (`asc_SetLocalTrackRevisions`), so the other users are not told "Cerea assistant disabled Track Changes
+  for everyone" (the document-wide flag, which an earlier version set and restored, showed that toast);
+  where the editor has no such call the plugin falls back to the document-wide flag. The service never holds the editor's JWT secret: Cerea signs the
   configuration. It logs events, durations and counts, never a document's words.
 - **Cerea's client** (`participant.ts`): `ensureParticipant` joins the newest open session of the file
   (the live document records `sha` and `messageId` per session so the configuration can be rebuilt

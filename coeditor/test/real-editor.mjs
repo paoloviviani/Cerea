@@ -244,7 +244,9 @@ try {
 		tracked.body.results?.[0]?.ok === true,
 		JSON.stringify(tracked.body)
 	);
-	await sleep(1200);
+	await sleep(350);
+	await page.screenshot({ path: `${SHOTS}/real-user-view-tracked-early.png` });
+	await sleep(850);
 	await page.screenshot({ path: `${SHOTS}/real-user-view-tracked.png` });
 
 	// 5. The user closes the editor: the server reports who is left; the participant must go.

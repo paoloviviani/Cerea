@@ -3056,6 +3056,56 @@ class TestOfficeEditor(Deploy):
         with self.assertRaisesRegex(cfg.ConfigError, "CHAT_EURO_OFFICE_JWT_SECRET is empty"):
             build(existing=bundled, office_editor="existing", office_editor_url="https://office.example.org")
 
+    def test_coeditor_adds_the_profile_and_mints_the_token_once(self):
+        values = build(office_editor="bundled", coeditor=True).values
+        self.assertIn("coeditor", values["COMPOSE_PROFILES"].split(","))
+        self.assertEqual(values["CHAT_COEDITOR_URL"], cfg.COEDITOR_ENDPOINT)
+        self.assertGreaterEqual(len(values["CHAT_COEDITOR_TOKEN"]), 32)
+        # Run again: the token is what both sides hold, never re-minted.
+        again = build(existing=dict(values)).values
+        self.assertEqual(again["CHAT_COEDITOR_TOKEN"], values["CHAT_COEDITOR_TOKEN"])
+        self.assertIn("coeditor", again["COMPOSE_PROFILES"].split(","))
+
+    def test_coeditor_is_off_by_default_and_needs_the_bundled_editor(self):
+        values = build(office_editor="bundled").values
+        self.assertNotIn("coeditor", values["COMPOSE_PROFILES"].split(","))
+        self.assertNotIn("CHAT_COEDITOR_TOKEN", values)
+        with self.assertRaisesRegex(cfg.ConfigError, "--coeditor needs the bundled Office editor"):
+            build(coeditor=True)
+        with self.assertRaisesRegex(cfg.ConfigError, "--coeditor needs the bundled Office editor"):
+            build(
+                coeditor=True, office_editor="existing",
+                office_editor_url="https://office.example.org", office_editor_secret=self.SECRET,
+            )
+
+    def test_coeditor_off_and_editor_off_remove_it(self):
+        on = dict(build(office_editor="bundled", coeditor=True).values)
+        off = build(existing=on, coeditor=False).values
+        self.assertNotIn("coeditor", off["COMPOSE_PROFILES"].split(","))
+        self.assertNotIn("CHAT_COEDITOR_TOKEN", off)
+        self.assertIn("euro-office", off["COMPOSE_PROFILES"].split(","))
+        gone = build(existing=on, office_editor="off").values
+        self.assertNotIn("coeditor", gone["COMPOSE_PROFILES"].split(","))
+        self.assertNotIn("CHAT_COEDITOR_URL", gone)
+
+    def test_check_names_a_coeditor_that_disagrees_and_never_prints_the_token(self):
+        values = dict(build(office_editor="bundled", coeditor=True).values)
+        report = cfg.Report()
+        cfg.check_values(values, report)
+        self.assertFalse(any("coeditor" in e.lower() for e in report.errors + report.warnings), report.errors)
+        report = cfg.Report()
+        cfg.check_values(values | {"CHAT_COEDITOR_TOKEN": "short"}, report)
+        self.assertTrue(any("CHAT_COEDITOR_TOKEN" in e for e in report.errors), report.errors)
+        self.assertNotIn("short", "".join(report.errors))
+        profiles = [p for p in values["COMPOSE_PROFILES"].split(",") if p != "coeditor"]
+        report = cfg.Report()
+        cfg.check_values(values | {"COMPOSE_PROFILES": ",".join(profiles)}, report)
+        self.assertTrue(any("coeditor profile is off" in w for w in report.warnings), report.warnings)
+        noeditor = [p for p in values["COMPOSE_PROFILES"].split(",") if p != "euro-office"]
+        report = cfg.Report()
+        cfg.check_values(values | {"COMPOSE_PROFILES": ",".join(noeditor)}, report)
+        self.assertTrue(any("euro-office profile is not" in e for e in report.errors), report.errors)
+
     def test_check_is_quiet_when_it_agrees_and_says_what_is_wrong_otherwise(self):
         for mode in ("off", "bundled"):
             values = build(office_editor=mode).values
