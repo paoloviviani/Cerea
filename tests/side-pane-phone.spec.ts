@@ -156,6 +156,10 @@ for (const [name, preset] of presets) {
 			await page.locator('[aria-label="Open file: Landing page"]').last().click();
 			const pane = page.getByRole("dialog", { name: PANE_LABEL });
 			await expect(pane).toBeVisible({ timeout: 30_000 });
+			// The pane opens before it knows its versions: step only once it shows "v2 / 2" and the
+			// arrow is live, so the click cannot land on a pane that is still settling.
+			await expect(pane.getByText("v2 / 2")).toBeVisible();
+			await expect(pane.getByTitle("Previous version")).toBeEnabled();
 			await pane.getByTitle("Previous version").click();
 			await expect.poll(() => paneEntries(page)).toBe(2);
 			await expect(pane.getByText("v1 / 2")).toBeVisible();
@@ -188,6 +192,10 @@ for (const [name, preset] of presets) {
 			await page.locator('[aria-label="Open file: Landing page"]').last().click();
 			const pane = page.getByRole("dialog", { name: PANE_LABEL });
 			await expect(pane).toBeVisible({ timeout: 30_000 });
+			// The pane opens before it knows its versions: step only once it shows "v2 / 2" and the
+			// arrow is live, so the click cannot land on a pane that is still settling.
+			await expect(pane.getByText("v2 / 2")).toBeVisible();
+			await expect(pane.getByTitle("Previous version")).toBeEnabled();
 			await pane.getByTitle("Previous version").click();
 			await expect.poll(() => paneEntries(page)).toBe(2);
 
