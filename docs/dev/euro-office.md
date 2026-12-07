@@ -147,8 +147,10 @@ Command Service's `info`; a recorded session it does not know is forgotten) all 
   `tool: doc_edit`, the operations as the summary, on the assistant's message). It is recorded **with the
   editing session's key**: the status route then treats it as the session's own and the open editor is not
   reloaded onto it (a reload would end the co-editing session and drop what the user is typing). It is made
-  by the same `storeDeliverable` path as every assistant write, so the one-version-per-reply rule
-  (`feat/one-version-per-turn`) applies when it lands, with no change here.
+  by the same `storeDeliverable` path as every assistant write with author `assistant`, so the
+  one-version-per-reply rule (`versionWriteFor`, `utils/turnVersions.ts`) applies: a reply's live edits update
+  one version while it is still the newest; the user's snapshots (the "Before the assistant's changes" one
+  included) are author `user` and end the reply's version, so the next live edit is a version of its own.
 - **The first write and the user's keyboard.** Measured on Euro-Office v9.3.8 with real Chromium
   (`coeditor/test/typing-loss.mjs`: numbered tokens typed at a steady pace, one write at a chosen moment):
   the **first change a participant makes in a session makes the user's editor ignore the keyboard for

@@ -216,8 +216,9 @@ export async function commitEditorSave(options: {
 			tool: options.tool ?? EDITOR_TOOL,
 			summary,
 			messageId: placeOn,
-			// The user's save: never part of an assistant turn's version (ADR 0135).
-			author: "user",
+			// The user's save is never part of an assistant turn's version (ADR 0135); the assistant's own
+			// live edits are, so a reply's live edits are one version (`versionWriteFor`).
+			author: reason === "assistant" ? "assistant" : "user",
 		});
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
 		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };

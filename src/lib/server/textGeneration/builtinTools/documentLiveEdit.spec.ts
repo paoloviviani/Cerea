@@ -27,6 +27,7 @@ const editor = vi.hoisted(() => ({
 	/** What the user's editor holds (the bytes the next forced save reports). */
 	bytes: null as Buffer | null,
 	saves: 0,
+	ops: 0,
 	open: true,
 }));
 
@@ -185,7 +186,8 @@ beforeAll(async () => {
 		if (path.endsWith("/ops")) {
 			const ops = (JSON.parse(raw) as { ops: unknown[] }).ops;
 			// The assistant's change is in the user's editor from now on.
-			editor.bytes = makeOffice("docx", "after the assistant");
+			editor.ops += 1;
+			editor.bytes = makeOffice("docx", `after the assistant ${editor.ops}`);
 			return json(200, { results: ops.map(() => ({ ok: true, result: 1 })) });
 		}
 		if (path.startsWith("/v1/participants/") && path.includes("/text"))
@@ -199,6 +201,7 @@ beforeEach(() => {
 	seen = [];
 	serviceUp = true;
 	editor.saves = 0;
+	editor.ops = 0;
 	editor.open = true;
 	editor.bytes = null;
 	vi.mocked(syncOpenEditor).mockClear();
@@ -362,6 +365,38 @@ describe("editing an open document", () => {
 		expect((await getLive(conversationId, NAME))?.workingSession).toBe(key);
 		// The engine never saw it, and the file card is on the call.
 		expect(vi.mocked(editDocument)).not.toHaveBeenCalled();
+	});
+
+	it("makes one version of a reply's live edits, until the user's own version comes between", async () => {
+		const { run, versions, conversationId } = await setup();
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{
+				$set: {
+					messages: [
+						{ id: "assistant-message-1", from: "assistant", content: "", oneVersionPerTurn: true },
+					],
+				},
+			}
+		);
+		const edit = (find: string, replace: string) =>
+			run("doc_edit", { file: NAME, operations: [{ op: "replace_text", find, replace }] });
+		await edit("ten percent", "eleven percent");
+		await edit("Revenue", "Sales");
+		// The reply's two edits are one version (the second took the first's row).
+		expect((await versions()).map((v) => [v.version, v.tool])).toEqual([
+			[1, "doc_create"],
+			[2, "doc_edit"],
+		]);
+		// The user types, the next live edit saves their words first and is a version of its own.
+		editor.bytes = makeOffice("docx", "the user typed more");
+		await edit("Quarterly", "Annual");
+		expect((await versions()).map((v) => v.tool)).toEqual([
+			"doc_create",
+			"doc_edit",
+			"office_editor",
+			"doc_edit",
+		]);
 	});
 
 	it("asks for tracked changes only when told to", async () => {
