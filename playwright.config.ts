@@ -14,7 +14,7 @@
  * Raising `PLAYWRIGHT_WORKERS` also means scoping scenarios per conversation and rethinking the
  * wipe.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { defineConfig, devices } from "playwright/test";
 import { MOCK_DOCUMENTS_PORT, MOCK_DOCUMENTS_SECRET } from "./tests/mock-documents.ts";
 import { MOCK_DS_ORIGIN, MOCK_DS_SECRET } from "./tests/mock-document-server.ts";
@@ -199,7 +199,7 @@ export default defineConfig({
 			stdout: "pipe",
 			stderr: "pipe",
 			env: {
-				HOST: "127.0.0.1",
+				HOST: process.env.E2E_REAL_DS_URL ? "0.0.0.0" : "127.0.0.1",
 				PORT: String(E2E_APP_PORT),
 				LOG_LEVEL: "warn",
 				OPENAI_BASE_URL: MOCK_OPENAI_BASE_URL,
@@ -249,9 +249,17 @@ export default defineConfig({
 				CHAT_DOCUMENTS_URL: `http://127.0.0.1:${MOCK_DOCUMENTS_PORT}`,
 				CHAT_DOCUMENTS_SECRET: MOCK_DOCUMENTS_SECRET,
 				// The Office editor: a mock server that is down until the editor spec turns it on.
-				CHAT_EURO_OFFICE_URL: MOCK_DS_ORIGIN,
-				CHAT_EURO_OFFICE_JWT_SECRET: MOCK_DS_SECRET,
-				CHAT_EURO_OFFICE_CALLBACK_URL: E2E_APP_URL,
+				// E2E_REAL_DS_URL (with E2E_REAL_DS_SECRET_FILE): a real Euro-Office container instead,
+				// for tests/office-editor-real.spec.ts, run by hand on a developer's machine. The
+				// container calls the app back over the Docker bridge, so the app listens on all
+				// interfaces then (E2E_REAL_DS_HOST is the bridge address, 172.17.0.1 by default).
+				CHAT_EURO_OFFICE_URL: process.env.E2E_REAL_DS_URL ?? MOCK_DS_ORIGIN,
+				CHAT_EURO_OFFICE_JWT_SECRET: process.env.E2E_REAL_DS_SECRET_FILE
+					? readFileSync(process.env.E2E_REAL_DS_SECRET_FILE, "utf8").trim()
+					: MOCK_DS_SECRET,
+				CHAT_EURO_OFFICE_CALLBACK_URL: process.env.E2E_REAL_DS_URL
+					? `http://${process.env.E2E_REAL_DS_HOST ?? "172.17.0.1"}:${E2E_APP_PORT}`
+					: E2E_APP_URL,
 				// The execute_code tool runs live in the sandbox specs.
 				CHAT_CODE_TOOL_ENABLED: "true",
 				// Scaled down together (production is 60000 / 90000 / 10000) so a reaper
