@@ -2,7 +2,7 @@ import { euroOfficeConfig } from "./config";
 import { signJwt } from "./jwt";
 import { documentKey } from "./tokens";
 import { attachmentShaOf, latestVersionOf } from "./store";
-import { getLive, removeSession, snapshotWorking } from "./liveDocument";
+import { getLive, removeSession, snapshotWorking } from "$lib/server/documents/live/liveDocument";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import type { ObjectId } from "mongodb";

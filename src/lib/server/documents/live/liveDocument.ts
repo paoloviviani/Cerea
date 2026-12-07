@@ -2,7 +2,7 @@ import type { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { storeDeliverable } from "$lib/server/execution/deliverables";
 import { logger } from "$lib/server/logger";
-import { inspectOoxml } from "./ooxml";
+import { inspectOoxml } from "$lib/server/euroOffice/ooxml";
 import {
 	addSession,
 	ensureLive,
@@ -20,7 +20,7 @@ import {
 	officeMime,
 	type CommitResult,
 	type SaveReason,
-} from "./store";
+} from "$lib/server/euroOffice/store";
 import type { LiveDocument } from "$lib/types/LiveDocument";
 
 /**

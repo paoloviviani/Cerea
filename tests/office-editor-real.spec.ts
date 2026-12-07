@@ -20,7 +20,7 @@ import {
 	waitForHydration,
 	type SeedConversationInput,
 } from "./fixtures.ts";
-import { docx } from "../coeditor/test/fixtures.mjs";
+import { docx } from "./real-docx.ts";
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const NAME = "report.docx";

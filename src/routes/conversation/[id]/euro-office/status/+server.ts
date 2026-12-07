@@ -11,7 +11,7 @@ import {
 	recordedUpdateFor,
 } from "$lib/server/euroOffice/store";
 import { documentKey } from "$lib/server/euroOffice/tokens";
-import { getLive } from "$lib/server/euroOffice/liveDocumentStore";
+import { getLive } from "$lib/server/documents/live/liveDocumentStore";
 
 /**
  * Where a file stands relative to the editing session the page opened on `sha`.

@@ -21,7 +21,7 @@ import { markCurrentVersion } from "$lib/server/execution/deliverables";
 import {
 	readAheadForAssistant,
 	storeAssistantDeliverable as storeDeliverable,
-} from "$lib/server/euroOffice/liveDocument";
+} from "$lib/server/documents/live/liveDocument";
 import { logger } from "$lib/server/logger";
 import {
 	MessageCodeExecutionUpdateType,

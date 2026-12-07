@@ -22,8 +22,8 @@ import {
 	storeDeliverable,
 	sweepOrphanedDeliverableBytes,
 } from "$lib/server/execution/deliverables";
-import { documentKey } from "./tokens";
-import { requestSnapshot, syncOpenEditor } from "./commandService";
+import { documentKey } from "$lib/server/euroOffice/tokens";
+import { requestSnapshot, syncOpenEditor } from "$lib/server/euroOffice/commandService";
 import {
 	addSession,
 	BEFORE_ASSISTANT_LABEL,
@@ -34,8 +34,8 @@ import {
 	storeAssistantDeliverable,
 	workingAhead,
 } from "./liveDocument";
-import { readVersionBytes } from "./store";
-import { makeOffice } from "./testOoxml";
+import { readVersionBytes } from "$lib/server/euroOffice/store";
+import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 
 const ENV = {
 	CHAT_EURO_OFFICE_URL: "https://office.test/ds",

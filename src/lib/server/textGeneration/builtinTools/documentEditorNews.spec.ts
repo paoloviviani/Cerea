@@ -22,7 +22,7 @@ import {
 	storeDeliverable,
 } from "$lib/server/execution/deliverables";
 import { commitEditorSave } from "$lib/server/euroOffice/store";
-import { saveFromEditor } from "$lib/server/euroOffice/liveDocument";
+import { saveFromEditor } from "$lib/server/documents/live/liveDocument";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 import { makeOffice } from "$lib/server/euroOffice/testOoxml";
 

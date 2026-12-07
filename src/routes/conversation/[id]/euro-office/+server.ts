@@ -9,7 +9,7 @@ import { euroOfficeConfig } from "$lib/server/euroOffice/config";
 import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { buildEditorSession } from "$lib/server/euroOffice/session";
 import { attachmentShaOf, latestVersionOf, officeExtension } from "$lib/server/euroOffice/store";
-import { addSession, ensureLive, getLive } from "$lib/server/euroOffice/liveDocument";
+import { addSession, ensureLive, getLive } from "$lib/server/documents/live/liveDocument";
 import { documentKey } from "$lib/server/euroOffice/tokens";
 
 const body = z.object({
