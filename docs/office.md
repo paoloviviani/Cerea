@@ -387,9 +387,9 @@ is for administrators.
 Two services are involved, both in the kit and both optional for the chat to
 work.
 
-| Service                         | What it does                                            | Setting                                                                |
-| ------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `documents` (`cerea-documents`) | creates and edits Word, Excel, PowerPoint and PDF files | `CHAT_DOCUMENTS_URL`, `CHAT_DOCUMENTS_SECRET`; on with the chat        |
+| Service                         | What it does                                            | Setting                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `documents` (`cerea-documents`) | creates and edits Word, Excel, PowerPoint and PDF files | `CHAT_DOCUMENTS_URL`, `CHAT_DOCUMENTS_SECRET`; on with the chat                                                             |
 | `gotenberg`                     | Office previews as PDF and the `convert_document` tool  | `CHAT_GOTENBERG_URL`; on in the `team` and `enterprise` presets; elsewhere off until you run `./configure --office-preview` |
 
 The settings are in [Configuration](configuration.md) and the kit's runbook
