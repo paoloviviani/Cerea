@@ -17,7 +17,6 @@ const body = z.object({
 	messageId: z.string().min(1).max(128),
 	mode: z.enum(["edit", "view"]),
 	mobile: z.boolean().default(false),
-	layout: z.enum(["compact", "full"]).default("compact"),
 	lang: z.enum(["en", "it"]).default("en"),
 	dark: z.boolean().default(false),
 });
@@ -42,7 +41,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 
 	const parsed = body.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Invalid request");
-	const { name, sha256, messageId, mobile, layout, lang, dark } = parsed.data;
+	const { name, sha256, messageId, mobile, lang, dark } = parsed.data;
 	if (!officeExtension(name)) error(400, "Not a Word, Excel or PowerPoint file");
 
 	const conversation = await collections.conversations.findOne(
@@ -75,7 +74,6 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		},
 		mode,
 		mobile,
-		layout,
 		lang,
 		dark,
 		user: {

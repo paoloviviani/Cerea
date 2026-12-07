@@ -4,8 +4,6 @@ import { documentKey, mintLink, type FileScope } from "./tokens";
 import { officeExtension } from "./store";
 
 export type EditorMode = "edit" | "view";
-/** How much editor a desktop user gets while editing: the tabs in one row, or the whole thing. */
-export type EditorLayout = "compact" | "full";
 
 export interface EditorSession {
 	/** The script the page loads, on the public URL of the server. */
@@ -20,21 +18,11 @@ export interface EditorSession {
  * What the editor shows around the page. Tried against the v9.3.8 build (docs/dev/euro-office.md):
  * `compactToolbar` folds the toolbar behind the tabs, `hideRulers` works, `layout.leftMenu` and
  * `layout.rightMenu` (`mode: false`) take the side bars away where `hideRightMenu` alone did not, and
- * `toolbarNoTabs` has no effect in this build, so "compact" is the tabs in the header row with the
+ * `toolbarNoTabs` has no effect in this build, so the desktop layout is the tabs in the header row with the
  * toolbar behind them. Reading (`mode: "view"`) is one header row whatever is asked.
  */
-export function layoutCustomization(
-	layout: "compact" | "full" | "mobile"
-): Record<string, unknown> {
-	if (layout === "full") {
-		return {
-			compactHeader: false,
-			toolbarHideFileName: false,
-			hideRightMenu: false,
-			hideRulers: false,
-		};
-	}
-	if (layout === "compact") {
+export function layoutCustomization(layout: "desktop" | "mobile"): Record<string, unknown> {
+	if (layout === "desktop") {
 		return {
 			compactHeader: true,
 			compactToolbar: true,
@@ -61,8 +49,6 @@ export async function buildEditorSession(options: {
 	scope: FileScope;
 	mode: EditorMode;
 	mobile: boolean;
-	/** Desktop only: the phone editor has its own layout. */
-	layout?: EditorLayout;
 	lang: "en" | "it";
 	dark?: boolean;
 	user: { id: string; name: string };
@@ -113,7 +99,7 @@ export async function buildEditorSession(options: {
 				uiTheme: options.dark ? "theme-dark" : "theme-light",
 				// Reading on a phone, laying out pages on a desktop.
 				...(options.mobile ? {} : { zoom: -2 }),
-				...layoutCustomization(options.mobile ? "mobile" : (options.layout ?? "compact")),
+				...layoutCustomization(options.mobile ? "mobile" : "desktop"),
 			},
 		},
 	};
