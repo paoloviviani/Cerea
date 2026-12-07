@@ -234,6 +234,32 @@
 		}
 	}
 
+	/** "Save a version": keep what the live document holds now as a version, named when the user names it. */
+	let naming = $state(false);
+	let versionName = $state("");
+	let versionNote = $state("");
+	async function saveVersion() {
+		const label = versionName.trim();
+		naming = false;
+		versionName = "";
+		try {
+			const res = await fetch(`${endpoint}/snapshot`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ name, ...(label ? { label } : {}) }),
+			});
+			if (!res.ok) throw new Error(String(res.status));
+			const body = (await res.json()) as { result: "saved" | "unchanged" };
+			versionNote =
+				body.result === "saved"
+					? m["chat.file_view.editor_version_saved"]()
+					: m["chat.file_view.editor_version_nothing"]();
+		} catch {
+			versionNote = "";
+		}
+		if (versionNote) setTimeout(() => (versionNote = ""), 4000);
+	}
+
 	function startEditing() {
 		editing = true;
 		void reopen();
@@ -321,6 +347,43 @@
 				>
 					{m["chat.file_view.editor_reading"]()}
 				</button>
+				{#if naming}
+					<input
+						type="text"
+						maxlength="120"
+						class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1 dark:border-gray-600 dark:bg-gray-800"
+						placeholder={m["chat.file_view.editor_version_name"]()}
+						bind:value={versionName}
+						onkeydown={(event) => {
+							if (event.key === "Enter") void saveVersion();
+							if (event.key === "Escape") naming = false;
+						}}
+						data-testid="office-editor-version-name"
+					/>
+					<button
+						type="button"
+						class="btn rounded-lg border border-blue-600 bg-blue-600 px-2.5 py-1 font-semibold text-white"
+						onclick={() => void saveVersion()}
+						data-testid="office-editor-version-confirm"
+					>
+						{m["chat.file_view.editor_version_save"]()}
+					</button>
+					<button type="button" class="btn px-2 py-1" onclick={() => (naming = false)}>
+						{m["chat.file_view.editor_version_cancel"]()}
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+						onclick={() => (naming = true)}
+						data-testid="office-editor-save-version"
+					>
+						{m["chat.file_view.editor_save_version"]()}
+					</button>
+					{#if versionNote}
+						<span role="status" class="text-gray-600 dark:text-gray-300">{versionNote}</span>
+					{/if}
+				{/if}
 				<div
 					class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
 					role="group"
