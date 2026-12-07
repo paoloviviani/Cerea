@@ -396,7 +396,7 @@ describe("session route (the page opening a file)", () => {
 interface StatusBody {
 	own: boolean;
 	shownOwn: boolean;
-	update: { files?: Array<{ name: string }> } | null;
+	update: { messageId: string; files?: Array<{ name: string }> } | null;
 }
 
 describe("status route (where the file stands for an open editor)", () => {
@@ -429,6 +429,7 @@ describe("status route (where the file stands for an open editor)", () => {
 		body = (await (await ask(owner.locals, query())).json()) as StatusBody;
 		expect(body.own).toBe(true);
 		expect(body.update?.files?.[0]?.name).toBe(NAME);
+		expect(body.update?.messageId).toBe("m1");
 		// The panel shows the session's own save: still the same session.
 		const shown = (result as { ref: { sha256: string } }).ref.sha256;
 		body = (await (await ask(owner.locals, query({ shown }))).json()) as StatusBody;
@@ -450,6 +451,36 @@ describe("status route (where the file stands for an open editor)", () => {
 			await ask(owner.locals, query({ shown: newer.ref.sha256 }))
 		).json()) as StatusBody;
 		expect(body).toMatchObject({ own: false, shownOwn: false, update: null });
+	});
+
+	it("lists a save of an earlier editing session that came after the assistant's edit", async () => {
+		// The editor was opened on the original; the assistant wrote version 2; the old session closes.
+		const assistant = await storeDeliverable({
+			conversationId,
+			name: NAME,
+			mime: "application/octet-stream",
+			bytes: makeOffice("docx", "assistant"),
+			tool: "doc_edit",
+			derivedFrom: { sha256: sha, name: NAME },
+			messageId: "m2",
+		});
+		if (!assistant.ok) throw new Error("store failed");
+		await commitEditorSave({
+			conversationId,
+			messageId: "m1",
+			name: NAME,
+			baseSha: sha,
+			sessionKey: documentKey(scope()),
+			bytes: makeOffice("docx", "the user's, typed meanwhile"),
+			reason: "closed",
+		});
+		// A page showing the assistant's version (a new editing session on it) learns of the user's save.
+		const body = (await (
+			await ask(owner.locals, query({ sha: assistant.ref.sha256 }))
+		).json()) as StatusBody;
+		expect(body.own).toBe(false);
+		expect(body.update?.messageId).toBe("m2");
+		expect(body.update?.files?.[0]?.name).toBe(NAME);
 	});
 
 	it("is for the owner only", async () => {

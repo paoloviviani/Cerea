@@ -28,7 +28,6 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 	const conversationId = new ObjectId(params.id);
 	const name = url.searchParams.get("name") ?? "";
 	const sha = url.searchParams.get("sha") ?? "";
-	const messageId = url.searchParams.get("messageId") ?? "";
 	const shown = url.searchParams.get("shown") ?? sha;
 	if (!name || !/^[0-9a-f]{64}$/.test(sha)) error(400, "Invalid request");
 	if (!/^[0-9a-f]{64}$/.test(shown)) error(400, "Invalid request");
@@ -42,9 +41,11 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 	const sessionKey = documentKey({ cid: conversationId.toString(), name, sha });
 	const latest = await latestVersionOf(conversationId, name);
 	const own = isOwnSave(latest, sha, sessionKey);
+	// A save the panel may not list yet: the session's own, or one of an earlier editing session
+	// that came after the assistant's edit (both are the user's words, kept and shown).
 	const update =
-		own && latest && latest.sha256 !== sha && messageId
-			? await recordedUpdateFor(conversationId, messageId, latest.sha256)
+		latest && latest.sha256 !== sha && latest.tool === EDITOR_TOOL
+			? await recordedUpdateFor(conversationId, latest.sha256)
 			: null;
 	const shownRow =
 		shown === sha

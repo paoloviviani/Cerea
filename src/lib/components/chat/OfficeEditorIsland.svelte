@@ -53,7 +53,6 @@
 	let gone = false;
 	// The version the editor was opened on, and the versions the panel has shown since (saves of its own).
 	let openedSha = "";
-	let openedMessageId = "";
 	let dirty = false;
 	let readyTimer: ReturnType<typeof setTimeout> | undefined;
 	let poll: ReturnType<typeof setInterval> | undefined;
@@ -94,7 +93,6 @@
 		mount.style.height = "100%";
 		host.appendChild(mount);
 		openedSha = shaToOpen;
-		openedMessageId = messageToOpen;
 		dirty = false;
 		changedMeanwhile = false;
 		phase = "loading";
@@ -139,14 +137,15 @@
 		if (gone || !openedSha) return;
 		const asked = openedSha;
 		try {
-			const query = new URLSearchParams({
-				name,
-				sha: openedSha,
-				messageId: openedMessageId,
-				shown: sha256,
-			});
+			const query = new URLSearchParams({ name, sha: openedSha, shown: sha256 });
 			const res = await fetch(`${endpoint}/status?${query}`);
-			if (res.status === 401 || res.status === 403) {
+			// A sign-in that ended answers with a redirect to the sign-in page (or a 401/403).
+			const signedOutNow =
+				res.status === 401 ||
+				res.status === 403 ||
+				res.redirected ||
+				!(res.headers.get("content-type") ?? "").includes("json");
+			if (signedOutNow) {
 				// Signed out while editing: the editor keeps its own session and its saves still arrive.
 				signedOut = true;
 				clearInterval(poll);
@@ -155,12 +154,16 @@
 			if (!res.ok || gone) return;
 			const body = (await res.json()) as {
 				shownOwn: boolean;
-				update: { runKey: string; files: MessageCodeExecutionOutputsUpdate["files"] } | null;
+				update: {
+					messageId: string;
+					runKey: string;
+					files: MessageCodeExecutionOutputsUpdate["files"];
+				} | null;
 			};
 			// The editor was reopened while this was in flight: the answer is about the one that went.
 			if (asked !== openedSha) return;
 			if (body.update) {
-				runFiles.add(openedMessageId, {
+				runFiles.add(body.update.messageId, {
 					type: MessageUpdateType.CodeExecution,
 					subtype: MessageCodeExecutionUpdateType.Outputs,
 					runKey: body.update.runKey,
@@ -198,7 +201,7 @@
 		editor = undefined;
 		// The server saves after the editor closes; list that version in the panel once it exists.
 		if (typeof window !== "undefined" && openedSha) {
-			const query = new URLSearchParams({ name, sha: openedSha, messageId: openedMessageId });
+			const query = new URLSearchParams({ name, sha: openedSha });
 			const url = `${endpoint}/status?${query}`;
 			let tries = 0;
 			const later = setInterval(async () => {
@@ -206,10 +209,14 @@
 				try {
 					const res = await fetch(url);
 					const body = (await res.json()) as {
-						update: { runKey: string; files: MessageCodeExecutionOutputsUpdate["files"] } | null;
+						update: {
+							messageId: string;
+							runKey: string;
+							files: MessageCodeExecutionOutputsUpdate["files"];
+						} | null;
 					};
 					if (body.update) {
-						runFiles.add(openedMessageId, {
+						runFiles.add(body.update.messageId, {
 							type: MessageUpdateType.CodeExecution,
 							subtype: MessageCodeExecutionUpdateType.Outputs,
 							runKey: body.update.runKey,

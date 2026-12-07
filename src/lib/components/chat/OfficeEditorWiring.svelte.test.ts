@@ -24,6 +24,7 @@ interface Opened {
 const opened: Opened[] = [];
 let sessions: Array<{ url: string; body: Record<string, unknown> }> = [];
 let sessionStatus = 200;
+let statusAnswer: "ok" | "signed-out" = "ok";
 let destroyed = 0;
 
 const VERSION = {
@@ -38,6 +39,7 @@ beforeEach(() => {
 	opened.length = 0;
 	sessions = [];
 	sessionStatus = 200;
+	statusAnswer = "ok";
 	destroyed = 0;
 	state.data = { euroOfficeEnabled: true };
 	// The editor script is the server's: a stand-in `DocsAPI` that reports ready.
@@ -70,8 +72,17 @@ beforeEach(() => {
 					: new Response("{}", { status: sessionStatus });
 			}
 			if (url.includes("/euro-office/status")) {
+				if (statusAnswer === "signed-out") {
+					// What a sign-in that has ended looks like to a fetch: a redirect to the sign-in page.
+					const redirected = new Response("<html>sign in</html>", {
+						headers: { "Content-Type": "text/html" },
+					});
+					Object.defineProperty(redirected, "redirected", { value: true });
+					return redirected;
+				}
 				return new Response(
-					JSON.stringify({ shownOwn: true, own: true, latest: null, update: null })
+					JSON.stringify({ shownOwn: true, own: true, latest: null, update: null }),
+					{ headers: { "Content-Type": "application/json" } }
 				);
 			}
 			// The preview's own requests.
@@ -160,6 +171,24 @@ describe("FileArtifactView with an Office editor connected", () => {
 		await expect.element(screen.getByTestId("office-editor-unavailable")).toBeVisible();
 		expect(screen.baseElement.querySelector('[data-testid="office-editor"]')).toBeNull();
 		expect(opened).toHaveLength(0);
+	});
+
+	it("says so when the sign-in ends while the editor is open, and leaves the editor alone", async () => {
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await expect
+			.element(screen.getByTestId("office-editor"))
+			.toHaveAttribute("data-phase", "ready");
+		statusAnswer = "signed-out";
+		await expect
+			.element(screen.getByTestId("office-editor-signed-out"), { timeout: 10_000 })
+			.toBeVisible();
+		expect(destroyed).toBe(0);
+		expect(opened).toHaveLength(1);
 	});
 
 	it("closes the editor when the pane goes away", async () => {

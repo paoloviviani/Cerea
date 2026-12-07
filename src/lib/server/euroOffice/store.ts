@@ -38,6 +38,8 @@ export async function readVersionBytes(
 export interface LatestVersion {
 	sha256: string;
 	size: number;
+	/** The assistant messages that made it (the branch rule of `fileVersions.onBranch`). */
+	messageIds?: string[];
 	version?: number;
 	tool?: string;
 	derivedFromSha256?: string;
@@ -49,6 +51,7 @@ const LATEST_FIELDS = {
 	_id: 0,
 	sha256: 1,
 	size: 1,
+	messageIds: 1,
 	version: 1,
 	tool: 1,
 	derivedFromSha256: 1,
@@ -182,6 +185,9 @@ export async function commitEditorSave(options: {
 			? await versionNumberOf(conversationId, name, latest.sha256)
 			: undefined;
 		const basedOnVersion = await versionNumberOf(conversationId, name, baseSha);
+		// A save that is newest after the assistant's belongs with the assistant's message (where the
+		// panel lists it after that version), not with the message the editor was opened from.
+		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
 			REASON_TEXT[reason] +
 			(supersededVersion
@@ -197,7 +203,7 @@ export async function commitEditorSave(options: {
 			derivedFrom: { sha256: baseSha, name },
 			tool: EDITOR_TOOL,
 			summary,
-			messageId,
+			messageId: placeOn,
 		});
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
 		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };
@@ -221,12 +227,12 @@ export async function commitEditorSave(options: {
 		const runKey = `office_editor:${baseSha.slice(0, 16)}:${ref.sha256.slice(0, 16)}`;
 		await collections.codeRunFiles
 			.updateOne(
-				{ conversationId, messageId, runKey, fingerprint: ref.sha256 },
+				{ conversationId, messageId: placeOn, runKey, fingerprint: ref.sha256 },
 				{
 					$set: { files: [ref] },
 					$setOnInsert: {
 						conversationId,
-						messageId,
+						messageId: placeOn,
 						runKey,
 						fingerprint: ref.sha256,
 						createdAt: new Date(),
@@ -257,18 +263,19 @@ export async function commitEditorSave(options: {
 	});
 }
 
-/** What the panel needs to list a version the editor saved: the same update a run's files ride on. */
-export async function recordedUpdateFor(
-	conversationId: ObjectId,
-	messageId: string,
-	sha256: string
-) {
+/**
+ * What the panel needs to list a version the editor saved: the same update a run's files ride on,
+ * with the message it belongs to (a save that came after the assistant's is recorded on the
+ * assistant's message, not the one the editor was opened from).
+ */
+export async function recordedUpdateFor(conversationId: ObjectId, sha256: string) {
 	const record = await collections.codeRunFiles.findOne({
 		conversationId,
-		messageId,
 		fingerprint: sha256,
 	});
-	return record ? { runKey: record.runKey, files: record.files } : null;
+	return record
+		? { messageId: record.messageId, runKey: record.runKey, files: record.files }
+		: null;
 }
 
 /**

@@ -216,6 +216,26 @@ describe("a session that closes after the assistant wrote a newer version", () =
 		expect((await latestVersionOf(f.conversationId, NAME))?.sha256).toBe(mine.sha256);
 	});
 
+	it("lists the user's save after the assistant's version: it is recorded on the assistant's message", async () => {
+		const f = await fixture();
+		await f.assistantEdit("assistant's version", f.baseSha);
+		const result = await f.save("user's version", "closed");
+		expect(result.kind).toBe("stored");
+		const [, , mine] = await f.rows();
+		// The editor was opened from message m1, the assistant wrote on m2: the newest version belongs to m2.
+		expect(mine.messageIds).toEqual(["m2"]);
+		const record = await collections.codeRunFiles.findOne({
+			conversationId: f.conversationId,
+			fingerprint: mine.sha256,
+		});
+		expect(record?.messageId).toBe("m2");
+		// Without a conflict it stays with the message the editor was opened from.
+		const g = await fixture();
+		await g.save("first", "closed");
+		const [, own] = await g.rows();
+		expect(own.messageIds).toEqual(["m1"]);
+	});
+
 	it("does not shadow the assistant's version with a session that has nothing new since the assistant read it", async () => {
 		const f = await fixture();
 		// The assistant asked the editor to save so it could read (the user's edits so far), then edited on top.
