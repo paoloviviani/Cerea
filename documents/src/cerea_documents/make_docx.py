@@ -6,6 +6,7 @@ a style the template lacks falls back to direct formatting and is reported in `n
 
 from __future__ import annotations
 
+import copy
 import io
 import re
 from typing import Any
@@ -26,7 +27,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from lxml import etree
 
-from . import charts
+from . import charts, omml
 from .determinism import FIXED, fix_zip
 from .errors import InvalidRequest
 from .images_ref import ImageSet
@@ -50,6 +51,9 @@ EMU_CM = 360_000
 RT_PACKAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package"
 CT_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FIELD = re.compile(r"\{(pages?)\}")
+MAX_FORMULAS = 2000  # equations converted per document; the rest stay LaTeX source (with a note)
+W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+BOX_UNCHECKED, BOX_CHECKED = "\u2610", "\u2611"
 
 
 def _rgb(hex6: str) -> RGBColor:
@@ -154,6 +158,8 @@ class DocxBuilder:
         self.charts: list[dict[str, Any]] = []
         self.chart_n = 0
         self.nums: dict[str, int] = {}
+        self.formulas = 0
+        self._math_cache: dict[str, Any] = {}
         self.has_template = template is not None
         self.doc: DocumentT = docx.Document(io.BytesIO(_as_plain_docx(template))) if template else docx.Document()
         if template:
@@ -313,11 +319,16 @@ class DocxBuilder:
 
     def runs(self, p: Paragraph, block: dict[str, Any], size: float | None = None, bold: bool = False) -> None:
         for r in block.get("runs") or [{"text": block.get("text", "")}]:
+            if r.get("math"):
+                p._p.append(self._omath(r["text"]))
+                continue
             run = self._hyperlink(p, r) if r.get("link") else p.add_run(r["text"])
             if r.get("bold") or bold:
                 run.bold = True
             if r.get("italic"):
                 run.italic = True
+            if r.get("strike"):
+                run.font.strike = True
             if r.get("underline"):
                 run.underline = True
             if r.get("code"):
@@ -327,6 +338,23 @@ class DocxBuilder:
                 run.font.size = Pt(size)
             if r.get("color"):
                 run.font.color.rgb = _rgb(r["color"].lstrip("#"))
+
+    def _omath(self, latex: str) -> Any:
+        """A Word equation for `latex`; LaTeX source in an equation-styled run when it cannot be converted."""
+        cached = self._math_cache.get(latex)
+        if cached is None:
+            self.formulas += 1
+            why: str | None = None
+            if self.formulas > MAX_FORMULAS:
+                el, why = omml.source_omath(latex), f"more than {MAX_FORMULAS} formulas in one document"
+            else:
+                el, why = omml.latex_to_omath(latex)
+            if why:
+                note = f"a formula was shown as its LaTeX source ({why}): {latex[:50]!r}"
+                if note not in self.notes and len(self.notes) < 20:
+                    self.notes.append(note)
+            self._math_cache[latex] = cached = el
+        return copy.deepcopy(cached)
 
     def _hyperlink(self, p: Paragraph, r: dict[str, Any]) -> Run:
         rid = self.doc.part.relate_to(r["link"], RT.HYPERLINK, is_external=True)
@@ -368,6 +396,19 @@ class DocxBuilder:
 
     def b_page_break(self, _b: dict[str, Any]) -> None:
         self.doc.add_page_break()
+
+    def b_rule(self, _b: dict[str, Any]) -> None:
+        """A horizontal rule: an empty paragraph with a bottom border."""
+        p = self.doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(6)
+        self._border(p, "bottom", self.t.colors["border"], 6)
+
+    def b_equation(self, b: dict[str, Any]) -> None:
+        """A display equation: a centred Word equation of its own."""
+        p = self.doc.add_paragraph()
+        p.paragraph_format.keep_together = True
+        p._p.append(omml.omath_para(self._omath(b["latex"])))
 
     def b_quote(self, b: dict[str, Any]) -> None:
         p = self.doc.add_paragraph()
@@ -498,13 +539,35 @@ class DocxBuilder:
             if self.style("List Paragraph") is not None:
                 p.style = "List Paragraph"
             ppr = p._p.get_or_add_pPr()
-            num = ppr.get_or_add_numPr()
-            num.get_or_add_ilvl().val = level
-            num.get_or_add_numId().val = nid
+            if "checked" not in block:  # a task item has a check box instead of a bullet or number
+                num = ppr.get_or_add_numPr()
+                num.get_or_add_ilvl().val = level
+                num.get_or_add_numId().val = nid
             p.paragraph_format.space_after = Pt(2)
+            if "checked" in block:
+                self._task(p, level, bool(block["checked"]))
             self.runs(p, block)
             if not isinstance(it, str) and it.get("children"):
                 self._items(it["children"], nid, level + 1)
+
+    def _task(self, p: Paragraph, level: int, checked: bool) -> None:
+        """A Word check box (a content control, so it can be ticked in Word) at the start of a list item."""
+        p.paragraph_format.left_indent = Cm(0.63 + 0.63 * level)
+        p.paragraph_format.first_line_indent = Cm(-0.63)
+        glyph = BOX_CHECKED if checked else BOX_UNCHECKED
+        sdt = parse_xml(
+            (
+                f'<w:sdt {nsdecls("w")} xmlns:w14="{W14}"><w:sdtPr><w14:checkbox>'
+                f'<w14:checked w14:val="{int(checked)}"/>'
+                '<w14:checkedState w14:val="2611" w14:font="Segoe UI Symbol"/>'
+                '<w14:uncheckedState w14:val="2610" w14:font="Segoe UI Symbol"/>'
+                "</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:rPr>"
+                '<w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol" w:cs="Segoe UI Symbol"/>'
+                f"</w:rPr><w:t>{glyph}</w:t></w:r></w:sdtContent></w:sdt>"
+            ).encode()
+        )
+        p._p.append(sdt)
+        p.add_run("\t")
 
     # tables
     def b_table(self, b: dict[str, Any]) -> None:
@@ -540,20 +603,26 @@ class DocxBuilder:
                 p.paragraph_format.space_after = Pt(0)
                 p.paragraph_format.space_before = Pt(0)
                 p.alignment = ALIGNS[spec.get("align") or aligns[ci]]
-                run = p.add_run(text)
+                if spec.get("runs"):
+                    self.runs(p, {"runs": spec["runs"]})
+                    styled = list(p.runs)
+                else:
+                    styled = [p.add_run(text)]
                 fill = spec.get("fill")
+                for run in styled:
+                    if is_head and style in ("banded", "grid"):
+                        run.font.color.rgb = _rgb(spec.get("color") or t.colors["table_header_text"])
+                        run.bold = True
+                    elif is_head:
+                        run.bold = True
+                    if spec.get("bold"):
+                        run.bold = True
+                    if spec.get("color") and not (is_head and style in ("banded", "grid")):
+                        run.font.color.rgb = _rgb(spec["color"].lstrip("#"))
                 if is_head and style in ("banded", "grid"):
                     fill = fill or t.colors["table_header_fill"]
-                    run.font.color.rgb = _rgb(spec.get("color") or t.colors["table_header_text"])
-                    run.bold = True
-                elif is_head:
-                    run.bold = True
-                elif style == "banded" and (ri - (1 if header else 0)) % 2 == 1 and not fill:
+                elif style == "banded" and not is_head and (ri - (1 if header else 0)) % 2 == 1 and not fill:
                     fill = t.colors["table_band"]
-                if spec.get("bold"):
-                    run.bold = True
-                if spec.get("color") and not (is_head and style in ("banded", "grid")):
-                    run.font.color.rgb = _rgb(spec["color"].lstrip("#"))
                 if fill:
                     self._shade(cell, fill.lstrip("#"))
         if b.get("caption"):

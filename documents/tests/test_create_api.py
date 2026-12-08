@@ -67,9 +67,20 @@ def test_capabilities_publish_the_creation_schemas(client: TestClient) -> None:
     )
     schemas = caps["create_schemas"]
     assert set(schemas) == {"docx", "xlsx", "pptx", "pdf"}
-    assert {"heading", "paragraph", "list", "table", "image", "chart", "page_break", "toc", "quote", "code"} == set(
-        schemas["docx"]["blocks"]
-    )
+    assert {
+        "heading",
+        "paragraph",
+        "list",
+        "table",
+        "image",
+        "chart",
+        "page_break",
+        "toc",
+        "quote",
+        "code",
+        "rule",
+        "equation",
+    } == set(schemas["docx"]["blocks"])
     assert set(schemas["pptx"]["blocks"]) == {"paragraph", "list", "table", "image", "chart", "quote", "code"}
     assert "sheet" in schemas["xlsx"] and "slide" in schemas["pptx"]
     theme = schemas["docx"]["document"]["properties"]["theme"]["properties"]

@@ -48,14 +48,16 @@ RUN = {
         "bold": {"type": "boolean"},
         "italic": {"type": "boolean"},
         "underline": {"type": "boolean"},
+        "strike": {"type": "boolean"},
         "code": {"type": "boolean"},
+        "math": {"type": "boolean", "description": "`text` is LaTeX: an inline equation (a real Word equation)"},
         "color": _COLOR,
         "link": {"type": "string", "pattern": LINK_RE, "maxLength": 2000},
     },
     "required": ["text"],
     "additionalProperties": False,
 }
-_RUNS = {"type": "array", "items": RUN, "maxItems": 500, "description": "formatted text; use instead of text"}
+_RUNS = {"type": "array", "items": RUN, "maxItems": 2000, "description": "formatted text; use instead of text"}
 _SIZE_PT = {"type": "number", "minimum": 8, "maximum": 96}
 SHAPE_RUN = {**RUN, "properties": {**dict(RUN["properties"]), "size_pt": _SIZE_PT}}  # type: ignore[call-overload]
 _TEXT = {"text": _STR, "runs": _RUNS}
@@ -99,7 +101,11 @@ _ITEM = {
         {"type": "string", "maxLength": 5000},
         {
             "type": "object",
-            "properties": {**_TEXT, "children": {"type": "array", "items": {"$ref": "#/$defs/item"}}},
+            "properties": {
+                **_TEXT,
+                "children": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+                "checked": {"type": "boolean", "description": "a task-list item: true = done (a check box)"},
+            },
             "additionalProperties": False,
         },
     ]
@@ -108,6 +114,7 @@ _CELL_OBJ = {
     "type": "object",
     "properties": {
         "text": {"type": ["string", "number", "boolean", "null"]},
+        "runs": {**_RUNS, "description": "formatted text for the cell (`text` stays the plain version)"},
         "bold": {"type": "boolean"},
         "align": _ALIGN,
         "fill": _COLOR,
@@ -167,7 +174,11 @@ PROSE_BLOCKS: dict[str, dict[str, Any]] = {
     "table": _block(
         "table",
         {
-            "header": {"type": "array", "items": {"type": "string", "maxLength": 1000}, "maxItems": 50},
+            "header": {
+                "type": "array",
+                "items": {"anyOf": [{"type": "string", "maxLength": 1000}, _CELL_OBJ]},
+                "maxItems": 50,
+            },
             "rows": {"type": "array", "items": {"type": "array", "items": _CELL, "maxItems": 50}, "maxItems": 2000},
             "widths": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "maxItems": 50},
             "align": {"type": "array", "items": _ALIGN, "maxItems": 50},
@@ -184,6 +195,12 @@ PROSE_BLOCKS: dict[str, dict[str, Any]] = {
     ),
     "chart": _block("chart", CHART_PROPS | _CHART_BOX, ["chart_type", "series"]),
     "page_break": _block("page_break", {}),
+    "rule": _block("rule", {}),
+    "equation": _block(
+        "equation",
+        {"latex": {"type": "string", "maxLength": 10_000, "description": "LaTeX, shown as a real Word equation"}},
+        ["latex"],
+    ),
     "toc": _block("toc", {"title": _SHORT, "levels": {"type": "integer", "minimum": 1, "maximum": 6}}),
     "quote": _block("quote", {**_TEXT, "attribution": _SHORT}),
     "code": _block("code", {"text": {"type": "string", "maxLength": 50_000}, "language": _SHORT}, ["text"]),
@@ -401,7 +418,13 @@ TOP: dict[str, dict[str, Any]] = {
             "markdown": {
                 "type": "string",
                 "maxLength": 500_000,
-                "description": "alternative to blocks: prose with an optional front-matter",
+                "description": (
+                    "alternative to blocks: Markdown with an optional front-matter. Headings, bold, italic, "
+                    "~~strikethrough~~, `code`, links, lists, `- [ ]` / `- [x]` task lists (Word check boxes), tables "
+                    "(with marks in cells), quotes, fenced code, `---` rules, `![alt](name)` pictures (name = an image "
+                    "sent with the request, or a small `data:image/png;base64,` address; web addresses are refused) and "
+                    "math: `$x^2$` inline and `$$ ... $$` display, LaTeX that becomes real, editable Word equations"
+                ),
             },
         }
     ),
@@ -807,45 +830,112 @@ def _check_sheets(sheets: list[Any], limits: Limits) -> None:
 
 # ---- Markdown shorthand -------------------------------------------------------------------------
 
+_URL = r"\s*<?(?P<{n}>[^)\s>\[\]]{{1,2000}})>?(?:\s+\"[^\"]{{0,300}}\")?\s*"
 _INLINE = re.compile(
-    r"(\*\*\*(?P<bi>[^*]+?)\*\*\*|\*\*(?P<b>[^*]+?)\*\*|(?<![\w*])\*(?P<i>[^*\s][^*]*?)\*(?![\w*])"
-    r"|(?<!\w)_(?P<i2>[^_\s][^_]*?)_(?!\w)|`(?P<c>[^`]+)`|\[(?P<lt>[^\]]+)\]\((?P<lu>[^)\s]+)\))"
+    r"\\\((?P<m2>.{1,1000}?)\\\)"
+    r"|(?P<esc>\\[\\`*_{}\[\]()#+\-.!|~$<>])"
+    r"|(?P<c>`+)(?P<ctext>[^`]+?)(?P=c)(?!`)"
+    r"|\$\$(?P<m3>[^$]{1,1000}?)\$\$"
+    r"|(?<![\\$])\$(?!\s)(?P<m>[^$\n]+?)(?<![\s\\])\$(?![\d$])"
+    r"|!\[(?P<ialt>[^\]]{0,300})\]\(" + (_URL.format(n="iurl")) + r"\)"
+    r"|\*\*\*(?P<bi>[^*]+?)\*\*\*|\*\*(?P<b>.{1,1000}?)\*\*|(?<![\w*])\*(?P<i>[^*\s][^*]*?)\*(?![\w*])"
+    r"|(?<!\w)__(?P<b2>[^_\s].{0,1000}?)__(?!\w)|(?<!\w)_(?P<i2>[^_\s][^_]*?)_(?!\w)|~~(?P<s>.{1,1000}?)~~"
+    r"|\[(?P<lt>[^\]]{1,300})\]\(" + (_URL.format(n="lu")) + r"\)"
 )
 _HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*)?/?>|<!--")
+_BR = re.compile(r"<br\s*/?>", re.I)
 _ROW = re.compile(r"^\s*\|.*\|\s*$")
 _SEP = re.compile(r"^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$")
 _LIST = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
+_TASK = re.compile(r"^\[([ xX])\]\s+(.*)$", re.S)
+_IMG = re.compile(r"!\[(?P<alt>[^\]]{0,300})\]\(" + _URL.format(n="url") + r"\)")
+MAX_FORMULA = 10_000  # characters of one formula in the Markdown; longer is refused
 
 
-def inline_runs(text: str) -> list[dict[str, Any]]:
+def _merge(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for r in runs:
+        if (
+            out
+            and {k: v for k, v in out[-1].items() if k != "text"} == {k: v for k, v in r.items() if k != "text"}
+            and not r.get("math")
+        ):
+            out[-1] = {**out[-1], "text": out[-1]["text"] + r["text"]}
+        else:
+            out.append(r)
+    return out
+
+
+def inline_runs(text: str, notes: list[str] | None = None, base: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Inline Markdown to runs: bold, italic, strikethrough, code, links (nested marks combine), inline math
+    (`$x$` and `\\(x\\)`, a run with `math: true` whose text is the LaTeX) and escapes. An image inside running
+    text is shown as its description (a picture is its own block, see `markdown_blocks`)."""
+    base = base or {}
+    text = _BR.sub("\n", text)
     runs: list[dict[str, Any]] = []
     pos = 0
+
+    def plain(s: str) -> None:
+        if s:
+            runs.append({**base, "text": s})
+
     for m in _INLINE.finditer(text):
-        if m.start() > pos:
-            runs.append({"text": text[pos : m.start()]})
-        if m.group("bi"):
-            runs.append({"text": m.group("bi"), "bold": True, "italic": True})
-        elif m.group("b"):
-            runs.append({"text": m.group("b"), "bold": True})
+        plain(text[pos : m.start()])
+        pos = m.end()
+        if m.group("esc"):
+            plain(m.group("esc")[1])
+        elif m.group("ctext") is not None:
+            runs.append({**base, "text": m.group("ctext"), "code": True})
+        elif m.group("m") or m.group("m2") or m.group("m3"):
+            formula = (m.group("m") or m.group("m2") or m.group("m3")).strip()
+            if len(formula) > MAX_FORMULA:
+                raise InvalidRequest(f"markdown: a formula is longer than {MAX_FORMULA} characters", reason="markdown")
+            runs.append({**base, "text": formula, "math": True})
+        elif m.group("iurl") is not None:
+            _check_image_url(m.group("iurl"))
+            alt = m.group("ialt") or "image"
+            if notes is not None:
+                notes.append(
+                    "a picture inside a list, table or heading is shown as its description; "
+                    "put the picture on its own line to embed it"
+                )
+            runs.append({**base, "text": f"[{alt}]", "italic": True})
+        elif m.group("bi"):
+            runs.extend(inline_runs(m.group("bi"), notes, {**base, "bold": True, "italic": True}))
+        elif m.group("b") or m.group("b2"):
+            runs.extend(inline_runs(m.group("b") or m.group("b2"), notes, {**base, "bold": True}))
         elif m.group("i") or m.group("i2"):
-            runs.append({"text": m.group("i") or m.group("i2"), "italic": True})
-        elif m.group("c"):
-            runs.append({"text": m.group("c"), "code": True})
+            runs.extend(inline_runs(m.group("i") or m.group("i2"), notes, {**base, "italic": True}))
+        elif m.group("s"):
+            runs.extend(inline_runs(m.group("s"), notes, {**base, "strike": True}))
         else:
             url = m.group("lu")
             if not re.match(LINK_RE, url):
                 raise InvalidRequest(
                     f"markdown link {url!r}: only http, https and mailto links are accepted", reason="markdown"
                 )
-            runs.append({"text": m.group("lt"), "link": url})
-        pos = m.end()
-    if pos < len(text):
-        runs.append({"text": text[pos:]})
-    return runs or [{"text": ""}]
+            runs.extend(inline_runs(m.group("lt"), notes, {**base, "link": url}))
+    plain(text[pos:])
+    return _merge(runs) or [{**base, "text": ""}]
 
 
-def _text_fields(text: str) -> dict[str, Any]:
-    runs = inline_runs(text)
+def _check_image_url(url: str) -> None:
+    if url.lower().startswith("data:"):
+        raise InvalidRequest(
+            "markdown image: a data: address must be `data:image/png;base64,...` (or jpeg, gif) with valid base64",
+            reason="markdown",
+        )
+    if re.match(r"^(https?:)?//", url, re.I) or url.lower().startswith(("ftp:", "file:")):
+        raise InvalidRequest(
+            f"markdown image {url[:60]!r}: documents never fetch pictures from the web. Add the picture to the "
+            "document (paste or upload it in the editor, so it is stored with the conversation) instead of "
+            "linking to an address",
+            reason="markdown",
+        )
+
+
+def _text_fields(text: str, notes: list[str] | None = None) -> dict[str, Any]:
+    runs = inline_runs(text, notes)
     return {"text": runs[0]["text"]} if len(runs) == 1 and set(runs[0]) == {"text"} else {"runs": runs}
 
 
@@ -866,25 +956,63 @@ def _front_matter(lines: list[str]) -> tuple[dict[str, Any], list[str]]:
     return {}, lines
 
 
-def _table(rows: list[str]) -> dict[str, Any]:
-    def cells(line: str) -> list[str]:
-        return [c.strip() for c in line.strip().strip("|").split("|")]
+def _cells(line: str) -> list[str]:
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", inner)]
 
-    head, sep, body = cells(rows[0]), cells(rows[1]), [cells(r) for r in rows[2:]]
+
+def _cell(text: str, notes: list[str]) -> Any:
+    """A table cell: the plain string, or (when the text has marks, math or links) an object with `runs`."""
+    fields = _text_fields(text, notes)
+    if "runs" not in fields:
+        return fields["text"]
+    return {"text": "".join(r["text"] for r in fields["runs"]), "runs": fields["runs"]}
+
+
+def _table(rows: list[str], notes: list[str]) -> dict[str, Any]:
+    head, sep, body = _cells(rows[0]), _cells(rows[1]), [_cells(r) for r in rows[2:]]
     align = ["center" if s.startswith(":") and s.endswith(":") else "right" if s.endswith(":") else "left" for s in sep]
     n = len(head)
     block: dict[str, Any] = {
         "type": "table",
-        "header": head,
-        "rows": [(r + [""] * n)[:n] for r in body],
+        "header": [_cell(h, notes) for h in head],
+        "rows": [[_cell(c, notes) for c in (r + [""] * n)[:n]] for r in body],
     }
     if any(a != "left" for a in align[:n]) and len(align) >= n:
         block["align"] = align[:n]
     return block
 
 
+def _math_block(lines: list[str], i: int) -> tuple[str, int] | None:
+    """A display formula starting at line `i` (`$$ ... $$` on one line or over several, or `\\[ ... \\]`):
+    (LaTeX, index of the next line), or None when it is not one (or is never closed)."""
+    first = lines[i].strip()
+    for opener, closer in (("$$", "$$"), ("\\[", "\\]")):
+        if not first.startswith(opener):
+            continue
+        rest = first[len(opener) :]
+        if rest.rstrip().endswith(closer) and rest.strip() != closer:
+            return rest.rstrip()[: -len(closer)].strip(), i + 1
+        body = [rest] if rest.strip() else []
+        j = i + 1
+        while j < len(lines) and j - i < 400:
+            ln = lines[j].strip()
+            if ln.endswith(closer):
+                if ln[: -len(closer)].strip():
+                    body.append(ln[: -len(closer)])
+                return "\n".join(body).strip(), j + 1
+            body.append(lines[j])
+            j += 1
+        return None
+    return None
+
+
 def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    """Markdown to (front-matter, blocks, notes). No raw HTML: it is refused, not passed through."""
+    """Markdown to (front-matter, blocks, notes). No raw HTML: it is refused, not passed through (`<br>` is a
+    line break). Pictures are blocks of their own: a line holding only `![alt](name)`, or a picture inside a
+    paragraph, which splits the paragraph around it."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     meta, lines = _front_matter(lines)
     blocks: list[dict[str, Any]] = []
@@ -892,9 +1020,30 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
     para: list[str] = []
     i = 0
 
+    def paragraph_blocks(joined: str) -> None:
+        pos = 0
+        for m in _IMG.finditer(joined):
+            before = joined[pos : m.start()].strip()
+            if before:
+                blocks.append({"type": "paragraph", **_text_fields(before, notes)})
+            _check_image_url(m.group("url"))
+            alt = m.group("alt")
+            blocks.append({"type": "image", "image": m.group("url"), **({"alt": alt} if alt else {})})
+            pos = m.end()
+        rest = joined[pos:].strip()
+        if rest:
+            blocks.append({"type": "paragraph", **_text_fields(rest, notes)})
+
     def flush() -> None:
         if para:
-            blocks.append({"type": "paragraph", **_text_fields(" ".join(s.strip() for s in para))})
+            out = ""
+            for k, s in enumerate(para):
+                hard = s.endswith(("  ", "\\"))
+                piece = s.strip()
+                if s.endswith("\\"):
+                    piece = piece[:-1].rstrip()
+                out += piece + ("" if k == len(para) - 1 else "\n" if hard else " ")
+            paragraph_blocks(out)
             para.clear()
 
     while i < len(lines):
@@ -912,11 +1061,19 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
             blocks.append({"type": "code", "text": "\n".join(code), **({"language": lang} if lang else {})})
             i += 1
             continue
-        if _HTML.search(ln):
+        if _HTML.search(_BR.sub("", ln)):
             raise InvalidRequest(
                 f"markdown line {i + 1}: raw HTML is not accepted ({stripped[:60]!r}); use Markdown or `blocks`",
                 reason="markdown",
             )
+        if stripped.startswith(("$$", "\\[")) and (mb := _math_block(lines, i)) is not None:
+            flush()
+            latex, i = mb
+            if len(latex) > MAX_FORMULA:
+                raise InvalidRequest(f"markdown: a formula is longer than {MAX_FORMULA} characters", reason="markdown")
+            if latex:
+                blocks.append({"type": "equation", "latex": latex})
+            continue
         if not stripped:
             flush()
         elif stripped == "\\newpage":
@@ -929,21 +1086,23 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
             flush()
             level = len(stripped) - len(stripped.lstrip("#"))
             blocks.append(
-                {"type": "heading", "level": level, **_text_fields(stripped[level:].strip().rstrip("#").strip())}
+                {"type": "heading", "level": level, **_text_fields(stripped[level:].strip().rstrip("#").strip(), notes)}
             )
+        elif para and re.match(r"^(=+|-+)$", stripped) and (len(para) == 1 or stripped[0] == "="):
+            level = 1 if stripped[0] == "=" else 2  # a setext heading
+            joined = " ".join(s.strip() for s in para)
+            para.clear()
+            blocks.append({"type": "heading", "level": level, **_text_fields(joined, notes)})
         elif re.match(r"^(-{3,}|\*{3,}|_{3,})$", stripped):
             flush()
-            notes.append("a horizontal rule in the Markdown was dropped; use \\newpage for a page break")
-        elif (m := re.match(r"^!\[([^\]]*)\]\(([^)\s]+)\)$", stripped)) is not None:
-            flush()
-            blocks.append({"type": "image", "image": m.group(2), **({"alt": m.group(1)} if m.group(1) else {})})
+            blocks.append({"type": "rule"})
         elif stripped.startswith(">"):
             flush()
             quote = []
             while i < len(lines) and lines[i].strip().startswith(">"):
                 quote.append(lines[i].strip().lstrip(">").strip())
                 i += 1
-            blocks.append({"type": "quote", **_text_fields(" ".join(q for q in quote if q))})
+            blocks.append({"type": "quote", **_text_fields(" ".join(q for q in quote if q), notes)})
             continue
         elif _ROW.match(ln) and i + 1 < len(lines) and _SEP.match(lines[i + 1]) and "-" in lines[i + 1]:
             flush()
@@ -952,11 +1111,11 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
             while i < len(lines) and _ROW.match(lines[i]):
                 rows.append(lines[i])
                 i += 1
-            blocks.append(_table(rows))
+            blocks.append(_table(rows, notes))
             continue
         elif _LIST.match(ln):
             flush()
-            i = _list(lines, i, blocks)
+            i = _list(lines, i, blocks, notes)
             continue
         else:
             para.append(ln)
@@ -965,8 +1124,9 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
     return meta, blocks, notes
 
 
-def _list(lines: list[str], i: int, blocks: list[dict[str, Any]]) -> int:
-    """Consume consecutive list lines starting at `i` (one list, nesting by indentation)."""
+def _list(lines: list[str], i: int, blocks: list[dict[str, Any]], notes: list[str]) -> int:
+    """Consume the list lines starting at `i` (one list, nesting by indentation, blank lines between items
+    allowed). `- [ ]` and `- [x]` items are task items (`checked`)."""
     first = _LIST.match(lines[i])
     assert first is not None
     ordered = first.group(2)[0].isdigit()
@@ -975,13 +1135,28 @@ def _list(lines: list[str], i: int, blocks: list[dict[str, Any]]) -> int:
     while i < len(lines):
         m = _LIST.match(lines[i])
         if not m:
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            nxt = _LIST.match(lines[j]) if j > i and j < len(lines) else None
+            same_list = nxt and (len(nxt.group(1).expandtabs(4)) > stack[0][0] or nxt.group(2)[0].isdigit() == ordered)
+            if same_list and not re.match(r"^(-{3,}|\*{3,}|_{3,})$", lines[j].strip()):
+                i = j
+                continue
+            break
+        if re.match(r"^(-{3,}|\*{3,}|_{3,})$", lines[i].strip()):
             break
         indent = len(m.group(1).expandtabs(4))
+        if indent <= stack[0][0] and m.group(2)[0].isdigit() != ordered:
+            break  # a bullet list followed by a numbered one (or the reverse) is two lists
         if indent < stack[0][0]:
             indent = stack[0][0]
         while len(stack) > 1 and indent < stack[-1][0]:
             stack.pop()
-        item = _text_fields(m.group(3))
+        body, task = m.group(3), _TASK.match(m.group(3))
+        item = _text_fields(task.group(2) if task else body, notes)
+        if task:
+            item["checked"] = task.group(1) != " "
         if indent > stack[-1][0]:
             parent_list = stack[-1][1]
             if not parent_list:
