@@ -3,7 +3,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const docs = vi.hoisted(() => ({ can: true, create: vi.fn() }));
 
 vi.mock("$lib/server/documents/client", () => {
-	class DocumentsError extends Error {}
+	class DocumentsError extends Error {
+		constructor(
+			readonly kind: string,
+			message: string
+		) {
+			super(message);
+		}
+	}
 	return {
 		DocumentsError,
 		canCreateFormat: async () => docs.can,
@@ -73,7 +80,7 @@ describe("/api/v2/slides/pptx", () => {
 	});
 
 	it("reports a failure of the service as 502", async () => {
-		docs.create.mockRejectedValue(new DocumentsError("boom"));
+		docs.create.mockRejectedValue(new DocumentsError("failed", "boom"));
 		await expect(post({ content: DECK })).rejects.toMatchObject({ status: 502 });
 	});
 });

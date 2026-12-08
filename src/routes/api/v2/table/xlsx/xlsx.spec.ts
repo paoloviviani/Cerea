@@ -6,7 +6,14 @@ const docs = vi.hoisted(() => ({
 }));
 
 vi.mock("$lib/server/documents/client", () => {
-	class DocumentsError extends Error {}
+	class DocumentsError extends Error {
+		constructor(
+			readonly kind: string,
+			message: string
+		) {
+			super(message);
+		}
+	}
 	return {
 		DocumentsError,
 		canCreateFormat: async () => docs.can,
@@ -72,7 +79,7 @@ describe("POST /api/v2/table/xlsx", () => {
 	});
 
 	it("reports a failure of the service as 502", async () => {
-		docs.create.mockRejectedValue(new DocumentsError("boom"));
+		docs.create.mockRejectedValue(new DocumentsError("failed", "boom"));
 		await expect(post({ content: "A\n1\n" })).rejects.toMatchObject({ status: 502 });
 	});
 });
