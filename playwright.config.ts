@@ -226,6 +226,8 @@ export default defineConfig({
 				COOKIE_SAMESITE: "lax",
 				// Deterministic surface: no DB-driven config, no router, no ambient MCP servers.
 				ENABLE_CONFIG_MANAGER: "false",
+				// The new-chat screen offers its starter pills (welcome-screen.spec.ts).
+				STARTER_SUGGESTIONS: "true",
 				MCP_SERVERS: "[]",
 				// Dictation by the transcription model (the mock gateway has one), so the
 				// composer's recorder is what a spec finds, not the browser's recognition.

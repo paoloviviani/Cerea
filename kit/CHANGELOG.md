@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **New chat screen: no line under the greeting, the starter pills sit above the composer (#555).** The line "What can I help you with today?" is gone; the logo and the greeting stay centred in the empty space. Where the starter pills are switched on (Administration, Assistant), they now sit just above the message box, as wide as it: centred, wrapping to a second row on a phone. They go once the conversation starts, and still follow the interface language. No action needed on update.
+
 ## v0.79.0 — 2026-12-08
 
 Pins: Cerea `0.79.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

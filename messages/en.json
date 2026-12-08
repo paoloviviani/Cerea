@@ -1675,8 +1675,6 @@
 	"chat.intro.gloss.all_good": "All good",
 	"chat.intro.gloss.shall_we": "Shall we get started?",
 	"chat.intro.gloss.lets_go": "Let's go",
-	"chat.intro.subline": "What can I help you with today?",
-	"chat.intro.subline_named": "What can I help you with today, {name}?",
 	"chat.intro.starters_label": "Ways to start",
 	"chat.intro.starter.draft.label": "Draft a document",
 	"chat.intro.starter.draft.prompt": "Help me draft a document about ",
