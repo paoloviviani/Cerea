@@ -8,6 +8,8 @@ from __future__ import annotations
 import importlib.util
 import io
 import re
+import shutil
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     Flowable,
+    HRFlowable,
     Image,
     KeepTogether,
     ListFlowable,
@@ -43,6 +46,24 @@ from .images_ref import ImageSet
 from .make_docx import PAGE_CM
 from .theme import Theme
 
+MAX_FORMULAS = 500  # formulas drawn as pictures per document; the rest stay LaTeX source (with a note)
+MATH_DPI = 300
+_MATHTEXT_ALIASES = (
+    (r"\\(dfrac|tfrac)\b", r"\\frac"),
+    (r"\\le\b", r"\\leq"),
+    (r"\\ge\b", r"\\geq"),
+    (r"\\ne\b", r"\\neq"),
+    (r"\\qquad\b", r"\\quad\\quad"),
+    (r"\\displaystyle\b", ""),
+    (r"\\(left|right)\.", ""),
+    (r"\\textrm\{", r"\\mathrm{"),
+    (r"\\textbf\{", r"\\mathbf{"),
+    (r"\\nonumber|\\notag", ""),
+    (r"\\to\b", r"\\rightarrow"),
+    (r"\\iff\b", r"\\Longleftrightarrow"),
+    (r"\\implies\b", r"\\Longrightarrow"),
+)
+BOX_UNCHECKED, BOX_CHECKED = "\u2610", "\u2611"
 ALIGN = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY}
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _FAMILIES = {
@@ -112,6 +133,8 @@ class PdfBuilder:
             raise InvalidRequest("spec.page: the margins leave no room for text; reduce margins_cm", reason="schema")
         self.has_toc = any(b["type"] == "toc" for b in spec["blocks"])
         self.styles = self._styles()
+        self._tmp: Path | None = None
+        self._math: dict[tuple[str, bool], tuple[str, float, float, float] | None] = {}
 
     def _styles(self) -> dict[str, ParagraphStyle]:
         t = self.t
@@ -169,7 +192,12 @@ class PdfBuilder:
     def markup(self, block: dict[str, Any]) -> str:
         out = []
         for r in block.get("runs") or [{"text": block.get("text", "")}]:
+            if r.get("math"):
+                out.append(self._math_markup(r["text"]))
+                continue
             text = escape(_clean(r["text"])).replace("\n", "<br/>")
+            if r.get("strike"):
+                text = f"<strike>{text}</strike>"
             if r.get("code"):
                 text = f'<font face="DejaVuSansMono">{text}</font>'
             if r.get("color"):
@@ -185,6 +213,54 @@ class PdfBuilder:
             out.append(text)
         return "".join(out)
 
+    # ---- formulas: matplotlib's mathtext draws them as pictures (a PDF has no equation objects) ----------
+
+    def _math_picture(self, latex: str, display: bool) -> tuple[str, float, float, float] | None:
+        """(png path, width, height, depth) in points, or None when mathtext cannot draw it."""
+        key = (latex, display)
+        if key in self._math:
+            return self._math[key]
+        out = None
+        if len(self._math) < MAX_FORMULAS and len(latex) <= 2000:
+            try:
+                out = self._draw(latex, display)
+            except Exception:
+                out = None
+        if out is None:
+            note = f"a formula was shown as its LaTeX source (this PDF draws only what mathtext can; matrices and aligned equations need the Word or the print-quality PDF): {latex[:50]!r}"
+            if note not in self.notes and len(self.notes) < 20:
+                self.notes.append(note)
+        self._math[key] = out
+        return out
+
+    def _draw(self, latex: str, display: bool) -> tuple[str, float, float, float]:
+        import numpy as np
+        from matplotlib.font_manager import FontProperties
+        from matplotlib.mathtext import MathTextParser
+        from PIL import Image as PILImage
+
+        size = self.t.body_size * (1.15 if display else 1.0)
+        tex = latex
+        for src, dst in _MATHTEXT_ALIASES:  # LaTeX spellings mathtext lacks
+            tex = re.sub(src, dst, tex)
+        parsed = MathTextParser("agg").parse(f"${tex}$", dpi=MATH_DPI, prop=FontProperties(size=size))
+        alpha = PILImage.fromarray(np.asarray(parsed.image, dtype=np.uint8), "L")
+        img = PILImage.new("RGBA", alpha.size, "#" + self.t.colors["text"].lstrip("#"))
+        img.putalpha(alpha)
+        if self._tmp is None:
+            self._tmp = Path(tempfile.mkdtemp(prefix="cerea-math-"))
+        path = self._tmp / f"m{len(self._math)}.png"
+        img.save(path, format="PNG")
+        k = 72 / MATH_DPI
+        return str(path), alpha.size[0] * k, alpha.size[1] * k, parsed.depth * k
+
+    def _math_markup(self, latex: str) -> str:
+        pic = self._math_picture(latex, False)
+        if pic is None:
+            return f'<font face="DejaVuSansMono">{escape(_clean(latex))}</font>'
+        path, w, h, depth = pic
+        return f'<img src="{escape(path)}" width="{w:.2f}" height="{h:.2f}" valign="-{depth:.2f}"/>'
+
     def para(self, block: dict[str, Any], style: ParagraphStyle, align: str | None = None) -> Paragraph:
         if align:
             style = ParagraphStyle(style.name + align, parent=style, alignment=ALIGN[align])
@@ -193,6 +269,13 @@ class PdfBuilder:
     # ---- build ----------------------------------------------------------------------------------
 
     def build(self) -> tuple[bytes, dict[str, Any]]:
+        try:
+            return self._build()
+        finally:
+            if self._tmp is not None:
+                shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _build(self) -> tuple[bytes, dict[str, Any]]:
         story: list[Flowable] = []
         for b in self.spec["blocks"]:
             story.extend(getattr(self, "b_" + b["type"])(b))
@@ -264,6 +347,22 @@ class PdfBuilder:
     def b_page_break(self, _b: dict[str, Any]) -> list[Flowable]:
         return [PageBreak()]
 
+    def b_rule(self, _b: dict[str, Any]) -> list[Flowable]:
+        return [
+            HRFlowable(width="100%", thickness=0.75, color=_hex(self.t.colors["border"]), spaceBefore=6, spaceAfter=8)
+        ]
+
+    def b_equation(self, b: dict[str, Any]) -> list[Flowable]:
+        pic = self._math_picture(b["latex"], True)
+        if pic is None:
+            return [Preformatted(_clean(b["latex"]), self.styles["code"])]
+        path, w, h, _depth = pic
+        if w > self.width:
+            w, h = self.width, h * self.width / w
+        img = Image(path, width=w, height=h)
+        img.hAlign = "CENTER"
+        return [KeepTogether([Spacer(1, 4), img, Spacer(1, 8)])]
+
     def b_quote(self, b: dict[str, Any]) -> list[Flowable]:
         out: list[Flowable] = [self.para(b, self.styles["quote"])]
         if b.get("attribution"):
@@ -308,7 +407,10 @@ class PdfBuilder:
             ]
             if not isinstance(it, str) and it.get("children"):
                 content.append(self._list(it["children"], ordered, level + 1))
-            out.append(ListItem(content))
+            if isinstance(it, dict) and "checked" in it:  # a task item: a box instead of the bullet
+                out.append(ListItem(content, value=BOX_CHECKED if it["checked"] else BOX_UNCHECKED))
+            else:
+                out.append(ListItem(content))
         bullet = ("\u2022", "\u2013", "\u25aa")[level % 3]
         kw: dict[str, Any] = (
             {"bulletType": "1", "bulletFormat": "%s."} if ordered else {"bulletType": "bullet", "start": bullet}
@@ -356,7 +458,11 @@ class PdfBuilder:
                     fill = t.colors["table_band"]
                 if colour:
                     st = ParagraphStyle("c2", parent=st, textColor=_hex(colour))
-                body = escape(_clean(text)).replace("\n", "<br/>")
+                body = (
+                    self.markup({"runs": spec["runs"]})
+                    if spec.get("runs")
+                    else escape(_clean(text)).replace("\n", "<br/>")
+                )
                 cells.append(Paragraph(f"<b>{body}</b>" if bold else body, st))
                 if fill:
                     cmds.append(("BACKGROUND", (ci, ri), (ci, ri), _hex(fill)))

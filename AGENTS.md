@@ -511,6 +511,16 @@ artifact) are ONE version (ADR 0135): ask `utils/turnVersions.ts`
 carry `oneVersionPerTurn`, and older ones keep their versions. Word edits are direct by default; `track_changes`
 (tracked changes by "Cerea assistant") only when the user asks for suggestions.
 
+A native document (a Markdown artifact edited in the pane) exists outside Cerea only as an export, so **the exports
+must handle every feature the editor offers** (owner, C273). `server/documents/nativeExport.ts` makes the files: Word
+and the fallback PDF through the service's `markdown` shorthand (math as real Word equations, pictures, task lists,
+strikethrough, dividers), the print-quality PDF through Gotenberg over `markdownToHtml` (KaTeX with inlined fonts,
+nothing fetched). When the editor gains a feature, add it to both paths and to the fixture
+`documents/tests/data/native-document.md` (`test_native_exports.py` and `nativeExport.integration.spec.ts` export it
+every way); a feature an export cannot do is named in the result's `notes`, never dropped silently. Pictures are
+fetched by the exporter (a `data:` image or a reference the caller resolves), never by a converter; an address on
+the web is refused.
+
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 
 ### Office editor (Euro-Office)

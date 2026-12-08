@@ -4,6 +4,8 @@ verify the file they made."""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from typing import Any
 
@@ -78,11 +80,55 @@ def _plain(b: dict[str, Any]) -> str:
     return "".join(r["text"] for r in b["runs"]) if "runs" in b else str(b.get("text", ""))
 
 
+_DATA_IMAGE = re.compile(
+    r"(!\[[^\]]*\]\()<?data:image/(?P<sub>[A-Za-z0-9.+-]{1,20});base64,(?P<b64>[A-Za-z0-9+/=]*)>?(?=[\s)])"
+)
+
+
+def embed_data_images(body: dict[str, Any], raw_images: dict[str, bytes], limits: Limits) -> dict[str, bytes]:
+    """Pictures written into the Markdown as `data:image/...;base64,` addresses become image parts named
+    `embedded-N.ext` (the Markdown then names them), so a native document's pictures need no separate upload.
+    Returns the images with these added; `body["spec"]["markdown"]` is rewritten in place."""
+    spec = body.get("spec")
+    if not isinstance(spec, dict):
+        return raw_images
+    md = spec.get("markdown")
+    if not isinstance(md, str) or "data:image/" not in md:
+        return raw_images
+    images = dict(raw_images)
+    seen: dict[str, str] = {}
+
+    def swap(m: re.Match[str]) -> str:
+        b64 = m.group("b64")
+        if b64 in seen:
+            return m.group(1) + seen[b64]
+        if len(b64) > limits.max_image_bytes * 4 // 3 + 8:
+            raise InvalidRequest(
+                f"a picture in the Markdown is larger than the {limits.max_image_bytes} byte limit",
+                reason="image_too_large",
+            )
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise InvalidRequest("a picture in the Markdown is not valid base64", reason="image_damaged") from exc
+        ext = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "gif": "gif"}.get(m.group("sub").lower(), "img")
+        name = f"embedded-{len(seen) + 1}.{ext}"
+        if len(images) >= limits.max_images:
+            raise InvalidRequest(f"more than {limits.max_images} pictures in one document", reason="too_large")
+        images[name] = data
+        seen[b64] = name
+        return m.group(1) + name
+
+    spec["markdown"] = _DATA_IMAGE.sub(swap, md)
+    return images
+
+
 def create(
     body: dict[str, Any], template: bytes | None, raw_images: dict[str, bytes], limits: Limits
 ) -> tuple[dict[str, Any], bytes]:
     validate_envelope(body, limits)
     fmt = body["format"]
+    raw_images = embed_data_images(body, raw_images, limits)
     spec = validate_spec(fmt, body["spec"], limits)
     theme = resolve_theme(spec.get("theme"))
     if theme.template is not None:

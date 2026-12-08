@@ -95,6 +95,32 @@ An administrator can set the brand colour, font and logo under
 artifact cannot be opened in PowerPoint: ask for a [PowerPoint file](office.md)
 when you need one to edit.
 
+### Word and PDF of a document
+
+A Markdown document can be downloaded as a **Word** file or a **PDF**, and everything the document editor can
+write comes with it:
+
+| In the document                                  | In Word                                             | In the PDF                         |
+| ------------------------------------------------ | --------------------------------------------------- | ---------------------------------- |
+| Headings, bold, italic, ~~strikethrough~~, links | the same, as real Word styles                       | the same                           |
+| Formulas (`$x^2$`, `$$ ... $$`)                  | **real Word equations** you can edit (not pictures) | typeset as in the chat (see below) |
+| Task lists (`- [ ]`, `- [x]`)                    | Word check boxes you can tick                       | boxes                              |
+| Pictures added in the editor                     | embedded pictures                                   | embedded pictures                  |
+| Tables, with bold, links and formulas in cells   | Word tables, alignment kept                         | the same                           |
+| Code, quotes, dividers, nested lists             | Code and Quote styles, a rule, real numbering       | the same; code in colour           |
+
+- **Formulas in Word.** Common LaTeX becomes a Word equation: fractions, powers and indices, roots, sums,
+  products and integrals with their limits, limits, Greek letters, brackets, matrices, `cases`, aligned
+  equations, `\text`, accents and over- and underlines. A formula Word cannot take is written as its LaTeX
+  source, in an equation, and the download says which one.
+- **The PDF** is printed from the same rendering the chat shows (formulas, task lists, highlighted code, pictures
+  and tables, with page numbers) where an administrator runs the [document converter](office.md) (the stack's
+  `office` profile). Without it the PDF is made by the document service: the same content, with formulas drawn as
+  pictures (matrices and aligned equations are shown as LaTeX source there).
+- **Pictures** must be in the document itself (pasted or uploaded in the editor, stored with the conversation).
+  A link to a picture on the web is refused with a message, because an export never fetches anything from the
+  internet.
+
 ## File artifacts
 
 A file produced by Python in the [browser sandbox](pyodide.md) (a spreadsheet, a

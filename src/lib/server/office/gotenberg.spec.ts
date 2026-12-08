@@ -18,6 +18,7 @@ const {
 	gotenbergUrl,
 	htmlPage,
 	isGotenbergEnabled,
+	katexCss,
 	markdownToHtml,
 	officeFileName,
 } = await import("./gotenberg");
@@ -232,6 +233,72 @@ describe("convertHtmlToPdf", () => {
 	it("renders Markdown to HTML first", () => {
 		expect(markdownToHtml("# Title\n\n- a\n- b")).toContain("<h1");
 		expect(markdownToHtml("| a | b |\n|---|---|\n| 1 | 2 |")).toContain("<table>");
+	});
+});
+
+describe("native document HTML (what the PDF of a Markdown document prints)", () => {
+	const PNG =
+		"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+	it("renders inline and display formulas with KaTeX, and leaves currency alone", () => {
+		const html = markdownToHtml("Is $E=mc^2$ and costs $5 and $6.\n\n$$\\frac{a}{b}$$\n");
+		expect(html).toContain('class="katex"');
+		expect(html).toContain("katex-display");
+		expect(html).toContain("costs $5 and $6.");
+	});
+
+	it("keeps task lists, strikethrough and tables", () => {
+		const html = markdownToHtml("- [ ] open\n- [x] done\n\n~~gone~~\n\n| a |\n|---|\n| 1 |");
+		expect(html).toContain('type="checkbox"');
+		expect(html).toMatch(/<input[^>]*checked/);
+		expect(html).toContain("<del>gone</del>");
+		expect(html).toContain("<table>");
+	});
+
+	it("highlights fenced code like the chat and escapes everything else", () => {
+		const html = markdownToHtml('```python\ndef f():\n    return "<b>"\n```');
+		expect(html).toContain("hljs-keyword");
+		expect(html).not.toContain("<b>");
+		expect(markdownToHtml("```latex\n<script>x</script>\n```")).not.toContain("<script>");
+	});
+
+	it("keeps a flood of formulas and code blocks cheap", () => {
+		const formulas = markdownToHtml(Array.from({ length: 1600 }, (_, i) => `$x_${i}$`).join(" "));
+		expect(formulas.match(/class="katex"/g)?.length).toBe(1500);
+		expect(formulas).toContain("$x_1599$");
+		const code = markdownToHtml(
+			Array.from({ length: 110 }, () => "```js\nlet a = 1;\n```").join("\n\n")
+		);
+		expect(code.match(/hljs-keyword/g)?.length).toBe(100);
+	});
+
+	it("embeds a data: picture and refuses any other address", () => {
+		expect(markdownToHtml(`![a "pic"](${PNG})`)).toContain(`src="${PNG}"`);
+		for (const href of [
+			"https://example.org/x.png",
+			"/files/x.png",
+			"data:text/html;base64,AAAA",
+		]) {
+			expect(() => markdownToHtml(`![x](${href})`)).toThrowError(ConversionError);
+		}
+	});
+
+	it("carries the formula fonts inside the page and fetches nothing", () => {
+		const page = htmlPage(markdownToHtml("$x^2$"), "T");
+		expect(page).toContain("@font-face");
+		expect(page).toContain("data:font/woff2;base64,");
+		expect(page).not.toMatch(/url\((?!data:)/);
+		expect(page).toContain("break-inside:avoid");
+		expect(htmlPage(markdownToHtml("plain"), "T")).not.toContain("@font-face");
+		expect(katexCss()).toBe(katexCss());
+	});
+
+	it("sends the page number footer and a larger cap only when asked", async () => {
+		await convertHtmlToPdf("<p>x</p>", { pageNumbers: true, maxBytes: 4 * 1024 * 1024 });
+		expect(seen[0].fileName).toBeDefined();
+		await expect(
+			convertHtmlToPdf("x".repeat(3 * 1024 * 1024), { maxBytes: 4 * 1024 * 1024 })
+		).resolves.toBeDefined();
 	});
 });
 
