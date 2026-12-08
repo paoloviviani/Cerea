@@ -25,7 +25,7 @@ the gateway.
   toolbar, a `/` menu, tables, lists, checklists, pictures, code and formulas,
   on a computer and on a phone. **Edit** it yourself or ask the assistant to; what
   you change in one session is one version, and the assistant reads it. Export to
-  **Word** (formulas as real Word equations) and **PDF**, or "Make a Word file"
+  **Word** (maths as real Word equations) and **PDF**, or "Make a Word file"
   ([docs/documents.md](documents.md)).
 - **Decks and tables**: slide decks (Markdown by default, two columns, speaker
   notes) you present in the browser and export to an **editable PowerPoint** or a
