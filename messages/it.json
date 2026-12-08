@@ -1690,8 +1690,6 @@
 	"chat.intro.gloss.all_good": "Tutto bene",
 	"chat.intro.gloss.shall_we": "Cominciamo?",
 	"chat.intro.gloss.lets_go": "Andiamo",
-	"chat.intro.subline": "Come posso aiutarti oggi?",
-	"chat.intro.subline_named": "Come posso aiutarti oggi, {name}?",
 	"chat.intro.starters_label": "Modi per iniziare",
 	"chat.intro.starter.draft.label": "Scrivi un documento",
 	"chat.intro.starter.draft.prompt": "Aiutami a scrivere un documento su ",
