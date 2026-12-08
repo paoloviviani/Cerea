@@ -14,11 +14,12 @@ import type { User } from "./User";
  * ## Who may touch it
  *
  * Everyone who can see the project — its owner and everyone it is shared with
- * — can read, add, edit and delete notes. That is wider than the project's
- * instructions, which only the owner changes, and deliberately so: a note is
- * something a colleague learned that the next colleague should not have to
- * relearn, and routing each one through the owner would end the habit of
- * writing them. The cost is that any member can write into every member's
+ * — can read and add notes; the author and the owner can edit or delete one
+ * (ADR 0137: it used to be any member, any note). That is wider than the
+ * project's instructions, which only the owner changes, and deliberately so: a
+ * note is something a colleague learned that the next colleague should not
+ * have to relearn, and routing each one through the owner would end the habit
+ * of writing them. The cost is that any member can write into every member's
  * prompt in that project, which is why each note keeps its author and the
  * block is only ever built for that project's own chats.
  *
@@ -58,6 +59,8 @@ export interface ProjectMemoryView {
 	author: string;
 	/** Whether the viewer wrote it — the tab words this "you". */
 	mine: boolean;
+	/** Whether the viewer may edit or delete it: its author, or the project's owner. */
+	canManage: boolean;
 	conversationId?: string;
 	createdAt: string;
 	updatedAt: string;

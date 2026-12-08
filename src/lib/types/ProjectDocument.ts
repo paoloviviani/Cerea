@@ -4,6 +4,11 @@ import type { Timestamps } from "./Timestamps";
 import type { User } from "./User";
 
 /**
+ * LEGACY (ADR 0137). Context documents folded into the project's space as
+ * pinned files (`KnowledgeDocument.projectFile`, `$lib/server/projectFiles`);
+ * this is the shape of the rows the migration reads and deletes
+ * (`$lib/server/projectFilesMigration`). Nothing writes the collection any more.
+ *
  * One context document of a project: a file whose extracted text goes into the
  * prompt of every conversation in the project, **in full**.
  *
@@ -55,20 +60,4 @@ export interface ProjectDocument extends Timestamps {
 	status: "ready" | "failed";
 	failure?: { kind: ExtractionFailureKind; reason: string };
 	addedByUserId: User["_id"];
-}
-
-/** What the page is given. */
-export interface ProjectDocumentView {
-	id: string;
-	name: string;
-	mime: string;
-	bytes: number;
-	chars: number;
-	status: "ready" | "failed";
-	failure?: { kind: ExtractionFailureKind; reason: string };
-	/** A display name, or "deleted user" once the account is gone. */
-	addedBy: string;
-	/** Whether the viewer added it. */
-	mine: boolean;
-	createdAt: string;
 }

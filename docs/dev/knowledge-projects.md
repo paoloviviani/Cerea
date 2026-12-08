@@ -39,13 +39,15 @@ bite:
   would let a chat client enumerate the directory. The cost is that a share
   names a principal that may not exist: a typo and a colleague who has not
   signed in yet are indistinguishable.
-- **A shared project shares instructions, knowledge and memory, not chats.**
+- **A shared project shares instructions, notes and files, not chats.**
   The conversations list returns only the caller's own, plus `othersCount`
   (never other members' titles or ids); conversations open for their author
   only. With past-chat indexing on, the assistant can recall chats from all
   members. The project page says so.
-- **Sharing a project shares no documents.** Retrieval runs with the reader's
-  own identity, so they see passages only from bases they could already read.
+- **Sharing a project shares its files, and no linked base.** Retrieval from a
+  linked base runs with the reader's own identity, so they see passages only
+  from bases they could already read; the project's own space is read as its
+  owner for every member (see "Naming" below).
 - **Retrieval never fails a turn.** Every error is logged
   (`project_retrieval_degraded`, `project_memory_index_failed`) and swallowed:
   a base being unavailable is a reason for a worse answer, not for none.
@@ -53,9 +55,45 @@ bite:
   under `source_ref = chat:conversation:<id>`, which _replaces_ rather than
   appends — otherwise a ten-turn thread leaves ten overlapping copies and
   every search returns all of them.
-- The memory base is an **ordinary knowledge base**, visible on the Knowledge
-  screen and deletable there, named after its project. That is deliberate: the
-  transcripts are somewhere a person can look.
+- The memory base is the project's **own space**: an ordinary `vectorStores`
+  row, listed apart on the Knowledge screen (never attachable, never deleted
+  from there: `deleteStore` refuses with 409), shown under "Project search
+  indexes".
+
+## Naming: the UI's words, and the code's (ADR 0137)
+
+The UI says **Project files**, **Project notes**, **Linked knowledge bases**
+and **Past chats**; the code kept older names. The map:
+
+| UI                                                                    | Code                                                                                                                                                             |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the project's searchable space ("Project files" and the search index) | the "memory base": `Project.memoryBaseId`, `memoryBases.ts`, `memoryCaller`, `createMemoryBase`, `ensureProjectSpace`, the `/past-chats` routes (the index card) |
+| a project file                                                        | a `KnowledgeDocument` with `projectFile` set (`types/VectorStore.ts`); `server/projectFiles.ts`; the `/documents` routes                                         |
+| pinned file                                                           | `projectFile.pinned`; `buildPinnedFilesBlock`                                                                                                                    |
+| Project notes                                                         | `ProjectMemory`, `projectMemories`, `memory/service.ts`, the `/memory` routes                                                                                    |
+| Linked knowledge bases                                                | `Project.knowledgeBaseIds`                                                                                                                                       |
+| a past chat                                                           | a `KnowledgeDocument` with `sourceRef` `chat:conversation:<id>` and no `projectFile`                                                                             |
+| (retired) context documents                                           | `ProjectDocument`, `projectDocuments`, `server/projectDocuments.ts` (legacy, read only by the migration)                                                         |
+
+**The space.** One base per project, made by `ensureProjectSpace` the first time
+a file is added, a chat is indexed or the migration runs, owned by the project's
+owner, claimed conditionally on the project (two callers end with one). It is
+read and written as its owner for every member (`memoryCaller`); a base some
+member made before the base belonged to the project yields no writer, and a
+fresh one replaces it. Its name and description are rewritten the first time
+(`"… — project files"`) so nobody reads "safe to empty" over a base that holds
+files. It is searched whenever it holds a file, or past chats are on
+(`projectContext`); with the switch off, `search`'s `excludeSourceRefPrefix`
+leaves the transcripts out of the results (never from a request body: only
+`projectContext` passes it). Linked bases never include it
+(`withoutMemoryBases`).
+
+**A project file's id** is its `KnowledgeDocument._id`, stable for its life, and
+its extracted text stays on the row (`text`): both are what later tools (an
+outline, reading a whole file, the assistant's add/replace/list) address, and
+need no migration. Rows carry `projectFile: { addedByUserId, origin, pinned,
+bytes, sha, mime }` (`origin` is `upload`, `assistant` for a later tool, or
+`migrated`).
 
 ## The project page, and what a project puts in a prompt
 
@@ -66,42 +104,78 @@ and New chat, then the list of the project's chats) and **Settings**
 remounts the page, so the loaded project and unsaved edits survive a switch;
 `/projects/new` has no tab bar, since everything it makes is settings.
 
-The Settings tab's sections are the **five context levels** in the order
-`projectContext` (`server/projects.ts`) builds the prompt — the one function
-that assembles project context, and the order is part of its contract
-(`projectContext.spec.ts` asserts it):
+The Settings tab's sections follow the order `projectContext`
+(`server/projects.ts`) builds the prompt — the one function that assembles
+project context, and the order is part of its contract (`projectContext.spec.ts`
+asserts it):
 
 1. standing instructions (in full);
-2. context documents (in full);
-3. project memory (in full);
-4. knowledge bases (searched);
-5. past chats (searched).
+2. pinned project files (in full);
+3. project notes (in full);
+4. project files, the unpinned ones and the pinned too (searched, as the owner);
+5. linked knowledge bases (searched, as the reader);
+6. past chats (searched, as the owner, when on).
 
-The page's explainer lists the same five. Levels 2 and 3 re-check that the
-person running the turn can still see the project (`projectForMember`): they are
-what members write into each other's prompts. 4 and 5 share one retrieval
-budget and are rendered as two blocks. Saving: the text fields and options share
-one Save; actions (attach a base, a document, remove a chat) happen at once,
-because unsaved attach state is how a base looks attached when it is not.
+The page draws the first and the notes under "Read in full", and the searched
+ones (files, linked bases, past chats) under "Searched when relevant"; the
+element ids keep their old numbers (`project-level-2` is the files, `-3` the
+notes). Pinned files and notes re-check that the person running the turn can
+still see the project (`projectForMember`): they are what members write into
+each other's prompts. 4, 5 and 6 share one retrieval budget and are rendered as
+three blocks. Saving: the text fields and options share one Save; actions (link
+a base, add or pin a file, remove a chat) happen at once, because unsaved link
+state is how a base looks linked when it is not.
 
-**Context documents** (`server/projectDocuments.ts`, `ProjectDocumentsSection`):
-files whose extracted text goes into every prompt of that project. They go
-through the chat's own writer (`writeAttachment`: same sniffing, extractor,
-failure reasons, legacy `.doc`), once, at upload, owner-keyed `project:<id>` in
-GridFS with the row's id as `messageId`; plain text gets an extracted entry of
-its own so every document is read from one place. The budget
-(`PROJECT_DOCUMENTS_MAX_CHARS` 100,000, warning at 50,000, beside the memory
-limits in `types/Memory.ts`) is enforced where the cost is known: a project
-already full refuses _before_ extracting (the extractor bills per page), a file
-that tips it over is extracted, refused and removed, and a re-check after the
-insert closes the race between two uploads. A failed extraction is a `failed`
-row with its reason and contributes nothing. Files only: no `webkitdirectory`,
-and `readDrop` refuses a dropped directory. Everyone who can see the project can
-add and remove (like notes); the row keeps the uploader for display. Project
-delete (`deleteProjectDocuments`), erasure (the `projectDocuments` roster entry,
-which runs before `projects`) and the orphan sweep (`project:<id>` keys with no
-project) all clean up the bucket entries — a `project:` tag the sweep did not
-know would have been left alone for ever.
+**Project files** (`server/projectFiles.ts`, `ProjectFilesSection`): a file is a
+knowledge document of the space, through the pipeline's own path (`storeUpload`:
+the 20 MB cap and the sniffing, then `ingestQueue.start`: the pipeline's reader,
+failure reasons and embedding). The upload answers with the row (`pending`);
+reading and embedding finish behind it and the page polls the list while any
+file is pending. The original is a file of the chat's own store owned by the
+project's owner (the identity a re-read or retry runs as). The reading and the
+embeddings are billed to the member who adds it (their token, as past chats
+are); a member not granted a model the owner chose for the index cannot add (409,
+`mayEmbedInto`). Quota: 200 rows (any state), 20 MB each, fixed
+(`PROJECT_FILES_MAX_COUNT`, `PROJECT_FILE_MAX_MB` in `types/Memory.ts`), shown on
+the page. A second copy of a file is refused by its hash. Files only: no
+`webkitdirectory`, and `readDrop` refuses a dropped directory.
+
+**Pinning** (`setFilePinned`, `PATCH /documents/<id>`) is a flag on the row. The
+budget is the old context documents' (`PROJECT_DOCUMENTS_MAX_CHARS` 100,000,
+warning at 50,000) and is enforced where the cost is known, at the pin: a file
+whose text is not read yet is a 409, one that would tip the total over is a 413,
+and a re-check after the write closes the race between two pins. The text sent
+is the row's `text`, so pinning needs no second store or extraction, and a file
+whose embedding failed (text read, `failed` with the reason) can still be
+pinned. `buildPinnedFilesBlock` reads the pinned rows and, for a project not
+migrated yet, the legacy rows too.
+
+**Who may touch a file**: everyone who can see the project adds; the uploader
+(`projectFile.addedByUserId`; for an assistant-written file, the member whose
+chat it was written in) and the project's owner pin, retry and remove
+(`mayManageFile`), others get 403. Notes follow the same rule (`canManage` on the
+view; `memory/[noteId]`). Removal goes through `deleteDocument` as the owner:
+`deleteDerived` clears the passages, the stored original and the row.
+Project delete drops the whole space; erasure runs through the registered
+`vectorStores`/`knowledgeDocuments` entries (a merge moves
+`projectFile.addedByUserId` to the surviving account; files a member added to
+somebody else's project outlive an erasure and read "deleted user").
+
+**Migration** (`projectFilesMigration.ts`, the `projectFilesIntoSpace` routine at
+boot, and `migrateProjectDocuments` from the files route, a no-op when there is
+nothing to move): each legacy `projectDocuments` row becomes a pinned file of
+the space under the handle `legacy-document:<row id>` (unique per space, so a
+rerun or a crash between the two steps neither duplicates nor loses it): the
+extracted text kept, a copy of the original kept as the document's file, the
+uploader and date kept, `indexDeferred` set; only then are the legacy row and its
+`project:<id>` entries deleted. A document that could not be read stays a failed
+file with its reason and original. Embeddings wait for a token
+(`indexDeferred`, started by `kickDeferredIndexing` when a member opens the files
+list; a boot does not fail them as interrupted). A project mid-migration still
+answers: the pinned block reads the legacy rows that have no migrated copy yet.
+The log names projects and documents, never text or file names. The legacy
+collection, its erasure roster entry and the orphan sweep's `project:<id>` key
+shape stay until a later release drops them.
 
 **Removing a chat from a project** (`DELETE /api/v2/projects/<id>/conversations/<cid>`)
 is exactly what project delete does to each chat: clear `projectId`, then
@@ -116,7 +190,7 @@ also have access to the target (404 otherwise, like every project route). Out:
 the author or the owner of the project the chat is in. Leaving a project calls
 `deleteDerived`; entering one calls `indexConversation` with the whole existing
 thread (it is whole-thread and idempotent by handle, so there is no per-message
-backfill), not awaited. Instructions, documents and memory are read from
+backfill), not awaited. Instructions, files and notes are read from
 `projectId` every turn, so they apply from the next message. The UI shares
 `useMoveConversation` (sidebar store, Projects tree, toast) between the row
 menu, the picker (`MoveToProjectModal`), the sidebar drag (`chatDrag`) and the

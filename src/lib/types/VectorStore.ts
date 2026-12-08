@@ -100,6 +100,40 @@ export interface KnowledgeDocument extends Timestamps {
 	readerModel?: string;
 	/** The chosen reader was unavailable to the user, so the default read it. */
 	readerFallback?: boolean;
+	/**
+	 * Present on a **project file**: a document somebody added to a project's
+	 * own space (ADR 0137). A document without it is anything else the space
+	 * holds, which today is a past-chat transcript (`sourceRef` starting
+	 * `chat:conversation:`) and in an ordinary base is just a document. The
+	 * row's `_id` is the file's stable id, and `text` stays the extracted
+	 * markdown: both are what later tools (outline, read a whole file) address.
+	 */
+	projectFile?: ProjectFileInfo;
+	/**
+	 * Indexing waits for a token to pay for it: a file migrated from a project's
+	 * context documents has its text already and is embedded the first time a
+	 * member of its project is signed in and asks (`kickDeferredIndexing`),
+	 * because a restart has no credential to embed with. The row reads as
+	 * indexing in the meantime, and a boot does not fail it as interrupted.
+	 */
+	indexDeferred?: boolean;
+}
+
+/** What makes a knowledge document a project file (see `KnowledgeDocument.projectFile`). */
+export interface ProjectFileInfo {
+	/** Who added it, or whose chat the assistant wrote it in; may remove it. */
+	addedByUserId: ObjectId;
+	origin: "upload" | "assistant" | "migrated";
+	/** Its full text rides every prompt of the project, under the pin budget. */
+	pinned: boolean;
+	/** Size of the original, in bytes. */
+	bytes: number;
+	/** Hash of the original, to refuse a second copy of the same file. */
+	sha?: string;
+	/** The type the bytes were treated as. */
+	mime?: string;
+	/** The chat an assistant-written file came from. */
+	conversationId?: ObjectId;
 }
 
 /** The deployment's knowledge-pipeline configuration, admin-set in the chat. */

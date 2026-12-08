@@ -9,6 +9,7 @@ import {
 import { MIGRATION_BACKFILL_LAST_ACTIVITY, backfillLastActivity } from "./backfillLastActivity";
 import { MIGRATION_CLEAN_STORED_TITLES, cleanStoredTitles } from "./cleanStoredTitles";
 import { MIGRATION_BASE_SHARES_VIEWER_ONLY, baseSharesViewerOnly } from "./baseSharesViewerOnly";
+import { MIGRATION_PROJECT_FILES_INTO_SPACE, projectFilesIntoSpace } from "./projectFilesIntoSpace";
 
 export interface Migration {
 	_id: ObjectId;
@@ -52,6 +53,15 @@ export const migrations: Migration[] = [
 		name: "Turn knowledge-base editor shares into viewer shares (ADR 0137)",
 		up: async (client) => {
 			await baseSharesViewerOnly(client.getCollections());
+			return true;
+		},
+		runForFreshInstall: "never",
+	},
+	{
+		_id: MIGRATION_PROJECT_FILES_INTO_SPACE,
+		name: "Move project context documents into the project space as pinned files (ADR 0137)",
+		up: async () => {
+			await projectFilesIntoSpace();
 			return true;
 		},
 		runForFreshInstall: "never",

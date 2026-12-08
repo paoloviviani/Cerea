@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ObjectId } from "mongodb";
 
 import { collections, ready } from "$lib/server/database";
+import { deleteStore } from "./service";
 import {
 	isMemoryBase,
 	memoryBaseOwner,
@@ -20,6 +21,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	await collections.projects.deleteMany({ _id: projectId });
+	await collections.vectorStores.deleteMany({ _id: new ObjectId(MEMORY) });
 });
 
 async function seed() {
@@ -54,5 +56,30 @@ describe("memory base identification", () => {
 		expect(await withoutMemoryBases([PLAIN, MEMORY])).toEqual([PLAIN]);
 		await expect(rejectMemoryBases([PLAIN, MEMORY])).rejects.toMatchObject({ status: 400 });
 		await expect(rejectMemoryBases([PLAIN])).resolves.toBeUndefined();
+	});
+});
+
+describe("a project's space is not deleted by itself", () => {
+	it("refuses to delete it as a base, even for its owner, and still deletes an ordinary base", async () => {
+		await seed();
+		const ownerId = new ObjectId();
+		for (const id of [MEMORY, PLAIN]) {
+			await collections.vectorStores.insertOne({
+				_id: new ObjectId(id),
+				name: "kb",
+				ownerId,
+				embeddingModel: "e",
+				dimensions: null,
+				chunkChars: 100,
+				chunkOverlap: 0,
+				shares: [],
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			} as never);
+		}
+		const caller = { userId: ownerId, email: null, groups: [], isAdmin: false };
+		await expect(deleteStore(MEMORY, caller)).rejects.toMatchObject({ status: 409 });
+		expect(await collections.vectorStores.countDocuments({ _id: new ObjectId(MEMORY) })).toBe(1);
+		await collections.vectorStores.deleteMany({ _id: new ObjectId(PLAIN) });
 	});
 });

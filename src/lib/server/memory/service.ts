@@ -452,7 +452,9 @@ export const DELETED_AUTHOR = "deleted user";
  */
 export async function projectMemoryViews(
 	projectId: ObjectId,
-	viewerId: User["_id"]
+	viewerId: User["_id"],
+	/** The viewer owns the project: they may change any note. */
+	owned = false
 ): Promise<ProjectMemoryView[]> {
 	const rows = await listProjectMemories(projectId);
 	const ids = [
@@ -477,6 +479,7 @@ export async function projectMemoryViews(
 			source: row.source,
 			author: names.has(key) ? (names.get(key) ?? "a member") : DELETED_AUTHOR,
 			mine: row.authorUserId.equals(viewerId),
+			canManage: owned || row.authorUserId.equals(viewerId),
 			...(row.conversationId ? { conversationId: row.conversationId.toString() } : {}),
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),

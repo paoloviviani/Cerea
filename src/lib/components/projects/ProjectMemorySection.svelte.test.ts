@@ -24,6 +24,7 @@ function note(id: string, text: string, extra: Partial<ProjectMemoryView> = {}):
 		source: "user",
 		author: "Olga Owner",
 		mine: false,
+		canManage: true,
 		createdAt: "2026-10-01T10:00:00.000Z",
 		updatedAt: "2026-10-01T10:00:00.000Z",
 		...extra,
@@ -42,6 +43,7 @@ function installFetch() {
 					const created = note(`69${String(nextId++).padStart(22, "0")}`, body?.text ?? "", {
 						author: "Carlo Colleague",
 						mine: true,
+						canManage: true,
 					});
 					notes.push(created);
 					return Response.json({ data: created }, { status: 201 });
@@ -116,7 +118,19 @@ describe("ProjectMemorySection", () => {
 		).toBe(true);
 	});
 
-	it("edits and deletes any note, whoever wrote it", async () => {
+	it("offers Edit and Delete only on the notes the viewer may change", async () => {
+		notes = [
+			note("691111111111111111111111", "Somebody else's note.", { canManage: false }),
+			note("691111111111111111111112", "My own note.", { mine: true, canManage: true }),
+		];
+		document.body.innerHTML = "";
+		renderWithApp(ProjectMemorySection, { projectId: PROJECT });
+		await vi.waitFor(() => expect(shown("Somebody else's note.")).toBe(true));
+		expect(page.getByRole("button", { name: "Edit" }).elements()).toHaveLength(1);
+		expect(page.getByRole("button", { name: "Delete" }).elements()).toHaveLength(1);
+	});
+
+	it("edits and deletes a note the viewer may change", async () => {
 		await vi.waitFor(() => expect(shown("Deploys go through the release branch.")).toBe(true));
 		await page.getByRole("button", { name: "Edit" }).first().click();
 		const box = document.querySelector('textarea[aria-label="Edit note"]') as HTMLTextAreaElement;

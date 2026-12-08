@@ -57,22 +57,23 @@ own**: the sidebar's **Projects** `+` opens `/projects/new` to create one, and a
 project row's `⋯` menu has **Project settings**, which opens `/projects/<id>`
 (and **Delete**). The page is one scroll of sections, each editable where it
 stands; the text fields and options share one **Save changes**, and everything
-that is an action (attaching a base, adding a document, removing a chat) happens
+that is an action (linking a base, adding a file, removing a chat) happens
 at once.
 
 ### What every chat in a project is given
 
-Five levels, always in this order. The first three are sent **in full on every
-message**; the last two are **searched**, so only what matches your question
+Six things, always in this order. The first three are sent **in full on every
+message**; the last three are **searched**, so only what matches your question
 arrives. The page lists them at the top, in this order:
 
 1. **Standing instructions**: prepended to the system prompt of every
    chat in the project (in full).
-2. **Context documents**: files you attach to the project (in full; see below).
-3. **Project memory**: the project's shared notes (in full; see [Project memory](#project-memory)).
-4. **Knowledge bases** attached to the project, searched on every turn (up to
-   the project's retrieval limit, six passages by default).
-5. **Past chats**: the project's own earlier chats, searched, when you
+2. **Pinned project files**: the files you pin (in full; see [Project files](#project-files)).
+3. **Project notes**: the project's shared notes (in full; see [Project notes](#project-notes)).
+4. **Project files**, the others, searched on every turn (up to
+   the project's retrieval limit, six passages by default, shared with the next two).
+5. **Linked knowledge bases**, searched on every turn, as the reader.
+6. **Past chats**: the project's own earlier chats, searched, when you
    turn that on (see [Past chats](#past-chats)).
 
 The page also holds the project's **name and description**, its **chats** (each
@@ -85,18 +86,25 @@ web search setting applies. A project no longer picks the [connectors](connector
 chats start with: that setting is retired, and connectors are switched on and
 off for you in Resources → Connectors.
 
-**Knowledge bases can be attached or detached at any time**, not only when the
-project is created: search the list under **Knowledge bases** and press
-**Attach**. Only the project's owner attaches one, and only a base the owner can
-read: a base that is somebody else's and not shared with the owner is refused.
-To make a base, use the link to the Resources page's Knowledge tab.
+**Who can change what.** Everyone who can see the project can **add** to what it
+knows (files and notes) and can change or remove **what they added**. The owner
+decides **how it answers** (instructions, defaults, linked knowledge bases,
+sharing, delete) and can remove anything.
+
+|                                         | Members                              | Owner                            |
+| --------------------------------------- | ------------------------------------ | -------------------------------- |
+| Instructions, defaults, sharing, delete | no                                   | yes                              |
+| Linked knowledge bases                  | no                                   | link and unlink                  |
+| Project files                           | add; pin, unpin and remove their own | add; pin, unpin and remove any   |
+| Project notes                           | add; edit and delete their own       | add; edit and delete any         |
+| Past chats                              | none (written by the project)        | switch, reindex, embedding model |
 
 **Deleting a project deletes its chats** (the ones you started, with everything
-a deleted chat leaves behind), its notes, its context documents and its
-past-chats knowledge base, the one that lets the assistant remember the
-project's chats. Tick **Keep the project's chats as regular chats** in the
-confirmation to move your chats back to your ordinary list instead. Knowledge
-bases attached to the project are their own resources with their own owner, so
+a deleted chat leaves behind), its notes, its files and its search index (the
+project's own space, which holds the files' passages and, when on, its past
+chats). Tick **Keep the project's chats as regular chats** in the
+confirmation to move your chats back to your ordinary list instead. Linked
+knowledge bases are their own resources with their own owner, so
 they are kept. In a shared project, chats other users started are never
 deleted: they go back to those users' own lists.
 
@@ -106,37 +114,51 @@ remove a chat you started; the project's owner can remove any. **Delete** in the
 same menu deletes one of your own chats for good, after the same confirmation
 the sidebar's menu shows.
 
-### Context documents
+### Project files
 
-Attach files to a project and the **full extracted text of each goes into every
-message** in that project's chats, like a chat [attachment](chat.md#attachments)
-and unlike a knowledge base. Use them for the few things the assistant should
-always have in front of it: a call text, a style guide, a contract.
+Every project has one **searchable space of its own**: **Project files**. Add
+files to it and every chat in the project can **search** them, by the parts
+that match the question, like a knowledge base. **Files added here belong to the
+project**: every member's chats search them, and they go when the project goes.
 
+- **Pin a file** to send its **whole text with every message** instead (like a
+  chat [attachment](chat.md#attachments)), for the few things the assistant
+  should always have in front of it: a call text, a style guide, a contract.
+  **Unpin** returns it to search only. Pinned text counts against a budget of
+  **100,000 characters** per project; a bar shows the total, the page warns past
+  **50,000** that large context makes every message slower and more expensive,
+  and a pin that would pass 100,000 is **refused** (unpin something first).
 - **Files, not folders.** Add individual files (several at once is fine); a
-  dropped folder is refused, because whole documents go into every prompt and a
-  folder is how a project ends up with a thousand of them. Text files (`.txt`,
-  `.md`, `.csv`, `.json`…) and documents (PDF, Word, Excel, PowerPoint,
-  OpenDocument, EPUB), up to 30 MB each.
-- **Read once, at upload**, by the same reader as chat attachments, with the
-  same failure reasons. A file that cannot be read **stays listed with its
-  reason** and adds nothing to the prompt.
-- **A budget of 100,000 characters** of extracted text per project. Each
-  document shows its size in characters and roughly tokens (about four
-  characters to a token), and a bar shows the total. Past **50,000** the page
-  warns that large context makes every message in the project slower and more
-  expensive; an upload that would pass 100,000 is **refused**. A project holds
-  at most 50 documents.
-- **Everyone who can see the project can add and remove documents**, as with
-  notes, and each shows who added it. The text goes into the prompt of that
-  project's chats only, for users who can still see the project.
-- **Deleting** a document removes the stored original and its text. Erasing a
-  user's account deletes the documents in projects they own, with the project;
-  documents they added to other users' projects stay, and show "deleted user".
+  dropped folder is refused. Text files (`.txt`, `.md`, `.csv`, `.json`…) and
+  documents (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB), up to
+  **20 MB** each, and at most **200 files** per project. The limits are fixed
+  and shown on the page.
+- **Read once, at upload**, by the same reader as a knowledge base's files, with
+  the same failure reasons. A file shows **Preparing** while it is read and
+  indexed, then **Searchable**. A file that cannot be read **stays listed with
+  its reason** and adds nothing; one that was read but could not be indexed can
+  still be pinned. **Retry** reads or indexes it again.
+- **Who can pin and remove.** The person who added a file (or, for a file the
+  assistant wrote, the member whose chat it was written in) and the project's
+  owner. Each file shows who added it.
+- **Whose they are.** The files are read for every member **as the project**,
+  not as the member: sharing a project shares the files in it (this is the one
+  place where a project shares documents), and a member who leaves a project
+  stops searching them. Linked knowledge bases are different: see below.
+- **The search index.** The files' passages live in the project's own space,
+  which is made the first time something is added to it. Under the files, the
+  page shows its state (**Searchable**, **Preparing**, **Failed**); the owner can
+  **Reindex** it, **Retry** what failed and pick the **embedding model** (one for
+  the whole project). The reading and the embeddings are billed to the member
+  who adds the file. If the owner chose a model a member is not granted, that
+  member cannot add files (the page says so) and does not search it.
+- **Deleting** a file removes the stored original, its text and its passages.
+  Erasing a user's account deletes the files in projects they own, with the
+  project; files they added to other users' projects stay, and show "deleted user".
 
-### Project memory
+### Project notes
 
-A project also keeps a short **list of notes**, its **Project memory**, that every member shares — a
+A project also keeps a short **list of notes**, its **Project notes**, that every member shares — a
 convention, a decision and its reason, where something lives — and that goes
 into every chat **in that project** and nowhere else. It is the
 [personal memory](chat.md#memory) list, moved from a user to a project, and
@@ -144,45 +166,65 @@ it is on whenever the deployment has memory on (`CHAT_MEMORY_ENABLED`); your
 own opt-in for personal memory does not apply, because the notes are not about
 you.
 
-- **Everyone who can see the project can read, add, edit and delete notes**: the
-  owner and everyone it is shared with. That is wider than the project's
-  instructions, which only the owner changes. Each note shows who wrote it, its
+- **Everyone who can see the project can read and add notes**: the
+  owner and everyone it is shared with. A note's **author** and the project's
+  **owner** can edit or delete it. Each note shows who wrote it, its
   date and, if the assistant wrote it, the chat it came from.
 - **The assistant can write them too.** In a project chat it is offered
   `remember_for_project` and `forget_for_project` as well as `remember` and
   `forget`, and the change shows in the transcript with an undo.
 - **Limits.** A note is at most 2,000 characters and a project keeps 100. The
   prompt block has a budget of 8,000 characters; past it the **oldest** notes
-  stop being sent, and the Memory section of the project page marks which.
+  stop being sent, and the Project notes section marks which.
 - **Deleting a project deletes its notes.** Erasing a user's account deletes
   the notes in projects they own, with the project; notes they wrote in other
   users' projects stay, and show their author as "deleted user".
 - A note is read by everyone in the project and goes into everyone's prompt, so
   never keep a password, key or token in one.
 
+### Linked knowledge bases
+
+A **knowledge base** you own can be **linked** to a project, and every chat in
+the project then searches it. **Linked knowledge bases are owned elsewhere**:
+linking shares nothing, and only the base's owner adds to it.
+
+- **Only the project's owner links and unlinks**, at any time, not only when
+  the project is created: search the list under **Linked knowledge bases** and
+  press **Link**. A base the owner cannot read is refused. To make a base, use
+  the link to the Resources page's Knowledge tab.
+- **Each reader searches only the bases they can already read.** Sharing a
+  project does not share its linked bases: a member who cannot read one simply
+  gets nothing from it, and the page marks it as one they can no longer read.
+- Use a linked base for what a project's own files are not for: a reference
+  library several projects and several users read, material that must outlive
+  the project, a library for plain chats outside any project, or a base on its
+  own embedding model.
+
 ### Past chats
 
 A project can search its own earlier chats. With **Search this project's
 own past chats** on, finished exchanges in the project are indexed into
-a knowledge base of their own, the **memory base**, so later chats can draw on
+the project's space, next to its files, so later chats can draw on
 earlier ones. It is **off by default**, because it copies what was said into a
 searchable store, and that is a decision worth making rather than discovering.
 
-- The memory base is an **ordinary knowledge base**, named after its project,
-  visible on the Knowledge tab and deletable there. The transcripts are
-  somewhere you can look.
-- Each chat is kept once: as it grows, its copy in the memory base is replaced, never duplicated.
-- The project's settings show the index's state (indexed, indexing, failed or
-  not indexed). The project's owner can **Reindex** it, or **Retry** the chats
-  that failed; a failure says why in plain words. The owner can also pick
-  the index's embedding model there, with the same confirmation as on a base. In a shared project, a
-  member who is not granted the model you chose does not add their chats to
-  the index, and cannot search it. The chat is skipped, and the index does not
-  show as failed.
+- Each chat is kept once: as it grows, its copy in the space is replaced, never duplicated.
+- With the switch off, transcripts already indexed are **not searched**, while
+  the files still are; nothing is deleted.
+- The search index card under **Project files** shows the state of the space
+  (indexed, indexing, failed or not indexed). The project's owner can
+  **Reindex** it, or **Retry** what failed; a failure says why in plain words. The
+  owner can also pick the index's embedding model there, with the same
+  confirmation as on a base. In a shared project, a member who is not granted the
+  model you chose does not add their chats to the index, and cannot search it.
+  The chat is skipped, and the index does not show as failed.
+- Past chats are one kind of document in the space, so they cannot be removed
+  one by one from the files list; **Remove from project** on a chat takes its
+  transcript out.
 
 This is a different thing from [personal memory](chat.md#memory), a short list
 of facts about you that goes into every chat, and from the project's
-[memory](#project-memory) above, a short list of shared notes sent in full.
+[notes](#project-notes) above, a short list of shared notes sent in full.
 
 ### Agent workspace
 
@@ -206,14 +248,16 @@ You can share a **base** or a **project** with a user (by email address) or a
 group (by name).
 
 - **Cerea can't check the name you type.** It can't look up who exists or who is in a group, so a typo in an address and a colleague who hasn't signed in yet look the same. The share list shows what you typed, not who it reached. Check the spelling.
-- **A shared project shares its instructions, knowledge and memory, not its chats.**
+- **A shared project shares its instructions, notes and files, not its chats.**
   Members see only their own chats in it (plus a count of other members'
   chats), and a chat opens for its author only. With past-chat memory on, the
   assistant can recall past chats from all members. The project page says so.
-- **Sharing a project shares no documents.** Retrieval runs with the _reader's_
-  own identity on every turn, so a reader sees passages only from bases they
-  could already read. A project is never a way to publish a document without
-  sharing it.
+- **A shared project shares the files added to it, and none of its linked
+  knowledge bases.** The project's files are shared on purpose: everything
+  added to a project belongs to it. Retrieval from a linked base runs with the
+  _reader's_ own identity on every turn, so a reader sees passages only from
+  bases they could already read. A project is never a way to publish somebody
+  else's base without sharing it.
 
 ## When a base cannot be searched
 

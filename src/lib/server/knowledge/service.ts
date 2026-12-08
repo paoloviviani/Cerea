@@ -368,7 +368,7 @@ export async function storeObject(
 	stale: boolean;
 	owned: boolean;
 	role: string;
-	/** Set when this is a project's chat memory: not attachable, not editable here. */
+	/** Set when this is a project's own space: not attachable, not editable here. */
 	memory_of: { project_id: string; project_name: string } | null;
 }> {
 	const deployment = await readConfig();
@@ -768,6 +768,14 @@ export async function deleteStore(storeId: string, caller: Caller): Promise<void
 	if (!base.ownerId.equals(caller.userId)) {
 		throw new KnowledgeError(403, "Only the owner can delete a knowledge base.");
 	}
+	// A project's own space holds the files its members added, not just
+	// regenerable transcripts: it goes with the project, never by itself.
+	if (await memoryBaseOwner(base._id.toString())) {
+		throw new KnowledgeError(
+			409,
+			"This is a project's own search index. Remove files on the project's page; the index goes with the project."
+		);
+	}
 	await deleteDerived({ storeIds: base._id, dropStores: true });
 }
 
@@ -951,7 +959,8 @@ export function startIngest(
  */
 export async function failInterruptedIngests(bootedAt: Date): Promise<number> {
 	const res = await collections.knowledgeDocuments.updateMany(
-		{ status: "pending", updatedAt: { $lt: bootedAt } },
+		// A file waiting for a token (`indexDeferred`) was never started: it is not interrupted.
+		{ status: "pending", updatedAt: { $lt: bootedAt }, indexDeferred: { $ne: true } },
 		{
 			$set: {
 				status: "failed",
@@ -1735,7 +1744,12 @@ export async function search(
 	storeId: string,
 	caller: Caller,
 	token: string,
-	body: { query: string; max_num_results?: number; min_score?: number }
+	body: { query: string; max_num_results?: number; min_score?: number },
+	/**
+	 * Server-side filters a caller may ask for (never from a request body): a
+	 * project's space leaves its past-chat transcripts out while that switch is off.
+	 */
+	opts?: { excludeSourceRefPrefix?: string }
 ): Promise<{
 	search_query: string;
 	data: {
@@ -1811,6 +1825,11 @@ export async function search(
 			data: hits
 				.filter((hit) => hit.score >= floor)
 				.filter((hit) => byId.has(fromUuid(hit.document_id)))
+				.filter(
+					(hit) =>
+						!opts?.excludeSourceRefPrefix ||
+						!byId.get(fromUuid(hit.document_id))?.sourceRef?.startsWith(opts.excludeSourceRefPrefix)
+				)
 				.slice(0, limit)
 				.map((hit) => {
 					const documentId = fromUuid(hit.document_id);

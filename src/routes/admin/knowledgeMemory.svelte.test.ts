@@ -1,4 +1,4 @@
-/** The admin Knowledge page keeps project chat memory visible, in its own category. */
+/** The admin Knowledge page keeps project search indexes visible, in its own category. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Knowledge from "./knowledge/+page.svelte";
@@ -63,7 +63,7 @@ describe("admin Knowledge page", () => {
 		await vi.waitFor(() => expect(document.body.textContent).toContain("Team handbook"));
 
 		const memory = document.body.querySelector('[data-testid="memory-bases"]');
-		expect(memory?.textContent).toContain("Project chat memory");
+		expect(memory?.textContent).toContain("Project search indexes");
 		const tables = document.body.querySelectorAll("table");
 		expect(tables).toHaveLength(2);
 		expect(tables[0].textContent).toContain("Team handbook");

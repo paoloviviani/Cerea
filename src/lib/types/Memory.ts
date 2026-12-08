@@ -133,19 +133,27 @@ export const PROJECT_MEMORY_MAX_NOTES = 100;
 export const PROJECT_MEMORY_BLOCK_MAX_CHARS = 8000;
 
 /**
- * A project's context documents (`ProjectDocument`): whole files whose
- * extracted text rides every prompt in that project, like a chat attachment
- * and unlike a knowledge base, which is searched. Kept beside the memory
- * limits because they draw on the same unmeasured prompt reserve and must be
- * read, and tuned, together — but they are character budgets over text that
- * is sent *in full*, so they are far larger than a note's.
+ * A project's pinned files (ADR 0137; formerly "context documents",
+ * `ProjectDocument`): files of the project's own space whose extracted text
+ * rides every prompt in that project, like a chat attachment and unlike the
+ * rest of the space, which is searched. Kept beside the memory limits because
+ * they draw on the same unmeasured prompt reserve and must be read, and
+ * tuned, together — but they are character budgets over text that is sent *in
+ * full*, so they are far larger than a note's.
  *
- * `MAX_CHARS` is a hard cap on the project's total, enforced at upload;
- * `WARN_CHARS` is where the page starts saying that every message gets slower
- * and dearer. `CHARS_PER_TOKEN` is the page's rough conversion, not a tokenizer.
+ * `MAX_CHARS` is a hard cap on the pinned total, enforced when a file is
+ * pinned; `WARN_CHARS` is where the page starts saying that every message gets
+ * slower and dearer. `CHARS_PER_TOKEN` is the page's rough conversion, not a
+ * tokenizer.
  */
 export const PROJECT_DOCUMENTS_MAX_CHARS = 100_000;
 export const PROJECT_DOCUMENTS_WARN_CHARS = 50_000;
 export const PROJECT_DOCUMENT_CHARS_PER_TOKEN = 4;
-/** Rows, not characters: a failed document costs no prompt but is still a row on the page. */
-export const PROJECT_DOCUMENTS_MAX_COUNT = 50;
+
+/**
+ * The project space's quota (ADR 0137): fixed, shown on the page, no setting.
+ * Rows count whatever their state (a file that failed to read is still a row);
+ * the size is the knowledge pipeline's own upload cap (`MAX_UPLOAD_BYTES`).
+ */
+export const PROJECT_FILES_MAX_COUNT = 200;
+export const PROJECT_FILE_MAX_MB = 20;

@@ -34,7 +34,7 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
-describe("Knowledge page and project chat memory", () => {
+describe("Knowledge page and project search indexes", () => {
 	it("lists ordinary bases as bases and memory bases in their own collapsed section", async () => {
 		stub([
 			base("a".repeat(24), "Team handbook"),
@@ -54,7 +54,7 @@ describe("Knowledge page and project chat memory", () => {
 		) as HTMLDetailsElement;
 		expect(section).not.toBeNull();
 		expect(section.open).toBe(false);
-		expect(section.textContent).toContain("Project chat memory (1)");
+		expect(section.textContent).toContain("Project search indexes (1)");
 		// Labelled with the project, linking to it, and nothing to change here.
 		const link = section.querySelector("a") as HTMLAnchorElement;
 		expect(link.getAttribute("href")).toContain("/projects/p1");

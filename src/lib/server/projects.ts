@@ -45,7 +45,10 @@ import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import { gateway, type GatewayGroup, type GatewaySearchHit } from "$lib/server/gatewayServer";
 import { knowledgeEnabled } from "$lib/server/knowledgeEnabled";
-import { conversationSourceRef } from "$lib/server/knowledge/deleteDerived";
+import {
+	CONVERSATION_SOURCE_PREFIX,
+	conversationSourceRef,
+} from "$lib/server/knowledge/deleteDerived";
 import { rejectMemoryBases, withoutMemoryBases } from "$lib/server/knowledge/memoryBases";
 import {
 	callerFrom,
@@ -260,22 +263,25 @@ export async function projectView(access: ProjectAccess, viewerId: ObjectId): Pr
 }
 
 /**
- * The system-prompt addition for one turn, built from the **five context
- * levels** of a project, always in this order:
+ * The system-prompt addition for one turn, built from the **context levels**
+ * of a project (ADR 0137), always in this order:
  *
  * 1. **standing instructions** — in full;
- * 2. **context documents** — in full, every readable file the members attached;
- * 3. **project memory** — in full, the members' shared notes;
- * 4. **knowledge bases** — searched: passages from the project's bases, plus
- *    any attached to the conversation itself;
- * 5. **past chats** — searched: passages from the project's own earlier
- *    conversations, when it indexes them.
+ * 2. **pinned project files** — in full, the files members pinned;
+ * 3. **project notes** — in full, the members' shared notes;
+ * 4. **project files** — searched: passages from the project's own space
+ *    (the unpinned files and the pinned alike), read as its owner;
+ * 5. **linked knowledge bases** — searched: passages from the bases linked to
+ *    the project, plus any attached to the conversation itself, read as the
+ *    reader;
+ * 6. **past chats** — searched: passages from the project's own earlier
+ *    conversations, in the same space, when it indexes them.
  *
  * The first three are sent whole on every turn and are paid for on every turn
- * (which is why documents have a budget); the last two are retrieved for the
- * question being asked. The order is part of the contract: what the project
- * *is* first, what its members *wrote down* next, what was *found* last. The
- * project page's explainer lists the same five, and `projectContext.spec`
+ * (which is why pinned files have a budget); the last three are retrieved for
+ * the question being asked. The order is part of the contract: what the
+ * project *is* first, what its members *wrote down* next, what was *found*
+ * last. The project page lists the same levels, and `projectContext.spec`
  * asserts the order.
  *
  * Levels 2 and 3 are what members write into each other's prompts, so they
@@ -284,13 +290,13 @@ export async function projectView(access: ProjectAccess, viewerId: ObjectId): Pr
  * always has. A level that cannot be read logs and is skipped: a worse answer
  * beats none.
  *
- * The two searched levels are **additive**: a conversation's own bases join the
+ * The searched levels are **additive**: a conversation's own bases join the
  * project's candidate pool, they never replace it, so a base attached from
  * the composer cannot silently switch off the standing context the
  * conversation's project was built around. They also share one retrieval
  * budget, bounded best-first across every base, for the reason the `retrieve`
  * comment states — the cost of a prompt is the person's own. The passages are
- * then rendered as two blocks, knowledge before past chats.
+ * then rendered as three blocks: files, linked knowledge, past chats.
  *
  * `project` may be absent: a conversation attached to no project retrieves
  * from its own bases alone, at the same default limit a project would start
@@ -319,12 +325,20 @@ export async function projectContext(options: {
 	if (project?.instructions.trim()) parts.push(project.instructions.trim());
 
 	if (project) {
-		// 2. Context documents.
+		// 2. Pinned project files.
 		try {
-			const { buildProjectDocumentsBlock } = await import("$lib/server/projectDocuments");
+			const { buildPinnedFilesBlock, kickDeferredIndexing } =
+				await import("$lib/server/projectFiles");
 			const member = await projectForMember(project._id, locals);
-			const block = member ? await buildProjectDocumentsBlock(member._id) : undefined;
+			const block = member ? await buildPinnedFilesBlock(member._id) : undefined;
 			if (block) parts.push(block);
+			// Files migrated from context documents wait for a member who is here to
+			// pay for their embeddings; this turn's reader is one. Not awaited.
+			if (member && token) {
+				void kickDeferredIndexing(member, token).catch((err) =>
+					logger.warn({ err: String(err) }, "project_deferred_indexing_failed")
+				);
+			}
 		} catch (err) {
 			logger.warn({ err: String(err) }, "project_documents_degraded: answering without them");
 		}
@@ -343,17 +357,27 @@ export async function projectContext(options: {
 	}
 
 	const conversationBases = options.knowledgeBaseIds ?? [];
-	// The memory base is searched only while the feature is on, so turning it
-	// off stops retrieval without detaching anything a person attached by hand.
-	// Attached bases never include a memory base: existing data may carry one
-	// (it once could be attached), and searching it here would read a project's
-	// chats twice, or another project's chats outright.
+	// Linked bases never include a project's own space: existing data may carry
+	// one (the past-chats base once could be attached), and searching it here
+	// would read a project's files twice, or another project's outright.
 	const bases = await withoutMemoryBases([
 		...(project?.knowledgeBaseIds ?? []),
 		...conversationBases,
 	]);
-	const memoryId = project?.indexPastChats ? project.memoryBaseId : undefined;
-	if (memoryId) bases.push(memoryId);
+	// The project's own space (files, and chats while the switch is on) is
+	// searched when it holds anything this turn may use: with past chats off and
+	// no file in it, embedding the question would buy nothing.
+	const spaceId = project?.memoryBaseId;
+	const searchSpace = Boolean(
+		spaceId &&
+		ObjectId.isValid(spaceId) &&
+		(project?.indexPastChats ||
+			(await collections.knowledgeDocuments.countDocuments(
+				{ storeId: new ObjectId(spaceId), projectFile: { $exists: true } },
+				{ limit: 1 }
+			)) > 0)
+	);
+	if (spaceId && searchSpace) bases.push(spaceId);
 	// Deduped: a base attached to both the project and the conversation must
 	// not be searched twice — its passages would crowd the budget with copies.
 	const uniqueBases = [...new Set(bases)];
@@ -371,15 +395,30 @@ export async function projectContext(options: {
 			projectName: project?.name,
 			caller,
 			memory:
-				project && memoryId
-					? { baseId: memoryId, caller: await memoryCaller(memoryId, project) }
+				project && spaceId && searchSpace
+					? {
+							baseId: spaceId,
+							caller: await memoryCaller(spaceId, project),
+							chats: project.indexPastChats,
+						}
 					: undefined,
 		});
 		const render = (hits: GatewaySearchHit[]) =>
 			hits.map((hit) => `## ${hit.title || "untitled"}\n${hit.text}`).join("\n\n");
+		const inSpace = (hit: RetrievedPassage) => hit.baseId === spaceId;
+		const isChat = (hit: RetrievedPassage) =>
+			hit.source_ref?.startsWith(CONVERSATION_SOURCE_PREFIX) === true;
 
-		// 4. Knowledge bases.
-		const fromKnowledge = passages.filter((hit) => hit.baseId !== memoryId);
+		// 4. Searched: the project's files, then the linked knowledge bases.
+		const fromFiles = passages.filter((hit) => inSpace(hit) && !isChat(hit));
+		if (fromFiles.length > 0) {
+			parts.push(
+				"The following passages come from this project's files. Use them where " +
+					"they are relevant and say which one you used; ignore them where they are " +
+					`not.\n\n${fenceRetrievedPassages("this project's files", render(fromFiles))}`
+			);
+		}
+		const fromKnowledge = passages.filter((hit) => !inSpace(hit));
 		if (fromKnowledge.length > 0) {
 			// The conversation's own bases say "this conversation's knowledge":
 			// with no project there is no project to name, and with both, the
@@ -394,7 +433,7 @@ export async function projectContext(options: {
 		}
 
 		// 5. Past chats.
-		const fromPastChats = passages.filter((hit) => hit.baseId === memoryId);
+		const fromPastChats = passages.filter((hit) => inSpace(hit) && isChat(hit));
 		if (fromPastChats.length > 0) {
 			parts.push(
 				"The following passages come from this project's own past conversations. Use them " +
@@ -417,19 +456,26 @@ async function retrieve(options: {
 	token: string;
 	projectName: string | undefined;
 	caller: Caller;
-	/** The project's memory base, read as its owner (see the header). */
-	memory?: { baseId: string; caller: Caller | undefined };
+	/**
+	 * The project's own space, read as its owner (see the header). `chats` off
+	 * leaves the past-chat transcripts in it out of the results.
+	 */
+	memory?: { baseId: string; caller: Caller | undefined; chats: boolean };
 }): Promise<RetrievedPassage[]> {
 	const { bases, question, limit, token, projectName, caller, memory } = options;
 	const hits: RetrievedPassage[] = [];
 	// The chat's own store, since ADR 0070: an in-process search.
 	for (const baseId of bases) {
 		try {
+			const isSpace = memory !== undefined && baseId === memory.baseId;
 			const answer = await searchBase(
 				baseId,
-				memory?.caller && baseId === memory.baseId ? memory.caller : caller,
+				isSpace && memory.caller ? memory.caller : caller,
 				token,
-				{ query: question, max_num_results: limit }
+				{ query: question, max_num_results: limit },
+				isSpace && !memory.chats
+					? { excludeSourceRefPrefix: CONVERSATION_SOURCE_PREFIX }
+					: undefined
 			);
 			hits.push(...answer.data.map((hit) => ({ ...hit, baseId })));
 		} catch (err) {
@@ -447,7 +493,7 @@ async function retrieve(options: {
 }
 
 /** A caller that is `ownerId` and nothing more: the memory base's own owner. */
-function asOwner(ownerId: ObjectId): Caller {
+export function asOwner(ownerId: ObjectId): Caller {
 	return { userId: ownerId, email: null, groups: [], isAdmin: false };
 }
 
@@ -460,7 +506,7 @@ function asOwner(ownerId: ObjectId): Caller {
  * member's place in the project. Such a legacy base yields `undefined`: the
  * writer replaces it, and a reader meets it only as themselves.
  */
-async function memoryCaller(baseId: string, project: Project): Promise<Caller | undefined> {
+export async function memoryCaller(baseId: string, project: Project): Promise<Caller | undefined> {
 	if (!ObjectId.isValid(baseId)) return undefined;
 	const base = await collections.vectorStores.findOne(
 		{ _id: new ObjectId(baseId) },
@@ -485,10 +531,8 @@ export async function createMemoryBase(
 	const created = await createStore(
 		asOwner(project.userId),
 		{
-			name: `${project.name} — past chats`,
-			description:
-				"Transcripts of this project's own conversations, written by the chat " +
-				"and searched in later turns. Safe to empty; it refills as you talk.",
+			name: `${project.name} — project files`,
+			description: SPACE_DESCRIPTION,
 			embedding_model: choice?.embeddingModel,
 		},
 		choice?.token
@@ -510,6 +554,71 @@ export async function createMemoryBase(
 	await deleteDerived({ storeIds: new ObjectId(created.id), dropStores: true });
 	const current = await collections.projects.findOne({ _id: project._id });
 	return current?.memoryBaseId;
+}
+
+/**
+ * What the project space's base says about itself on the Knowledge screen. It
+ * used to read "Safe to empty; it refills as you talk" (the past-chats base);
+ * `ensureProjectSpace` rewrites an old description so nobody empties files.
+ */
+const SPACE_DESCRIPTION =
+	"This project's own searchable space: the files members add and, when it is " +
+	"on, transcripts of its chats. Managed from the project page; it goes with the project.";
+const OLD_SPACE_DESCRIPTION_MARK = "Safe to empty";
+
+/**
+ * The project's own searchable space (ADR 0137: "Project files"): the base
+ * that already holds past chats (`Project.memoryBaseId`), made on first use
+ * when there is none, and the identity it is written as, the project's owner.
+ * One function for every writer (a file added, a chat indexed, the migration),
+ * so they cannot disagree about which base it is.
+ *
+ * A base made before the base belonged to the project is owned by whichever
+ * member spoke first and yields no writer (`memoryCaller`): a fresh one is
+ * made, owned by the project's owner, and claimed. `turn` is the speaker, for
+ * the stored embedder choice; absent (a migration) the deployment default
+ * applies.
+ */
+export async function ensureProjectSpace(
+	project: Project,
+	turn?: { token: string; userId: ObjectId }
+): Promise<{ baseId: string; writer: Caller }> {
+	let baseId = project.memoryBaseId;
+	let writer = baseId ? await memoryCaller(baseId, project) : undefined;
+	if (!writer) {
+		baseId = await createMemoryBase(project, turn ? await storedEmbedder(project, turn) : {});
+		writer = baseId ? await memoryCaller(baseId, project) : undefined;
+	}
+	if (!baseId || !writer) throw new Error("The project has no space to write to.");
+	const base = await collections.vectorStores.findOne(
+		{ _id: new ObjectId(baseId) },
+		{ projection: { description: 1, embeddingModel: 1, embeddingChosen: 1, dimensions: 1 } }
+	);
+	if (base?.description?.includes(OLD_SPACE_DESCRIPTION_MARK)) {
+		await collections.vectorStores.updateOne(
+			{ _id: base._id },
+			{ $set: { description: SPACE_DESCRIPTION, name: `${project.name} — project files` } }
+		);
+	}
+	// A space made before an administrator named an embedding model has none and
+	// nothing indexed: it follows the deployment's default from the first file.
+	if (base && !base.embeddingModel && base.dimensions === null) {
+		const { readConfig } = await import("$lib/server/knowledge/service");
+		const config = await readConfig();
+		if (config.embeddingModel) {
+			await collections.vectorStores.updateOne(
+				{ _id: base._id, embeddingModel: "" },
+				{
+					$set: {
+						embeddingModel: config.embeddingModel,
+						passagePrefix: config.passagePrefix ?? "",
+						queryPrefix: config.queryPrefix ?? "",
+					},
+				}
+			);
+		}
+	}
+	return { baseId, writer };
 }
 
 /**
@@ -588,22 +697,9 @@ export async function indexConversation(options: {
 		// here, owned by the *project's* owner whoever is talking, and written
 		// in-process as its owner (see the header).
 		const { addText } = await import("$lib/server/knowledge/service");
-		let writer = project.memoryBaseId
-			? await memoryCaller(project.memoryBaseId, project)
-			: undefined;
-		let baseId = project.memoryBaseId;
-		if (!writer) {
-			// Never made, deleted from the Knowledge screen ("safe to empty; it
-			// refills as you talk"), or a legacy base some member owns: make one
-			// the project's owner owns, and stop writing to the legacy one. The claim is conditional, so two
-			// members finishing a first turn together end up with one base.
-			baseId = await createMemoryBase(
-				project,
-				await storedEmbedder(project, { token, userId: locals.user._id })
-			);
-			writer = baseId ? await memoryCaller(baseId, project) : undefined;
-		}
-		if (!baseId || !writer) throw new Error("The project has no memory base to write to.");
+		const space = await ensureProjectSpace(project, { token, userId: locals.user._id });
+		const baseId = space.baseId;
+		const writer = space.writer;
 		failedInto = new ObjectId(baseId);
 
 		// A model the project's owner chose may be one this member is not granted.

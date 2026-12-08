@@ -63,7 +63,7 @@ const patch = (id: ObjectId, locals: App.Locals, body: unknown) =>
 		headers: { "content-type": "application/json" },
 	});
 
-describe("a project's chat memory is not an attachable knowledge base", () => {
+describe("a project's own space is not a linkable knowledge base", () => {
 	it("refuses it on update, its own project's or another's, and accepts an ordinary base", async () => {
 		const { user, locals } = await createTestUser();
 		const id = await makeProject(user._id, { memoryBaseId: MEMORY });
@@ -73,7 +73,7 @@ describe("a project's chat memory is not an attachable knowledge base", () => {
 		for (const bad of [MEMORY, "c3c3c3c3c3c3c3c3c3c3c3c3"]) {
 			const res = await patch(id, locals, { knowledgeBaseIds: [ORDINARY, bad] });
 			expect(res.status).toBe(400);
-			expect(await res.text()).toContain("chat memory");
+			expect(await res.text()).toContain("own search index");
 		}
 		expect((await collections.projects.findOne({ _id: id }))?.knowledgeBaseIds).toEqual([]);
 

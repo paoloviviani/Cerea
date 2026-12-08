@@ -1216,3 +1216,50 @@ describe("agentReviewUserSettings: a user's reviewer settings go with their pers
 		await collections.agentReviewUserSettings.deleteMany({ userId: { $in: [target, bare] } });
 	});
 });
+
+describe("project files (ADR 0137): who added one follows a merge, and a project's space goes with its owner", () => {
+	beforeAll(async () => {
+		await ready;
+	});
+
+	it("moves `projectFile.addedByUserId` from the stray to the target, and leaves other documents alone", async () => {
+		const stray = new ObjectId();
+		const target = new ObjectId();
+		const storeId = new ObjectId();
+		const now = new Date();
+		const row = (over: Record<string, unknown>) => ({
+			_id: new ObjectId(),
+			storeId,
+			title: "t",
+			chars: 0,
+			chunkCount: 0,
+			status: "ready",
+			error: "",
+			embeddingModel: null,
+			indexedAt: null,
+			createdAt: now,
+			updatedAt: now,
+			...over,
+		});
+		await collections.knowledgeDocuments.insertMany([
+			row({ projectFile: { addedByUserId: stray, origin: "upload", pinned: false, bytes: 1 } }),
+			row({
+				projectFile: { addedByUserId: new ObjectId(), origin: "upload", pinned: true, bytes: 1 },
+			}),
+			row({ sourceRef: "chat:conversation:abc" }),
+		] as never);
+		try {
+			const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "knowledgeDocuments");
+			if (!entry) throw new Error("knowledgeDocuments is not registered");
+			expect(entry.mergeRule).toBe("reassign");
+			expect(await entry.merge(stray, target)).toBe(1);
+			const moved = await collections.knowledgeDocuments
+				.find({ storeId, "projectFile.addedByUserId": target })
+				.toArray();
+			expect(moved).toHaveLength(1);
+			expect(await collections.knowledgeDocuments.countDocuments({ storeId })).toBe(3);
+		} finally {
+			await collections.knowledgeDocuments.deleteMany({ storeId });
+		}
+	});
+});

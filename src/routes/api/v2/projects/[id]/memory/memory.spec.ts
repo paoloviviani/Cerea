@@ -138,6 +138,65 @@ describe("/api/v2/projects/[id]/memory", () => {
 		expect(await collections.projectMemories.countDocuments({ projectId })).toBe(0);
 	});
 
+	it("lets a member change or delete only their own notes, and the owner any (ADR 0137)", async () => {
+		const { ownerLocals, memberLocals, projectId } = await setup();
+		const params = { id: projectId.toString() };
+		const post = async (locals: typeof ownerLocals, text: string) =>
+			(
+				(await (
+					await testRequest(POST, {
+						path: path(projectId),
+						method: "POST",
+						params,
+						locals,
+						...json({ text }),
+					})
+				).json()) as { data: { id: string } }
+			).data.id;
+		const ownersNote = await post(ownerLocals, "Owner's note.");
+		const membersNote = await post(memberLocals, "Member's note.");
+		const edit = (locals: typeof ownerLocals, noteId: string) =>
+			testRequest(PATCH, {
+				path: path(projectId, noteId),
+				method: "PATCH",
+				params: { ...params, noteId },
+				locals,
+				...json({ text: "Rewritten." }),
+			});
+		const remove = (locals: typeof ownerLocals, noteId: string) =>
+			testRequest(DELETE, {
+				path: path(projectId, noteId),
+				method: "DELETE",
+				params: { ...params, noteId },
+				locals,
+			});
+
+		// A member cannot touch the owner's note: 403, and it is unchanged.
+		expect((await edit(memberLocals, ownersNote)).status).toBe(403);
+		const refused = await remove(memberLocals, ownersNote);
+		expect(refused.status).toBe(403);
+		expect(((await refused.json()) as { message: string }).message).toContain("project's owner");
+		expect(
+			(await collections.projectMemories.findOne({ _id: new ObjectId(ownersNote) }))?.text
+		).toBe("Owner's note.");
+
+		// The list says what each viewer may do.
+		const listed = (await (
+			await testRequest(GET, { path: path(projectId), params, locals: memberLocals })
+		).json()) as { data: { notes: { id: string; canManage: boolean }[] } };
+		expect(Object.fromEntries(listed.data.notes.map((n) => [n.id, n.canManage]))).toEqual({
+			[ownersNote]: false,
+			[membersNote]: true,
+		});
+
+		// Their own, and the owner's over anyone's.
+		expect((await edit(memberLocals, membersNote)).status).toBe(200);
+		expect((await edit(ownerLocals, membersNote)).status).toBe(200);
+		expect((await remove(ownerLocals, membersNote)).status).toBe(204);
+		expect((await remove(memberLocals, new ObjectId().toString())).status).toBe(404);
+		expect(await collections.projectMemories.countDocuments({ projectId })).toBe(1);
+	});
+
 	it("rejects an over-long note with 400", async () => {
 		const { ownerLocals, projectId } = await setup();
 		const res = await testRequest(POST, {
