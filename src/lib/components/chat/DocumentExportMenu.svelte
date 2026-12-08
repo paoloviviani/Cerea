@@ -26,6 +26,19 @@
 	let root: HTMLDivElement | undefined = $state();
 	let noteTimer: ReturnType<typeof setTimeout> | undefined;
 
+	/** A refusal by the server, kept with its response so the reason can be read. */
+	const refused = (response: Response) =>
+		Object.assign(new Error(String(response.status)), { response });
+	/** What to tell the person: the server's own sentence when it gave one (a picture it cannot reach, raw HTML), else a plain one. */
+	async function reasonOf(err: unknown): Promise<string> {
+		const response = (err as { response?: Response }).response;
+		if (response && [413, 422, 501].includes(response.status)) {
+			const body = (await response.json().catch(() => null)) as { message?: string } | null;
+			if (body?.message) return body.message;
+		}
+		return m["chat.panel.export.failed"]();
+	}
+
 	const endpoint = $derived(`${base}/conversation/${conversationId}/artifact-export`);
 
 	function say(kind: "ok" | "error", text: string) {
@@ -41,7 +54,7 @@
 		try {
 			const query = new URLSearchParams({ identifier, version: String(version), format });
 			const res = await fetch(`${endpoint}?${query}`);
-			if (!res.ok) throw new Error(String(res.status));
+			if (!res.ok) throw refused(res);
 			const blob = await res.blob();
 			const link = document.createElement("a");
 			const href = URL.createObjectURL(blob);
@@ -51,8 +64,8 @@
 			link.click();
 			link.remove();
 			setTimeout(() => URL.revokeObjectURL(href), 60_000);
-		} catch {
-			say("error", m["chat.panel.export.failed"]());
+		} catch (err) {
+			say("error", await reasonOf(err));
 		} finally {
 			busy = false;
 		}
@@ -68,11 +81,11 @@
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ identifier, version, messageId }),
 			});
-			if (!res.ok) throw new Error(String(res.status));
+			if (!res.ok) throw refused(res);
 			await safeInvalidate(UrlDependency.Conversation);
 			say("ok", m["chat.panel.export.made_word"]());
-		} catch {
-			say("error", m["chat.panel.export.failed"]());
+		} catch (err) {
+			say("error", await reasonOf(err));
 		} finally {
 			busy = false;
 		}

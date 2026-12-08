@@ -9,11 +9,11 @@ import { collectArtifacts } from "$lib/utils/artifacts";
 export const MAX_EDIT_CHARS = 500_000;
 
 /**
- * The artifact types a hand edit can be saved for. The protocol (heartbeat, lock, user version) is
+ * The artifact types a hand edit can be saved for (a document, a table). The protocol (heartbeat, lock, user version) is
  * the same for any text artifact: another editor (the table's) is one more type here and its own
  * component beside `ArtifactEditor.svelte`.
  */
-export const EDITABLE_ARTIFACT_TYPES: readonly string[] = ["markdown"];
+export const EDITABLE_ARTIFACT_TYPES: readonly string[] = ["markdown", "table"];
 
 /** An editor that has not sent a heartbeat for this long is gone (closed tab, phone asleep). */
 export const EDITOR_FRESH_MS = 15_000;

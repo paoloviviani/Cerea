@@ -537,9 +537,11 @@ test.describe("Italian on a phone", () => {
 	});
 });
 
-const editsOf = (
-	conversation: { messages: Array<{ artifactEdits?: Array<{ content: string }> }> } | null
-) => conversation?.messages.flatMap((m) => m.artifactEdits ?? []) ?? [];
+const editsOf = (conversation: unknown) =>
+	(
+		(conversation as { messages: Array<{ artifactEdits?: Array<{ content: string }> }> } | null)
+			?.messages ?? []
+	).flatMap((m) => m.artifactEdits ?? []);
 
 test("a turn started in another window: this editor saves, stops, then opens again on the result", async ({
 	page,
@@ -741,4 +743,49 @@ test("typing in a table cell right after clicking it adds to the cell, every tim
 			replaced.push(`${round}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
 	}
 	expect(replaced).toEqual([]);
+});
+
+// Screenshots for the review set: the combinations the other tests do not cover.
+test.describe("English dark on a phone", () => {
+	test.use({
+		colorScheme: "dark",
+		viewport: { width: 412, height: 915 },
+		userAgent: devices["Pixel 7"].userAgent,
+		deviceScaleFactor: 2.6,
+		isMobile: true,
+		hasTouch: true,
+	});
+	test("the editor, dark, on a phone", async ({ page, mockOpenAI, db, session }) => {
+		await useModel(db, session);
+		await makeMemo(page, mockOpenAI, true);
+		await page.getByText("Q3 plan").first().click();
+		const panel = page.getByLabel(PANEL);
+		await shot(page, "phone-en-dark-1-document");
+		await panel.getByTestId("artifact-edit-button").click();
+		await expect(panel.getByTestId("artifact-editor")).toHaveAttribute("data-state", "ready", {
+			timeout: 20_000,
+		});
+		await shot(page, "phone-en-dark-2-editor");
+		await panel.getByTestId("export-button").click();
+		await shot(page, "phone-en-dark-3-export-menu");
+	});
+});
+
+test.describe("Italian light on a desktop", () => {
+	test.use({ locale: "it-IT", colorScheme: "light" });
+	test("the editor in Italian, light", async ({ page, mockOpenAI, db, session }) => {
+		await useModel(db, session);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await makeMemo(page, mockOpenAI);
+		const panel = page.getByLabel(PANEL);
+		await shot(page, "desktop-it-light-1-document");
+		await panel.getByTestId("artifact-edit-button").click();
+		await expect(panel.getByTestId("artifact-editor")).toHaveAttribute("data-state", "ready", {
+			timeout: 20_000,
+		});
+		await shot(page, "desktop-it-light-2-editor");
+		await panel.getByTestId("artifact-editor-cancel").click();
+		await panel.getByTestId("export-button").click();
+		await shot(page, "desktop-it-light-3-export-menu");
+	});
 });

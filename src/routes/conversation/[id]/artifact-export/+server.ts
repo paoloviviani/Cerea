@@ -1,8 +1,6 @@
 import { authCondition } from "$lib/server/auth";
 import { collections } from "$lib/server/database";
-import { DocumentsError } from "$lib/server/documents/client";
-import { ConversionError } from "$lib/server/office/gotenberg";
-import { ExportUnavailableError, makeDocumentFile } from "$lib/server/artifactEdits/exportDocument";
+import { DocumentExportError, makeDocumentFile } from "$lib/server/artifactEdits/exportDocument";
 import { noteRunProducer, storeDeliverable } from "$lib/server/execution/deliverables";
 import { collectArtifacts, type ArtifactVersion } from "$lib/utils/artifacts";
 import {
@@ -59,9 +57,7 @@ const stemOf = (identifier: string) =>
 	identifier.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80) || "document";
 
 function failed(err: unknown): never {
-	if (err instanceof ExportUnavailableError) error(501, "This deployment cannot make this file.");
-	if (err instanceof ConversionError) error(502, err.message);
-	if (err instanceof DocumentsError) error(502, "The document could not be made.");
+	if (err instanceof DocumentExportError) error(err.status as 422, err.message);
 	throw err;
 }
 
@@ -82,7 +78,7 @@ export const GET: RequestHandler = async ({ locals, params, url, request }) => {
 			markdown: version.content,
 			title: version.title,
 			format,
-			fileName: `${stem}.${format}`,
+			fileStem: stem,
 			signal: request.signal,
 		});
 		return new Response(new Uint8Array(made.bytes), {
@@ -126,7 +122,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 			markdown: version.content,
 			title: version.title,
 			format: "docx",
-			fileName: `${stem}.docx`,
+			fileStem: stem,
 			signal: request.signal,
 		});
 		const stored = await storeDeliverable({

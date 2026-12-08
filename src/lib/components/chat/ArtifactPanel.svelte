@@ -1075,7 +1075,7 @@
 {#snippet panelContent(resizing: boolean)}
 	<!-- header (z-10 so button tooltips aren't painted over by the body) -->
 	<header
-		class="@container relative z-10 flex h-12 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
+		class="@container relative z-20 flex h-12 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
 	>
 		<PaneItemNav {items} />
 		<div class="flex min-w-0 flex-1 items-center gap-2">
