@@ -21,6 +21,24 @@ Note: Say the numbers once.
 
 ---
 
+## Before and after
+
+### Before
+
+- Reports took a day
+- Every team had its own copy
+
+|||
+
+### After
+
+- Reports take minutes
+- One shared source
+
+Note: Two columns: a line of three bars with a blank line around it. A picture can be one of the columns.
+
+---
+
 ## Show the code
 
 ```python

@@ -94,6 +94,16 @@ function markupOf(doc: string): string {
 	return doc.slice(start, doc.indexOf("<script>", start));
 }
 
+describe("buildSlidesSrcdoc, two columns", () => {
+	it("hands reveal a two-column slide as divs, and leaves a deck without | | | as it was", () => {
+		const doc = buildSlidesSrcdoc("## A\n- x\n|||\n- y\n\n---\n\n## B\n- z", "ch");
+		expect(doc).toContain('&lt;div class="cerea-cols"&gt;&lt;div class="cerea-col"&gt;');
+		expect(doc).not.toContain("|||");
+		expect(doc.split("\n---\n").length).toBeGreaterThanOrEqual(2);
+		expect(buildSlidesSrcdoc("## A\n- x", "ch")).not.toContain('&lt;div class="cerea-cols');
+	});
+});
+
 describe("buildSlidesSrcdoc, HTML", () => {
 	const fixture = readFileSync(new URL("./fixtures/talk-deck.html", import.meta.url), "utf8");
 	const doc = buildSlidesSrcdoc(fixture, "chan2", {

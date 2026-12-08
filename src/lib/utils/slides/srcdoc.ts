@@ -25,6 +25,7 @@ import solarizedCss from "reveal.js/dist/theme/solarized.css?raw";
 import draculaCss from "reveal.js/dist/theme/dracula.css?raw";
 import { buildPreviewHookScript, previewCspMeta, PREVIEW_CSP } from "../previewSrcdoc";
 import { highlightFences, parseDeck, type ParsedDeck } from "./deck";
+import { expandColumns } from "./columns";
 import { renderMath, type MathSupport } from "./math";
 import { isBuiltinTheme, resolveTheme, type OrgSlideDefaults, type ThemeId } from "./themes";
 
@@ -263,7 +264,7 @@ export function deckSheets(parsed: ParsedDeck, opts: SlidesSrcdocOptions = {}): 
 		logoUrl && logoUrl !== theme.logo ? `:root{--brand-logo-url:url("${logoUrl}");}` : "";
 	const title = (parsed.meta.title ?? "Slides").replace(/[<>&"]/g, "");
 	// Math is rendered here, before the deck goes into the frame, like code is highlighted
-	let deckBody = parsed.body;
+	let deckBody = markdown ? expandColumns(parsed.body) : parsed.body;
 	let mathCss = "";
 	if (opts.math) {
 		const rendered = renderMath(deckBody, opts.math.katex, {

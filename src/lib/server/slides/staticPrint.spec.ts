@@ -25,6 +25,17 @@ describe("buildStaticPrintDocument", () => {
 		expect(html).not.toContain("hi</div>");
 	});
 
+	it("lays a two-column slide out as two divs, the title above and the notes off the page", async () => {
+		const { html } = await buildStaticPrintDocument({
+			content: `## Two\n\n- left\n|||\n![p](${PNG})\n\nNote: n\n`,
+		});
+		expect(html).toMatch(
+			/<h2[^>]*>Two<\/h2>\s*<div class="cerea-cols"><div class="cerea-col">\s*<ul>\s*<li>left<\/li>/
+		);
+		expect(html).toMatch(/<div class="cerea-col">\s*<p><img src="data:image\/png/);
+		expect(html).not.toContain("|||");
+	});
+
 	it("keeps a slide separator inside a code fence in its slide", async () => {
 		const { slides, html } = await buildStaticPrintDocument({
 			content: "## A\n\n```\nx\n---\ny\n```\n\n---\n\n## B",

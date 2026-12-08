@@ -273,3 +273,27 @@ html.print-pdf body {
 		margin-top: 48px;
 	}
 }
+
+/* Two columns (a line of `|||` in a Markdown deck, columns.ts): a grid beside the title, a picture
+ * scaled into its column. */
+.reveal .slides .cerea-cols {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 0 56px;
+	align-items: center;
+	margin-top: 0.6em;
+	text-align: left;
+}
+.reveal .slides .cerea-col > :first-child {
+	margin-top: 0;
+}
+.reveal .slides .cerea-col > :last-child {
+	margin-bottom: 0;
+}
+.reveal .slides .cerea-col img {
+	display: block;
+	max-width: 100%;
+	max-height: 460px;
+	height: auto;
+	margin: 0 auto;
+}

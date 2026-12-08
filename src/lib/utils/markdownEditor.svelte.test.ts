@@ -113,6 +113,38 @@ describe("round trip", () => {
 	});
 });
 
+describe("deck columns", () => {
+	// A Markdown deck with a two-column slide (`|||`, columns.ts): the editor keeps it as written
+	const deck = [
+		"---\ntitle: Review\n---",
+		"# Review\n\nWhere we are",
+		"---",
+		"## Before and after",
+		"### Before\n\n- Reports took a day\n- Every team had its own copy",
+		"|||",
+		"### After\n\n- Reports take minutes\n- One shared source",
+		"Note: two columns",
+		"---",
+		"## Next\n\n- done\n",
+	];
+	const text = `${deck[0]}\n${deck[1]}\n\n${deck[2]}\n\n${deck[3]}\n\n${deck[4]}\n\n${deck[5]}\n\n${deck[6]}\n\n${deck[7]}\n\n${deck[8]}\n\n${deck[9]}`;
+
+	it("comes back byte for byte, and an edit in a column changes only its line", async () => {
+		const { front, body } = splitFrontMatter(text);
+		const root = mount();
+		const editor = await createMarkdownEditor(root, body, labels);
+		expect(front + editor.getMarkdown()).toBe(text);
+		await typeAfter(root, "Reports take", " XYZ");
+		const changed = (front + editor.getMarkdown())
+			.split("\n")
+			.filter((line, i) => line !== text.split("\n")[i]);
+		expect(changed).toHaveLength(1);
+		expect(changed[0]).toContain("XYZ");
+		expect(editor.getMarkdown()).toContain("\n|||\n");
+		await editor.destroy();
+	});
+});
+
 describe("front matter", () => {
 	const front = "---\ntitle: Plan\ntags: [a, b]\n---\n";
 	it("is split off and put back in front", () => {

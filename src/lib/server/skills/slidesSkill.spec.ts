@@ -34,6 +34,14 @@ describe("slides skill", () => {
 		expect(skill).not.toMatch(/two-columns|big-number|image-left/);
 	});
 
+	it("teaches two columns with ||| and forbids raw HTML in a Markdown deck", () => {
+		expect(skill).toContain("`|||`");
+		expect(skill).toMatch(/Never write raw HTML in a Markdown deck/);
+		const md = read("slides/references/example-markdown.md");
+		expect(md).toMatch(/^\|\|\|$/m);
+		expect(md).not.toMatch(/<div|style=/);
+	});
+
 	it("ships a designed example deck and a Markdown example that both parse", () => {
 		const html = parseDeck(read("slides/references/example-deck.html"));
 		expect(html.mode).toBe("html");

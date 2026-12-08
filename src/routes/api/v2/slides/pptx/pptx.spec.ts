@@ -65,8 +65,22 @@ describe("/api/v2/slides/pptx", () => {
 	});
 
 	it("counts what it left out in a header", async () => {
-		const res = await post({ content: "## A\n\n<div>x</div>\n\n- a" });
+		const res = await post({ content: '## A\n\n<video src="a.mp4"></video>\n\n- a' });
 		expect(res.headers.get("x-export-dropped")).toBe("1");
+	});
+
+	it("keeps simple HTML as two columns and lists the slides it simplified, before the download", async () => {
+		const deck =
+			'# T\n\n---\n\n## A\n\n- x\n\n---\n\n## B\n\n<div style="display:flex"><ul><li>a</li></ul><p>b</p></div>';
+		const check = await post({ content: deck, check: true });
+		expect(await check.json()).toEqual({ custom: [3] });
+		expect(docs.create).not.toHaveBeenCalled();
+		await post({ content: deck });
+		expect(docs.create.mock.calls[0][0].spec.slides[2]).toMatchObject({
+			layout: "two_content",
+			body: [{ type: "list" }],
+			body_right: [{ type: "paragraph", text: "b" }],
+		});
 	});
 
 	it("refuses an HTML deck, an empty body, no session, no service", async () => {
