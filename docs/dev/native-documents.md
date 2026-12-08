@@ -24,6 +24,23 @@ Milkdown **Crepe** 7.24.0 (MIT) and never shown as source (no Preview/Code switc
   `close`), `artifact-edit/image` (a picture), `artifact-export` (GET download, POST make
   a Word file in the chat).
 
+## Look and line breaks
+
+`markdownEditorTheme.css` draws the document like the reading view (`prose prose-sm` plus the
+chat-density rules in `styles/main.css`: 14px text, h1 1.6em, h2 1.07em, h3 .96em, the same
+margins, tables with a line under each row), so Edit does not make the page jump. The top bar is
+one row at every width (28px buttons, 32px on a touch screen); `makeToolbarFit` hides what does not
+fit (`data-overflow`) and lists it in a "more" menu that presses the real, hidden buttons. A table
+uses `table-layout: fixed` at the pane's width and wraps its cells, so the editor never scrolls
+sideways.
+
+A single newline in the Markdown is a line break (the chat's renderer uses `breaks: true`). Crepe
+already keeps such a newline as a "soft" `hardbreak` node (`data-is-inline="true"`, written back as
+`\n`, never as two spaces) and draws it as a space; CSS draws it as the break it is, so the saved
+Markdown does not change. The Word file (`markdown_blocks` in `documents/.../spec.py`, a paragraph
+and a quote) and the PDF (`printMarked` in `office/gotenberg.ts`, `breaks: true`) follow the same
+rule. Models that hard-wrap paragraphs at a column now get a line break at each wrap in all three.
+
 ## Versions
 
 A hand edit is a `user` version (`utils/turnVersions.ts`). It is stored in its own

@@ -232,6 +232,9 @@ describe("convertHtmlToPdf", () => {
 
 	it("renders Markdown to HTML first", () => {
 		expect(markdownToHtml("# Title\n\n- a\n- b")).toContain("<h1");
+		// A single newline is a line break, as in the chat's reading view and the editor (and the Word file).
+		expect(markdownToHtml("To: Team\nFrom: Alex")).toContain("To: Team<br>From: Alex");
+		expect(markdownToHtml("a\n\nb")).not.toContain("<br");
 		expect(markdownToHtml("| a | b |\n|---|---|\n| 1 | 2 |")).toContain("<table>");
 	});
 });

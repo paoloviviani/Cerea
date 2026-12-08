@@ -4502,6 +4502,7 @@
 	"chat.panel.edit.image": "Image",
 	"chat.panel.edit.math": "Math",
 	"chat.panel.edit.toolbar": "Formatting",
+	"chat.panel.edit.more": "More formatting",
 	"chat.panel.edit.image_failed": "The picture could not be added.",
 	"chat.panel.edit.image_too_large": "This picture is too large. Pictures can be up to {size} MB.",
 	"chat.panel.edit.image_unsupported": "Only pictures can be added here.",

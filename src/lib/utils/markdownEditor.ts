@@ -39,6 +39,7 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 
 export interface EditorLabels {
 	toolbar: string;
+	more: string;
 	imageUpload: string;
 	imagePlaceholder: string;
 	imageCaption: string;
@@ -253,9 +254,13 @@ export async function createMarkdownEditor(
 		event.stopPropagation();
 		void insertPictures(files);
 	};
-	const stopToolbar = makeToolbarOperable(root, labels, () =>
-		(root.querySelector(".ProseMirror") as HTMLElement | null)?.focus()
-	);
+	const focusEditor = () => (root.querySelector(".ProseMirror") as HTMLElement | null)?.focus();
+	const stopOperable = makeToolbarOperable(root, labels, focusEditor);
+	const stopFit = makeToolbarFit(root, labels, focusEditor);
+	const stopToolbar = () => {
+		stopFit();
+		stopOperable();
+	};
 	root.addEventListener("paste", onPaste, true);
 	root.addEventListener("dragover", onDragOver, true);
 	root.addEventListener("drop", onDrop, true);
@@ -361,5 +366,146 @@ function makeToolbarOperable(
 		observer.disconnect();
 		root.removeEventListener("click", press, true);
 		root.removeEventListener("keydown", escape, true);
+	};
+}
+
+/**
+ * The fixed top bar is one row at every width: what does not fit leaves the row (`hidden`) and shows
+ * in a "more" (the three dots) menu that sits at the row's end. The menu lists the same buttons by
+ * name and presses the real (hidden) button, so a button works the same either way and Crepe's own
+ * DOM is never moved. The bar is measured again when the pane is resized.
+ */
+function makeToolbarFit(
+	root: HTMLElement,
+	labels: EditorLabels,
+	focusEditor: () => void
+): () => void {
+	let bar: HTMLElement | null = null;
+	let more: HTMLButtonElement | null = null;
+	let menu: HTMLElement | null = null;
+	let frame = 0;
+
+	const closeMenu = () => {
+		menu?.remove();
+		menu = null;
+		more?.setAttribute("aria-expanded", "false");
+	};
+	const openMenu = (hidden: HTMLElement[]) => {
+		if (!bar || !more) return;
+		closeMenu();
+		menu = document.createElement("div");
+		menu.className = "cerea-top-bar-more-menu";
+		menu.setAttribute("role", "menu");
+		menu.setAttribute("aria-label", labels.more);
+		for (const original of hidden) {
+			const item = document.createElement("button");
+			item.type = "button";
+			item.className = "cerea-top-bar-more-item";
+			item.setAttribute("role", "menuitem");
+			const icon = original.querySelector("svg")?.cloneNode(true);
+			if (icon) item.appendChild(icon);
+			const name = document.createElement("span");
+			name.textContent = original.getAttribute("aria-label") ?? "";
+			item.appendChild(name);
+			item.addEventListener("click", (event) => {
+				event.preventDefault();
+				original.dispatchEvent(
+					new PointerEvent("pointerdown", { bubbles: true, cancelable: true })
+				);
+				closeMenu();
+				focusEditor();
+			});
+			menu.appendChild(item);
+		}
+		bar.appendChild(menu);
+		more.setAttribute("aria-expanded", "true");
+		menu.querySelector<HTMLElement>("button")?.focus();
+	};
+
+	const fit = () => {
+		frame = 0;
+		bar = root.querySelector<HTMLElement>(".milkdown-top-bar");
+		const inner = bar?.querySelector<HTMLElement>(".top-bar-inner");
+		if (!bar || !inner) return;
+		if (!more) {
+			more = document.createElement("button");
+			more.type = "button";
+			more.className = "cerea-top-bar-more";
+			more.setAttribute("aria-haspopup", "menu");
+			more.setAttribute("aria-expanded", "false");
+			more.setAttribute("aria-label", labels.more);
+			more.title = labels.more;
+			more.innerHTML =
+				'<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+			more.addEventListener("click", () => {
+				if (menu) closeMenu();
+				else openMenu([...inner.querySelectorAll<HTMLElement>(".top-bar-item[data-overflow]")]);
+			});
+		}
+		if (more.parentElement !== bar) bar.appendChild(more);
+		const kids = [...inner.children] as HTMLElement[];
+		for (const kid of kids) kid.removeAttribute("data-overflow");
+		more.hidden = true;
+		const room = inner.clientWidth;
+		const fits = () =>
+			kids.every((k) => k.offsetLeft + k.offsetWidth - kids[0].offsetLeft <= room + 0.5);
+		if (fits()) {
+			closeMenu();
+			return;
+		}
+		more.hidden = false;
+		const reserve = more.offsetWidth + 8;
+		// Keep items from the left while they fit beside the "more" button; the rest are hidden.
+		let keep = kids.length;
+		const limit = room - reserve;
+		for (let i = 0; i < kids.length; i++) {
+			if (kids[i].offsetLeft + kids[i].offsetWidth - kids[0].offsetLeft > limit) {
+				keep = i;
+				break;
+			}
+		}
+		for (let i = keep; i < kids.length; i++) kids[i].setAttribute("data-overflow", "");
+		// A divider with nothing after it in the row is dropped as well.
+		for (let i = keep - 1; i >= 0 && kids[i].classList.contains("top-bar-divider"); i--) {
+			kids[i].setAttribute("data-overflow", "");
+		}
+		if (menu) closeMenu();
+	};
+	const schedule = () => {
+		if (!frame) frame = requestAnimationFrame(fit);
+	};
+	const resize = new ResizeObserver(schedule);
+	resize.observe(root);
+	// The bar is drawn after the editor is created: look again when it appears.
+	const appear = new MutationObserver(() => {
+		const found = root.querySelector<HTMLElement>(".milkdown-top-bar");
+		if (found && found !== bar) schedule();
+	});
+	appear.observe(root, { childList: true, subtree: true });
+	schedule();
+
+	const outside = (event: Event) => {
+		if (!menu) return;
+		const target = event.target as Node | null;
+		if (target && (menu.contains(target) || more?.contains(target))) return;
+		closeMenu();
+	};
+	const escape = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || !menu) return;
+		event.preventDefault();
+		event.stopPropagation();
+		closeMenu();
+		more?.focus();
+	};
+	document.addEventListener("pointerdown", outside, true);
+	root.addEventListener("keydown", escape, true);
+	return () => {
+		if (frame) cancelAnimationFrame(frame);
+		resize.disconnect();
+		appear.disconnect();
+		document.removeEventListener("pointerdown", outside, true);
+		root.removeEventListener("keydown", escape, true);
+		closeMenu();
+		more?.remove();
 	};
 }
