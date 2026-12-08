@@ -14,6 +14,7 @@ from typing import Any
 from lxml import etree
 from pptx import Presentation
 from pptx.dml.color import RGBColor
+from pptx.enum.dml import MSO_THEME_COLOR
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -29,6 +30,8 @@ EMU_CM = 360_000
 MARGIN_CM = 1.6
 TITLE_PT = 36  # title style on the master; long titles step down through TITLE_STEPS
 TITLE_STEPS = (36, 32, 28, 24)
+TITLE_MIN_PT = 20  # a template title shrinks no further than this; below it a note says to shorten the title
+MAP_ALIASES = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
 BODY_LEVEL_PT = (24, 22, 20, 18, 18)  # the master's body style
 BODY_STEPS = (24, 22, 20, 18, 16, 14)  # sizes a body may take; below the last it is too dense for a slide
 SMALL_PT = 16  # below this a note suggests splitting the slide
@@ -121,12 +124,20 @@ class PptxBuilder:
         self.spec, self.images, self.t = spec, images, theme
         self.notes: list[str] = []
         self._warned_contrast: set[str] = set()
+        self._untitled: list[int] = []  # 1-based slides that hold content but no title
+        self._subtitled: list[int] = []  # ... and title or section slides with a subtitle but no title
         self.charts: list[dict[str, Any]] = []
         self._shape_info: list[dict[str, Any]] = []
         self.has_template = template is not None and file_style != "builtin"
+        self._scheme: dict[str, str] | None = None
         if template:
             self.prs = Presentation(io.BytesIO(_as_plain_pptx(template)))
             lst = self.prs.slides._sldIdLst
+            if len(lst) and file_style is None:  # not when building into the deck itself (an edit)
+                self.notes.append(
+                    f"the template is a finished deck ({len(lst)} slides): its layouts, master and theme are used and its own "
+                    "slides are not carried over. To keep its slides and change them, edit the deck with doc_edit instead"
+                )
             for sld in list(lst):  # the template's own slides are not content
                 self.prs.part.drop_rel(sld.rId)
                 lst.remove(sld)
@@ -261,6 +272,51 @@ class PptxBuilder:
                 el.set("sz", str(int(size * 100)))
         self.prs.core_properties  # noqa: B018 - touches the part so it exists before properties are set
 
+    # ---- the template's own colours -----------------------------------------------------------
+
+    def _scheme_hex(self) -> dict[str, str]:
+        """The template's colour scheme as hex (dk1, lt1, accent1..6, ...), and its master's colour map."""
+        if self._scheme is None:
+            theme = self.prs.slide_master.part.part_related_by(RT.THEME)
+            root = etree.fromstring(theme.blob)
+            out: dict[str, str] = {}
+            for el in root.xpath("//a:clrScheme/*", namespaces={"a": A}):
+                name = etree.QName(el).localname
+                for c in el:
+                    val = c.get("val") if etree.QName(c).localname == "srgbClr" else c.get("lastClr")
+                    if val and re.fullmatch(r"[0-9A-Fa-f]{6}", val):
+                        out[name] = val.upper()
+            cmap = self.prs.slide_master._element.find(f"{{{P}}}clrMap")
+            for key, default in MAP_ALIASES.items():
+                mapped = cmap.get(key) if cmap is not None else None
+                out[key] = out.get(mapped or default, "FFFFFF" if key.startswith("bg") else "000000")
+            self._scheme = out
+        return self._scheme
+
+    def _colour_hex(self, el: Any) -> str | None:
+        scheme = self._scheme_hex()
+        tag = etree.QName(el).localname
+        if tag == "srgbClr":
+            return str(el.get("val")).upper()
+        if tag == "sysClr":
+            return str(el.get("lastClr") or "000000").upper()
+        if tag == "schemeClr":
+            return scheme.get(str(el.get("val")))
+        return None
+
+    def _background_hex(self, layout: Any) -> str:
+        """The colour the template paints behind a layout's slides (its first stop, for a gradient)."""
+        for owner in (layout._element, self.prs.slide_master._element):
+            bg = owner.find(f"{{{P}}}cSld/{{{P}}}bg")
+            if bg is None:
+                continue
+            for el in bg.iter():
+                if etree.QName(el).localname in ("srgbClr", "sysClr", "schemeClr"):
+                    found = self._colour_hex(el)
+                    if found:
+                        return found
+        return self._scheme_hex().get("bg1", "FFFFFF")
+
     def title_pt(self) -> float:
         """The master's title size: the theme's h1 when it is given, else TITLE_PT."""
         return float(self.t.heading_sizes[1]) if "heading_size_h1" in self.t.explicit else float(TITLE_PT)
@@ -320,10 +376,35 @@ class PptxBuilder:
 
     # ---- build --------------------------------------------------------------------------------
 
+    def title_notes(self) -> list[str]:
+        """Content slides without a title (a deck-level `title` is the file's title, not a slide's)."""
+        if not self._untitled and not self._subtitled:
+            return []
+        out = []
+        if self._untitled:
+            nums = ", ".join(str(n) for n in self._untitled)
+            out.append(
+                f"slide{'s' if len(self._untitled) > 1 else ''} {nums} "
+                f"{'have' if len(self._untitled) > 1 else 'has'} content but no `title`: "
+                "give every content slide its own title (it is also what the outline and slide sorter show)"
+            )
+        if self._subtitled:
+            nums = ", ".join(str(n) for n in self._subtitled)
+            out.append(
+                f"slide{'s' if len(self._subtitled) > 1 else ''} {nums} ha{'ve' if len(self._subtitled) > 1 else 's'} a `subtitle` but no `title`"
+            )
+        if self.spec.get("title"):
+            out.append(
+                "the deck-level `title` only names the file; it is not shown on any slide. "
+                "Put a `title` on each slide (the first slide with `subtitle` is the title slide)"
+            )
+        return out
+
     def build(self) -> tuple[bytes, dict[str, Any]]:
         self._check_shape_bounds()
         for i, s in enumerate(self.spec["slides"]):
             self.slide(i, s)
+        self.notes.extend(self.title_notes())
         cp = self.prs.core_properties
         cp.author = cp.last_modified_by = "Cerea"
         cp.title = str(self.spec.get("title") or "")
@@ -359,6 +440,10 @@ class PptxBuilder:
         bodies = [p for p in phs if p.placeholder_format.type in (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT)]
         pictures = [p for p in phs if p.placeholder_format.type == PP_PLACEHOLDER.PICTURE]
         centered = (s.get("layout") or default) in ("title", "section") and not self.has_template
+        if not s.get("title") and (s.get("body") or s.get("body_right") or visuals_only):
+            self._untitled.append(i + 1)
+        elif not s.get("title") and s.get("subtitle"):
+            self._subtitled.append(i + 1)
         if s.get("title"):
             if title_ph is None:
                 self.notes.append(f"{where}: layout {layout.name!r} has no title placeholder; the title was not shown")
@@ -367,13 +452,27 @@ class PptxBuilder:
                     title_ph,
                     [{"text": s["title"]}],
                     0,
-                    size=self._title_size(s["title"], title_ph, 44 if centered else self.title_pt()),
+                    size=self._title_size(s["title"], title_ph, 44 if centered else self.title_pt(), where),
                     bold=True if centered and self.t.heading_bold else None,
                     align=PP_ALIGN.CENTER if centered else None,
                     heading=True,
                 )
         if s.get("subtitle"):
-            target = sub_ph or (bodies.pop(0) if bodies and layout.name.lower().startswith("section") else None)
+            target = sub_ph
+            wanted = (s.get("layout") or default).lower()
+            if target is None and bodies and layout.name.lower().startswith("section"):
+                target = bodies.pop(0)
+            elif (
+                target is None
+                and bodies
+                and self.has_template
+                and (
+                    wanted in ("title", "section")
+                    or any(w in layout.name.lower() for w in ("title", "section", "divider"))
+                )
+            ):  # the template's small text box, not its big content area
+                target = min(bodies, key=lambda b: (b.width or 0) * (b.height or 0))
+                bodies.remove(target)
             if target is None:
                 self.notes.append(
                     f"{where}: layout {layout.name!r} has no subtitle placeholder; the subtitle was not shown"
@@ -741,10 +840,27 @@ class PptxBuilder:
     def _box(ph: Any) -> Box:
         return int(ph.left), int(ph.top), int(ph.width), int(ph.height)
 
-    def _title_size(self, text: str, title_ph: Any, start: float) -> float | None:
-        """A size for a title that would not fit its placeholder in two lines at the default; None keeps the style's."""
+    def _inherited_title_pt(self, title_ph: Any) -> float:
+        return self._inherited_pt(title_ph, "titleStyle", 44.0)
+
+    def _inherited_pt(self, ph: Any, style: str, default: float) -> float:
+        """The size the template gives this placeholder: its layout, then its master's placeholder, then the
+        master's text style."""
+        node = ph
+        for _ in range(3):
+            if node is None:
+                break
+            sz = node._element.xpath("./p:txBody/a:lstStyle/a:lvl1pPr/a:defRPr/@sz")
+            if sz:
+                return int(sz[0]) / 100
+            node = getattr(node, "_base_placeholder", None)
+        sz = self.prs.slide_master._element.xpath(f"./p:txStyles/p:{style}/a:lvl1pPr/a:defRPr/@sz")
+        return int(sz[0]) / 100 if sz else default
+
+    def _title_size(self, text: str, title_ph: Any, start: float, where: str = "") -> float | None:
+        """A size for a title that would not fit its placeholder at the style's size; None keeps the style's."""
         if self.has_template:
-            return None
+            return self._template_title_size(text, title_ph, where)
         master = self.title_pt()
         if title_ph is None or not title_ph.width or not title_ph.height:
             return start if start != master else None
@@ -755,6 +871,31 @@ class PptxBuilder:
             if lines * size * 1.2 <= height_pt:
                 return size if size != master else None
         return steps[-1] if steps[-1] != master else None
+
+    def _template_title_size(self, text: str, title_ph: Any, where: str) -> float | None:
+        """A template's title keeps the template's size while it fits the template's box, else steps down (never
+        below TITLE_MIN_PT, with a note); the placeholder also gets shrink-on-overflow for the viewer."""
+        if title_ph is None or "heading_size_h1" in self.t.explicit:
+            return None
+        title_ph.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+        if not title_ph.width or not title_ph.height:
+            return None
+        base = self._inherited_title_pt(title_ph)
+        width_pt = max(title_ph.width / 12700 - 2 * INSET_LR_PT, 1)
+        height_pt = max(title_ph.height / 12700 - 2 * INSET_TB_PT, 1)
+
+        def fits(size: float) -> bool:
+            return math.ceil(len(text) * size * 0.55 / width_pt) * size * 1.2 <= height_pt
+
+        for size in sorted({base, 44.0, 40.0, 36.0, 32.0, 28.0, 24.0, TITLE_MIN_PT}, reverse=True):
+            if size <= base and fits(size):
+                return None if size == base else size
+        if fits(base):  # a template that sets a title below the floor itself
+            return None
+        self.notes.append(
+            f"{where}: the title is too long for the template's title box even at {min(TITLE_MIN_PT, base):g} pt; shorten it"
+        )
+        return min(TITLE_MIN_PT, base)
 
     def _area(self, slide: Any, title_ph: Any, body_ph: Any, second_ph: Any = None) -> Box:
         """The content area: the body placeholder's box (joined with the second column's when that is unused)."""
@@ -815,7 +956,8 @@ class PptxBuilder:
                 paras.extend(([{"text": line, "code": True}], 0, "code") for line in b["text"].split("\n"))
             else:
                 paras.append((b.get("runs") or [{"text": b.get("text", "")}], 0, b["type"]))
-        size, fits = self._fit_size(paras, area)
+        start = self._inherited_pt(shape, "bodyStyle", 24.0) if self.has_template else 24.0
+        size, fits = self._fit_size(paras, area, start)
         if not fits:
             self.notes.append(
                 f"{where}: the text is too long for one slide even at {size} pt; split it over two slides or shorten it"
@@ -854,9 +996,11 @@ class PptxBuilder:
         if ppr.find(f"{{{A}}}buNone") is None:
             etree.SubElement(ppr, f"{{{A}}}buNone")
 
-    def _fit_size(self, paras: list[Any], area: Box) -> tuple[int, bool]:
-        """The largest body size (24 down to 14 pt) at which the text is estimated to fit; False if none does."""
-        for size in BODY_STEPS:
+    def _fit_size(self, paras: list[Any], area: Box, start: float = 24.0) -> tuple[int, bool]:
+        """The largest body size (24 down to 14 pt) at which the text is estimated to fit; False if none does.
+        A template whose placeholder sets a larger size (a big number) starts from that one."""
+        steps = BODY_STEPS if start <= BODY_STEPS[0] else (int(start), *BODY_STEPS)
+        for size in steps:
             if self._text_height(paras, area[2] / 12700, size) <= area[3] / 12700 * 0.92:
                 return size, True
         return BODY_STEPS[-1], False
@@ -1008,7 +1152,7 @@ class PptxBuilder:
         h = h or min(int(w * 9 / 16), self.H - y - int(EMU_CM * 1.5))
         if c.get("render", "native") == "native":
             try:
-                charts.add_pptx_chart(slide.shapes, c, self.t, x, y, w, h)
+                charts.add_pptx_chart(slide.shapes, c, self.t, x, y, w, h, scheme=self.has_template)
                 self.charts.append(charts.describe(c, "native"))
                 return
             except Exception as exc:
@@ -1020,6 +1164,16 @@ class PptxBuilder:
         png = charts.render_png(c, self.t, w / EMU_CM, h / EMU_CM)
         pic = slide.shapes.add_picture(io.BytesIO(png), x, y, w, h)
         pic._element.nvPicPr.cNvPr.set("descr", c.get("title") or f"{c['chart_type']} chart")
+
+    @staticmethod
+    def _paint(color: Any, value: Any) -> None:
+        """Set a colour from a hex string, or from (theme colour, brightness)."""
+        if isinstance(value, tuple):
+            color.theme_color = value[0]
+            if value[1]:
+                color.brightness = value[1]
+        else:
+            color.rgb = _rgb(value)
 
     @staticmethod
     def _table_fit(data: list[Any], cols: int, col_w: list[int], height: int) -> tuple[int, list[int], bool]:
@@ -1056,6 +1210,25 @@ class PptxBuilder:
             self.notes.append(
                 f"slide table with {len(data)} rows is taller than its area even at {size} pt; split it over two slides"
             )
+        head_fill: Any = t.colors["table_header_fill"]
+        head_text: Any = t.colors["table_header_text"]
+        band_fill: Any = t.colors["table_band"]
+        even_fill: Any = "FFFFFF"
+        body_text: Any = t.colors["text"]
+        if self.has_template:  # the deck's own colours, unless the theme names one
+            scheme = self._scheme_hex()
+            dark = _luminance(self._background_hex(slide.slide_layout)) < 0.4
+            if not t.uses("color_table_header_fill"):
+                head_fill = (MSO_THEME_COLOR.ACCENT_1, 0.0)
+            if not t.uses("color_table_header_text"):
+                on_bg = contrast(scheme.get("accent1", "000000"), scheme["bg1"])
+                on_tx = contrast(scheme.get("accent1", "000000"), scheme["tx1"])
+                head_text = (MSO_THEME_COLOR.BACKGROUND_1 if on_bg >= on_tx else MSO_THEME_COLOR.TEXT_1, 0.0)
+            if not t.uses("color_table_band"):
+                band_fill = (MSO_THEME_COLOR.ACCENT_1, -0.6 if dark else 0.85)
+                even_fill = (MSO_THEME_COLOR.BACKGROUND_1, 0.0)
+            if not t.uses("color_text"):
+                body_text = (MSO_THEME_COLOR.TEXT_1, 0.0)
         frame = slide.shapes.add_table(len(data), cols, x, y, w, min(h, sum(heights)) if fits else sum(heights))
         table = frame.table
         sid = frame._element.find(f".//{{{A}}}tableStyleId")
@@ -1083,19 +1256,21 @@ class PptxBuilder:
                 f.bold = bool(spec.get("bold")) or is_head
                 fill = spec.get("fill")
                 colour = spec.get("color")
-                if is_head and style in ("banded", "grid"):
-                    fill, colour = fill or t.colors["table_header_fill"], colour or t.colors["table_header_text"]
-                elif style == "banded" and not fill and (ri - (1 if header else 0)) % 2 == 1:
-                    fill = t.colors["table_band"]
+                banded_head = is_head and style in ("banded", "grid")
+                odd = (ri - (1 if header else 0)) % 2 == 1
+                if banded_head:
+                    fill, colour = fill or head_fill, colour or head_text
+                elif style == "banded" and not fill and odd:
+                    fill = band_fill
                 elif style == "banded" and not fill:
-                    fill = "FFFFFF"
+                    fill = even_fill
                 if fill:
                     cell.fill.solid()
-                    cell.fill.fore_color.rgb = _rgb(fill)
+                    self._paint(cell.fill.fore_color, fill)
                 if colour:
-                    f.color.rgb = _rgb(colour)
-                elif not (is_head and style in ("banded", "grid")):
-                    f.color.rgb = _rgb(t.colors["text"])
+                    self._paint(f.color, colour)
+                elif not banded_head:
+                    self._paint(f.color, body_text)
 
 
 def number_sp(new_id: int, idx: int | None, text: str, muted: str, styled: bool, slide: tuple[int, int]) -> Any:

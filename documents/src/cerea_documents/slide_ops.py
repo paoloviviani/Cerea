@@ -375,6 +375,8 @@ def _build(ctx: Session, spec: dict[str, Any], position: int, label: str, slide:
         builder.slide(position - 1, own, where=label, number=number)
     except InvalidRequest as exc:
         raise _remap(exc, label, slide) from exc
+    if builder._untitled:  # one slide: say which, in the words of the edit
+        builder.notes.append(f"{label}: the slide has content but no `title`; give it one")
     buf = io.BytesIO()
     builder.prs.save(buf)
     built = Pkg(buf.getvalue(), pkg.limits)
