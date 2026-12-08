@@ -142,3 +142,16 @@ export function rowMatchesQuery(row: string[], query: string): boolean {
 	if (!q) return true;
 	return row.some((cell) => cell.toLowerCase().includes(q));
 }
+
+/**
+ * A table back to CSV, the storage of a `table` artifact (the inverse of `parseCsvTable`): fields
+ * with a comma, a quote, a line break, or space at either end are quoted, quotes doubled, lines
+ * end in LF. A hand edit of a cell therefore changes that cell's line and nothing else the model
+ * would notice.
+ */
+export function serializeCsv(header: string[], rows: string[][]): string {
+	const field = (value: string): string =>
+		/[",\r\n]/.test(value) || value !== value.trim() ? `"${value.replace(/"/g, '""')}"` : value;
+	const line = (cells: string[]) => cells.map(field).join(",");
+	return [line(header), ...rows.map(line)].join("\n") + "\n";
+}

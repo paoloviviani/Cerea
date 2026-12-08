@@ -238,11 +238,22 @@ function runtimeScript(
 ${END_SCRIPT}`;
 }
 
-export function buildSlidesSrcdocFrom(
-	parsed: ParsedDeck,
-	channel: string,
-	opts: SlidesSrcdocOptions = {}
-): string {
+/** What a deck's document carries besides its slides: the stylesheets, resolved brand and the math-rendered body. */
+export interface DeckSheets {
+	markdown: boolean;
+	title: string;
+	/** The deck's own body (HTML slides, or the Markdown), with formulas already rendered */
+	deckBody: string;
+	logoUrl: string | undefined;
+	/** The `<style>` elements, in cascade order */
+	styles: string;
+}
+
+/**
+ * The stylesheets and prepared body shared by the live deck (reveal.js) and the static print
+ * document the server's Chromium without JavaScript draws (`server/slides/staticPrint.ts`).
+ */
+export function deckSheets(parsed: ParsedDeck, opts: SlidesSrcdocOptions = {}): DeckSheets {
 	const markdown = parsed.mode === "markdown";
 	const theme = resolveTheme(parsed.meta, opts.org);
 	// A logo that is still a file name cannot be shown: only a data: URL is. The
@@ -263,6 +274,21 @@ export function buildSlidesSrcdocFrom(
 			mathCss = opts.math.css(rendered.text);
 		}
 	}
+	const styles = `<style>${resetCss}</style>
+<style>${engineCss(revealCss)}</style>
+<style>${neutralCss}</style>
+<style>${themeCss(theme.theme)}</style>
+<style>${theme.css}${brand}</style>
+<style>${baseCss}</style>${mathCss ? `\n<style>${mathCss}</style>` : ""}`;
+	return { markdown, title, deckBody, logoUrl, styles };
+}
+
+export function buildSlidesSrcdocFrom(
+	parsed: ParsedDeck,
+	channel: string,
+	opts: SlidesSrcdocOptions = {}
+): string {
+	const { markdown, title, deckBody, logoUrl, styles } = deckSheets(parsed, opts);
 	const slides = markdown
 		? `<div class="slides md">
 <section data-markdown data-separator="\\r?\\n---[ \\t]*\\r?\\n" data-separator-notes="^Note:" data-charset="utf-8"><textarea data-template>${textareaSafe(
@@ -282,12 +308,7 @@ export function buildSlidesSrcdocFrom(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base target="_blank">${channel ? previewCspMeta(channel) : opts.print ? `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">` : ""}
 <title>${title}</title>
-<style>${resetCss}</style>
-<style>${engineCss(revealCss)}</style>
-<style>${neutralCss}</style>
-<style>${themeCss(theme.theme)}</style>
-<style>${theme.css}${brand}</style>
-<style>${baseCss}</style>${mathCss ? `\n<style>${mathCss}</style>` : ""}${buildPreviewHookScript(channel)}
+${styles}${buildPreviewHookScript(channel)}
 </head>
 <body>
 ${printBar}<div class="reveal">${slides}${opts.print ? "" : logoImg}<div class="cerea-notes" hidden></div></div>

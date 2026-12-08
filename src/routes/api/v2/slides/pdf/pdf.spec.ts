@@ -4,6 +4,23 @@ const renderer = vi.hoisted(() => ({
 	available: true,
 	render: vi.fn(),
 }));
+const gotenberg = vi.hoisted(() => ({ on: false, convert: vi.fn() }));
+
+vi.mock("$lib/server/office/gotenberg", () => {
+	class ConversionError extends Error {
+		constructor(
+			readonly kind: string,
+			message: string
+		) {
+			super(message);
+		}
+	}
+	return {
+		ConversionError,
+		isGotenbergEnabled: () => gotenberg.on,
+		convertDeckHtmlToPdf: gotenberg.convert,
+	};
+});
 
 vi.mock("$lib/server/slides/renderPdf", () => {
 	class PdfUnavailableError extends Error {}
@@ -21,6 +38,7 @@ vi.mock("$lib/server/slides/renderPdf", () => {
 });
 
 import { GET, POST } from "./+server";
+import { ConversionError } from "$lib/server/office/gotenberg";
 import {
 	PdfBusyError,
 	PdfTimeoutError,
@@ -39,6 +57,9 @@ const post = (body: unknown, locals: object = { sessionId: "s" }) =>
 	} as never);
 
 beforeEach(() => {
+	gotenberg.on = false;
+	gotenberg.convert.mockReset();
+	gotenberg.convert.mockResolvedValue(Buffer.from("%PDF-1.7 from gotenberg"));
 	renderer.available = true;
 	renderer.render.mockReset();
 	renderer.render.mockResolvedValue(Buffer.from("%PDF-1.7 fake"));
@@ -104,5 +125,43 @@ describe("POST /api/v2/slides/pdf", () => {
 	])("maps %s to %i", async (err, status) => {
 		renderer.render.mockRejectedValue(err);
 		await expect(post({ content: "<section>a</section>" })).rejects.toMatchObject({ status });
+	});
+});
+
+describe("with Gotenberg deployed", () => {
+	it("is available without the fetch profile's browser", async () => {
+		gotenberg.on = true;
+		renderer.available = false;
+		expect(await (await GET({ locals: { sessionId: "s" } } as never)).json()).toEqual({
+			available: true,
+		});
+	});
+
+	it("makes the PDF there, from a page that needs no JavaScript, and never starts the other renderer", async () => {
+		gotenberg.on = true;
+		renderer.available = false;
+		const res = await post({ content: "# Quarterly review\n\n---\n\n## Two" });
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("application/pdf");
+		expect(res.headers.get("content-disposition")).toContain("Quarterly-review.pdf");
+		expect(Buffer.from(await res.arrayBuffer()).toString()).toBe("%PDF-1.7 from gotenberg");
+		const html = gotenberg.convert.mock.calls[0][0] as string;
+		expect(html).toContain("print-pdf");
+		expect(html).not.toMatch(/<script/i);
+		expect(html.match(/class="cerea-page"/g)).toHaveLength(2);
+		expect(renderer.render).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[new ConversionError("busy", "x"), 429],
+		[new ConversionError("too_large", "x"), 413],
+		[new ConversionError("timeout", "x"), 504],
+		[new ConversionError("unavailable", "x"), 501],
+		[new ConversionError("failed", "x"), 500],
+		[new Error("boom"), 500],
+	])("maps %s to %i", async (err, status) => {
+		gotenberg.on = true;
+		gotenberg.convert.mockRejectedValue(err);
+		await expect(post({ content: "## a" })).rejects.toMatchObject({ status });
 	});
 });

@@ -5,6 +5,7 @@ import {
 	parseCsvRows,
 	parseCsvTable,
 	rowMatchesQuery,
+	serializeCsv,
 } from "./csv";
 
 describe("parseCsvRows", () => {
@@ -131,5 +132,27 @@ describe("rowMatchesQuery", () => {
 describe("render cap", () => {
 	test("the cap is the brief's 5,000 rows", () => {
 		expect(MAX_TABLE_RENDER_ROWS).toBe(5000);
+	});
+});
+
+describe("serializeCsv", () => {
+	test("quotes what needs it and ends lines with LF", () => {
+		expect(
+			serializeCsv(
+				["A", "B"],
+				[
+					["1", "x, y"],
+					['say "hi"', "line\nbreak"],
+					[" pad ", ""],
+				]
+			)
+		).toBe('A,B\n1,"x, y"\n"say ""hi""","line\nbreak"\n" pad ",\n');
+	});
+
+	test("round-trips what parseCsvTable reads", () => {
+		const csv = 'Name,Note\n"Smith, J","a ""quoted"" word"\nPlain,"two\nlines"\n';
+		const table = parseCsvTable(csv);
+		if (!table) throw new Error("no table");
+		expect(serializeCsv(table.header, table.rows)).toBe(csv);
 	});
 });

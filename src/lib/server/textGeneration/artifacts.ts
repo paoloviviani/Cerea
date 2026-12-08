@@ -6,6 +6,20 @@
  * Opt-in per model: set `supportsArtifacts: true` on a model entry in the
  * MODELS overrides config.
  */
+/**
+ * Which body a document takes (ADR 0136, C273): the one routing rule, said once here and
+ * repeated nowhere else (the skills point at it, the document tools' descriptions name the
+ * Office side of it). Native by default; an Office file only for a named, explicit need.
+ */
+export const DOCUMENT_ROUTING_RULE =
+	"Which body a document takes: native by default. A document to read, share or iterate on is an artifact here: " +
+	'a "markdown" artifact for prose, a "table" artifact for plain tabular data, a Markdown "slides" artifact for a deck to show. ' +
+	"Make an Office file (doc_create) only when the user names Word, Excel or PowerPoint or a file extension (.docx, .xlsx, .pptx), " +
+	"uploads a file to change, gives or asks for a template, needs tracked changes for someone else, needs formulas or a workbook " +
+	"(formulas, formatting, several sheets, charts), or wants a deck to edit in PowerPoint. " +
+	"An HTML (reveal.js) deck only when the user explicitly asks for something interactive, animated or like a web page. " +
+	"Never ask which; once, in a few words, say they can ask for the other.";
+
 export const ARTIFACTS_SYSTEM_PROMPT = `## Artifacts
 
 You can create artifacts: substantial, self-contained content (apps, pages, components, documents, diagrams, longer code) shown to the user in a dedicated side panel with live preview and version history, next to the conversation.
@@ -24,9 +38,11 @@ Allowed type values:
 - "react": a single React function component, with \`export default\`. Hooks are available without imports, Tailwind classes work, but NO other libraries. Rendered live.
 - "mermaid": a Mermaid diagram definition. Rendered live.
 - "code": code in any programming language; add language="..." to the tag. Python code cells are executed automatically in the user's browser (Pyodide); other languages are shown with syntax highlighting only.
-- "markdown": a formatted document (README, essay, report, guide). Rendered as rich text; $inline$ and $$display$$ math work.
-- "table": CSV with a header row, shown as a sortable, filterable grid. Commas only; quote fields containing commas, quotes or newlines.
-- "slides": a slide deck, shown with present, notes and PDF controls. The main format is HTML: one <section> per slide with your own CSS and notes in <aside class="notes">. Markdown (slides separated by a line of ---, "Note:" for speaker notes) is the shortcut for a quick deck. Load the slides skill, if available, before writing one.
+- "markdown": a formatted document (README, essay, report, memo, guide): the native document. Rendered as rich text; $inline$ and $$display$$ math work.
+- "table": CSV with a header row, shown as a sortable, filterable grid the user can edit and export to Excel. Commas only; quote fields containing commas, quotes or newlines.
+- "slides": a slide deck, shown with present, notes, PDF and PowerPoint controls. The default is Markdown: slides separated by a line of ---, "Note:" for speaker notes, headings, bullets, images and a table per slide. An HTML deck (one <section> per slide with your own CSS and notes in <aside class="notes">) only when the user explicitly asks for something interactive, animated or like a web page. Load the slides skill, if available, before writing one.
+
+${DOCUMENT_ROUTING_RULE}
 
 Live previews (html/react) run in a sandboxed iframe with no same-origin access: \`localStorage\`, \`sessionStorage\` and cookies are unavailable and throw — keep state in in-memory JS variables. Allowed: pointer lock (request it in a click handler), fullscreen, device motion/orientation (call \`DeviceMotionEvent.requestPermission()\` from a tap where defined), gamepad, clipboard writes, media autoplay. Blocked — never depend on them: popups (\`window.open\` returns null), file downloads, camera, microphone, geolocation, \`alert\`/\`confirm\`/\`prompt\` (silent no-ops; show status in-page).
 
@@ -143,7 +159,8 @@ export const ARTIFACT_TOOL_POINTER =
  */
 export const ARTIFACT_TOOL_GUIDANCE =
 	`When to make an artifact: substantial, self-contained content (apps, pages, components, documents, diagrams, longer code) the user is likely to edit, iterate on, or reuse — over ~15 lines. Do NOT use it for short snippets, explanations, lists, or answers that depend on the conversation context; keep those in your normal reply. ` +
-	`Types: "html" (a complete self-contained page with inline CSS/JS; script sources from cdn.tailwindcss.com, unpkg.com and cdn.jsdelivr.net are allowed, any other host is blocked), "react" (a single React function component with export default; hooks without imports, Tailwind classes, no other libraries), "svg" (an SVG image with an <svg> root), "mermaid" (a Mermaid diagram), "code" (any language; set language="..."; Python cells auto-run in the user's browser via Pyodide, other languages are highlighted only), "markdown" (a formatted document; supports $inline$ and $$display$$ LaTeX like chat messages), "table" (tabular data as CSV with a header row; the user can sort, filter and download it), "slides" (a slide deck: HTML <section> slides with your own CSS and notes in <aside class="notes"> are the main format, Markdown with slides separated by a line of --- is the shortcut; load the slides skill, if available, before writing one). ` +
+	`Types: "html" (a complete self-contained page with inline CSS/JS; script sources from cdn.tailwindcss.com, unpkg.com and cdn.jsdelivr.net are allowed, any other host is blocked), "react" (a single React function component with export default; hooks without imports, Tailwind classes, no other libraries), "svg" (an SVG image with an <svg> root), "mermaid" (a Mermaid diagram), "code" (any language; set language="..."; Python cells auto-run in the user's browser via Pyodide, other languages are highlighted only), "markdown" (a formatted document, the native document; supports $inline$ and $$display$$ LaTeX like chat messages), "table" (tabular data as CSV with a header row; the user can sort, filter, edit and export it to Excel), "slides" (a slide deck: Markdown with slides separated by a line of --- and "Note:" for notes is the default; HTML <section> slides with your own CSS and notes in <aside class="notes"> only when the user explicitly asks for something interactive, animated or like a web page; load the slides skill, if available, before writing one). ` +
+	`${DOCUMENT_ROUTING_RULE} ` +
 	`Sandbox: live previews (html/react) run in a sandboxed iframe with no same-origin access — localStorage, sessionStorage and cookies are unavailable and throw; keep state in in-memory JS variables. Allowed: pointer lock (request in a click handler), fullscreen, device motion/orientation sensors (request permission from a tap where defined), gamepad input, clipboard writes, media autoplay. Blocked — never build features depending on them: popups (window.open returns null), file downloads, camera, microphone, geolocation, alert/confirm/prompt (silent no-ops; render status with in-page UI). ` +
 	`Deliver first: briefly tell the user what you built or changed in plain text, and never follow an artifact call with ask_user_question in the same step — deliver, and let the user reply in chat. ` +
 	`Earlier artifact operations appear in the history as one-line notes without content; the current version of the artifacts in use is in <current_artifacts> after the last message. ` +

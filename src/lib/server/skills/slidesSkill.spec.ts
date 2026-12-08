@@ -1,7 +1,7 @@
 /**
  * The slides skill (ADR 0111) names themes, fonts and layouts the renderer
  * implements; this keeps the two in step, and checks the routing against the
- * powerpoint skill is stated on both sides.
+ * powerpoint skill (ADR 0136: Markdown decks by default) is stated on both sides.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -52,16 +52,18 @@ describe("slides skill", () => {
 		expect(read("slides/references/example-deck.html")).toBe(fixture);
 	});
 
-	it("routes with the question card, with the skip rules, on both skills", () => {
+	it("routes by the document rule: Markdown deck by default, no question, on both skills", () => {
 		for (const raw of [skill, powerpoint]) {
 			const text = raw.replace(/\s+/g, " ");
-			expect(text).toContain("ask_user_question");
-			expect(text).toContain("Slides to present or share here");
-			expect(text).toContain("A PowerPoint file to edit");
+			expect(text).not.toContain("Slides to present or share here");
+			expect(text).toMatch(/never ask which/);
 			expect(text).toMatch(/pptx/);
-			expect(text).toMatch(/not in the Available skills list/);
 		}
-		expect(skill).toContain("just slides");
+		const text = skill.replace(/\s+/g, " ");
+		expect(text).toContain("A Markdown deck is the default");
+		expect(text).toMatch(/only when the user explicitly asks/);
+		expect(text).toContain("**PowerPoint**");
+		expect(skill).not.toContain("ask_user_question");
 	});
 
 	it("keeps each description pointing at the other skill", () => {

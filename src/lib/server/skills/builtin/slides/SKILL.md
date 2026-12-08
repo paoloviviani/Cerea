@@ -1,38 +1,49 @@
 ---
 name: slides
 description: >
-  Write slides to present or share right here in the chat: a deck of HTML sections that Cerea shows in the side
-  panel with navigation, full-screen presenting, notes and a PDF download. Use when the user wants slides, a deck or
-  a presentation to show or share, and does not need an editable PowerPoint file. If it is unclear whether they want
-  this or a .pptx to edit, ask first (see Routing below). Not for .pptx files: that is the powerpoint skill.
+  Write slides to show or share right here in the chat: a Markdown deck (slides separated by ---) that Cerea shows
+  in the side panel with navigation, full-screen presenting, notes, a PDF download and an editable PowerPoint
+  export. This is the default for any deck, slides or presentation request; do not ask whether the user wants a
+  .pptx. Not for .pptx files the user asks for by name, uploads or wants to edit in PowerPoint (the powerpoint
+  skill), and an HTML deck is only for an explicit request for something interactive, animated or like a web page.
 ---
 
 # Slides in the chat
 
-You write the deck as HTML in an artifact of `type="slides"`. Cerea runs it with reveal.js in the side panel: the
-user can step through it, present it full screen, read the notes and download a PDF or the source. It cannot be
-opened in PowerPoint; when the user needs an editable Office file, use the `powerpoint` skill instead.
+You write the deck in an artifact of `type="slides"`. Cerea runs it with reveal.js in the side panel: the user can
+step through it, present it full screen, read the notes, download a PDF, and press **PowerPoint** to get an editable
+`.pptx` of it. **A Markdown deck is the default.** Write HTML only when the user explicitly asks for something
+interactive, animated or "like a web page"; the user changes an HTML deck by asking you.
 
-## Routing: slides or a PowerPoint file?
+## Routing
 
-Decide before you write anything.
+Follow the document rule in your instructions; never ask which. In short:
 
-- The user says "PowerPoint", "pptx", "a file to edit", "to edit in PowerPoint", or gives a .pptx: load the
-  `powerpoint` skill, do not ask.
-- The user says "just slides", "to present", "show", "present it here", "a quick deck to share": use this skill,
-  do not ask.
-- Anything else ("make me a deck about X", "a presentation for Monday", "slides on Y"): ask once with
-  `ask_user_question`, two options:
-  1. **Slides to present or share here** - shown in this chat, present full screen, PDF download; quick to change
-     by asking.
-  2. **A PowerPoint file to edit** - a .pptx the user opens and edits in PowerPoint.
-     Then follow the answer. Ask nothing else first; take the topic, length and audience from the request and
-     proceed with sensible defaults.
-- If the `powerpoint` skill is not in the Available skills list, do not ask: build the slides. If this skill is the
-  only one of the two that is listed, the same. If you cannot create artifacts in this conversation, say so and
-  offer the PowerPoint route instead.
+- "A deck", "slides", "a presentation", "to present", "to show": a Markdown deck, here.
+- "PowerPoint", "pptx", "to edit in PowerPoint", their own template or an uploaded deck: load the `powerpoint` skill
+  and make or change the file with the `doc_*` tools.
+- "Interactive", "animated", "like a web page", a designed look the Markdown deck cannot give: an HTML deck (below).
+- Once, in a few words after delivering, say that the user can press **PowerPoint** on the deck for an editable file.
+  If you cannot create artifacts in this conversation, say so and offer the PowerPoint route instead.
 
-## The format
+## The Markdown deck (the default)
+
+Slides separated by a line of `---`; `Note:` starts a slide's speaker notes; optional front matter (`title`,
+`theme`, `accent`, `font`, `logo`) first. See `references/example-markdown.md`.
+
+- **One idea per slide.** A `#` heading for the title slide, `##` for the others, then a few bullets, a short
+  paragraph, an image or one table. Keep to what also fits a PowerPoint slide: headings, bullets (one level of
+  nesting), images, a table, notes. That is exactly what the **PowerPoint** export carries over; raw HTML, columns
+  and fragments do not.
+- **Images:** remote images are blocked; use a file from the conversation or a small `data:` URL.
+- **Code** fences with a language are highlighted; **math** is written `$x^2$` and `$$...$$`.
+- **Theme:** none unless asked; `theme: cerea` (or another name below) in the front matter, `accent:` for a colour.
+  Names: `cerea`, `cerea-dark`, `white`, `black`, `simple`, `moon`, `solarized`, `dracula`.
+- Readable: at most about six lines per slide; the detail goes in the notes.
+
+## HTML decks (only when asked)
+
+### The format
 
 Write `<section>` elements, one per slide, nothing else around them: no `<html>`, `<head>`, `<body>` or `<script>`
 (the engine is Cerea's: it removes `<script>`, `on...` handlers, remote files and frames from your HTML, so do not
@@ -75,12 +86,6 @@ dracula` in front matter) gives reveal.js styling. Names: `cerea`, `cerea-dark`,
   dollar next to a formula. Code blocks are left alone.
 - **Readable:** body text at least 24px, headings 44px or more, strong contrast, at most about six lines per slide.
 
-### Markdown shortcut
-
-For a quick plain deck you may write Markdown instead: slides separated by a line of `---`, `Note:` starts the
-speaker notes, and optional front matter (`theme`, `accent`, `font`, `logo`) first. Code fences with a language are
-highlighted. Use HTML when the user cares how it looks. See `references/example-markdown.md`.
-
 ## Good decks
 
 - One idea per slide; the heading says it ("Support load fell", not "Support").
@@ -91,7 +96,7 @@ highlighted. Use HTML when the user cares how it looks. See `references/example-
 ## Delivering and changing
 
 Create the artifact with the artifact tool, then tell the user in one or two lines what is in it and that they can
-present it full screen or download a PDF. Do not ask a question in the same step. Change it as any artifact: small
+present it full screen, download a PDF or (a Markdown deck) press PowerPoint for an editable file. Do not ask a question in the same step. Change it as any artifact: small
 edits with an update, larger ones by rewriting with the same identifier.
 
-A designed example is in `references/example-deck.html`.
+A designed HTML example is in `references/example-deck.html`.

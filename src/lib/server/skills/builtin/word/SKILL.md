@@ -11,6 +11,13 @@ description: Create and edit Word (.docx) documents with the doc_* tools - repor
 Do not write Python to make or change one (no python-docx, no bundled helper scripts, no zip editing), and do not
 mix the two ways. If the tools are not in your tool list, jump to the last section, "Fallback".
 
+## When this skill applies
+
+A Word file is made when the person names Word or `.docx`, uploads a Word file to change, gives or asks for a
+template, needs tracked changes for someone else, or needs the layout of a Word file. A document to read, share or
+iterate on here is a native document (a `markdown` artifact), not a Word file: follow the document rule in your
+instructions, never ask which, and say once that they can ask for a Word file.
+
 ## Creating a document
 
 Call `doc_create` with `format: "docx"` and a `spec`. The full spec (every block and property) follows this skill's text under "The `doc_create` spec for docx"; the
