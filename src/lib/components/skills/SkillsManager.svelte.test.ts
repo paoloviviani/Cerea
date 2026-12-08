@@ -144,7 +144,7 @@ describe("SkillsManager", () => {
 		expect(page.getByText("Does a useful thing.").elements()).not.toHaveLength(0);
 		expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0);
 		// The deployment row carries its marker; the user row does not.
-		expect(page.getByText("Built-in", { exact: true }).elements()).toHaveLength(1);
+		expect(page.getByText("Default", { exact: true }).elements()).toHaveLength(1);
 	});
 
 	it("disables a skill through the API and flips its pill", async () => {
@@ -292,7 +292,7 @@ describe("SkillsManager in admin mode", () => {
 	it("shows a plain built-in with the Built-in label and no Changed here badge", async () => {
 		await vi.waitFor(() => expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0));
 		// Custom skill (no `builtin`): no label, no badge, no restore.
-		expect(page.getByText("Built-in", { exact: true }).elements()).toHaveLength(0);
+		expect(page.getByText("Default", { exact: true }).elements()).toHaveLength(0);
 		expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(0);
 		expect(
 			page.getByRole("button", { name: "Restore the shipped version" }).elements()
@@ -330,7 +330,7 @@ describe("SkillsManager in admin mode, with a built-in skill edited here", () =>
 
 	it("marks the edited one, explains it, and clears the mark on restore", async () => {
 		await vi.waitFor(() => expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0));
-		expect(page.getByText("Built-in", { exact: true }).elements()).toHaveLength(2);
+		expect(page.getByText("Default", { exact: true }).elements()).toHaveLength(2);
 		// Only the edited skill is badged.
 		expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(1);
 		expect(

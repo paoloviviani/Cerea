@@ -3606,7 +3606,7 @@
 	"skills.manager.admin.enabled": "{count} attivate · le modifiche qui valgono per tutti",
 	"skills.manager.back": "Torna alle skill",
 	"skills.manager.builtin.heading": "Skill integrate ({count}): sola lettura",
-	"skills.manager.builtin.pill": "Integrata",
+	"skills.manager.builtin.pill": "Predefinita",
 	"skills.manager.bundled_files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

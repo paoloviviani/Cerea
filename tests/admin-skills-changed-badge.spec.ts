@@ -45,10 +45,10 @@ test("an edited built-in skill is marked, and restoring clears the mark", async 
 	await installAdminSession(db, session.sessionId);
 	await page.goto(`${E2E_APP_BASE}/admin/skills`);
 
-	// Untouched seeds carry the Built-in label and no Changed here badge.
+	// Untouched seeds carry the Default label and no Changed here badge.
 	await expect(page.getByText("csv-shaping", { exact: true })).toBeVisible();
 	await expect(page.getByText("Changed here", { exact: true })).toHaveCount(0);
-	await expect(page.getByText("Built-in", { exact: true }).first()).toBeVisible();
+	await expect(page.getByText("Default", { exact: true }).first()).toBeVisible();
 
 	// An administrator's edit, written the way the edit action writes it:
 	// content changes, the seed hash stays.

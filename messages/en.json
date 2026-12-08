@@ -3549,7 +3549,7 @@
 	"skills.manager.admin.enabled": "{count} enabled · changes here apply to everyone",
 	"skills.manager.back": "Back to skills",
 	"skills.manager.builtin.heading": "Built-in skills ({count}) — read-only",
-	"skills.manager.builtin.pill": "Built-in",
+	"skills.manager.builtin.pill": "Default",
 	"skills.manager.bundled_files": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

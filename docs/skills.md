@@ -176,8 +176,8 @@ the file and substituted by the viewer's system; no font files are embedded.
   overwrite an edited skill — or disabled. An operator can switch a skill
   off for the whole deployment with `CHAT_SKILLS_DISABLED` (a comma-separated
   list of names) in the environment.
-- **Built-in, changed here, restore:** in Administration → Skills, a skill
-  that came with the product is labelled **Built-in**. When it has been
+- **Default, changed here, restore:** in Administration → Skills, a skill
+  that came with the product is labelled **Default**. When it has been
   edited, it also shows **Changed here**: updates are not installed for it,
   so a new release leaves it as it is. If the release ships a different
   version, the page says **A newer version came with this release**. **Restore
