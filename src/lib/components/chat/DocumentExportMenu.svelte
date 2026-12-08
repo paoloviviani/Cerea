@@ -3,6 +3,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import { UrlDependency } from "$lib/types/UrlDependency";
 	import { safeInvalidate } from "$lib/utils/safeInvalidate";
+	import { paneHistory } from "$lib/utils/paneHistory.svelte";
 	import CarbonDocumentExport from "~icons/carbon/document-export";
 	import CarbonChevronDown from "~icons/carbon/chevron-down";
 
@@ -82,7 +83,7 @@
 				body: JSON.stringify({ identifier, version, messageId }),
 			});
 			if (!res.ok) throw refused(res);
-			await safeInvalidate(UrlDependency.Conversation);
+			await paneHistory.holdThrough(() => safeInvalidate(UrlDependency.Conversation));
 			say("ok", m["chat.panel.export.made_word"]());
 		} catch (err) {
 			say("error", await reasonOf(err));

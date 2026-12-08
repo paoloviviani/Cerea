@@ -57,6 +57,7 @@
 	import { showFileRefs } from "$lib/utils/documentFiles";
 	import { UrlDependency } from "$lib/types/UrlDependency";
 	import { safeInvalidate } from "$lib/utils/safeInvalidate";
+	import { paneHistory } from "$lib/utils/paneHistory.svelte";
 	import { clientArtifactEdits } from "$lib/stores/artifactEdits.svelte";
 	import SidePane from "./SidePane.svelte";
 	import PaneItemNav from "./PaneItemNav.svelte";
@@ -1066,7 +1067,9 @@
 	/** The assistant's turn ran in another window: fetch the conversation so this one has its answer. */
 	async function refreshConversation() {
 		for (const wait of [600, 1200, 1200]) {
-			await safeInvalidate(UrlDependency.Conversation).catch(() => undefined);
+			await paneHistory
+				.holdThrough(() => safeInvalidate(UrlDependency.Conversation))
+				.catch(() => undefined);
 			await new Promise((resolve) => setTimeout(resolve, wait));
 		}
 	}

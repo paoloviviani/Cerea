@@ -1005,6 +1005,26 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (_userId, ctx) => eraseByConversation(collections.codeRunFiles, ctx),
 	},
 	{
+		name: "artifactEdits",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// A user's hand edits of text artifacts. Conversation deletion removes them
+		// (`deleteConversationDeliverables`); this is account erasure's half.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.artifactEdits, ctx),
+	},
+	{
+		name: "artifactEditors",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// Open editors and the assistant's lock on a document: short-lived (TTL on
+		// `beatAt`), conversation-keyed.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.artifactEditors, ctx),
+	},
+	{
 		name: "webFetchCache",
 		owner: "userId, and conversationId",
 		mergeRule: "reassign",

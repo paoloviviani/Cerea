@@ -198,10 +198,10 @@ export class PaneHistory {
 	/** The page's state now says the pane holds `step` entries. */
 	observe(step: number) {
 		if (this.broken || step === this.pushed) return;
-		// The data of the page was loaded again (an `invalidate`: the assistant's answer from another
-		// window, a file card made) and SvelteKit dropped the page's state, but the browser's entry is
-		// still the pane's: nobody pressed Back. Put the state back; the pane stays.
-		if (step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
+		// The pane itself asked for the page's data to be loaded again (`holdThrough`) and SvelteKit
+		// dropped the page's state, but the browser's entry is still the pane's: nobody pressed Back.
+		// Put the state back; the pane stays.
+		if (this.holding > 0 && step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
 			try {
 				this.adapter.restore?.(this.pushed);
 			} catch {
@@ -227,6 +227,25 @@ export class PaneHistory {
 		void tick().then(() => this.sync(this.want));
 	}
 
+	/** Reloads of the page's data the pane itself is making (see `holdThrough`). */
+	private holding = 0;
+
+	/**
+	 * Runs `reload` (an `invalidate` of the page's data) with the pane open: that drops the page's
+	 * state, which would read as the phone's Back and close the pane. For a reload the pane asked
+	 * for (the assistant's answer from another window, a file card made in the chat), the pane
+	 * stays and the state is put back.
+	 */
+	async holdThrough<T>(reload: () => Promise<T>): Promise<T> {
+		this.holding += 1;
+		try {
+			return await reload();
+		} finally {
+			// The state change reaches the watcher a moment after the load resolves.
+			setTimeout(() => (this.holding -= 1), 500);
+		}
+	}
+
 	/** Test seam: where pushes and pops go. */
 	useAdapter(adapter: PaneHistoryAdapter) {
 		this.adapter = adapter;
@@ -239,6 +258,7 @@ export class PaneHistory {
 		this.popTimer = this.releaseTimer = null;
 		this.attached = 0;
 		this.pushed = 0;
+		this.holding = 0;
 		this.broken = false;
 		this.opener = null;
 	}
