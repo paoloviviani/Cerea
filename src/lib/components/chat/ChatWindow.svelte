@@ -47,6 +47,7 @@
 	import { browser } from "$app/environment";
 	import SystemPromptModal from "../SystemPromptModal.svelte";
 	import ChatIntroduction from "./ChatIntroduction.svelte";
+	import ChatStarters from "./ChatStarters.svelte";
 	import ComposerFileChips from "./ComposerFileChips.svelte";
 	import NeedsYouInbox from "$lib/components/code/NeedsYouInbox.svelte";
 	import { codeReauth } from "$lib/stores/codeReauth.svelte";
@@ -435,14 +436,15 @@
 			) ?? -1) !== -1
 	);
 
-	// The first word of the user's display name, for the greeting. A name with no
-	// space and a dot, underscore or @ is a username or an address, not a name:
-	// greeting "ada.lovelace" would read worse than not greeting at all.
-	const firstName = $derived.by(() => {
-		const full = (page.data as { user?: { name?: string } | null }).user?.name?.trim() ?? "";
-		const first = full.split(/\s+/)[0] ?? "";
-		return /[@._]/.test(first) ? "" : first;
-	});
+	// The starter pills sit above the composer of an empty chat (an administrator's switch,
+	// off by default) and go once the conversation starts.
+	const showStarters = $derived(
+		(page.data as { starterSuggestionsEnabled?: boolean }).starterSuggestionsEnabled === true &&
+			messages.length === 0 &&
+			!pending &&
+			!loading &&
+			!isReadOnly
+	);
 
 	// A starter chip on the empty chat: a complete question is sent, a beginning
 	// ("Help me plan ") goes into the composer, which takes the focus.
@@ -855,10 +857,6 @@
 			<ChatIntroduction
 				docked
 				{currentModel}
-				{firstName}
-				showStarters={(page.data as { starterSuggestionsEnabled?: boolean })
-					.starterSuggestionsEnabled === true}
-				onstarter={pickStarter}
 				onmessage={(content) => {
 					onmessage?.(content);
 				}}
@@ -870,6 +868,9 @@
 			{/if}
 		{/snippet}
 		{#snippet composer()}
+			{#if showStarters}
+				<ChatStarters onstarter={pickStarter} />
+			{/if}
 			<ComposerFileChips bind:files hidden={loading} />
 
 			<div class="w-full">
