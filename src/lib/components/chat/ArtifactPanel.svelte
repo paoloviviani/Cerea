@@ -986,6 +986,7 @@
 	// the pane. One editing session = one `user` version; the assistant's turn closes it and the
 	// editor reopens on the result (`ArtifactEditor`).
 	let editing = $state(false);
+	let editorRef = $state<ReturnType<typeof ArtifactEditor>>();
 	let editorSession = $state(0);
 	let canEdit = $derived(
 		canPersistFiles &&
@@ -1142,6 +1143,30 @@
 
 <svelte:window onmessage={onWindowMessage} />
 
+<!-- Cancel and Done sit in the header's action row, left, so editing costs one row, not two. -->
+{#snippet editButtons()}
+	{@const ui = editorRef?.controls()}
+	{#if editing && editorRef && !ui?.busy}
+		<button
+			type="button"
+			class="btn rounded-md px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+			data-testid="artifact-editor-cancel"
+			onclick={() => editorRef?.cancel()}
+		>
+			{m["chat.panel.edit.cancel"]()}
+		</button>
+		<button
+			type="button"
+			class="btn rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300"
+			data-testid="artifact-editor-done"
+			disabled={!ui?.canFinish}
+			onclick={() => void editorRef?.done()}
+		>
+			{m["chat.panel.edit.done"]()}
+		</button>
+	{/if}
+{/snippet}
+
 {#snippet panelContent(resizing: boolean)}
 	<!-- header (z-10 so button tooltips aren't painted over by the body) -->
 	<header
@@ -1197,6 +1222,9 @@
 					</span>
 				{/if}
 			{/if}
+			{#if !isDesktop.current}
+				<div class="flex items-center gap-1">{@render editButtons()}</div>
+			{/if}
 		</div>
 
 		{#if !fileVersion && !nativeDoc}
@@ -1220,6 +1248,9 @@
 		{/if}
 
 		<div class="flex flex-none items-center gap-0.5 text-gray-500 dark:text-gray-400">
+			{#if isDesktop.current}
+				<div class="mr-1 flex items-center gap-1">{@render editButtons()}</div>
+			{/if}
 			{#if canEdit && !editing}
 				<button
 					type="button"
@@ -1340,6 +1371,7 @@
 			{#if previewedKind === "markdown" && previewedContent !== undefined && editing && version && conversationId}
 				{#key editorSession}
 					<ArtifactEditor
+						bind:this={editorRef}
 						{conversationId}
 						identifier={version.identifier}
 						messageId={version.messageId}

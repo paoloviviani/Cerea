@@ -89,7 +89,13 @@ def test_hard_breaks_keep_the_line_break() -> None:
     assert runs("a  \nb")[0]["text"] == "a\nb"
     assert runs("a\\\nb")[0]["text"] == "a\nb"
     assert runs("a<br>b")[0]["text"] == "a\nb"
-    assert runs("a\nb")[0]["text"] == "a b"
+    # A single newline is a line break too (the chat's reading view and the editor show it so).
+    assert runs("a\nb")[0]["text"] == "a\nb"
+    memo = runs("**To:** Team\n**From:** Alex\nDate: x")
+    assert "".join(r["text"] for r in memo) == "To: Team\nFrom: Alex\nDate: x"
+    # ...also in a quote, and a blank line still ends the paragraph.
+    assert markdown_blocks("> a\n> b")[1][0]["text"] == "a\nb"
+    assert [b["text"] for b in markdown_blocks("a\nb\n\nc")[1]] == ["a\nb", "c"]
 
 
 @pytest.mark.parametrize(

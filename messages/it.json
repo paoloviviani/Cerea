@@ -4570,6 +4570,7 @@
 	"chat.panel.edit.image": "Immagine",
 	"chat.panel.edit.math": "Formula",
 	"chat.panel.edit.toolbar": "Formattazione",
+	"chat.panel.edit.more": "Altra formattazione",
 	"chat.panel.edit.image_failed": "Non è stato possibile aggiungere l'immagine.",
 	"chat.panel.edit.image_too_large": "Questa immagine è troppo grande. Le immagini possono arrivare a {size} MB.",
 	"chat.panel.edit.image_unsupported": "Qui si possono aggiungere solo immagini.",

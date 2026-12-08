@@ -330,7 +330,8 @@ const MAX_HIGHLIGHTED_BLOCKS = 100;
 const escapeText = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function printMarked(): Marked {
-	const marked = new Marked({ async: false, gfm: true });
+	// `breaks`: a single newline is a line break, as in the chat's reading view and the editor.
+	const marked = new Marked({ async: false, gfm: true, breaks: true });
 	let formulas = 0;
 	let highlighted = 0;
 	const counted = <T extends typeof katexBlockExtension>(ext: T): T => ({

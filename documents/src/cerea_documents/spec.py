@@ -1038,11 +1038,12 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
         if para:
             out = ""
             for k, s in enumerate(para):
-                hard = s.endswith(("  ", "\\"))
                 piece = s.strip()
                 if s.endswith("\\"):
                     piece = piece[:-1].rstrip()
-                out += piece + ("" if k == len(para) - 1 else "\n" if hard else " ")
+                # A single newline is a line break, as in the chat's Markdown and the editor (a hard break
+                # is the same thing here), not a space: the document reads the same everywhere.
+                out += piece + ("" if k == len(para) - 1 else "\n")
             paragraph_blocks(out)
             para.clear()
 
@@ -1102,7 +1103,7 @@ def markdown_blocks(text: str) -> tuple[dict[str, Any], list[dict[str, Any]], li
             while i < len(lines) and lines[i].strip().startswith(">"):
                 quote.append(lines[i].strip().lstrip(">").strip())
                 i += 1
-            blocks.append({"type": "quote", **_text_fields(" ".join(q for q in quote if q), notes)})
+            blocks.append({"type": "quote", **_text_fields("\n".join(q for q in quote if q), notes)})
             continue
         elif _ROW.match(ln) and i + 1 < len(lines) and _SEP.match(lines[i + 1]) and "-" in lines[i + 1]:
             flush()

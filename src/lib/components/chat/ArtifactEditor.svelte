@@ -62,6 +62,25 @@
 	let baseline = "";
 	let destroyed = false;
 	// Every decision asks the document itself (the editor reports changes only after a short pause).
+	const message = $derived(
+		note === "conflict"
+			? m["chat.panel.edit.version_conflict"]()
+			: note === "too_large"
+				? m["chat.panel.edit.image_too_large"]({ size: 30 })
+				: note === "unsupported"
+					? m["chat.panel.edit.image_unsupported"]()
+					: note === "failed"
+						? m["chat.panel.edit.image_failed"]()
+						: note === "save-failed"
+							? m["chat.panel.edit.failed"]()
+							: status === "loading"
+								? m["chat.panel.edit.loading"]()
+								: status === "failed"
+									? m["chat.panel.edit.load_failed"]()
+									: saving
+										? m["chat.panel.edit.saving"]()
+										: ""
+	);
 	const isDirty = () => !!editor && editor.getMarkdown() !== baseline;
 	let beatTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -99,6 +118,7 @@
 	function labels() {
 		return {
 			toolbar: m["chat.panel.edit.toolbar"](),
+			more: m["chat.panel.edit.more"](),
 			imageUpload: m["chat.panel.edit.image_upload"](),
 			imagePlaceholder: m["chat.panel.edit.image_placeholder"](),
 			imageCaption: m["chat.panel.edit.image_caption"](),
@@ -213,7 +233,7 @@
 		return body.edit;
 	}
 
-	async function done() {
+	export async function done() {
 		if (saving || locked) return;
 		saving = true;
 		note = null;
@@ -236,9 +256,17 @@
 		onclose();
 	}
 
-	function cancel() {
+	/** Cancel and Done live in the pane's header (one row with Copy, Download and Export). */
+	export function cancel() {
 		if (isDirty() && !locked) askDiscard = true;
 		else void finish();
+	}
+	/** What the header's buttons need to know. */
+	export function controls() {
+		return {
+			canFinish: status === "ready" && !saving,
+			busy: locked || reopening || askDiscard,
+		};
 	}
 
 	// Back to the document when the assistant has finished and the answer is in. The turn ran in
@@ -282,73 +310,51 @@
 	data-testid="artifact-editor"
 	data-state={locked ? "locked" : status}
 >
-	<div
-		class="flex flex-none items-center gap-2 border-b border-gray-100 px-3 py-1.5 dark:border-gray-800"
-	>
-		{#if reopening}
-			<p class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300" role="status">
-				{m["chat.panel.edit.updating"]()}
-			</p>
-		{:else if locked}
-			<p
-				class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300"
-				data-testid="artifact-editor-locked"
-				role="status"
-			>
-				{m["chat.panel.edit.locked"]()}
-			</p>
-		{:else if askDiscard}
-			<p class="min-w-0 flex-1 text-xs text-gray-700 dark:text-gray-200">
-				{m["chat.panel.edit.discard"]()}
-			</p>
-			<button
-				type="button"
-				class="btn rounded-md px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-				onclick={() => (askDiscard = false)}
-			>
-				{m["chat.panel.edit.keep_editing"]()}
-			</button>
-			<button
-				type="button"
-				class="btn rounded-md px-2 py-1 text-xs text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-800"
-				data-testid="artifact-editor-discard"
-				onclick={() => void finish()}
-			>
-				{m["chat.panel.edit.discard_yes"]()}
-			</button>
-		{:else}
-			<p
-				class="min-w-0 flex-1 text-xs leading-tight text-gray-500 dark:text-gray-400"
-				role="status"
-			>
-				{#if note === "conflict"}{m["chat.panel.edit.version_conflict"]()}
-				{:else if note === "too_large"}{m["chat.panel.edit.image_too_large"]({ size: 30 })}
-				{:else if note === "unsupported"}{m["chat.panel.edit.image_unsupported"]()}
-				{:else if note === "failed"}{m["chat.panel.edit.image_failed"]()}
-				{:else if note === "save-failed"}{m["chat.panel.edit.failed"]()}
-				{:else if status === "loading"}{m["chat.panel.edit.loading"]()}
-				{:else if status === "failed"}{m["chat.panel.edit.load_failed"]()}
-				{:else if saving}{m["chat.panel.edit.saving"]()}{/if}
-			</p>
-			<button
-				type="button"
-				class="btn rounded-md px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-				data-testid="artifact-editor-cancel"
-				onclick={cancel}
-			>
-				{m["chat.panel.edit.cancel"]()}
-			</button>
-			<button
-				type="button"
-				class="btn rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300"
-				data-testid="artifact-editor-done"
-				disabled={status !== "ready" || saving}
-				onclick={() => void done()}
-			>
-				{m["chat.panel.edit.done"]()}
-			</button>
-		{/if}
-	</div>
+	{#if reopening || locked || askDiscard || message}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-gray-100 px-3 py-1.5 dark:border-gray-800"
+		>
+			{#if reopening}
+				<p class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300" role="status">
+					{m["chat.panel.edit.updating"]()}
+				</p>
+			{:else if locked}
+				<p
+					class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300"
+					data-testid="artifact-editor-locked"
+					role="status"
+				>
+					{m["chat.panel.edit.locked"]()}
+				</p>
+			{:else if askDiscard}
+				<p class="min-w-0 flex-1 text-xs text-gray-700 dark:text-gray-200">
+					{m["chat.panel.edit.discard"]()}
+				</p>
+				<button
+					type="button"
+					class="btn rounded-md px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+					onclick={() => (askDiscard = false)}
+				>
+					{m["chat.panel.edit.keep_editing"]()}
+				</button>
+				<button
+					type="button"
+					class="btn rounded-md px-2 py-1 text-xs text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-800"
+					data-testid="artifact-editor-discard"
+					onclick={() => void finish()}
+				>
+					{m["chat.panel.edit.discard_yes"]()}
+				</button>
+			{:else}
+				<p
+					class="min-w-0 flex-1 text-xs leading-tight text-gray-500 dark:text-gray-400"
+					role="status"
+				>
+					{message}
+				</p>
+			{/if}
+		</div>
+	{/if}
 	<div class="cerea-md-scroll relative min-h-0 flex-1 overflow-y-auto">
 		{#if status === "loading"}
 			<div class="absolute inset-0 flex items-center justify-center text-gray-400">
