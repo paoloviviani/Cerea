@@ -385,7 +385,7 @@
 		void load();
 	}
 
-	const canEdit = $derived(current !== null && (current.owned || current.role === "editor"));
+	const canEdit = $derived(current !== null && current.owned);
 	// Built with another embedding model or passage prefix than the deployment
 	// uses now: the server applies the admin screen's rule.
 	const olderModel = $derived(current?.stale === true);
@@ -616,7 +616,6 @@
 				...(shareKind === "user"
 					? { principal_email: shareWith.trim() }
 					: { group_name: shareWith.trim() }),
-				role: "viewer",
 			});
 			shareWith = "";
 			notice = m["knowledge.manager.shared_notice"]();

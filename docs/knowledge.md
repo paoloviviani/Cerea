@@ -30,7 +30,8 @@ that is not text fails its own document with the same reason.
   In a **chat**, a scan is also handled by the model: see [Attachments](chat.md#attachments).
 - A file that **cannot be read** says why, in the same words to you and to the assistant: no reader is configured for that format, the reader refused the file (and what it said), the reader could not be reached, or the file holds no text. Only a PDF with no text layer is called a scan.
 - Your bases are **yours to own and to share**. Sharing a base lets somebody
-  read it; only you can change it.
+  read and search it; **only you can change it** (add or remove documents,
+  re-read, retry, reindex, share, delete). There is no "editor" role.
 - **You choose the embedding model for each base.** A new base follows the
   administrator's default, shown as "Default (name)". The selector lists the
   embedding models you can use; with only one it is plain text. On an existing
@@ -86,7 +87,9 @@ off for you in Resources → Connectors.
 
 **Knowledge bases can be attached or detached at any time**, not only when the
 project is created: search the list under **Knowledge bases** and press
-**Attach**. To make a base, use the link to the Resources page's Knowledge tab.
+**Attach**. Only the project's owner attaches one, and only a base the owner can
+read: a base that is somebody else's and not shared with the owner is refused.
+To make a base, use the link to the Resources page's Knowledge tab.
 
 **Deleting a project deletes its chats** (the ones you started, with everything
 a deleted chat leaves behind), its notes, its context documents and its
@@ -238,7 +241,7 @@ built-in extractor's engines and any remote OCR model alike.
 - **Re-read with…** on a file document in a base reads the stored original again
   with a reader you pick, then re-embeds that document. It runs in the
   background like any indexing, with the same document states and errors.
-  Owners and editors only; not offered for pasted text or plain-text files,
+  Owner only; not offered for pasted text or plain-text files,
   which are never extracted. A base being reindexed, or a document still being
   indexed, answers 409.
 - **Past chats** are text and are never extracted, so they have no reader

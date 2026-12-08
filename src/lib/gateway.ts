@@ -121,7 +121,7 @@ export interface KnowledgeDocument {
 export interface Share {
 	principal_kind: "user" | "group";
 	principal_id: string;
-	role: "viewer" | "editor";
+	role: "viewer";
 	email: string | null;
 	created_at: number;
 }

@@ -732,6 +732,33 @@ export async function parseAttachedKnowledgeBaseIds(
 }
 
 /**
+ * Linking user-owned knowledge bases to a project checks that the person
+ * linking, the project's owner, can read each of them (ADR 0137), as the
+ * composer's attach does: an id that names nothing, or somebody else's
+ * unshared base, is a 400 now rather than a silent gap at every later turn.
+ * Retrieval still re-checks the *reader* on every turn, so a share revoked
+ * after linking degrades exactly as before.
+ *
+ * `already` are the ids the project holds, which are not re-checked: saving
+ * an unrelated change must not fail because an old link lost its share.
+ */
+export async function assertOwnerCanReadLinks(
+	ids: string[],
+	locals: App.Locals,
+	already: string[] = []
+): Promise<void> {
+	const fresh = ids.filter((id) => !already.includes(id));
+	if (fresh.length === 0) return;
+	if (!knowledgeEnabled()) error(404, "Knowledge bases are not turned on here.");
+	if (!locals.user) error(401, "Knowledge bases need a signed-in account.");
+	try {
+		await reachableStores(fresh, await callerFrom(locals));
+	} catch {
+		error(400, "One of those knowledge bases is not available to you.");
+	}
+}
+
+/**
  * A conversation's attached bases as `{id, name}` pairs, in stored order,
  * for the composer's removable chips.
  *

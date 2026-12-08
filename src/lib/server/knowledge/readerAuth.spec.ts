@@ -37,7 +37,6 @@ const caller = (userId: ObjectId, email: string | null = null) => ({
 
 const owner = new ObjectId();
 const ownerCaller = caller(owner, "owner@example.org");
-const editor = caller(new ObjectId(), "ed@example.org");
 const viewer = caller(new ObjectId(), "view@example.org");
 const stranger = caller(new ObjectId(), "nobody@example.org");
 
@@ -52,10 +51,7 @@ async function seed(documentStatus = "ready") {
 		dimensions: null,
 		chunkChars: 1200,
 		chunkOverlap: 150,
-		shares: [
-			{ kind: "user", principal: "ed@example.org", role: "editor" },
-			{ kind: "user", principal: "view@example.org", role: "viewer" },
-		],
+		shares: [{ kind: "user", principal: "view@example.org", role: "viewer" }],
 		createdAt: now,
 		updatedAt: now,
 	} as never);
@@ -115,7 +111,7 @@ afterAll(async () => {
 });
 
 describe("updateStoreReader", () => {
-	it('is allowed to the owner and an editor, and "" returns to the default', async () => {
+	it('is allowed to the owner, and "" returns to the default', async () => {
 		const { storeId } = await seed();
 		expect((await svc.updateStoreReader(storeId, ownerCaller, "t", "docling")).reader_model).toBe(
 			"docling"
@@ -123,20 +119,20 @@ describe("updateStoreReader", () => {
 		expect(
 			(await collections.vectorStores.findOne({ _id: new ObjectId(storeId) }))?.readerLocal
 		).toBe(true);
-		expect((await svc.updateStoreReader(storeId, editor, "t", "mistral-ocr")).reader_model).toBe(
-			"mistral-ocr"
-		);
-		expect((await svc.updateStoreReader(storeId, editor, "t", "")).reader_model).toBeNull();
+		expect(
+			(await svc.updateStoreReader(storeId, ownerCaller, "t", "mistral-ocr")).reader_model
+		).toBe("mistral-ocr");
+		expect((await svc.updateStoreReader(storeId, ownerCaller, "t", "")).reader_model).toBeNull();
 		const row = await collections.vectorStores.findOne({ _id: new ObjectId(storeId) });
 		expect(row?.readerModel).toBeUndefined();
 	});
 
-	// A viewer share does not reach a base for editing at all, so a viewer gets
-	// the same 404 as a stranger (`reachableStore`; retry.spec pins it too).
-	it("refuses a viewer and a stranger with 404, changing nothing", async () => {
+	// A reader through a share is told only the owner changes a base (403); a
+	// stranger gets the 404 of a base that does not exist (`reachableStore`).
+	it("refuses a viewer (403) and a stranger (404), changing nothing", async () => {
 		const { storeId } = await seed();
 		await expect(svc.updateStoreReader(storeId, viewer, "t", "docling")).rejects.toMatchObject({
-			status: 404,
+			status: 403,
 		});
 		await expect(svc.updateStoreReader(storeId, stranger, "t", "docling")).rejects.toMatchObject({
 			status: 404,
@@ -163,9 +159,15 @@ describe("updateStoreReader", () => {
 });
 
 describe("rereadDocument, up to the queue", () => {
-	it("queues for the owner and an editor, claiming the document", async () => {
+	it("queues for the owner, claiming the document", async () => {
 		const { storeId, documentId } = await seed();
-		const shown = await svc.rereadDocument(storeId, documentId.toString(), editor, "t", "docling");
+		const shown = await svc.rereadDocument(
+			storeId,
+			documentId.toString(),
+			ownerCaller,
+			"t",
+			"docling"
+		);
 		expect(shown.status).toBe("pending");
 		expect(queued).toHaveLength(1);
 		expect(queued[0][3]).toEqual({ reread: true, reader: "docling", readerLocal: true });
@@ -186,11 +188,11 @@ describe("rereadDocument, up to the queue", () => {
 		expect(queued[1][3]).toEqual({ reread: true, reader: null, readerLocal: undefined });
 	});
 
-	it("refuses a viewer and a stranger with 404, queueing nothing", async () => {
+	it("refuses a viewer (403) and a stranger (404), queueing nothing", async () => {
 		const { storeId, documentId } = await seed();
 		await expect(
 			svc.rereadDocument(storeId, documentId.toString(), viewer, "t", "docling")
-		).rejects.toMatchObject({ status: 404 });
+		).rejects.toMatchObject({ status: 403 });
 		await expect(
 			svc.rereadDocument(storeId, documentId.toString(), stranger, "t", "docling")
 		).rejects.toMatchObject({ status: 404 });

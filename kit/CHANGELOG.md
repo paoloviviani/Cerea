@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Knowledge bases: only the owner changes one; linking a base to a project checks you can read it (#559).** The unfinished "editor" share role is gone: a share lets somebody read and search a base, and only its owner adds or removes documents, re-reads, retries, reindexes, shares or deletes it (nothing in the interface could create an editor, so no one loses anything they had). A share stored with the editor role is turned into a read share on the first start (a one-off migration, safe to run again). A reader who tries to change a base is now told so ("only its owner can change it") instead of "No such knowledge base". Attaching a knowledge base to a project, on create or later, now refuses a base the project's owner cannot read, as the composer's attach already did; links a project already holds are not re-checked. No action needed on update.
 - **New chat screen: no line under the greeting, the starter pills sit above the composer (#555).** The line "What can I help you with today?" is gone; the logo and the greeting stay centred in the empty space. Where the starter pills are switched on (Administration, Assistant), they now sit just above the message box, as wide as it: centred, wrapping to a second row on a phone. They go once the conversation starts, and still follow the interface language. No action needed on update.
 
 ## v0.79.0 — 2026-12-08

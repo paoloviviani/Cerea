@@ -62,7 +62,12 @@ export interface VectorStoreShare {
 	kind: "user" | "group";
 	/** The email, or the group name, exactly as it was shared. */
 	principal: string;
-	role: "viewer" | "editor";
+	/**
+	 * Always `viewer`: a share lets somebody read and search a base, and only
+	 * its owner changes it (ADR 0137 removed the unfinished `editor` role;
+	 * stored editor shares were migrated to viewer).
+	 */
+	role: "viewer";
 }
 
 /**

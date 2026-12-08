@@ -11,9 +11,9 @@ const owner: Caller = {
 	groups: [],
 	isAdmin: false,
 };
-const editor: Caller = {
+const sharedReader: Caller = {
 	userId: new ObjectId(),
-	email: "editor@example.org",
+	email: "shared@example.org",
 	groups: [],
 	isAdmin: false,
 };
@@ -37,7 +37,7 @@ beforeEach(async () => {
 		dimensions: null,
 		chunkChars: 1200,
 		chunkOverlap: 150,
-		shares: [{ kind: "user", principal: editor.email ?? "", role: "editor" }],
+		shares: [{ kind: "user", principal: sharedReader.email ?? "", role: "viewer" }],
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	});
@@ -62,8 +62,8 @@ describe("reindexTarget", () => {
 		expect((await reindexTarget(storeId.toString(), owner))._id.equals(storeId)).toBe(true);
 	});
 
-	it("keeps the owner-only rule for users, editors included", async () => {
-		expect(await status(reindexTarget(storeId.toString(), editor))).toBe(403);
+	it("keeps the owner-only rule for users, readers with a share included", async () => {
+		expect(await status(reindexTarget(storeId.toString(), sharedReader))).toBe(403);
 		expect(await status(reindexTarget(storeId.toString(), admin))).toBe(404);
 	});
 
