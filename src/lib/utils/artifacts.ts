@@ -304,7 +304,7 @@ export function applyArtifactUpdate(base: string, pairs: ArtifactUpdatePair[]): 
 	return { content, applied, failed };
 }
 
-export type ArtifactOpLabel = "create" | "rewrite" | "update";
+export type ArtifactOpLabel = "create" | "rewrite" | "update" | "edit";
 
 export interface ArtifactVersion {
 	identifier: string;
@@ -321,6 +321,10 @@ export interface ArtifactVersion {
 	messageId: Message["id"];
 	/** For updates: number of find/replace pairs that did not match */
 	failedPairs?: number;
+	/** Who made it: absent is the assistant. A `user` version is a hand edit in the editor. */
+	author?: "assistant" | "user";
+	/** A user version saved because the assistant's turn was about to touch the artifact. */
+	beforeAssistant?: true;
 	/** `artifactVersionKey` of the operation that made it: how a deleted version is named. */
 	opKey?: string;
 	/**
@@ -382,7 +386,11 @@ function ownVersion(
 	const latest = artifact.versions.at(-1);
 	if (!latest) return undefined;
 	const write = versionWriteFor(
-		{ turnId: latest.messageId, oneVersionPerTurn: followsOneVersionPerTurn(message) },
+		{
+			turnId: latest.messageId,
+			author: latest.author,
+			oneVersionPerTurn: followsOneVersionPerTurn(message),
+		},
 		{ turnId: message.id }
 	);
 	return write === "update-in-turn" ? latest : undefined;
@@ -399,6 +407,46 @@ function normalizeIdentifier(id: string): string {
 	return id.trim().toLowerCase();
 }
 
+/** The key under which a user version is named (it cannot be deleted by "Delete older versions" yet). */
+export function artifactEditKey(messageId: Message["id"], editId: string): string {
+	return `${messageId}:edit:${editId}`;
+}
+
+/**
+ * The versions the user made by hand after this answer: each is a new version of the artifact,
+ * built on the latest one's type and title. An edit of an artifact that does not exist (yet) is
+ * ignored; the same edit id is never applied twice.
+ */
+function applyArtifactEdits(
+	artifacts: Map<string, Artifact>,
+	message: Partial<Pick<Message, "artifactEdits">> & Pick<Message, "id">,
+	pruned?: ReadonlySet<string>
+): void {
+	for (const edit of message.artifactEdits ?? []) {
+		const artifact = artifacts.get(edit.identifier);
+		const base = artifact?.versions.at(-1);
+		if (!artifact || !base) continue;
+		const key = artifactEditKey(message.id, edit.id);
+		if (artifact.versions.some((v) => v.opKey === key)) continue;
+		artifact.versions.push({
+			identifier: artifact.identifier,
+			type: base.type,
+			title: base.title,
+			language: base.language,
+			content: edit.content,
+			complete: true,
+			op: "edit",
+			version: artifact.versions.length + 1,
+			messageId: message.id,
+			author: "user",
+			...(edit.beforeAssistant ? { beforeAssistant: true as const } : {}),
+			opKey: key,
+			opKeys: [key],
+			...(pruned?.has(key) ? { deleted: true as const } : {}),
+		});
+	}
+}
+
 /**
  * Walk the active conversation path and fold artifact operations into
  * versioned artifacts. Updates apply onto the latest version of the same
@@ -410,7 +458,10 @@ function normalizeIdentifier(id: string): string {
  * version is final and flagged `interrupted` instead of spinning forever.
  */
 export function collectArtifacts(
-	messages: Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>,
+	messages: Array<
+		Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn"> &
+			Partial<Pick<Message, "artifactEdits">>
+	>,
 	liveMessageId?: Message["id"],
 	/** Keys of versions the owner deleted: they are still applied (later updates build on them) but flagged. */
 	pruned?: ReadonlySet<string>
@@ -420,7 +471,11 @@ export function collectArtifacts(
 	let streaming: ArtifactCardRef | undefined;
 
 	for (const message of messages) {
-		if (message.from !== "assistant" || !message.content.includes("<artifact")) continue;
+		if (message.from !== "assistant") continue;
+		if (!message.content.includes("<artifact")) {
+			applyArtifactEdits(artifacts, message, pruned);
+			continue;
+		}
 
 		// Drop think reasoning before parsing: models rehearse artifact tags in
 		// there, which must not become phantom versions. Mirrors ChatMessage,
@@ -550,6 +605,7 @@ export function collectArtifacts(
 				streaming = { identifier: artifact.identifier, version: version.version };
 			}
 		}
+		applyArtifactEdits(artifacts, message, pruned);
 	}
 
 	return { artifacts, byMessageOp, streaming };

@@ -42,6 +42,7 @@ import type { MigrationResult } from "$lib/types/MigrationResult";
 import type { ErasureRecord } from "$lib/types/Erasure";
 import type { Semaphore } from "$lib/types/Semaphore";
 import type { CodeExecutionOutput } from "$lib/types/CodeExecutionOutput";
+import type { ArtifactEditorRecord } from "$lib/types/ArtifactEditor";
 import type { LiveDocument } from "$lib/types/LiveDocument";
 import type { CodeRunFiles } from "$lib/types/CodeRunFiles";
 import type { WebFetchCacheEntry } from "$lib/types/WebFetchCache";
@@ -366,6 +367,9 @@ export class Database {
 		const codeRunFiles = db.collection<CodeRunFiles>("codeRunFiles");
 		// The working copy of each editable Office file (ADR 0135); versions stay in `codeExecutionOutputs`.
 		const liveDocuments = db.collection<LiveDocument>("liveDocuments");
+		// Editors open on a text document of a conversation, and the assistant's turn lock on them
+		// (native documents; `server/artifactEdits`). Rows expire by themselves (TTL on `beatAt`).
+		const artifactEditors = db.collection<ArtifactEditorRecord>("artifactEditors");
 		// Text web_fetch extracted, per conversation (see WebFetchCache.ts).
 		const webFetchCache = db.collection<WebFetchCacheEntry>("webFetchCache");
 
@@ -432,6 +436,7 @@ export class Database {
 			codeExecutionOutputs,
 			codeRunFiles,
 			liveDocuments,
+			artifactEditors,
 			webFetchCache,
 			migrationResults,
 			semaphores,
@@ -496,6 +501,7 @@ export class Database {
 			codeExecutionOutputs,
 			codeRunFiles,
 			liveDocuments,
+			artifactEditors,
 			webFetchCache,
 			blobStore,
 			erasures,
@@ -1109,6 +1115,16 @@ export class Database {
 		liveDocuments
 			.createIndex({ updatedAt: 1 })
 			.catch((e) => logger.error(e, "Error creating index for liveDocuments by updatedAt"));
+
+		artifactEditors
+			.createIndex({ conversationId: 1, identifier: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for artifactEditors"));
+		artifactEditors
+			.createIndex({ "editors.key": 1 })
+			.catch((e) => logger.error(e, "Error creating index for artifactEditors by key"));
+		artifactEditors
+			.createIndex({ beatAt: 1 }, { expireAfterSeconds: 24 * 3600 })
+			.catch((e) => logger.error(e, "Error creating index for artifactEditors expiry"));
 
 		// One record per distinct output of a run, and the loader's lookup.
 		codeRunFiles

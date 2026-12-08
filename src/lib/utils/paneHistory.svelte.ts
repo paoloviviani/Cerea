@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import { pushState } from "$app/navigation";
+import { pushState, replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import { tick, untrack } from "svelte";
 import { sidePane } from "$lib/stores/sidePane.svelte";
@@ -37,6 +37,13 @@ export interface PaneHistoryAdapter {
 	push(step: number): void;
 	/** Move through the history by `delta` entries. */
 	go(delta: number): void;
+	/**
+	 * Put the page's state for the current entry back to `step`, when a reload of the page's data
+	 * dropped it and the entry itself is still ours. Without it such a drop reads as Back.
+	 */
+	restore?(step: number): void;
+	/** The pane step the browser's current history entry carries (0 when it is not one of ours). */
+	entryStep?(): number;
 }
 
 /** The pane step the current history entry carries (0 when it is not one of ours). */
@@ -52,6 +59,8 @@ const kitAdapter: PaneHistoryAdapter = {
 	go: (delta) => {
 		if (currentEntryStep() > 0) history.go(delta);
 	},
+	restore: (step) => replaceState("", { paneStep: step }),
+	entryStep: currentEntryStep,
 };
 
 export class PaneHistory {
@@ -189,6 +198,17 @@ export class PaneHistory {
 	/** The page's state now says the pane holds `step` entries. */
 	observe(step: number) {
 		if (this.broken || step === this.pushed) return;
+		// The data of the page was loaded again (an `invalidate`: the assistant's answer from another
+		// window, a file card made) and SvelteKit dropped the page's state, but the browser's entry is
+		// still the pane's: nobody pressed Back. Put the state back; the pane stays.
+		if (step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
+			try {
+				this.adapter.restore?.(this.pushed);
+			} catch {
+				// Nothing to restore into: the next change settles it.
+			}
+			return;
+		}
 		if (step > this.pushed) {
 			// Forward onto an entry of a pane that is no longer there (or one we
 			// lost count of): take its count and let the pane's want settle it.

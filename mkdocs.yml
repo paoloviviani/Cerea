@@ -121,6 +121,7 @@ nav:
   - Using Cerea:
       - Chat: chat.md
       - Artifacts: artifacts.md
+      - "Documents: writing and editing": documents.md
       - "Python in the browser": pyodide.md
       - Skills: skills.md
       - Notifications: notifications.md

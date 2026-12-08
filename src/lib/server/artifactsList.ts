@@ -131,6 +131,7 @@ async function fileItems(chats: Map<string, string>): Promise<ArtifactListItem[]
 }
 
 type ArtifactMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn"> & {
+	artifactEdits?: Message["artifactEdits"];
 	createdAt?: Date;
 };
 
@@ -184,6 +185,7 @@ async function artifactMessages(scope: ArtifactListScope) {
 								from: "$$m.from",
 								content: "$$m.content",
 								oneVersionPerTurn: "$$m.oneVersionPerTurn",
+								artifactEdits: "$$m.artifactEdits",
 								createdAt: "$$m.createdAt",
 							},
 						},
@@ -247,7 +249,11 @@ export async function latestArtifactFile(
 ): Promise<{ name: string; content: string } | undefined> {
 	const conversation = await collections.conversations.findOne(
 		{ _id: conversationId, ...owner } as never,
-		{ projection: { messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 } } }
+		{
+			projection: {
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, artifactEdits: 1 },
+			},
+		}
 	);
 	if (!conversation) return undefined;
 	const latest = collectArtifacts(conversation.messages).artifacts.get(identifier)?.versions.at(-1);

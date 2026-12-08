@@ -263,6 +263,22 @@ describe("SidePane on a phone", () => {
 		expect(pops).toEqual([]); // the browser already popped them; nothing more to pop
 	});
 
+	it("keeps the pane when the page's data is loaded again and its state is dropped (no Back)", async () => {
+		const restored: number[] = [];
+		paneHistory.useAdapter({
+			push: (step) => pushes.push(step),
+			go: (delta) => pops.push(delta),
+			restore: (step) => restored.push(step),
+			// The browser's own entry is still the pane's: an `invalidate` is not a Back.
+			entryStep: () => 1,
+		});
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		paneHistory.observe(0);
+		expect(sidePane.open).toBe(true);
+		expect(restored).toEqual([1]);
+	});
+
 	it("asks again when the unsaved-edits guard refuses the phone's Back, and keeps its entry", async () => {
 		mount({ title: "Files" });
 		await vi.waitFor(() => expect(pushes).toEqual([1]));

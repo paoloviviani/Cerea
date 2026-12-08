@@ -39,6 +39,13 @@ and are not modified.
   libvips source: https://github.com/libvips/libvips
   binary packaging: https://github.com/lovell/sharp-libvips
 
+Milkdown and Crepe (@milkdown/crepe 7.24.0 and the packages it depends on: @milkdown/*,
+prosemirror-*, vue and @vue/*, remark-*, micromark-*, mdast-*, unified, unist-*, and
+others), MIT, used unmodified as installed dependencies: the in-place document editor
+of the artifact pane, loaded only when a user presses Edit. KaTeX and CodeMirror, which
+it also uses, are MIT.
+  source: https://github.com/Milkdown/milkdown
+
 @duckduckgo/autoconsent (DuckDuckGo, Inc.), MPL-2.0, used unmodified as an
 installed dependency: its content script and rule set are injected as shipped
 into pages the web fetch renderer reads, to reject cookie-consent notices.

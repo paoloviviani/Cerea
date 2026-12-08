@@ -112,7 +112,12 @@ async function snapshotOf(
 ): Promise<{ snapshot: SharedSnapshot; artifactId: string; conversationTitle: string }> {
 	const conversation = await collections.conversations.findOne(
 		{ _id: conversationId, userId: ownerId },
-		{ projection: { title: 1, messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 } } }
+		{
+			projection: {
+				title: 1,
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, artifactEdits: 1 },
+			},
+		}
 	);
 	if (!conversation) throw new ShareError(404, "No such artifact.");
 
