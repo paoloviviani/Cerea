@@ -45,6 +45,18 @@ effect (the tabs stay), so the desktop layout is the tabs in the header row with
 nothing in view mode, which is already one header row. All are Euro-Office options, none is a paid-only one.
 `features.*`, `leftMenu` and `statusBar` were not needed.
 
+**The phone editor's own "desktop mode" (#544).** In v9.3.8 the mobile bundle (`documenteditor/mobile/dist/js/app.js`)
+shows a "desktop" button in its header whenever the device is not a phone (`!Device.phone`), so Text view in a desktop
+pane has it and it cannot be hidden: the documented `editorConfig.customization.mobile.disableForceDesktop` ("hide
+or show UI option") is read only by `api.js` (`correct_app_type`), where it makes the script ignore the sticky
+`localStorage["asc-force-editor-type"] = "desktop"` flag, not by the bundle, so the button stays. The button posts
+`onSwitchEditorType { type: "desktop", restart: true }`; with no `events.onSwitchEditorType` handler `api.js` stores
+that flag in the page's own storage and calls `window.location.reload()`. So the island defines the handler (the
+press becomes **Full**: switch state, reopen, no reload, no flag), sets `mobile.disableForceDesktop: true` for the
+phone editor (a stale flag cannot turn it into the desktop editor), and clears the stale flag on mount. Clicking
+the chosen view again reopens it. A phone never shows the button. Tried against a throwaway v9.3.8 container
+(screenshots in the PR).
+
 **Phone keyboard (the owner's report).** Cause: for `type: "mobile"` the editor's frame is `position: fixed`; inside
 our full-screen pane (#499) that is the whole window starting below the pane's header, so its bottom 96 px, and the
 round pencil that switches Word to editing, were off the screen (Playwright: "element is outside of the viewport").

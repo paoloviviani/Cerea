@@ -16,7 +16,9 @@ assistant still edits files as before). Administrators: [Setting up the Office e
   row with the toolbar behind them, no rulers and no side panel, for the most room in a narrow pane: tap a tab to
   open its tools. **Text view** opens the file in the editor server's reflowed reading view (the one a phone gets)
   inside the pane: easy to read, with its own pencil to start editing. The choice is remembered, per user, in this
-  browser, and **Full** goes back.
+  browser, and **Full** goes back. Text view has a small "desktop mode" button of the editor server's own (it
+  cannot be hidden); pressing it is the same as choosing **Full**, and **Text view** brings the reflowed view back.
+  Clicking the view that is already chosen reopens it, which restores it if the editor ever shows something else.
 - **Only your own chats.** The editor opens for files in chats you own. A link someone shared with you, or a
   chat you can only read, shows the preview.
 - **Your changes are saved as you type, and kept as a version** (see below). Nothing is lost if you close the

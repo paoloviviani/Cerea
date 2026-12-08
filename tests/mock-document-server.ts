@@ -106,6 +106,14 @@ const API_JS = `(function () {
 					});
 				},
 				save: function () { return post("/__editor/save", { key: key }); },
+				// The phone editor's own "desktop mode" button, as the real api.js handles it: the page's
+				// handler when it has one, else a sticky flag in localStorage and a reload of the page.
+				switchToDesktop: function () {
+					var data = { type: "desktop", restart: true };
+					if (events.onSwitchEditorType) return events.onSwitchEditorType({ data: data });
+					localStorage.setItem("asc-force-editor-type", "desktop");
+					window.location.reload();
+				},
 			};
 			this.destroyEditor = function () {
 				post("/__editor/close", { key: key });

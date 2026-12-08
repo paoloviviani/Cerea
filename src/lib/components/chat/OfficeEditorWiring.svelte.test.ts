@@ -228,6 +228,60 @@ describe("FileArtifactView with an Office editor connected", () => {
 		expect(sessions[0].body).toMatchObject({ mode: "view", mobile: false });
 	});
 
+	it("reopens in the view that is already chosen when it is clicked again (the way back)", async () => {
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		await screen.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(2);
+		expect(sessions[1].body).toMatchObject({ mobile: true });
+		// The editor put itself in another view: clicking Text view again reopens the text view.
+		await screen.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(3);
+		expect(sessions[2].body).toMatchObject({ mobile: true });
+		// Switching to Full and back to Text view always works.
+		await screen.getByTestId("office-editor-layout-full").click();
+		await expect.poll(() => sessions.length).toBe(4);
+		expect(sessions[3].body).toMatchObject({ mobile: false });
+		await screen.getByTestId("office-editor-layout-full").click();
+		await expect.poll(() => sessions.length).toBe(5);
+		expect(sessions[4].body).toMatchObject({ mobile: false });
+		await screen.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(6);
+		expect(sessions[5].body).toMatchObject({ mobile: true });
+	});
+
+	it("the text view's own desktop-mode button switches to Full instead of reloading the page", async () => {
+		localStorage.setItem("asc-force-editor-type", "desktop");
+		const screen = render(FileArtifactView, {
+			version: VERSION,
+			conversationId: "c1",
+			editable: true,
+			ownFile: true,
+		});
+		// A stale flag from an earlier press is cleared.
+		expect(localStorage.getItem("asc-force-editor-type")).toBeNull();
+		await screen.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(2);
+		const events = opened[1].config.events as {
+			onSwitchEditorType?: (e: { data: { type: string; restart: boolean } }) => void;
+		};
+		expect(events.onSwitchEditorType).toBeTypeOf("function");
+		events.onSwitchEditorType?.({ data: { type: "desktop", restart: true } });
+		await expect.poll(() => sessions.length).toBe(3);
+		expect(sessions[2].body).toMatchObject({ mobile: false });
+		await expect
+			.element(screen.getByTestId("office-editor-layout-full"))
+			.toHaveAttribute("aria-pressed", "true");
+		// And the way back is one click.
+		await screen.getByTestId("office-editor-layout-text").click();
+		await expect.poll(() => sessions.length).toBe(4);
+		expect(sessions[3].body).toMatchObject({ mobile: true });
+	});
+
 	it("keeps the phone editor as it is: no bar, its own reading view, asked to edit", async () => {
 		setPhone(true);
 		const screen = render(FileArtifactView, {

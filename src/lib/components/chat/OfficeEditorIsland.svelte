@@ -174,6 +174,7 @@
 					clearTimeout(readyTimer);
 					fail();
 				},
+				onSwitchEditorType,
 			},
 		});
 	}
@@ -350,16 +351,37 @@
 		void reopen();
 	}
 	function setLayout(layout: OfficeEditorPrefs["layout"]) {
-		if (prefs.layout === layout) return;
-		prefs = { ...prefs, layout };
-		saveOfficeEditorPrefs(userKey, prefs);
+		if (prefs.layout !== layout) {
+			prefs = { ...prefs, layout };
+			saveOfficeEditorPrefs(userKey, prefs);
+		}
 		// Both views read and edit, so the file reopens in the one asked for, in the mode it is in.
+		// Clicking the view that is already chosen reopens it too: it is the way back when the editor
+		// has put itself in another view (its own "desktop mode" button, a stale browser flag).
 		void reopen();
+	}
+
+	/**
+	 * The text view is the server's phone editor, which has a "desktop mode" button of its own that
+	 * cannot be hidden in v9.3.8. Without a handler for it the API script stores a sticky "desktop"
+	 * flag in this page's localStorage and reloads the whole page. With one, the press is the user
+	 * asking for the full editor: the switch says Full and the file reopens in it.
+	 */
+	function onSwitchEditorType(event: { data?: { type?: unknown } }) {
+		if (event?.data?.type !== "desktop" || onPhone || prefs.layout === "full") return;
+		setLayout("full");
 	}
 
 	onMount(() => {
 		onPhone = phone();
 		prefs = loadOfficeEditorPrefs(userKey);
+		// A flag the editor's own "desktop mode" left in an earlier version of this page would open the
+		// phone editor as the full one for good.
+		try {
+			localStorage.removeItem("asc-force-editor-type");
+		} catch {
+			// No storage: nothing to clear.
+		}
 		void open(sha256, messageId).catch(() => fail());
 		poll = setInterval(() => void checkStatus(), POLL_MS);
 	});
@@ -406,10 +428,7 @@
 
 {#snippet layoutChoice()}
 	<div
-		class="flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600 {textView ||
-		editing
-			? 'ml-auto'
-			: ''}"
+		class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
 		role="group"
 		aria-label={m["chat.file_view.editor_layout"]()}
 	>
