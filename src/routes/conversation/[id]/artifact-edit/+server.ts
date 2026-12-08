@@ -63,7 +63,6 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 			case "beat":
 				return json(await beat(conversationId, req.identifier, req.key));
 			case "save": {
-				await beat(conversationId, req.identifier, req.key);
 				const saved = await saveUserVersion(conversationId, {
 					identifier: req.identifier,
 					messageId: req.messageId,
