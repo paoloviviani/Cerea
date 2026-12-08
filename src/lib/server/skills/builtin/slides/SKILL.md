@@ -28,13 +28,32 @@ Follow the document rule in your instructions; never ask which. In short:
 
 ## The Markdown deck (the default)
 
-Slides separated by a line of `---`; `Note:` starts a slide's speaker notes; optional front matter (`title`,
+Slides separated by a line of `---`; `Note:` starts a slide's speaker notes; `|||` splits a slide in two columns; optional front matter (`title`,
 `theme`, `accent`, `font`, `logo`) first. See `references/example-markdown.md`.
 
 - **One idea per slide.** A `#` heading for the title slide, `##` for the others, then a few bullets, a short
-  paragraph, an image or one table. Keep to what also fits a PowerPoint slide: headings, bullets (one level of
-  nesting), images, a table, notes. That is exactly what the **PowerPoint** export carries over; raw HTML, columns
-  and fragments do not.
+  paragraph, an image, one table or two columns. Keep to what also fits a PowerPoint slide: headings, bullets (one
+  level of nesting), images, a table, two columns, notes. That is what the **PowerPoint** export carries over.
+- **Two columns** (a list beside a picture, a comparison): put a line of exactly `|||` between them, with a blank line before and after it. The `##` title
+  stays above; the text before the `|||` is the left column, the text after it (up to `Note:`) the right one. A
+  `###` heading at the top of a column is that column's heading. Only two columns; it is also a real two-column
+  slide in the PowerPoint file.
+
+  ```markdown
+  ## Before and after
+
+  - Slow to start
+  - Hard to share
+
+  |||
+
+  ![The new screen](data:image/png;base64,...)
+  ```
+
+- **Never write raw HTML in a Markdown deck** (`<div>`, `style=`, `<ul>`, `<img>`): the PowerPoint file cannot keep
+  it, and the user is warned that the slide will come out simpler. For columns use `|||`. If the user wants a
+  free-form designed slide, that is an HTML deck (only when they ask for one, below), or a `.pptx` made with
+  `doc_create` (the `powerpoint` skill).
 - **Images:** remote images are blocked; use a file from the conversation or a small `data:` URL.
 - **Code** fences with a language are highlighted; **math** is written `$x^2$` and `$$...$$`.
 - **Theme:** none unless asked; `theme: cerea` (or another name below) in the front matter, `accent:` for a colour.

@@ -175,6 +175,70 @@ test("a Markdown deck downloads as an editable PowerPoint file; an HTML deck has
 	await expect(panel.getByTestId("slides-pptx")).toHaveCount(0);
 });
 
+const COLUMNS_DECK = [
+	"# Columns",
+	"",
+	"---",
+	"",
+	"## Before and after",
+	"",
+	"- Reports took a day",
+	"- One copy per team",
+	"",
+	"|||",
+	"",
+	"- Reports take minutes",
+	"- One shared source",
+	"",
+	"---",
+	"",
+	"## Written in HTML",
+	"",
+	'<div style="display:flex"><ul><li>Left item</li></ul><p>Right text</p></div>',
+].join("\n");
+
+test("a two-column slide shows as columns and exports as Two Content; a slide written in HTML is named before the download", async ({
+	page,
+	request,
+	mockOpenAI,
+	db,
+	session,
+}) => {
+	await useModel(db, session, TOOL_MODEL);
+	await request.post(`http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control/reset`, { data: {} });
+	const panel = await makeArtifact(
+		page,
+		mockOpenAI,
+		{ identifier: "cols", type: "slides", title: "Columns", content: COLUMNS_DECK },
+		"make me a deck with two columns"
+	);
+	const frame = panel.frameLocator("iframe[title='Slides']");
+	await expect(frame.getByRole("heading", { name: "Columns", level: 1 })).toBeVisible({
+		timeout: 30_000,
+	});
+	await panel.getByRole("button", { name: "Next slide" }).click();
+	await expect(frame.locator(".cerea-cols .cerea-col")).toHaveCount(2);
+	await expect(frame.locator(".cerea-col").first().getByText("Reports took a day")).toBeVisible();
+	await expect(frame.locator(".cerea-col").last().getByText("One shared source")).toBeVisible();
+	await expect(frame.locator("section.present")).not.toContainText("|||");
+
+	// Slide 3 was written in HTML: the person is told which slide, and can still download
+	await panel.getByTestId("slides-pptx").click();
+	const warning = panel.getByTestId("slides-pptx-custom");
+	await expect(warning).toBeVisible();
+	await expect(warning).toContainText("Slide 3 has a custom layout");
+	await expect(warning).not.toContainText("Slide 2");
+	const download = page.waitForEvent("download");
+	await panel.getByTestId("slides-pptx-custom-go").click();
+	expect((await download).suggestedFilename()).toBe("Columns.pptx");
+	await expect(warning).toHaveCount(0);
+
+	const made = (await documentCalls(request)).find((c) => c.path === "/v1/create");
+	expect(made?.body).toContain('"layout":"two_content"');
+	expect(made?.body).toContain('"body_right"');
+	expect(made?.body).toContain("Right text");
+});
+
 test("a table downloads as an Excel workbook with a styled header, filter and frozen row", async ({
 	page,
 	request,

@@ -53,6 +53,8 @@
 	let markdownDeck = $state(false);
 	let pptxBusy = $state(false);
 	let pptxNote = $state<"failed" | { dropped: number } | null>(null);
+	/** Slides (1-based) the PowerPoint file will make simpler: the person is asked before the download */
+	let pptxCustom = $state<number[] | null>(null);
 	let pdfErrorKinds:
 		| Pick<typeof import("$lib/utils/slides/slidesPdf"), "isAbortError" | "PdfTooLargeError">
 		| undefined;
@@ -200,11 +202,25 @@
 	});
 
 	/** The deck as an editable PowerPoint file: each slide in a real layout, notes included. */
-	async function downloadPptx() {
+	async function downloadPptx(confirmed = false) {
 		if (pptxBusy) return;
 		pptxNote = null;
+		pptxCustom = null;
 		pptxBusy = true;
 		try {
+			if (!confirmed) {
+				const check = await fetch(`${base}/api/v2/slides/pptx`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ content, check: true }),
+				});
+				if (!check.ok) throw new Error(String(check.status));
+				const { custom } = (await check.json()) as { custom?: number[] };
+				if (custom && custom.length > 0) {
+					pptxCustom = custom;
+					return;
+				}
+			}
 			const res = await fetch(`${base}/api/v2/slides/pptx`, {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -397,6 +413,37 @@
 		{/if}
 	</div>
 
+	{#if pptxCustom}
+		<div
+			class="flex-none border-t border-gray-200 bg-white px-3 py-2 text-xs text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200"
+			role="status"
+			data-testid="slides-pptx-custom"
+		>
+			<p>
+				{pptxCustom.length === 1
+					? m["chat.slides.pptx_custom_one"]({ slides: pptxCustom[0] })
+					: m["chat.slides.pptx_custom_other"]({
+							count: pptxCustom.length,
+							slides: pptxCustom.join(", "),
+						})}
+			</p>
+			<p class="mt-0.5 text-gray-500 dark:text-gray-400">{m["chat.slides.pptx_custom_detail"]()}</p>
+			<div class="mt-1.5 flex gap-2">
+				<button
+					type="button"
+					class="rounded-md bg-gray-900 px-2.5 py-1 text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300"
+					data-testid="slides-pptx-custom-go"
+					onclick={() => downloadPptx(true)}>{m["chat.slides.pptx_custom_go"]()}</button
+				>
+				<button
+					type="button"
+					class="rounded-md px-2.5 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+					data-testid="slides-pptx-custom-cancel"
+					onclick={() => (pptxCustom = null)}>{m["chat.slides.pptx_custom_cancel"]()}</button
+				>
+			</div>
+		</div>
+	{/if}
 	{#if pptxNote}
 		<p
 			class="flex-none border-t border-gray-200 bg-white px-3 py-1 text-xs {pptxNote === 'failed'
@@ -546,7 +593,7 @@
 				aria-label={m["chat.slides.pptx"]()}
 				data-testid="slides-pptx"
 				disabled={pptxBusy || total === 0}
-				onclick={downloadPptx}
+				onclick={() => downloadPptx()}
 			>
 				{#if pptxBusy}<EosIconsLoading />{:else}<CarbonPresentationFile />{/if}
 			</button>
