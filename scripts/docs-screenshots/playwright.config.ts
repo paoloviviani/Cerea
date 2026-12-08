@@ -9,7 +9,7 @@ import base from "../../playwright.config.ts";
 export default defineConfig({
 	...base,
 	testDir: ".",
-	testMatch: /shots\.spec\.ts/,
+	testMatch: /(shots|office)\.spec\.ts/,
 	outputDir: "../../test-results/docs-screenshots",
 	timeout: 180_000,
 	// The base config's commands are relative to the repository root.

@@ -7,6 +7,9 @@ ask the assistant to change it, or both, one after the other.
 
 There is no Markdown to look at: the page you edit is the page you see.
 
+![A chat with a one-page update open for editing in the side pane: a toolbar, a table, a formula and a checklist](assets/screenshots/office-document-light.webp#only-light){ loading=lazy }
+![A chat with a one-page update open for editing in the side pane: a toolbar, a table, a formula and a checklist](assets/screenshots/office-document-dark.webp#only-dark){ loading=lazy }
+
 ## Editing it yourself
 
 In your own chat, press **Edit** at the top of the pane.
@@ -23,6 +26,8 @@ In your own chat, press **Edit** at the top of the pane.
 - The toolbar works with the keyboard too: Tab moves between its buttons, Enter or
   Space presses one, and Escape closes the headings list.
 
+![The / menu on an empty line, listing the blocks you can insert](assets/screenshots/office-document-slash.webp){ loading=lazy }
+
 ### Versions
 
 Everything you change in one session of editing is **one version**, labelled
@@ -37,6 +42,8 @@ so. When the assistant has finished, the editor opens again on the result, with 
 words in it. This works across windows: if you sent the message from your phone, the
 editor on your computer follows by itself, without a reload.
 
+![The assistant working on the document: the editor has gone to reading and says so](assets/screenshots/office-document-turns.webp){ loading=lazy }
+
 ### Pictures
 
 Insert a picture from the `/` menu or the toolbar, or paste or drop one into the text.
@@ -46,14 +53,41 @@ WebP. Only you, and people you share the chat with, can open them.
 
 ## Word and PDF
 
+![The Export menu: Download as Word, Download as PDF, Make a Word file in the chat](assets/screenshots/office-document-export.webp){ loading=lazy }
+
 The **Export** button in the pane's header offers **Download as Word**, **Download as
 PDF** and **Make a Word file in the chat**, which puts the Word file in the chat as a
 card, to open, download or ask the assistant about. Word needs the document service and
 a PDF that looks like the page needs the office profile (Gotenberg); without them the
 export says that this deployment cannot make the file.
 
+## Decks and tables
+
+A slide deck and a table the assistant makes are edited the same way, in the pane. A table is a
+grid you change cell by cell; a Markdown deck you present in the browser. Their export buttons
+are **PowerPoint** (an editable file, with the speaker notes) and **Excel** (a styled workbook),
+next to the PDF. See [Artifacts](artifacts.md#slides) and
+[Word, Excel, PowerPoint and PDF files](office.md#from-a-deck-or-a-table-in-the-chat).
+
+## Word files, and the Office editor
+
+A document stays in the chat until you want a Word file: **Make a Word file in the chat** (above)
+or ask the assistant for one. When you name Word, upload a file, need a template, tracked changes
+or formulas, the assistant makes a real Word, Excel or PowerPoint file instead, and with an
+[Office editor](office-editor.md) connected it opens for editing in the same pane. See
+[Word, Excel, PowerPoint and PDF files](office.md).
+
 ## For administrators
 
-Nothing to set up. The editor is part of the page and loads (about half a megabyte,
-once) only when someone presses **Edit**. It makes no request outside the chat.
-Developer notes: [Native documents](dev/native-documents.md).
+Native documents need nothing to set up: the editor is part of the page and loads (about half a
+megabyte, once) only when someone presses **Edit**. It makes no request outside the chat. What
+the exports need:
+
+| Export                                        | Needs                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Editing, versions, sharing                    | nothing                                                                                              |
+| Word, PowerPoint and Excel                    | the document service (`cerea-documents`, on with the chat in the kit)                                |
+| A PDF that looks like the page, a slides PDF  | Gotenberg (the `office` profile: on in `team` and `enterprise`, else `./configure --office-preview`) |
+| Word, Excel and PowerPoint files, edited here | an [Office editor](office-editor-setup.md) (opt-in)                                                  |
+
+Developer notes: [Native documents](https://github.com/paoloviviani/Cerea/blob/main/docs/dev/native-documents.md).

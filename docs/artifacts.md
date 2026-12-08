@@ -77,9 +77,14 @@ A document, a table or a deck you want to read, share or keep working on is made
 
 ### Tables
 
+![A table in the side pane, with Edit and Excel buttons](assets/screenshots/office-table.webp){ loading=lazy }
+
 A **table** artifact is a grid of data (CSV) you can sort, filter and, with **Edit**, change by hand: type in any cell, **Add row**, delete a row with the bin on its left, then **Done**. Your changes are saved as a version of their own, marked as yours, and the assistant reads them the next time it works on the table. While the assistant is working on the table your changes are saved and the grid is read-only until it finishes. **Excel** downloads the table as a workbook: a styled header row, a filter on every column, the first row frozen, widths that fit, and plain numbers stored as numbers. It holds no formulas: a cell that starts with `=` stays text. For formulas, several sheets, formatting or charts, ask for an Excel file.
 
 ### Slides
+
+![A slide deck in the side pane, a two-column slide, with the PDF and PowerPoint buttons under it](assets/screenshots/office-deck-light.webp#only-light){ loading=lazy }
+![A slide deck in the side pane, a two-column slide, with the PDF and PowerPoint buttons under it](assets/screenshots/office-deck-dark.webp#only-dark){ loading=lazy }
 
 A **slides** artifact is a deck the assistant writes in Markdown (slides separated by a line of `---`, speaker notes after `Note:`) and Cerea shows with [reveal.js](https://revealjs.com), inside the same sandboxed frame as every other preview, so it works offline. **A Markdown deck is the default** for any request for a deck, slides or a presentation. Ask for something **interactive, animated or "like a web page"** and the assistant writes an HTML deck instead (one `<section>` per slide, its own design); you change an HTML deck by asking, not by hand.
 
