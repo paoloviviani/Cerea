@@ -137,7 +137,9 @@ is only offered to the model while the renderer answers.
 
 ## Slide decks as PDF
 
-The same browser makes the PDF of a [slides artifact](artifacts.md#slides) with
+Where the [document converter](office.md#office-previews-gotenberg-the-office-profile)
+(Gotenberg, the `office` profile) runs, the PDF of a [slides artifact](artifacts.md#slides)
+is made there and this browser is not needed for it. Without Gotenberg, the same browser makes it with
 selectable text, one page per slide. The chat hands the deck to the browser as a
 page it never fetches (so it carries no credentials and cannot reach the chat),
 every other request the page makes is refused, and a PDF is limited in size and

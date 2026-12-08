@@ -7,6 +7,10 @@ own and ask for a change, and it changes only what you named.
 This page says what you can ask for, what you get and what it cannot do. The
 last parts are for administrators.
 
+## When you get an Office file
+
+By default the assistant keeps a document, a table or a deck **in the chat** as an [artifact](artifacts.md): text you can read and keep working on, a table you can edit, slides you can present. It makes a Word, Excel or PowerPoint file when you **name one** ("a Word document", "an .xlsx", "a PowerPoint", "a .pptx"), upload a file to change, give or ask for a template, need tracked changes for someone else, need formulas or a workbook (several sheets, formatting, charts), or want a deck to edit in PowerPoint. It never asks which; it makes the likelier one and says once that you can ask for the other. You can also go the other way from the chat: a Markdown deck's **PowerPoint** button and a table's **Excel** button download the same content as an editable Office file.
+
 ## What to ask for
 
 - **A new file.** "Write a two-page report on the survey results as a Word
@@ -136,6 +140,10 @@ assistant takes the styles, headers and page setup from it (for a deck, its
 layouts and fonts too). A PDF cannot use a template. Files with macros are
 refused, and a file the assistant makes never contains macros or other active
 content.
+
+### From a deck or a table in the chat
+
+A Markdown deck's **PowerPoint** button builds the file the same way: each slide in a real layout (a title slide, title and content, a section header), headings, bullets, a table, pictures, code and the speaker notes. A table's **Excel** button writes a workbook with a styled header, a filter, a frozen first row and fitted widths. Both need the document service and are hidden without it. Neither writes formulas: formulas in a workbook are computed only where the [Office editor](office-editor.md) runs.
 
 ### Designed slides
 
