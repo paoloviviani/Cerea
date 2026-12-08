@@ -49,3 +49,5 @@ desktop/resources/
 # The native-document export fixture: hand-written Markdown whose exact spelling is the test
 # (hard breaks, escapes, loose syntax); a formatter would normalise away what it checks.
 documents/tests/data/native-document.md
+# Byte-exact Markdown the document editor must hand back unchanged (round-trip test).
+src/lib/utils/__fixtures__/documentMemo.md

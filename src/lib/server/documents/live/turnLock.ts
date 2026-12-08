@@ -20,6 +20,12 @@ import { getLive } from "./liveDocumentStore";
  * A turn that does not touch the file locks nothing, and a file with no editor open is never locked
  * (no editor, no waiting: the tools behave as they always did).
  *
+ * The lock is editor-neutral: a *target* says how one kind of editor is closed out (`LockTarget`):
+ * the Euro-Office target below (the live document, a forced save, the page reopening in reading)
+ * and the text-document target (`artifactEdits/lockTarget.ts`: the pane's Markdown editor saves
+ * and goes read-only). The lease, the heartbeat that renews it, once-per-turn-and-file, parallel
+ * tool calls sharing one lock, and the release at the turn's end are the same for both.
+ *
  * The lock is a lease. The server that holds it renews it every `timing.heartbeatMs` while the turn runs;
  * a server that dies leaves a lock that stops counting after `timing.leaseMs`, so the user's editor is
  * never stuck. The editor-specific part is one call (`syncOpenEditor`: the forced save) and the
@@ -40,6 +46,8 @@ export const timing = {
 	settleMs: 2_200,
 	resyncMs: 2_000,
 	pollMs: 250,
+	/** Text documents: how long the first touch waits for the open editors to save and acknowledge. */
+	ackWaitMs: 10_000,
 };
 
 export function lockActive(
@@ -49,33 +57,61 @@ export function lockActive(
 	return !!live?.turnLock && live.turnLock.leaseUntil.getTime() > now;
 }
 
+/** How one kind of editor is locked out of a file for the assistant's turn. */
+export interface LockTarget {
+	/** Part of the lock's key: files of different kinds may share a name. */
+	kind: string;
+	/** False when this kind of editor is not set up (nothing to lock). */
+	available(): boolean;
+	/**
+	 * Lock the editors of this file out and collect their last words. Calls `hold()` once the
+	 * lock is recorded (it then renews the lease while the turn runs and gives the file back if
+	 * the turn is aborted). Resolves true when the editors were locked and are done.
+	 */
+	take(
+		call: { conversationId: ObjectId; messageId: string; abortSignal?: AbortSignal },
+		name: string,
+		hold: () => void
+	): Promise<boolean>;
+	/** Push the lease on; false when this turn no longer holds the lock. */
+	renew(conversationId: ObjectId, name: string, messageId: string): Promise<boolean>;
+	/** Remove the lock of this turn (of one file, or every file of the turn). */
+	release(conversationId: ObjectId, messageId: string, name?: string): Promise<void>;
+}
+
 type Held = {
+	target: LockTarget;
 	conversationId: ObjectId;
 	name: string;
 	messageId: string;
 	timer: ReturnType<typeof setInterval>;
 };
-/** The locks this server holds for running turns, by `conversation:name:message`. */
+/** The locks this server holds for running turns, by `kind:conversation:name:message`. */
 const held = new Map<string, Held>();
 /** Locks being taken (a turn's parallel tool calls share one). */
 const taking = new Map<string, Promise<boolean>>();
+/** Every kind of editor a turn may have locked (the turn's end releases all of them). */
+const targets = new Set<LockTarget>();
 
-const keyOf = (conversationId: ObjectId, name: string, messageId: string) =>
-	`${conversationId.toString()}:${name}:${messageId}`;
-
-async function renew(conversationId: ObjectId, name: string, messageId: string): Promise<boolean> {
-	const res = await collections.liveDocuments.updateOne(
-		{ conversationId, name, "turnLock.messageId": messageId },
-		{ $set: { "turnLock.leaseUntil": new Date(Date.now() + timing.leaseMs) } }
-	);
-	return res.matchedCount > 0;
+export function registerLockTarget(target: LockTarget): LockTarget {
+	targets.add(target);
+	return target;
 }
 
-function keepHolding(conversationId: ObjectId, name: string, messageId: string) {
-	const key = keyOf(conversationId, name, messageId);
+const keyOf = (target: LockTarget, conversationId: ObjectId, name: string, messageId: string) =>
+	`${target.kind}:${conversationId.toString()}:${name}:${messageId}`;
+
+function keepHolding(
+	target: LockTarget,
+	conversationId: ObjectId,
+	name: string,
+	messageId: string
+) {
+	const key = keyOf(target, conversationId, name, messageId);
 	if (held.has(key)) return;
 	const timer = setInterval(() => {
-		void renew(conversationId, name, messageId)
+		void target
+			.renew(conversationId, name, messageId)
 			.then((still) => {
 				// Taken away (released by the turn's end, or by another turn): stop renewing.
 				if (!still) stopHolding(key);
@@ -83,7 +119,7 @@ function keepHolding(conversationId: ObjectId, name: string, messageId: string) 
 			.catch((err) => logger.warn({ err: (err as Error)?.message }, "turn_lock_renew_failed"));
 	}, timing.heartbeatMs);
 	timer.unref?.();
-	held.set(key, { conversationId, name, messageId, timer });
+	held.set(key, { target, conversationId, name, messageId, timer });
 }
 
 function stopHolding(key: string) {
@@ -96,24 +132,35 @@ function stopHolding(key: string) {
 /**
  * Take the file for the assistant's turn, once per turn and file. Resolves true when the user's
  * editors were locked out (the working copy is then up to date), false when there was nothing to
- * lock (not configured, no editor open): the caller does what it always did.
+ * lock (not configured, no editor open): the caller does what it always did. `target` is the kind
+ * of editor; Euro-Office when none is given.
  */
 export async function lockForAssistantTurn(
 	call: { conversationId?: ObjectId; messageId?: string; abortSignal?: AbortSignal },
-	name: string
+	name: string,
+	target: LockTarget = euroOfficeTarget
 ): Promise<boolean> {
 	const { conversationId, messageId } = call;
-	if (!conversationId || !messageId || !euroOfficeConfig()) return false;
-	const key = keyOf(conversationId, name, messageId);
+	if (!conversationId || !messageId || !target.available()) return false;
+	const key = keyOf(target, conversationId, name, messageId);
 	// Being taken by a call of this turn: wait for it (parallel tool calls share one lock).
 	const pending = taking.get(key);
 	if (pending) return pending;
 	if (held.has(key)) {
 		// Already the turn's: say it is still going on.
-		await renew(conversationId, name, messageId).catch(() => undefined);
+		await target.renew(conversationId, name, messageId).catch(() => undefined);
 		return true;
 	}
-	const run = takeLock(call as Required<Pick<typeof call, "conversationId" | "messageId">>, name)
+	const full = { conversationId, messageId, abortSignal: call.abortSignal };
+	const run = target
+		.take(full, name, () => {
+			keepHolding(target, conversationId, name, messageId);
+			call.abortSignal?.addEventListener(
+				"abort",
+				() => void releaseTurnLock(conversationId, messageId, name),
+				{ once: true }
+			);
+		})
 		.catch((err) => {
 			logger.warn({ err: (err as Error)?.message }, "turn_lock_failed");
 			return false;
@@ -123,9 +170,22 @@ export async function lockForAssistantTurn(
 	return run;
 }
 
-async function takeLock(
+async function renewOffice(
+	conversationId: ObjectId,
+	name: string,
+	messageId: string
+): Promise<boolean> {
+	const res = await collections.liveDocuments.updateOne(
+		{ conversationId, name, "turnLock.messageId": messageId },
+		{ $set: { "turnLock.leaseUntil": new Date(Date.now() + timing.leaseMs) } }
+	);
+	return res.matchedCount > 0;
+}
+
+async function takeOffice(
 	call: { conversationId: ObjectId; messageId: string; abortSignal?: AbortSignal },
-	name: string
+	name: string,
+	hold: () => void
 ): Promise<boolean> {
 	const { conversationId, messageId } = call;
 	const before = await getLive(conversationId, name);
@@ -156,12 +216,7 @@ async function takeLock(
 			},
 		}
 	);
-	keepHolding(conversationId, name, messageId);
-	call.abortSignal?.addEventListener(
-		"abort",
-		() => void releaseTurnLock(conversationId, messageId, name),
-		{ once: true }
-	);
+	hold();
 
 	// 3. The page reopens the editor in reading (a request for the file while locked), or the
 	//    editors went away. Another window of the user reopens within one status check of the
@@ -199,6 +254,30 @@ async function takeLock(
 	return armed.matchedCount > 0;
 }
 
+async function releaseOffice(
+	conversationId: ObjectId,
+	messageId: string,
+	name?: string
+): Promise<void> {
+	await collections.liveDocuments.updateMany(
+		{
+			conversationId,
+			"turnLock.messageId": messageId,
+			...(name === undefined ? {} : { name }),
+		},
+		{ $unset: { turnLock: "" } }
+	);
+}
+
+/** Euro-Office: the live document's lock, the forced save, the page's reopening in reading. */
+export const euroOfficeTarget: LockTarget = registerLockTarget({
+	kind: "office",
+	available: () => !!euroOfficeConfig(),
+	take: takeOffice,
+	renew: renewOffice,
+	release: releaseOffice,
+});
+
 /**
  * Give the file back: the turn ended (finished, failed, stopped). `name` limits it to one file; the
  * turn's end passes none and releases every file of the turn.
@@ -217,18 +296,13 @@ export async function releaseTurnLock(
 			stopHolding(key);
 		}
 	}
-	try {
-		await collections.liveDocuments.updateMany(
-			{
-				conversationId,
-				"turnLock.messageId": messageId,
-				...(name === undefined ? {} : { name }),
-			},
-			{ $unset: { turnLock: "" } }
-		);
-	} catch (err) {
-		// The lease runs out by itself.
-		logger.warn({ err: (err as Error)?.message }, "turn_lock_release_failed");
+	for (const target of targets) {
+		try {
+			await target.release(conversationId, messageId, name);
+		} catch (err) {
+			// The lease runs out by itself.
+			logger.warn({ err: (err as Error)?.message, kind: target.kind }, "turn_lock_release_failed");
+		}
 	}
 }
 

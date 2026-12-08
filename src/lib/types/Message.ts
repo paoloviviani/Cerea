@@ -104,11 +104,33 @@ export type Message = Partial<Timestamps> & {
 	 */
 	oneVersionPerTurn?: true;
 
+	/**
+	 * Not stored here: served on the message by the loaders (`server/artifactEdits/rows.ts`, a turn
+	 * saves messages wholesale). Versions of an artifact the user made by hand (the editor in the
+	 * artifact pane), after this answer and before the next. Each is a `user` version (`utils/turnVersions.ts`) in the
+	 * artifact's list, between this answer's version and the next answer's.
+	 */
+	artifactEdits?: ArtifactEdit[];
+
 	// needed for conversation trees
 	ancestors?: Message["id"][];
 
 	// goes one level deep
 	children?: Message["id"][];
+};
+
+/** One editing session's save of a text artifact. */
+export type ArtifactEdit = {
+	/** Unique id (the same edit is never applied twice). */
+	id: string;
+	identifier: string;
+	/** The whole Markdown after the edit. */
+	content: string;
+	/** Saved because the assistant's turn is about to read or write the artifact. */
+	beforeAssistant?: true;
+	/** The editing session that made it: a later save of the same session updates it. */
+	session?: string;
+	at: Date | string;
 };
 
 export type MessageFile = {

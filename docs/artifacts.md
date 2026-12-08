@@ -15,16 +15,16 @@ artifacts**, which a Python run produces.
 The model writes an artifact when the content is worth keeping apart from the
 answer. The kinds are:
 
-| Kind            | Shown as                                              |
-| --------------- | ----------------------------------------------------- |
-| **HTML**        | a live page, in a sandboxed frame                     |
-| **React**       | a live component, in a sandboxed frame                |
-| **Mermaid**     | a rendered diagram                                    |
-| **SVG**         | a preview                                             |
-| **Markdown**    | rendered text (the native document)                   |
-| **Table** (CSV) | a grid you can edit and export to Excel               |
-| **Slides**      | a slide deck you can present and export to PowerPoint |
-| **Code**        | source, not previewed                                 |
+| Kind            | Shown as                                                |
+| --------------- | ------------------------------------------------------- |
+| **HTML**        | a live page, in a sandboxed frame                       |
+| **React**       | a live component, in a sandboxed frame                  |
+| **Mermaid**     | a rendered diagram                                      |
+| **SVG**         | a preview                                               |
+| **Markdown**    | a document you can edit (see [Documents](documents.md)) |
+| **Table** (CSV) | a grid you can edit and export to Excel                 |
+| **Slides**      | a slide deck you can present and export to PowerPoint   |
+| **Code**        | source, not previewed                                   |
 
 Previews run in **sandboxed frames with no network access**: no cookies, no
 storage, no requests out, no remote images. See

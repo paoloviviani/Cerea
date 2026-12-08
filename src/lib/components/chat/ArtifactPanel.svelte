@@ -51,6 +51,14 @@
 	import { page } from "$app/state";
 	import { base } from "$app/paths";
 
+	import ArtifactEditor from "./ArtifactEditor.svelte";
+	import { ArtifactEditLink } from "$lib/utils/artifactEditLink.svelte";
+	import DocumentExportMenu from "./DocumentExportMenu.svelte";
+	import { showFileRefs } from "$lib/utils/documentFiles";
+	import { UrlDependency } from "$lib/types/UrlDependency";
+	import { safeInvalidate } from "$lib/utils/safeInvalidate";
+	import { paneHistory } from "$lib/utils/paneHistory.svelte";
+	import { clientArtifactEdits } from "$lib/stores/artifactEdits.svelte";
 	import SidePane from "./SidePane.svelte";
 	import PaneItemNav from "./PaneItemNav.svelte";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
@@ -71,6 +79,7 @@
 	import CarbonCamera from "~icons/carbon/camera";
 	import CarbonDownload from "~icons/carbon/download";
 	import CarbonShare from "~icons/carbon/share";
+	import CarbonEdit from "~icons/carbon/edit";
 	import CarbonTrashCan from "~icons/carbon/trash-can";
 	import CarbonMaximize from "~icons/carbon/maximize";
 	import CarbonPlayFilledAlt from "~icons/carbon/play-filled-alt";
@@ -227,12 +236,16 @@
 	});
 	let previewable = $derived(!!previewSource && isPreviewableKind(previewSource.kind));
 	let previewStreaming = $derived(!!previewSource && !previewSource.complete);
+	// A document (Markdown) is shown and edited as a document, never as source: no Code tab (C273).
+	let nativeDoc = $derived(previewSource?.kind === "markdown");
 	let effectiveTab = $derived<"preview" | "code">(
-		!previewable || (previewStreaming && !isLivePreviewKind(previewSource?.kind))
-			? "code"
-			: sidePane.userPinnedTab
-				? sidePane.tab
-				: "preview"
+		nativeDoc
+			? "preview"
+			: !previewable || (previewStreaming && !isLivePreviewKind(previewSource?.kind))
+				? "code"
+				: sidePane.userPinnedTab
+					? sidePane.tab
+					: "preview"
 	);
 
 	// ----- diff view for edit versions -----
@@ -969,6 +982,109 @@
 	let deleteOlderBusy = $state(false);
 	let deleteOlderNote = $state<string | null>(null);
 
+	// Native documents (C273): a Markdown artifact of the owner's own chat opens in an editor in
+	// the pane. One editing session = one `user` version; the assistant's turn closes it and the
+	// editor reopens on the result (`ArtifactEditor`).
+	let editing = $state(false);
+	let editorSession = $state(0);
+	let canEdit = $derived(
+		canPersistFiles &&
+			(page.route.id ?? "").startsWith("/conversation/[id]") &&
+			Boolean(conversationId) &&
+			version?.type === "markdown" &&
+			version.complete &&
+			!version.interrupted &&
+			displayVersionNumber === totalVersions &&
+			!version.deleted &&
+			!fileVersion
+	);
+	// Tables (ADR 0136): the grid edits, this is the artifact-edit protocol around it: a heartbeat while
+	// an editing session is open (so the assistant's turn can lock it out), one `user` version per
+	// session, and the conversation fetched again when a turn from another window ends.
+	let canEditTable = $derived(
+		canPersistFiles &&
+			(page.route.id ?? "").startsWith("/conversation/[id]") &&
+			Boolean(conversationId) &&
+			version?.type === "table" &&
+			version.complete &&
+			!version.interrupted &&
+			displayVersionNumber === totalVersions &&
+			!version.deleted &&
+			!fileVersion
+	);
+	let tableLink = $state<ArtifactEditLink>();
+	function tableEditing(on: boolean) {
+		if (on) {
+			if (!conversationId || !version) return;
+			tableLink?.stop();
+			tableLink = new ArtifactEditLink(conversationId, version.identifier);
+			tableLink.start();
+		} else if (tableLink && !tableLink.locked) {
+			tableLink.stop();
+			tableLink = undefined;
+		}
+		// Locked: the link stays until the turn ends, so the release is seen (below).
+	}
+	async function saveTable(csv: string, session: string) {
+		const link = tableLink;
+		if (!link || !version) throw new Error("no editing session");
+		const edit = await link.save({
+			messageId: version.messageId,
+			baseVersion: totalVersions,
+			content: csv,
+			session,
+			beforeAssistant: link.locked,
+		});
+		if (edit) clientArtifactEdits.add(version.messageId, edit);
+		if (link.locked) await link.ack();
+	}
+	// The assistant took the table: if the grid had nothing to save it says nothing, so acknowledge
+	// after a moment; the turn is waiting for it.
+	$effect(() => {
+		const link = tableLink;
+		if (!link?.locked) return;
+		const timer = setTimeout(() => void link.ack(), 1200);
+		return () => clearTimeout(timer);
+	});
+	$effect(() => {
+		const link = tableLink;
+		if (!link?.released) return;
+		untrack(async () => {
+			if (!loading) await refreshConversation();
+			link.stop();
+			if (tableLink === link) tableLink = undefined;
+		});
+	});
+	// Another table, or none: the heartbeat goes with it.
+	$effect(() => {
+		void sidePane.identifier;
+		untrack(() => {
+			tableLink?.stop();
+			tableLink = undefined;
+		});
+	});
+
+	/** The assistant's turn ran in another window: fetch the conversation so this one has its answer. */
+	async function refreshConversation() {
+		for (const wait of [600, 1200, 1200]) {
+			await paneHistory
+				.holdThrough(() => safeInvalidate(UrlDependency.Conversation))
+				.catch(() => undefined);
+			await new Promise((resolve) => setTimeout(resolve, wait));
+		}
+	}
+	function startEditing() {
+		if (!canEdit || loading) return;
+		sidePane.selectTab("preview");
+		editorSession += 1;
+		editing = true;
+	}
+	// Another document, or none: the editor goes with it (it saves what it holds as it leaves).
+	$effect(() => {
+		void sidePane.identifier;
+		untrack(() => (editing = false));
+	});
+
 	async function confirmDeleteOlder() {
 		const target = artifact ?? fileArtifact;
 		const latest = target?.versions.at(-1);
@@ -1029,7 +1145,7 @@
 {#snippet panelContent(resizing: boolean)}
 	<!-- header (z-10 so button tooltips aren't painted over by the body) -->
 	<header
-		class="@container relative z-10 flex h-12 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
+		class="@container relative z-20 flex h-12 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
 	>
 		<PaneItemNav {items} />
 		<div class="flex min-w-0 flex-1 items-center gap-2">
@@ -1067,10 +1183,23 @@
 				>
 					{m["chat.panel.version"]({ number: displayVersionNumber })}
 				</span>
+				{#if version?.author === "user"}
+					<span
+						class="flex-none rounded-sm bg-blue-50 px-1 py-px text-xxs text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+						data-testid="version-author"
+					>
+						{#if version.beforeAssistant}
+							<span class="max-md:hidden">{m["chat.panel.edit.before_assistant"]()}</span>
+							<span class="md:hidden">{m["chat.panel.edit.before_assistant_short"]()}</span>
+						{:else}
+							{m["chat.panel.edit.your_edits"]()}
+						{/if}
+					</span>
+				{/if}
 			{/if}
 		</div>
 
-		{#if !fileVersion}
+		{#if !fileVersion && !nativeDoc}
 			<div class="flex flex-none items-center rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
 				<button
 					type="button"
@@ -1091,6 +1220,19 @@
 		{/if}
 
 		<div class="flex flex-none items-center gap-0.5 text-gray-500 dark:text-gray-400">
+			{#if canEdit && !editing}
+				<button
+					type="button"
+					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					title={m["chat.panel.edit.button"]()}
+					data-testid="artifact-edit-button"
+					disabled={loading}
+					onclick={startEditing}
+				>
+					<CarbonEdit />
+					<span class="font-medium max-md:hidden">{m["chat.panel.edit.button"]()}</span>
+				</button>
+			{/if}
 			{#if canShare}
 				<button
 					type="button"
@@ -1117,6 +1259,15 @@
 				>
 					<CarbonDownload />
 				</button>
+				{#if canEdit && conversationId && version}
+					<DocumentExportMenu
+						{conversationId}
+						identifier={version.identifier}
+						version={displayVersionNumber}
+						messageId={version.messageId}
+						{loading}
+					/>
+				{/if}
 				{#if fullscreenSupported}
 					<button
 						type="button"
@@ -1186,12 +1337,31 @@
 			</div>
 		{/if}
 		{#snippet previewBody()}
-			{#if previewedKind === "markdown" && previewedContent !== undefined}
+			{#if previewedKind === "markdown" && previewedContent !== undefined && editing && version && conversationId}
+				{#key editorSession}
+					<ArtifactEditor
+						{conversationId}
+						identifier={version.identifier}
+						messageId={version.messageId}
+						baseVersion={totalVersions}
+						content={version.content}
+						{loading}
+						onclose={() => (editing = false)}
+						onsaved={(messageId, edit) => clientArtifactEdits.add(messageId, edit)}
+						onreopen={() => (editorSession += 1)}
+						onrefresh={refreshConversation}
+					/>
+				{/key}
+			{:else if previewedKind === "markdown" && previewedContent !== undefined}
 				<div bind:this={previewScrollEl} class="scrollbar-custom h-full overflow-y-auto px-6 py-5">
 					<div
 						class="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-gray-800 dark:prose-pre:bg-gray-900"
 					>
-						<MarkdownRenderer content={previewedContent} />
+						<MarkdownRenderer
+							content={conversationId
+								? showFileRefs(previewedContent, base, conversationId)
+								: previewedContent}
+						/>
 					</div>
 				</div>
 			{:else if previewedKind === "slides" && previewedContent !== undefined}
@@ -1208,6 +1378,9 @@
 						content={previewedContent}
 						title={version?.title ?? ""}
 						editDisabled={loading}
+						onsave={canEditTable ? saveTable : undefined}
+						locked={tableLink?.locked ?? false}
+						onediting={tableEditing}
 					/>
 				</div>
 			{:else if srcdoc}
@@ -1499,7 +1672,7 @@
 	<SidePane
 		label={m["chat.panel.label"]()}
 		mobileTitle={panelTitle ?? undefined}
-		escapeDisabled={fullscreenOpen || loading}
+		escapeDisabled={fullscreenOpen || loading || editing}
 	>
 		{#snippet children(resizing)}
 			{@render panelContent(resizing)}

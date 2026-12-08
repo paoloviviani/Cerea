@@ -6,6 +6,9 @@ import { MessageUpdateType } from "$lib/types/MessageUpdate";
 import { collectArtifacts, type ArtifactKind } from "$lib/utils/artifacts";
 import { versionWriteFor } from "$lib/utils/turnVersions";
 import { turnLockKey, withTurnLock } from "$lib/server/execution/turnRows";
+import { lockForAssistantTurn } from "$lib/server/documents/live/turnLock";
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
+import { artifactLockTarget } from "$lib/server/artifactEdits/lockTarget";
 import { ARTIFACT_TOOL_GUIDANCE } from "../artifacts";
 import { markUntrustedResult } from "../untrusted";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
@@ -430,6 +433,19 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 			const data = parsed.data;
 			const identifier = data.identifier;
 			if (!ctx.conversationId || !identifier) return applyCall(data, ctx);
+			// The user's editor open on this artifact saves and stops first (turn-based editing):
+			// the call below then reads the text as the user left it.
+			if (data.command !== "create") {
+				await lockForAssistantTurn(
+					{
+						conversationId: ctx.conversationId,
+						messageId: ctx.messageId,
+						abortSignal: ctx.abortSignal,
+					},
+					identifier,
+					artifactLockTarget
+				);
+			}
 			return withTurnLock(
 				turnLockKey(ctx.conversationId, `artifact:${identifier}`, ctx.messageId ?? "current-turn"),
 				() => applyCall(data, ctx)
@@ -450,7 +466,10 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 					{ projection: { messages: 1, prunedArtifactVersions: 1 } }
 				);
 				pruned = new Set(conv?.prunedArtifactVersions ?? []);
-				const stored = (conv?.messages ?? []) as HistoryMessage[];
+				const stored = (await withArtifactEdits(
+					ctx.conversationId,
+					conv?.messages ?? []
+				)) as HistoryMessage[];
 				// The message this turn writes into may already be stored with
 				// this turn's earlier blocks in it; those come from `turnBlocks`
 				// below instead, so they are counted once, and in order.

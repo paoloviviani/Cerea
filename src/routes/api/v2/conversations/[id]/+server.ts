@@ -1,3 +1,4 @@
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { reconcileWithTurnState } from "$lib/utils/generationState";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "$lib/server/api/utils/superjsonResponse";
@@ -97,9 +98,12 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	}
 
 	// A code block's and an artifact cell's stored files, on their messages.
-	const messages = (await withRunFiles(conversation._id, conversation.messages)).map((message) =>
-		reconcileWithTurnState(message, turnState)
-	);
+	const messages = (
+		await withArtifactEdits(
+			conversation._id,
+			await withRunFiles(conversation._id, conversation.messages)
+		)
+	).map((message) => reconcileWithTurnState(message, turnState));
 
 	return superjsonResponse({
 		messages,

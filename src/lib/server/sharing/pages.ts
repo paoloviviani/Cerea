@@ -1,3 +1,4 @@
+import { withoutFileRefs } from "$lib/utils/documentFiles";
 import { randomBytes } from "node:crypto";
 import { m } from "$lib/paraglide/messages";
 import { escapeHTML } from "$lib/utils/markedLight";
@@ -202,7 +203,7 @@ export function viewerPage(
 	let content = "";
 	if (snapshot.kind === "text") {
 		if (snapshot.type === "markdown")
-			content = `<div class="doc">${renderMarkdown(snapshot.content)}</div>`;
+			content = `<div class="doc">${renderMarkdown(withoutFileRefs(snapshot.content))}</div>`;
 		else if (snapshot.type === "table") content = renderTable(snapshot.content);
 		else content = `<div class="doc"><pre>${escapeHTML(snapshot.content)}</pre></div>`;
 	}

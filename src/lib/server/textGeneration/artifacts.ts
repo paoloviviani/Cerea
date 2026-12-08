@@ -38,7 +38,7 @@ Allowed type values:
 - "react": a single React function component, with \`export default\`. Hooks are available without imports, Tailwind classes work, but NO other libraries. Rendered live.
 - "mermaid": a Mermaid diagram definition. Rendered live.
 - "code": code in any programming language; add language="..." to the tag. Python code cells are executed automatically in the user's browser (Pyodide); other languages are shown with syntax highlighting only.
-- "markdown": a formatted document (README, essay, report, memo, guide): the native document. Rendered as rich text; $inline$ and $$display$$ math work.
+- "markdown": a formatted document (README, essay, report, memo, guide): the native document. Rendered as rich text; $inline$ and $$display$$ math work. A picture the user added shows as ![alt](cerea-file:HASH): when you rewrite the document keep those references exactly.
 - "table": CSV with a header row, shown as a sortable, filterable grid the user can edit and export to Excel. Commas only; quote fields containing commas, quotes or newlines.
 - "slides": a slide deck, shown with present, notes, PDF and PowerPoint controls. The default is Markdown: slides separated by a line of ---, "Note:" for speaker notes, headings, bullets, images and a table per slide. An HTML deck (one <section> per slide with your own CSS and notes in <aside class="notes">) only when the user explicitly asks for something interactive, animated or like a web page. Load the slides skill, if available, before writing one.
 

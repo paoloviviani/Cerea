@@ -1,3 +1,4 @@
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { preprocessMessages } from "../endpoints/preprocessMessages";
 
 import { generateTitleForConversation } from "./title";
@@ -90,8 +91,10 @@ async function* textGenerationWithoutTitle(
 		status: MessageUpdateStatus.Started,
 	};
 
-	const { conv, messages } = ctx;
+	const { conv } = ctx;
 	const convId = conv._id;
+	// The user's hand edits of artifacts are versions the model's history must show.
+	const messages = await withArtifactEdits(convId, ctx.messages);
 
 	// Skills (Phase 1, ADR 0072): stage-1 frontmatter rides every turn and
 	// `@name` mentions in the latest user message load bodies up front; the

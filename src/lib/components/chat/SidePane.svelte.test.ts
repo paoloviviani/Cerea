@@ -263,6 +263,38 @@ describe("SidePane on a phone", () => {
 		expect(pops).toEqual([]); // the browser already popped them; nothing more to pop
 	});
 
+	const useStillOurEntry = (restored: number[]) =>
+		paneHistory.useAdapter({
+			push: (step) => pushes.push(step),
+			go: (delta) => pops.push(delta),
+			restore: (step) => restored.push(step),
+			// The browser's own entry is still the pane's: a reload of the data is not a Back.
+			entryStep: () => 1,
+		});
+
+	it("a dropped page state reads as Back, unless the pane itself asked for the reload", async () => {
+		const restored: number[] = [];
+		useStillOurEntry(restored);
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		// The Office phone pane closes with the turn's reply: a load that drops the state closes it.
+		paneHistory.observe(0);
+		expect(sidePane.open).toBe(false);
+		expect(restored).toEqual([]);
+	});
+
+	it("keeps the pane through a reload it asked for (holdThrough), and puts its state back", async () => {
+		const restored: number[] = [];
+		useStillOurEntry(restored);
+		mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		await paneHistory.holdThrough(async () => {
+			paneHistory.observe(0);
+		});
+		expect(sidePane.open).toBe(true);
+		expect(restored).toEqual([1]);
+	});
+
 	it("asks again when the unsaved-edits guard refuses the phone's Back, and keeps its entry", async () => {
 		mount({ title: "Files" });
 		await vi.waitFor(() => expect(pushes).toEqual([1]));

@@ -1,3 +1,4 @@
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { artifactFileName, collectArtifacts } from "$lib/utils/artifacts";
@@ -131,6 +132,7 @@ async function fileItems(chats: Map<string, string>): Promise<ArtifactListItem[]
 }
 
 type ArtifactMessage = Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn"> & {
+	artifactEdits?: Message["artifactEdits"];
 	createdAt?: Date;
 };
 
@@ -197,6 +199,7 @@ async function artifactMessages(scope: ArtifactListScope) {
 async function textItems(scope: ArtifactListScope): Promise<ArtifactListItem[]> {
 	const items: ArtifactListItem[] = [];
 	for (const chat of await artifactMessages(scope)) {
+		chat.messages = await withArtifactEdits(chat._id, chat.messages);
 		const when = new Map(chat.messages.map((message) => [message.id, message.createdAt]));
 		const pruned = new Set(chat.prunedArtifactVersions ?? []);
 		for (const artifact of collectArtifacts(chat.messages, undefined, pruned).artifacts.values()) {
@@ -247,9 +250,15 @@ export async function latestArtifactFile(
 ): Promise<{ name: string; content: string } | undefined> {
 	const conversation = await collections.conversations.findOne(
 		{ _id: conversationId, ...owner } as never,
-		{ projection: { messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 } } }
+		{
+			projection: {
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
+			},
+		}
 	);
 	if (!conversation) return undefined;
-	const latest = collectArtifacts(conversation.messages).artifacts.get(identifier)?.versions.at(-1);
+	const latest = collectArtifacts(await withArtifactEdits(conversationId, conversation.messages))
+		.artifacts.get(identifier)
+		?.versions.at(-1);
 	return latest ? { name: artifactFileName(latest), content: latest.content } : undefined;
 }
