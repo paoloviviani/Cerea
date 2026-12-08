@@ -20,13 +20,36 @@ the gateway.
   gateway and can stay inside your deployment; without it, PDFs and images
   go to an OCR endpoint you name (`CHAT_OCR_BASE_URL`). Scanned PDFs reach a
   model that sees images as page images.
+- **Documents you edit in the chat**: a memo, a report or a guide the assistant
+  writes appears as a finished page in the side pane, with a word-processor
+  toolbar, a `/` menu, tables, lists, checklists, pictures, code and formulas,
+  on a computer and on a phone. **Edit** it yourself or ask the assistant to; what
+  you change in one session is one version, and the assistant reads it. Export to
+  **Word** (formulas as real Word equations) and **PDF**, or "Make a Word file"
+  ([docs/documents.md](documents.md)).
+- **Decks and tables**: slide decks (Markdown by default, two columns, speaker
+  notes) you present in the browser and export to an **editable PowerPoint** or a
+  PDF, and tables you edit by hand and export to **Excel**; HTML decks on request
+  ([docs/artifacts.md](artifacts.md)).
+- **The right format, without asking**: the assistant keeps a document, a table
+  or a deck in the chat, and makes a Word, Excel or PowerPoint file when you name
+  one, upload one, need a template, tracked changes or formulas
+  ([docs/office.md](office.md#when-you-get-an-office-file)).
 - **Artifacts**: HTML, React and Mermaid previews in sandboxed frames with no
-  network access, and generated files (see the next item).
+  network access, and generated files.
 - **Word, Excel, PowerPoint and PDF files**: the assistant creates and edits
-  them through the bundled document service, saving each edit as a new version
-  and leaving the original alone. Styling by asking, or from a template you
-  upload; designed slides with backgrounds and shapes; native charts
-  ([docs/office.md](office.md)).
+  them through the bundled document service, saving each reply's changes as one
+  new version and leaving the original alone. Styling by asking, or from a
+  template you upload; designed slides with backgrounds and shapes; native
+  charts; Word edits as **tracked changes by "Cerea assistant"** and comments
+  when you ask for suggestions ([docs/office.md](office.md)).
+- **The Office editor**: with a Euro-Office server (the kit can run one, or you
+  connect your own), Word, Excel and PowerPoint files open for editing in the side
+  pane: reading first, then **Edit**; **Full** or **Text view**; a phone editor on
+  phones. You and the assistant take turns on the same file: while it works the
+  editor goes to reading, nothing you typed is lost, and the whole reply is one
+  version ([docs/office-editor.md](office-editor.md); administrators:
+  [setting it up](office-editor-setup.md)).
 - **Skills and connectors**: built-in skills for office files and data
   analysis ([docs/skills.md](skills.md)), and remote MCP servers as
   connectors ([docs/connectors.md](connectors.md)).

@@ -43,6 +43,12 @@ rules:
 (`SHOTS_ONLY=<regexp on the test title>` shoots a subset), then
 `uv run --with pillow python scripts/docs-screenshots/finish.py` writes the WebP files. Look at each one.
 
+`office.spec.ts` shoots the office work (native documents, the export menu, a deck, a table) and, given a
+real Euro-Office server, the Office editor: start `ghcr.io/euro-office/documentserver:v9.3.8` on loopback
+(`-e JWT_ENABLED=true -e JWT_SECRET=<48+ characters> -e ALLOW_PRIVATE_IP_ADDRESS=true`, memory 3g) and set
+`E2E_REAL_DS_URL` and `E2E_REAL_DS_SECRET_FILE`; without them those tests skip. The sample Word file is
+`sample-update.docx` (made by `make-sample-docx.py`, tracked changes by "Cerea assistant").
+
 ## The README animation and social preview
 
 `docs/assets/cerea-demo.mp4` and `cerea-demo.webp` (the README's first screen) are recorded from the

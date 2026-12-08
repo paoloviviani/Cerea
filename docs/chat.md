@@ -373,8 +373,10 @@ larger window or shortening the content. Nothing is cut silently. Redaction
 rules and what the transcript shows are unchanged.
 The content is classed cheaply from its name, type and sample (data, prose or unknown): data is queried with code, prose (a markdown export, a document's text) is read and not parsed, and answered from its start and end, asking what to pick up when it is an earlier conversation; with no reported window, prose is inlined up to 200,000 characters.
 
-**Previews and converted files.** Click a file in the chat to open it in
-the side pane. A deployment with the document converter ([Office
+**Previews, editing and converted files.** Click a file in the chat to open it in
+the side pane. A document, table or deck the assistant wrote opens as a page you
+can edit ([Documents](documents.md)), and where an [Office editor](office-editor.md) is
+connected, your own Word, Excel and PowerPoint files open for editing too. A deployment with the document converter ([Office
 previews](office.md)) shows Word, Excel, PowerPoint and OpenDocument files as a
 PDF, and the assistant can **convert** a file already in the chat to a
 PDF, or write Markdown or HTML out as one; the result is saved in the

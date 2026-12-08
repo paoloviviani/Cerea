@@ -5,7 +5,10 @@ file, saves it in the chat and shows it in the side pane. Give it a file of your
 own and ask for a change, and it changes only what you named.
 
 This page says what you can ask for, what you get and what it cannot do. The
-last parts are for administrators.
+last parts are for administrators. A document you want to write and edit in the
+chat itself is a [native document](documents.md), not an Office file; and where an
+[Office editor](office-editor.md) is connected, these files open for editing in the
+side pane.
 
 ## When you get an Office file
 

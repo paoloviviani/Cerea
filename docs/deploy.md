@@ -117,7 +117,7 @@ console), `chat`, `authelia` (the bundled identity provider — chosen by
 the kit's `--idp` option, not by the preset; skip it with your own IdP),
 `redaction`, `documents` (the reader for uploaded files alone, which `homelab`
 runs and `redaction` includes; the document service that creates and edits files
-is in `chat`), `office` (Gotenberg, on in `team` and `enterprise`) and `fetch` (the headless-browser fetch backend). Profiles
+is in `chat`), `office` (Gotenberg, on in `team` and `enterprise`), `euro-office` (the [Office editor](office-editor-setup.md), opt-in with `./configure --office-editor bundled`) and `fetch` (the headless-browser fetch backend). Profiles
 select services; they never change what a service is. The proxy, Postgres
 and its one-shot `bootstrap` carry no profile, so they always run — including
 under `satellite` and `generic`, where Postgres serves the chat's pgvector.
@@ -125,5 +125,5 @@ Valkey and the gateway's `migrate` job belong to the `gateway` profile.
 
 Once it is running, the variables Cerea itself adds are on
 [Configuration](configuration.md), and the optional pieces have their own
-pages: the [headless browser](browser.md) and the
-[`/code` panel](code-panel.md).
+pages: the [headless browser](browser.md), the
+[Office editor](office-editor-setup.md) and the [`/code` panel](code-panel.md).

@@ -31,6 +31,20 @@ PLAIN = {
     "agents-session-waiting-dark": "screenshots/agents-session-waiting-dark.webp",
     "agents-workspace-screen": "screenshots/agents-workspace-screen.webp",
     "workspace-agents-connectors": "screenshots/workspace-agents-connectors.webp",
+    # office.spec.ts: documents, decks, tables and the Office editor (docs and the landing page)
+    "office-document-light": "screenshots/office-document-light.webp",
+    "office-document-dark": "screenshots/office-document-dark.webp",
+    "office-document-slash": "screenshots/office-document-slash.webp",
+    "office-document-export": "screenshots/office-document-export.webp",
+    "office-document-turns": "screenshots/office-document-turns.webp",
+    "office-document-phone-light": "screenshots/office-document-phone-light.webp",
+    "office-document-phone-dark": "screenshots/office-document-phone-dark.webp",
+    "office-deck-light": "screenshots/office-deck-light.webp",
+    "office-deck-dark": "screenshots/office-deck-dark.webp",
+    "office-table": "screenshots/office-table.webp",
+    "office-editor-light": "screenshots/office-editor-light.webp",
+    "office-editor-dark": "screenshots/office-editor-dark.webp",
+    "office-editor-phone": "screenshots/office-editor-phone.webp",
 }
 
 
@@ -81,6 +95,16 @@ for name, target in PLAIN.items():
         continue
     image = Image.open(source).convert("RGB")
     save(image, ASSETS / target)
+
+# The side pane alone (the right half of a 1440-wide window), for the landing page's small figures
+for name in ("office-deck", "office-editor"):
+    for theme in ("light", "dark"):
+        source = OUT / f"{name}-{theme}.png"
+        if source.exists():
+            shot = Image.open(source).convert("RGB")
+            k = shot.width / 1440
+            pane = shot.crop((round(700 * k), 0, shot.width, shot.height))
+            save(pane, SHOTS / f"{name}-pane-{theme}.webp")
 
 for theme in ("light", "dark"):
     source = OUT / f"cerea-chat-{theme}.png"

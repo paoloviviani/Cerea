@@ -9,6 +9,9 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 
 ## What you get
 
+![A Word file open in the Office editor in the side pane, with tracked changes by the assistant shown in the text](assets/screenshots/office-editor-light.webp#only-light){ loading=lazy }
+![A Word file open in the Office editor in the side pane, with tracked changes by the assistant shown in the text](assets/screenshots/office-editor-dark.webp#only-dark){ loading=lazy }
+
 - **The file opens for reading.** Click a Word, Excel or PowerPoint file card, or open the file from the
   files list. On a computer it opens as a clean page (a header row, no toolbar) in about two seconds, with an
   **Edit** button above it. Press Edit to change the file; **Reading view** goes back.
@@ -72,12 +75,13 @@ version when the last window closes. Another user cannot open your file in the e
 
 ## Phones
 
+![The phone editor showing a Word file with the assistant's tracked changes](assets/screenshots/office-editor-phone.webp){ loading=lazy }
+
 On a phone the editor is the phone editor, full screen in the side pane (it has its own reading view and its
 own edit button, so Edit, Reading view and Full/Text view are not shown):
 
 - **Word** opens in a reflowed reading view that fits the screen, with a round pencil at the bottom right to
-  start editing. Tap the text after that and the keyboard comes up. (Before this release the pencil was hidden
-  below the screen and the keyboard never came up.)
+  start editing. Tap the text after that and the keyboard comes up.
 - **Excel** shows the grid with the formula bar, and **PowerPoint** a slide with thumbnails.
 - The pane has the back arrow and the close button of every pane (see [Chat](chat.md)).
 

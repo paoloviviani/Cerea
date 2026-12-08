@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cerea: self-hosted chat and coding agents for teams</title>
-<meta name="description" content="Self-hosted chat and coding agents for teams: every user with their own spend, quotas and privacy rules. Apache-2.0.">
+<meta name="description" content="Self-hosted chat and coding agents for teams: documents, decks, Word, Excel and PowerPoint you edit beside the chat, and every user with their own spend, quotas and privacy rules. Apache-2.0.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="brand/favicon.svg">
 <style>
@@ -55,6 +55,14 @@ h1{font-size:clamp(2.1rem,4.6vw,3.3rem);letter-spacing:-.03em;max-width:17em;mar
 .demo{margin:44px auto 0;max-width:960px;border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;background:var(--surface)}
 .demo video,.demo img{display:block;width:100%;height:auto}
 .demo-cap{color:var(--faint);font-size:.85rem;margin:12px 0 0}
+/* office work */
+figure.fig{margin:0}figure.fig figcaption{color:var(--muted);font-size:.9rem;margin:12px 2px 0}figure.fig figcaption b{color:var(--text);font-weight:600}
+.shot{margin:0;border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;background:var(--surface)}
+.shot img{display:block;width:100%;height:auto}
+.lead{display:grid;grid-template-columns:1fr 210px;gap:20px;align-items:end;margin:0 auto 24px}
+.lead .phone .shot{border-radius:22px}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;margin-top:24px}
+.office-foot{margin:26px 0 0;display:flex;gap:12px 18px;align-items:center;flex-wrap:wrap}.office-foot p{margin:0;color:var(--muted);font-size:.95rem;flex:1 1 22em}
 /* gateway strip */
 .strip{border-top:1px solid var(--border);background:var(--sunken);padding:18px 0}
 .strip .wrap{display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;color:var(--muted);font-size:.95rem}
@@ -118,7 +126,7 @@ blockquote p{margin:0}
 footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 0;font-size:.88rem;color:var(--muted)}
 .foot{display:flex;gap:32px;justify-content:space-between;flex-wrap:wrap}.foot p{margin:10px 0 0;max-width:34em}
 .foot-links{display:flex;gap:18px;flex-wrap:wrap}.foot img{height:22px;width:auto}
-@media (max-width:860px){.g3,.cols,.split,.pair-grid,.deploy{grid-template-columns:1fr}.mini,.assure,.doc-grid{grid-template-columns:1fr 1fr}.mini div:nth-child(odd){border-left:0}.nav-links{display:none}.nav-cta{margin-left:auto}}
+@media (max-width:860px){.g3,.cols,.split,.pair-grid,.deploy,.shots{grid-template-columns:1fr}.lead{grid-template-columns:1fr}.lead .phone{max-width:260px}.mini,.assure,.doc-grid{grid-template-columns:1fr 1fr}.mini div:nth-child(odd){border-left:0}.nav-links{display:none}.nav-cta{margin-left:auto}}
 @media (max-width:520px){.mini,.assure,.doc-grid{grid-template-columns:1fr}.mini div{border-left:0;border-top:1px solid var(--border)}.mini div:first-child{border-top:0}.sec{padding:52px 0}.hero{padding-top:40px}.wrap{padding:0 18px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -127,7 +135,7 @@ footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 
 <header class="nav" id="nav"><div class="wrap nav-inner">
   <a class="brand" href="#top" aria-label="Cerea"><img class="logo-d " src="brand/logo_gradient_day.svg" alt="Cerea"><img class="logo-n " src="brand/logo_gradient_night.svg" alt=""><span>Cerea</span></a>
   <nav class="nav-links" aria-label="Sections">
-    <a href="#bridge">The bridge</a><a href="#features">What it does</a><a href="#agents">Agents</a><a href="#deploy">Deploy</a><a href="#docs">Docs</a>
+    <a href="#office">Office work</a><a href="#bridge">The bridge</a><a href="#features">What it does</a><a href="#agents">Agents</a><a href="#deploy">Deploy</a><a href="#docs">Docs</a>
   </nav>
   <a class="nav-cta" href="https://github.com/paoloviviani/Cerea" target="_blank" rel="noopener">GitHub</a>
 </div></header>
@@ -139,7 +147,7 @@ footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 
   <p class="sub">Every user with their own spend, quotas and privacy rules.</p>
   <p class="tagline">Where the chat meets the machine. Say arrivederci to copy-paste.</p>
   <div class="actions"><a class="btn btn-primary" href="#deploy">Quick start</a><a class="btn" href="https://paoloviviani.github.io/Cerea/docs/">Read the docs</a></div>
-  <div class="hero-meta"><span>Your models, your keys</span><span>One compose file</span><span>OIDC sign-in</span><span>Fully open, no open core</span></div>
+  <div class="hero-meta"><span>Your models, your keys</span><span>Documents and Office files in the chat</span><span>One compose file</span><span>OIDC sign-in</span><span>Fully open, no open core</span></div>
   <div class="demo"><video autoplay muted loop playsinline preload="metadata" poster="assets/cerea-chat-light-framed.webp" aria-label="Cerea demo: a question answered with an artifact, then a coding agent's approval card allowed once on desktop and on a phone"><source src="assets/cerea-demo.mp4" type="video/mp4"><img src="assets/cerea-demo.webp" alt="Cerea demo: a question answered with an artifact, then a coding agent's approval card allowed once on desktop and on a phone"></video></div>
 </div></section>
 <div class="strip"><div class="wrap"><img class="logo-d " src="brand/logo_gradient_day.svg" alt="Cerea"><img class="logo-n " src="brand/logo_gradient_night.svg" alt=""><span>Runs nicely alone, runs better with its gateway half</span><a href="https://github.com/paoloviviani/Pystino" target="_blank" rel="noopener" aria-label="Pystino"><svg class="pys" viewBox="40 140 960 248" role="img" aria-labelledby="pys-pys">
@@ -153,6 +161,29 @@ footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 
             </g>
             <text x="500" y="312" fill="currentColor" font-family="Inter, system-ui, sans-serif" font-weight="600" font-size="92" letter-spacing="3">pystino</text>
           </svg></a></div></div>
+
+<section class="sec" id="office"><div class="wrap">
+  <div class="sec-head"><p class="kicker">Office work</p><h2>Documents and Office files, right in the chat.</h2>
+  <p>The assistant writes the document. You edit it beside the chat, or ask it to. Then you take it to Word, PDF, PowerPoint or Excel, or let it keep working on your own Office files.</p></div>
+  <div class="lead">
+    <figure class="fig"><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/office-document-dark.webp"><img src="assets/screenshots/office-document-light.webp" alt="A chat with a one-page update open in the side pane: a word-processor page with a toolbar, a table, a formula and a checklist." width="1440" height="900"></picture></div>
+    <figcaption><b>A document you edit in place.</b> A toolbar, a <code>/</code> menu, tables, lists, checklists, pictures and formulas.</figcaption></figure>
+    <figure class="fig phone"><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/office-document-phone-dark.webp"><img src="assets/screenshots/office-document-phone-light.webp" alt="The document editor on a phone, full screen, with its toolbar." width="390" height="844" loading="lazy"></picture></div>
+    <figcaption><b>On a phone</b>, the same page.</figcaption></figure>
+  </div>
+  <div class="grid g3"><div class="card"><span class="num">01</span><h3>Documents you edit in place</h3><p>A memo, a report or a guide appears as a finished page next to the chat. Press Edit and type; the assistant reads what you changed.</p></div>
+<div class="card"><span class="num">02</span><h3>The right format, without asking</h3><p>A document, a table or a deck stays in the chat. You get a Word, Excel or PowerPoint file when you name one, upload one, need a template, tracked changes or formulas.</p></div>
+<div class="card"><span class="num">03</span><h3>Word, PDF, PowerPoint and Excel</h3><p>Documents export to Word, with formulas as real Word equations, and to PDF. Decks become an editable PowerPoint, tables an Excel workbook.</p></div>
+<div class="card"><span class="num">04</span><h3>Your Office files, edited in the chat</h3><p>Word, Excel and PowerPoint files open in an editor beside the chat, Euro-Office. Run it with the kit or connect your organisation's own server.</p></div>
+<div class="card"><span class="num">05</span><h3>You and the assistant take turns</h3><p>While it works on a file you have open, your editor goes to reading. Nothing you typed is lost, and each reply is one version you can go back from.</p></div>
+<div class="card"><span class="num">06</span><h3>Suggestions you can accept or reject</h3><p>Ask for suggestions and a Word file comes back with tracked changes and comments from &ldquo;Cerea assistant&rdquo;, to accept or reject one by one.</p></div></div>
+  <div class="shots">
+    <figure class="fig"><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/office-deck-pane-dark.webp"><img src="assets/screenshots/office-deck-pane-light.webp" alt="A slide deck in the side pane, a two-column slide, with the PDF and PowerPoint buttons below it." width="740" height="900" loading="lazy"></picture></div><figcaption><b>Decks</b> you present in the browser and send to an editable PowerPoint. Tables go to Excel.</figcaption></figure>
+    <figure class="fig"><div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/office-editor-pane-dark.webp"><img src="assets/screenshots/office-editor-pane-light.webp" alt="A Word file open for editing in the Office editor in the side pane, with the assistant's tracked changes in the text." width="740" height="900" loading="lazy"></picture></div><figcaption><b>The Office editor</b> opens Word, Excel and PowerPoint files, with the assistant's tracked changes to accept or reject.</figcaption></figure>
+  </div>
+  <div class="office-foot"><p>Self-hosted and open source. The editor for Office files is an optional separate service; without it, documents, decks, tables and their exports work all the same.</p>
+  <a class="btn btn-primary" href="https://paoloviviani.github.io/Cerea/docs/documents/">Documents</a><a class="btn" href="https://paoloviviani.github.io/Cerea/docs/office-editor/">The Office editor</a></div>
+</div></section>
 
 <section class="sec gap"><div class="wrap">
   <p class="kicker">The gap</p>
@@ -173,7 +204,7 @@ footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 
 <section class="sec"><div class="wrap split">
   <div><p class="kicker">The parts you don't have to assemble</p><h2>Nine tools, one install.</h2>
   <p>Most self-hosted setups are nine installs and a weekend, with a knob for every one of them. Cerea ships the whole desk, with the defaults already chosen.</p>
-  <ul class="pills"><li>chat</li><li>document reader</li><li>office suite</li><li>code sandbox</li><li>connector bridge</li><li>browser automation</li><li>coding agents</li><li>model gateway</li><li>single sign-on</li></ul></div>
+  <ul class="pills"><li>chat</li><li>document reader</li><li>documents and Office editor</li><li>code sandbox</li><li>connector bridge</li><li>browser automation</li><li>coding agents</li><li>model gateway</li><li>single sign-on</li></ul></div>
   <div class="claim"><p class="big">Cerea is <span>one</span>.</p><p>One compose file. One sign-in. One place to look.</p><p class="note" style="margin-top:10px">and the knobs are behind a door marked Administration</p></div>
 </div></section>
 
@@ -193,7 +224,7 @@ footer{border-top:1px solid var(--border);background:var(--sunken);padding:36px 
   <div class="sec-head"><p class="kicker">What it does</p><h2>The ordinary things, done properly.</h2><p>The whole desk: knowledge, files, documents, code, a browser, agents.</p></div>
   <div class="grid g3"><div class="card"><span class="num">01</span><h3>Projects and knowledge</h3><p>Instructions, documents and memory every new chat starts from — searched with RAG, shareable with people or groups.</p></div>
 <div class="card"><span class="num">02</span><h3>Files read on arrival</h3><p>PDFs, Office documents, scans, images and recordings: understood once, available everywhere in the conversation.</p></div>
-<div class="card"><span class="num">03</span><h3>Office files, made and edited</h3><p>Word, Excel, PowerPoint and PDF — created, revised, and forms filled in, scanned ones included. Each edit a new version.</p></div>
+<div class="card"><span class="num">03</span><h3>Documents and Office files</h3><p>Documents, decks and tables you edit beside the chat; Word, Excel, PowerPoint and PDF files made, revised and edited in the pane, forms filled in. Each reply one version.</p></div>
 <div class="card"><span class="num">04</span><h3>Code when you need it</h3><p>A sandbox with the data and office stack, for the work a form cannot do — opening a large export and answering from it.</p></div>
 <div class="card"><span class="num">05</span><h3>Connectors</h3><p>Your services, remote or on your own laptop, brought in only when a task needs them — no context bloated with tools it will not use.</p></div>
 <div class="card"><span class="num">06</span><h3>Browser use</h3><p>A real browser on your machine, signed in as you: it searches, fills, pages through and downloads — and asks before anything commits.</p></div>
@@ -323,9 +354,11 @@ cd cerea/kit
   <nav class="doc-grid" aria-label="Documentation pages">
         <a href="https://paoloviviani.github.io/Cerea/docs/chat/">Chat</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/artifacts/">Artifacts</a>
+        <a href="https://paoloviviani.github.io/Cerea/docs/documents/">Documents</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/pyodide/">Python in the browser</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/sandboxes/">Server sandboxes</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/office/">Office files</a>
+        <a href="https://paoloviviani.github.io/Cerea/docs/office-editor/">Office editor</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/knowledge/">Knowledge and projects</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/connectors/">Connectors</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/local-connectors/">Local connectors</a>
@@ -333,6 +366,8 @@ cd cerea/kit
         <a href="https://paoloviviani.github.io/Cerea/docs/agent-machines/">Agent computers</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/code-panel/">The /code panel</a>
         <a href="https://paoloviviani.github.io/Cerea/docs/deploy/">Deploy</a>
+        <a href="https://paoloviviani.github.io/Cerea/docs/skills/">Skills</a>
+        <a href="https://paoloviviani.github.io/Cerea/docs/configuration/">Configuration</a>
       </nav>
       
   <div class="cta"><a class="btn btn-primary" href="https://github.com/paoloviviani/Cerea" target="_blank" rel="noopener">Get the repository</a><p>Apache License 2.0: run it on your own hardware, for your own people.</p></div>
