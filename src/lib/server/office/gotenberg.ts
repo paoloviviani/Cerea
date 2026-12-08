@@ -426,6 +426,36 @@ export async function convertHtmlToPdf(
 	return post("/forms/chromium/convert/html", form, options.signal);
 }
 
+/**
+ * A finished HTML document (its own styles, `@page` size and content policy; no scripts, which this
+ * Chromium would not run anyway) to PDF, one page per `@page`: the slides of a deck at 1280x720.
+ * Unlike `convertHtmlToPdf` the document is sent as it is, not wrapped in the prose page.
+ */
+export async function convertDeckHtmlToPdf(
+	html: string,
+	options: { signal?: AbortSignal } = {}
+): Promise<Buffer> {
+	if (Buffer.byteLength(html) > MAX_DECK_HTML_BYTES) {
+		throw new ConversionError(
+			"too_large",
+			`The deck is larger than the ${MAX_DECK_HTML_BYTES / (1024 * 1024)} MB limit.`
+		);
+	}
+	const form = new FormData();
+	form.append("files", new Blob([html], { type: "text/html" }), "index.html");
+	form.append("skipNetworkIdleEvent", "true");
+	form.append("failOnResourceLoadingFailed", "false");
+	form.append("printBackground", "true");
+	form.append("preferCssPageSize", "true");
+	form.append("paperWidth", "13.3333");
+	form.append("paperHeight", "7.5");
+	for (const side of ["Top", "Bottom", "Left", "Right"]) form.append(`margin${side}`, "0");
+	return post("/forms/chromium/convert/html", form, options.signal);
+}
+
+/** A deck's document carries its pictures inline, so it is larger than a page of prose. */
+export const MAX_DECK_HTML_BYTES = 24 * 1024 * 1024;
+
 /** Test seam: the number of conversions this process has in flight. */
 export function conversionsInFlight(): number {
 	return inFlight;

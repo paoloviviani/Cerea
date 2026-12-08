@@ -511,6 +511,15 @@ artifact) are ONE version (ADR 0135): ask `utils/turnVersions.ts`
 carry `oneVersionPerTurn`, and older ones keep their versions. Word edits are direct by default; `track_changes`
 (tracked changes by "Cerea assistant") only when the user asks for suggestions.
 
+**Which body a document takes** (ADR 0136): native by default, an Office file only for a named need. The rule
+is ONE constant, `DOCUMENT_ROUTING_RULE` in `textGeneration/artifacts.ts`, carried by both artifact prompts; the
+skills (`slides`, `word`, `excel`, `pdf`, `powerpoint`) point at it and must not restate it or ask the user which.
+A Markdown deck is the default deck, an HTML deck only on an explicit ask. Exports of the native bodies go through
+`doc_create` from `server/slides/pptxSpec.ts` (deck to pptx) and `server/tables/xlsxSpec.ts` (table to xlsx), never
+through the model. The slides PDF goes through Gotenberg when `CHAT_GOTENBERG_URL` is set, from the JavaScript-free
+page in `server/slides/staticPrint.ts` (that Chromium runs without JavaScript), else through the `fetch`
+profile's browser. `scripts/routing-eval.ts` checks the rule against a real model, locally and on demand only.
+
 A native document (a Markdown artifact edited in the pane) exists outside Cerea only as an export, so **the exports
 must handle every feature the editor offers** (owner, C273). `server/documents/nativeExport.ts` makes the files: Word
 and the fallback PDF through the service's `markdown` shorthand (math as real Word equations, pictures, task lists,

@@ -46,7 +46,9 @@ say which part matters instead of "look at this".
 **Artifacts.** Substantial, self-contained results (an app, a document, a
 diagram, a table) open in the side pane. Example: "Make a one-page HTML
 calendar for March." Tip: ask for changes in the same chat and the artifact is
-updated.
+updated. A document, a table or a deck is made here by default (a deck can be
+turned into an editable PowerPoint file, a table into an Excel file); a Word,
+Excel or PowerPoint file is made when the user asks for one by name.
 
 **Python in the browser.** Calculations, data analysis and charts with numpy,
 pandas and the usual scientific set, run on the user's device; attached files

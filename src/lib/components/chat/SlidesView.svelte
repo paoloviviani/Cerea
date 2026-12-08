@@ -4,6 +4,7 @@
 	import CarbonChevronLeft from "~icons/carbon/chevron-left";
 	import CarbonChevronRight from "~icons/carbon/chevron-right";
 	import CarbonDocumentPdf from "~icons/carbon/document-pdf";
+	import CarbonPresentationFile from "~icons/carbon/presentation-file";
 	import CarbonMaximize from "~icons/carbon/maximize";
 	import CarbonClose from "~icons/carbon/close";
 	import LucideStickyNote from "~icons/lucide/sticky-note";
@@ -47,6 +48,11 @@
 	let serverPdf = $state<boolean | null>(null);
 	let serverBusy = $state(false);
 	let pdfMenuOpen = $state(false);
+	/** The deployment can make an editable PowerPoint file of a Markdown deck: found out on mount; an HTML deck has none */
+	let pptxAvailable = $state(false);
+	let markdownDeck = $state(false);
+	let pptxBusy = $state(false);
+	let pptxNote = $state<"failed" | { dropped: number } | null>(null);
 	let pdfErrorKinds:
 		| Pick<typeof import("$lib/utils/slides/slidesPdf"), "isAbortError" | "PdfTooLargeError">
 		| undefined;
@@ -180,7 +186,46 @@
 			.then((d: { available?: boolean }) => (serverPdf = d.available === true))
 			// No answer means no server PDF; the button must not stay disabled for it
 			.catch(() => (serverPdf = false));
+		fetch(`${base}/api/v2/slides/pptx`)
+			.then((r) => (r.ok ? r.json() : { available: false }))
+			.then((d: { available?: boolean }) => (pptxAvailable = d.available === true))
+			.catch(() => (pptxAvailable = false));
 	});
+
+	$effect(() => {
+		const text = content;
+		void import("$lib/utils/slides/deck").then(({ parseDeck }) => {
+			if (text === content) markdownDeck = parseDeck(text).mode === "markdown";
+		});
+	});
+
+	/** The deck as an editable PowerPoint file: each slide in a real layout, notes included. */
+	async function downloadPptx() {
+		if (pptxBusy) return;
+		pptxNote = null;
+		pptxBusy = true;
+		try {
+			const res = await fetch(`${base}/api/v2/slides/pptx`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ content }),
+			});
+			if (!res.ok) throw new Error(String(res.status));
+			const { parseDeck, deckTitle } = await import("$lib/utils/slides/deck");
+			const stem =
+				deckTitle(parseDeck(content))
+					.replace(/[^\p{L}\p{N} _-]+/gu, "")
+					.trim()
+					.replace(/\s+/g, "-") || "slides";
+			saveBlob(await res.blob(), `${stem}.pptx`);
+			const dropped = Number(res.headers.get("x-export-dropped") ?? "0");
+			if (dropped > 0) pptxNote = { dropped };
+		} catch {
+			pptxNote = "failed";
+		} finally {
+			pptxBusy = false;
+		}
+	}
 
 	async function deckLogo(): Promise<string | undefined> {
 		const { parseDeck } = await import("$lib/utils/slides/deck");
@@ -352,6 +397,19 @@
 		{/if}
 	</div>
 
+	{#if pptxNote}
+		<p
+			class="flex-none border-t border-gray-200 bg-white px-3 py-1 text-xs {pptxNote === 'failed'
+				? 'text-red-600 dark:text-red-400'
+				: 'text-gray-600 dark:text-gray-300'}"
+			role={pptxNote === "failed" ? "alert" : "status"}
+			data-testid="slides-pptx-note"
+		>
+			{pptxNote === "failed"
+				? m["chat.slides.pptx_failed"]()
+				: m["chat.slides.pptx_left_out"]({ count: pptxNote.dropped })}
+		</p>
+	{/if}
 	{#if pdfFailed}
 		<p
 			class="flex-none border-t border-gray-200 bg-white px-3 py-1 text-xs text-red-600 dark:border-gray-800 dark:bg-gray-900 dark:text-red-400"
@@ -480,6 +538,19 @@
 				</div>
 			{/if}
 		</div>
+		{#if markdownDeck && pptxAvailable}
+			<button
+				type="button"
+				class={btn}
+				title={m["chat.slides.pptx_title"]()}
+				aria-label={m["chat.slides.pptx"]()}
+				data-testid="slides-pptx"
+				disabled={pptxBusy || total === 0}
+				onclick={downloadPptx}
+			>
+				{#if pptxBusy}<EosIconsLoading />{:else}<CarbonPresentationFile />{/if}
+			</button>
+		{/if}
 		{#if pdfProgress || serverBusy}
 			<button
 				type="button"

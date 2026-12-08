@@ -16,6 +16,12 @@ write Python to make one (no reportlab, no hand-written PDF syntax), and do not 
 it. If the tool is not in your tool list, jump to the last section, "Fallback". Writing values onto an existing PDF that
 has no form fields is not creating a PDF: it is `doc_edit place_text`, which the `pdf-tools` skill describes.
 
+## When this skill applies
+
+A PDF is made when the person names PDF or `.pdf`, or needs a structured one (a form-like page, a chart layout). A
+document to read or share here is a native document (a `markdown` artifact): follow the document rule in your
+instructions, never ask which, and say once that they can ask for a PDF.
+
 ## Creating a PDF
 
 Call `doc_create` with `format: "pdf"`. The spec is the same as for a Word document (the full spec follows this skill's text under "The `doc_create` spec for pdf"):

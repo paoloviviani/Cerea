@@ -486,6 +486,13 @@ export async function createDocument(
 	return createResult(json, bytes, request.file_name ?? `document.${request.format}`);
 }
 
+/** Whether this deployment's document service can create files of this format (the exports ask before showing a button). */
+export async function canCreateFormat(format: CreateFormat): Promise<boolean> {
+	if (!isDocumentsConfigured()) return false;
+	const caps = await getCapabilities();
+	return !!caps?.create && (caps.create_formats ?? []).includes(format);
+}
+
 /** `POST /v1/create_from_template`: fill the placeholders of a template the person uploaded. */
 export async function createFromTemplate(
 	template: { name: string; bytes: Buffer },

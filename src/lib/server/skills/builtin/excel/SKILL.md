@@ -13,6 +13,13 @@ editing), and do not mix the two ways. If the tools are not in your tool list, j
 "Fallback". Analysing data in the sandbox (pandas, plots for the chat) is a different job and stays there: see
 "Analysing the data".
 
+## When this skill applies
+
+A workbook is made when the person names Excel or `.xlsx`, uploads one to change, or needs formulas, formatting,
+several sheets or charts. Plain tabular data to look at is a `table` artifact (sortable, editable by hand, with an
+Export to Excel button): follow the document rule in your instructions, never ask which, and say once that they can
+ask for an Excel file.
+
 ## Creating a workbook
 
 Call `doc_create` with `format: "xlsx"` and a `spec` of `sheets`. The full spec (every property) follows this skill's text under "The `doc_create` spec for xlsx"; the

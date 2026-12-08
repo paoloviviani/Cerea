@@ -5,6 +5,7 @@ import {
 	ARTIFACT_TOOL_POINTER,
 	ARTIFACT_TOOL_RULE,
 	ARTIFACTS_SYSTEM_PROMPT,
+	DOCUMENT_ROUTING_RULE,
 	artifactsEnabledForTurn,
 	artifactsModeForTurn,
 } from "./artifacts";
@@ -131,7 +132,7 @@ describe("markdown math support", () => {
 	it("documents the table type as CSV with a header row", () => {
 		expect(ARTIFACTS_SYSTEM_PROMPT).toContain('"table"');
 		expect(ARTIFACT_TOOL_GUIDANCE).toContain(
-			'table" (tabular data as CSV with a header row; the user can sort, filter and download it)'
+			'table" (tabular data as CSV with a header row; the user can sort, filter, edit and export it to Excel)'
 		);
 	});
 });
@@ -170,16 +171,28 @@ describe("artifact builtin enablement", () => {
 });
 
 describe("slides in the artifact prompts", () => {
-	it("both prompts say HTML sections are the main format and Markdown the shortcut", () => {
+	it("both prompts say a Markdown deck is the default and HTML only on explicit request", () => {
 		for (const text of [ARTIFACTS_SYSTEM_PROMPT, ARTIFACT_TOOL_GUIDANCE]) {
 			const at = text.indexOf('"slides"');
 			expect(at).toBeGreaterThan(-1);
-			const slide = text.slice(at, at + 520);
-			expect(slide).toMatch(/HTML/);
+			const slide = text.slice(at, at + 640);
+			expect(slide).toMatch(/Markdown/);
+			expect(slide).toContain("default");
 			expect(slide).toContain("<section>");
 			expect(slide).toContain('<aside class="notes">');
-			expect(slide).toMatch(/Markdown/);
-			expect(slide.indexOf("HTML")).toBeLessThan(slide.indexOf("Markdown"));
+			expect(slide).toMatch(/only when the user explicitly asks/);
+			expect(slide.indexOf("Markdown")).toBeLessThan(slide.indexOf("HTML"));
+		}
+	});
+
+	it("both prompts carry the one document routing rule", () => {
+		for (const text of [ARTIFACTS_SYSTEM_PROMPT, ARTIFACT_TOOL_GUIDANCE]) {
+			expect(text).toContain(DOCUMENT_ROUTING_RULE);
+		}
+		expect(DOCUMENT_ROUTING_RULE).toContain("native by default");
+		expect(DOCUMENT_ROUTING_RULE).toContain("Never ask which");
+		for (const need of ["Word, Excel or PowerPoint", "template", "tracked changes", "formulas"]) {
+			expect(DOCUMENT_ROUTING_RULE).toContain(need);
 		}
 	});
 });

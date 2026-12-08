@@ -248,6 +248,8 @@ const SAME_AS_ENGLISH = new Set(
 		"URL",
 		"Header",
 		"Notion",
+		"PowerPoint",
+		"Excel",
 		"Linux",
 		"macOS",
 		"Word",

@@ -441,8 +441,10 @@ export function createdName(requested: unknown, title: unknown, format: string):
 }
 
 const SHARED_CREATE_PREPROMPT =
-	"To make a NEW Word, Excel, PowerPoint or PDF file, use doc_create (or doc_create_from_template for a " +
-	"template the person uploaded). These tools are the only way to create documents here: the service builds, " +
+	"To make a NEW Word, Excel, PowerPoint or PDF file the person needs as an Office file (they name the format or an extension, " +
+	"want a template, formulas or a workbook, or a deck to edit in PowerPoint), use doc_create (or doc_create_from_template for a " +
+	"template the person uploaded); when artifacts are available, a document to read here is a markdown artifact instead, and you never " +
+	"ask which. These tools are the only way to make such a file: the service builds, " +
 	"checks and saves the file, and you never write code for a document or handle its bytes. Charts and images " +
 	"go inside the spec (a chart is a chart block; an image you made in the sandbox is passed by name). Say in " +
 	"a line what the file contains and anything you could not do.";
@@ -1065,7 +1067,10 @@ export function createDocumentBuiltins(
 					function: {
 						name: DOC_CREATE_TOOL_NAME,
 						description:
-							"Create a NEW Word, Excel, PowerPoint or PDF file from a document spec. The service builds it, " +
+							"Create a NEW Office file (Word, Excel, PowerPoint) or a structured PDF from a document spec. Use it only when an Office file is " +
+							"what the person needs (they name Word, Excel, PowerPoint or an extension, want a template, formulas or a workbook, or a deck to " +
+							"edit in PowerPoint); for a document to read here write a markdown artifact, for plain data a table artifact, for a deck to show " +
+							"a Markdown slides artifact. The service builds it, " +
 							"checks that it opens, and saves it as a file the person can open and download; you never write " +
 							"code for it. All or nothing: a spec problem comes back as a message naming what is allowed. " +
 							"The full spec of each format (blocks, sheets, slides, theme, charts, cells) comes with that " +

@@ -15,16 +15,16 @@ artifacts**, which a Python run produces.
 The model writes an artifact when the content is worth keeping apart from the
 answer. The kinds are:
 
-| Kind            | Shown as                               |
-| --------------- | -------------------------------------- |
-| **HTML**        | a live page, in a sandboxed frame      |
-| **React**       | a live component, in a sandboxed frame |
-| **Mermaid**     | a rendered diagram                     |
-| **SVG**         | a preview                              |
-| **Markdown**    | rendered text                          |
-| **Table** (CSV) | a grid                                 |
-| **Slides**      | a slide deck you can present           |
-| **Code**        | source, not previewed                  |
+| Kind            | Shown as                                              |
+| --------------- | ----------------------------------------------------- |
+| **HTML**        | a live page, in a sandboxed frame                     |
+| **React**       | a live component, in a sandboxed frame                |
+| **Mermaid**     | a rendered diagram                                    |
+| **SVG**         | a preview                                             |
+| **Markdown**    | rendered text (the native document)                   |
+| **Table** (CSV) | a grid you can edit and export to Excel               |
+| **Slides**      | a slide deck you can present and export to PowerPoint |
+| **Code**        | source, not previewed                                 |
 
 Previews run in **sandboxed frames with no network access**: no cookies, no
 storage, no requests out, no remote images. See
@@ -71,29 +71,30 @@ Whether a model makes artifacts follows the model's setting in the
 **Resources → Models** tab: on for a model that can call tools unless the
 setting says otherwise.
 
+### Documents, tables and decks, and when you get a Word, Excel or PowerPoint file
+
+A document, a table or a deck you want to read, share or keep working on is made **here, in the chat**, not as an Office file: a **Markdown** artifact for text (a memo, a report, a README), a **table** for plain data, a **slides** artifact for a deck to show. The assistant makes an Office file (Word, Excel or PowerPoint, see [Word, Excel, PowerPoint and PDF files](office.md)) only when you name one: "a Word document", "an .xlsx", "a PowerPoint", a file you upload to change, a template, tracked changes for someone else, formulas or a workbook with several sheets, or a deck to edit in PowerPoint. It never asks which you want; it makes the likelier one and says once that you can ask for the other. A wrong guess costs one request: "make that a Word file".
+
+### Tables
+
+A **table** artifact is a grid of data (CSV) you can sort, filter and, with **Edit**, change by hand: type in any cell, **Add row**, delete a row with the bin on its left, then **Done**. Your changes are saved as a version of their own, marked as yours, and the assistant reads them the next time it works on the table. While the assistant is working on the table your changes are saved and the grid is read-only until it finishes. **Excel** downloads the table as a workbook: a styled header row, a filter on every column, the first row frozen, widths that fit, and plain numbers stored as numbers. It holds no formulas: a cell that starts with `=` stays text. For formulas, several sheets, formatting or charts, ask for an Excel file.
+
 ### Slides
 
-A **slides** artifact is a deck the assistant writes as HTML slides and Cerea
-shows with [reveal.js](https://revealjs.com), inside the same sandboxed frame as
-every other preview, so it works offline. The assistant designs the slides
-freely (colours, grids, diagrams); Cerea supplies the controls. Ask for "slides
-on X" and, if it is not clear whether you want something to present here or a
-PowerPoint file to edit, the assistant asks first.
+A **slides** artifact is a deck the assistant writes in Markdown (slides separated by a line of `---`, speaker notes after `Note:`) and Cerea shows with [reveal.js](https://revealjs.com), inside the same sandboxed frame as every other preview, so it works offline. **A Markdown deck is the default** for any request for a deck, slides or a presentation. Ask for something **interactive, animated or "like a web page"** and the assistant writes an HTML deck instead (one `<section>` per slide, its own design); you change an HTML deck by asking, not by hand.
 
 - **Step through it** with the arrows under the slides, or the arrow keys, or swipe. The counter shows where you are; **Esc** (or **O**) shows an overview.
 - **Present** takes the deck full screen (on a phone it fills the window).
 - **Speaker notes** show in a drawer under the slide (the notes button, or **N** or **S**). Cerea cannot open a separate speaker window, because the frame blocks pop-ups.
+- **PowerPoint** (Markdown decks, where the [document service](office.md#for-administrators) runs) downloads an **editable** `.pptx`: one slide per `---`, in real layouts, with the title, bullets, a table, pictures, code and the speaker notes. Raw HTML and pictures that cannot be placed are left out and the panel says how many; a formula stays as the text it was written as. An HTML deck has no PowerPoint button: ask the assistant for a PowerPoint file instead.
 - **Formulas.** LaTeX written between dollar signs (`$x^2$`, `$$...$$`) or `\(...\)` and `\[...\]` is typeset, including matrices, `cases`, `\newcommand` and chemistry with `\ce{}`. A price such as `$5 and $10` stays text. A formula that cannot be read shows as its source, in red, and the deck carries on.
-- **PDF.** The **PDF** button makes the best PDF your deployment can: where an administrator runs the [page renderer](browser.md) (the stack's `fetch` profile) it downloads a PDF with real text you can select, one page per slide. Without it, the button opens the deck in a new tab in print layout, ready for your browser's **Print** dialog (choose _Save as PDF_; turn on background graphics to keep the colours). The small arrow beside it lists the others: print with speaker notes on their own pages, and **Download PDF as pictures**, made in your browser with no server at all, where the text cannot be selected. Vertical slides get a page each.
+- **PDF.** The **PDF** button makes the best PDF your deployment can: where the [document converter](office.md#office-previews-gotenberg-the-office-profile) (Gotenberg) runs, or an administrator runs the [page renderer](browser.md) (the `fetch` profile), it downloads a PDF with real text you can select, one page per slide. Without either, the button opens the deck in a new tab in print layout, ready for your browser's **Print** dialog (choose _Save as PDF_; turn on background graphics to keep the colours). The small arrow beside it lists the others: print with speaker notes on their own pages, and **Download PDF as pictures**, made in your browser with no server at all, where the text cannot be selected. Vertical slides get a page each. With Gotenberg, an HTML deck's fragments are all shown and a Markdown deck's slides are centred by the page layout rather than measured, so a PDF can differ by a few pixels from what you presented.
 - **Download** in the panel header saves the slides' source.
 - **Look.** Nothing is imposed. If your organisation has set a brand colour, font or logo, the assistant can use them. You can ask for a theme: **Cerea**, **Cerea dark**, or reveal.js's **white**, **black**, **simple**, **moon**, **solarized** or **dracula**.
 - **What is tidied away.** A deck's own scripts, event handlers (`onclick`), remote images and styles, and `<link>`, `<iframe>`, `<object>` and similar are taken out before it is shown, in HTML decks and in HTML inside Markdown ones. That is tidying, not the safeguard: the frame itself (no access to Cerea, no network) is what keeps a deck contained.
-- For a quick plain deck the assistant can write Markdown instead (slides separated by `---`).
 
 An administrator can set the brand colour, font and logo under
-[Administration → Assistant](chat-admin.md#slides), off until set. A slides
-artifact cannot be opened in PowerPoint: ask for a [PowerPoint file](office.md)
-when you need one to edit.
+[Administration → Assistant](chat-admin.md#slides), off until set.
 
 ### Word and PDF of a document
 

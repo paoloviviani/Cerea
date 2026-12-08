@@ -1204,7 +1204,11 @@
 				/>
 			{:else if previewedKind === "table" && previewedContent !== undefined}
 				<div bind:this={previewScrollEl} class="h-full overflow-hidden">
-					<TableGrid content={previewedContent} />
+					<TableGrid
+						content={previewedContent}
+						title={version?.title ?? ""}
+						editDisabled={loading}
+					/>
 				</div>
 			{:else if srcdoc}
 				<!-- Backing matches the panel theme so opening the preview doesn't flash

@@ -18,6 +18,31 @@ export const MOCK_EDITED_DOCX = Buffer.from("PK\u0003\u0004 edited by the mock d
 export const MOCK_TRACKED_DOCX = Buffer.from("PK\u0003\u0004 tracked changes by Cerea assistant");
 /** What the mock returns as a created file (`/v1/create`). */
 export const MOCK_CREATED_DOCX = Buffer.from("PK\u0003\u0004 created by the mock document service");
+/** The same for a workbook and a deck: the table's "Excel" and the deck's "PowerPoint" download these. */
+export const MOCK_CREATED_XLSX = Buffer.from(
+	"PK\u0003\u0004 workbook made by the mock document service"
+);
+export const MOCK_CREATED_PPTX = Buffer.from(
+	"PK\u0003\u0004 deck made by the mock document service"
+);
+
+const CREATED_FILES = {
+	docx: {
+		name: "sales.docx",
+		type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		bytes: MOCK_CREATED_DOCX,
+	},
+	xlsx: {
+		name: "table.xlsx",
+		type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		bytes: MOCK_CREATED_XLSX,
+	},
+	pptx: {
+		name: "deck.pptx",
+		type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		bytes: MOCK_CREATED_PPTX,
+	},
+} as const;
 
 const BLOCK = (type: string, properties: Record<string, unknown>, required: string[] = []) => ({
 	type: "object",
@@ -88,8 +113,32 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 					},
 					create: true,
 					create_from_template: true,
-					create_formats: ["docx"],
+					create_formats: ["docx", "xlsx", "pptx"],
 					create_schemas: {
+						xlsx: {
+							document: {
+								type: "object",
+								properties: { title: { type: "string" }, sheets: { type: "array" } },
+							},
+							blocks: {},
+							sheet: {
+								type: "object",
+								properties: { name: { type: "string" }, rows: { type: "array" } },
+							},
+						},
+						pptx: {
+							document: {
+								type: "object",
+								properties: { title: { type: "string" }, slides: { type: "array" } },
+							},
+							blocks: {
+								paragraph: BLOCK("paragraph", TEXT),
+							},
+							slide: {
+								type: "object",
+								properties: { layout: { type: "string" }, title: { type: "string" } },
+							},
+						},
 						docx: {
 							document: {
 								type: "object",
@@ -153,6 +202,23 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 				});
 			}
 			if (req.url === "/v1/create") {
+				const asked = /"format":"(xlsx|pptx)"/.exec(body)?.[1] as "xlsx" | "pptx" | undefined;
+				const made = CREATED_FILES[asked ?? "docx"];
+				if (asked) {
+					return send(200, {
+						format: asked,
+						engine: "mock-documents/1",
+						outline: {},
+						verify: { ok: true, parts: 10 },
+						charts: [],
+						notes: [],
+						styled_from: "built-in",
+						file_name: made.name,
+						content_type: made.type,
+						file_bytes: made.bytes.byteLength,
+						file_base64: made.bytes.toString("base64"),
+					});
+				}
 				return send(200, {
 					format: "docx",
 					engine: "mock-documents/1",

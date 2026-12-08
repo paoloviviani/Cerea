@@ -44,3 +44,97 @@ describe("TableGrid on a narrow panel", () => {
 		expect(getComputedStyle(cell).textOverflow).not.toBe("ellipsis");
 	});
 });
+
+describe("TableGrid hand editing", () => {
+	const csv = "Name,Qty\nApples,3\nPears,5\n";
+
+	it("offers Edit only when a save is wired and the table is not held", async () => {
+		await page.viewport(1200, 700);
+		const none = render(TableGrid, { content: csv });
+		expect(none.container.querySelector('[data-testid="table-edit"]')).toBeNull();
+		none.unmount();
+		const wired = render(TableGrid, { content: csv, onsave: async () => {} });
+		await expect.element(wired.getByTestId("table-edit")).toBeEnabled();
+		wired.unmount();
+		const busy = render(TableGrid, { content: csv, onsave: async () => {}, editDisabled: true });
+		await expect.element(busy.getByTestId("table-edit")).toBeDisabled();
+	});
+
+	it("edits a cell, adds and deletes a row, and saves the whole table once with one session id", async () => {
+		await page.viewport(1200, 700);
+		const saves: Array<[string, string]> = [];
+		const screen = render(TableGrid, {
+			content: csv,
+			onsave: async (c: string, s: string) => void saves.push([c, s]),
+		});
+		await screen.getByTestId("table-edit").click();
+		const cells = screen.container.querySelectorAll<HTMLTextAreaElement>("tbody textarea");
+		expect(cells).toHaveLength(4);
+		await screen.getByLabelText("Cell in Qty").first().fill("4");
+		await screen.getByTestId("table-add-row").click();
+		const rows = screen.container.querySelectorAll("tbody tr");
+		expect(rows).toHaveLength(3);
+		await screen.getByTestId("table-delete-row").nth(1).click();
+		await screen.getByTestId("table-edit-done").click();
+		expect(saves).toHaveLength(1);
+		expect(saves[0][0]).toBe("Name,Qty\nApples,4\n,\n");
+		expect(saves[0][1]).toMatch(/^[0-9a-f-]{36}$/);
+		await expect.element(screen.getByTestId("table-edit")).toBeInTheDocument();
+	});
+
+	it("saves nothing when nothing changed, and asks before discarding changes", async () => {
+		await page.viewport(1200, 700);
+		const saves: string[] = [];
+		const screen = render(TableGrid, {
+			content: csv,
+			onsave: async (c: string) => void saves.push(c),
+		});
+		await screen.getByTestId("table-edit").click();
+		await screen.getByTestId("table-edit-done").click();
+		expect(saves).toHaveLength(0);
+
+		await screen.getByTestId("table-edit").click();
+		await screen.getByLabelText("Cell in Name").first().fill("Quinces");
+		await screen.getByTestId("table-edit-cancel").click();
+		// the first press only asks
+		await expect.element(screen.getByTestId("table-edit-done")).toBeInTheDocument();
+		await screen.getByTestId("table-edit-cancel").click();
+		await expect.element(screen.getByTestId("table-edit")).toBeInTheDocument();
+		expect(saves).toHaveLength(0);
+	});
+
+	it("keeps the editor open with its changes when the save fails", async () => {
+		await page.viewport(1200, 700);
+		const screen = render(TableGrid, {
+			content: csv,
+			onsave: async () => {
+				throw new Error("down");
+			},
+		});
+		await screen.getByTestId("table-edit").click();
+		await screen.getByLabelText("Cell in Qty").first().fill("9");
+		await screen.getByTestId("table-edit-done").click();
+		await expect.element(screen.getByTestId("table-save-failed")).toBeInTheDocument();
+		await expect.element(screen.getByTestId("table-edit-done")).toBeInTheDocument();
+	});
+
+	it("saves what was typed and goes read-only when the assistant takes the table", async () => {
+		await page.viewport(1200, 700);
+		const saves: string[] = [];
+		const screen = render(TableGrid, {
+			content: csv,
+			onsave: async (c: string) => void saves.push(c),
+			locked: false,
+		});
+		await screen.getByTestId("table-edit").click();
+		await screen.getByLabelText("Cell in Qty").first().fill("7");
+		await screen.rerender({
+			content: csv,
+			onsave: async (c: string) => void saves.push(c),
+			locked: true,
+		});
+		await expect.element(screen.getByTestId("table-locked-note")).toBeInTheDocument();
+		expect(saves).toEqual(["Name,Qty\nApples,7\nPears,5\n"]);
+		await expect.element(screen.getByTestId("table-edit")).toBeDisabled();
+	});
+});
