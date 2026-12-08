@@ -9,6 +9,7 @@ import io
 import re
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pptx
 import pytest
@@ -75,7 +76,7 @@ def test_allowed_fonts_match_the_service() -> None:
 
 
 @pytest.mark.parametrize("design", DESIGNS, ids=lambda d: d["name"])
-def test_template_is_accepted_by_doc_create_and_verifies(design: dict) -> None:
+def test_template_is_accepted_by_doc_create_and_verifies(design: dict[str, Any]) -> None:
     helper = load_helper()
     tpl = template_bytes(design)
     prs = pptx.Presentation(io.BytesIO(tpl))
@@ -128,7 +129,7 @@ def test_text_that_would_be_unreadable_is_refused() -> None:
         ({"accents": ["112233"], "mode": "sepia"}, "mode"),
     ],
 )
-def test_bad_designs_say_what_to_change(bad: dict, needle: str, tmp_path: Path) -> None:
+def test_bad_designs_say_what_to_change(bad: dict[str, Any], needle: str, tmp_path: Path) -> None:
     helper = load_helper()
     with pytest.raises(helper.TemplateError, match=needle):
         helper.make_template(bad, str(tmp_path / "x.pptx"))

@@ -33,7 +33,9 @@ def part(data: bytes, pattern: str) -> str:
         return "\n".join(z.read(n).decode() for n in names)
 
 
-def deck(template: bytes, slides: list[dict[str, Any]], theme: dict[str, Any] | None = None) -> tuple[dict, bytes]:
+def deck(
+    template: bytes, slides: list[dict[str, Any]], theme: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], bytes]:
     return make({"theme": {"template": "t.pptx", **(theme or {})}, "slides": slides}, template)
 
 
@@ -76,10 +78,9 @@ def narrow_template() -> bytes:
     prs = pptx.Presentation()
     lay = prs.slide_layouts[5]
     lay.name = "Narrow"
-    for ph in lay.placeholders:
+    for ph in list(lay.placeholders):
         if ph.placeholder_format.type == 1:
             ph.left, ph.top, ph.width, ph.height = Cm(1), Cm(1), Cm(8), Cm(3)
-            ph._element.txBody.find("{http://schemas.openxmlformats.org/drawingml/2006/main}lstStyle")
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()
