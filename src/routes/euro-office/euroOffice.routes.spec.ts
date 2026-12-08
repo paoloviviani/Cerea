@@ -407,6 +407,9 @@ describe("session route (the page opening a file)", () => {
 		expect(phone).toMatchObject({ compactHeader: true, hideRightMenu: true });
 		expect(phone.compactToolbar).toBeUndefined();
 		expect(phone.zoom).toBeUndefined();
+		// A stale "desktop" flag in the page's storage never turns the phone editor into the desktop one.
+		expect(phone.mobile).toEqual({ disableForceDesktop: true });
+		expect(desktop.mobile).toBeUndefined();
 	});
 
 	it("opens an older version read-only, whatever the page asked", async () => {

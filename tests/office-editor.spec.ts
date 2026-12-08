@@ -135,8 +135,19 @@ async function serverUp(page: Page, request: APIRequestContext, seeded: Seeded, 
 		.toBe(up ? 200 : 503);
 }
 
-async function openFile(page: Page, seeded: Seeded) {
+async function openFile(page: Page, seeded: Seeded, italian = false) {
 	await page.goto(`${E2E_APP_BASE}/conversation/${seeded.conversationId}`);
+	if (italian) {
+		// The helpers below ask in English; the Italian page has its own names.
+		await page.waitForLoadState("load");
+		await page.waitForTimeout(2000);
+		await page.getByRole("button", { name: "Apri il pannello dei file" }).click();
+		await page
+			.getByLabel("Pannello dei file", { exact: true })
+			.getByRole("button", { name: `Apri ${NAME} nel pannello` })
+			.click();
+		return;
+	}
 	await waitForHydration(page);
 	await page.getByRole("button", { name: "Open files panel" }).click();
 	await page
@@ -146,14 +157,15 @@ async function openFile(page: Page, seeded: Seeded) {
 }
 
 /** A desktop opens for reading; the Edit button reopens the same version for editing. */
-async function startEditing(page: Page) {
-	await panel(page).getByTestId("office-editor-edit").click();
-	const editor = panel(page).getByTestId("stub-editor");
+async function startEditing(page: Page, italian = false) {
+	await panel(page, italian).getByTestId("office-editor-edit").click();
+	const editor = panel(page, italian).getByTestId("stub-editor");
 	await expect(editor).toHaveAttribute("data-mode", "edit", { timeout: 30_000 });
 	await expect(editor).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
 }
 
-const panel = (page: Page) => page.getByLabel("File panel", { exact: true });
+const panel = (page: Page, italian = false) =>
+	page.getByLabel(italian ? "Pannello del file" : "File panel", { exact: true });
 const rowsOf = (db: Db, seeded: Seeded) =>
 	db
 		.collection("codeExecutionOutputs")
@@ -685,3 +697,104 @@ test("the text view opens the reflowed phone editor in the desktop pane, and is 
 		timeout: 30_000,
 	});
 });
+
+test("the text view's own desktop mode button leaves a way back: the switch says Full, Text view returns", async ({
+	page,
+	request,
+	db,
+	seedConversation,
+}) => {
+	const seeded = await seedChat(db, seedConversation);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await serverUp(page, request, seeded);
+	await openFile(page, seeded);
+	const editor = panel(page).getByTestId("stub-editor");
+	await expect(editor).toHaveAttribute("data-type", "desktop", { timeout: 30_000 });
+	await panel(page).getByTestId("office-editor-layout-text").click();
+	await expect(editor).toHaveAttribute("data-type", "mobile", { timeout: 30_000 });
+	const loads = () => page.evaluate(() => performance.getEntriesByType("navigation").length);
+	const before = await loads();
+	// The editor's own "desktop mode": the page does not reload and the switch tells the truth.
+	await page.evaluate(() =>
+		(
+			window as unknown as { __stubEditor: { switchToDesktop: () => void } }
+		).__stubEditor.switchToDesktop()
+	);
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "desktop", {
+		timeout: 30_000,
+	});
+	await expect(panel(page).getByTestId("office-editor-layout-full")).toHaveAttribute(
+		"aria-pressed",
+		"true"
+	);
+	expect(await page.evaluate(() => localStorage.getItem("asc-force-editor-type"))).toBeNull();
+	expect(await loads()).toBe(before);
+	// Back to the reflowed view in one click.
+	await panel(page).getByTestId("office-editor-layout-text").click();
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile", {
+		timeout: 30_000,
+	});
+	// Clicking the view that is on show reopens it.
+	const opens = async () => (await events(request)).filter((e) => e.kind === "open").length;
+	const n = await opens();
+	await panel(page).getByTestId("office-editor-layout-text").click();
+	await expect.poll(opens, { timeout: 30_000 }).toBeGreaterThan(n);
+	await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile");
+});
+
+for (const [locale, tag] of [
+	["en-US", "en"],
+	["it-IT", "it"],
+] as const) {
+	test.describe(`the Full / Text view switch keeps its place (${tag})`, () => {
+		test.use({ locale });
+		test(`right-aligned in reading, editing and Text view (${tag})`, async ({
+			page,
+			request,
+			db,
+			seedConversation,
+		}) => {
+			const seeded = await seedChat(db, seedConversation);
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await serverUp(page, request, seeded);
+			await openFile(page, seeded, tag === "it");
+			const bar = panel(page, tag === "it").getByTestId("office-editor-bar");
+			const full = panel(page, tag === "it").getByTestId("office-editor-layout-full");
+			const text = panel(page, tag === "it").getByTestId("office-editor-layout-text");
+			await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "view", {
+				timeout: 30_000,
+			});
+			const dir = process.env.SHOTS_DIR;
+			const shot = async (name: string) => {
+				if (dir) await bar.screenshot({ path: `${dir}/switch-${tag}-${name}.png` });
+			};
+			// The switch's left edge, and the bar's right edge it sits against.
+			const place = async () => {
+				const s = await text.boundingBox();
+				const b = await bar.boundingBox();
+				if (!s || !b) throw new Error("no box");
+				return { right: Math.round(b.x + b.width - (s.x + s.width)) };
+			};
+			const reading = await place();
+			expect(reading.right).toBeLessThan(24);
+			await shot("1-full-reading");
+			await startEditing(page, tag === "it");
+			await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-mode", "edit", {
+				timeout: 30_000,
+			});
+			expect(await place()).toEqual(reading);
+			await shot("2-full-editing");
+			await text.click();
+			await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "mobile", {
+				timeout: 30_000,
+			});
+			expect(await place()).toEqual(reading);
+			await shot("3-text-view");
+			await full.click();
+			await expect(page.getByTestId("stub-editor")).toHaveAttribute("data-type", "desktop", {
+				timeout: 30_000,
+			});
+			expect(await place()).toEqual(reading);
+		});
+	});
+}

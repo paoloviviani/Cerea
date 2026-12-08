@@ -33,7 +33,16 @@ export function layoutCustomization(layout: "desktop" | "mobile"): Record<string
 			layout: { leftMenu: { mode: false }, rightMenu: { mode: false } },
 		};
 	}
-	return { compactHeader: true, toolbarHideFileName: true, hideRightMenu: true };
+	return {
+		compactHeader: true,
+		toolbarHideFileName: true,
+		hideRightMenu: true,
+		// v9.3.8 (api.js `correct_app_type`): without this a "desktop" flag the editor's own desktop-mode
+		// button left in the page's localStorage opens every `type: "mobile"` editor as the desktop one.
+		// The button itself stays (the mobile bundle shows it whenever the device is not a phone);
+		// the page handles its `onSwitchEditorType` event instead.
+		mobile: { disableForceDesktop: true },
+	};
 }
 
 const DOCUMENT_TYPE = { docx: "word", xlsx: "cell", pptx: "slide" } as const;
