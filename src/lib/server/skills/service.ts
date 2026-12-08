@@ -795,9 +795,9 @@ export const skillLoadBuiltin: BuiltinTool = {
 // that no bundled built-in file reaches it); past it the cut is tail-weighted,
 // because a script's imports and setup are less often what a follow-up question is
 // about than the function it ends with.
-export const SKILL_FILE_MAX_CHARS = 40_000;
-const SKILL_FILE_HEAD = 12_000;
-const SKILL_FILE_TAIL = 28_000;
+export const SKILL_FILE_MAX_CHARS = 60_000;
+const SKILL_FILE_HEAD = 18_000;
+const SKILL_FILE_TAIL = 42_000;
 
 function truncateSkillFileContent(content: string): string {
 	if (content.length <= SKILL_FILE_MAX_CHARS) return content;
