@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 	runMcpFlow: vi.fn(),
 	generate: vi.fn(),
 	memoryEnabled: vi.fn(() => true),
+	releaseTurnLock: vi.fn(async () => undefined),
 	assembleSkillsContext: vi.fn(async (): Promise<{ preprompt?: string; mentioned: string[] }> => ({
 		preprompt: undefined,
 		mentioned: [],
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("$lib/server/memoryEnabled", () => ({ memoryEnabled: mocks.memoryEnabled }));
 vi.mock("./mcp/runMcpFlow", () => ({ runMcpFlow: mocks.runMcpFlow }));
+vi.mock("$lib/server/documents/live/turnLock", () => ({ releaseTurnLock: mocks.releaseTurnLock }));
 vi.mock("./generate", () => ({ generate: mocks.generate }));
 vi.mock("$lib/server/skills/prompt", () => ({
 	assembleSkillsContext: mocks.assembleSkillsContext,
@@ -197,6 +199,37 @@ describe("textGeneration skills", () => {
 		await collect(makeContext());
 
 		expect(mocks.generate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("textGeneration gives back the files it locked (turn-based editing, ADR 0135)", () => {
+	beforeEach(() => {
+		mocks.releaseTurnLock.mockClear();
+		mocks.generate.mockImplementation(async function* () {});
+	});
+	const withMessage = (id: string | undefined) =>
+		({ ...makeContext(), messageId: id }) as TextGenerationContext;
+
+	it("releases at the end of a finished turn", async () => {
+		mocks.runMcpFlow.mockImplementation(mcpFlow({ updates: [STREAM_UPDATE] }));
+		const ctx = withMessage("turn-1");
+		await collect(ctx);
+		expect(mocks.releaseTurnLock).toHaveBeenCalledWith(ctx.conv._id, "turn-1");
+	});
+
+	it("releases when the turn fails", async () => {
+		mocks.runMcpFlow.mockImplementation(
+			mcpFlow({ updates: [STREAM_UPDATE], error: new Error("boom") })
+		);
+		const ctx = withMessage("turn-2");
+		await expect(collect(ctx)).rejects.toThrow();
+		expect(mocks.releaseTurnLock).toHaveBeenCalledWith(ctx.conv._id, "turn-2");
+	});
+
+	it("has nothing to release for a run with no assistant message", async () => {
+		mocks.runMcpFlow.mockImplementation(mcpFlow({ updates: [STREAM_UPDATE] }));
+		await collect(withMessage(undefined));
+		expect(mocks.releaseTurnLock).not.toHaveBeenCalled();
 	});
 });
 

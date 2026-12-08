@@ -10,6 +10,7 @@ import { attachmentNamed } from "$lib/server/execution/fileVersions";
 import { logger } from "$lib/server/logger";
 import type { PersistedDeliverableRef } from "$lib/types/ParkedCall";
 import { inspectOoxml } from "./ooxml";
+import { readWorkingBytes } from "$lib/server/documents/live/liveDocumentStore";
 
 export { EDITOR_TOOL, officeExtension, officeMime, isOwnSave } from "./kinds";
 import { EDITOR_TOOL, officeExtension, officeMime } from "./kinds";
@@ -32,7 +33,8 @@ export async function readVersionBytes(
 	} catch {
 		// Not an attachment of this conversation either (or withheld by a privacy rule).
 	}
-	return null;
+	// The live document's working copy (ADR 0135): what an editor session opens, never a version.
+	return readWorkingBytes(conversationId, sha256);
 }
 
 export interface LatestVersion {
@@ -109,19 +111,19 @@ export async function versionNumberOf(
 	return attached?.planned.file.version ?? 1;
 }
 
-/** Why a version was stored; the summary says it in the file's version list. */
+/** Why a snapshot was taken; the summary says it in the file's version list (ADR 0135 §1). */
 export type SaveReason =
-	/** The editor was closed (or its connection ended) after changes. */
+	/** The last editor session closed with changes. */
 	| "closed"
-	/** The user pressed Save. */
+	/** The user asked for a version (the editor's Save, or "Save a version"). */
 	| "saved"
-	/** The assistant needed to read the file while the editor was open. */
-	| "assistant";
+	/** The assistant is about to write and the user's changes are not in any snapshot yet. */
+	| "before_assistant";
 
 const REASON_TEXT: Record<SaveReason, string> = {
 	closed: "Edited in the Office editor",
 	saved: "Saved from the Office editor",
-	assistant: "Saved from the Office editor so the assistant could read it",
+	before_assistant: "Your changes, before the assistant's",
 };
 
 export type CommitResult =
@@ -172,8 +174,23 @@ export async function commitEditorSave(options: {
 	sessionKey: string;
 	bytes: Buffer;
 	reason: SaveReason;
+	/** A name the user gave the snapshot. */
+	label?: string;
+	/** A side version: listed, but never the newest or the current one (the assistant's result stays). */
+	side?: boolean;
 }): Promise<CommitResult> {
-	const { conversationId, userId, messageId, name, baseSha, sessionKey, bytes, reason } = options;
+	const {
+		conversationId,
+		userId,
+		messageId,
+		name,
+		baseSha,
+		sessionKey,
+		bytes,
+		reason,
+		label,
+		side,
+	} = options;
 	const kind = officeExtension(name);
 	if (!kind) return { kind: "refused", error: "not an Office file" };
 	const inspected = inspectOoxml(bytes, kind);
@@ -188,7 +205,15 @@ export async function commitEditorSave(options: {
 		if (ownLast?.contentDigest === inspected.digest) return { kind: "unchanged" } as const;
 
 		const latest = await latestVersionOf(conversationId, name);
-		const stale = latest && latest.sha256 !== baseSha && latest.editorSession !== sessionKey;
+		const newestRow = side
+			? await collections.codeExecutionOutputs.findOne(
+					{ conversationId, name, sha256: latest?.sha256 },
+					{ projection: { latestAt: 1, createdAt: 1 } }
+				)
+			: null;
+		const newestAt = newestRow ? (newestRow.latestAt ?? newestRow.createdAt) : undefined;
+		const stale =
+			!side && latest && latest.sha256 !== baseSha && latest.editorSession !== sessionKey;
 		const supersededVersion = stale
 			? await versionNumberOf(conversationId, name, latest.sha256)
 			: undefined;
@@ -207,9 +232,9 @@ export async function commitEditorSave(options: {
 		);
 		// A save that is newest after the assistant's belongs with the assistant's message (where the
 		// panel lists it after that version), not with the message the editor was opened from.
-		const placeOn = (stale && latest?.messageIds?.at(-1)) || messageId;
+		const placeOn = ((stale || side) && latest?.messageIds?.at(-1)) || messageId;
 		const summary =
-			REASON_TEXT[reason] +
+			(label ? label.slice(0, 120) : REASON_TEXT[reason]) +
 			(rebasedByTurn
 				? `, started from version ${basedOnVersion} before the assistant's turn changed it (version ${supersededVersion}, as the assistant left it, is kept)`
 				: supersededVersion
@@ -232,13 +257,18 @@ export async function commitEditorSave(options: {
 		if (!result.ok) return { kind: "refused", error: result.error } as const;
 		const ref: PersistedDeliverableRef = { ...result.ref, uploaded: true };
 		// The same bytes as an earlier version of the name: that version is the newest now.
-		if (result.existing) await markCurrentVersion(conversationId, name, ref.sha256);
-		else {
+		if (result.existing) {
+			if (!side) await markCurrentVersion(conversationId, name, ref.sha256);
+		} else {
 			await collections.codeExecutionOutputs.updateOne(
 				{ conversationId, name, sha256: ref.sha256 },
 				{
 					$set: {
 						editorSession: sessionKey,
+						...(side ? { sideVersion: true } : {}),
+						// Just before the newest: listed with its number, never the current version.
+						...(side && newestAt ? { latestAt: new Date(newestAt.getTime() - 1) } : {}),
+						...(label ? { snapshotLabel: label.slice(0, 120) } : {}),
 						contentDigest: inspected.digest,
 						basedOnVersion,
 						...(stale && latest && supersededVersion

@@ -5,7 +5,13 @@ import { logger } from "$lib/server/logger";
 import { euroOfficeConfig, toServerUrl } from "./config";
 import { bearerOf, verifyJwt } from "./jwt";
 import { callerAllowed, linkAllowed } from "./rateLimit";
-import { commitEditorSave, type SaveReason } from "./store";
+import {
+	removeSession,
+	saveFromEditor,
+	type EditorSaveKind,
+} from "$lib/server/documents/live/liveDocument";
+import { getLive } from "$lib/server/documents/live/liveDocumentStore";
+import { forgetLockedKey, lockedSaveRule } from "$lib/server/documents/live/turnLock";
 import { documentKey, readLink } from "./tokens";
 
 /** The server's report is a few hundred bytes; anything larger is not one. */
@@ -43,12 +49,23 @@ export async function readCapped(res: Response, max: number): Promise<Buffer | n
 	return Buffer.concat(chunks);
 }
 
-function reasonOf(status: number, body: Record<string, unknown>): SaveReason | null {
-	if (status === 2) return "closed";
+/**
+ * What a report means for the live document (ADR 0135 §1). Status 2 (the last session closed with
+ * changes) and the user's own request for a version take a snapshot; every other forced save moves the
+ * working copy only: the assistant's read (`forcesavetype` 0 / `userdata` "assistant"), the editor's
+ * timer (2), a form (3). `label` is the name the user gave a "Save a version" request.
+ */
+function saveOf(
+	status: number,
+	body: Record<string, unknown>,
+	label: string | undefined
+): EditorSaveKind | null {
+	if (status === 2) return { snapshot: "closed" };
 	if (status === 6) {
-		// `forcesavetype`: 0 the Command Service (the assistant's read), 1 the Save button, 2 a timer, 3 a form.
-		if (body.forcesavetype === 0 || body.userdata === "assistant") return "assistant";
-		if (body.forcesavetype === 1) return "saved";
+		if (body.userdata === "snapshot") return { snapshot: "saved", ...(label ? { label } : {}) };
+		if (body.userdata === "assistant" || body.forcesavetype === 0) return "working";
+		if (body.forcesavetype === 1) return { snapshot: "saved" };
+		return "working";
 	}
 	return null;
 }
@@ -114,16 +131,37 @@ export async function handleDocumentServerCallback(input: {
 		logger.warn({ status, name: scope.name }, "euro_office_save_error");
 		return ok;
 	}
-	const reason = reasonOf(status, verified);
-	// 1 (someone connected), 4 (closed without changes), a timer's or a form's forcesave: nothing to keep.
-	if (!reason) return ok;
+	const conversationId = new ObjectId(scope.cid);
+	// 4 (closed without changes) ends the session without a save.
+	if (status === 4) {
+		await removeSession(conversationId, scope.name, key).catch(() => undefined);
+		await forgetLockedKey(conversationId, scope.name, key).catch(() => undefined);
+		return ok;
+	}
+	const liveNow = await getLive(conversationId, scope.name).catch(() => null);
+	let save = saveOf(status, verified, liveNow?.pendingSnapshot?.label);
+	// 1 (someone connected): nothing to keep.
+	if (!save) return ok;
+	// An editor the assistant's turn closed (docs/dev/euro-office.md, "Turn-based editing"). While the
+	// lock settles, its last words move the working copy and are no version of their own ("Before the
+	// assistant's changes" is the snapshot of them). Afterwards nothing it says may become the working
+	// copy: its closing save is a side version (dropped when it only repeats a version the file has),
+	// and any other late save is dropped.
+	const rule = lockedSaveRule(liveNow, key);
+	if (rule === "settling" && status === 2) save = "working";
+	if (rule === "late") {
+		if (status !== 2) {
+			logger.warn({ name: scope.name }, "euro_office_late_save_dropped");
+			return ok;
+		}
+		save = "side";
+	}
 
 	const url = typeof verified.url === "string" ? toServerUrl(verified.url, cfg) : null;
 	if (!url) {
 		logger.warn({ name: scope.name }, "euro_office_callback_url_refused");
 		return refuse(403);
 	}
-	const conversationId = new ObjectId(scope.cid);
 	try {
 		const conversation = await collections.conversations.findOne(
 			{ _id: conversationId },
@@ -141,19 +179,24 @@ export async function handleDocumentServerCallback(input: {
 		if (!res.ok) throw new Error(`download ${res.status}`);
 		const bytes = await readCapped(res, MAX_DELIVERABLE_BYTES);
 		if (!bytes || bytes.byteLength === 0) throw new Error("result empty or too large");
-		const saved = await commitEditorSave({
+		const saved = await saveFromEditor({
 			conversationId,
 			userId: scope.uid && ObjectId.isValid(scope.uid) ? new ObjectId(scope.uid) : undefined,
 			messageId: scope.mid,
 			name: scope.name,
-			baseSha: scope.sha,
+			linkSha: scope.sha,
 			sessionKey: key,
 			bytes,
-			reason,
+			save,
 		});
 		if (saved.kind === "refused") {
 			logger.warn({ name: scope.name, why: saved.error }, "euro_office_save_refused");
 			return refuse(422);
+		}
+		// The last session closed: it is no longer open (a new key is made for the next editor).
+		if (status === 2) {
+			await removeSession(conversationId, scope.name, key).catch(() => undefined);
+			await forgetLockedKey(conversationId, scope.name, key).catch(() => undefined);
 		}
 		return ok;
 	} catch (err) {

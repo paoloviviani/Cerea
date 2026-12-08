@@ -17,7 +17,11 @@ import {
 	type FormatCapabilities,
 	type JsonSchema,
 } from "$lib/server/documents/client";
-import { markCurrentVersion, storeDeliverable } from "$lib/server/execution/deliverables";
+import { markCurrentVersion } from "$lib/server/execution/deliverables";
+import {
+	readAheadForAssistant,
+	storeAssistantDeliverable as storeDeliverable,
+} from "$lib/server/documents/live/liveDocument";
 import { logger } from "$lib/server/logger";
 import {
 	MessageCodeExecutionUpdateType,
@@ -36,6 +40,7 @@ import {
 } from "./conversationFiles";
 import type { BuiltinTool, BuiltinToolContext, BuiltinToolResult } from "./types";
 import { syncOpenEditor } from "$lib/server/euroOffice/commandService";
+import { lockForAssistantTurn } from "$lib/server/documents/live/turnLock";
 import { EDITOR_TOOL, editorNewsFor } from "$lib/server/euroOffice/store";
 
 export const DOC_OUTLINE_TOOL_NAME = "doc_outline";
@@ -474,14 +479,27 @@ async function loadDocument(
 	}
 	const version = parseVersion(rawVersion);
 	if (!version.ok) return version;
-	// A user with the file open in the Office editor: have it saved first, so the tool sees their edits.
-	await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
+	// A user with the file open in an editor: the turn takes the file (the editor saves what they typed,
+	// then goes to reading until the turn ends), so the tool sees their edits and nothing is typed
+	// over the assistant's. With no editor open nothing is locked, and a late save is asked for anyway.
+	const taken = await lockForAssistantTurn(ctx, bareName(reference)).catch(() => false);
+	if (!taken) await syncOpenEditor(ctx.conversationId, bareName(reference)).catch(() => undefined);
 	const file = await findConversationFile(ctx.conversationId, reference, {
 		prefer: "output",
 		version: version.version,
 		branch: await branchOfCall(ctx),
 	});
 	if (!file.ok) return file;
+	// The live document (ADR 0135): the user's changes in the editor that are in no version yet are
+	// what the assistant reads (and edits from) when it asks for the newest version.
+	const ahead =
+		version.version === undefined && file.version === file.currentVersion
+			? await readAheadForAssistant(ctx.conversationId, file.name).catch(() => null)
+			: null;
+	if (ahead) {
+		file.bytes = ahead.bytes;
+		file.sha256 = ahead.sha256;
+	}
 	if (file.bytes.byteLength > MAX_DOCUMENT_BYTES) {
 		return {
 			ok: false,
@@ -489,8 +507,9 @@ async function loadDocument(
 		};
 	}
 	// What the user did in the editor since the assistant last read this file, said plainly once.
-	const news =
-		file.origin === "output" && file.tool === EDITOR_TOOL
+	const news = ahead
+		? ahead.news
+		: file.origin === "output" && file.tool === EDITOR_TOOL
 			? await editorNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
 			: null;
 	return {

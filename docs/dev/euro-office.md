@@ -17,7 +17,8 @@ own service from its own image; Cerea loads its `api.js` from it at run time and
 | `.../ooxml.ts`                                       | The check on what the server hands back: a zip of the kind opened, entry and size limits, no unsafe paths; and the content digest (ignores dates and revision).    |
 | `.../store.ts`                                       | `commitEditorSave`: the version rules below. `editorNewsFor`: what the assistant is told.                                                                          |
 | `.../callback.ts`                                    | `handleDocumentServerCallback`: rate limit, JWT, link, key, allow-listed result URL, size cap, package check, then `commitEditorSave`.                             |
-| `.../commandService.ts`                              | `forceSave` and `syncOpenEditor` (a signed Command Service call before the assistant reads).                                                                       |
+| `.../commandService.ts`                              | `forceSave` and `syncOpenEditor` (a signed Command Service call before the assistant reads): the one editor-specific call of the turn lock.                        |
+| `src/lib/server/documents/live/`                     | Editor-neutral: the working copy and snapshots (`liveDocument.ts`, `liveDocumentStore.ts`) and the turn lock (`turnLock.ts`).                                      |
 | `.../health.ts`                                      | Reachable and version (`/healthcheck`, `/hosting/discovery`), cached; the first line an administrator finds in the logs when it is down.                           |
 | `.../hook.ts`                                        | The two routes the server calls are answered before any session exists and may set no cookie; their signed path is logged as the route.                            |
 | `routes/euro-office/{file,callback}/[token]`         | What the server calls. `routes/conversation/[id]/euro-office` (+ `/status`): what the page calls (owner only).                                                     |
@@ -53,7 +54,117 @@ focus on the editor's hidden input (`TEXTAREA#area_id`, the thing that raises th
 outside Cerea does the same. Proven with a Pixel 7 profile and touch events in Chromium; real Android Chrome and iOS
 Safari were not available.
 
-## Versions: the rules (`commitEditorSave`)
+## Live documents and snapshots (ADR 0135, `documents/live/liveDocument.ts`, `liveDocumentStore.ts`)
+
+An editable Office file has one **live document**: the working copy, a record in `liveDocuments` (one per
+conversation and name) with its bytes in the `codeOutputs` bucket. **Versions are snapshots**: the rows of
+`codeExecutionOutputs` as before (existing versions are snapshots; nothing was migrated). The editor opens,
+and the file route serves, the working copy whenever the version shown is the newest; older versions open
+read-only as themselves. The session's document key is the working copy's hash at open (`sessionSha` in the
+session route's answer, which the island passes back to the status route).
+
+A snapshot is taken on events only (rows carry `tool: "office_editor"`, `editorSession`, `snapshotLabel`):
+
+1. the user asks: the editor's Save (`forcesavetype` 1), or **Save a version** (`POST .../euro-office/snapshot`,
+   optional name; the editors are asked to save with `userdata: "snapshot"`, the name is read from
+   `liveDocuments.pendingSnapshot`; with no editor open the working copy is the snapshot);
+2. the last session closes with changes (status 2);
+3. **before the assistant's write**: when the working copy holds changes in no snapshot, they are snapshotted
+   ("Before the assistant's changes", `snapshotBeforeAssistant`) so the assistant's snapshot never contains
+   them and "undo the assistant's turn" is "restore the snapshot before it". All assistant writes to files go
+   through `storeAssistantDeliverable`; the write then becomes the working copy (the editor reopens on it when the turn ends, see below);
+4. before a restore (the restore is a write through the same function).
+
+Everything else only moves the working copy: the assistant's forced save before a read (`userdata:
+"assistant"`), the editor's timer, a form. The assistant reads the working copy when it is ahead of the newest
+snapshot (`readAheadForAssistant`, told once). Open sessions are **recorded** when opened for editing
+(`liveDocuments.sessions`, with the snapshot each started from) and asked by key; a key the server does not know
+is forgotten, as is a session that sends status 2 or 4. The one-version-per-turn rule for the assistant's own
+writes is `utils/turnVersions.ts` (PR #511); a user's editing never joins an assistant turn.
+
+Known limit: a session that was open on an older working copy and saves after the assistant wrote moves the
+working copy back to its content (the close still keeps both as snapshots, rule 3 below); the turn lock
+prevents this for sessions it locked.
+
+## Turn-based editing (ADR 0135 amendment)
+
+Code: `documents/live/turnLock.ts`.
+
+The user and the assistant take turns on a file; there is no live co-editor. The only editor-specific parts are
+the forced save (`syncOpenEditor`) and the page reopening its editor; everything else is neutral, so a client-only
+editor would use the same lock.
+
+**Keyed on the file, not the editor.** The lock is `liveDocuments.turnLock` for (conversation, file name) and a turn's message id; nothing in it is Euro-Office's. The editor-specific parts are a thin adapter: save (`syncOpenEditor`), switch to reading, reopen (the island). Another editor for another kind of file would plug into the same three.
+
+**Trigger.** `loadDocument` (the one path of `doc_outline`, `doc_read`, `doc_edit` and the template reads) calls
+`lockForAssistantTurn({conversationId, messageId, abortSignal}, name)` before anything is read: from the **first
+read**, not only the first write, so the assistant never edits text the user is about to change. It locks only
+when Euro-Office is configured and the live document has an open **editing** session (`sessions`; a reading-only
+pane is not one). A turn that does not touch the file, a file with no editor open, and a deployment without the
+editor lock nothing (and, with no editor, make no call to a server: regression-tested). Once per turn and file:
+parallel calls share one lock (`taking`), later calls only renew the lease.
+
+**Sequence.**
+
+1. `syncOpenEditor`: forced save of every open session; a key the server does not know is forgotten. No session
+   left: nothing to lock.
+2. `liveDocuments.turnLock = {messageId, keys, lockedAt, leaseUntil}` (no `sha` yet).
+3. The page sees `assistantWorking` in its next status check (2 s), saves nothing itself, and reopens the file:
+   the session route answers **`mode: "view"`** while the lock holds (any mode asked, desktop or phone) and sets
+   `turnLock.reopenedAt`. The tool waits for `reopenedAt` or for the sessions to go (`closeWaitMs` 12 s; a
+   second window of the user gets `settleMs` 2.2 s more, one status check).
+4. One more `syncOpenEditor` (the user's last words), then `turnLock.sha = workingSha`: the lock is armed and the
+   tool reads the working copy. The editors stay on the same document key as the reading editor (the server
+   holds one document per key), so the closing save is not waited for.
+
+**The user's last words** (measured on the real server, v9.3.8). The editor does not send keystrokes to its
+server one by one: it sends what was typed when typing pauses (about 1.5 s), and a forced save only sees what
+the server has. A user typing without a pause has an unsent tail that a forced save cannot reach. So on the
+lock the page makes the editor `inert` (nothing more is typed), leaves it up to `FLUSH_MS` (10 s, until the editor says it has no unsent changes) to send what it
+holds, then reopens in reading (meanwhile the server keeps asking the editors to save, every 2 s); the server's second save (step 4) takes it. Whatever the editor still
+sends later (its own close, about ten seconds after it left the document) arrives as a closing save from a
+locked session and is a **side version**: dropped when a version or the working copy already holds the same content, else kept as
+"Your unsaved typing, kept" (`sideVersion: true`, `latestAt` just before the newest), never the working copy and
+never the current version; the pane says so once (`sideKept` in the status route). The lock's keys are kept in
+`liveDocuments.lockedKeys` until the editor's closing report arrives, so this holds after the turn too. Real-server runs (desktop and phone editor, typing in bursts with 2.5 s pauses): every word typed
+before the page saw the lock was kept, and so were the ones typed into the editor just after. Typing with no pause at all (55 words, 34 before the
+lock): with a 3 s wait every unsent word was lost; with the wait for the editor to send, **none** was lost, but
+they arrive as the side version after the assistant's result, not before it: the assistant did not read them
+that turn (a forced save of the editor, whose document had them, still returned nothing).
+
+**Versions.** Unchanged rules: `storeAssistantDeliverable` snapshots the user's unsnapshotted working copy as
+"Before the assistant's changes" before the turn's first write, and the turn's writes are one version
+(`versionWriteFor`, #511). The lock adds none.
+
+**Release.** `releaseTurnLock(conversationId, messageId)` clears the lock (and stops the heartbeat) at the end of
+`textGeneration` (a `finally`: finished, failed), from the call's `abortSignal` (stopped, turn cap) and nowhere
+else. The page sees `assistantWorking: false` and reopens in edit mode on the version it shows (the pane follows the
+assistant's newest version as before). Sessions opened by several tabs all poll the same status, so all lock and all
+reopen.
+
+**Lease: no stuck editor.** The holder renews `leaseUntil` every 20 s while the turn runs (`timing.heartbeatMs`);
+`lockActive` is "has a lock **and** `leaseUntil` is in the future" (90 s, `timing.leaseMs`) and is the only thing
+the status and session routes read. A server that dies mid-turn (restart, crash) stops renewing, so the lock stops
+counting within 90 s on its own, no sweep. A lock of a dead turn never holds the next turn out: taking replaces
+it. A parked turn that resumes locks again with its first tool call.
+
+**Late saves** (`callback.ts`, `lockedSession`, `lockedSessionMayWrite`). While the lock is settling (no `sha`),
+the locked sessions' saves move the working copy as usual, and a closing save (status 2) is "working", not a
+snapshot, so "Before the assistant's changes" is the snapshot of the user's words. Once armed, a save from a
+locked session moves the working copy only while it still equals `sha` (the assistant has not written); after
+that a forced save is dropped and a closing save is a side version (above).
+
+**What the page does** (`OfficeEditorIsland.svelte`, `turnChanged`): on `assistantWorking` it remembers whether
+the user was editing (desktop Edit, text view, or a phone), reopens in reading and shows the note
+(`chat.file_view.editor_assistant_working`); Edit is disabled. A pane that was only reading shows the note and
+does not reload. When the lock goes it reopens for editing if it was editing. The status poll is 2 s.
+
+**Not covered.** `execute_code` runs that write a file of the same name are deliverables, not document-tool
+calls: they take no lock (the page's "changed meanwhile" path handles a version written under an editor with
+unsaved text). A window that never answers (browser asleep) costs the assistant `closeWaitMs` once per turn, and
+whatever it typed afterwards is kept as a version of its own.
+
+## Snapshot rules (`commitEditorSave`)
 
 An **editing session** is one document key: `HMAC(chat, file name, hash of the version it was opened on)`,
 so two windows on the same version are one session (the editor's own co-editing) and a saved version gets a

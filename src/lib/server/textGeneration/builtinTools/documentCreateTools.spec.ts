@@ -24,6 +24,8 @@ vi.mock("$lib/server/database", () => ({
 	collections: {
 		conversations: { findOne: vi.fn(async () => db.conversation) },
 		users: { findOne: vi.fn(async () => null) },
+		// No live document: the files here have no editor session (ADR 0135).
+		liveDocuments: { findOne: vi.fn(async () => null) },
 		codeExecutionOutputs: {
 			updateOne: vi.fn(async () => ({})),
 			find: (query: { name: string }) => ({

@@ -24,17 +24,20 @@ assistant still edits files as before). Administrators: [Setting up the Office e
 
 ## Working with the assistant on the same file
 
-- **The assistant sees your changes.** Type something, then ask: "read the title and fix the typos". Before it
-  reads the file, the editor is asked to save what you have typed, so the assistant works on what you see, even
-  if you have not pressed Save. It is told plainly that you edited the file ("The user edited this document in
-  the Office editor"), so it does not guess who changed what.
-- **You see the assistant's changes.** When the assistant edits the file, the editor reopens on its version by
-  itself, as long as you have nothing unsaved.
-- **If you type while the assistant is editing.** You may type after the assistant has read the file and before
-  it saves its change. Nothing is overwritten: when you close the file, your changes are saved as a new version,
-  the newest one, that says which version it started from, and the assistant's version stays in the list. The
-  editor shows your version and says so. To go back to the assistant's version, open it in the version list and
-  ask the assistant to restore it, or ask it to bring your change into its version.
+You and the assistant take turns on a file; you never type over each other.
+
+- **When the assistant starts on the file, the editor goes to reading.** If you ask the assistant to read or
+  change a file you have open for editing, the editor saves what you typed (even if you have not pressed Save),
+  switches to reading and says "Cerea assistant is working on this file". On a phone it is the phone editor's
+  reading view. The Edit button waits. A reply that does not touch the file leaves your editor as it is.
+- **When the reply is done, the editor opens again for editing**, on the assistant's version, where you left
+  off. That also happens when the reply fails or you stop it. If something goes wrong on the server in the
+  middle of a reply, the editor is yours again within a minute and a half.
+- **The assistant sees what you typed.** It is told plainly that you edited the file ("The user edited this
+  document in the Office editor"), so it does not guess who changed what.
+- **Several windows or devices.** Every window of yours on the file goes to reading and comes back together.
+- **Your words are kept first.** If you typed since the last version, they are saved as a version called
+  "Before the assistant's changes" before the assistant changes anything, so you can go back to them.
 
 ## Suggested changes and comments
 
@@ -47,16 +50,15 @@ assistant edits the file directly. See [Word, Excel, PowerPoint and PDF files](o
 
 ## Versions
 
-Every change to a file is a new version under the same name, and the file card lists them. The editor does not
-make a version for every keystroke or every automatic save:
+A file's versions are saved copies you can go back to. The editor does not make one for every keystroke or
+automatic save. A version is saved when:
 
-- **One editing session is one version.** You open the file, work, and close it: that is one new version.
-- **Save** (the editor's Save button) keeps a version at once, in the middle of a session. Pressing it again
-  with nothing changed adds nothing, and neither does closing right after.
-- **When the assistant needs to read the file** while you have it open, what you have typed is saved as a
-  version too (it says "Saved from the Office editor so the assistant could read it"), so the assistant's work
-  has something fixed to start from.
-- The assistant's own edits are versions as before.
+- **You ask for one.** Press **Save a version** (you can give it a name) or the editor's Save button, in the
+  middle of a session. Asking again with nothing changed adds nothing.
+- **You close the file with changes** (the last window closing is one version).
+- **The assistant is about to change the file** and you typed since the last version: "Before the assistant's
+  changes".
+- **The assistant changes the file.** However many edits it makes in one reply, they are one version.
 
 Older versions open in the editor **read-only**: go to the latest version to edit.
 
@@ -79,9 +81,9 @@ own edit button, so Edit, Reading view and Full/Text view are not shown):
 
 ## When something goes wrong
 
-- **The assistant read the file just as you typed.** The editor sends what you typed to its server about a second
-  after you type it; if you ask the assistant in that second, it reads the file without your last words, and they
-  are kept as the newer version when you close the file (the case above).
+- **A window is slow to go to reading** (a tab in the background, a phone that went to sleep). The assistant
+  waits a few seconds for it. Anything typed after that is kept as a version of its own, and the assistant's
+  version stays in the list.
 - **The editor is not available.** If it does not answer, the file opens as a preview with a line saying so.
   Your administrator can see why on the Services page. Nothing you saved is affected.
 - **You were signed out while editing.** Editing and saving go on: the editor keeps its own session. The pane

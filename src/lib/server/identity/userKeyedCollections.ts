@@ -979,6 +979,21 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 			eraseByOwnerOrConversation(collections.turnStates, "userId", userId, ctx),
 	},
 	{
+		name: "liveDocuments",
+		owner: "userId, and conversationId",
+		mergeRule: "reassign",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: (stray, target) => reassignSimple(collections.liveDocuments, "userId", stray, target),
+		erase: async (userId) => {
+			const docs = await collections.liveDocuments.find({ userId }).toArray();
+			const ids = docs.flatMap((d) => [d.gridFsId, d.previousGridFsId].filter((id) => !!id));
+			await collections.blobStore.deleteMany("codeOutputs", ids as never);
+			const { deletedCount } = await collections.liveDocuments.deleteMany({ userId });
+			return deletedCount;
+		},
+	},
+	{
 		name: "codeRunFiles",
 		owner: "conversationId (carries no owner field of its own)",
 		mergeRule: "follows-conversation",

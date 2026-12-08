@@ -1,7 +1,9 @@
 import { euroOfficeConfig } from "./config";
 import { signJwt } from "./jwt";
 import { documentKey } from "./tokens";
-import { attachmentShaOf, latestVersionOf, EDITOR_TOOL } from "./store";
+import { attachmentShaOf, latestVersionOf } from "./store";
+import { getLive, removeSession, snapshotWorking } from "$lib/server/documents/live/liveDocument";
+import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import type { ObjectId } from "mongodb";
 
@@ -38,8 +40,11 @@ async function command(body: Record<string, unknown>): Promise<{ error: number }
 	}
 }
 
-export async function forceSave(key: string): Promise<ForceSaveOutcome> {
-	const result = await command({ c: "forcesave", key, userdata: "assistant" });
+export async function forceSave(
+	key: string,
+	userdata: "assistant" | "snapshot" = "assistant"
+): Promise<ForceSaveOutcome> {
+	const result = await command({ c: "forcesave", key, userdata });
 	if (!result) return "failed";
 	if (result.error === 0) return "saving";
 	if (result.error === 4) return "no_changes";
@@ -51,11 +56,13 @@ const WAIT_MS = 10_000;
 const POLL_MS = 250;
 
 /**
- * The editing sessions that may be open on a file: the session key is a function of the version the
- * editor was opened on, which is the newest version, or (when the newest is one of a session's own
- * saves, or was derived from one) the version that session started from.
+ * The editing sessions that may be open on a file: the ones recorded when each opened (the live
+ * document), else, for a session opened before the live document existed, the keys the newest
+ * version implies.
  */
-async function candidateKeys(conversationId: ObjectId, name: string): Promise<string[]> {
+async function openKeys(conversationId: ObjectId, name: string): Promise<string[]> {
+	const live = await getLive(conversationId, name);
+	const keys = new Set((live?.sessions ?? []).map((s) => s.key));
 	const latest = await latestVersionOf(conversationId, name);
 	const shas = new Set<string>();
 	if (latest) {
@@ -65,14 +72,31 @@ async function candidateKeys(conversationId: ObjectId, name: string): Promise<st
 		const attached = await attachmentShaOf(conversationId, name);
 		if (attached) shas.add(attached);
 	}
-	return [...shas].map((sha) => documentKey({ cid: conversationId.toString(), name, sha }));
+	if (live) shas.add(live.workingSha);
+	for (const sha of shas) keys.add(documentKey({ cid: conversationId.toString(), name, sha }));
+	return [...keys];
+}
+
+/** Ask every open session of the file to save; the keys the server does not know are forgotten. */
+async function forceSaveAll(
+	conversationId: ObjectId,
+	name: string,
+	userdata: "assistant" | "snapshot"
+): Promise<boolean> {
+	let pending = false;
+	for (const key of await openKeys(conversationId, name)) {
+		const outcome = await forceSave(key, userdata);
+		if (outcome === "saving") pending = true;
+		if (outcome === "no_session") await removeSession(conversationId, name, key);
+	}
+	return pending;
 }
 
 /**
  * Before the assistant reads or edits a file the user may have open: ask the editor to save what it
- * holds and wait (briefly) for that to arrive as a version, so the assistant sees the user's
- * edits. Silent when nothing is configured or no editor is open on the file. The version it makes
- * is the one rule 1 allows (`commitEditorSave`, reason "assistant").
+ * holds and wait (briefly) for that to reach the live document's working copy, so the assistant sees
+ * the user's edits. Silent when nothing is configured or no editor is open on the file. A forced save
+ * moves the working copy only; it never makes a version (ADR 0135 §1).
  */
 export async function syncOpenEditor(
 	conversationId: ObjectId,
@@ -80,19 +104,64 @@ export async function syncOpenEditor(
 	options?: { waitMs?: number }
 ): Promise<"saved" | "unchanged"> {
 	if (!euroOfficeConfig()) return "unchanged";
-	const latest = await latestVersionOf(conversationId, name);
-	let pending = false;
-	for (const key of await candidateKeys(conversationId, name)) {
-		if ((await forceSave(key)) === "saving") pending = true;
-	}
-	if (!pending) return "unchanged";
-	const before = latest?.sha256;
+	const before = (await getLive(conversationId, name))?.workingSha;
+	if (!(await forceSaveAll(conversationId, name, "assistant"))) return "unchanged";
 	const deadline = Date.now() + (options?.waitMs ?? WAIT_MS);
 	while (Date.now() < deadline) {
 		await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-		const now = await latestVersionOf(conversationId, name);
-		if (now && now.sha256 !== before) return now.tool === EDITOR_TOOL ? "saved" : "unchanged";
+		const now = (await getLive(conversationId, name))?.workingSha;
+		if (now && now !== before) return "saved";
 	}
 	logger.warn({ name }, "euro_office_forcesave_timeout");
+	return "unchanged";
+}
+
+/**
+ * "Save a version": make the editors save and keep the result as a snapshot, named when the user
+ * named it. With no editor open, the working copy is the snapshot's content.
+ */
+export async function requestSnapshot(options: {
+	conversationId: ObjectId;
+	name: string;
+	label?: string;
+	userId?: ObjectId;
+	waitMs?: number;
+}): Promise<"saved" | "unchanged"> {
+	const { conversationId, name } = options;
+	if (!euroOfficeConfig()) return "unchanged";
+	const live = await getLive(conversationId, name);
+	if (!live) return "unchanged";
+	const before = (await latestVersionOf(conversationId, name))?.sha256;
+	await collections.liveDocuments.updateOne(
+		{ _id: live._id },
+		{
+			$set: {
+				pendingSnapshot: { ...(options.label ? { label: options.label } : {}), at: new Date() },
+			},
+		}
+	);
+	const pending = await forceSaveAll(conversationId, name, "snapshot");
+	if (!pending) {
+		// No session answers: whatever the working copy holds is the snapshot.
+		const done = await snapshotWorking({
+			conversationId,
+			name,
+			userId: options.userId,
+			reason: "saved",
+			...(options.label ? { label: options.label } : {}),
+		});
+		await collections.liveDocuments.updateOne(
+			{ _id: live._id },
+			{ $unset: { pendingSnapshot: "" } }
+		);
+		return done.kind === "stored" ? "saved" : "unchanged";
+	}
+	const deadline = Date.now() + (options.waitMs ?? WAIT_MS);
+	while (Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+		const now = (await latestVersionOf(conversationId, name))?.sha256;
+		if (now && now !== before) return "saved";
+	}
+	await collections.liveDocuments.updateOne({ _id: live._id }, { $unset: { pendingSnapshot: "" } });
 	return "unchanged";
 }

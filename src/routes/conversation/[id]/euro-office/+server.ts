@@ -10,6 +10,9 @@ import { isTurnAlive } from "$lib/server/generation/turnLog";
 import { euroOfficeHealth } from "$lib/server/euroOffice/health";
 import { buildEditorSession } from "$lib/server/euroOffice/session";
 import { attachmentShaOf, latestVersionOf, officeExtension } from "$lib/server/euroOffice/store";
+import { addSession, ensureLive, getLive } from "$lib/server/documents/live/liveDocument";
+import { lockActive } from "$lib/server/documents/live/turnLock";
+import { documentKey } from "$lib/server/euroOffice/tokens";
 
 const body = z.object({
 	name: z.string().min(1).max(512),
@@ -62,22 +65,47 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 
 	const latest = await latestVersionOf(conversationId, name);
 	const newest = latest ? latest.sha256 : await attachmentShaOf(conversationId, name);
-	// A version the assistant is still writing in its running turn is read, not edited: the turn
-	// replaces its bytes in place, so an edit started now would be based on bytes that are about to go.
+	// The live document (ADR 0135): the newest version is shown and edited through its working copy,
+	// which may hold the user's changes that are in no version yet. Older versions open as they are.
+	const live = await getLive(conversationId, name);
+	const onLive = newest === sha256 || live?.workingSha === sha256;
+	// The assistant has the file this turn (ADR 0135, turn-based editing): it opens for reading, and the
+	// page reopens it for editing when the turn ends.
+	const locked = lockActive(live);
+	// Say so to the turn waiting for the editors to go to reading (turnLock.ts).
+	if (locked) {
+		await collections.liveDocuments.updateOne(
+			{ conversationId, name, "turnLock.reopenedAt": { $exists: false } },
+			{ $set: { "turnLock.reopenedAt": new Date() } }
+		);
+	}
+	// A version the assistant is still writing in its running turn is read, not edited, even before
+	// its first call has taken the file: the turn replaces its bytes in place (the lock above is the
+	// stricter rule once the turn has touched the file; this covers the time before).
 	const turnBusy = Boolean(
 		produced?.turnMessageId &&
 		parsed.data.mode === "edit" &&
-		newest === sha256 &&
+		onLive &&
 		(await isTurnAlive(conversationId, produced.turnMessageId)).alive
 	);
-	const mode = parsed.data.mode === "edit" && newest === sha256 && !turnBusy ? "edit" : "view";
+	const mode = parsed.data.mode === "edit" && onLive && !locked && !turnBusy ? "edit" : "view";
+	const openSha = onLive && live ? live.workingSha : sha256;
+	if (onLive && !live && newest) {
+		await ensureLive({
+			conversationId,
+			userId: locals.user?._id,
+			name,
+			sha: sha256,
+			messageId,
+		});
+	}
 
 	const user = locals.user;
 	const session = await buildEditorSession({
 		scope: {
 			cid: conversationId.toString(),
 			name,
-			sha: sha256,
+			sha: openSha,
 			mid: messageId,
 			...(user ? { uid: user._id.toString() } : {}),
 		},
@@ -91,11 +119,22 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 		},
 	});
 	if (!session) error(404, "Not available");
+	if (onLive && mode === "edit") {
+		// Remember which session is open, and on which snapshot it started: the forced saves of the
+		// assistant's reads and of "Save a version" are asked of exactly these.
+		const liveNow = await getLive(conversationId, name);
+		await addSession(conversationId, name, {
+			key: documentKey({ cid: conversationId.toString(), name, sha: openSha }),
+			baseSha: liveNow?.baseSha ?? newest ?? sha256,
+		});
+	}
 	// A version made while the assistant was editing the same file (it leaves the assistant's behind).
 	return json({
 		apiUrl: session.apiUrl,
 		config: session.config,
 		mode,
+		sessionSha: openSha,
+		assistantWorking: locked,
 		keptBoth: Boolean(produced?.supersededSha256),
 		...(turnBusy ? { turnBusy: true } : {}),
 	});

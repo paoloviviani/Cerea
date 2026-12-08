@@ -77,6 +77,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	sessions: true,
 	messageEvents: true,
 	codeExecutionOutputs: true,
+	liveDocuments: true, // working copies of Office files; userId and conversationId
 	codeRunFiles: true, // conversation-keyed, no owner field of its own
 	webFetchCache: true, // text web_fetch extracted; userId and conversationId
 	migrationResults: false,

@@ -11,6 +11,8 @@ import {
 	recordedUpdateFor,
 } from "$lib/server/euroOffice/store";
 import { documentKey } from "$lib/server/euroOffice/tokens";
+import { getLive } from "$lib/server/documents/live/liveDocumentStore";
+import { lockActive } from "$lib/server/documents/live/turnLock";
 
 /**
  * Where a file stands relative to the editing session the page opened on `sha`.
@@ -40,13 +42,40 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 
 	const sessionKey = documentKey({ cid: conversationId.toString(), name, sha });
 	const latest = await latestVersionOf(conversationId, name);
-	const own = isOwnSave(latest, sha, sessionKey);
-	// A save the panel may not list yet: the session's own, or one of an earlier editing session
-	// that came after the assistant's edit (both are the user's words, kept and shown).
-	const update =
-		latest && latest.sha256 !== sha && latest.tool === EDITOR_TOOL
-			? await recordedUpdateFor(conversationId, latest.sha256)
-			: null;
+	// The editor is current while the working copy is what it opened on or what it wrote last; a
+	// newer snapshot that does not come from it (the assistant, a restore) makes it stale.
+	const live = await getLive(conversationId, name);
+	const own = live
+		? live.workingSha === sha || live.workingSession === sessionKey
+		: isOwnSave(latest, sha, sessionKey);
+	// The versions the panel may not list yet: this session's own saves and the saves of an earlier
+	// editing session that came after the assistant's edit (the user's words, kept and shown). All
+	// of them, in order, not only the newest: the panel numbers the versions it knows, so a gap would
+	// make "v3" read "v2".
+	const baseRow = await collections.codeExecutionOutputs.findOne(
+		{ conversationId, name, sha256: sha },
+		{ projection: { version: 1 } }
+	);
+	const unlisted = (
+		await collections.codeExecutionOutputs
+			.find(
+				{
+					conversationId,
+					name,
+					sha256: { $ne: sha },
+					...(typeof baseRow?.version === "number" ? { version: { $gt: baseRow.version } } : {}),
+					$or: [{ tool: EDITOR_TOOL }, { editorSession: sessionKey }],
+				},
+				{ projection: { sha256: 1 } }
+			)
+			.sort({ version: -1, createdAt: -1 })
+			.limit(20)
+			.toArray()
+	).reverse();
+	const updates = (
+		await Promise.all(unlisted.map((row) => recordedUpdateFor(conversationId, row.sha256)))
+	).filter((u): u is NonNullable<typeof u> => u !== null);
+	const update = updates.at(-1) ?? null;
 	const shownRow =
 		shown === sha
 			? null
@@ -61,5 +90,16 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 		own,
 		latest: latest ? { sha256: latest.sha256, size: latest.size } : null,
 		update,
+		updates,
+		/** Versions that hold typing the editor sent late (kept beside the assistant's result); the pane says so once. */
+		sideKept: (
+			await collections.codeExecutionOutputs
+				.find({ conversationId, name, sideVersion: true }, { projection: { sha256: 1 } })
+				.sort({ createdAt: -1 })
+				.limit(5)
+				.toArray()
+		).map((row) => row.sha256),
+		/** The assistant has the file this turn: editors are in reading until it is done (a lease, so never for good). */
+		assistantWorking: lockActive(live),
 	});
 };

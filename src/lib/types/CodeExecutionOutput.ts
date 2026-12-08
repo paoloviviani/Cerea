@@ -56,6 +56,10 @@ export interface CodeExecutionOutput {
 	 * version the session was opened on.
 	 */
 	editorSession?: string;
+	/** The unsent typing of an editor a turn lock closed: listed, never the newest or the current version. */
+	sideVersion?: boolean;
+	/** The name a user gave a snapshot when saving it ("Save a version"), or the event that made it. */
+	snapshotLabel?: string;
 	contentDigest?: string;
 	basedOnVersion?: number;
 	/**

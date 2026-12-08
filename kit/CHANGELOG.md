@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Office editor: you and the assistant take turns on a file (#512).** When the assistant reads or edits a Word, Excel or PowerPoint file you have open in the editor, the editor saves what you typed and goes to reading, with a note that the assistant is working on the file; when the assistant's reply is done (or fails, or you stop it) the editor opens again for editing on the result. A reply that does not touch the file leaves your editor alone. Versions: your own changes are kept first as "Before the assistant's changes", and the whole reply is one version. Several windows or devices of yours follow together. If the chat server restarts in the middle of a reply the editor is yours again within a minute and a half. Without an Office editor nothing changes.
+
 ## v0.78.0 — 2026-12-08
 
 Pins: Cerea `0.78.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

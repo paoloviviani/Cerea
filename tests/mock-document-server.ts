@@ -49,6 +49,10 @@ interface EditorConfig {
 interface Session {
 	callbackUrl: string;
 	text: string;
+	/** Editors open on this key: the server holds the document, and reports its close, until the last one leaves. */
+	clients: number;
+	/** The close report waiting out the grace period: an editor opening on the key meanwhile cancels it. */
+	closing?: ReturnType<typeof setTimeout>;
 	/** Typed since the last save to Cerea (the Command Service's "nothing to save" is 4). */
 	dirty: boolean;
 	config: Record<string, unknown>;
@@ -110,6 +114,8 @@ const API_JS = `(function () {
 		},
 	};
 })();`;
+
+let closeGraceMs = 1500;
 
 export function createMockDocumentServer(): { server: Server } {
 	let healthy = false;
@@ -174,7 +180,14 @@ export function createMockDocumentServer(): { server: Server } {
 					healthy = body.value === true;
 					return send(200, { healthy });
 				}
+				// How long after its last editor left the server reports a document's close (the real one:
+				// about ten seconds), so a spec can have the close arrive after the assistant has the file.
+				if (url === "/__control/close-grace") {
+					closeGraceMs = Number(body.ms) || 1500;
+					return send(200, { closeGraceMs });
+				}
 				if (url === "/__control/reset") {
+					closeGraceMs = 1500;
 					healthy = false;
 					sessions.clear();
 					events.length = 0;
@@ -228,12 +241,22 @@ export function createMockDocumentServer(): { server: Server } {
 						callbackUrl: config?.editorConfig?.callbackUrl,
 					});
 					if (!signedOk || !bytes) return send(200, { ok: false });
-					sessions.set(config.document.key, {
-						callbackUrl: config.editorConfig.callbackUrl,
-						text: "",
-						dirty: false,
-						config: config as unknown as Record<string, unknown>,
-					});
+					// A second editor on the same key (reading, then editing the same version) joins the session.
+					const held = sessions.get(config.document.key);
+					if (held) {
+						held.clients += 1;
+						if (held.closing) {
+							clearTimeout(held.closing);
+							held.closing = undefined;
+						}
+					} else
+						sessions.set(config.document.key, {
+							callbackUrl: config.editorConfig.callbackUrl,
+							text: "",
+							clients: 1,
+							dirty: false,
+							config: config as unknown as Record<string, unknown>,
+						});
 					return send(200, { ok: true });
 				}
 				if (url === "/__editor/type") {
@@ -255,16 +278,19 @@ export function createMockDocumentServer(): { server: Server } {
 					const key = String(body.key);
 					const session = sessions.get(key);
 					if (!session) return send(200, { ok: true });
-					sessions.delete(key);
-					// The server reports a close a moment after the editor went (its own grace period).
-					setTimeout(() => {
+					session.clients -= 1;
+					if (session.clients > 0) return send(200, { ok: true });
+					// The server holds the document, and reports the close, after a grace period: an editor
+					// opening on the key meanwhile (reading, then editing the same version) keeps it open.
+					session.closing = setTimeout(() => {
+						sessions.delete(key);
 						void report(
 							session,
 							key,
 							{ status: session.text ? 2 : 4 },
 							session.text ? docxWith(session.text) : null
 						).catch(() => undefined);
-					}, 200);
+					}, closeGraceMs);
 					return send(200, { ok: true });
 				}
 				if (url === "/command") {
@@ -283,6 +309,8 @@ export function createMockDocumentServer(): { server: Server } {
 					if (!verified) return send(403, { error: 5 });
 					const key = String(body.key);
 					const session = sessions.get(key);
+					// `info`: whether the server holds a document under this key (0), or not (1).
+					if (body.c === "info") return send(200, { error: session ? 0 : 1 });
 					if (body.c !== "forcesave") return send(200, { error: 3 });
 					if (!session) return send(200, { error: 1 });
 					if (!session.dirty) return send(200, { error: 4 });

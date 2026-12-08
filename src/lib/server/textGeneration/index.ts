@@ -21,6 +21,7 @@ import { projectContext } from "$lib/server/projects";
 import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "$lib/server/adminInstructions";
 import { executionBackend } from "$lib/server/codeExecution/backend";
+import { releaseTurnLock } from "$lib/server/documents/live/turnLock";
 
 /** Updates that mean the user has already been shown something for this turn. */
 function isVisibleWork(update: MessageUpdate): boolean {
@@ -71,7 +72,13 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 
 	// keep alive until textGen is done
 
-	yield* mergeAsyncGenerators([titleGen, textGen, keepAliveGen]);
+	try {
+		yield* mergeAsyncGenerators([titleGen, textGen, keepAliveGen]);
+	} finally {
+		// The turn is over, however it ended: a file the assistant had locked out of the user's
+		// editors is theirs again (ADR 0135). A stopped turn also releases it from its abort signal.
+		if (ctx.messageId) await releaseTurnLock(ctx.conv._id, ctx.messageId);
+	}
 }
 
 async function* textGenerationWithoutTitle(
