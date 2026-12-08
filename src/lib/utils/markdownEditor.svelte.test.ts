@@ -11,6 +11,7 @@ import memo from "./__fixtures__/documentMemo.md?raw";
 
 const labels: EditorLabels = {
 	toolbar: "Formatting",
+	more: "More formatting",
 	imageUpload: "Upload a picture",
 	imagePlaceholder: "Paste a link, or upload a picture",
 	imageCaption: "Add a caption",
@@ -109,6 +110,23 @@ describe("round trip", () => {
 		const changed = after.split("\n").filter((line, i) => line !== before[i]);
 		expect(changed).toHaveLength(1);
 		expect(changed[0]).toContain("XYZ");
+		await editor.destroy();
+	});
+});
+
+describe("single newlines", () => {
+	const header =
+		"# Memo\n\n**To:** Team\n**From:** Alex\nDate: 8 Dec\nSubject: Move\n\nBody text.\n";
+	it("are kept as written, untouched and after an edit, and drawn as line breaks", async () => {
+		const root = mount();
+		const editor = await createMarkdownEditor(root, header, labels);
+		expect(editor.getMarkdown()).toBe(header);
+		// Each newline is a break of its own in the document, not a space inside one line.
+		expect(
+			root.querySelectorAll('.ProseMirror span[data-type="hardbreak"][data-is-inline="true"]')
+		).toHaveLength(3);
+		await typeAfter(root, "Date: 8 Dec", "X");
+		expect(editor.getMarkdown()).toBe(header.replace("8 Dec", "8 DecX"));
 		await editor.destroy();
 	});
 });

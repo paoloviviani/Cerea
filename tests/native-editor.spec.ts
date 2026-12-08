@@ -912,3 +912,257 @@ test("a table being edited: a turn from another window saves it first, and this 
 	await expect(panel.getByTestId("version-author")).toContainText("Before the assistant");
 	await expect(panel.getByTestId("table-grid")).toContainText("Northwest");
 });
+
+// ---- compact toolbar, matching typography, line breaks, tables that fit (issue #540) ----
+
+const OFFICE_MOVE = [
+	"# Office Move Memo",
+	"",
+	"**To:** All staff",
+	"**From:** Facilities",
+	"**Date:** 8 December",
+	"**Subject:** The move to the new building",
+	"",
+	"## Schedule",
+	"",
+	"The move happens in stages. Each team packs its own desk and labels the boxes with the floor.",
+	"",
+	"| Floor | Team | Date | Notes |",
+	"| --- | --- | --- | --- |",
+	"| Third floor, north wing | Engineering and design | Monday 14 December | Boxes labelled and at the lift by 8am |",
+	"| Fourth floor | Sales | Tuesday 15 December | Keep the cables with the monitors |",
+	"",
+	"### Later",
+	"",
+	"- Collect keys",
+	"- Return old badges",
+	"",
+].join("\n");
+
+/** What the reader sees of a document: type sizes, how many lines the header takes, whether the table fits. */
+async function measureDocument(page: Page, scope: string) {
+	return page.evaluate((selector) => {
+		const root = document.querySelector(selector) as HTMLElement;
+		const px = (el: Element | null, prop: "fontSize" | "marginTop") =>
+			el ? parseFloat(getComputedStyle(el)[prop]) : 0;
+		const paragraphs = [...root.querySelectorAll("p")];
+		const header = paragraphs.find((p) => p.textContent?.includes("To:")) as HTMLElement;
+		// A line is a band of rectangles (bold words have boxes of their own, a few pixels off); only
+		// the words count, not the break markers.
+		const rects: DOMRect[] = [];
+		const walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+		for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+			if (n.parentElement?.closest('[data-type="hardbreak"]') || !n.textContent?.trim()) continue;
+			const range = document.createRange();
+			range.selectNodeContents(n);
+			rects.push(...range.getClientRects());
+		}
+		const lines: number[] = [];
+		for (const r of rects.sort((x, y) => x.top - y.top)) {
+			if (!lines.length || r.top - lines[lines.length - 1] > 8) lines.push(r.top);
+		}
+		const table = root.querySelector("table") as HTMLElement;
+		const rect = table.getBoundingClientRect();
+		return {
+			h1: px(root.querySelector("h1"), "fontSize"),
+			h2: px(root.querySelector("h2"), "fontSize"),
+			h3: px(root.querySelector("h3"), "fontSize"),
+			body: px(header, "fontSize"),
+			headerLines: lines.length,
+			tableFits: rect.right <= root.getBoundingClientRect().right + 1,
+		};
+	}, scope);
+}
+
+for (const phone of [false, true]) {
+	test(`${phone ? "phone" : "desktop"}: compact toolbar, matching type, line breaks and a table that fits`, async ({
+		page,
+		mockOpenAI,
+		db,
+		session,
+	}) => {
+		const tag = phone ? "phone" : "desktop";
+		if (phone) {
+			await page.setViewportSize({ width: 412, height: 915 });
+		} else {
+			await page.setViewportSize({ width: 1440, height: 900 });
+		}
+		await useModel(db, session);
+		await makeMemo(page, mockOpenAI, phone, OFFICE_MOVE);
+		if (phone) await page.getByText("Q3 plan").first().click();
+		const panel = page.getByLabel(PANEL);
+		await expect(panel.locator(".prose h1")).toBeVisible();
+		const reading = await measureDocument(
+			page,
+			'[aria-label="File panel"] .prose, [aria-label="Pannello del file"] .prose'
+		);
+		await shot(page, `${tag}-en-light-polish-1-reading`);
+
+		await openEditor(page);
+		const editor = panel.locator(".ProseMirror");
+		await expect(editor.locator("td").first()).toBeVisible();
+		await page.waitForTimeout(400);
+		await shot(page, `${tag}-en-light-polish-2-editor`);
+		// Cancel and Done share the row of Copy, Download and Export, at its left (not a row of their own).
+		const chrome = await panel.evaluate((el) => {
+			const box = (selector: string) => {
+				const found = el.querySelector(selector);
+				if (!found) throw new Error(`${selector} not found`);
+				return found.getBoundingClientRect();
+			};
+			const cancel = box('[data-testid="artifact-editor-cancel"]');
+			const done = box('[data-testid="artifact-editor-done"]');
+			const exportButton = box('[data-testid="export-button"]');
+			const bar = box(".milkdown-top-bar");
+			return {
+				sameRow:
+					Math.abs(cancel.top - exportButton.top) < 12 &&
+					Math.abs(done.top - exportButton.top) < 12,
+				leftOfExport: done.right < exportButton.left,
+				aboveToolbar: done.bottom <= bar.top,
+				barTop: bar.top,
+			};
+		});
+		expect(chrome.sameRow).toBe(true);
+		expect(chrome.leftOfExport).toBe(true);
+		expect(chrome.aboveToolbar).toBe(true);
+		const paneWidth = await panel.evaluate((el) => el.getBoundingClientRect().width);
+		test
+			.info()
+			.annotations.push({ type: "pane-width", description: String(Math.round(paneWidth)) });
+
+		// One compact row: every item still in the row sits on one line; the bar is not a stack of rows.
+		const bar = await panel.locator(".milkdown-top-bar").evaluate((el) => {
+			const kept = [...el.querySelectorAll<HTMLElement>(".top-bar-inner > *")].filter(
+				(k) => !k.hasAttribute("data-overflow")
+			);
+			const buttons = kept.filter((k) => k.classList.contains("top-bar-item"));
+			const hidden = el.querySelectorAll(".top-bar-inner [data-overflow].top-bar-item").length;
+			return {
+				height: el.getBoundingClientRect().height,
+				tops: [...new Set(kept.map((k) => Math.round(k.getBoundingClientRect().top)))].length,
+				button: buttons[0]?.getBoundingClientRect().width ?? 0,
+				buttons: buttons.length,
+				hidden,
+				scrollW: el.scrollWidth,
+				clientW: el.clientWidth,
+			};
+		});
+		test.info().annotations.push({ type: "toolbar", description: JSON.stringify(bar) });
+		expect(bar.tops).toBeLessThanOrEqual(2); // the heading list and the buttons may centre a pixel apart
+		expect(bar.height).toBeLessThan(phone ? 52 : 44);
+		expect(bar.button).toBeLessThanOrEqual(phone ? 32 : 28);
+		expect(bar.scrollW).toBeLessThanOrEqual(bar.clientW);
+		expect(bar.buttons + bar.hidden).toBe(14);
+
+		// What does not fit sits behind "more", operable from the keyboard, and presses the same buttons.
+		const more = panel.locator(".cerea-top-bar-more");
+		if (bar.hidden > 0) {
+			await expect(more).toBeVisible();
+			await more.focus();
+			await page.keyboard.press("Enter");
+			const menu = panel.locator(".cerea-top-bar-more-menu");
+			await expect(menu).toBeVisible();
+			await expect(menu.getByRole("menuitem")).toHaveCount(bar.hidden);
+			await shot(page, `${tag}-en-light-polish-3-more`);
+			await page.keyboard.press("Escape");
+			await expect(menu).toHaveCount(0);
+			await expect(more).toBeFocused();
+			await more.click();
+			await menu.getByRole("menuitem", { name: /^(Divider|Separatore)$/ }).click();
+			await expect(menu).toHaveCount(0);
+			await expect(editor.locator("hr")).toHaveCount(1);
+		} else {
+			await expect(more).toBeHidden();
+		}
+
+		// The editor reads like the reading view: the same type sizes, so Edit does not make it jump.
+		const editing = await measureDocument(page, ".cerea-md .ProseMirror");
+		expect(editing.h1).toBe(reading.h1);
+		expect(editing.h2).toBe(reading.h2);
+		expect(editing.h3).toBe(reading.h3);
+		expect(editing.body).toBe(reading.body);
+
+		// A single newline is a line break in both views: the header's four lines are four lines.
+		expect(reading.headerLines).toBe(4);
+		expect(editing.headerLines).toBe(4);
+
+		// The table fits the pane in both; the editor never scrolls sideways.
+		const scroller = await panel
+			.locator(".cerea-md-scroll")
+			.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+		expect(scroller.scroll).toBeLessThanOrEqual(scroller.client);
+		expect(editing.tableFits).toBe(true);
+		expect(reading.tableFits).toBe(true);
+	});
+}
+
+for (const variant of [
+	{ name: "it-dark-desktop", locale: "it-IT", colorScheme: "dark", phone: false },
+	{ name: "it-light-phone", locale: "it-IT", colorScheme: "light", phone: true },
+	{ name: "en-dark-phone", locale: "en-US", colorScheme: "dark", phone: true },
+] as const) {
+	test.describe(`polish screenshots: ${variant.name}`, () => {
+		test.use({
+			locale: variant.locale,
+			colorScheme: variant.colorScheme,
+			...(variant.phone
+				? {
+						viewport: { width: 412, height: 915 },
+						userAgent: devices["Pixel 7"].userAgent,
+						deviceScaleFactor: 2.6,
+						isMobile: true,
+						hasTouch: true,
+					}
+				: {}),
+		});
+		test("the editor", async ({ page, mockOpenAI, db, session }) => {
+			await useModel(db, session);
+			if (!variant.phone) await page.setViewportSize({ width: 1440, height: 900 });
+			await makeMemo(page, mockOpenAI, variant.phone, OFFICE_MOVE);
+			if (variant.phone) await page.getByText("Q3 plan").first().click();
+			const panel = page.getByLabel(PANEL);
+			await shot(page, `${variant.name}-polish-1-reading`);
+			await openEditor(page);
+			await expect(panel.locator(".ProseMirror td").first()).toBeVisible();
+			await page.waitForTimeout(400);
+			await shot(page, `${variant.name}-polish-2-editor`);
+			const more = panel.locator(".cerea-top-bar-more");
+			if (await more.isVisible()) {
+				await more.click();
+				await shot(page, `${variant.name}-polish-3-more`);
+			}
+		});
+	});
+}
+
+test("desktop: a wide pane keeps the toolbar in one row without a more button", async ({
+	page,
+	mockOpenAI,
+	db,
+	session,
+}) => {
+	await useModel(db, session);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await makeMemo(page, mockOpenAI, false, OFFICE_MOVE);
+	const panel = page.getByLabel(PANEL);
+	// Widen the pane by dragging its grip to the left.
+	const grip = await page.getByTestId("side-pane-grip").boundingBox();
+	if (!grip) throw new Error("no grip");
+	await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(380, grip.y + 40, { steps: 8 });
+	await page.mouse.up();
+	await openEditor(page);
+	await page.waitForTimeout(500);
+	await shot(page, "desktop-en-light-polish-4-wide");
+	const row = await panel.locator(".milkdown-top-bar").evaluate((el) => ({
+		height: el.getBoundingClientRect().height,
+		hidden: el.querySelectorAll(".top-bar-inner [data-overflow]").length,
+	}));
+	const width = await panel.evaluate((el) => el.getBoundingClientRect().width);
+	expect(width).toBeGreaterThan(800);
+	expect(row.height).toBeLessThan(44);
+	expect(row.hidden).toBe(0);
+	await expect(panel.locator(".cerea-top-bar-more")).toBeHidden();
+});
