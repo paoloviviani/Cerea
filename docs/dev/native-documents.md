@@ -26,9 +26,12 @@ Milkdown **Crepe** 7.24.0 (MIT) and never shown as source (no Preview/Code switc
 
 ## Versions
 
-A hand edit is a `user` version (`utils/turnVersions.ts`), recorded on the assistant
-answer the edited version belongs to (`Message.artifactEdits`) and folded into the
-registry by `collectArtifacts`, so cards, the version list, share links, the version prune
+A hand edit is a `user` version (`utils/turnVersions.ts`). It is stored in its own
+collection, `artifactEdits` (one row per edit, naming the assistant answer the edited
+version belongs to), never on the message: a turn saves the conversation's `messages`
+wholesale and would overwrite an edit pushed while it runs. Every loader that builds
+artifacts adds them back as `Message.artifactEdits` (`server/artifactEdits/rows.ts`,
+`withArtifactEdits`) and `collectArtifacts` folds them into the registry, so cards, the version list, share links, the version prune
 and the model's `read` all see it. One editing session is one version: later saves of the
 session change it (`ArtifactEdit.session`). A save built on a version that is no longer
 the latest is refused (409).
@@ -51,6 +54,16 @@ answer; it saves, acknowledges and goes read-only; the turn waits for the
 acknowledgements (up to `timing.ackWaitMs`). When the lock is gone the editor reopens. If
 the turn ran in another window the page first re-fetches the conversation
 (`ArtifactPanel.refreshConversation`), so the editor opens on the assistant's result.
+
+## Tables
+
+The table grid (`TableGrid.svelte`, ADR 0136) uses the same protocol with
+`src/lib/utils/artifactEditLink.svelte.ts` (`ArtifactEditLink`: heartbeat while an editing
+session is open, `save`, `ack`). `ArtifactPanel` gives the grid `onsave(csv, session)`,
+`locked` and `onediting`; one `user` version per session (`session` is the grid's own
+uuid), the lock saves the grid first (`beforeAssistant`) and the conversation is fetched
+again when a turn from another window ends. `EDITABLE_ARTIFACT_TYPES` in `store.ts` lists
+the types that can be saved (`markdown`, `table`).
 
 ## Pictures
 

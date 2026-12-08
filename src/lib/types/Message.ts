@@ -105,8 +105,9 @@ export type Message = Partial<Timestamps> & {
 	oneVersionPerTurn?: true;
 
 	/**
-	 * Versions of an artifact the user made by hand (the editor in the artifact pane), after this
-	 * answer and before the next. Each is a `user` version (`utils/turnVersions.ts`) in the
+	 * Not stored here: served on the message by the loaders (`server/artifactEdits/rows.ts`, a turn
+	 * saves messages wholesale). Versions of an artifact the user made by hand (the editor in the
+	 * artifact pane), after this answer and before the next. Each is a `user` version (`utils/turnVersions.ts`) in the
 	 * artifact's list, between this answer's version and the next answer's.
 	 */
 	artifactEdits?: ArtifactEdit[];

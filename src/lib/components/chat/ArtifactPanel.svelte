@@ -52,6 +52,7 @@
 	import { base } from "$app/paths";
 
 	import ArtifactEditor from "./ArtifactEditor.svelte";
+	import { ArtifactEditLink } from "$lib/utils/artifactEditLink.svelte";
 	import DocumentExportMenu from "./DocumentExportMenu.svelte";
 	import { showFileRefs } from "$lib/utils/documentFiles";
 	import { UrlDependency } from "$lib/types/UrlDependency";
@@ -996,6 +997,72 @@
 			!version.deleted &&
 			!fileVersion
 	);
+	// Tables (ADR 0136): the grid edits, this is the artifact-edit protocol around it: a heartbeat while
+	// an editing session is open (so the assistant's turn can lock it out), one `user` version per
+	// session, and the conversation fetched again when a turn from another window ends.
+	let canEditTable = $derived(
+		canPersistFiles &&
+			(page.route.id ?? "").startsWith("/conversation/[id]") &&
+			Boolean(conversationId) &&
+			version?.type === "table" &&
+			version.complete &&
+			!version.interrupted &&
+			displayVersionNumber === totalVersions &&
+			!version.deleted &&
+			!fileVersion
+	);
+	let tableLink = $state<ArtifactEditLink>();
+	function tableEditing(on: boolean) {
+		if (on) {
+			if (!conversationId || !version) return;
+			tableLink?.stop();
+			tableLink = new ArtifactEditLink(conversationId, version.identifier);
+			tableLink.start();
+		} else if (tableLink && !tableLink.locked) {
+			tableLink.stop();
+			tableLink = undefined;
+		}
+		// Locked: the link stays until the turn ends, so the release is seen (below).
+	}
+	async function saveTable(csv: string, session: string) {
+		const link = tableLink;
+		if (!link || !version) throw new Error("no editing session");
+		const edit = await link.save({
+			messageId: version.messageId,
+			baseVersion: totalVersions,
+			content: csv,
+			session,
+			beforeAssistant: link.locked,
+		});
+		if (edit) clientArtifactEdits.add(version.messageId, edit);
+		if (link.locked) await link.ack();
+	}
+	// The assistant took the table: if the grid had nothing to save it says nothing, so acknowledge
+	// after a moment; the turn is waiting for it.
+	$effect(() => {
+		const link = tableLink;
+		if (!link?.locked) return;
+		const timer = setTimeout(() => void link.ack(), 1200);
+		return () => clearTimeout(timer);
+	});
+	$effect(() => {
+		const link = tableLink;
+		if (!link?.released) return;
+		untrack(async () => {
+			if (!loading) await refreshConversation();
+			link.stop();
+			if (tableLink === link) tableLink = undefined;
+		});
+	});
+	// Another table, or none: the heartbeat goes with it.
+	$effect(() => {
+		void sidePane.identifier;
+		untrack(() => {
+			tableLink?.stop();
+			tableLink = undefined;
+		});
+	});
+
 	/** The assistant's turn ran in another window: fetch the conversation so this one has its answer. */
 	async function refreshConversation() {
 		for (const wait of [600, 1200, 1200]) {
@@ -1308,6 +1375,9 @@
 						content={previewedContent}
 						title={version?.title ?? ""}
 						editDisabled={loading}
+						onsave={canEditTable ? saveTable : undefined}
+						locked={tableLink?.locked ?? false}
+						onediting={tableEditing}
 					/>
 				</div>
 			{:else if srcdoc}

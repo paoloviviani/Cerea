@@ -12,6 +12,7 @@ const { collections } = await import("$lib/server/database");
 const { cleanupTestData, createTestConversation, createTestUser } =
 	await import("$lib/server/api/__tests__/testHelpers");
 const store = await import("./store");
+const { withArtifactEdits } = await import("./rows");
 const lock = await import("$lib/server/documents/live/turnLock");
 const { artifactLockTarget } = await import("./lockTarget");
 const { collectArtifacts } = await import("$lib/utils/artifacts");
@@ -24,6 +25,7 @@ beforeAll(async () => {
 afterEach(async () => {
 	await cleanupTestData();
 	await collections.artifactEditors.deleteMany({});
+	await collections.artifactEdits.deleteMany({});
 });
 
 const tag = (body: string) =>
@@ -49,7 +51,8 @@ async function memoChat() {
 
 async function versions(id: ObjectId) {
 	const conv = await collections.conversations.findOne({ _id: id });
-	return collectArtifacts(conv?.messages as never).artifacts.get("memo")?.versions ?? [];
+	const messages = await withArtifactEdits(id, (conv?.messages ?? []) as never[]);
+	return collectArtifacts(messages as never).artifacts.get("memo")?.versions ?? [];
 }
 
 const key1 = "11111111-1111-4111-8111-111111111111";
@@ -268,5 +271,31 @@ describe("the lock is shared with the Office editor's", () => {
 		await store.closeEditor(id, "memo", key1);
 		const after = await collections.artifactEditors.findOne({ conversationId: id });
 		expect(after?.editors.map((e) => e.key)).toEqual([key2]);
+	});
+});
+
+describe("hand edits survive a turn that saves the conversation's messages", () => {
+	it("an edit is kept apart from the messages, so a wholesale save of them does not lose it", async () => {
+		const id = await memoChat();
+		await store.saveUserVersion(id, {
+			identifier: "memo",
+			messageId: "a1",
+			baseVersion: 1,
+			content: "# Memo\n\nTyped",
+			session: key1,
+		});
+		// A turn that loaded the conversation before the edit saves its messages wholesale.
+		const before = await collections.conversations.findOne({ _id: id });
+		await collections.conversations.updateOne(
+			{ _id: id },
+			{ $set: { messages: before?.messages as never, updatedAt: new Date() } }
+		);
+		const v = await versions(id);
+		expect(v.map((x) => x.content)).toEqual(["# Memo\n\nBody", "# Memo\n\nTyped"]);
+		expect(v.at(-1)?.author).toBe("user");
+		// Deleting the conversation's files takes them too.
+		const { deleteArtifactEdits } = await import("./rows");
+		await deleteArtifactEdits([id]);
+		expect(await collections.artifactEdits.countDocuments({ conversationId: id })).toBe(0);
 	});
 });

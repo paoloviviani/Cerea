@@ -138,11 +138,23 @@ async function openEditor(page: Page) {
 	return { readyMs, external, fetched };
 }
 
-async function versionsOf(db: Db) {
+/** The user's hand edits of the newest chat that holds `identifier` (kept apart from the messages). */
+async function editsIn(
+	db: Db,
+	identifier: string
+): Promise<Array<{ content: string; beforeAssistant?: boolean; session?: string }>> {
 	const conversation = await db
 		.collection("conversations")
-		.findOne({ "messages.content": /identifier="memo"/ });
-	return conversation;
+		.findOne(
+			{ "messages.content": new RegExp(`identifier="${identifier}"`) },
+			{ sort: { updatedAt: -1 }, projection: { _id: 1 } }
+		);
+	if (!conversation) return [];
+	return (await db
+		.collection("artifactEdits")
+		.find({ conversationId: conversation._id })
+		.sort({ at: 1 })
+		.toArray()) as never;
 }
 
 for (const phone of [false, true]) {
@@ -223,9 +235,7 @@ for (const phone of [false, true]) {
 			await expect(panel.getByText("v2 / 2")).toBeVisible({ timeout: 15_000 });
 			await expect(panel.getByTestId("version-author")).toHaveText("Your edits");
 			await expect(panel).toContainText("Fix the export fast");
-			const stored = await versionsOf(db);
-			const edits =
-				stored?.messages.flatMap((m: { artifactEdits?: unknown[] }) => m.artifactEdits ?? []) ?? [];
+			const edits = await editsIn(db, "memo");
 			expect(edits).toHaveLength(1);
 			expect(edits[0].content).toContain("- Fix the export fast");
 			expect(edits[0].content).toContain("| Bobby ");
@@ -240,11 +250,7 @@ for (const phone of [false, true]) {
 			await panel.getByTestId("artifact-editor-done").click();
 			await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
 			await expect(panel.getByText("v2 / 2")).toBeVisible();
-			expect(
-				(await versionsOf(db))?.messages.flatMap(
-					(m: { artifactEdits?: unknown[] }) => m.artifactEdits ?? []
-				)
-			).toHaveLength(1);
+			expect(await editsIn(db, "memo")).toHaveLength(1);
 
 			// Export: Word and PDF download from the card (PDF through Gotenberg when it is deployed).
 			if (!phone) {
@@ -344,13 +350,7 @@ for (const phone of [false, true]) {
 				// The editor saved before it stopped: a user version, labelled as made before the assistant.
 				await expect
 					.poll(async () => {
-						const conv = await versionsOf(db);
-						return (
-							conv?.messages.flatMap(
-								(m: { artifactEdits?: Array<{ beforeAssistant?: boolean; content: string }> }) =>
-									m.artifactEdits ?? []
-							) ?? []
-						).filter(
+						return (await editsIn(db, "memo")).filter(
 							(e: { beforeAssistant?: boolean; content: string }) =>
 								e.beforeAssistant && e.content.includes("typed-before")
 						).length;
@@ -504,10 +504,7 @@ test("every feature of the editor shows in the chat view and survives open and c
 	await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
 	// Opened and closed untouched: no version, whatever the document holds.
 	await expect(panel.getByText("v2 / 2")).toHaveCount(0);
-	const stored = await versionsOf(db);
-	expect(
-		stored?.messages.flatMap((m: { artifactEdits?: unknown[] }) => m.artifactEdits ?? [])
-	).toHaveLength(0);
+	expect(await editsIn(db, "memo")).toHaveLength(0);
 });
 
 test.describe("Italian on a phone", () => {
@@ -536,12 +533,6 @@ test.describe("Italian on a phone", () => {
 		expect(names.slice(0, 3)).toEqual(["Grassetto", "Corsivo", "Barrato"]);
 	});
 });
-
-const editsOf = (conversation: unknown) =>
-	(
-		(conversation as { messages: Array<{ artifactEdits?: Array<{ content: string }> }> } | null)
-			?.messages ?? []
-	).flatMap((m) => m.artifactEdits ?? []);
 
 test("a turn started in another window: this editor saves, stops, then opens again on the result", async ({
 	page,
@@ -649,7 +640,7 @@ test("a picture pasted into the document is a chat file, kept as a reference, sh
 	await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
 
 	// The document holds a short reference, never the picture's bytes.
-	const edit = editsOf(await versionsOf(db)).at(-1)?.content ?? "";
+	const edit = (await editsIn(db, "memo")).at(-1)?.content ?? "";
 	expect(edit).toMatch(/!\[[^\]]*\]\(cerea-file:[0-9a-f]{64}\)/);
 	expect(edit).not.toContain("data:image");
 	expect(edit.length).toBeLessThan(MEMO.length + 200);
@@ -713,7 +704,7 @@ test("a document with front matter keeps it through an edit", async ({
 	await page.keyboard.insertText(" now");
 	await panel.getByTestId("artifact-editor-done").click();
 	await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
-	const edit = editsOf(await versionsOf(db)).at(-1)?.content ?? "";
+	const edit = (await editsIn(db, "memo")).at(-1)?.content ?? "";
 	expect(edit.startsWith(front)).toBe(true);
 	expect(edit).toContain("- Fix the export now");
 });
@@ -788,4 +779,136 @@ test.describe("Italian light on a desktop", () => {
 		await panel.getByTestId("export-button").click();
 		await shot(page, "desktop-it-light-3-export-menu");
 	});
+});
+
+// ---- tables (ADR 0136): the grid edits, the artifact-edit protocol is the same as the document's
+const CSV = "Region,Sales\nNorth,10\nSouth,20\n";
+async function makeTable(
+	page: Page,
+	mockOpenAI: { setDefaultScenario: (s: object) => Promise<void> }
+) {
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [
+			call("t1", {
+				command: "create",
+				identifier: "sales",
+				type: "table",
+				title: "Sales",
+				content: CSV,
+			}),
+		],
+		content: ["Here", " it is", "."],
+		chunkDelayMs: 10,
+	});
+	await page.goto(`${E2E_APP_BASE}/`);
+	await send(page, "make me a sales table");
+	await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
+	const panel = page.getByLabel(PANEL);
+	await expect(panel.getByTestId("table-grid")).toBeVisible({ timeout: 30_000 });
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+		"Here it is.",
+		{
+			timeout: 30_000,
+		}
+	);
+	return panel;
+}
+const tableEdits = (db: Db) => editsIn(db, "sales");
+
+test("a table hand edit is one user version per session; the model reads it", async ({
+	page,
+	mockOpenAI,
+	db,
+	session,
+}) => {
+	await useModel(db, session);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const panel = await makeTable(page, mockOpenAI);
+	await panel.getByTestId("table-edit").click();
+	await panel.locator('[data-row-id] textarea[data-col="0"]').first().fill("Northwest");
+	await panel.getByTestId("table-edit-done").click();
+	await expect(panel.getByText("v2 / 2")).toBeVisible({ timeout: 15_000 });
+	await expect(panel.getByTestId("version-author")).toHaveText("Your edits");
+	await expect(panel.getByTestId("table-grid")).toContainText("Northwest");
+	let edits = await tableEdits(db);
+	expect(edits).toHaveLength(1);
+	expect(edits[0].content).toBe("Region,Sales\nNorthwest,10\nSouth,20\n");
+	// A second session is a version of its own; an untouched one makes none.
+	await panel.getByTestId("table-edit").click();
+	await panel.getByTestId("table-edit-done").click();
+	await expect(panel.getByText("v2 / 2")).toBeVisible();
+	await panel.getByTestId("table-edit").click();
+	await panel.locator('[data-row-id] textarea[data-col="0"]').nth(1).fill("Southeast");
+	await panel.getByTestId("table-edit-done").click();
+	await expect(panel.getByText("v3 / 3")).toBeVisible({ timeout: 15_000 });
+	edits = await tableEdits(db);
+	expect(edits).toHaveLength(2);
+	await shot(page, "desktop-en-light-13-table-edited");
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [call("r1", { command: "read", identifier: "sales" })],
+		content: ["Read", "."],
+		chunkDelayMs: 10,
+	});
+	await send(page, "what does the table say now");
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Read.", {
+		timeout: 30_000,
+	});
+	const bodies = (await mockOpenAI.requests())
+		.filter((r) => r.path === "/v1/chat/completions")
+		.map((r) => JSON.stringify(r.body));
+	expect(bodies.some((b) => b.includes("Southeast"))).toBe(true);
+});
+
+test("a table being edited: a turn from another window saves it first, and this window follows", async ({
+	page,
+	context,
+	mockOpenAI,
+	db,
+	session,
+}) => {
+	await useModel(db, session);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const panel = await makeTable(page, mockOpenAI);
+	await panel.getByTestId("table-edit").click();
+	await panel.locator('[data-row-id] textarea[data-col="0"]').first().fill("Northwest");
+
+	const other = await context.newPage();
+	await stubCodeStatus(other);
+	await other.setViewportSize({ width: 1440, height: 900 });
+	await other.goto(page.url());
+	await expect(other.locator('[data-message-role="assistant"]').last()).toContainText(
+		"Here it is.",
+		{
+			timeout: 30_000,
+		}
+	);
+	await mockOpenAI.setDefaultScenario({
+		toolCalls: [
+			call("u1", {
+				command: "update",
+				identifier: "sales",
+				old_str: "South,20",
+				new_str: "South,25",
+			}),
+		],
+		content: ["Updated", "."],
+		chunkDelayMs: 300,
+		initialDelayMs: 200,
+	});
+	await send(other, "south is 25");
+	await expect(panel.getByTestId("table-locked-note")).toBeVisible({ timeout: 30_000 });
+	await shot(page, "desktop-en-light-14-table-locked");
+	await expect(other.locator('[data-message-role="assistant"]').last()).toContainText("Updated.", {
+		timeout: 60_000,
+	});
+	// Without a reload: the assistant's result is here, and the user's words are in the version before it.
+	await expect(panel.getByText("v3 / 3")).toBeVisible({ timeout: 30_000 });
+	await expect(panel.getByTestId("table-grid")).toContainText("25");
+	await expect(panel.getByTestId("table-locked-note")).toHaveCount(0);
+	const edits = await tableEdits(db);
+	expect(edits).toHaveLength(1);
+	expect(edits[0].content).toContain("Northwest,10");
+	await panel.getByRole("button", { name: "Previous version" }).click();
+	await expect(panel.getByTestId("version-author")).toContainText("Before the assistant");
+	await expect(panel.getByTestId("table-grid")).toContainText("Northwest");
 });

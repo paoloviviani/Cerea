@@ -7,6 +7,7 @@ import { collectArtifacts, type ArtifactKind } from "$lib/utils/artifacts";
 import { versionWriteFor } from "$lib/utils/turnVersions";
 import { turnLockKey, withTurnLock } from "$lib/server/execution/turnRows";
 import { lockForAssistantTurn } from "$lib/server/documents/live/turnLock";
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { artifactLockTarget } from "$lib/server/artifactEdits/lockTarget";
 import { ARTIFACT_TOOL_GUIDANCE } from "../artifacts";
 import { markUntrustedResult } from "../untrusted";
@@ -465,7 +466,10 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 					{ projection: { messages: 1, prunedArtifactVersions: 1 } }
 				);
 				pruned = new Set(conv?.prunedArtifactVersions ?? []);
-				const stored = (conv?.messages ?? []) as HistoryMessage[];
+				const stored = (await withArtifactEdits(
+					ctx.conversationId,
+					conv?.messages ?? []
+				)) as HistoryMessage[];
 				// The message this turn writes into may already be stored with
 				// this turn's earlier blocks in it; those come from `turnBlocks`
 				// below instead, so they are counted once, and in order.

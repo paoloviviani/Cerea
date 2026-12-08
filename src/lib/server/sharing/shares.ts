@@ -1,3 +1,4 @@
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
@@ -115,7 +116,7 @@ async function snapshotOf(
 		{
 			projection: {
 				title: 1,
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, artifactEdits: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
 			},
 		}
 	);
@@ -123,7 +124,12 @@ async function snapshotOf(
 
 	if (target.kind === "text") {
 		const artifact = collectArtifacts(
-			conversation.messages as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>
+			await withArtifactEdits(
+				conversationId,
+				conversation.messages as Array<
+					Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">
+				>
+			)
 		).artifacts.get(target.identifier);
 		const version =
 			(target.version ? artifact?.versions[target.version - 1] : undefined) ??

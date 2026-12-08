@@ -1,3 +1,4 @@
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { ObjectId } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
@@ -146,7 +147,6 @@ export async function pruneConversation(
 				"messages.from": 1,
 				"messages.content": 1,
 				"messages.oneVersionPerTurn": 1,
-				"messages.artifactEdits": 1,
 				"messages.updates": 1,
 				"messages.ancestors": 1,
 				"messages.children": 1,
@@ -155,7 +155,10 @@ export async function pruneConversation(
 		}
 	);
 	if (!conversation) throw new PruneError(404, "No such conversation.");
-	const messages = (await withRunFiles(conversationId, conversation.messages)) as PathMessage[];
+	const messages = (await withArtifactEdits(
+		conversationId,
+		await withRunFiles(conversationId, conversation.messages)
+	)) as PathMessage[];
 	const pruned = new Set(conversation.prunedArtifactVersions ?? []);
 	const shares = await activeShares(conversationId, now);
 	const everyBranch = branches(messages);

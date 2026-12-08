@@ -4,6 +4,7 @@ import { collections } from "$lib/server/database";
 import type { ArtifactEditorRecord } from "$lib/types/ArtifactEditor";
 import type { ArtifactEdit, Message } from "$lib/types/Message";
 import { collectArtifacts } from "$lib/utils/artifacts";
+import { withArtifactEdits } from "./rows";
 
 /** The most Markdown one editing session saves (the same bound the share link uses is far larger). */
 export const MAX_EDIT_CHARS = 500_000;
@@ -124,21 +125,16 @@ export async function saveUserVersion(
 		{ _id: conversationId },
 		{
 			projection: {
-				messages: {
-					id: 1,
-					from: 1,
-					content: 1,
-					oneVersionPerTurn: 1,
-					artifactEdits: 1,
-				},
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
 				prunedArtifactVersions: 1,
 			},
 		}
 	);
 	if (!conv) throw new ArtifactEditError(404, "No such conversation.");
-	const messages = conv.messages as Array<
-		Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "artifactEdits">
-	>;
+	const messages = (await withArtifactEdits(
+		conversationId,
+		conv.messages as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn">>
+	)) as Array<Pick<Message, "id" | "from" | "content" | "oneVersionPerTurn" | "artifactEdits">>;
 	const host = messages.find((m) => m.id === request.messageId && m.from === "assistant");
 	if (!host) throw new ArtifactEditError(404, "No such version.");
 	const artifact = collectArtifacts(messages.filter((m) => m.from === "assistant")).artifacts.get(
@@ -161,24 +157,14 @@ export async function saveUserVersion(
 		if (own.content === request.content) {
 			return { version: latest.version, edit: own, unchanged: true };
 		}
-		await collections.conversations.updateOne(
-			{ _id: conversationId },
-			{
-				$set: {
-					"messages.$[m].artifactEdits.$[e].content": request.content,
-					"messages.$[m].artifactEdits.$[e].at": new Date(),
-				},
-			},
-			{
-				arrayFilters: [
-					{ "m.id": request.messageId },
-					{ "e.session": request.session, "e.identifier": request.identifier },
-				],
-			}
+		const at = new Date();
+		await collections.artifactEdits.updateOne(
+			{ conversationId, id: own.id },
+			{ $set: { content: request.content, at } }
 		);
 		return {
 			version: latest.version,
-			edit: { ...own, content: request.content },
+			edit: { ...own, content: request.content, at },
 			unchanged: false,
 		};
 	}
@@ -197,9 +183,11 @@ export async function saveUserVersion(
 		at: new Date(),
 		...(request.beforeAssistant ? { beforeAssistant: true as const } : {}),
 	};
-	await collections.conversations.updateOne(
-		{ _id: conversationId, "messages.id": request.messageId },
-		{ $push: { "messages.$.artifactEdits": edit } } as never
-	);
+	await collections.artifactEdits.insertOne({
+		conversationId,
+		messageId: request.messageId,
+		...edit,
+		at: edit.at as Date,
+	} as never);
 	return { version: latest.version + 1, edit, unchanged: false };
 }

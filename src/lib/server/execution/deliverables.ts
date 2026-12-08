@@ -11,6 +11,7 @@ import type { Conversation } from "$lib/types/Conversation";
 import type { User } from "$lib/types/User";
 import type { WithheldByPrivacy } from "$lib/types/Message";
 import { versionWriteFor, type VersionAuthor } from "$lib/utils/turnVersions";
+import { deleteArtifactEdits } from "$lib/server/artifactEdits/rows";
 import {
 	deleteLiveDocuments,
 	heldBlobIds,
@@ -633,6 +634,8 @@ export async function deleteConversationDeliverables(
 	await collections.codeRunFiles.deleteMany({ conversationId: { $in: ids } });
 	// The working copies of the conversation's Office files (ADR 0135).
 	await deleteLiveDocuments(ids);
+	// A user's hand edits of text artifacts (native documents).
+	await deleteArtifactEdits(ids);
 }
 
 const SWEEP_BATCH = 200;

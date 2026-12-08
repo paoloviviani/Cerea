@@ -46,9 +46,18 @@
 		 * read-only until the turn ends.
 		 */
 		locked?: boolean;
+		/** Told when an editing session starts and ends (the caller keeps the editor's heartbeat for the turn lock). */
+		onediting?: (editing: boolean) => void;
 	}
 
-	let { content, title = "", onsave, editDisabled = false, locked = false }: Props = $props();
+	let {
+		content,
+		title = "",
+		onsave,
+		editDisabled = false,
+		locked = false,
+		onediting,
+	}: Props = $props();
 
 	let table = $derived(parseCsvTable(content));
 	let query = $state("");
@@ -151,6 +160,11 @@
 			.querySelector<HTMLElement>(`[data-row-id="${next.id}"] textarea[data-col="${col}"]`)
 			?.focus();
 	}
+
+	$effect(() => {
+		const now = editing;
+		untrack(() => onediting?.(now));
+	});
 
 	// The assistant took the table: what the user typed is saved as their version, the editor closes
 	$effect(() => {

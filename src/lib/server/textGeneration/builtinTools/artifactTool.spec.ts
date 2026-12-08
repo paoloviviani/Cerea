@@ -1,7 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("$lib/server/database", () => ({
-	collections: { conversations: { findOne: vi.fn() } },
+	collections: {
+		conversations: { findOne: vi.fn() },
+		artifactEdits: { find: () => ({ sort: () => ({ toArray: async () => [] }) }) },
+	},
 }));
 vi.mock("$lib/server/logger", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },

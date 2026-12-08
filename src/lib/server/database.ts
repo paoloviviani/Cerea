@@ -42,7 +42,7 @@ import type { MigrationResult } from "$lib/types/MigrationResult";
 import type { ErasureRecord } from "$lib/types/Erasure";
 import type { Semaphore } from "$lib/types/Semaphore";
 import type { CodeExecutionOutput } from "$lib/types/CodeExecutionOutput";
-import type { ArtifactEditorRecord } from "$lib/types/ArtifactEditor";
+import type { ArtifactEditorRecord, ArtifactEditRow } from "$lib/types/ArtifactEditor";
 import type { LiveDocument } from "$lib/types/LiveDocument";
 import type { CodeRunFiles } from "$lib/types/CodeRunFiles";
 import type { WebFetchCacheEntry } from "$lib/types/WebFetchCache";
@@ -370,6 +370,8 @@ export class Database {
 		// Editors open on a text document of a conversation, and the assistant's turn lock on them
 		// (native documents; `server/artifactEdits`). Rows expire by themselves (TTL on `beatAt`).
 		const artifactEditors = db.collection<ArtifactEditorRecord>("artifactEditors");
+		// A user's hand edits of text artifacts, off the messages (see `ArtifactEditRow`).
+		const artifactEdits = db.collection<ArtifactEditRow>("artifactEdits");
 		// Text web_fetch extracted, per conversation (see WebFetchCache.ts).
 		const webFetchCache = db.collection<WebFetchCacheEntry>("webFetchCache");
 
@@ -437,6 +439,7 @@ export class Database {
 			codeRunFiles,
 			liveDocuments,
 			artifactEditors,
+			artifactEdits,
 			webFetchCache,
 			migrationResults,
 			semaphores,
@@ -502,6 +505,7 @@ export class Database {
 			codeRunFiles,
 			liveDocuments,
 			artifactEditors,
+			artifactEdits,
 			webFetchCache,
 			blobStore,
 			erasures,
@@ -1116,6 +1120,9 @@ export class Database {
 			.createIndex({ updatedAt: 1 })
 			.catch((e) => logger.error(e, "Error creating index for liveDocuments by updatedAt"));
 
+		artifactEdits
+			.createIndex({ conversationId: 1, id: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for artifactEdits"));
 		artifactEditors
 			.createIndex({ conversationId: 1, identifier: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for artifactEditors"));

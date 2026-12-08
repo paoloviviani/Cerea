@@ -1,5 +1,6 @@
 import { authCondition } from "$lib/server/auth";
 import { collections } from "$lib/server/database";
+import { withArtifactEdits } from "$lib/server/artifactEdits/rows";
 import { DocumentExportError, makeDocumentFile } from "$lib/server/artifactEdits/exportDocument";
 import { noteRunProducer, storeDeliverable } from "$lib/server/execution/deliverables";
 import { collectArtifacts, type ArtifactVersion } from "$lib/utils/artifacts";
@@ -33,14 +34,16 @@ async function documentOf(
 		{ _id: conversationId, ...authCondition(req.locals) },
 		{
 			projection: {
-				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1, artifactEdits: 1 },
+				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },
 				prunedArtifactVersions: 1,
 			},
 		}
 	);
 	if (!conversation) error(404, "Conversation not found");
 	const artifact = collectArtifacts(
-		(conversation.messages as Message[]).filter((m) => m.from === "assistant"),
+		(await withArtifactEdits(conversationId, conversation.messages as Message[])).filter(
+			(m) => m.from === "assistant"
+		),
 		undefined,
 		new Set(conversation.prunedArtifactVersions ?? [])
 	).artifacts.get(identifier);
