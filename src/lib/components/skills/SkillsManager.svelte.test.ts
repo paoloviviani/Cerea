@@ -25,6 +25,7 @@ const DEPLOYMENT_SKILL = {
 	enabled: true,
 	updatedAt: new Date().toISOString(),
 	files: [] as string[],
+	builtin: undefined as { changed: boolean; newerAvailable: boolean } | undefined,
 };
 
 let userSkills = [USER_SKILL];
@@ -91,6 +92,13 @@ function installFetch() {
 					return Response.json({ data: skill });
 				}
 				return Response.json({ data: { path, content: fileContents[path as string] ?? "" } });
+			}
+			const restoreMatch = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})\/restore$/);
+			if (restoreMatch && method === "POST") {
+				const skill = deploymentSkills.find((entry) => entry.id === restoreMatch[1]);
+				if (!skill) return new Response("null", { status: 404 });
+				skill.builtin = { changed: false, newerAvailable: false };
+				return Response.json({ data: skill });
 			}
 			const match = url.match(/\/api\/v2\/skills\/([0-9a-f]{24})$/);
 			if (match) {
@@ -279,5 +287,87 @@ describe("SkillsManager in admin mode", () => {
 					(call.body as { scope?: string } | undefined)?.scope === "deployment"
 			)
 		).toBe(true);
+	});
+
+	it("shows a plain built-in with the Built-in label and no Changed here badge", async () => {
+		await vi.waitFor(() => expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0));
+		// Custom skill (no `builtin`): no label, no badge, no restore.
+		expect(page.getByText("Built-in", { exact: true }).elements()).toHaveLength(0);
+		expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(0);
+		expect(
+			page.getByRole("button", { name: "Restore the shipped version" }).elements()
+		).toHaveLength(0);
+	});
+});
+
+describe("SkillsManager in admin mode, with a built-in skill edited here", () => {
+	beforeEach(() => {
+		userSkills = [];
+		deploymentSkills = [
+			{ ...DEPLOYMENT_SKILL, files: [], builtin: { changed: true, newerAvailable: true } },
+			{
+				...DEPLOYMENT_SKILL,
+				id: "695555555555555555555555",
+				name: "json-shaping",
+				files: [],
+				builtin: { changed: false, newerAvailable: false },
+			},
+		];
+		calls = [];
+		fileContents = {};
+		installFetch();
+		vi.stubGlobal(
+			"confirm",
+			vi.fn(() => true)
+		);
+		renderWithApp(SkillsManager, { admin: true });
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.body.innerHTML = "";
+	});
+
+	it("marks the edited one, explains it, and clears the mark on restore", async () => {
+		await vi.waitFor(() => expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0));
+		expect(page.getByText("Built-in", { exact: true }).elements()).toHaveLength(2);
+		// Only the edited skill is badged.
+		expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(1);
+		expect(
+			page
+				.getByText(/Updates aren.t installed for this skill because it was changed here\./)
+				.elements()
+		).toHaveLength(1);
+		expect(page.getByText(/A newer version came with this release\./).elements()).toHaveLength(1);
+		expect(
+			page.getByRole("button", { name: "Restore the shipped version" }).elements()
+		).toHaveLength(1);
+
+		await page.getByRole("button", { name: "Restore the shipped version" }).click();
+		expect(vi.mocked(window.confirm)).toHaveBeenCalledOnce();
+		await vi.waitFor(() =>
+			expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(0)
+		);
+		expect(
+			page.getByRole("button", { name: "Restore the shipped version" }).elements()
+		).toHaveLength(0);
+		expect(
+			calls.some(
+				(call) =>
+					call.method === "POST" &&
+					call.url.endsWith(`/api/v2/skills/${DEPLOYMENT_SKILL.id}/restore`)
+			)
+		).toBe(true);
+	});
+
+	it("restores nothing when the confirm is declined", async () => {
+		vi.stubGlobal(
+			"confirm",
+			vi.fn(() => false)
+		);
+		await vi.waitFor(() => expect(page.getByText("csv-shaping").elements()).not.toHaveLength(0));
+		await page.getByRole("button", { name: "Restore the shipped version" }).click();
+		expect(calls.some((call) => call.url.endsWith("/restore"))).toBe(false);
+		expect(page.getByText("Changed here", { exact: true }).elements()).toHaveLength(1);
 	});
 });

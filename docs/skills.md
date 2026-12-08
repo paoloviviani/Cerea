@@ -176,6 +176,15 @@ the file and substituted by the viewer's system; no font files are embedded.
   overwrite an edited skill — or disabled. An operator can switch a skill
   off for the whole deployment with `CHAT_SKILLS_DISABLED` (a comma-separated
   list of names) in the environment.
+- **Built-in, changed here, restore:** in Administration → Skills, a skill
+  that came with the product is labelled **Built-in**. When it has been
+  edited, it also shows **Changed here**: updates are not installed for it,
+  so a new release leaves it as it is. If the release ships a different
+  version, the page says **A newer version came with this release**. **Restore
+  the shipped version** replaces the skill (text and bundled files) with the
+  one that came with this release, for everyone; its on/off switch stays as it
+  is, and later releases update it again. Skills an administrator created or
+  imported have no such label, and restoring does not apply to them.
 - Skills are instructions, never code the server runs: everything executes
   in your own browser's sandbox, under the same rules as every other code
   block.

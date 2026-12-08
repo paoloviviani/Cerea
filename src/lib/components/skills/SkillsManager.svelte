@@ -43,6 +43,8 @@
 		updatedAt: string;
 		/** Bundled `scripts/`/`references/`/`assets/` paths — content fetched per file, on demand. */
 		files: string[];
+		/** Deployment rows that are built-in skills: where they stand against the shipped definition. */
+		builtin?: { changed: boolean; newerAvailable: boolean };
 	}
 
 	/**
@@ -235,6 +237,18 @@
 			}
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["skills.manager.change_failed"]();
+		}
+	}
+
+	async function restore(skill: UserSkill) {
+		// Replaces everybody's copy, so name that before doing it.
+		if (!confirm(m["skills.manager.restore_confirm"]({ name: skill.name }))) return;
+		failure = null;
+		try {
+			const restored = await api<{ data: UserSkill }>(`/${skill.id}/restore`, { method: "POST" });
+			adminSkills = adminSkills.map((entry) => (entry.id === skill.id ? restored.data : entry));
+		} catch (err) {
+			failure = err instanceof Error ? err.message : m["skills.manager.restore_failed"]();
 		}
 	}
 
@@ -492,15 +506,40 @@
 													</p>
 												{/if}
 											</div>
-											<span class="{s.PILL} {s.PILL_TONES[skill.enabled ? 'good' : 'neutral']}">
-												{skill.enabled ? m["skills.manager.on"]() : m["skills.manager.off"]()}
-											</span>
+											<div class="flex shrink-0 flex-wrap justify-end gap-1">
+												{#if skill.builtin}
+													<span class="{s.PILL} {s.PILL_TONES.neutral}"
+														>{m["skills.manager.builtin.pill"]()}</span
+													>
+												{/if}
+												{#if skill.builtin?.changed}
+													<span class="{s.PILL} {s.PILL_TONES.warn}"
+														>{m["skills.manager.changed_here"]()}</span
+													>
+												{/if}
+												<span class="{s.PILL} {s.PILL_TONES[skill.enabled ? 'good' : 'neutral']}">
+													{skill.enabled ? m["skills.manager.on"]() : m["skills.manager.off"]()}
+												</span>
+											</div>
 										</div>
+										{#if skill.builtin?.changed}
+											<p class="mt-2 text-xs text-ink-muted">
+												{m["skills.manager.changed_here_note"]()}
+												{#if skill.builtin.newerAvailable}
+													{m["skills.manager.newer_version_note"]()}
+												{/if}
+											</p>
+										{/if}
 										<div class="mt-3 flex flex-wrap gap-1.5">
 											<button onclick={() => void openDetail(skill.id)} class={s.CARD_ACTION}>
 												<IconView class="size-3.5" />
 												{m["skills.manager.view"]()}
 											</button>
+											{#if skill.builtin?.changed}
+												<button onclick={() => void restore(skill)} class={s.CARD_ACTION}>
+													{m["skills.manager.restore"]()}
+												</button>
+											{/if}
 											<button onclick={() => void toggle(skill, true)} class={s.CARD_ACTION}>
 												{skill.enabled
 													? m["skills.manager.disable"]()

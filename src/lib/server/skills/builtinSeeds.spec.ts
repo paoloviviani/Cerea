@@ -15,11 +15,13 @@ import { collections, ready } from "$lib/server/database";
 import type { Skill } from "$lib/types/Skill";
 import { builtinSkillHash, listBuiltinSkills, resetBuiltinSkillCache } from "./builtinSkills";
 import {
+	builtinSkillStatus,
 	ensureDeploymentSeeds,
 	findSkillBody,
 	findSkillFile,
 	listAdminSkills,
 	listDeploymentSkills,
+	restoreBuiltinSkill,
 	resetAdminSkillCache,
 	resetSeedEnsured,
 	skillsAvailable,
@@ -330,5 +332,127 @@ describe("the cerea built-in", () => {
 			expect(nav).toContain(`${page}.md`);
 		}
 		expect(skill.content).toContain(base);
+	});
+});
+
+describe("the changed-here status of a built-in row", () => {
+	const older = (name: string) =>
+		`${definition(name).content}\n\n<!-- an older shipped revision -->`;
+
+	it("is untouched for a row still equal to what it was seeded from", () => {
+		const builtin = definition("pdf");
+		const status = builtinSkillStatus(
+			row({ name: "pdf", description: "", content: builtin.content, seedHash: builtin.hash })
+		);
+		expect(status).toEqual({ changed: false, newerAvailable: false });
+	});
+
+	it("is untouched, not changed, when the seed is an older shipped version nobody edited", () => {
+		const content = older("pdf");
+		const status = builtinSkillStatus(
+			row({ name: "pdf", description: "", content, seedHash: builtinSkillHash(content, []) })
+		);
+		expect(status?.changed).toBe(false);
+	});
+
+	it("is changed when an administrator edited it, with no newer version when the seed is current", () => {
+		const builtin = definition("pdf");
+		const status = builtinSkillStatus(
+			row({
+				name: "pdf",
+				description: "",
+				content: `${builtin.content}\nMine.`,
+				seedHash: builtin.hash,
+			})
+		);
+		expect(status).toEqual({ changed: true, newerAvailable: false });
+	});
+
+	it("is changed with a newer version when it was edited and the seed is older than the shipped one", () => {
+		const base = older("pdf");
+		const status = builtinSkillStatus(
+			row({
+				name: "pdf",
+				description: "",
+				content: `${base}\nMine.`,
+				seedHash: builtinSkillHash(base, []),
+			})
+		);
+		expect(status).toEqual({ changed: true, newerAvailable: true });
+	});
+
+	it("counts changed bundled files as an edit", () => {
+		const builtin = definition("excel");
+		const files = [...builtin.files, { path: "references/hand-added.md", content: "x" }];
+		const status = builtinSkillStatus(
+			row({
+				name: "excel",
+				description: "",
+				content: builtin.content,
+				files,
+				seedHash: builtin.hash,
+			})
+		);
+		expect(status?.changed).toBe(true);
+	});
+
+	it("treats a row with no seed hash as changed unless it equals the shipped definition", () => {
+		const builtin = definition("pdf");
+		expect(
+			builtinSkillStatus(row({ name: "pdf", description: "", content: builtin.content }))?.changed
+		).toBe(false);
+		expect(
+			builtinSkillStatus(
+				row({ name: "pdf", description: "", content: `${builtin.content}\nMine.` })
+			)?.changed
+		).toBe(true);
+	});
+
+	it("is absent for a skill that did not ship, and for a user skill", () => {
+		expect(builtinSkillStatus(row({ name: "my-own", description: "", content: "x" }))).toBeNull();
+		expect(
+			builtinSkillStatus(
+				row({ name: "pdf", description: "", content: "x", scope: "user" as Skill["scope"] })
+			)
+		).toBeNull();
+	});
+});
+
+describe("restoring the shipped version", () => {
+	it("replaces content and files, sets the seed hash, keeps enabled, and makes the row upgradable again", async () => {
+		const builtin = definition("excel");
+		const inserted = row({
+			name: "excel",
+			description: "mine",
+			content: "---\nname: excel\ndescription: mine\n---\n\nEdited.",
+			enabled: false,
+			seedHash: builtin.hash,
+			files: [{ path: "references/hand-added.md", content: "x" }],
+		});
+		await collections.skills.insertOne(inserted);
+		const restored = await restoreBuiltinSkill(inserted._id);
+		expect(restored.content).toBe(builtin.content);
+		expect(restored.description).toBe(builtin.description);
+		expect(restored.seedHash).toBe(builtin.hash);
+		expect(restored.enabled).toBe(false);
+		expect(restored.files ?? []).toEqual(builtin.files);
+		expect(builtinSkillStatus(restored)).toEqual({ changed: false, newerAvailable: false });
+
+		// Upgradable again: a newer shipped definition would now replace it.
+		const older = `${builtin.content}\n\n<!-- older -->`;
+		await collections.skills.updateOne(
+			{ _id: inserted._id },
+			{ $set: { content: older, seedHash: builtinSkillHash(older, []) }, $unset: { files: "" } }
+		);
+		resetSeedEnsured();
+		await ensureDeploymentSeeds();
+		const after = await collections.skills.findOne({ _id: inserted._id });
+		expect(after?.content).toBe(builtin.content);
+	});
+
+	it("refuses a row that did not ship", async () => {
+		const custom = row({ name: "my-own", description: "d", content: "x" });
+		await collections.skills.insertOne(custom);
+		await expect(restoreBuiltinSkill(custom._id)).rejects.toThrow(/did not come with the product/);
 	});
 });

@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Administration → Skills: built-in skills changed here are marked, and can be restored (#554).** A skill that came with the product is labelled **Built-in**; one an administrator edited also shows **Changed here**, with the reason (updates are not installed for it) and, when the release ships a different version, **A newer version came with this release**. **Restore the shipped version** (with a confirmation) puts the shipped text and bundled files back for everyone, keeps the skill on or off as it was, and lets later releases update it again. English and Italian. No action needed on update.
+
 ## v0.79.0 — 2026-12-08
 
 Pins: Cerea `0.79.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.
