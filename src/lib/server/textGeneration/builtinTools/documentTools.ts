@@ -447,7 +447,8 @@ const SHARED_CREATE_PREPROMPT =
 	"ask which. These tools are the only way to make such a file: the service builds, " +
 	"checks and saves the file, and you never write code for a document or handle its bytes. Charts and images " +
 	"go inside the spec (a chart is a chart block; an image you made in the sandbox is passed by name). Say in " +
-	"a line what the file contains and anything you could not do.";
+	"a line what the file contains and anything you could not do. Never put the person's organisation, employer, clients or any " +
+	"real person's name into sample or placeholder content unless they asked for it; use neutral invented names.";
 
 function userMessage(error: unknown): string {
 	if (error instanceof DocumentsError) return error.message;

@@ -790,12 +790,14 @@ export const skillLoadBuiltin: BuiltinTool = {
 	},
 };
 
-// Same cap the sandbox's own output truncation uses (see executeCodeTool.ts):
-// tail-weighted, because a script's imports and setup are less often what a
-// follow-up question is about than the function it ends with.
-const SKILL_FILE_MAX_CHARS = 20_000;
-const SKILL_FILE_HEAD = 6_000;
-const SKILL_FILE_TAIL = 14_000;
+// A bundled script is code the model copies into the sandbox: cut in the middle it
+// is silently wrong. The cap sits well above the largest shipped file (a test pins
+// that no bundled built-in file reaches it); past it the cut is tail-weighted,
+// because a script's imports and setup are less often what a follow-up question is
+// about than the function it ends with.
+export const SKILL_FILE_MAX_CHARS = 40_000;
+const SKILL_FILE_HEAD = 12_000;
+const SKILL_FILE_TAIL = 28_000;
 
 function truncateSkillFileContent(content: string): string {
 	if (content.length <= SKILL_FILE_MAX_CHARS) return content;

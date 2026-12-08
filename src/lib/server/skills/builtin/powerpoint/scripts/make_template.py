@@ -1,31 +1,21 @@
-"""make_template - turn a short design description into a real PowerPoint TEMPLATE (.pptx with no slides).
+"""make_template - a short design description in, a real PowerPoint TEMPLATE (.pptx, no slides) out.
 
-The deck is then built from it with `doc_create` (`theme.template`), so the design is a real, editable master:
-colour scheme and font scheme in the theme, a background (solid or gradient), decorative shapes on the master and
-on the cover and section layouts, and layouts with real placeholders. New slides in PowerPoint match it, and the
-native charts and tables `doc_create` writes take its accent colours.
-
-Runs in the sandbox with python-pptx and lxml only (nothing else is imported). Write the file out, import it:
+Build the deck from it with `doc_create` (`theme.template`). The design lives in the master: colour and font scheme,
+gradient background, decorative shapes, layouts with real placeholders, so new slides match and charts and tables take
+its accents. Needs python-pptx and lxml only. Write the file out, import it:
 
     import make_template as mt
     report = mt.make_template({
-        "name": "Aurora",
-        "mode": "dark",                                   # "dark" or "light"
-        "accents": ["2EC4B6", "FF9F1C", "E71D36"],        # 1 to 6 hex colours; missing ones are derived
-        "fonts": {"heading": "Georgia", "body": "Calibri"},   # from the allowed list (mt.FONTS)
-        "background": "gradient",                         # "solid", "gradient" or "panel"
-        "motifs": ["circles", "stripe"],                  # from mt.MOTIFS
+        "name": "Aurora", "mode": "dark",                    # "dark" or "light"
+        "accents": ["2EC4B6", "FF9F1C"],                     # 1 to 6 hex colours; missing ones are derived
+        "fonts": {"heading": "Georgia", "body": "Calibri"},  # from mt.FONTS
+        "background": "gradient",                            # "solid", "gradient" or "panel"
+        "motifs": ["circles", "stripe"],                     # from mt.MOTIFS
     }, "/mnt/output/aurora-template.pptx")
-    print(report["layouts"], report["warnings"])
 
-Then `doc_create` with `theme: {template: "aurora-template.pptx"}` and `layout` naming one of the layouts
-(Title Slide, Section Header, Title and Content, Two Content, Title Only, Big Number, Blank). A "Big Number" slide
-puts the figure in `body` and its caption in `body_right`.
-
-Everything optional in the design has a default; `palette` may also give "dark", "light", "dark2", "light2"
-(the text and background colours). A design that would leave text unreadable raises TemplateError, saying which
-colours to change. To customise further, open the result with python-pptx and edit it (the theme part, the
-master, the layouts), then check it again with `check_template(path)`.
+Layouts: Title Slide, Section Header, Title and Content, Two Content, Title Only, Big Number (figure in `body`,
+caption in `body_right`), Blank. `palette` may also give dark, light, dark2, light2. Unreadable text raises
+TemplateError saying what to change; `check_template(path)` re-checks a template you edited further.
 
 Licence: Apache-2.0, as the rest of this repository. Original work.
 """
@@ -43,9 +33,25 @@ NS = {"a": A, "p": P}
 
 # the fonts doc_create allows (documents service: spec.FONTS); a test keeps this list the same
 FONTS = (
-    "Arial", "Book Antiqua", "Calibri", "Calibri Light", "Cambria", "Candara", "Century Gothic", "Consolas",
-    "Constantia", "Corbel", "Courier New", "Garamond", "Georgia", "Palatino Linotype", "Segoe UI", "Tahoma",
-    "Times New Roman", "Trebuchet MS", "Verdana",
+    "Arial",
+    "Book Antiqua",
+    "Calibri",
+    "Calibri Light",
+    "Cambria",
+    "Candara",
+    "Century Gothic",
+    "Consolas",
+    "Constantia",
+    "Corbel",
+    "Courier New",
+    "Garamond",
+    "Georgia",
+    "Palatino Linotype",
+    "Segoe UI",
+    "Tahoma",
+    "Times New Roman",
+    "Trebuchet MS",
+    "Verdana",
 )
 MOTIFS = ("circles", "corner", "dots", "stripe", "bar", "diagonal")
 BACKGROUNDS = ("solid", "gradient", "panel")
@@ -349,7 +355,16 @@ def _motifs(d, kind, sid):
         step = 330_000
         for r in range(4):
             for c in range(6):
-                add("Dot %d.%d" % (r, c), "ellipse", W - 2_400_000 + c * step, 520_000 + r * step, 130_000, 130_000, "accent2", alpha=60)
+                add(
+                    "Dot %d.%d" % (r, c),
+                    "ellipse",
+                    W - 2_400_000 + c * step,
+                    520_000 + r * step,
+                    130_000,
+                    130_000,
+                    "accent2",
+                    alpha=60,
+                )
     if "diagonal" in ms:
         if big:
             add("Diagonal", "parallelogram", W // 2, 0, W // 2 + 800_000, H, "accent1", alpha=20)
@@ -431,7 +446,15 @@ def make_template(design, path):
         _behind(m, shapes)
 
     # layouts: keep seven, drop the rest, then restyle
-    keep = {0: "Title Slide", 1: "Title and Content", 2: "Section Header", 3: "Two Content", 5: "Title Only", 6: "Blank", 7: "Big Number"}
+    keep = {
+        0: "Title Slide",
+        1: "Title and Content",
+        2: "Section Header",
+        3: "Two Content",
+        5: "Title Only",
+        6: "Blank",
+        7: "Big Number",
+    }
     layouts = list(prs.slide_layouts)
     for i, lay in reversed(list(enumerate(layouts))):
         if i not in keep:

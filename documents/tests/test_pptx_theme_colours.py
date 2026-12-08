@@ -147,3 +147,17 @@ def test_edit_add_slide_without_a_title_is_warned_about() -> None:
         data, [{"op": "add_slide", "after": 1, "spec": {"body": [{"type": "paragraph", "text": "x"}]}}], fmt="pptx"
     )
     assert any("no `title`" in n for n in res["operations"][0]["result"]["notes"])
+
+
+def test_a_finished_deck_with_a_native_chart_works_as_a_template() -> None:
+    """The commonest uploaded deck has a chart, and so a chart workbook in ppt/embeddings: not active content."""
+    _, deck_with_chart = make({"slides": [{"title": "T", "body": [CHART]}]}, None)
+    assert "ppt/embeddings/Microsoft_Excel_Sheet1.xlsx" in zipfile.ZipFile(io.BytesIO(deck_with_chart)).namelist()
+    report, data = make(
+        {"theme": {"template": "d.pptx"}, "slides": [{"layout": "Title and Content", "title": "New", "body": []}]},
+        deck_with_chart,
+    )
+    assert report["verify"]["ok"]
+    assert not [
+        n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if "embeddings" in n
+    ]  # the old slides' parts are gone
