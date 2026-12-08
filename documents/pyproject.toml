@@ -19,6 +19,7 @@ dependencies = [
     "reportlab>=4.2",
     "pypdf>=5",
     "pypdfium2>=4.30",
+    "latex2mathml>=3.81.1",
 ]
 
 [dependency-groups]

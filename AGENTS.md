@@ -520,6 +520,16 @@ through the model. The slides PDF goes through Gotenberg when `CHAT_GOTENBERG_UR
 page in `server/slides/staticPrint.ts` (that Chromium runs without JavaScript), else through the `fetch`
 profile's browser. `scripts/routing-eval.ts` checks the rule against a real model, locally and on demand only.
 
+A native document (a Markdown artifact edited in the pane) exists outside Cerea only as an export, so **the exports
+must handle every feature the editor offers** (owner, C273). `server/documents/nativeExport.ts` makes the files: Word
+and the fallback PDF through the service's `markdown` shorthand (math as real Word equations, pictures, task lists,
+strikethrough, dividers), the print-quality PDF through Gotenberg over `markdownToHtml` (KaTeX with inlined fonts,
+nothing fetched). When the editor gains a feature, add it to both paths and to the fixture
+`documents/tests/data/native-document.md` (`test_native_exports.py` and `nativeExport.integration.spec.ts` export it
+every way); a feature an export cannot do is named in the result's `notes`, never dropped silently. Pictures are
+fetched by the exporter (a `data:` image or a reference the caller resolves), never by a converter; an address on
+the web is refused.
+
 Full reference: [docs/dev/document-tools.md](docs/dev/document-tools.md).
 
 ### Office editor (Euro-Office)

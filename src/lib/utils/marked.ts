@@ -217,7 +217,7 @@ export const katexBlockExtension: TokenizerExtension & RendererExtension = {
 	},
 };
 
-const katexInlineExtension: TokenizerExtension & RendererExtension = {
+export const katexInlineExtension: TokenizerExtension & RendererExtension = {
 	name: "katexInline",
 	level: "inline",
 

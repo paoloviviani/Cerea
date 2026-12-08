@@ -33,6 +33,7 @@ documents/
     verify.py       the post-edit check (byte-identical untouched parts, XML, rels, content types, reopen)
                     and the check of a created file (verify_created)
     spec.py         the document spec: JSON schemas, validation, the Markdown shorthand (published in capabilities)
+    omml.py         LaTeX to Word equations (OMML): latex2mathml, then our MathML to OMML transform
     theme.py        the neutral built-in style set and the spec's theme overrides
     create.py       create and create_from_template: validate, build, verify, outline; fills uploaded templates
     make_docx.py make_xlsx.py make_pptx.py make_pdf.py   the four builders (python-docx, openpyxl, python-pptx, reportlab)
@@ -338,11 +339,13 @@ whole call fails before anything is built). `GET /v1/capabilities` publishes eve
 | xlsx      | `title`, `language`, `theme`, `sheets`                                                                                                                    |
 | pptx      | `title`, `language`, `theme`, `size` (`16:9` or `4:3`), `slides`                                                                                          |
 
-Blocks (Word and PDF; slides take the last seven): `heading` (level 1-6), `paragraph` (runs with bold, italic,
-underline, code, colour, link; `align`), `list` (ordered or bulleted, nested through `children`), `table` (header
-row, rows, `widths`, per-column `align`, `style`, `caption`), `image` (name of an `image` part, width or height in
-cm, caption, alt, alignment), `chart`, `page_break`, `toc` (a field with cached entries in Word; with page numbers
-in PDF), `quote`, `code`. Sheets: `rows` (plain values from `start`) and `cells` (value, formula, date, number
+Blocks (Word and PDF; slides take the first seven of the list below that apply): `heading` (level 1-6),
+`paragraph` (runs with bold, italic, underline, strike, code, colour, link, or `math` for an inline equation;
+`align`), `list` (ordered or bulleted, nested through `children`; an item with `checked` is a task item, a check
+box), `table` (header row, rows, `widths`, per-column `align`, `style`, `caption`; a cell can carry `runs`),
+`image` (name of an `image` part, width or height in cm, caption, alt, alignment), `chart`, `page_break`, `toc` (a
+field with cached entries in Word; with page numbers in PDF), `quote`, `code`, `rule` (a horizontal rule),
+`equation` (`latex`: a display equation). Sheets: `rows` (plain values from `start`) and `cells` (value, formula, date, number
 format, bold, italic, fill, colour, alignment, wrap, a named `style` of a template), `column_widths`, `freeze`,
 `autofilter`, `merge`, `tables`, `charts` (a `data_range` on the sheet and an `anchor`), `images` at a cell. A
 string value starting with `=` is a formula (written, never evaluated; the workbook recalculates on open; formulas
@@ -350,10 +353,42 @@ that reach outside the workbook or run a command are refused). Slides: `layout` 
 `section`, `two_content`, `title_only`, `blank`, or a layout name of the template), `title`, `subtitle`, `body`,
 `body_right`, `notes`, `images` (an explicit box in cm, or `fit: "placeholder"` to fit the body area) and `charts`.
 
-Markdown (`markdown` instead of `blocks`) takes headings, paragraphs with `**bold**`, `*italic*`, `` `code` ``
-and links, nested lists, pipe tables with alignment, quotes, fenced code, `![alt](image-name)`, `[TOC]` and
-`\newpage`, with an optional front-matter (`title`, `language`, `page_size`, `orientation`, `header`, `footer`).
-It becomes the same block tree; raw HTML and links that are not http, https or mailto are refused.
+Markdown (`markdown` instead of `blocks`) is what a native document (a Markdown artifact edited in the chat's
+editor, C273) is exported with, so it takes everything that editor makes: headings (also underlined with `===` or
+`---`), paragraphs with `**bold**`, `*italic*`, `~~strikethrough~~`, `` `code` `` and links (marks nest), hard
+breaks (two spaces, `\`, or `<br>`), `\*` style escapes, nested lists (a bullet list followed by a numbered one are
+two lists; blank lines between items do not split a list), `- [ ]` / `- [x]` task lists, pipe tables with alignment
+(marks, links and formulas in cells, `\|` for a pipe), quotes, fenced code, `---` dividers, `![alt](name)`
+pictures, `$x^2$` and `\(x^2\)` inline math, `$$ ... $$` and `\[ ... \]` display math, `[TOC]` and `\newpage`, with
+an optional front-matter (`title`, `language`, `page_size`, `orientation`, `header`, `footer`). It becomes the same
+block tree; raw HTML (except `<br>`) and links that are not http, https or mailto are refused. A price such as
+`$5 and $6` stays text (an opening `$` is followed, and a closing `$` preceded, by a non-space; a closing `$` is not
+followed by a digit).
+
+**Math.** In Word every formula is a real, editable Word equation (OMML), not a picture. LaTeX goes through
+`latex2mathml` (MIT) to MathML and then through the transform in `omml.py` (written here; Microsoft's MML2OMML.xsl
+is not used, its licence is not OSI-approved). Covered: fractions (`\frac`, `\dfrac`, `\binom`), super- and
+subscripts and primes, roots and n-th roots, sums, products, integrals and unions with limits (n-ary operators with
+their operand), `\lim`-style limits, Greek letters and symbols, `\left ... \right` and fixed delimiters, matrices
+(`matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `array`), `cases`, aligned environments (`aligned`, `align`, `split`,
+`gathered`, `eqnarray`: Word equation arrays), `\text`, accents (`\hat`, `\vec`, `\bar`, `\tilde`, `\dot`,
+`\ddot`), `\overline`, `\underline`, over- and underbraces, `\overset`, `\underset`, `\boxed`, `\cancel`, function
+names (`\sin`, `\log`, ...), blackboard, calligraphic and bold letters (as the Unicode letters), spacing commands.
+Anything it cannot convert (an unknown command, a stray `&`, a formula over 10 000 characters, nested over 40
+braces deep, or past 2 000 formulas in one document) is written as its LaTeX source in an equation-styled run and
+named in `notes`; it never fails the document. The XML validates against the ISO/IEC 29500-4 schemas
+(`tests/test_native_schema.py`, which runs when `OOXML_SCHEMA_DIR` names a folder with them). The Word-only
+alignment points of `aligned` equations (`&` in the equation text) show as `&` in LibreOffice and align in Word.
+In the service's **PDF** a formula is drawn as a picture with matplotlib's mathtext (a subset of LaTeX: no
+matrices, `cases` or aligned environments; those formulas are shown as LaTeX source and named in `notes`); the
+print-quality PDF of a native document is made by Gotenberg (KaTeX), where it is deployed.
+
+**Pictures.** `![alt](name)` names an `image` part of the request, or is a `data:image/png;base64,...` (jpeg, gif)
+address in the Markdown (decoded here, named `embedded-N.ext`; the JSON body is limited to 1 MiB, so a large picture
+goes as an `image` part). An address on the web is refused with a message that says to add the picture to the
+document: the service never fetches anything. A picture on its own line, or inside a paragraph (the paragraph is
+split around it), becomes an `image` block; inside a list, a table cell or a heading it is shown as its description
+and `notes` says so.
 
 **Styling.** One neutral built-in set (Calibri, A4, a blue accent, banded tables). `theme` overrides only what the
 person asked for: `body_font` and `heading_font` from an allow-list of fonts commonly installed with Office
@@ -444,6 +479,7 @@ fuzz tests (random bytes, single-byte mutations of real files: only a clean refu
 ```sh
 uv sync                       # dev environment (uv.lock is committed)
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+OOXML_SCHEMA_DIR=/path/to/ISO-IEC29500-4_2016 uv run pytest tests/test_native_schema.py   # optional: Word XML vs the ISO schemas
 CEREA_DOCUMENTS_SECRET=... uv run python -m cerea_documents     # listens on :8090
 docker build -t cerea-documents documents/
 ```
@@ -486,7 +522,7 @@ there and here).
 | lxml                                                               | BSD-3-Clause                                   |     | Pillow                            | MIT-CMU (HPND family, OSI-approved)    |
 | reportlab, charset-normalizer (its dependency)                     | BSD-3-Clause, MIT                              |     | pypdf                             | BSD-3-Clause                           |
 | matplotlib (charts as images)                                      | PSF-style (matplotlib licence, OSI classifier) |     | numpy                             | BSD-3-Clause (see the exception below) |
-| pypdfium2 (pages as images, `look_doc`; bundles PDFium)            | BSD-3-Clause, Apache-2.0 (see below)           |     |                                   |                                        |
+| pypdfium2 (pages as images, `look_doc`; bundles PDFium)            | BSD-3-Clause, Apache-2.0 (see below)           |     | latex2mathml (LaTeX to MathML)    | MIT (see below)                        |
 | contourpy, kiwisolver, cycler                                      | BSD                                            |     | fonttools, pyparsing, six         | MIT                                    |
 | python-dateutil, packaging, tzdata                                 | Apache-2.0 or BSD                              |     | (matplotlib's other dependencies) |                                        |
 
@@ -500,6 +536,11 @@ Two things to know about the chart and PDF dependencies:
   PDFium library inside its wheel is BSD-3-Clause, and the wheel lists the licences of the libraries PDFium itself
   bundles. It is not PyMuPDF, which is AGPL. `tests/test_licences.py` passes on its text, so no allow-list entry was
   added.
+- **latex2mathml** (math in native documents, C273) is MIT (its metadata and project say so). It bundles one data
+  file, `unimathsymbols.txt` (Gunter Milde's table of Unicode symbols and their LaTeX commands), whose header grants
+  it under the **LaTeX Project Public License 1.3**, which the OSI lists as approved
+  (opensource.org/license/lppl-1-3c). The OMML transform that follows it is our own code. Microsoft's
+  `MML2OMML.xsl` is not used (not OSI-approved by default).
 - **The DejaVu fonts** that matplotlib ships (Bitstream Vera licence plus public-domain changes, a permissive font
   licence that is not on the OSI list) are what the PDF builder embeds, as subsets. They are data, not code; the
   alternative is a PDF without Unicode text.
