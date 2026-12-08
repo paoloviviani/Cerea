@@ -51,6 +51,16 @@ export class ProjectDocumentError extends Error {
 	}
 }
 
+/** The file is already there: carries the existing row so a caller can say which. */
+export class DuplicateProjectDocumentError extends ProjectDocumentError {
+	constructor(
+		message: string,
+		readonly existing: ProjectDocument
+	) {
+		super(message, 409);
+	}
+}
+
 export function projectOwnerKey(projectId: ObjectId | string): string {
 	return `project:${projectId.toString()}`;
 }
@@ -65,10 +75,14 @@ export async function listProjectDocuments(projectId: ObjectId): Promise<Project
 }
 
 /** Characters the project's readable documents put in every prompt. */
-export async function projectDocumentChars(projectId: ObjectId): Promise<number> {
+export async function projectDocumentChars(
+	projectId: ObjectId,
+	/** A document that is about to be replaced: not counted. */
+	excluding?: ObjectId
+): Promise<number> {
 	const [row] = await collections.projectDocuments
 		.aggregate<{ total: number }>([
-			{ $match: { projectId, status: "ready" } },
+			{ $match: { projectId, status: "ready", ...(excluding ? { _id: { $ne: excluding } } : {}) } },
 			{ $group: { _id: null, total: { $sum: "$chars" } } },
 		])
 		.toArray();
@@ -107,6 +121,14 @@ export async function addProjectDocument(options: {
 	file: File;
 	userId: User["_id"];
 	token?: string;
+	/** Written by the assistant in this conversation (the project-file tools). */
+	conversationId?: ObjectId;
+	/**
+	 * Put this one in place of an existing document: it is not counted against the
+	 * limits, and is removed once the new one is stored. A new file that cannot be
+	 * read never takes its place.
+	 */
+	replace?: ObjectId;
 }): Promise<ProjectDocument> {
 	const { projectId, file, userId, token } = options;
 	if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -115,7 +137,11 @@ export async function addProjectDocument(options: {
 			413
 		);
 	}
-	const existing = await listProjectDocuments(projectId);
+	const all = await listProjectDocuments(projectId);
+	const replaceId = options.replace;
+	const replaced = replaceId ? all.find((doc) => doc._id.equals(replaceId)) : undefined;
+	if (replaceId && !replaced) throw new ProjectDocumentError("That file is gone.", 409);
+	const existing = replaced ? all.filter((doc) => doc !== replaced) : all;
 	if (existing.length >= PROJECT_DOCUMENTS_MAX_COUNT) {
 		throw new ProjectDocumentError(
 			`A project holds at most ${PROJECT_DOCUMENTS_MAX_COUNT} documents.`,
@@ -146,8 +172,12 @@ export async function addProjectDocument(options: {
 	// so both keys are checked.
 	const earlySha = await contentHash(await file.arrayBuffer());
 	const legacySha = await sha256(await file.text());
-	if (existing.some((doc) => doc.sha === earlySha || doc.sha === legacySha)) {
-		throw new ProjectDocumentError(`${file.name} is already one of this project's documents.`, 409);
+	const same = all.find((doc) => doc.sha === earlySha || doc.sha === legacySha);
+	if (same) {
+		throw new DuplicateProjectDocumentError(
+			`${file.name} is already one of this project's documents.`,
+			same
+		);
 	}
 
 	const _id = new ObjectId();
@@ -210,6 +240,9 @@ export async function addProjectDocument(options: {
 			status: failure ? "failed" : "ready",
 			...(failure ? { failure } : {}),
 			addedByUserId: userId,
+			...(options.conversationId
+				? { origin: { kind: "assistant" as const, conversationId: options.conversationId } }
+				: {}),
 			createdAt: now,
 			updatedAt: now,
 		};
@@ -228,9 +261,19 @@ export async function addProjectDocument(options: {
 
 		await collections.projectDocuments.insertOne(row);
 		// Two uploads that each fit alone can still tip it over together.
-		if ((await projectDocumentChars(projectId)) > PROJECT_DOCUMENTS_MAX_CHARS) {
+		if ((await projectDocumentChars(projectId, replaced?._id)) > PROJECT_DOCUMENTS_MAX_CHARS) {
 			await collections.projectDocuments.deleteOne({ _id });
 			throw overBudget(used, row.chars);
+		}
+		if (replaced) {
+			if (row.status === "failed") {
+				await collections.projectDocuments.deleteOne({ _id });
+				throw new ProjectDocumentError(
+					`${file.name} could not be read: ${row.failure?.reason ?? "no text was found"}. The file it was to replace is unchanged.`,
+					415
+				);
+			}
+			await deleteProjectDocument(projectId, replaced._id);
 		}
 		if (row.status === "failed") {
 			logger.info(
@@ -274,6 +317,13 @@ export async function projectDocumentViews(
 			...(row.failure ? { failure: row.failure } : {}),
 			addedBy: names.has(key) ? (names.get(key) ?? "a member") : DELETED_UPLOADER,
 			mine: row.addedByUserId.equals(viewerId),
+			...(row.origin
+				? {
+						byAssistant: row.addedByUserId.equals(viewerId)
+							? { conversationId: row.origin.conversationId.toString() }
+							: {},
+					}
+				: {}),
 			createdAt: row.createdAt.toISOString(),
 		};
 	});

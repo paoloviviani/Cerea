@@ -55,6 +55,13 @@ export interface ProjectDocument extends Timestamps {
 	status: "ready" | "failed";
 	failure?: { kind: ExtractionFailureKind; reason: string };
 	addedByUserId: User["_id"];
+	/**
+	 * Set when the assistant wrote the file from a chat (the project-file tools)
+	 * rather than somebody adding it on the page. `addedByUserId` is still the
+	 * member whose chat it was, so every cleanup and erasure rule keeps working;
+	 * the page says "from a chat" and links it for that member.
+	 */
+	origin?: { kind: "assistant"; conversationId: ObjectId };
 }
 
 /** What the page is given. */
@@ -70,5 +77,7 @@ export interface ProjectDocumentView {
 	addedBy: string;
 	/** Whether the viewer added it. */
 	mine: boolean;
+	/** Written by the assistant in a chat; the chat id is given only to the member whose chat it was. */
+	byAssistant?: { conversationId?: string };
 	createdAt: string;
 }

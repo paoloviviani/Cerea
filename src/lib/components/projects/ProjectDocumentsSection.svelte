@@ -266,9 +266,22 @@
 											>{m["projects.documents.unreadable"]()}</span
 										>
 									{/if}
-									· {m["projects.documents.added_by"]({
-										who: doc.mine ? m["projects.documents.you"]() : doc.addedBy,
-									})}
+									· {#if doc.byAssistant}
+										{m["projects.documents.added_by_assistant"]({
+											who: doc.mine ? m["projects.documents.you"]() : doc.addedBy,
+										})}
+										{#if doc.byAssistant.conversationId}
+											· <a
+												class="underline"
+												href="{base}/conversation/{doc.byAssistant.conversationId}"
+												>{m["projects.documents.from_chat"]()}</a
+											>
+										{/if}
+									{:else}
+										{m["projects.documents.added_by"]({
+											who: doc.mine ? m["projects.documents.you"]() : doc.addedBy,
+										})}
+									{/if}
 								</p>
 								{#if doc.failure}
 									<p class="mt-1 text-xs text-danger">

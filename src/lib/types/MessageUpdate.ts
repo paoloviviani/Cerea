@@ -516,9 +516,16 @@ export interface MessageMemoryUpdate {
 	type: MessageUpdateType.Memory;
 	/** uuid of the remember/forget tool call that produced this. */
 	uuid: string;
-	action: "remembered" | "forgot";
-	/** The fact, as stored or as removed. */
+	/**
+	 * `file_added` and `file_replaced` are the project-file tools (`add_project_file`,
+	 * `replace_project_file`): `text` is the file's name, `documentId` the stored row,
+	 * and the card offers Remove (added) or only Open (replaced: the old text is gone).
+	 */
+	action: "remembered" | "forgot" | "file_added" | "file_replaced";
+	/** The fact, as stored or as removed; the file's name for the file actions. */
 	text: string;
+	/** The project file, present for `file_added` and `file_replaced`. */
+	documentId?: string;
 	/** The stored row, present only for `remembered`. */
 	memoryId?: string;
 	/**

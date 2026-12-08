@@ -127,6 +127,16 @@ always have in front of it: a call text, a style guide, a contract.
 - **Everyone who can see the project can add and remove documents**, as with
   notes, and each shows who added it. The text goes into the prompt of that
   project's chats only, for users who can still see the project.
+- **The assistant can add files too.** In a project chat, ask it to keep something in the project
+  (a summary, a decision record, a reference text, or a file from the chat) and it adds a project file
+  with `add_project_file`, reading it with the same reader, limits and refusal of a second copy as a
+  file you add here. It updates a file it added earlier with `replace_project_file` (never one a
+  member added) and sees the project's files with `list_project_files`. It adds only when you ask or
+  agree, because every member's chats read the file in full. The chat shows a card with a link to
+  the project's files and **Remove**; here the file says it was written by the assistant for the
+  user whose chat it was, with a link to that chat for that user. There is no approval card, as for
+  project notes, and every member of the project can use the tools. Short facts about the work
+  belong in [project memory](#project-memory) instead.
 - **Deleting** a document removes the stored original and its text. Erasing a
   user's account deletes the documents in projects they own, with the project;
   documents they added to other users' projects stay, and show "deleted user".

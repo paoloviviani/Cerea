@@ -103,6 +103,17 @@ which runs before `projects`) and the orphan sweep (`project:<id>` keys with no
 project) all clean up the bucket entries — a `project:` tag the sweep did not
 know would have been left alone for ever.
 
+**The assistant writes project files too** (`builtinTools/projectFilesTool.ts`: `add_project_file`,
+`replace_project_file`, `list_project_files`, issue #551). They call `addProjectDocument` (the page's own path), so
+reading, the budget, the duplicate refusal and cleanup are shared; `origin: { kind: "assistant", conversationId }`
+on the row marks them, and `addedByUserId` stays the member whose chat it was (erasure and the sweep need no
+new rule). `replace` puts the new row in place of an assistant-written one: the old row is not counted against
+the limits, a replacement that cannot be read leaves the old one, and a member's own file is never replaced.
+Offered by `projectForFiles` (member re-checked each turn, `CHAT_KNOWLEDGE_ENABLED` on). No approval card, as for
+project memory: the write is a transcript card (`MemoryCard`, the `file_added` / `file_replaced` actions of the
+memory update) with Remove. A project has no read-only role, so "may add" is "may see". The files are context
+documents (read in full), not an indexed base: knowledge bases belong to one user and only that user writes them.
+
 **Removing a chat from a project** (`DELETE /api/v2/projects/<id>/conversations/<cid>`)
 is exactly what project delete does to each chat: clear `projectId`, then
 `deleteDerived` its transcript from the project's memory base. The chat's author

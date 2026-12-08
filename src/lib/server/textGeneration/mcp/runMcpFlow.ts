@@ -366,6 +366,10 @@ export async function* runMcpFlow({
 	// membership alone, not the personal opt-in: see `projectForMemory`.
 	const { projectForMemory } = await import("$lib/server/projects");
 	const memoryProject = await projectForMemory(conv.projectId, locals);
+	// The project-file tools: a member of the conversation's project, with knowledge on.
+	const filesProject = await (
+		await import("$lib/server/projects")
+	).projectForFiles(conv.projectId, locals);
 	const modelSupportsTools = Boolean(model.supportsTools);
 	// Canonical blocks this turn's artifact calls already appended, in order.
 	// Later rounds validate against earlier rounds' blocks through this, since
@@ -503,6 +507,7 @@ export async function* runMcpFlow({
 		pictureState,
 		memoryEnabled: memoryAllowed,
 		...(memoryProject ? { projectMemoryProjectId: memoryProject._id } : {}),
+		...(filesProject ? { projectFilesProjectId: filesProject._id } : {}),
 		askUserQuestionEnabled: (
 			await import("$lib/server/askUserQuestionEnabled")
 		).askUserQuestionEnabled(),

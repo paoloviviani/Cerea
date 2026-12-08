@@ -78,6 +78,9 @@ const BUILTIN_TABLE: Record<string, "external" | "internal"> = {
 	forget: "internal",
 	remember_for_project: "internal",
 	forget_for_project: "internal",
+	add_project_file: "internal",
+	replace_project_file: "internal",
+	list_project_files: "internal",
 	delegate: "internal",
 	research: "internal",
 	// What an agent session wrote from repository content is outside text, and so is a session title
@@ -106,6 +109,7 @@ function everyBuiltin(): BuiltinTool[] {
 		askUserQuestionEnabled: true,
 		memoryEnabled: true,
 		projectMemoryProjectId: new ObjectId(),
+		projectFilesProjectId: new ObjectId(),
 		modelArtifacts: { supportsArtifacts: true, supportsTools: true, artifactsMode: "tool" },
 		delegation: { models: [{ id: "m", name: "m" } as never] },
 		agentSessions: {},

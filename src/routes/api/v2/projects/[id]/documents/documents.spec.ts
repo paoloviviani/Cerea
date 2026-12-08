@@ -325,4 +325,28 @@ describe("/api/v2/projects/[id]/documents", () => {
 		expect(await stored()).toBe(0);
 		expect(await collections.projectDocuments.countDocuments({ projectId })).toBe(0);
 	});
+
+	it("marks a file the assistant wrote, and gives its chat only to the member whose chat it was", async () => {
+		const { ownerLocals, memberLocals, projectId } = await setup();
+		const conversationId = new ObjectId();
+		await collections.projectDocuments.insertOne({
+			_id: new ObjectId(),
+			projectId,
+			name: "Summary.md",
+			mime: "text/markdown",
+			bytes: 3,
+			sha: "abc",
+			chars: 3,
+			status: "ready",
+			addedByUserId: (ownerLocals.user as { _id: ObjectId })._id,
+			origin: { kind: "assistant", conversationId },
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const mine = (await (await list(projectId, ownerLocals)).json()).data.documents[0];
+		expect(mine.byAssistant).toEqual({ conversationId: conversationId.toString() });
+		const theirs = (await (await list(projectId, memberLocals)).json()).data.documents[0];
+		expect(theirs.byAssistant).toEqual({});
+		expect(theirs.mine).toBe(false);
+	});
 });

@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Project chats: the assistant can keep text and files in the project's files (#551).** In a chat of a project, ask the assistant to keep something in the project (a summary, a decision record, a reference text, or a file from the chat) and it adds it to the project's **Project files**, with the same reading, limits (50 files, 100,000 characters, 30 MB) and refusal of a second copy as a file you add on the project page. It can also **update** a file it added earlier (never one a member added) and **list** the project's files. Every member of the project sees the file and every chat in the project reads it in full, so the assistant adds one only when you ask or agree. The chat shows a card (like a project note) with a link to the project's files and **Remove**; on the project page the file says it was written by the assistant for the user whose chat it was, with a link to that chat for that user. Like project notes there is no approval card and every member of the project can use it (a project has no read-only member). Offered only where knowledge is on. English and Italian. No action needed on update.
+
 ## v0.79.0 — 2026-12-08
 
 Pins: Cerea `0.79.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.
