@@ -79,6 +79,9 @@ beforeEach(async () => {
 }, 20000);
 
 afterEach(async () => {
+	// Leave no deployment rows behind: a custom row left here would count as
+	// an available skill in sibling specs that expect none.
+	await collections.skills.deleteMany({ scope: "deployment" });
 	const previous = process.env.CHAT_SKILLS_DISABLED;
 	if (previous === undefined) delete process.env.CHAT_SKILLS_DISABLED;
 	else process.env.CHAT_SKILLS_DISABLED = previous;
