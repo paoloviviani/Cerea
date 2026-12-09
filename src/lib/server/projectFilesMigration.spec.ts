@@ -5,7 +5,7 @@
  * again, or resumed after a crash, without losing or duplicating anything. A
  * project mid-migration still answers with every document it had.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
 const { startMock } = vi.hoisted(() => ({ startMock: vi.fn() }));
@@ -29,6 +29,13 @@ import type { Project } from "$lib/types/Project";
 beforeAll(async () => {
 	await ready;
 }, 30000);
+
+// Whatever another spec file left behind in a shared database would be migrated too.
+beforeEach(async () => {
+	await collections.projectDocuments.deleteMany({});
+	await collections.vectorStores.deleteMany({});
+	await collections.knowledgeDocuments.deleteMany({});
+});
 
 afterEach(async () => {
 	startMock.mockReset();

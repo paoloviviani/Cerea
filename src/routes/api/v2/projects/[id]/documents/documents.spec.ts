@@ -41,7 +41,9 @@ beforeAll(async () => {
 	await ready;
 }, 30000);
 
-beforeEach(() => {
+beforeEach(async () => {
+	await collections.vectorStores.deleteMany({});
+	await collections.knowledgeDocuments.deleteMany({});
 	startMock.mockReset();
 	deleteDerivedMock.mockReset();
 	// The Postgres half is not here: remove the rows, and the stored original.
