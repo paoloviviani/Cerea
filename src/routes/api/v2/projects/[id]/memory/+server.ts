@@ -32,16 +32,16 @@ async function memberProject(locals: App.Locals, id: string | undefined) {
 	const principals = await viewerPrincipals(locals.user, locals.token);
 	const access = await projectAccess(id as string, locals.user._id, principals);
 	if (!access) error(404, "No such project.");
-	return { project: access.project, user: locals.user };
+	return { project: access.project, user: locals.user, owned: access.owned };
 }
 
 export const GET: RequestHandler = async ({ locals, params }) => {
-	const { project, user } = await memberProject(locals, params.id);
-	return json({ data: { notes: await projectMemoryViews(project._id, user._id) } });
+	const { project, user, owned } = await memberProject(locals, params.id);
+	return json({ data: { notes: await projectMemoryViews(project._id, user._id, owned) } });
 };
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	const { project, user } = await memberProject(locals, params.id);
+	const { project, user, owned } = await memberProject(locals, params.id);
 	const parsed = create.safeParse(await request.json());
 	if (!parsed.success) {
 		error(400, parsed.error.issues[0]?.message ?? "That note is not valid.");
@@ -56,7 +56,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 			text: parsed.data.text,
 			source: "user",
 		});
-		const view = (await projectMemoryViews(project._id, user._id)).find(
+		const view = (await projectMemoryViews(project._id, user._id, owned)).find(
 			(note) => note.id === memory._id.toString()
 		);
 		return json({ data: view }, { status: 201 });

@@ -6,12 +6,10 @@
  * knowledge bases with the name, because a project with neither is just a
  * folder and everything that makes it a project was on the second screen.
  *
- * Note what is *not* validated here: whether the knowledge base ids name bases
- * the sender may read. This route stores whichever well-formed ids the client
- * sent, and every retrieval re-checks the reader's own access to each one.
- * Checking at write time as well would be a second answer to "may you use this
- * base" that goes stale the moment a share is revoked — and the answer that
- * matters is the one at read time.
+ * Linked knowledge bases are checked at write time: the owner must be able to
+ * read each one (`assertOwnerCanReadLinks`, ADR 0137), as the composer attach
+ * does. Retrieval still re-checks every *reader* on every turn, so a share
+ * revoked later degrades exactly as before.
  */
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
@@ -19,7 +17,13 @@ import { z } from "zod";
 import { collections } from "$lib/server/database";
 import { KnowledgeError, validateEmbeddingChoice } from "$lib/server/knowledge/service";
 import { rejectMemoryBases } from "$lib/server/knowledge/memoryBases";
-import { knowledgeBaseId, listProjects, projectView, viewerPrincipals } from "$lib/server/projects";
+import {
+	assertOwnerCanReadLinks,
+	knowledgeBaseId,
+	listProjects,
+	projectView,
+	viewerPrincipals,
+} from "$lib/server/projects";
 import type { Project } from "$lib/types/Project";
 import { ObjectId } from "mongodb";
 
@@ -63,6 +67,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		error(400, parsed.error.issues[0]?.message ?? "That project is not valid.");
 	}
 	await rejectMemoryBases(parsed.data.knowledgeBaseIds);
+	await assertOwnerCanReadLinks(parsed.data.knowledgeBaseIds, locals);
 	let pastChatsEmbeddingModel = "";
 	if (parsed.data.indexPastChats && parsed.data.pastChatsEmbeddingModel) {
 		try {

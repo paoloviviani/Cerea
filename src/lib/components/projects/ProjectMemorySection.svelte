@@ -1,8 +1,9 @@
 <!--
 	A project's shared notes, as a section of the project page.
 
-	Everyone who can see the project can read, add, edit and delete here (see
-	`$lib/types/ProjectMemory`), so each note carries its author, the chat it
+	Everyone who can see the project can read and add here; a note's author and
+	the project's owner can edit or delete it (see `$lib/types/ProjectMemory`),
+	so each note carries its author, the chat it
 	came from when the assistant wrote it, and its date: with more than one
 	person writing into one list, "who put that there" is the first question.
 
@@ -278,28 +279,30 @@
 										{/if}
 									</div>
 								</div>
-								<div class="flex flex-wrap gap-2 sm:shrink-0">
-									<button
-										type="button"
-										class={s.CARD_ACTION}
-										onclick={() => {
-											editingId = note.id;
-											editDraft = note.text;
-										}}
-									>
-										<CarbonEdit class="size-3.5" />
-										{m["projects.notes.edit"]()}
-									</button>
-									<button
-										type="button"
-										class={s.CARD_DESTRUCTIVE}
-										disabled={busy}
-										onclick={() => remove(note)}
-									>
-										<CarbonTrashCan class="size-3.5" />
-										{m["projects.notes.delete"]()}
-									</button>
-								</div>
+								{#if note.canManage}
+									<div class="flex flex-wrap gap-2 sm:shrink-0">
+										<button
+											type="button"
+											class={s.CARD_ACTION}
+											onclick={() => {
+												editingId = note.id;
+												editDraft = note.text;
+											}}
+										>
+											<CarbonEdit class="size-3.5" />
+											{m["projects.notes.edit"]()}
+										</button>
+										<button
+											type="button"
+											class={s.CARD_DESTRUCTIVE}
+											disabled={busy}
+											onclick={() => remove(note)}
+										>
+											<CarbonTrashCan class="size-3.5" />
+											{m["projects.notes.delete"]()}
+										</button>
+									</div>
+								{/if}
 							</div>
 						{/if}
 					</div>

@@ -23,7 +23,7 @@ describe("DeleteProjectModal", () => {
 		const { baseElement } = renderWithApp(DeleteProjectModal, { project: project(), ondelete });
 		expect(text(baseElement)).toContain("Delete the project “Grant”?");
 		expect(text(baseElement)).toContain("Its chats (4)");
-		expect(text(baseElement)).toContain("past-chats knowledge base");
+		expect(text(baseElement)).toContain("search index");
 		button(baseElement, "Delete").click();
 		await vi.waitFor(() => expect(ondelete).toHaveBeenCalledWith(false));
 	});
@@ -44,7 +44,7 @@ describe("DeleteProjectModal", () => {
 			project: project({ hasMemory: false, shares: [{ kind: "user", principal: "a@b" }] }),
 			ondelete: vi.fn(),
 		});
-		expect(text(baseElement)).not.toContain("past-chats knowledge base");
+		expect(text(baseElement)).not.toContain("search index");
 		expect(text(baseElement)).toContain("Other users' chats");
 		expect(text(baseElement)).not.toContain("Its chats (");
 	});

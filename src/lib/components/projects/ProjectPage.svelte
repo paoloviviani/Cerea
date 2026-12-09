@@ -62,9 +62,8 @@
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
 	import DeleteProjectModal from "./DeleteProjectModal.svelte";
 	import ProjectMemorySection from "./ProjectMemorySection.svelte";
-	import ProjectDocumentsSection from "./ProjectDocumentsSection.svelte";
+	import ProjectFilesSection from "./ProjectFilesSection.svelte";
 	import ProjectAgentSection from "./ProjectAgentSection.svelte";
-	import ProjectPastChatsIndex from "./ProjectPastChatsIndex.svelte";
 	import EmbeddingModelPicker from "$lib/components/knowledge/EmbeddingModelPicker.svelte";
 	import type { ProjectView } from "$lib/types/Project";
 	import * as s from "$lib/components/overlay/styles";
@@ -506,19 +505,22 @@
 	);
 	/**
 	 * The level numbers a user sees, counted over the levels that are actually on
-	 * the page: a create form has no Files or Notes yet, so its Knowledge bases
-	 * are 2 and Past chats 3, not 4 and 5. The element ids keep their fixed
-	 * names (project-level-4 …): links and tests address those.
+	 * the page, in the order they are drawn (instructions, notes, then the
+	 * searched ones: files, linked knowledge bases, past chats): a create form has
+	 * no Notes or Files yet. The element ids keep their fixed names
+	 * (project-level-2 is the files, -3 the notes …): links and tests address those.
 	 */
 	const levelNo = $derived.by(() => {
 		const shown = [
 			"instructions",
-			...(!creating && project ? ["files"] : []),
 			...(!creating && project && memoryOn ? ["notes"] : []),
+			...(!creating && project ? ["files"] : []),
 			...(knowledgeOn ? ["knowledge", "past_chats"] : []),
 		];
 		return (level: string) => shown.indexOf(level) + 1;
 	});
+	/** The searched group is there when something in it is: files (saved project) or the knowledge sections. */
+	const searchedOn = $derived(knowledgeOn || (!creating && !!project));
 	/** The settings tab's index: the groups, and the numbered levels under them. */
 	const settingsIndex = $derived([
 		{ id: "project-group-full", label: m["projects.page.group.full"]() },
@@ -530,49 +532,53 @@
 			}),
 			nested: true,
 		},
-		...(!creating && project
+		...(!creating && project && memoryOn
 			? [
 					{
-						id: "project-level-2",
+						id: "project-level-3",
 						label: m["projects.page.index.level"]({
-							n: levelNo("files"),
-							title: m["projects.page.level.files"](),
+							n: levelNo("notes"),
+							title: m["projects.page.level.notes"](),
 						}),
 						nested: true,
 					},
-					...(memoryOn
+				]
+			: []),
+		...(searchedOn
+			? [
+					{ id: "project-group-searched", label: m["projects.page.group.searched"]() },
+					...(!creating && project
 						? [
 								{
-									id: "project-level-3",
+									id: "project-level-2",
 									label: m["projects.page.index.level"]({
-										n: levelNo("notes"),
-										title: m["projects.page.level.notes"](),
+										n: levelNo("files"),
+										title: m["projects.page.level.files"](),
 									}),
 									nested: true,
 								},
 							]
 						: []),
-				]
-			: []),
-		...(knowledgeOn
-			? [
-					{ id: "project-group-searched", label: m["projects.page.group.searched"]() },
-					{
-						id: "project-level-4",
-						label: m["projects.page.index.level"]({
-							n: levelNo("knowledge"),
-							title: m["projects.page.level.knowledge"](),
-						}),
-						nested: true,
-					},
-					{
-						id: "project-level-5",
-						label: m["projects.page.index.level"]({
-							n: levelNo("past_chats"),
-							title: m["projects.page.level.past_chats"](),
-						}),
-						nested: true,
-					},
+					...(knowledgeOn
+						? [
+								{
+									id: "project-level-4",
+									label: m["projects.page.index.level"]({
+										n: levelNo("knowledge"),
+										title: m["projects.page.level.knowledge"](),
+									}),
+									nested: true,
+								},
+								{
+									id: "project-level-5",
+									label: m["projects.page.index.level"]({
+										n: levelNo("past_chats"),
+										title: m["projects.page.level.past_chats"](),
+									}),
+									nested: true,
+								},
+							]
+						: []),
 				]
 			: []),
 		{ id: "project-group-new", label: m["projects.page.group.new_chats"]() },
@@ -741,190 +747,191 @@
 						<p class={s.HINT}>{m["projects.page.instructions.hint"]()}</p>
 					</SettingsSection>
 
-					{#if !creating && project}
+					{#if !creating && project && memoryOn}
 						<SettingsSection
-							id="project-level-2"
-							pill={m["projects.page.pill.full"]({ n: levelNo("files") })}
+							id="project-level-3"
+							pill={m["projects.page.pill.full"]({ n: levelNo("notes") })}
 						>
 							{#key project.id}
-								<ProjectDocumentsSection projectId={project.id} />
+								<ProjectMemorySection projectId={project.id} />
 							{/key}
 						</SettingsSection>
-
-						{#if memoryOn}
-							<SettingsSection
-								id="project-level-3"
-								pill={m["projects.page.pill.full"]({ n: levelNo("notes") })}
-							>
-								{#key project.id}
-									<ProjectMemorySection projectId={project.id} />
-								{/key}
-							</SettingsSection>
-						{/if}
 					{/if}
 				</SettingsGroup>
 
-				{#if knowledgeOn}
+				{#if searchedOn}
 					<SettingsGroup
 						id="project-group-searched"
 						title={m["projects.page.group.searched"]()}
 						note={m["projects.page.group.searched_note"]()}
 					>
-						<SettingsSection
-							id="project-level-4"
-							testid="project-knowledge"
-							active={attached.length > 0}
-							pill={m["projects.page.pill.searched"]({ n: levelNo("knowledge") })}
-							title={m["projects.page.kb.title"]({ count: attached.length })}
-						>
-							{#snippet actions()}
-								<a href="{base}/resources?tab=kb" class="text-xs text-accent">
-									{m["projects.page.kb.create"]()}
-								</a>
-							{/snippet}
-							{#if attachedRows.length === 0}
-								<div class={s.EMPTY}>
-									<LucideLibrary class={s.EMPTY_ICON} />
-									<p class={s.EMPTY_TITLE}>{m["projects.page.kb.none.title"]()}</p>
-									<p class={s.EMPTY_DETAIL}>
-										{m["projects.page.kb.none.detail"]()}
-									</p>
-								</div>
-							{:else}
-								<ul class="mb-3 space-y-1.5">
-									{#each attachedRows as row (row.id)}
-										<li
-											class="flex items-center justify-between gap-2 rounded-lg bg-accent-subtle px-3 py-1.5 text-sm"
-										>
-											<span class="min-w-0 truncate">{row.name}</span>
-											{#if owned}
-												<button
-													type="button"
-													class={s.CARD_ACTION}
-													disabled={busy}
-													aria-label={m["projects.page.kb.detach_label"]({ name: row.name })}
-													onclick={() => setAttached(attached.filter((entry) => entry !== row.id))}
-												>
-													<IconClose class="size-3" />
-													{m["projects.page.kb.detach"]()}
-												</button>
-											{/if}
-										</li>
-									{/each}
-								</ul>
-							{/if}
-
-							{#if owned}
-								<label for="project-kb-search" class={s.LABEL}
-									>{m["projects.page.kb.attach_label"]()}</label
-								>
-								{#if stores.length === 0}
-									<p class={s.HINT}>{m["projects.page.kb.you_have_none"]()}</p>
-								{:else}
-									<input
-										id="project-kb-search"
-										type="search"
-										class={s.SEARCH}
-										placeholder={m["projects.page.kb.search"]()}
-										bind:value={kbSearch}
+						{#if !creating && project}
+							<SettingsSection
+								id="project-level-2"
+								pill={m["projects.page.pill.files"]({ n: levelNo("files") })}
+							>
+								{#key project.id}
+									<ProjectFilesSection
+										projectId={project.id}
+										shared={project.shares.length > 0}
+										showIndex={knowledgeOn}
 									/>
-									<ul class="mt-2 max-h-52 space-y-1 overflow-y-auto">
-										{#each candidates as store (store.id)}
-											<li class="flex items-center justify-between gap-2 text-sm">
-												<span class="min-w-0 truncate">
-													{store.name}
-													<span class="text-xs text-ink-faint">
-														{store.owned
-															? m["projects.page.kb.ready"]({ count: store.file_counts.completed })
-															: m["projects.page.kb.ready_shared"]({
-																	count: store.file_counts.completed,
-																})}
-													</span>
-												</span>
-												<button
-													type="button"
-													class={s.CARD_ACTION}
-													disabled={busy}
-													aria-label={m["projects.page.kb.attach_name_label"]({ name: store.name })}
-													onclick={() => setAttached([...attached, store.id])}
-												>
-													<IconAdd class="size-3" />
-													{m["projects.page.kb.attach"]()}
-												</button>
-											</li>
-										{:else}
-											<li class={s.HINT}>
-												{kbSearch.trim()
-													? m["projects.page.kb.no_match"]()
-													: m["projects.page.kb.all_attached"]()}
+								{/key}
+							</SettingsSection>
+						{/if}
+						{#if knowledgeOn}
+							<SettingsSection
+								id="project-level-4"
+								testid="project-knowledge"
+								active={attached.length > 0}
+								pill={m["projects.page.pill.searched"]({ n: levelNo("knowledge") })}
+								title={m["projects.page.kb.title"]({ count: attached.length })}
+							>
+								{#snippet actions()}
+									<a href="{base}/resources?tab=kb" class="text-xs text-accent">
+										{m["projects.page.kb.create"]()}
+									</a>
+								{/snippet}
+								{#if attachedRows.length === 0}
+									<div class={s.EMPTY}>
+										<LucideLibrary class={s.EMPTY_ICON} />
+										<p class={s.EMPTY_TITLE}>{m["projects.page.kb.none.title"]()}</p>
+										<p class={s.EMPTY_DETAIL}>
+											{m["projects.page.kb.none.detail"]()}
+										</p>
+									</div>
+								{:else}
+									<ul class="mb-3 space-y-1.5">
+										{#each attachedRows as row (row.id)}
+											<li
+												class="flex items-center justify-between gap-2 rounded-lg bg-accent-subtle px-3 py-1.5 text-sm"
+											>
+												<span class="min-w-0 truncate">{row.name}</span>
+												{#if owned}
+													<button
+														type="button"
+														class={s.CARD_ACTION}
+														disabled={busy}
+														aria-label={m["projects.page.kb.detach_label"]({ name: row.name })}
+														onclick={() =>
+															setAttached(attached.filter((entry) => entry !== row.id))}
+													>
+														<IconClose class="size-3" />
+														{m["projects.page.kb.detach"]()}
+													</button>
+												{/if}
 											</li>
 										{/each}
 									</ul>
 								{/if}
-							{/if}
-							<p class={s.HINT}>
-								<Rich parts={m["projects.page.kb.sharing_note"].parts({})} tags={{ strong }} />
-							</p>
-						</SettingsSection>
 
-						<SettingsSection
-							id="project-level-5"
-							active={indexPastChats}
-							pill={m["projects.page.pill.searched"]({ n: levelNo("past_chats") })}
-							title={m["projects.page.level.past_chats"]()}
-						>
-							<div class="space-y-3">
-								<label class="flex items-start gap-2 text-sm">
-									<input
-										type="checkbox"
-										form="project-form"
-										bind:checked={indexPastChats}
-										disabled={busy || !owned}
-										class="mt-0.5 accent-blue-600"
-									/>
-									<span>
-										{m["projects.page.past.label"]()}
-										<span class="block text-xs text-ink-muted">
-											{m["projects.page.past.detail"]()}
-										</span>
-									</span>
-								</label>
-								<div>
-									<label for="project-limit" class={s.LABEL}
-										>{m["projects.page.limit.label"]()}</label
+								{#if owned}
+									<label for="project-kb-search" class={s.LABEL}
+										>{m["projects.page.kb.attach_label"]()}</label
 									>
-									<input
-										id="project-limit"
-										form="project-form"
-										type="number"
-										min="1"
-										max="20"
-										class="{s.INPUT} w-32"
-										bind:value={retrievalLimit}
-										disabled={busy || !owned}
-									/>
-									<p class={s.HINT}>{m["projects.page.limit.hint"]()}</p>
-								</div>
-								{#if creating && indexPastChats && pastModels && (pastModels.models.length > 0 || pastModels.defaultModel)}
-									<EmbeddingModelPicker
-										id="past-chats-embedder"
-										models={pastModels.models}
-										defaultModel={pastModels.defaultModel}
-										bind:value={pastEmbedding}
-										disabled={busy}
-									/>
-								{/if}
-								{#if !creating && project}
-									{#key project.id}
-										<ProjectPastChatsIndex
-											projectId={project.id}
-											shared={project.shares.length > 0}
-											enabled={indexPastChats}
+									{#if stores.length === 0}
+										<p class={s.HINT}>{m["projects.page.kb.you_have_none"]()}</p>
+									{:else}
+										<input
+											id="project-kb-search"
+											type="search"
+											class={s.SEARCH}
+											placeholder={m["projects.page.kb.search"]()}
+											bind:value={kbSearch}
 										/>
-									{/key}
+										<ul class="mt-2 max-h-52 space-y-1 overflow-y-auto">
+											{#each candidates as store (store.id)}
+												<li class="flex items-center justify-between gap-2 text-sm">
+													<span class="min-w-0 truncate">
+														{store.name}
+														<span class="text-xs text-ink-faint">
+															{store.owned
+																? m["projects.page.kb.ready"]({
+																		count: store.file_counts.completed,
+																	})
+																: m["projects.page.kb.ready_shared"]({
+																		count: store.file_counts.completed,
+																	})}
+														</span>
+													</span>
+													<button
+														type="button"
+														class={s.CARD_ACTION}
+														disabled={busy}
+														aria-label={m["projects.page.kb.attach_name_label"]({
+															name: store.name,
+														})}
+														onclick={() => setAttached([...attached, store.id])}
+													>
+														<IconAdd class="size-3" />
+														{m["projects.page.kb.attach"]()}
+													</button>
+												</li>
+											{:else}
+												<li class={s.HINT}>
+													{kbSearch.trim()
+														? m["projects.page.kb.no_match"]()
+														: m["projects.page.kb.all_attached"]()}
+												</li>
+											{/each}
+										</ul>
+									{/if}
 								{/if}
-							</div>
-						</SettingsSection>
+								<p class={s.HINT}>
+									<Rich parts={m["projects.page.kb.sharing_note"].parts({})} tags={{ strong }} />
+								</p>
+							</SettingsSection>
+
+							<SettingsSection
+								id="project-level-5"
+								active={indexPastChats}
+								pill={m["projects.page.pill.searched"]({ n: levelNo("past_chats") })}
+								title={m["projects.page.level.past_chats"]()}
+							>
+								<div class="space-y-3">
+									<label class="flex items-start gap-2 text-sm">
+										<input
+											type="checkbox"
+											form="project-form"
+											bind:checked={indexPastChats}
+											disabled={busy || !owned}
+											class="mt-0.5 accent-blue-600"
+										/>
+										<span>
+											{m["projects.page.past.label"]()}
+											<span class="block text-xs text-ink-muted">
+												{m["projects.page.past.detail"]()}
+											</span>
+										</span>
+									</label>
+									<div>
+										<label for="project-limit" class={s.LABEL}
+											>{m["projects.page.limit.label"]()}</label
+										>
+										<input
+											id="project-limit"
+											form="project-form"
+											type="number"
+											min="1"
+											max="20"
+											class="{s.INPUT} w-32"
+											bind:value={retrievalLimit}
+											disabled={busy || !owned}
+										/>
+										<p class={s.HINT}>{m["projects.page.limit.hint"]()}</p>
+									</div>
+									{#if creating && indexPastChats && pastModels && (pastModels.models.length > 0 || pastModels.defaultModel)}
+										<EmbeddingModelPicker
+											id="past-chats-embedder"
+											models={pastModels.models}
+											defaultModel={pastModels.defaultModel}
+											bind:value={pastEmbedding}
+											disabled={busy}
+										/>
+									{/if}
+								</div>
+							</SettingsSection>
+						{/if}
 					</SettingsGroup>
 				{/if}
 

@@ -575,12 +575,16 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 	{
 		name: "knowledgeDocuments",
 		owner:
-			"storeId, via vectorStores.ownerId (indirect: this collection carries no owner field of its own)",
-		mergeRule: "no-op",
+			"storeId, via vectorStores.ownerId (indirect: this collection carries no owner field of its own); projectFile.addedByUserId names who added a project file (ADR 0137)",
+		mergeRule: "reassign",
 		eraseRule: "custom",
 		// A document belongs to its store, and the store's own reassignment
-		// (below) is the whole move — nothing here changes.
-		merge: async () => 0,
+		// (below) is the move — except who *added* a project file, which stays
+		// accountable (it may remove the file) and so follows the account onto
+		// the target. Files a member added to somebody else's project outlive an
+		// erasure and read "deleted user": nothing to do for them here.
+		merge: (stray, target) =>
+			reassignSimple(collections.knowledgeDocuments, "projectFile.addedByUserId", stray, target),
 		// Through `deleteDerived`, which clears the Postgres passages (text and
 		// vectors — the erasure promise covers them, not just their
 		// retrievability), then the GridFS bytes, then the rows. It runs here,

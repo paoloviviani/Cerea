@@ -35,7 +35,7 @@ const owner: Caller = {
 	groups: [],
 	isAdmin: false,
 };
-const editor: Caller = {
+const sharedReader: Caller = {
 	userId: new ObjectId(),
 	email: "e@example.org",
 	groups: [],
@@ -124,14 +124,14 @@ describe("choosing the embedding model", () => {
 			{
 				$set: {
 					dimensions: 768,
-					shares: [{ kind: "user", principal: editor.email ?? "", role: "editor" }],
+					shares: [{ kind: "user", principal: sharedReader.email ?? "", role: "viewer" }],
 				},
 			}
 		);
 
-		expect(await status(reindex(made.id, editor, "tok", { embeddingModel: "other-embed" }))).toBe(
-			403
-		);
+		expect(
+			await status(reindex(made.id, sharedReader, "tok", { embeddingModel: "other-embed" }))
+		).toBe(403);
 		expect(await status(reindex(made.id, reader, "tok", { embeddingModel: "other-embed" }))).toBe(
 			404
 		);

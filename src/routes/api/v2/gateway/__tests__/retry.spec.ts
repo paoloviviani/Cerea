@@ -1,7 +1,7 @@
 /**
  * Retrying one failed document: `POST vector_stores/{id}/files/{docId}/retry`.
- * Same reach as uploading: the owner and an editor may; a viewer
- * and a stranger are refused with 404, as for an upload.
+ * Same reach as uploading: only the owner may; a viewer is told so (403)
+ * and a stranger gets 404, as for an upload.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
@@ -54,7 +54,6 @@ vi.mock("$lib/server/admin", () => ({
 await ready;
 
 const owner = { _id: new ObjectId(), email: "owner@example.org" };
-const editor = { _id: new ObjectId(), email: "editor@example.org" };
 const viewer = { _id: new ObjectId(), email: "viewer@example.org" };
 const stranger = { _id: new ObjectId(), email: "stranger@example.org" };
 
@@ -83,10 +82,7 @@ async function seedStore(): Promise<ObjectId> {
 		dimensions: null,
 		chunkChars: 1200,
 		chunkOverlap: 150,
-		shares: [
-			{ kind: "user", principal: editor.email, role: "editor" },
-			{ kind: "user", principal: viewer.email, role: "viewer" },
-		],
+		shares: [{ kind: "user", principal: viewer.email, role: "viewer" }],
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	});
@@ -140,7 +136,7 @@ afterEach(async () => {
 });
 
 describe("retry a failed document", () => {
-	it("starts it again for the owner and for an editor", async () => {
+	it("starts it again for the owner", async () => {
 		// A slow runner: the answer's own read of the row comes well after the ingest has had its turn.
 		// (The ingest is held at `gate`, so that turn changes nothing.)
 		const realFind = collections.knowledgeDocuments.findOne.bind(collections.knowledgeDocuments);
@@ -162,7 +158,7 @@ describe("retry a failed document", () => {
 			if (sinceClaim === 2) await new Promise((resolve) => setTimeout(resolve, 250));
 			return realFind(...args);
 		}) as typeof realFind);
-		for (const who of [owner, editor]) {
+		for (const who of [owner]) {
 			await collections.knowledgeDocuments.updateOne(
 				{ _id: docId },
 				{ $set: { status: "failed", error: "quota" } }
@@ -188,10 +184,9 @@ describe("retry a failed document", () => {
 	});
 
 	it("refuses a viewer", async () => {
-		// The same answer as an upload by a viewer: `reachableStore(..., "editor")`
-		// does not match a viewer share at all, so it reads as "no such base".
+		// The same answer as an upload by a viewer: `reachableStore(..., "owner")`.
 		const res = await retry(viewer, storeId, docId);
-		expect(res.status).toBe(404);
+		expect(res.status).toBe(403);
 		const row = await collections.knowledgeDocuments.findOne({ _id: docId });
 		expect(row?.status).toBe("failed");
 	});

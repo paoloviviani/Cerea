@@ -61,7 +61,7 @@ const INTERNAL = [
 	// The Knowledge screen's download — the original bytes as an attachment,
 	// capped, behind the same viewer check. Never served inline.
 	/^vector_stores\/[0-9a-f-]{24}\/files\/[0-9a-f-]{24}\/download$/,
-	// Index one failed document again (owner or editor, like an upload).
+	// Index one failed document again (the owner, like an upload).
 	/^vector_stores\/[0-9a-f-]{24}\/files\/[0-9a-f-]{24}\/retry$/,
 	// Read one file document again with a chosen reader (owner or editor).
 	/^vector_stores\/[0-9a-f-]{24}\/files\/[0-9a-f-]{24}\/reread$/,

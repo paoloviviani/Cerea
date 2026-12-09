@@ -123,10 +123,10 @@ describe("Reindex", () => {
 		expect(document.body.textContent).not.toContain("older search model");
 	});
 
-	it("is not offered to an editor", async () => {
+	it("is not offered to a viewer", async () => {
 		await open({
 			owned: false,
-			role: "editor",
+			role: "viewer",
 			baseModel: "old-embed",
 			deploymentModel: "embed-2",
 			statuses: ["failed"],
@@ -166,8 +166,8 @@ describe("Retry", () => {
 		expect(retries[0].getAttribute("aria-label")).toBe("Retry doc-1.txt");
 	});
 
-	it("is there for an editor, and re-ingests just that document", async () => {
-		const calls = await open({ owned: false, role: "editor", statuses: ["ready", "failed"] });
+	it("is there for the owner, and re-ingests just that document", async () => {
+		const calls = await open({ owned: true, role: "owner", statuses: ["ready", "failed"] });
 		byText("Retry")?.click();
 		await vi.waitFor(() =>
 			expect(

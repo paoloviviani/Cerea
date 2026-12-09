@@ -25,6 +25,7 @@ import { deleteConversationStorage } from "$lib/server/conversationStorage";
 import { deleteDerived } from "$lib/server/knowledge/deleteDerived";
 import { deleteProjectDocuments } from "$lib/server/projectDocuments";
 import {
+	assertOwnerCanReadLinks,
 	knowledgeBaseId,
 	projectAccess,
 	projectView,
@@ -65,7 +66,14 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	if (!parsed.success) {
 		error(400, parsed.error.issues[0]?.message ?? "That change is not valid.");
 	}
-	if (parsed.data.knowledgeBaseIds) await rejectMemoryBases(parsed.data.knowledgeBaseIds);
+	if (parsed.data.knowledgeBaseIds) {
+		await rejectMemoryBases(parsed.data.knowledgeBaseIds);
+		await assertOwnerCanReadLinks(
+			parsed.data.knowledgeBaseIds,
+			locals,
+			access.project.knowledgeBaseIds
+		);
+	}
 	const changes = { ...parsed.data, updatedAt: new Date() };
 	await collections.projects.updateOne({ _id: access.project._id }, { $set: changes });
 	const updated = await collections.projects.findOne({ _id: access.project._id });

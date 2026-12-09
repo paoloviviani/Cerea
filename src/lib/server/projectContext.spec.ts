@@ -33,7 +33,6 @@ vi.mock("$lib/server/knowledgeEnabled", () => ({
 
 import { projectContext, DEFAULT_RETRIEVAL_LIMIT } from "$lib/server/projects";
 import type { Project } from "$lib/types/Project";
-import { removeBlobs } from "$lib/server/blobs/testing";
 
 beforeAll(async () => {
 	const { ready } = await import("$lib/server/database");
@@ -237,9 +236,27 @@ describe("projectContext with conversation-attached bases", () => {
 	});
 });
 
-describe("projectContext: the five levels, in order", () => {
+describe("projectContext: the levels, in order", () => {
 	const ownerId = new ObjectId();
 	const projectId = new ObjectId();
+	const spaceId = new ObjectId("d1d1d1d1d1d1d1d1d1d1d1d1");
+
+	async function seedFile(over: Record<string, unknown>) {
+		const database = await import("$lib/server/database");
+		await database.collections.knowledgeDocuments.insertOne({
+			_id: new ObjectId(),
+			storeId: spaceId,
+			chars: 0,
+			chunkCount: 1,
+			status: "ready",
+			error: "",
+			embeddingModel: "e",
+			indexedAt: new Date(),
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			...over,
+		} as never);
+	}
 
 	beforeEach(async () => {
 		const database = await import("$lib/server/database");
@@ -247,8 +264,7 @@ describe("projectContext: the five levels, in order", () => {
 		const collections = database.collections;
 		await collections.projects.deleteMany({ _id: projectId });
 		await collections.projectMemories.deleteMany({ projectId });
-		await collections.projectDocuments.deleteMany({ projectId });
-		await removeBlobs({ "metadata.conversation": `project:${projectId}` });
+		await collections.knowledgeDocuments.deleteMany({ storeId: spaceId });
 		const now = new Date();
 		await collections.projects.insertOne({
 			_id: projectId,
@@ -257,7 +273,7 @@ describe("projectContext: the five levels, in order", () => {
 			instructions: "LEVEL1 instructions.",
 			knowledgeBaseIds: ["b1b1b1b1b1b1b1b1b1b1b1b1"],
 			indexPastChats: true,
-			memoryBaseId: "d1d1d1d1d1d1d1d1d1d1d1d1",
+			memoryBaseId: spaceId.toString(),
 			retrievalLimit: 6,
 			shares: [],
 			createdAt: now,
@@ -272,22 +288,43 @@ describe("projectContext: the five levels, in order", () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		const { addProjectDocument } = await import("$lib/server/projectDocuments");
-		await addProjectDocument({
-			projectId,
-			file: new File(["LEVEL2 document body."], "spec.txt", { type: "text/plain" }),
-			userId: ownerId,
+		// A pinned file: its text rides the prompt whatever the search finds.
+		await seedFile({
+			title: "spec.txt",
+			text: "LEVEL2 pinned body.",
+			chars: 19,
+			projectFile: { addedByUserId: ownerId, origin: "upload", pinned: true, bytes: 19 },
 		});
-		searchBaseMock.mockImplementation((baseId: string) =>
-			Promise.resolve({
-				data: [
-					{
-						...hitsForBase(baseId)[0],
-						text: baseId.startsWith("d") ? "LEVEL5 past chat" : "LEVEL4 knowledge",
-					},
-				],
-			})
-		);
+		// A file that is only searched, and a past-chat transcript.
+		await seedFile({
+			title: "plain.txt",
+			text: "never sent in full",
+			projectFile: { addedByUserId: ownerId, origin: "upload", pinned: false, bytes: 18 },
+		});
+		await seedFile({ title: "a chat", sourceRef: `chat:conversation:${new ObjectId()}` });
+		searchBaseMock.mockImplementation((baseId: string) => {
+			if (baseId === spaceId.toString()) {
+				return Promise.resolve({
+					data: [
+						{
+							...hitsForBase(baseId)[0],
+							text: "LEVEL4A project file passage",
+							source_ref: null,
+							score: 0.8,
+						},
+						{
+							...hitsForBase(baseId)[0],
+							text: "LEVEL5 past chat",
+							source_ref: "chat:conversation:abc",
+							score: 0.7,
+						},
+					],
+				});
+			}
+			return Promise.resolve({
+				data: [{ ...hitsForBase(baseId)[0], text: "LEVEL4B linked knowledge", score: 0.9 }],
+			});
+		});
 	});
 
 	async function build(user: ObjectId, forProject?: boolean) {
@@ -305,17 +342,83 @@ describe("projectContext: the five levels, in order", () => {
 		});
 	}
 
-	it("puts instructions, documents, memory, knowledge and past chats in that order", async () => {
+	it("puts instructions, pinned files, notes, then the searched files, linked bases and past chats", async () => {
 		const context = (await build(ownerId, true)) as string;
-		const at = ["LEVEL1", "LEVEL2", "LEVEL3", "LEVEL4", "LEVEL5"].map((tag) =>
+		const at = ["LEVEL1", "LEVEL2", "LEVEL3", "LEVEL4A", "LEVEL4B", "LEVEL5"].map((tag) =>
 			context.indexOf(tag)
 		);
 		expect(at.every((index) => index >= 0)).toBe(true);
 		expect(at).toEqual([...at].sort((a, b) => a - b));
-		expect(context).toContain("## spec.txt\nLEVEL2 document body.");
+		expect(context).toContain("## spec.txt\nLEVEL2 pinned body.");
+		// Only the pinned file is sent whole.
+		expect(context).not.toContain("never sent in full");
+		expect(context).toContain("this project's files");
 	});
 
-	it("gives the documents to that project's chats only, and not to a former member", async () => {
+	it("searches the space as the project's owner for any member, the linked base as the reader", async () => {
+		const reader = new ObjectId();
+		callerFromMock.mockResolvedValue({
+			userId: reader,
+			email: "member@example.org",
+			groups: [],
+			isAdmin: false,
+		});
+		const database = await import("$lib/server/database");
+		await database.collections.vectorStores.insertOne({
+			_id: spaceId,
+			name: "space",
+			ownerId,
+			embeddingModel: "e",
+			dimensions: 384,
+			chunkChars: 100,
+			chunkOverlap: 0,
+			shares: [],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		try {
+			await build(ownerId, true);
+		} finally {
+			await database.collections.vectorStores.deleteOne({ _id: spaceId });
+		}
+		const calls = searchBaseMock.mock.calls as unknown as [
+			string,
+			{ userId: ObjectId },
+			string,
+			unknown,
+			unknown,
+		][];
+		const callers = new Map(calls.map((call) => [call[0], call[1].userId.toString()]));
+		expect(callers.get("b1b1b1b1b1b1b1b1b1b1b1b1")).toBe(reader.toString());
+		expect(callers.get(spaceId.toString())).toBe(ownerId.toString());
+	});
+
+	it("leaves the past chats out of the space while that switch is off, and still searches the files", async () => {
+		const database = await import("$lib/server/database");
+		await database.collections.projects.updateOne(
+			{ _id: projectId },
+			{ $set: { indexPastChats: false } }
+		);
+		await build(ownerId, true);
+		const spaceCall = searchBaseMock.mock.calls.find((call) => call[0] === spaceId.toString());
+		expect(spaceCall?.[4]).toEqual({ excludeSourceRefPrefix: "chat:conversation:" });
+	});
+
+	it("does not search a space that holds no file while past chats are off", async () => {
+		const database = await import("$lib/server/database");
+		await database.collections.projects.updateOne(
+			{ _id: projectId },
+			{ $set: { indexPastChats: false } }
+		);
+		await database.collections.knowledgeDocuments.deleteMany({
+			storeId: spaceId,
+			projectFile: { $exists: true },
+		});
+		await build(ownerId, true);
+		expect(searchedBases()).not.toContain(spaceId.toString());
+	});
+
+	it("gives the pinned files to that project's chats only, and not to a former member", async () => {
 		expect(await build(ownerId, false)).toBeUndefined();
 		// A project's own chat run by somebody who is no longer (or never was) a member.
 		const stranger = (await build(new ObjectId(), true)) as string;

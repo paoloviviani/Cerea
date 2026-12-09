@@ -256,23 +256,25 @@ export async function callerFrom(locals: App.Locals): Promise<Caller> {
 }
 
 /** Reachable: owner, shared to this caller by email, or shared to one of their groups. */
-function mayReach(base: VectorStore, caller: Caller, role: "viewer" | "editor"): boolean {
+function mayReach(base: VectorStore, caller: Caller): boolean {
 	if (base.ownerId.equals(caller.userId)) return true;
 	return base.shares.some(
 		(share) =>
-			// A viewer share grants reading; an editor share grants both. An
-			// edit through a viewer share is the 403 case, not this one.
-			(role === "viewer" || share.role === "editor") &&
-			((share.kind === "user" && share.principal === caller.email) ||
-				(share.kind === "group" && caller.groups.includes(share.principal)))
+			(share.kind === "user" && share.principal === caller.email) ||
+			(share.kind === "group" && caller.groups.includes(share.principal))
 	);
 }
 
-/** One base this caller may reach in `role`, or 404/403 in the HTTP sense. */
+/**
+ * One base this caller may reach, or 404/403 in the HTTP sense. `"owner"`
+ * asks to change it: only the base's owner does (ADR 0137; the half-built
+ * "editor" share role is gone), so a reader through a share gets the 403 and
+ * anybody else the same 404 as for a base that does not exist.
+ */
 export async function reachableStore(
 	storeId: string,
 	caller: Caller,
-	role: "viewer" | "editor" = "viewer"
+	access: "read" | "owner" = "read"
 ): Promise<VectorStore> {
 	let base: VectorStore | null = null;
 	try {
@@ -282,14 +284,8 @@ export async function reachableStore(
 	}
 	if (!base) throw new KnowledgeError(404, "No such knowledge base.");
 	if (base.ownerId.equals(caller.userId)) return base;
-	const share = base.shares.find(
-		(s) =>
-			(role === "viewer" || s.role === "editor") &&
-			((s.kind === "user" && s.principal === caller.email) ||
-				(s.kind === "group" && caller.groups.includes(s.principal)))
-	);
-	if (!share) throw new KnowledgeError(404, "No such knowledge base.");
-	if (role === "editor" && share.role !== "editor") {
+	if (!mayReach(base, caller)) throw new KnowledgeError(404, "No such knowledge base.");
+	if (access === "owner") {
 		throw new KnowledgeError(
 			403,
 			"You can read this knowledge base, but only its owner can change it."
@@ -317,7 +313,7 @@ export async function reachableStores(storeIds: string[], caller: Caller): Promi
 	const byId = new Map(rows.map((base) => [base._id.toString(), base]));
 	for (const id of storeIds) {
 		const base = byId.get(id);
-		if (!base || !mayReach(base, caller, "viewer")) {
+		if (!base || !mayReach(base, caller)) {
 			throw new KnowledgeError(404, "No such knowledge base.");
 		}
 	}
@@ -372,17 +368,12 @@ export async function storeObject(
 	stale: boolean;
 	owned: boolean;
 	role: string;
-	/** Set when this is a project's chat memory: not attachable, not editable here. */
+	/** Set when this is a project's own space: not attachable, not editable here. */
 	memory_of: { project_id: string; project_name: string } | null;
 }> {
 	const deployment = await readConfig();
 	const owner = memoryOf === undefined ? await memoryBaseOwner(base._id.toString()) : memoryOf;
 	const owned = base.ownerId.equals(caller.userId);
-	const share = base.shares.find(
-		(s) =>
-			(s.kind === "user" && s.principal === caller.email) ||
-			(s.kind === "group" && caller.groups.includes(s.principal))
-	);
 	return {
 		id: base._id.toString(),
 		created_at: base.createdAt.getTime(),
@@ -400,7 +391,7 @@ export async function storeObject(
 			((base.embeddingModel || null) !== deployment.embeddingModel ||
 				passagePrefixChanged(base.passagePrefix, deployment.passagePrefix)),
 		owned,
-		role: owned ? "owner" : (share?.role ?? "viewer"),
+		role: owned ? "owner" : "viewer",
 		memory_of: owner ? { project_id: owner.projectId, project_name: owner.projectName } : null,
 	};
 }
@@ -699,7 +690,7 @@ export async function listStores(
 	caller: Caller
 ): Promise<{ data: Awaited<ReturnType<typeof storeObject>>[] }> {
 	const rows = await collections.vectorStores.find().sort({ createdAt: -1 }).toArray();
-	const mine = rows.filter((base) => mayReach(base, caller, "viewer"));
+	const mine = rows.filter((base) => mayReach(base, caller));
 	const memory = await memoryBaseOwners();
 	const objects = await Promise.all(
 		mine.map((base) => storeObject(base, caller, memory.get(base._id.toString()) ?? null))
@@ -748,7 +739,7 @@ export async function createStore(
 
 /**
  * Change a base's document reader (`""` follows the deployment's default).
- * Owners and editors, like uploading. It applies to files uploaded from now
+ * Owner only, like uploading. It applies to files uploaded from now
  * on: documents already read are left as they are (`rereadDocument` reads
  * one again).
  */
@@ -758,7 +749,7 @@ export async function updateStoreReader(
 	token: string | undefined,
 	readerModel: unknown
 ): Promise<Awaited<ReturnType<typeof storeObject>>> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	const reader = await validateReader(readerModel, token);
 	await collections.vectorStores.updateOne(
 		{ _id: base._id },
@@ -773,9 +764,17 @@ export async function updateStoreReader(
 }
 
 export async function deleteStore(storeId: string, caller: Caller): Promise<void> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	if (!base.ownerId.equals(caller.userId)) {
 		throw new KnowledgeError(403, "Only the owner can delete a knowledge base.");
+	}
+	// A project's own space holds the files its members added, not just
+	// regenerable transcripts: it goes with the project, never by itself.
+	if (await memoryBaseOwner(base._id.toString())) {
+		throw new KnowledgeError(
+			409,
+			"This is a project's own search index. Remove files on the project's page; the index goes with the project."
+		);
 	}
 	await deleteDerived({ storeIds: base._id, dropStores: true });
 }
@@ -960,7 +959,8 @@ export function startIngest(
  */
 export async function failInterruptedIngests(bootedAt: Date): Promise<number> {
 	const res = await collections.knowledgeDocuments.updateMany(
-		{ status: "pending", updatedAt: { $lt: bootedAt } },
+		// A file waiting for a token (`indexDeferred`) was never started: it is not interrupted.
+		{ status: "pending", updatedAt: { $lt: bootedAt }, indexDeferred: { $ne: true } },
 		{
 			$set: {
 				status: "failed",
@@ -1261,7 +1261,7 @@ export async function attachFile(
 	body: { file_id: string; title?: string },
 	opts?: { background?: boolean }
 ): Promise<ReturnType<typeof documentObject>> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
 		throw new KnowledgeError(
@@ -1361,7 +1361,7 @@ export async function addText(
 	body: { text: string; title?: string; source_ref?: string },
 	opts?: { background?: boolean }
 ): Promise<ReturnType<typeof documentObject>> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
 		throw new KnowledgeError(
@@ -1615,7 +1615,7 @@ export async function deleteDocument(
 	documentId: string,
 	caller: Caller
 ): Promise<void> {
-	await reachableStore(storeId, caller, "editor");
+	await reachableStore(storeId, caller, "owner");
 	// Scoped to the store the caller may edit: a document id from another
 	// base is nothing of theirs to delete.
 	const document = await collections.knowledgeDocuments.findOne({
@@ -1627,8 +1627,7 @@ export async function deleteDocument(
 }
 
 /**
- * Index one failed document again. Same permission as uploading (editor or
- * owner), scoped to the base so a document id from another base is a 404. The
+ * Index one failed document again. Same permission as uploading (the owner's), scoped to the base so a document id from another base is a 404. The
  * row is claimed (`failed` -> `pending`) before the work starts, so two quick
  * clicks pay once; the ingest then runs behind the response and the status is
  * the progress record.
@@ -1644,7 +1643,7 @@ export async function retryDocument(
 	caller: Caller,
 	token: string
 ): Promise<ReturnType<typeof documentObject>> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	if (!/^[0-9a-f]{24}$/.test(documentId)) throw new KnowledgeError(404, "No such document.");
 	const config = await readConfig();
 	if (!base.embeddingModel && !configReady(config)) {
@@ -1674,7 +1673,7 @@ export async function retryDocument(
  *
  * The stored original (the GridFS `fileId`) is extracted afresh and the text
  * on the row replaced; the work runs on the background ingest queue behind the
- * response, and the row's status is the progress record. Owners and editors,
+ * response, and the row's status is the progress record. The owner's,
  * like uploading. Claimed like a retry (`ready` or `failed` becomes
  * `pending`, once), so two quick clicks pay once and a document already being
  * indexed is a 409. A base moved to another embedding model while it runs
@@ -1690,7 +1689,7 @@ export async function rereadDocument(
 	token: string,
 	readerModel: unknown
 ): Promise<ReturnType<typeof documentObject>> {
-	const base = await reachableStore(storeId, caller, "editor");
+	const base = await reachableStore(storeId, caller, "owner");
 	if (!/^[0-9a-f]{24}$/.test(documentId)) throw new KnowledgeError(404, "No such document.");
 	const document = await collections.knowledgeDocuments.findOne({
 		_id: new ObjectId(documentId),
@@ -1745,7 +1744,12 @@ export async function search(
 	storeId: string,
 	caller: Caller,
 	token: string,
-	body: { query: string; max_num_results?: number; min_score?: number }
+	body: { query: string; max_num_results?: number; min_score?: number },
+	/**
+	 * Server-side filters a caller may ask for (never from a request body): a
+	 * project's space leaves its past-chat transcripts out while that switch is off.
+	 */
+	opts?: { excludeSourceRefPrefix?: string }
 ): Promise<{
 	search_query: string;
 	data: {
@@ -1821,6 +1825,11 @@ export async function search(
 			data: hits
 				.filter((hit) => hit.score >= floor)
 				.filter((hit) => byId.has(fromUuid(hit.document_id)))
+				.filter(
+					(hit) =>
+						!opts?.excludeSourceRefPrefix ||
+						!byId.get(fromUuid(hit.document_id))?.sourceRef?.startsWith(opts.excludeSourceRefPrefix)
+				)
 				.slice(0, limit)
 				.map((hit) => {
 					const documentId = fromUuid(hit.document_id);
@@ -1877,7 +1886,7 @@ export async function reindexTarget(
 	opts: { asAdmin?: boolean } = {}
 ): Promise<VectorStore> {
 	if (!opts.asAdmin) {
-		const base = await reachableStore(storeId, caller, "editor");
+		const base = await reachableStore(storeId, caller, "owner");
 		if (!base.ownerId.equals(caller.userId)) {
 			throw new KnowledgeError(403, "Only the owner can reindex a knowledge base.");
 		}
@@ -2052,7 +2061,6 @@ export async function addShare(
 		principal_kind: "user" | "group";
 		principal_email?: string;
 		group_name?: string;
-		role?: "viewer" | "editor";
 	}
 ): Promise<void> {
 	const base = await reachableStore(storeId, caller);
@@ -2068,11 +2076,10 @@ export async function addShare(
 		const user = await collections.users.findOne({ email: principal });
 		if (!user) throw new KnowledgeError(404, `No such user: ${principal}`);
 	}
-	const role = body.role ?? "viewer";
 	const shares = base.shares.filter(
 		(share) => !(share.kind === body.principal_kind && share.principal === principal)
 	);
-	shares.push({ kind: body.principal_kind, principal, role });
+	shares.push({ kind: body.principal_kind, principal, role: "viewer" });
 	await collections.vectorStores.updateOne(
 		{ _id: base._id },
 		{ $set: { shares, updatedAt: new Date() } }

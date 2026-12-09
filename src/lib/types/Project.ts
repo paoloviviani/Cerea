@@ -51,17 +51,22 @@ export interface Project extends Timestamps {
 	 */
 	instructions: string;
 
-	/** This chat's knowledge base ids. Names, not copies: each base is its own
-	 * thing, with its own owner and its own lifecycle. */
+	/** The linked knowledge bases ("Linked knowledge bases" in the UI): ids of bases owned
+	 * elsewhere. Names, not copies: each base is its own thing, with its own owner and
+	 * its own lifecycle; linking shares nothing. */
 	knowledgeBaseIds: string[];
 
 	/**
-	 * The knowledge base holding this project's own past conversations,
-	 * created on demand the first time `indexPastChats` is on and a turn
-	 * finishes. Separate from `knowledgeBaseIds` because it is written by this
-	 * application rather than by a person, and because turning the feature off
-	 * should stop the retrieval without detaching a base somebody attached by
-	 * hand.
+	 * The project's own searchable space, "Project files" in the UI (ADR 0137):
+	 * the files members add and, while `indexPastChats` is on, the project's past
+	 * conversations. Created on demand by the server the first time something is
+	 * written to it (`ensureProjectSpace`), owned by the project's owner and read
+	 * and written as them for every member. The field kept the name it had when
+	 * the base held only past chats ("memory base"). Separate from
+	 * `knowledgeBaseIds` because it is written by this application and the
+	 * project's members rather than by a base's owner, and because turning past
+	 * chats off stops those transcripts being searched without touching the files
+	 * or detaching a base somebody linked by hand.
 	 */
 	memoryBaseId?: string;
 
@@ -106,7 +111,7 @@ export type ProjectShare =
 	| { kind: "user"; email: string; createdAt: Date }
 	| { kind: "group"; name: string; createdAt: Date };
 
-/** The state of a project's past-chats index, for its settings page. */
+/** The state of the project's search index (its space: files and past chats), for its settings page. */
 export interface PastChatsIndex {
 	state: "none" | "indexing" | "indexed" | "failed";
 	indexed: number;
@@ -132,7 +137,7 @@ export interface ProjectView {
 	instructions: string;
 	knowledgeBaseIds: string[];
 	indexPastChats: boolean;
-	/** Whether a past-chats memory base exists — what the delete confirmation offers to remove. */
+	/** Whether the project's own space exists — what the delete confirmation names as going with it. */
 	hasMemory: boolean;
 	retrievalLimit: number;
 	/** Web-search default for new chats here; `undefined` means "use the app default". */

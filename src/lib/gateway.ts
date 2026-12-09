@@ -94,7 +94,7 @@ export interface VectorStore {
 	stale?: boolean;
 	owned: boolean;
 	role: string;
-	/** Set when this is a project's chat memory (not attachable; shown apart). */
+	/** Set when this is a project's own space (not attachable; shown apart). */
 	memory_of?: { project_id: string; project_name: string } | null;
 }
 
@@ -121,7 +121,7 @@ export interface KnowledgeDocument {
 export interface Share {
 	principal_kind: "user" | "group";
 	principal_id: string;
-	role: "viewer" | "editor";
+	role: "viewer";
 	email: string | null;
 	created_at: number;
 }

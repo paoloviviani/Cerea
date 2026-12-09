@@ -125,7 +125,9 @@ function stubApi(
 			}
 			if (url.includes("/api/v2/gateway/billing/groups")) return Response.json({ data: [] });
 			if (/\/projects\/[^/]+\/documents$/.test(url) && method === "GET") {
-				return Response.json({ data: { documents: [], usedChars: 0 } });
+				return Response.json({
+					data: { documents: [], usedChars: 0, count: 0, maxFiles: 200, maxFileMb: 20 },
+				});
 			}
 			if (/\/projects\/[^/]+\/memory$/.test(url) && method === "GET") {
 				return Response.json({ data: { notes: [] } });
@@ -311,7 +313,7 @@ describe("ProjectPage tabs", () => {
 		const index = document.body.querySelector('[data-testid="settings-index"]') as HTMLElement;
 		const labels = [...index.querySelectorAll("a")].map((a) => a.textContent?.trim());
 		expect(labels).toEqual(
-			expect.arrayContaining(["1. Instructions", "2. Knowledge bases", "3. Past chats"])
+			expect.arrayContaining(["1. Instructions", "2. Linked knowledge bases", "3. Past chats"])
 		);
 		expect(labels.some((l) => l?.startsWith("4."))).toBe(false);
 		const bar = document.body.querySelector('[data-testid="save-bar"]') as HTMLElement;
@@ -373,18 +375,24 @@ describe("ProjectPage sections", () => {
 		expect(headings).toContain("Read in full on every message");
 		expect(headings).toContain("Searched when relevant");
 		expect(headings).toContain("New chats & sharing");
+		// The ids keep their names (project-level-2 is the files, -3 the notes);
+		// the page draws instructions, notes, then the searched ones: files, linked bases, past chats.
 		const ids = [
 			"project-level-1",
-			"project-level-2",
 			"project-level-3",
+			"project-level-2",
 			"project-level-4",
 			"project-level-5",
 		];
 		const sections = ids.map((id) => document.body.querySelector(`#${id}`));
 		sections.forEach((section) => expect(section).not.toBeNull());
-		["Instructions", "Project files", "Project notes", "Knowledge bases", "Past chats"].forEach(
-			(title, index) => expect(sections[index]?.textContent).toContain(title)
-		);
+		[
+			"Instructions",
+			"Project notes",
+			"Project files",
+			"Linked knowledge bases",
+			"Past chats",
+		].forEach((title, index) => expect(sections[index]?.textContent).toContain(title));
 		for (let k = 1; k < sections.length; k++)
 			expect(
 				(sections[k - 1] as Element).compareDocumentPosition(sections[k] as Element) &
@@ -451,36 +459,36 @@ describe("ProjectPage sections", () => {
 });
 
 describe("ProjectPage knowledge bases, after creation", () => {
-	it("attaches a base to an existing project at once, and detaches it again", async () => {
+	it("links a base to an existing project at once, and unlinks it again", async () => {
 		const seen = stubApi({ project: projectView() });
 		mountExisting(false, "settings");
-		await waitForText("No knowledge bases attached");
+		await waitForText("No knowledge bases linked");
 		// The candidate bases load separately from the project: clicking before the
 		// button exists would do nothing (`?.click()`) and the test would wait in vain.
-		await vi.waitFor(() => expect(byLabel("Attach Call texts")).not.toBeNull());
+		await vi.waitFor(() => expect(byLabel("Link Call texts")).not.toBeNull());
 
-		byLabel("Attach Call texts")?.click();
+		byLabel("Link Call texts")?.click();
 		await vi.waitFor(() => expect(seen.some((call) => call.method === "PATCH")).toBe(true));
 		expect(seen[0].body).toEqual({ knowledgeBaseIds: ["a".repeat(24)] });
-		await waitForText("Knowledge bases (1)");
-		expect(byLabel("Detach Call texts")).not.toBeNull();
+		await waitForText("Linked knowledge bases (1)");
+		expect(byLabel("Unlink Call texts")).not.toBeNull();
 		// An attached base leaves the list of candidates.
-		expect(byLabel("Attach Call texts")).toBeNull();
+		expect(byLabel("Link Call texts")).toBeNull();
 
 		// The attach is still being saved while its button is disabled.
 		await vi.waitFor(() =>
-			expect((byLabel("Detach Call texts") as HTMLButtonElement | null)?.disabled).toBe(false)
+			expect((byLabel("Unlink Call texts") as HTMLButtonElement | null)?.disabled).toBe(false)
 		);
-		byLabel("Detach Call texts")?.click();
+		byLabel("Unlink Call texts")?.click();
 		await vi.waitFor(() => expect(seen).toHaveLength(2));
 		expect(seen[1].body).toEqual({ knowledgeBaseIds: [] });
 	});
 
-	it("never offers a project's chat memory as a base to attach", async () => {
+	it("never offers a project's own space as a base to link", async () => {
 		stubApi({ project: projectView() });
 		mountExisting(false, "settings");
-		await vi.waitFor(() => expect(byLabel("Attach Call texts")).not.toBeNull());
-		expect(byLabel("Attach Chats of Annual report")).toBeNull();
+		await vi.waitFor(() => expect(byLabel("Link Call texts")).not.toBeNull());
+		expect(byLabel("Link Chats of Annual report")).toBeNull();
 		expect(text()).not.toContain("Chats of Annual report");
 	});
 
@@ -489,8 +497,8 @@ describe("ProjectPage knowledge bases, after creation", () => {
 		mountExisting(false, "settings");
 		await waitForText("Call texts");
 		await typeInto("#project-kb-search", "proposals");
-		await vi.waitFor(() => expect(byLabel("Attach Call texts")).toBeNull());
-		expect(byLabel("Attach Past proposals")).not.toBeNull();
+		await vi.waitFor(() => expect(byLabel("Link Call texts")).toBeNull());
+		expect(byLabel("Link Past proposals")).not.toBeNull();
 		const link = [...document.body.querySelectorAll("a")].find((a) =>
 			a.textContent?.includes("Create a knowledge base in Resources")
 		);
@@ -579,7 +587,7 @@ describe("ProjectPage chats", () => {
 	});
 });
 
-describe("ProjectPage context documents", () => {
+describe("ProjectPage project files", () => {
 	const fakeItem = (name: string, isDirectory: boolean) => ({
 		kind: "file",
 		webkitGetAsEntry: () => ({ isDirectory }),

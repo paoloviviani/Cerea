@@ -1,9 +1,14 @@
 /**
- * Which knowledge bases are a project's chat memory.
+ * Which knowledge bases are a project's own space.
  *
- * A project that indexes its past chats keeps them in a base the server
- * creates (`Project.memoryBaseId`, see `$lib/server/projects`). It is a row in
- * the same collection as every base a person makes, so without a check it
+ * Since ADR 0137 the "memory base" is the project's searchable space, "Project
+ * files" in the UI: the base the server creates on first use
+ * (`Project.memoryBaseId`, see `$lib/server/projects`), which holds the files
+ * members add and, when that switch is on, the project's past chats. The code
+ * names stay (`memoryBaseId`, `memoryBaseOwner`, `rejectMemoryBases`); the
+ * words are the project's space. Below, "memory base" means that.
+ *
+ * It is a row in the same collection as every base a person makes, so without a check it
  * shows up in pickers and could be attached to a project as an ordinary
  * knowledge base — its own project included, which would search the memory
  * twice or feed it back into itself.
@@ -77,7 +82,7 @@ export async function rejectMemoryBases(ids: string[]): Promise<void> {
 	if (memory.size > 0) {
 		error(
 			400,
-			"A project's chat memory cannot be attached as a knowledge base. Choose another knowledge base."
+			"A project's own search index cannot be linked as a knowledge base. Choose another knowledge base."
 		);
 	}
 }

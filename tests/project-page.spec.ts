@@ -1,7 +1,7 @@
 /**
- * A project is a page: create it, attach a knowledge base afterwards (the
- * overlay had no way to), add a context document and see its size, and take a
- * chat out of the project.
+ * A project is a page: create it, link a knowledge base afterwards (the
+ * overlay had no way to), add a project file, pin it and see it reach the
+ * model's prompt (ADR 0137), and take a chat out of the project.
  *
  * The knowledge base is a row seeded in Mongo — building one would need the
  * embedding pipeline, and what is under test is the page's attach, not
@@ -64,17 +64,20 @@ test("create a project on its page, attach a base afterwards, add a document, re
 	expect(created?.indexPastChats).toBe(true);
 	expect(created?.pastChatsEmbeddingModel).toBeUndefined();
 
-	// A new project opens on its conversations tab; the five levels, the
-	// knowledge bases and the documents are on the settings tab.
+	// A new project opens on its conversations tab; the levels, the linked
+	// knowledge bases and the files are on the settings tab.
 	await page.goto(`${E2E_APP_BASE}/projects/${projectId}?tab=settings`);
 
-	// The five levels are the index's numbered links, in order, under the two group headings.
+	// The five levels are the index's numbered links, in order, under the two group headings:
+	// instructions and notes in full, then the searched ones (files, linked bases, past chats).
 	const levels = page.getByTestId("settings-index").locator("a[href^='#project-level-']");
 	await expect(levels).toHaveCount(5);
-	await expect(levels.nth(1)).toContainText("Project files");
+	await expect(levels.nth(1)).toContainText("Project notes");
+	await expect(levels.nth(2)).toContainText("Project files");
+	await expect(levels.nth(3)).toContainText("Linked knowledge bases");
 	await expect(page.getByRole("heading", { name: "Read in full on every message" })).toBeVisible();
 
-	// Attach a knowledge base that exists only now.
+	// Link a knowledge base that exists only now.
 	const now = new Date();
 	await db.collection("vectorStores").insertOne({
 		_id: new ObjectId(),
@@ -89,9 +92,9 @@ test("create a project on its page, attach a base afterwards, add a document, re
 		updatedAt: now,
 	});
 	await page.reload();
-	await page.getByRole("button", { name: "Attach Call texts" }).click();
-	await expect(page.getByText("Knowledge bases (1)")).toBeVisible();
-	await expect(page.getByRole("button", { name: "Detach Call texts" })).toBeVisible();
+	await page.getByRole("button", { name: "Link Call texts" }).click();
+	await expect(page.getByText("Linked knowledge bases (1)")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Unlink Call texts" })).toBeVisible();
 	await expect
 		.poll(async () => {
 			const row = await db.collection("projects").findOne({ _id: new ObjectId(projectId) });
@@ -99,7 +102,8 @@ test("create a project on its page, attach a base afterwards, add a document, re
 		})
 		.toBe(1);
 
-	// A context document, listed with its size.
+	// A project file, listed with its size. This deployment has no search model, so the file is
+	// read but cannot be indexed: it says why, and can still be pinned.
 	await page.getByTestId("project-documents-input").setInputFiles({
 		name: "call.md",
 		mimeType: "text/markdown",
@@ -107,13 +111,30 @@ test("create a project on its page, attach a base afterwards, add a document, re
 	});
 	const docs = page.getByTestId("project-documents");
 	await expect(docs.getByText("call.md")).toBeVisible();
-	await expect(docs.getByText(`${NOTE.length} characters`)).toBeVisible();
-	await expect(docs.getByText(`${NOTE.length} of 100,000 characters`)).toBeVisible();
-	expect(
-		await db
-			.collection("projectDocuments")
-			.countDocuments({ name: "call.md", projectId: new ObjectId(projectId) })
-	).toBe(1);
+	await expect(docs.getByText(`${NOTE.length} characters`)).toBeVisible({ timeout: 30_000 });
+	await expect(docs.getByText("but you can still pin it")).toBeVisible();
+	await expect(docs.getByText("1 of 200 files")).toBeVisible();
+	const row = await db
+		.collection("knowledgeDocuments")
+		.findOne({ title: "call.md", projectFile: { $exists: true } });
+	expect(row?.projectFile.pinned).toBe(false);
+	// The space is the project's own, owned by its owner.
+	const spaced = await db.collection("projects").findOne({ _id: new ObjectId(projectId) });
+	const space = await db
+		.collection("vectorStores")
+		.findOne({ _id: new ObjectId(spaced?.memoryBaseId) });
+	expect(space?.ownerId.toString()).toBe(userId.toString());
+
+	// Pin it: its whole text is now sent, and the bar counts it.
+	await docs.getByRole("button", { name: "Pin call.md" }).click();
+	await expect(docs.getByText(`Pinned: ${NOTE.length} of 100,000 characters`)).toBeVisible();
+	await expect(docs.getByTestId("project-file-pinned")).toBeVisible();
+	await expect
+		.poll(async () => {
+			const r = await db.collection("knowledgeDocuments").findOne({ _id: row?._id });
+			return r?.projectFile?.pinned;
+		})
+		.toBe(true);
 
 	// A chat, removed from the project and kept.
 	const conversationId = await seedConversation(db, session.sessionId, {
@@ -176,3 +197,76 @@ async function horizontalOverflow(page: Page): Promise<string[]> {
 			.map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)}`)
 	);
 }
+
+test("a pinned project file reaches the model on every message, and an unpinned one does not", async ({
+	page,
+	db,
+	session,
+	mockOpenAI,
+}) => {
+	test.setTimeout(150_000);
+	const userId = await installUserSession(db, session.sessionId);
+	await mockOpenAI.setDefaultScenario({
+		content: ["Noted."],
+		chunkDelayMs: 10,
+		finishReason: "stop",
+	});
+	const now = new Date();
+	const projectId = new ObjectId();
+	await db.collection("projects").insertOne({
+		_id: projectId,
+		userId,
+		name: "Pinned",
+		description: "",
+		instructions: "",
+		knowledgeBaseIds: [],
+		indexPastChats: false,
+		retrievalLimit: 6,
+		shares: [],
+		createdAt: now,
+		updatedAt: now,
+	});
+	const MARK = "PINNED-MARKER-7f3a9c";
+
+	await page.goto(`${E2E_APP_BASE}/projects/${projectId}?tab=settings`);
+	await page.getByTestId("project-documents-input").setInputFiles({
+		name: "brief.md",
+		mimeType: "text/markdown",
+		buffer: Buffer.from(`# Brief\n\n${MARK}: always answer in haiku.`),
+	});
+	const docs = page.getByTestId("project-documents");
+	await expect(docs.getByText("brief.md")).toBeVisible();
+	await docs.getByRole("button", { name: "Pin brief.md" }).click();
+	await expect(docs.getByTestId("project-file-pinned")).toBeVisible();
+
+	// The chat starts from the project's page, so it belongs to the project like any other.
+	let chatUrl = "";
+	const ask = async (text: string) => {
+		if (!chatUrl) {
+			await page.goto(`${E2E_APP_BASE}/projects/${projectId}`);
+			await page.getByRole("button", { name: "New chat" }).first().click();
+			await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
+			chatUrl = page.url();
+		} else {
+			await page.goto(chatUrl);
+		}
+		await page.getByRole("combobox").fill(text);
+		await page.getByRole("button", { name: "Send message" }).click();
+		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Noted.", {
+			timeout: 90_000,
+		});
+	};
+	const sentWithMark = async () =>
+		(await mockOpenAI.requests()).filter((r) => JSON.stringify(r.body).includes(MARK)).length;
+
+	await ask("what did the brief say?");
+	expect(await sentWithMark()).toBeGreaterThan(0);
+
+	// Unpinned, it goes back to being searched only: the next message does not carry it.
+	await page.goto(`${E2E_APP_BASE}/projects/${projectId}?tab=settings`);
+	await docs.getByRole("button", { name: "Unpin brief.md" }).click();
+	await expect(docs.getByTestId("project-file-pinned")).toHaveCount(0);
+	const before = await sentWithMark();
+	await ask("and now?");
+	expect(await sentWithMark()).toBe(before);
+});

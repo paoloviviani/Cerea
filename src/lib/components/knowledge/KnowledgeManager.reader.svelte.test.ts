@@ -147,7 +147,7 @@ describe("Re-read with…", () => {
 		expect(reread[0].getAttribute("aria-label")).toBe("Re-read report.pdf with another reader");
 	});
 
-	it("is offered to an editor but not to a viewer", async () => {
+	it("is offered to the owner only, not to a viewer", async () => {
 		await open({ owned: false, role: "viewer" });
 		expect(buttons().some((b) => b.textContent?.includes("Re-read with"))).toBe(false);
 	});
