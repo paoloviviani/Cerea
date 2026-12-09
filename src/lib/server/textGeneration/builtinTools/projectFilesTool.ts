@@ -188,6 +188,25 @@ async function settled(id: ObjectId): Promise<KnowledgeDocument | undefined | nu
 	}
 }
 
+/**
+ * One write at a time per project, in this process. A model can call the tools several times in
+ * one round and the calls run together: two first files would both make the project's space, and
+ * two files of the same name or past the last free slot would both pass their checks.
+ */
+const writing = new Map<string, Promise<unknown>>();
+async function oneAtATime<T>(projectId: ObjectId, work: () => Promise<T>): Promise<T> {
+	const key = projectId.toString();
+	const before = writing.get(key) ?? Promise.resolve();
+	const mine = before.then(work, work);
+	const tail = mine.catch(() => undefined);
+	writing.set(key, tail);
+	try {
+		return await mine;
+	} finally {
+		if (writing.get(key) === tail) writing.delete(key);
+	}
+}
+
 export function createProjectFilesBuiltins(params: {
 	project: Project;
 	/** The caller's gateway token: reading and embedding are billed to them, as on the page. */
@@ -443,7 +462,12 @@ export function createProjectFilesBuiltins(params: {
 		},
 	};
 
-	return [add, replace, list];
+	// The two that write go one at a time per project; listing only reads.
+	const serial = (tool: BuiltinTool): BuiltinTool => ({
+		...tool,
+		execute: (args, ctx) => oneAtATime(projectId, () => tool.execute(args, ctx)),
+	});
+	return [serial(add), serial(replace), list];
 }
 
 function namesLine(rows: KnowledgeDocument[]): string {

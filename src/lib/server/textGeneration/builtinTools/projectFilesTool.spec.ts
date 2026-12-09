@@ -440,6 +440,20 @@ describe("add_project_file", () => {
 		expect(await rowsOf(projectId)).toHaveLength(1);
 	});
 
+	it("makes one space and keeps the checks right when a round calls the tool several times at once", async () => {
+		const { projectId, owner } = await setup();
+		const { run } = await toolsFor(projectId, owner.user._id);
+		const results = await Promise.all([
+			run(ADD_PROJECT_FILE_TOOL_NAME, { name: "A", text: "first" }),
+			run(ADD_PROJECT_FILE_TOOL_NAME, { name: "B", text: "second" }),
+			run(ADD_PROJECT_FILE_TOOL_NAME, { name: "A", text: "third, same name" }),
+		]);
+		expect(results.filter((r) => "resultText" in r)).toHaveLength(2);
+		expect(results.filter((r) => "error" in r)).toHaveLength(1);
+		expect(await rowsOf(projectId)).toHaveLength(2);
+		expect(await collections.vectorStores.countDocuments({})).toBe(1);
+	});
+
 	it("has nowhere to write for an anonymous run", async () => {
 		const { projectId } = await setup();
 		const { run } = await toolsFor(projectId, undefined);
