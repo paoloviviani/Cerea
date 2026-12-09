@@ -2,11 +2,12 @@
  * The project-file tools end to end (ADR 0137, step 6): in a project chat the assistant (a mock
  * model) writes a note and keeps a file of the conversation as project files, in the project's
  * space and never pinned; both show in Project files as added by the assistant in the user's chat;
- * a later turn replaces one and lists them; Remove on the card takes a file out of the project.
+ * a later turn lists them.
  *
- * This deployment has no search model and no Postgres, so the files are read but not indexed; that
- * the space is searched in a new chat is covered against a real Postgres by
- * `projectFilesIngest.spec.ts` (the tool's add path is exercised there too).
+ * This deployment has no search model and no Postgres, so the files are read but not indexed, and
+ * a file cannot be removed (that goes through the knowledge store). That the space is searched in
+ * a new chat, a replace and Remove are covered against a real Postgres, with a stand-in embedder,
+ * by `projectFilesIngest.spec.ts`, and the card's Remove by `MemoryCard.svelte.test.ts`.
  */
 import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
 import { ObjectId, type Db } from "mongodb";
@@ -37,10 +38,9 @@ async function installUserSession(db: Db, sessionId: string): Promise<ObjectId> 
 }
 
 const DECISION = "# Decision\n\nWe settled on the pelican protocol for exports.";
-const DECISION_V2 = "# Decision\n\nWe moved to the heron protocol for exports.";
 const BUDGET = "Travel budget: 4,200 euros, approved in March.";
 
-test("the assistant keeps a note and a file in the project's files, replaces one, and Remove works", async ({
+test("the assistant keeps a note and a file in the project's files, and lists them", async ({
 	page,
 	db,
 	session,
@@ -134,45 +134,34 @@ test("the assistant keeps a note and a file in the project's files, replaces one
 	await docs.scrollIntoViewIfNeeded();
 	await page.screenshot({ path: test.info().outputPath("project-files.png"), fullPage: false });
 
-	// A later turn in the same chat replaces the note and lists the files.
+	// A later turn in the same chat lists the files: the answer reaches the model.
 	await mockOpenAI.setDefaultScenario({
-		toolCalls: [
-			{
-				id: "call_replace",
-				name: "replace_project_file",
-				arguments: JSON.stringify({ name: "Export decision.md", text: DECISION_V2 }),
-			},
-			{ id: "call_list", name: "list_project_files", arguments: "{}" },
-		],
-		content: ["Updated", " it."],
+		toolCalls: [{ id: "call_list", name: "list_project_files", arguments: "{}" }],
+		content: ["Those", " are", " the", " files."],
 		chunkDelayMs: 10,
 		finishReason: "stop",
 	});
 	await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
 	await waitForHydration(page);
-	await page.getByPlaceholder("Ask anything").fill("update the decision, then list the files");
+	await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(2);
+	await expect(page.getByRole("link", { name: "Open", exact: true })).toHaveCount(2);
+	await page.getByPlaceholder("Ask anything").fill("what files does the project have?");
 	await page.getByRole("button", { name: "Send message" }).click();
-	await expect(page.getByText("Updated project file")).toBeVisible({ timeout: 90_000 });
-	await expect
-		.poll(async () => (await rowsNow()).map((row) => row.text).sort(), { timeout: 30_000 })
-		.toEqual([BUDGET, DECISION_V2].sort());
-	expect(await rowsNow()).toHaveLength(2);
-	// The list answer reached the model: it names both files, and who added them.
+	await expect(page.getByText("Those are the files.")).toBeVisible({ timeout: 90_000 });
 	await expect
 		.poll(
-			async () =>
-				JSON.stringify(
+			async () => {
+				const sent = JSON.stringify(
 					(await mockOpenAI.requests()).filter((r) => r.path === "/v1/chat/completions")
-				).includes("added by the assistant in your chat"),
+				);
+				return (
+					sent.includes("Export decision.md") &&
+					sent.includes("not pinned") &&
+					sent.includes("added by the assistant in your chat")
+				);
+			},
 			{ timeout: 30_000 }
 		)
 		.toBe(true);
-	await page.screenshot({ path: test.info().outputPath("chat-replaced.png"), fullPage: false });
-
-	// Remove from the first card: the file leaves the project.
-	// The second card is the budget file (the first one was replaced since).
-	const card = page.getByText("Added to project files").nth(1).locator("..");
-	await card.getByRole("button", { name: "Remove" }).click();
-	await expect(card.getByText("removed")).toBeVisible();
-	await expect.poll(async () => (await rowsNow()).length).toBe(1);
+	await page.screenshot({ path: test.info().outputPath("chat-listed.png"), fullPage: false });
 });
