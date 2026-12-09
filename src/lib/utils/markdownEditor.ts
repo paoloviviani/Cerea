@@ -587,9 +587,16 @@ function makeInlineEquation(
 		const tr = view.state.tr.insert(at, type.create({ value: EMPTY_EQUATION }));
 		view.dispatch(tr.setSelection(state.NodeSelection.create(tr.doc, at)).scrollIntoView());
 		// The formula's editor opens with the node selected: put the cursor in it.
-		requestAnimationFrame(() =>
-			document.querySelector<HTMLElement>(".milkdown-latex-inline-edit .ProseMirror")?.focus()
-		);
+		// It is drawn a moment after the selection, and a button that was pressed may give the focus
+		// back to the text in the meantime: look for it for about a second.
+		let tries = 60;
+		const focusFormula = () => {
+			const box = document.querySelector<HTMLElement>(".milkdown-latex-inline-edit .ProseMirror");
+			if (box) box.focus();
+			if ((!box || document.activeElement !== box) && --tries > 0)
+				requestAnimationFrame(focusFormula);
+		};
+		requestAnimationFrame(focusFormula);
 	};
 }
 
