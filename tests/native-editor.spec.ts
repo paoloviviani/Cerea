@@ -1246,7 +1246,9 @@ for (const phone of [false, true]) {
 			await expect(math).toHaveCount(1);
 			await expect(editor).toContainText("Use clear headings today.");
 			await expect(math).not.toContainText("headings");
-			await expect(panel.locator(".milkdown-latex-inline-edit")).toBeVisible();
+			// The formula's box takes the cursor: what is typed next goes into the formula.
+			const formulaBox = panel.locator(".milkdown-latex-inline-edit .ProseMirror");
+			await expect(formulaBox).toBeFocused();
 			await shot(page, `${tag}-sigma-2-empty-formula`);
 			await page.keyboard.type("x^2");
 			await page.keyboard.press("Enter");
@@ -1267,6 +1269,7 @@ for (const phone of [false, true]) {
 			}
 			await expect(math).toHaveCount(2);
 			await expect(editor).toContainText("Last line here.");
+			await expect(formulaBox).toBeFocused();
 			await page.keyboard.type("y_1");
 			await page.keyboard.press("Enter");
 			await expect(editor.locator(".katex")).toHaveCount(2);
@@ -1356,6 +1359,7 @@ for (const [name, options] of [
 				.getByRole("button", { name: /Inline equation|Formula nel testo/ })
 				.click();
 			await expect(editor.locator('span[data-type="math_inline"]')).toHaveCount(1);
+			await expect(panel.locator(".milkdown-latex-inline-edit .ProseMirror")).toBeFocused();
 			await shot(page, `${name}-sigma-2-empty-formula`);
 			await page.keyboard.type("x^2");
 			await page.keyboard.press("Enter");
