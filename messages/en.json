@@ -2896,6 +2896,7 @@
 	"projects.documents.failure_note_pinnable": "{reason} The chats here cannot search it, but you can still pin it.",
 	"projects.documents.folder_refusal": "Folders can't be added. Add the files you want one by one.",
 	"projects.documents.load_failed": "Could not load the files. Try again.",
+	"projects.documents.not_searchable": "not searchable",
 	"projects.documents.pin": "Pin",
 	"projects.documents.pin_failed": "Could not change the pin. Try again.",
 	"projects.documents.pin_label": "Pin {name}",

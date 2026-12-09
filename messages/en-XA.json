@@ -3121,6 +3121,7 @@
 	"projects.documents.failure_note_pinnable": "[{reason} Ťȟé ćȟáťś ȟéŕé ćáńńóť śéáŕćȟ íť, ƀúť ýóú ćáń śťíľľ þíń íť.]",
 	"projects.documents.folder_refusal": "[Ƒóľďéŕś ćáń'ť ƀé áďďéď. Áďď ťȟé ƒíľéś ýóú ŵáńť óńé ƀý óńé.]",
 	"projects.documents.load_failed": "[Ćóúľď ńóť ľóáď ťȟé ƒíľéś. Ťŕý áǧáíń.]",
+	"projects.documents.not_searchable": "[ńóť śéáŕćȟáƀľé]",
 	"projects.documents.pin": "[Þíń]",
 	"projects.documents.pin_failed": "[Ćóúľď ńóť ćȟáńǧé ťȟé þíń. Ťŕý áǧáíń.]",
 	"projects.documents.pin_label": "[Þíń {name}]",

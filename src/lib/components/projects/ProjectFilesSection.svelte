@@ -350,7 +350,9 @@
 										>
 									{:else}
 										<span class="{s.PILL} {s.PILL_TONES.bad}"
-											>{m["projects.documents.unreadable"]()}</span
+											>{doc.hasText
+												? m["projects.documents.not_searchable"]()
+												: m["projects.documents.unreadable"]()}</span
 										>
 									{/if}
 									{#if doc.chars > 0}

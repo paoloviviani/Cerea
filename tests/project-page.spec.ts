@@ -226,10 +226,6 @@ test("a pinned project file reaches the model on every message, and an unpinned 
 		createdAt: now,
 		updatedAt: now,
 	});
-	const conversationId = await seedConversation(db, session.sessionId, {
-		title: "About the brief",
-		raw: { projectId, userId },
-	});
 	const MARK = "PINNED-MARKER-7f3a9c";
 
 	await page.goto(`${E2E_APP_BASE}/projects/${projectId}?tab=settings`);
@@ -243,8 +239,17 @@ test("a pinned project file reaches the model on every message, and an unpinned 
 	await docs.getByRole("button", { name: "Pin brief.md" }).click();
 	await expect(docs.getByTestId("project-file-pinned")).toBeVisible();
 
+	// The chat starts from the project's page, so it belongs to the project like any other.
+	let chatUrl = "";
 	const ask = async (text: string) => {
-		await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
+		if (!chatUrl) {
+			await page.goto(`${E2E_APP_BASE}/projects/${projectId}`);
+			await page.getByRole("button", { name: "New chat" }).first().click();
+			await page.waitForURL(/\/conversation\/[a-f0-9]{24}/);
+			chatUrl = page.url();
+		} else {
+			await page.goto(chatUrl);
+		}
 		await page.getByRole("combobox").fill(text);
 		await page.getByRole("button", { name: "Send message" }).click();
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText("Noted.", {

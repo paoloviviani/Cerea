@@ -2940,6 +2940,7 @@
 	"projects.documents.failure_note_pinnable": "{reason} Le chat qui non possono cercarlo, ma puoi comunque fissarlo.",
 	"projects.documents.folder_refusal": "Le cartelle non si possono aggiungere. Aggiungi i file che vuoi uno per uno.",
 	"projects.documents.load_failed": "Impossibile caricare i file. Riprova.",
+	"projects.documents.not_searchable": "non ricercabile",
 	"projects.documents.pin": "Fissa",
 	"projects.documents.pin_failed": "Impossibile cambiare il fissaggio. Riprova.",
 	"projects.documents.pin_label": "Fissa {name}",
