@@ -13,6 +13,10 @@ editing), and do not mix the two ways. If the tools are not in your tool list, j
 "Fallback". Analysing data in the sandbox (pandas, plots for the chat) is a different job and stays there: see
 "Analysing the data".
 
+**Sample and placeholder content never carries real names.** Do not put the person's organisation, employer,
+clients or any real person into example content or a demo unless they asked for it; use neutral invented names
+("Acme", "Sample Co", "Alex Doe") or no name.
+
 ## When this skill applies
 
 A workbook is made when the person names Excel or `.xlsx`, uploads one to change, or needs formulas, formatting,

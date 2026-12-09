@@ -1,7 +1,11 @@
 import { markUntrustedResult } from "../untrusted";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { prepareMessagesWithFiles } from "./prepareFiles";
+import {
+	MAX_REPLAYED_SKILL_CHARS,
+	MAX_REPLAYED_TOOL_OUTPUT_CHARS,
+	prepareMessagesWithFiles,
+} from "./prepareFiles";
 import { placeholderResult } from "./interruptedCalls";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
 import {
@@ -83,6 +87,34 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 			"saved",
 		]);
 		expect(await run()).toEqual(first);
+	});
+
+	it("replays a loaded skill whole on a later turn, while other long tool output is cut", async () => {
+		// the PowerPoint skill lost its last section (reported "cut off") because every tool result was cut at 8,000
+		const skill = `# Skill: powerpoint\n${"rule\n".repeat(5000)}END-OF-SKILL`;
+		const other = `${"x".repeat(MAX_REPLAYED_TOOL_OUTPUT_CHARS + 500)}END-OF-OUTPUT`;
+		expect(skill.length).toBeGreaterThan(MAX_REPLAYED_TOOL_OUTPUT_CHARS);
+		expect(skill.length).toBeLessThan(MAX_REPLAYED_SKILL_CHARS);
+		const messages: EndpointMessage[] = [
+			{
+				from: "assistant",
+				content: "ok",
+				updates: [
+					callUpdate("s", "load_skill", { name: "powerpoint" }),
+					resultUpdate("s", "load_skill", skill),
+					callUpdate("o", "search", { q: "x" }),
+					resultUpdate("o", "search", other),
+				],
+			},
+			{ from: "user", content: "next" },
+		];
+		const prepared = await prepareMessagesWithFiles(messages, imageProcessor, false, {
+			replayToolHistory: true,
+		});
+		const tools = prepared.filter((m) => m.role === "tool");
+		expect(tools[0].content).toBe(skill);
+		expect(String(tools[1].content)).not.toContain("END-OF-OUTPUT");
+		expect(String(tools[1].content)).toContain("[...truncated]");
 	});
 
 	it("keeps flat {role, content} messages when replay is off", async () => {

@@ -11,6 +11,10 @@ description: Create and edit Word (.docx) documents with the doc_* tools - repor
 Do not write Python to make or change one (no python-docx, no bundled helper scripts, no zip editing), and do not
 mix the two ways. If the tools are not in your tool list, jump to the last section, "Fallback".
 
+**Sample and placeholder content never carries real names.** Do not put the person's organisation, employer,
+clients or any real person into an example document, sample text or a demo unless they asked for it; use neutral
+invented names ("Acme", "Sample Co", "Alex Doe") or no name.
+
 ## When this skill applies
 
 A Word file is made when the person names Word or `.docx`, uploads a Word file to change, gives or asks for a

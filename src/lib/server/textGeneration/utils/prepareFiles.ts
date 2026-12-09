@@ -45,6 +45,15 @@ type AssistantReplayMessage = ChatMessageParam & { reasoning_content?: string };
 export const MAX_REPLAYED_TOOL_OUTPUT_CHARS = 8000;
 
 /**
+ * A loaded skill is the model's working instructions, not an old observation: cut at 8,000 characters a turn
+ * later, the PowerPoint skill lost everything past its first third (its Fallback section, which the model then
+ * reported as "cut off"). Its result is replayed whole, up to this safety cap. The name is the `load_skill`
+ * tool's (`LOAD_SKILL_TOOL_NAME`, kept equal by a test; importing it here would pull in the skills service).
+ */
+export const MAX_REPLAYED_SKILL_CHARS = 60_000;
+const LOAD_SKILL_TOOL = "load_skill";
+
+/**
  * Cumulative cap on the WHOLE outgoing history, not just the part replay
  * expands. Every message is charged against it — system, user, and plain
  * assistant turns included — because a long conversation that already fills a
@@ -381,10 +390,11 @@ function replayAssistantTurn(
 				: placeholderResult(message.interrupted);
 			// The text is cut first and marked after, so the footer is never the part
 			// that gets cut off.
+			const cap =
+				u.call.name === LOAD_SKILL_TOOL ? MAX_REPLAYED_SKILL_CHARS : MAX_REPLAYED_TOOL_OUTPUT_CHARS;
 			const cut =
-				stored.length > MAX_REPLAYED_TOOL_OUTPUT_CHARS
-					? stripLoneSurrogates(stored.slice(0, MAX_REPLAYED_TOOL_OUTPUT_CHARS)) +
-						"\n[...truncated]"
+				stored.length > cap
+					? stripLoneSurrogates(stored.slice(0, cap)) + "\n[...truncated]"
 					: stored;
 			// The same marks the live turn gave an external tool's successful result, so a
 			// page's text is as marked a turn later (a resumed approved call replays this
