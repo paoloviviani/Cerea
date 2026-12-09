@@ -358,9 +358,20 @@
 									{#if doc.chars > 0}
 										· {m["projects.documents.chars"]({ count: number(doc.chars) })}
 									{/if}
-									· {m["projects.documents.added_by"]({
-										who: doc.mine ? m["projects.documents.you"]() : doc.addedBy,
-									})}
+									· {#if doc.origin === "assistant"}
+										{doc.mine
+											? m["projects.documents.added_by_assistant_mine"]()
+											: m["projects.documents.added_by_assistant"]({ who: doc.addedBy })}
+										{#if doc.chatId}
+											· <a class="underline" href="{base}/conversation/{doc.chatId}"
+												>{m["projects.documents.from_chat"]()}</a
+											>
+										{/if}
+									{:else}
+										{m["projects.documents.added_by"]({
+											who: doc.mine ? m["projects.documents.you"]() : doc.addedBy,
+										})}
+									{/if}
 								</p>
 								{#if doc.status === "failed" && doc.error}
 									<p class="mt-1 text-xs text-danger">

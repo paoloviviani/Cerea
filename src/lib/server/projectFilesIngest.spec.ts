@@ -215,6 +215,66 @@ describe.skipIf(!TEST_DATABASE_URL)("project files, with the real pipeline", () 
 		expect(context).not.toContain("Pinned project files");
 	});
 
+	it("a file the assistant adds with the tool is searched by every member's chat, replaced, and removed", async () => {
+		const { createProjectFilesBuiltins } =
+			await import("$lib/server/textGeneration/builtinTools/projectFilesTool");
+		const { ownerId, memberId, project } = await makeProject();
+		const tools = createProjectFilesBuiltins({ project, token: "member-token" });
+		const run = (name: string, args: Record<string, unknown>) =>
+			tools
+				.find((tool) => tool.name === name)
+				?.execute(args, {
+					uuid: "u",
+					toolCallId: "c",
+					userId: memberId,
+					conversationId: new ObjectId(),
+				} as never);
+		const fresh = async () =>
+			(await collections.projects.findOne({
+				_id: project._id,
+			})) as never as import("$lib/types/Project").Project;
+
+		const added = await run("add_project_file", {
+			name: "Ferries",
+			text: "The ferry to Elba leaves from Piombino at nine. ".repeat(10),
+		});
+		expect(added).toHaveProperty("resultText");
+		// The tool waited for the reading and indexing: it is already searchable.
+		const [row] = await files.listProjectFileRows(await fresh());
+		expect(row.status).toBe("ready");
+		expect(row.projectFile).toMatchObject({ origin: "assistant", pinned: false });
+		expect(row.projectFile?.addedByUserId.equals(memberId)).toBe(true);
+		expect(embedMock.mock.calls[0][0]).toBe("member-token");
+		// Another member's chat finds it, as the project, with nothing pinned.
+		const context = (await ask(await fresh(), memberId, "when does the ferry to Elba leave")) ?? "";
+		expect(context).toContain("Ferries.md");
+		expect(context).toContain("Piombino");
+		expect(context).not.toContain("Pinned project files");
+
+		// Replaced: the new text is what is found; the old is gone.
+		await run("replace_project_file", {
+			name: "Ferries.md",
+			text: "The hydrofoil to Giglio leaves from Porto Santo Stefano at noon. ".repeat(10),
+		});
+		const rows = await files.listProjectFileRows(await fresh());
+		expect(rows).toHaveLength(1);
+		const after =
+			(await ask(await fresh(), memberId, "when does the hydrofoil to Giglio leave")) ?? "";
+		expect(after).toContain("Giglio");
+		expect(after).not.toContain("Piombino");
+
+		// Removed by the member whose chat it was: its passages go too.
+		await files.removeProjectFile({
+			project: await fresh(),
+			id: rows[0]._id.toString(),
+			userId: memberId,
+			owned: false,
+		});
+		expect(await files.listProjectFileRows(await fresh())).toHaveLength(0);
+		expect(await chunkCount(rows[0].storeId)).toBe(0);
+		void ownerId;
+	});
+
 	it("sends a pinned file in full whatever the question, and stops when it is unpinned", async () => {
 		const { ownerId, project } = await makeProject();
 		const row = await files.addProjectFile({

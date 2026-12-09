@@ -226,6 +226,22 @@ export async function projectForMemory(
 	return projectForMember(projectId, locals);
 }
 
+/**
+ * The conversation's project, if the assistant may write to its files this turn: the knowledge
+ * switch is on and the person running the turn is still the owner or someone it is shared with.
+ * A project has no read-only role (everyone who can see it can add files and notes), so "member" is
+ * the whole rule; it is re-checked each turn, so a withdrawn share stops the tools.
+ */
+export async function projectForFiles(
+	projectId: ObjectId | undefined,
+	locals: App.Locals | undefined
+): Promise<Project | undefined> {
+	if (!projectId || !locals?.user) return undefined;
+	const { knowledgeEnabled } = await import("$lib/server/knowledgeEnabled");
+	if (!knowledgeEnabled()) return undefined;
+	return projectForMember(projectId, locals);
+}
+
 export async function projectView(access: ProjectAccess, viewerId: ObjectId): Promise<ProjectView> {
 	const { project, owned } = access;
 	// Chats are listed per author: the viewer's own are counted, the rest only

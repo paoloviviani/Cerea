@@ -21,6 +21,8 @@ export interface ProjectFileView {
 	hasText: boolean;
 	pinned: boolean;
 	origin: "upload" | "assistant" | "migrated";
+	/** The chat an assistant-written file came from; given only to the member whose chat it was. */
+	chatId?: string;
 	/** A display name, or "deleted user" once the account is gone. */
 	addedBy: string;
 	/** Whether the viewer added it. */

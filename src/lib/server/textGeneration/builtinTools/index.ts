@@ -23,6 +23,8 @@ import type { PictureState } from "../mcp/pictureMessages";
 import type { DocumentCapabilities } from "$lib/server/documents/client";
 import { createWebFetchStructuredBuiltin } from "./webFetchStructuredTool";
 import { createMemoryBuiltins } from "./memoryTool";
+import type { Project } from "$lib/types/Project";
+import { createProjectFilesBuiltins } from "./projectFilesTool";
 import { configuredBackend } from "$lib/server/fetching";
 import { createBrowseTool, type BrowseToolParams } from "./browseTool";
 import type { BuiltinTool } from "./types";
@@ -109,6 +111,13 @@ export function getEnabledBuiltinTools(params: {
 	 * for facts about themselves.
 	 */
 	projectMemoryProjectId?: ObjectId;
+	/**
+	 * The conversation's project, set only when the caller has confirmed this person is still a
+	 * member and the knowledge switch is on. Adds the project-file tools (`add_project_file`,
+	 * `replace_project_file`, `list_project_files`) that write the project's space; independent
+	 * of memory.
+	 */
+	projectFilesProject?: Project;
 	/**
 	 * Whether `ask_user_question` joins this conversation even outside the ML
 	 * Assistant preset (which always has it): the deployment switch
@@ -317,6 +326,15 @@ export function getEnabledBuiltinTools(params: {
 				: {}),
 		})
 	);
+
+	if (params.projectFilesProject) {
+		tools.push(
+			...createProjectFilesBuiltins({
+				project: params.projectFilesProject,
+				token: params.token,
+			})
+		);
+	}
 
 	// The gateway's own search backends, metered to this caller. Two switches:
 	// the caller's `webSearchEnabled` (the user's opt-out and the project

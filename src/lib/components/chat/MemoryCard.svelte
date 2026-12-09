@@ -23,6 +23,7 @@
 	import { base } from "$app/paths";
 	import type { MessageMemoryUpdate } from "$lib/types/MessageUpdate";
 	import LucideBrain from "~icons/lucide/brain";
+	import LucideFileText from "~icons/lucide/file-text";
 	import CarbonUndo from "~icons/carbon/undo";
 
 	interface Props {
@@ -39,8 +40,20 @@
 	let working = $state(false);
 	let failure = $state<string | null>(null);
 
+	// A project file the assistant added or replaced: the same row of the transcript, with a link to
+	// the project's files instead of a note's undo. A replaced file has no undo: the old text is gone.
+	const isFile = $derived(update.action === "file_added" || update.action === "file_replaced");
+	const filesLink = $derived(
+		update.projectId ? `${base}/projects/${update.projectId}?tab=settings#project-level-2` : null
+	);
 	const label = $derived(
-		update.action === "remembered" ? m["chat.memory.remembered"]() : m["chat.memory.forgot"]()
+		update.action === "file_added"
+			? m["chat.memory.file_added"]()
+			: update.action === "file_replaced"
+				? m["chat.memory.file_replaced"]()
+				: update.action === "remembered"
+					? m["chat.memory.remembered"]()
+					: m["chat.memory.forgot"]()
 	);
 
 	async function undo() {
@@ -51,10 +64,11 @@
 			// this is identical, which is why the card does not fork.
 			const root =
 				update.scope === "project" && update.projectId
-					? `${base}/api/v2/projects/${update.projectId}/memory`
+					? `${base}/api/v2/projects/${update.projectId}/${isFile ? "documents" : "memory"}`
 					: `${base}/api/v2/memory`;
-			const response =
-				update.action === "remembered"
+			const response = isFile
+				? await fetch(`${root}/${update.documentId}`, { method: "DELETE" })
+				: update.action === "remembered"
 					? await fetch(`${root}/${update.memoryId}`, { method: "DELETE" })
 					: await fetch(root, {
 							method: "POST",
@@ -78,12 +92,20 @@
 	// A `remembered` with no id cannot be deleted, so it offers no undo it
 	// could not honour. Nothing emits one today; the guard is here because a
 	// button that fails is worse than a button that is absent.
-	const canUndo = $derived(update.action === "forgot" || Boolean(update.memoryId));
+	const canUndo = $derived(
+		update.action === "file_added"
+			? Boolean(update.documentId && update.projectId)
+			: update.action === "forgot" || Boolean(update.memoryId)
+	);
 </script>
 
 <div class="flex max-w-full min-w-0 flex-col items-start gap-0.5">
 	<div class="flex max-w-full min-w-0 items-center gap-1.5 text-sm">
-		<LucideBrain class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+		{#if isFile}
+			<LucideFileText class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+		{:else}
+			<LucideBrain class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+		{/if}
 		<span class="shrink-0 font-medium text-gray-600 dark:text-gray-300">{label}</span>
 		<span
 			class="min-w-0 truncate text-gray-500 dark:text-gray-400 {undone
@@ -93,9 +115,16 @@
 		>
 			{update.text}
 		</span>
+		{#if isFile && filesLink && !undone}
+			<a
+				href={filesLink}
+				class="shrink-0 text-xs text-gray-400 underline hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200"
+				>{m["chat.memory.open_files"]()}</a
+			>
+		{/if}
 		{#if undone}
 			<span class="shrink-0 text-xs text-gray-400 dark:text-gray-500"
-				>{m["chat.memory.undone"]()}</span
+				>{isFile ? m["chat.memory.removed"]() : m["chat.memory.undone"]()}</span
 			>
 		{:else if canUndo}
 			<button
@@ -105,7 +134,7 @@
 				disabled={working}
 			>
 				<CarbonUndo class="size-3" />
-				{m["chat.memory.undo"]()}
+				{isFile ? m["chat.memory.remove_file"]() : m["chat.memory.undo"]()}
 			</button>
 		{/if}
 	</div>
