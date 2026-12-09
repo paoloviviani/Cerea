@@ -1166,3 +1166,212 @@ test("desktop: a wide pane keeps the toolbar in one row without a more button", 
 	expect(row.hidden).toBe(0);
 	await expect(panel.locator(".cerea-top-bar-more")).toBeHidden();
 });
+
+// ---- Σ is an inline equation in both toolbars; an equation on its own line is a LaTeX code block
+// (issue #566, C281)
+const SIGMA_DOC =
+	"# Notes\n\nUse clear headings today.\n\nThe line above the next one.\n\nLast line here.\n";
+
+async function sigmaSetup(
+	page: Page,
+	mockOpenAI: { setDefaultScenario: (s: object) => Promise<void> },
+	db: Db,
+	session: { sessionId: string },
+	phone: boolean
+) {
+	await useModel(db, session);
+	if (!phone) await page.setViewportSize({ width: 1440, height: 900 });
+	await makeMemo(page, mockOpenAI, phone, SIGMA_DOC);
+	if (phone) await page.getByText("Q3 plan").first().click();
+	const panel = page.getByLabel(PANEL);
+	await openEditor(page);
+	return panel;
+}
+
+for (const phone of [false, true]) {
+	test.describe(`Σ ${phone ? "phone" : "desktop"}`, () => {
+		if (phone)
+			test.use({
+				viewport: { width: 412, height: 915 },
+				userAgent: devices["Pixel 7"].userAgent,
+				deviceScaleFactor: 2.6,
+				isMobile: true,
+				hasTouch: true,
+			});
+		const tag = phone ? "phone" : "desktop";
+
+		test(`${tag}: the top bar's Σ starts an inline equation, the selection toolbar's never turns words into math`, async ({
+			page,
+			mockOpenAI,
+			db,
+			session,
+		}) => {
+			const panel = await sigmaSetup(page, mockOpenAI, db, session, phone);
+			const editor = panel.locator('.ProseMirror[role="textbox"]');
+			const math = editor.locator('span[data-type="math_inline"]');
+
+			// Selection toolbar: words selected, Σ starts an empty formula after them.
+			const word = editor.getByText("Use clear headings today.");
+			await word.click();
+			await page.evaluate(() => {
+				const p = [...document.querySelectorAll(".ProseMirror p")].find((el) =>
+					el.textContent?.startsWith("Use clear")
+				) as HTMLElement;
+				const text = p.firstChild as Text;
+				const at = (text.textContent ?? "").indexOf("headings");
+				const range = document.createRange();
+				range.setStart(text, at);
+				range.setEnd(text, at + "headings".length);
+				const sel = window.getSelection() as Selection;
+				sel.removeAllRanges();
+				sel.addRange(range);
+			});
+			const bar = panel.locator(".milkdown-toolbar");
+			await expect(bar).toHaveAttribute("data-show", "true");
+			// The bar sits below the selected text: it does not cover the line above.
+			await expect
+				.poll(async () => {
+					const b = await bar.boundingBox();
+					const w = await page.evaluate(() => {
+						const r = (window.getSelection() as Selection).getRangeAt(0).getBoundingClientRect();
+						return { top: r.top, bottom: r.bottom };
+					});
+					const above = await editor.getByText("# Notes").count();
+					void above;
+					return b ? b.y >= w.bottom - 0.5 : false;
+				})
+				.toBe(true);
+			await shot(page, `${tag}-sigma-1-selection-toolbar`);
+			await bar.getByRole("button", { name: /Inline equation|Formula nel testo/ }).click();
+			await expect(math).toHaveCount(1);
+			await expect(editor).toContainText("Use clear headings today.");
+			await expect(math).not.toContainText("headings");
+			// The formula's box takes the cursor: what is typed next goes into the formula.
+			const formulaBox = panel.locator(".milkdown-latex-inline-edit .ProseMirror");
+			await expect(formulaBox).toBeFocused();
+			await shot(page, `${tag}-sigma-2-empty-formula`);
+			await page.keyboard.type("x^2");
+			await page.keyboard.press("Enter");
+			await expect(editor.locator(".katex")).toHaveCount(1);
+			// Back in the text: the formula's editor closes when the cursor moves off it.
+			await page.keyboard.press("ArrowRight");
+			await expect(panel.locator(".milkdown-latex-inline-edit")).toBeHidden();
+
+			// Top bar: Σ inserts an inline equation at the cursor.
+			await editor.getByText("Last line here.").click();
+			await page.keyboard.press("End");
+			const topBar = panel.locator(".milkdown-top-bar");
+			const sigma = topBar.locator('.top-bar-item[aria-label="Inline equation"]');
+			if (await sigma.isVisible()) await sigma.click();
+			else {
+				await topBar.getByRole("button", { name: /More|Altro/ }).click();
+				await page.getByRole("menuitem", { name: /Inline equation|Formula nel testo/ }).click();
+			}
+			await expect(math).toHaveCount(2);
+			await expect(editor).toContainText("Last line here.");
+			await expect(formulaBox).toBeFocused();
+			await page.keyboard.type("y_1");
+			await page.keyboard.press("Enter");
+			await expect(editor.locator(".katex")).toHaveCount(2);
+			await shot(page, `${tag}-sigma-3-inline-equations`);
+			await panel.getByTestId("artifact-editor-done").click();
+			await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
+			const saved = (await editsIn(db, "memo")).at(-1)?.content ?? "";
+			expect(saved).toContain("Use clear headings$x^2$ today.");
+			expect(saved).toContain("Last line here.$y_1$");
+		});
+
+		test(`${tag}: an equation on its own line is a LaTeX code block, drawn, and survives save and reopen`, async ({
+			page,
+			mockOpenAI,
+			db,
+			session,
+		}) => {
+			const panel = await sigmaSetup(page, mockOpenAI, db, session, phone);
+			const editor = panel.locator('.ProseMirror[role="textbox"]');
+			await editor.getByText("Last line here.").click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			const topBar = panel.locator(".milkdown-top-bar");
+			const codeBlock = topBar.locator('.top-bar-item[aria-label="Code block"]');
+			if (await codeBlock.isVisible()) await codeBlock.click();
+			else {
+				await topBar.getByRole("button", { name: /More|Altro/ }).click();
+				await page.getByRole("menuitem", { name: /Code block|Blocco di codice/ }).click();
+			}
+			await panel.locator(".milkdown-code-block .cm-content").click();
+			await page.keyboard.type("\\int_0^1 x\\,dx = \\frac12");
+			await panel.locator(".language-button").click();
+			await panel.locator(".language-list-item", { hasText: "LaTeX" }).click();
+			await expect(panel.locator(".milkdown-code-block .katex")).toBeVisible();
+			await shot(page, `${tag}-sigma-4-equation-block`);
+			await panel.getByTestId("artifact-editor-done").click();
+			await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
+			const saved = (await editsIn(db, "memo")).at(-1)?.content ?? "";
+			expect(saved).toContain("$$\n\\int_0^1 x\\,dx = \\frac12\n$$");
+			// Reopened from the chat card, the document shows it as a display equation.
+			await page.reload();
+			await page
+				.locator('[aria-label^="Open file:"], [aria-label^="Apri il file:"]')
+				.first()
+				.click();
+			const reopened = page.getByLabel(PANEL);
+			await reopened.getByRole("button", { name: /Next version|Versione successiva/ }).click();
+			await expect(reopened.getByText("v2 / 2")).toBeVisible();
+			await expect(reopened.locator(".katex-display")).toBeVisible({ timeout: 30_000 });
+			await openEditor(page);
+			await expect(reopened.locator(".milkdown-code-block .katex")).toBeVisible();
+		});
+	});
+}
+
+// Screenshots of the Σ buttons in the combinations the tests above do not cover.
+for (const [name, options] of [
+	["it-dark-desktop", { locale: "it-IT", colorScheme: "dark" as const }],
+	[
+		"en-dark-phone",
+		{
+			colorScheme: "dark" as const,
+			viewport: { width: 412, height: 915 },
+			userAgent: devices["Pixel 7"].userAgent,
+			deviceScaleFactor: 2.6,
+			isMobile: true,
+			hasTouch: true,
+		},
+	],
+] as const) {
+	test.describe(`Σ screenshots ${name}`, () => {
+		test.use(options);
+		test(`the toolbars and the equation entries, ${name}`, async ({
+			page,
+			mockOpenAI,
+			db,
+			session,
+		}) => {
+			const phone = name.endsWith("phone");
+			const panel = await sigmaSetup(page, mockOpenAI, db, session, phone);
+			const editor = panel.locator('.ProseMirror[role="textbox"]');
+			await editor.getByText("Use clear headings today.").dblclick({ position: { x: 90, y: 8 } });
+			await expect(panel.locator(".milkdown-toolbar")).toHaveAttribute("data-show", "true");
+			await shot(page, `${name}-sigma-1-selection-toolbar`);
+			await panel
+				.locator(".milkdown-toolbar")
+				.getByRole("button", { name: /Inline equation|Formula nel testo/ })
+				.click();
+			await expect(editor.locator('span[data-type="math_inline"]')).toHaveCount(1);
+			await expect(panel.locator(".milkdown-latex-inline-edit .ProseMirror")).toBeFocused();
+			await shot(page, `${name}-sigma-2-empty-formula`);
+			await page.keyboard.type("x^2");
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("ArrowRight");
+			await expect(panel.locator(".milkdown-latex-inline-edit")).toBeHidden();
+			await editor.getByText("Last line here.").click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("/");
+			await expect(panel.locator(".milkdown-slash-menu")).toBeVisible();
+			await page.keyboard.type("equ");
+			await shot(page, `${name}-sigma-3-slash-menu`);
+		});
+	});
+}

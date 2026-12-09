@@ -313,8 +313,8 @@ def test_the_fixture_exports_both_ways() -> None:
     d = docx.Document(io.BytesIO(data))
     assert len([p for p in d.paragraphs if p.style.name.startswith("Heading")]) == 7
     assert len(d.tables) == 1
-    assert len(xp(data, "//m:oMath")) == 10  # 3 inline, 5 display, 1 in a task, 1 in a table cell
-    assert len(xp(data, "//m:oMathPara")) == 5
+    assert len(xp(data, "//m:oMath")) == 11  # 3 inline, 6 display, 1 in a task, 1 in a table cell
+    assert len(xp(data, "//m:oMathPara")) == 6
     assert len(xp(data, "//w:sdt")) == 4
     assert len(xp(data, "//w:drawing")) == 1
     assert xp(data, "//w:tc//m:oMath")  # a formula in a table cell

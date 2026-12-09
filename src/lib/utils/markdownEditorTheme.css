@@ -343,6 +343,18 @@
 	border-radius: 6px;
 }
 
+/* A formula that is still empty (Σ just pressed) shows as a small dashed box, not as a gap. */
+.cerea-md
+	.milkdown
+	.ProseMirror
+	span[data-type="math_inline"]:is([data-value=""], [data-value=" "]) {
+	display: inline-block;
+	min-width: 1.6em;
+	height: 1.1em;
+	vertical-align: text-bottom;
+	border-bottom: 2px dashed var(--colour-border-strong);
+}
+
 /* A line being typed never sits against the edge of the pane or behind an on-screen keyboard. */
 .cerea-md-scroll {
 	scroll-padding-bottom: 96px;

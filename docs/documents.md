@@ -16,8 +16,16 @@ In your own chat, press **Edit** at the top of the pane.
 
 - A **toolbar** stays at the top of the document: headings, bold, italic,
   strikethrough, code, lists, checklists, links, pictures, tables, code blocks,
-  formulas, quotes and dividers. Select some words for a small toolbar beside them, or
+  formulas, quotes and dividers. Select some words for a small toolbar below them, or
   type `/` on an empty line for a menu of everything you can insert.
+- **Σ** (in both toolbars) starts a **formula inside a sentence**: it opens an
+  empty formula at the cursor, or right after the words you selected, and you type
+  the LaTeX in the box that opens (Enter closes it). Your words are never turned into
+  a formula; only a selection that already is LaTeX (it contains `\`, `^` or `_`)
+  becomes one. Press Σ with a formula selected to turn it back into text.
+- A formula **on its own line** is a **code block** whose language is **LaTeX**:
+  add a code block (or type `/` and choose **Equation block**), choose **LaTeX** in
+  the block's language list, and the formula shows drawn under its code.
 - **Done** saves your changes and closes the editor. **Cancel** closes it without
   saving (it asks first if you typed something). If you leave the document in
   another way (you open another one, or close the pane), what you typed is saved.
