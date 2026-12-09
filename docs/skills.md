@@ -25,8 +25,9 @@ With the document service (the default in the kit, see
 [Word, Excel, PowerPoint and PDF files](office.md)) the `word`, `excel`,
 `powerpoint` and `pdf` skills create and edit files **only** through the
 `doc_*` tools: one rule, stated first in each skill, and no Python for
-documents. The one exception is a custom deck design you explicitly ask for
-(see [powerpoint](#powerpoint)). Where the service is not deployed they fall back to **Python in your
+documents. The sandbox is used for a deck only to design its **template** (a fancy
+deck) and, after asking you, for a design that cannot be a template (see
+[powerpoint](#powerpoint)). Where the service is not deployed they fall back to **Python in your
 browser** (see [Python in the browser](pyodide.md)): the needed packages are
 already vendored by the deployment, and the files the code writes come back as
 downloadable artifacts. The fallback instructions sit in a clearly labelled last
@@ -39,7 +40,7 @@ honest limits are listed with each skill.
 | `excel`            | Workbooks with formulas, formatting and native charts                                                                         |
 | `pdf`              | Creating PDF documents (document tools)                                                                                       |
 | `pdf-tools`        | Working with existing PDFs: merge, split, forms, encryption                                                                   |
-| `powerpoint`       | Decks on real layouts, with backgrounds and shapes (document tools)                                                           |
+| `powerpoint`       | Decks on real layouts, designed templates for fancy decks, backgrounds and shapes (document tools)                            |
 | `charts`           | Publication-minded figures with matplotlib and seaborn                                                                        |
 | `data-analysis`    | Profiling data and testing hypotheses, with the caveats stated                                                                |
 | `business-writing` | Internal communications in the usual formats                                                                                  |
@@ -111,13 +112,19 @@ rectangle, ellipse, line, arrow, chevron, text box). A shape without text may
 run off an edge if at least 0.5 cm shows; text always stays on the slide. The
 result warns about overflow, overlap and low contrast.
 
-The tools are the default. The one exception: when you **explicitly ask for a
-custom design** the tools cannot express (an infographic, a timeline drawn from
-shapes, a "designed" deck), the assistant builds it in the browser sandbox and
-says so in one line. When it is unclear which you want ("make it look great"),
-it asks, with two choices: a clean deck in standard layouts, or a custom design.
-A deck is never made both ways. Adding native charts to an existing deck and
-editing chart data are not available.
+The tools are the default. For a **fancy** deck ("make it look great", "show off")
+the assistant designs a template first with a bundled helper
+(`scripts/make_template.py`, run in the sandbox: python-pptx and lxml) and then
+builds the deck from it with `doc_create`, so the result is a real template-based
+deck, with no question to you. Hand-drawn slides in the sandbox are the last
+resort, for a design that cannot be a template: the assistant asks first (it is
+harder to edit and new slides will not match) unless you asked for free-form
+slides. An uploaded deck is used as the template or edited in place, never
+rebuilt. A deck is never made both ways. Adding native charts to an existing deck
+and editing chart data are not available. Every skill also tells the assistant
+not to put real organisation or personal names in sample content unless you ask.
+A loaded skill reaches the assistant whole on every turn of the conversation (an
+earlier cut at 8,000 characters dropped the end of long skills such as this one).
 
 Without the service the skill falls back to the bundled outline generator: it
 ships a demonstration template, picks visual types from a markdown outline and
@@ -176,6 +183,15 @@ the file and substituted by the viewer's system; no font files are embedded.
   overwrite an edited skill — or disabled. An operator can switch a skill
   off for the whole deployment with `CHAT_SKILLS_DISABLED` (a comma-separated
   list of names) in the environment.
+- **Default, changed here, restore:** in Administration → Skills, a skill
+  that came with the product is labelled **Default**. When it has been
+  edited, it also shows **Changed here**: updates are not installed for it,
+  so a new release leaves it as it is. If the release ships a different
+  version, the page says **A newer version came with this release**. **Restore
+  the shipped version** replaces the skill (text and bundled files) with the
+  one that came with this release, for everyone; its on/off switch stays as it
+  is, and later releases update it again. Skills an administrator created or
+  imported have no such label, and restoring does not apply to them.
 - Skills are instructions, never code the server runs: everything executes
   in your own browser's sandbox, under the same rules as every other code
   block.

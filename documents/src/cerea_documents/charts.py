@@ -7,10 +7,13 @@ from __future__ import annotations
 import io
 from typing import Any
 
+from lxml import etree
+
 from .theme import Theme
 
 DEFAULT_CM = (16.0, 9.0)
 Chart = dict[str, Any]
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 
 def categories(c: Chart) -> list[str]:
@@ -150,12 +153,29 @@ def _draw(ax: Any, c: Chart, colors: list[str], theme: Theme) -> None:
 # ---- native charts via python-pptx -----------------------------------------------------------------
 
 
-def add_pptx_chart(shapes: Any, c: Chart, theme: Theme, x: int, y: int, cx: int, cy: int) -> Any:
-    """Add a native chart to a python-pptx shape collection; returns the graphic frame."""
+def add_pptx_chart(
+    shapes: Any, c: Chart, theme: Theme, x: int, y: int, cx: int, cy: int, *, scheme: bool = False
+) -> Any:
+    """Add a native chart to a python-pptx shape collection; returns the graphic frame.
+
+    `scheme` (a deck styled by its own template): series take the template's theme colours (accent 1 to 6),
+    text and gridlines its text colour, unless the theme names that colour explicitly."""
     from pptx.chart.data import CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
     from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.dml import MSO_THEME_COLOR
     from pptx.util import Pt
+
+    own_accent = "color_accent" in theme.explicit or not scheme
+    own_text = "color_text" in theme.explicit or not scheme
+    own_border = "color_border" in theme.explicit or not scheme
+    accents = [getattr(MSO_THEME_COLOR, f"ACCENT_{n}") for n in range(1, 7)]
+
+    def theme_fill(color: Any, i: int) -> None:
+        """accent 1..6, then the same accents lightened, so a long series does not repeat a colour."""
+        color.theme_color = accents[i % 6]
+        if i >= 6:
+            color.brightness = 0.4 if (i // 6) % 2 else -0.25
 
     kind = c["chart_type"]
     types = {
@@ -184,7 +204,10 @@ def add_pptx_chart(shapes: Any, c: Chart, theme: Theme, x: int, y: int, cx: int,
     chart = frame.chart
     chart.font.size = Pt(10)
     chart.font.name = theme.body_font
-    chart.font.color.rgb = RGBColor.from_string(theme.colors["text"])
+    if own_text:
+        chart.font.color.rgb = RGBColor.from_string(theme.colors["text"])
+    else:
+        chart.font.color.theme_color = MSO_THEME_COLOR.TEXT_1
     if c.get("title"):
         chart.has_title = True
         chart.chart_title.text_frame.text = str(c["title"])
@@ -201,27 +224,43 @@ def add_pptx_chart(shapes: Any, c: Chart, theme: Theme, x: int, y: int, cx: int,
             if c.get(key):
                 axis.has_title = True
                 axis.axis_title.text_frame.text = str(c[key])
-        chart.value_axis.major_gridlines.format.line.color.rgb = RGBColor.from_string(theme.colors["border"])
+        grid = chart.value_axis.major_gridlines.format.line.color
+        if own_border:
+            grid.rgb = RGBColor.from_string(theme.colors["border"])
+        else:
+            grid.theme_color = MSO_THEME_COLOR.TEXT_1  # faint, whatever the background
+            for el in chart.value_axis.major_gridlines._element.iter(f"{{{A_NS}}}schemeClr"):
+                etree.SubElement(el, f"{{{A_NS}}}alpha").set("val", "25000")
     colors = [RGBColor.from_string(x_) for x_ in theme.palette]
     plot = chart.plots[0]
     if kind in ("pie", "doughnut"):
         for i, point in enumerate(plot.series[0].points):
             point.format.fill.solid()
-            point.format.fill.fore_color.rgb = colors[i % len(colors)]
+            if own_accent:
+                point.format.fill.fore_color.rgb = colors[i % len(colors)]
+            else:
+                theme_fill(point.format.fill.fore_color, i)
     else:
         for i, ser in enumerate(plot.series):
             col = colors[i % len(colors)]
             if kind in ("line", "scatter"):
-                ser.format.line.color.rgb = col
+                ser.marker.format.fill.solid()
+                if own_accent:
+                    ser.format.line.color.rgb = col
+                    ser.marker.format.fill.fore_color.rgb = col
+                else:
+                    theme_fill(ser.format.line.color, i)
+                    theme_fill(ser.marker.format.fill.fore_color, i)
                 if kind == "line":
                     ser.smooth = False
-                ser.marker.format.fill.solid()
-                ser.marker.format.fill.fore_color.rgb = col
                 if kind == "scatter":
                     ser.format.line.fill.background()  # points only
             else:
                 ser.format.fill.solid()
-                ser.format.fill.fore_color.rgb = col
+                if own_accent:
+                    ser.format.fill.fore_color.rgb = col
+                else:
+                    theme_fill(ser.format.fill.fore_color, i)
     book = chart.part.chart_workbook  # XlsxWriter stamps 'now' into the embedded workbook: fix it
     book.update_from_xlsx_blob(normalise_xlsx(bytes(book.xlsx_part.blob)))
     return frame

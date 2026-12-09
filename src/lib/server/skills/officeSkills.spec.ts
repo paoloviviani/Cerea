@@ -12,6 +12,7 @@ const OFFICE = ["word", "excel", "powerpoint", "pdf"] as const;
 const FALLBACK = "## Fallback: only when the doc_* tools are not available";
 /** PowerPoint alone has a second case: the person's explicit custom-design request. */
 const PPTX_FALLBACK = "## Fallback: when the doc_* tools are not available, or for a custom design";
+const FANCY = "Fancy decks: a template first";
 const fallbackOf = (name: string) => (name === "powerpoint" ? PPTX_FALLBACK : FALLBACK);
 /** Names that mean "write Python for the document": only the fallback may use them. */
 const SANDBOX_WAYS =
@@ -69,7 +70,11 @@ describe.each(OFFICE)("the %s skill", (name) => {
 
 	it("names no way of writing documents in Python outside the fallback, except to forbid it", () => {
 		const { toolsFirst } = parts(name);
-		const withoutRule = toolsFirst.replace(section(toolsFirst, "One rule"), "");
+		let withoutRule = toolsFirst.replace(section(toolsFirst, "One rule"), "");
+		// the fancy-deck flow runs a bundled helper in the sandbox to make a TEMPLATE (the deck is still doc_create)
+		if (name === "powerpoint") {
+			withoutRule = withoutRule.replace(section(toolsFirst, FANCY), "");
+		}
 		// the frontmatter description is read in skill lists: it must not advertise a library either
 		const description = skill(name).description;
 		expect(description, "description").not.toMatch(SANDBOX_WAYS);
@@ -92,29 +97,64 @@ describe.each(OFFICE)("the %s skill", (name) => {
 	});
 });
 
-describe("the powerpoint design exception", () => {
-	it("is opt-in, announced in one line, and never mixed within a deck, above the fallback", () => {
+describe("the powerpoint fancy-deck flow and hand-drawn exception", () => {
+	it("a fancy request needs no question: a template first, then the deck from doc_create", () => {
 		const { toolsFirst } = parts("powerpoint");
 		const rule = section(toolsFirst, "One rule");
 		expect(rule).toContain("ONLY way");
-		expect(rule).toContain("explicitly asks");
-		expect(rule).toMatch(/say in one line that you are building a custom design in\s+the sandbox/);
-		expect(rule).toMatch(/never\s+mixed/);
-		expect(rule).toMatch(/\bdoc_edit\b/);
-		expect(rule).toMatch(/"make it nice" is not an opt-in/);
-		// when unsure, ask first: with the question tool, else in plain text
-		expect(rule).toMatch(/When it is unclear which the person wants/);
-		expect(rule).toMatch(/ask before building\s+anything/);
+		expect(rule).toMatch(/Fancy decks need no question/);
+		expect(rule).toMatch(
+			/design a \*\*template\*\* first, then build\s+the deck from it with `doc_create`/
+		);
+		expect(rule).toMatch(/Never ask which way/);
+		expect(rule).toMatch(/the deck itself is still `doc_create`/);
+		// the old question between "clean" and "custom" is gone
+		expect(toolsFirst).not.toMatch(/clean deck in\s+standard layouts/);
+		expect(toolsFirst).not.toMatch(/When it is unclear which the person wants/);
+	});
+
+	it("hand-drawn slides only when a template cannot hold the design, and then the user is asked first", () => {
+		const { toolsFirst } = parts("powerpoint");
+		const rule = section(toolsFirst, "One rule");
+		expect(rule).toMatch(/only when the design truly cannot be a template/);
+		expect(rule).toMatch(/explicitly asks for free-form, hand-drawn/);
+		expect(rule).toMatch(/\*\*ask one short question first\*\*/);
 		expect(rule).toContain("`ask_user_question`");
-		expect(rule).toMatch(/clean deck in\s+standard layouts/);
-		expect(rule).toMatch(/custom design with free shapes and backgrounds/);
-		expect(rule).toMatch(/not in your tool list, ask the same in plain\s+text/);
-		expect(rule).toMatch(/Clear cases need\s+no question/);
+		expect(rule).toMatch(/not in your tool list/);
+		expect(rule).toContain("This design can't be a reusable");
+		expect(rule).toMatch(/harder to edit and new slides won't match/);
+		expect(rule).toMatch(/Build\s+by hand only on a yes/);
+		expect(rule).toMatch(/never mix the two ways/);
+		expect(rule).toMatch(/\bdoc_edit\b/);
+	});
+
+	it("the fancy section names the bundled helper, the layouts and the doc_create step", () => {
+		const fancy = section(parts("powerpoint").toolsFirst, FANCY);
+		expect(fancy).toContain("scripts/make_template.py");
+		expect(fancy).toContain("load_skill_file");
+		for (const layout of ["Title Slide", "Section Header", "Two Content", "Big Number"]) {
+			expect(fancy).toContain(layout);
+		}
+		expect(fancy).toMatch(/theme: \{template:/);
+		expect(fancy).toMatch(/new slides\s+in PowerPoint match/);
+	});
+
+	it("building on a user's deck means the template or doc_edit, never a re-creation", () => {
+		const text = section(parts("powerpoint").toolsFirst, "Building on the person's deck");
+		expect(text).toMatch(/Never re-create it from scratch/);
+		expect(text).toContain("`theme.template`");
+		expect(text).toContain("`doc_edit`");
+		expect(text).toMatch(/by their own names/);
+	});
+
+	it("deck titles: every content slide has its own, the deck-level title is the file's", () => {
+		const { toolsFirst } = parts("powerpoint");
+		expect(toolsFirst).toMatch(/deck-level `title` only names the file/);
 	});
 
 	it("the fallback names both cases and carries the design guidance", () => {
 		const { fallback } = parts("powerpoint");
-		expect(fallback).toMatch(/or the design exception in "One rule"\s+applies/);
+		expect(fallback).toMatch(/or the hand-drawn exception in "One rule"\s+applies/);
 		expect(fallback).toContain("16:9");
 		expect(fallback).toContain("validate.py");
 		expect(fallback).toMatch(/at least 14 pt/);
@@ -298,5 +338,12 @@ describe("pairs with the rest of the skills", () => {
 		const deck = parts("powerpoint").toolsFirst;
 		expect(deck).toContain("Core principle");
 		expect(deck).toContain("two_content");
+	});
+});
+
+describe("sample content never carries real names", () => {
+	it.each(["word", "excel", "pdf", "powerpoint", "slides"])("the %s skill says so", (name) => {
+		expect(skill(name).content).toMatch(/real (names|person)|any real person/);
+		expect(skill(name).content).toMatch(/organisation/);
 	});
 });

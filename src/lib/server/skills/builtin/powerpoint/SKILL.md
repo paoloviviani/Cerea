@@ -2,9 +2,10 @@
 name: powerpoint
 description: >
   Create and edit PowerPoint (.pptx) files with the doc_* tools - slides built in real layouts and placeholders,
-  native charts, tables and images, or in the person's own uploaded template. Use when the person names PowerPoint
-  or .pptx, wants a deck to edit in PowerPoint, wants their own .pptx used as a template, or asks to change or check
-  a .pptx. A plain request for a deck or slides is the slides skill (a Markdown deck shown in the chat), not this.
+  native charts, tables and images, in the person's own uploaded template, or in a template designed for the
+  occasion ("a fancy deck", "make it look great"). Use when the person names PowerPoint or .pptx, wants a deck to
+  edit in PowerPoint, wants their own .pptx used as a template or built on, or asks to change or check a .pptx.
+  A plain request for a deck or slides is the slides skill (a Markdown deck shown in the chat), not this.
 ---
 
 # PowerPoint from layouts
@@ -19,18 +20,25 @@ Do not write Python to make or change one (no python-pptx, no bundled scripts su
 editing), and do not mix the two ways. If the tools are not in your tool list, jump to the last section,
 "Fallback".
 
-**One exception, opt-in.** When the person explicitly asks for a custom visual design the tools cannot express
-(free-placed shapes or cards, coloured or picture backgrounds, an infographic, a timeline drawn from shapes, a
-"designed" or "creative" deck), or asks for something the tool rejected as not expressible, build that deck in the
-sandbox as the last section, "Fallback", describes, and say in one line that you are building a custom design in
-the sandbox. A plain "make it nice" is not an opt-in, and "a deck about X" still goes through `doc_create`. Within
-one deck the two ways are never mixed; a later edit of a sandbox-built deck may use `doc_edit` normally.
+**Fancy decks need no question.** When the person asks for a "fancy", "great-looking", "eye-catching", "designed" or
+"creative" deck, or "make it look good", "show off", "something special": design a **template** first, then build
+the deck from it with `doc_create`. The sandbox makes only the template, with the bundled `make_template.py` (see
+"Fancy decks: a template first"); the deck itself is still `doc_create`, so it stays a real, editable PowerPoint
+file whose new slides match. Say in one line that you are designing a look for it. Never ask which way they want.
 
-**When it is unclear which the person wants** ("make it look great", "something eye-catching", a style the tools
-may not express), ask before building anything. Call `ask_user_question` with two plain options: a clean deck in
-standard layouts (the reliable default), or a custom design with free shapes and backgrounds (more distinctive,
-more likely to need fixes). If that tool is not in your tool list, ask the same in plain text. Clear cases need
-no question: an ordinary deck request goes to the tools, an explicit custom design request to the sandbox.
+**Hand-drawn slides are the exception to the exception.** Draw slides one by one in the sandbox (the last section,
+"Fallback") only when the design truly cannot be a template (free-placed one-off layouts, an infographic, a timeline
+drawn from shapes, a picture-led page) or the person explicitly asks for free-form, hand-drawn or "draw each
+slide". When they did not ask for it explicitly, **ask one short question first**, in plain words, with
+`ask_user_question` (or in plain text if that tool is not in your tool list): "This design can't be a reusable
+template. I can draw it slide by slide, but it will be harder to edit and new slides won't match. Go ahead?" Build
+by hand only on a yes, say in one line that you are drawing it by hand, and never mix the two ways within one deck;
+a later edit of a hand-built deck may use `doc_edit` normally. A plain deck request ("a deck about X") goes straight
+to `doc_create` with its clean built-in look.
+
+**Sample and placeholder content never carries real names.** Do not put the person's organisation, employer, clients
+or any real person into example slides, sample text or a demo deck unless they asked for it; use neutral invented
+names ("Acme", "Sample Co", "Alex Doe") or no name.
 
 ## When this skill applies
 
@@ -44,6 +52,9 @@ PowerPoint file with one press. If the `slides` skill is not listed, build the f
 Call `doc_create` with `format: "pptx"` and a `spec` of `slides`. The full spec (every property) follows this skill's text under "The `doc_create` spec for pptx"; the
 service checks the spec first and answers with what is allowed if something is off.
 
+- **Titles:** every content slide needs its own `title` (the heading the audience reads, and what the outline
+  shows). The deck-level `title` only names the file; it is not shown on any slide, and the result warns when
+  slides have no title of their own. Read the result's `notes`.
 - **Slides:** each has a `layout` (`title`, `title_content`, `section`, `two_content`, `title_only`, `blank`), a
   `title`, a `subtitle` (title and section slides), `body` blocks (paragraph, list, table, image, chart, quote,
   code), `body_right` for `two_content`, `notes` (speaker notes), and `images` and `charts` that are placed
@@ -52,9 +63,9 @@ service checks the spec first and answers with what is allowed if something is o
 - **Placement:** text blocks fill the layout's body placeholder; tables, images and charts share the body area (on
   the right when there is text too). A text-only slide stays in the placeholder, so it keeps the template's look.
 - **Look:** neutral 16:9 built-in master; `theme` only for what the person asked (fonts from the spec's list,
-  colours, accent, table style). **Their template:** give the uploaded `.pptx` as `theme.template`; `layout` then
-  names one of its layouts (an unknown name answers with the list), its size, master and fonts are kept, and its
-  own sample slides are not. To fill a template that has `{{placeholders}}`, use `doc_create_from_template` (text
+  colours, accent, table style). **A template** (theirs, or one you designed): give the `.pptx` as `theme.template`;
+  `layout` then names one of its layouts (an unknown name answers with the list), its size, master, theme colours
+  and fonts are kept, charts and tables take its accent colours, and its own sample slides are not carried over. To fill a template that has `{{placeholders}}`, use `doc_create_from_template` (text
   boxes, placeholders and notes; a shape holding only a placeholder can become a picture).
 - **Charts:** a chart block (bar, column, stacked, line, area, pie, doughnut, scatter) with `render: "native"`
   (editable in PowerPoint, the data stays in the chart) or `"image"` (a PNG). For a chart the tool cannot draw,
@@ -66,7 +77,7 @@ service checks the spec first and answers with what is allowed if something is o
   40: rectangle, rounded rectangle, ellipse, line, arrow, chevron, text box; text from 8 pt) are placed in cm on the slide and must
   stay inside it, except that a decorative shape without text may bleed off an edge (negative `x_cm`/`y_cm`, at
   least 0.5 cm still showing) and text never does (a 422 names the shape that breaks this); they sit behind the title and body unless `layer: "front"`.
-  Use them on `blank` or `title_only` slides for designed pages (cards, a cover, a section slide), set the text
+  Use them on `blank` or `title_only` slides for the odd designed page (cards, an infographic), set the text
   colour yourself when the background is dark (the result warns on low contrast), and never use shapes for ordinary
   text slides: those are a title and body.
 
@@ -79,6 +90,58 @@ service checks the spec first and answers with what is allowed if something is o
   a single statement is a title or section slide. Bullets are the last resort, not the default.
 - Tables for genuinely tabular data only; no tables for process flows and no bullet lists for comparisons.
 - Put the detail in speaker `notes`, not on the slide.
+
+## Fancy decks: a template first
+
+When the person wants a deck that looks designed, build the look as a **template**, then the deck from it. A
+template is a `.pptx` with no slides: a master and layouts with real placeholders, a colour scheme and a font
+scheme, a background (solid or gradient) and decorative shapes. Because the look lives in the master, new slides
+in PowerPoint match, and the native charts and tables you write take the template's accent colours.
+
+1. **Decide the design in a line or two:** the mood (dark or light), two to four accent colours that suit the
+   subject, a heading and a body font from the spec's font list, a background (`solid`, `gradient` or `panel`) and
+   a few motifs (`circles`, `corner`, `dots`, `stripe`, `bar`, `diagonal`). Not a generic palette: choose for the
+   topic and the audience.
+2. **Make the template in the sandbox with the bundled helper.** Load `scripts/make_template.py` with
+   `load_skill_file` (skill `powerpoint`), write it into the working directory, and run it with `execute_code`
+   (python-pptx and lxml only):
+
+   ```python
+   import make_template as mt   # after writing the file out
+   report = mt.make_template({
+       "name": "Aurora", "mode": "dark",
+       "accents": ["2EC4B6", "FF9F1C"],              # 1 to 6; missing ones are derived
+       "fonts": {"heading": "Georgia", "body": "Calibri"},
+       "background": "gradient", "motifs": ["circles", "stripe"],
+   }, "/mnt/output/aurora-template.pptx")
+   print(report["layouts"], report["warnings"])
+   ```
+
+   It makes the layouts Title Slide, Section Header, Title and Content, Two Content, Title Only, Big Number
+   (the figure in `body`, its caption in `body_right`) and Blank. A design with unreadable text raises an error that
+   says which colour to change; a warning in the report is for you to fix too. You may customise the result with
+   python-pptx (more layouts, other shapes) and check it with `mt.check_template(path)`.
+
+3. **Build the deck with `doc_create`:** `theme: {template: "aurora-template.pptx"}`, each slide's `layout` one of
+   those names, with a real `title`. Use a native chart for numbers, a table for tabular data, `Big Number` for one
+   striking figure, `Section Header` between parts. Do not add the fonts or colours again in `theme`.
+4. **Look at it once** (see Reporting), fix what is broken with `doc_edit`, and tell the person the file is a
+   template-based deck: new slides added in PowerPoint will match it.
+
+Offer to save or adjust the template ("the colours", "a different font") rather than rebuilding by hand.
+
+## Building on the person's deck
+
+A deck the person uploaded is the best starting point and covers most uses. Never re-create it from scratch.
+
+- **Change it:** `doc_outline` first (slides, layouts, placeholders), then `doc_edit` (`replace_slide`, `add_slide`,
+  set text, replace images). Everything you do not edit stays byte for byte.
+- **A new deck in its style:** give the upload as `theme.template`. Its master, theme colours, fonts and layouts are
+  used (by their own names; an unknown name answers with the list), and its own slides are not carried over (the
+  result says so). Pick the layout that fits each slide by name, not a built-in one.
+- Which one: keep their slides and change them, `doc_edit`; same look but different content, `theme.template`.
+- Never rebuild an uploaded deck with the built-in look or in the sandbox: that loses their master, fonts and
+  logos.
 
 ## Reading and editing a deck
 
@@ -108,12 +171,13 @@ in one line what you checked and that the user should open the deck for the visu
 
 ## Fallback: when the doc_* tools are not available, or for a custom design
 
-**Read this section only if `doc_create` is NOT in your tool list, or the design exception in "One rule"
-applies** (the person explicitly asked for a custom design the tools cannot express). Otherwise stop reading
-here: everything below is the in-sandbox method, and it must not be mixed with the tools within one deck. These
-instructions write Python inside the browser sandbox; the helper scripts are bundled with this skill.
+**Read this section only if `doc_create` is NOT in your tool list, or the hand-drawn exception in "One rule"
+applies** (the design cannot be a template and the person said yes to slide-by-slide drawing, or asked for it).
+Otherwise stop reading here: everything below is the in-sandbox method, and it must not be mixed with the tools
+within one deck. These instructions write Python inside the sandbox; the helper scripts are bundled with this skill.
+(A fancy deck is not this: that is a template made with `make_template.py` and a deck from `doc_create`.)
 
-**Design guidance for the exception case:**
+**Design guidance for a hand-drawn deck:**
 
 - Stay on a 16:9 slide, and keep every shape inside it: check the bounds with the bundled `validate.py`.
 - One palette and one or two fonts across the deck, text at least 14 pt, and enough contrast against the
@@ -294,6 +358,10 @@ Small paragraph retypes can still use `edit.py` (`edit.inventory`,
 - **Bundled**: `generate.py` carries the Inner Chapter template inside itself
   (`references/layouts.md` catalogs its layouts; the engine maps visual types
   onto it automatically).
+- **A designed template**: for a fancy deck without the document tools, make the template with the bundled
+  `scripts/make_template.py` (its docstring shows the call; it needs python-pptx and lxml) and pass the file as
+  `template_path`; its layouts (Title Slide, Section Header, Title and Content, Two Content, Title Only, Big
+  Number, Blank) are picked by `**Layout: name**`.
 - **The person's own template**: they attach the `.pptx`; write it to the
   working directory and pass `template_path=generate("outline.md",
 "/mnt/output/deck.pptx", template_path="their-template.pptx")`. Layout selection falls

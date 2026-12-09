@@ -185,19 +185,46 @@ defaults for. It can also move or resize a single shape.
 If the request is refused, the message says which value was wrong and what is
 allowed, so the assistant can correct it.
 
-### A custom design
+### A fancy deck: a template first
 
-Backgrounds and shapes cover cards, covers and section pages. For something
-the tools cannot draw, such as an infographic or a timeline built from shapes,
-you can **explicitly ask for a custom design**. The assistant then builds the
-deck in the browser sandbox and says so in one line. That route is more
-distinctive and more likely to need fixes, and a deck is made one way or the
-other, never both.
+Ask for a "fancy" deck, or say "make it look great", "something eye-catching" or
+"show off", and the assistant designs a **template** first, then builds your deck
+from it. It does not ask which way you want. The template is a real PowerPoint
+template made in the sandbox from a short design (dark or light, two to four
+accent colours that suit the subject, a heading and a body font, a gradient
+background, a few decorative shapes): a master and layouts (title, section,
+title and content, two content, title only, a big-number page and blank) with
+real placeholders, and a colour and font scheme. The deck itself is still made by
+the document tools, so it is a normal, editable PowerPoint file, new slides you
+add in PowerPoint match it, and the charts and tables take its accent colours.
 
-If you only say "make it look great" or "something eye-catching", the assistant
-asks which you want: a clean deck in standard layouts (the reliable default) or
-a custom design. "A deck about X" goes to the standard route without a question.
-You can still ask for edits to a sandbox-built deck afterwards.
+Charts and tables in **any template** (yours or a designed one) now take the
+template's own colours (accent 1 to 6, its text and background colours) instead
+of fixed blue and orange, unless you or the assistant set colours explicitly.
+Titles shrink to fit the template's title box (never below 20 pt; a title that
+still cannot fit is reported), a section's subtitle goes in the template's small
+text box, and the result warns when a content slide has no title of its own (the
+deck-level `title` only names the file).
+
+**Building on your deck.** A deck you upload is the best starting point: the
+assistant either changes it in place (slides, text, pictures; everything else
+stays as it was) or, for a new deck in the same look, uses it as the template, by
+its own layout names. It never rebuilds an uploaded deck from scratch. Slides in
+the uploaded deck are not copied into a new deck made from it; the result says so.
+
+**Sample content** never carries real names: the assistant does not put your
+organisation or any real person into example slides or documents unless you ask.
+
+### Hand-drawn slides
+
+A design that cannot be a template (free-placed one-off layouts, an infographic,
+a timeline built from shapes) can still be drawn slide by slide in the browser
+sandbox. Because that deck is harder to edit and new slides will not match it,
+the assistant **asks first** ("This design can't be a reusable template. I can
+draw it slide by slide, but it will be harder to edit and new slides won't
+match. Go ahead?") unless you already asked for free-form or hand-drawn slides.
+It says so in one line when it builds by hand, and a deck is made one way or the
+other, never both. You can still ask for edits to a hand-built deck afterwards.
 
 ## Filling PDF forms
 
