@@ -152,6 +152,19 @@ project**: every member's chats search them, and they go when the project goes.
   the whole project). The reading and the embeddings are billed to the member
   who adds the file. If the owner chose a model a member is not granted, that
   member cannot add files (the page says so) and does not search it.
+- **The assistant can add files too.** In a project chat, ask it to keep something in the project (a
+  summary, a decision record, a reference text, or a file from the chat) and it adds a project file with
+  `add_project_file`: read by the same reader, within the same limits and with the same refusal of a second
+  copy as a file you add here. It is **indexed and searched** like any other, and the assistant **never pins**
+  one (pinning is yours, on this page). It updates a file it added earlier with `replace_project_file` (never
+  a member's upload, and only one you may remove), and sees the project's files, their size, who added them
+  and the room left with `list_project_files`. It adds only when you ask or agree, and tells you the file's
+  name and that every member of the project will find it in answers. The chat shows a card, **Added to
+  project files**, with the file's name, **Open** and **Remove**; the list here says "added by the assistant
+  in your chat" (or in the member's), with a link to the chat for that member. There is no approval card, as
+  for project notes, and every member of the project can use the tools, where knowledge is on. A member who
+  adds a file this way is the one who is billed for reading it and may remove it, with the owner. Short facts
+  belong in [project notes](#project-notes) instead.
 - **Deleting** a file removes the stored original, its text and its passages.
   Erasing a user's account deletes the files in projects they own, with the
   project; files they added to other users' projects stay, and show "deleted user".

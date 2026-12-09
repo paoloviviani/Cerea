@@ -139,6 +139,32 @@ describe("ProjectFilesSection", () => {
 		);
 	});
 
+	it("says a file was added by the assistant, in whose chat, with the chat's link for its member", async () => {
+		files = [
+			file("691111111111111111111121", "Decision record.md", {
+				origin: "assistant",
+				mine: true,
+				addedBy: "Olga Owner",
+				chatId: "691111111111111111111bbb",
+			}),
+			file("691111111111111111111122", "Glossary.md", {
+				origin: "assistant",
+				mine: false,
+				addedBy: "Carlo Colleague",
+			}),
+		];
+		mount();
+		await vi.waitFor(() => expect(shown("Decision record.md")).toBe(true));
+		expect(shown("added by the assistant in your chat")).toBe(true);
+		expect(shown("added by the assistant in Carlo Colleague’s chat")).toBe(true);
+		// Only the member whose chat it was is given a link to it.
+		const links = [...document.querySelectorAll("a")].filter((a) =>
+			a.getAttribute("href")?.includes("/conversation/")
+		);
+		expect(links).toHaveLength(1);
+		expect(links[0].getAttribute("href")).toMatch(/\/conversation\/691111111111111111111bbb$/);
+	});
+
 	it("offers Pin, Unpin, Retry and Remove only where the viewer may", async () => {
 		mount();
 		await vi.waitFor(() => expect(shown("contract.pdf")).toBe(true));

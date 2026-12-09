@@ -55,6 +55,16 @@ export class ProjectFileError extends Error {
 	}
 }
 
+/** The file is already there: carries the existing row so a caller can say which. */
+export class DuplicateProjectFileError extends ProjectFileError {
+	constructor(
+		message: string,
+		readonly existing: KnowledgeDocument
+	) {
+		super(message, 409);
+	}
+}
+
 /** Prefix of the handle a migrated context document is stored under in the space. */
 export const LEGACY_SOURCE_PREFIX = "legacy-document:";
 
@@ -141,6 +151,12 @@ export async function projectFileViews(
 				hasText: typeof row.text === "string" && row.text.length > 0,
 				pinned: info.pinned,
 				origin: info.origin,
+				// The chat an assistant-written file came from, for the member whose chat it was.
+				...(info.origin === "assistant" &&
+				info.conversationId &&
+				info.addedByUserId.equals(viewerId)
+					? { chatId: info.conversationId.toString() }
+					: {}),
 				addedBy: names.has(key) ? (names.get(key) ?? "a member") : DELETED_UPLOADER,
 				mine: info.addedByUserId.equals(viewerId),
 				canManage: mayManageFile(row, viewerId, owned),
@@ -191,6 +207,10 @@ export async function addProjectFile(options: {
 	file: File;
 	userId: User["_id"];
 	token?: string;
+	/** Written by the assistant in this conversation (the project-file tools), as `userId`'s. */
+	conversationId?: ObjectId;
+	/** A file about to be removed in favour of this one: it does not count against the quota. */
+	replacing?: KnowledgeDocument;
 }): Promise<KnowledgeDocument> {
 	const { project, file, userId } = options;
 	const token = options.token ?? "";
@@ -198,7 +218,9 @@ export async function addProjectFile(options: {
 	if (file.size > maxBytes) {
 		throw new ProjectFileError(`${file.name} is larger than ${PROJECT_FILE_MAX_MB} MB.`, 413);
 	}
-	const existing = await listProjectFileRows(project);
+	const all = await listProjectFileRows(project);
+	const replacingId = options.replacing?._id;
+	const existing = replacingId ? all.filter((row) => !row._id.equals(replacingId)) : all;
 	if (existing.length >= PROJECT_FILES_MAX_COUNT) {
 		throw new ProjectFileError(
 			`A project holds at most ${PROJECT_FILES_MAX_COUNT} files. Remove one first.`,
@@ -221,8 +243,12 @@ export async function addProjectFile(options: {
 		throw new ProjectFileError(NO_READER_MESSAGE, 503);
 	}
 	const sha = createHash("sha256").update(bytes).digest("hex");
-	if (existing.some((row) => row.projectFile?.sha === sha)) {
-		throw new ProjectFileError(`${file.name} is already one of this project's files.`, 409);
+	const same = all.find((row) => row.projectFile?.sha === sha);
+	if (same) {
+		throw new DuplicateProjectFileError(
+			`${file.name} is already one of this project's files.`,
+			same
+		);
 	}
 
 	const { baseId } = await ensureProjectSpace(project, { token, userId });
@@ -263,7 +289,8 @@ export async function addProjectFile(options: {
 		indexedAt: null,
 		projectFile: {
 			addedByUserId: userId,
-			origin: "upload",
+			origin: options.conversationId ? "assistant" : "upload",
+			...(options.conversationId ? { conversationId: options.conversationId } : {}),
 			pinned: false,
 			bytes: file.size,
 			sha,

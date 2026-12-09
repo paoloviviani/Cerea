@@ -352,6 +352,29 @@ describe("removing a file", () => {
 		expect(deleteDerivedMock).toHaveBeenCalledTimes(2);
 	});
 
+	it("treats a file the assistant wrote in a member's chat as that member's: they and the owner may remove it", async () => {
+		const { ownerLocals, memberLocals, secondLocals, projectId } = await setup();
+		const written = await add(projectId, memberLocals, "from-chat.txt", "written in a chat");
+		const chatId = new ObjectId();
+		await collections.knowledgeDocuments.updateOne(
+			{ _id: new ObjectId(written.id) },
+			{ $set: { "projectFile.origin": "assistant", "projectFile.conversationId": chatId } }
+		);
+
+		// The list says the assistant wrote it, and names the chat only to the member whose it was.
+		const asMember = (await (await list(projectId, memberLocals)).json()).data.documents[0];
+		expect(asMember).toMatchObject({ origin: "assistant", mine: true, canManage: true });
+		expect(asMember.chatId).toBe(chatId.toString());
+		const asSecond = (await (await list(projectId, secondLocals)).json()).data.documents[0];
+		expect(asSecond).toMatchObject({ origin: "assistant", mine: false, canManage: false });
+		expect(asSecond.chatId).toBeUndefined();
+		const asOwner = (await (await list(projectId, ownerLocals)).json()).data.documents[0];
+		expect(asOwner.chatId).toBeUndefined();
+
+		expect((await del(projectId, written.id, secondLocals)).status).toBe(403);
+		expect((await del(projectId, written.id, memberLocals)).status).toBe(204);
+	});
+
 	it("is a 404 for an id of another project, an unknown one, or from outside", async () => {
 		const { ownerLocals, outsiderLocals, projectId } = await setup();
 		const file = await add(projectId, ownerLocals, "a.txt", "x");

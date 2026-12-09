@@ -161,6 +161,23 @@ Project delete drops the whole space; erasure runs through the registered
 `projectFile.addedByUserId` to the surviving account; files a member added to
 somebody else's project outlive an erasure and read "deleted user").
 
+**The assistant writes project files too** (`builtinTools/projectFilesTool.ts`: `add_project_file`,
+`replace_project_file`, `list_project_files`, issue #551, ADR 0137 step 6). They go through `addProjectFile`, the
+page's own path, so the reader, the 200 x 20 MB quota, the hash duplicate refusal (`DuplicateProjectFileError`),
+`ensureProjectSpace` and the billing to the member's token are shared; `projectFile.origin: "assistant"` and
+`conversationId` mark the row and `addedByUserId` is the member whose chat it was, so removal (`mayManageFile`),
+erasure and the merge need no new rule. The file is **never pinned** by the tool. The tool waits (up to
+`settleWait.timeoutMs`) for the row to leave `pending`, so it can say what happened: a file with no readable text is
+removed and reported; one read but not indexed (no search model) is kept and the model is told it is not
+searchable; a slow one is kept and reported as still being read. `replace` stores the new row first (the old one
+does not count against the quota), removes the old one only once the new one is in, carries a member's pin over
+when it fits, and leaves the old one untouched when the new one cannot be read or, being unsearchable, would take
+the place of a searchable one. It touches only an assistant-written file the person may remove. Offered by
+`projectForFiles` (member re-checked each turn, `CHAT_KNOWLEDGE_ENABLED` on; `getEnabledBuiltinTools` takes the
+`Project`). No approval card, as for notes: the write is a transcript card (`MemoryCard`, the `file_added` /
+`file_replaced` actions of the memory update) with Remove (`DELETE /documents/<id>`). Iterative search over the
+space (grep, outline, read a whole file) is deferred by the ADR's amendment and not built here.
+
 **Migration** (`projectFilesMigration.ts`, the `projectFilesIntoSpace` routine at
 boot, and `migrateProjectDocuments` from the files route, a no-op when there is
 nothing to move): each legacy `projectDocuments` row becomes a pinned file of
