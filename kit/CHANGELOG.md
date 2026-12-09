@@ -7,6 +7,12 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+## v0.80.1 — 2026-12-09
+
+Pins: Cerea `0.80.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.
+**To update:** `cd ~/cerea/kit && sh get-kit.sh --upgrade --version v0.80.1` (or `git pull`), then `./configure --check`, then
+`docker compose pull && docker compose up -d`. No configuration changes. **Machines:** galopin unchanged.
+
 - **Document editor: Σ means one thing, an equation inside a sentence; the selection toolbar no longer covers the line above (C281, #566).** The Σ in the top bar and in the selection toolbar now both start an **inline formula**. With ordinary words selected, Σ no longer turns them into maths: it opens an empty formula right after them (text that already is LaTeX, with a `\`, `^` or `_`, still becomes the formula). A formula **on its own line** is a **code block in LaTeX**: choose LaTeX in the block's language list (the list had no entries before) or use **Equation block** in the `/` menu (new name and icon); it is drawn under its code and saved as `$$ ... $$`, which Word and PDF export as before. The selection toolbar now sits below the selected words. English and Italian. No action needed on update.
 
 ## v0.80.0 — 2026-12-09
