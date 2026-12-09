@@ -85,6 +85,14 @@ export interface Skill extends Timestamps {
 	files?: SkillFile[];
 }
 
+/** Where a built-in deployment skill stands against the definition shipped with this version. */
+export interface BuiltinSkillStatus {
+	/** Edited here, so upgrades no longer replace it. */
+	changed: boolean;
+	/** Changed here, and this version ships a different definition. */
+	newerAvailable: boolean;
+}
+
 /** What the browser is given for one user skill. The body arrives on demand. */
 export interface SkillView {
 	id: string;
@@ -94,6 +102,8 @@ export interface SkillView {
 	updatedAt: string;
 	/** Bundled file paths only — content is fetched per file, on demand. */
 	files: string[];
+	/** Present on deployment rows that are built-in skills. */
+	builtin?: BuiltinSkillStatus;
 }
 
 /** What the browser is given for one admin seed: read-only, always on. */

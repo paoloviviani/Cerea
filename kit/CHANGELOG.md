@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Administration → Skills: built-in skills changed here are marked, and can be restored (#554).** A skill that came with the product is labelled **Built-in**; one an administrator edited also shows **Changed here**, with the reason (updates are not installed for it) and, when the release ships a different version, **A newer version came with this release**. **Restore the shipped version** (with a confirmation) puts the shipped text and bundled files back for everyone, keeps the skill on or off as it was, and lets later releases update it again. English and Italian. No action needed on update.
 - **New chat screen: no line under the greeting, the starter pills sit above the composer (#555).** The line "What can I help you with today?" is gone; the logo and the greeting stay centred in the empty space. Where the starter pills are switched on (Administration, Assistant), they now sit just above the message box, as wide as it: centred, wrapping to a second row on a phone. They go once the conversation starts, and still follow the interface language. No action needed on update.
 
 ## v0.79.0 — 2026-12-08
