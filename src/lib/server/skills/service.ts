@@ -42,7 +42,13 @@ import { ObjectId, type UpdateFilter } from "mongodb";
 import { collections } from "$lib/server/database";
 import { logger } from "$lib/server/logger";
 import { documentSpecSection, withDocumentSpec } from "./documentSpec";
-import type { AdminSkillView, Skill, SkillFile, SkillView } from "$lib/types/Skill";
+import type {
+	AdminSkillView,
+	BuiltinSkillStatus,
+	Skill,
+	SkillFile,
+	SkillView,
+} from "$lib/types/Skill";
 import { adminDisabledSkillNames } from "./adminSkills";
 import { builtinSkillHash, listBuiltinSkills, resetBuiltinSkillCache } from "./builtinSkills";
 import { isParsedSkill, parseSkill, type ParsedSkill } from "./parse";
@@ -60,8 +66,36 @@ export class SkillValidationError extends Error {
 	}
 }
 
-export function skillView(skill: Skill): SkillView {
+/**
+ * Where a deployment row stands against the definition that ships with this
+ * version. `null` for a row that is not a built-in (an administrator's own
+ * skill) and for a user skill. Computed from the row's stored content and
+ * files, never from a client's say-so.
+ *
+ * - `changed`: the row no longer matches what it was seeded from, so an
+ *   upgrade will not replace it. A row with no `seedHash` counts as changed
+ *   unless it already equals the shipped definition.
+ * - `newerAvailable`: the shipped definition differs from both the seed and
+ *   the row, so restoring would change something.
+ */
+export function builtinSkillStatus(
+	skill: Pick<Skill, "scope" | "name" | "content" | "files" | "seedHash">
+): BuiltinSkillStatus | null {
+	if (skill.scope !== "deployment") return null;
+	const shipped = listBuiltinSkills().find((entry) => entry.name === skill.name);
+	if (!shipped) return null;
+	const rowHash = builtinSkillHash(skill.content, skill.files ?? []);
+	const changed = rowHash !== (skill.seedHash ?? shipped.hash);
 	return {
+		changed,
+		newerAvailable: changed && shipped.hash !== skill.seedHash && shipped.hash !== rowHash,
+	};
+}
+
+export function skillView(skill: Skill): SkillView {
+	const builtin = builtinSkillStatus(skill);
+	return {
+		...(builtin ? { builtin } : {}),
 		id: skill._id.toString(),
 		name: skill.name,
 		description: skill.description,
@@ -375,6 +409,32 @@ export async function updateDeploymentSkill(id: ObjectId, update: SkillUpdate): 
 	const updated = await collections.skills.findOne({ _id: id, scope: "deployment" });
 	if (!updated) invalid("skill not found");
 	return updated;
+}
+
+/**
+ * Put a built-in deployment row back to the shipped definition: content,
+ * description and bundled files are replaced and the seed hash is set, so
+ * later upgrades apply to it again. `enabled` is the administrator's toggle
+ * and is kept. Refuses a row that is not a built-in.
+ */
+export async function restoreBuiltinSkill(id: ObjectId): Promise<Skill> {
+	const row = await collections.skills.findOne({ _id: id, scope: "deployment" });
+	if (!row) invalid("skill not found");
+	const shipped = listBuiltinSkills().find((entry) => entry.name === row.name);
+	if (!shipped) invalid("that skill did not come with the product");
+	const set: Partial<Skill> = {
+		content: shipped.content,
+		description: shipped.description,
+		seedHash: shipped.hash,
+		updatedAt: new Date(),
+	};
+	const update: UpdateFilter<Skill> = { $set: set };
+	if (shipped.files.length) set.files = shipped.files;
+	else update.$unset = { files: "" };
+	await collections.skills.updateOne({ _id: id, scope: "deployment" }, update);
+	const restored = await collections.skills.findOne({ _id: id, scope: "deployment" });
+	if (!restored) invalid("skill not found");
+	return restored;
 }
 
 export async function deleteDeploymentSkill(id: ObjectId): Promise<boolean> {
@@ -790,12 +850,14 @@ export const skillLoadBuiltin: BuiltinTool = {
 	},
 };
 
-// Same cap the sandbox's own output truncation uses (see executeCodeTool.ts):
-// tail-weighted, because a script's imports and setup are less often what a
-// follow-up question is about than the function it ends with.
-const SKILL_FILE_MAX_CHARS = 20_000;
-const SKILL_FILE_HEAD = 6_000;
-const SKILL_FILE_TAIL = 14_000;
+// A bundled script is code the model copies into the sandbox: cut in the middle it
+// is silently wrong. The cap sits well above the largest shipped file (a test pins
+// that no bundled built-in file reaches it); past it the cut is tail-weighted,
+// because a script's imports and setup are less often what a follow-up question is
+// about than the function it ends with.
+export const SKILL_FILE_MAX_CHARS = 60_000;
+const SKILL_FILE_HEAD = 18_000;
+const SKILL_FILE_TAIL = 42_000;
 
 function truncateSkillFileContent(content: string): string {
 	if (content.length <= SKILL_FILE_MAX_CHARS) return content;

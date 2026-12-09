@@ -18,8 +18,10 @@ vi.mock("$lib/server/documents/client", async (importOriginal) => {
 const { skillLoadBuiltin } = await import("./service");
 const { assembleSkillsContext } = await import("./prompt");
 const { documentSpecSection, withDocumentSpec } = await import("./documentSpec");
-const { MAX_REPLAYED_TOOL_OUTPUT_CHARS } =
+const { MAX_REPLAYED_TOOL_OUTPUT_CHARS, MAX_REPLAYED_SKILL_CHARS } =
 	await import("$lib/server/textGeneration/utils/prepareFiles");
+const { LOAD_SKILL_TOOL_NAME, SKILL_FILE_MAX_CHARS } = await import("./service");
+const { listBuiltinSkills } = await import("./builtinSkills");
 const { createFormatSpec } = await import("$lib/server/textGeneration/builtinTools/documentTools");
 
 beforeAll(async () => {
@@ -64,6 +66,36 @@ describe("load_skill delivers the format's spec", () => {
 		const replayed = text.slice(0, MAX_REPLAYED_TOOL_OUTPUT_CHARS);
 		const spec = createFormatSpec(fixture as never, format);
 		expect(replayed).toContain(spec);
+	});
+
+	it.each(["word", "excel", "powerpoint", "pdf", "pdf-tools", "slides"])(
+		"%s: the whole loaded skill (spec included) survives the replay, to its last line",
+		async (name) => {
+			const text = await load(name);
+			expect(text.length).toBeLessThan(MAX_REPLAYED_SKILL_CHARS);
+			// the end of the skill is the fallback / last section: it must still be in what a later turn replays
+			const last = text.trimEnd().split("\n").pop() ?? "";
+			expect(text.slice(0, MAX_REPLAYED_SKILL_CHARS)).toContain(last);
+		}
+	);
+
+	it("the replay exemption is keyed to the real load_skill tool name", async () => {
+		const src = await import("node:fs/promises").then((fs) =>
+			fs.readFile("src/lib/server/textGeneration/utils/prepareFiles.ts", "utf8")
+		);
+		expect(src).toContain(`const LOAD_SKILL_TOOL = "${LOAD_SKILL_TOOL_NAME}";`);
+	});
+
+	it("no bundled built-in file reaches the load_skill_file cap, so a script is never cut in the middle", () => {
+		for (const skill of listBuiltinSkills()) {
+			for (const file of skill.files ?? []) {
+				if (file.encoding !== "base64" && !file.path.includes("__pycache__")) {
+					expect(file.content.length, `${skill.name}/${file.path}`).toBeLessThan(
+						SKILL_FILE_MAX_CHARS
+					);
+				}
+			}
+		}
 	});
 
 	it("adds nothing for a format the service does not list in create_formats", async () => {

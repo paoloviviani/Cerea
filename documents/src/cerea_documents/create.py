@@ -19,6 +19,7 @@ from .spec import validate_envelope, validate_spec
 from .theme import resolve_theme
 from .verify import verify_created
 
+CHART_WORKBOOK = re.compile(r"(?:ppt|word)/embeddings/[^/]+\.xlsx")
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 EMU_CM = 360_000
 
@@ -29,7 +30,10 @@ def _check_template(data: bytes, fmt: str, limits: Limits) -> None:
     found = detect_format(pkg)
     if found != fmt:
         raise InvalidRequest(f"the template is a {found} file but a {fmt} was asked for", reason="template_format")
-    active = passed_through(pkg)
+    # A deck or document with a native chart carries the chart's workbook (…/embeddings/Microsoft_Excel_SheetN.xlsx,
+    # a plain workbook, no OLE). The template's own slides and body are not carried into the new file, so a
+    # finished deck is a normal template; macros, ActiveX and OLE objects stay refused.
+    active = [n for n in passed_through(pkg) if not CHART_WORKBOOK.fullmatch(n)]
     if active:
         raise UnsafeDocument(
             "the template contains macros, ActiveX or embedded OLE objects ("
