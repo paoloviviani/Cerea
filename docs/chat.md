@@ -766,7 +766,7 @@ into a store that outlives the chat.
 
 For memory that scales beyond a list, use a knowledge base
 ([Knowledge and projects](knowledge.md)); a project can also keep its own
-shared [memory](knowledge.md#project-memory) and search its
+shared [memory](knowledge.md#project-notes) and search its
 [past chats](knowledge.md#past-chats).
 
 ## Skills
