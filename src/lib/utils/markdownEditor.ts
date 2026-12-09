@@ -57,7 +57,10 @@ export interface EditorLabels {
 	codeBlock: string;
 	table: string;
 	image: string;
-	math: string;
+	/** The Σ buttons: an equation inside a sentence. */
+	inlineEquation: string;
+	/** The slash-menu entry for an equation on its own line (a code block in LaTeX). */
+	equationBlock: string;
 	bold: string;
 	italic: string;
 	strikethrough: string;
@@ -102,10 +105,16 @@ export async function createMarkdownEditor(
 			throw err;
 		}
 	};
-	const [{ Crepe }] = await Promise.all([
-		import("@milkdown/crepe"),
-		import("./markdownEditorTheme.css"),
-	]);
+	const [{ Crepe }, { $prose }, { Plugin, NodeSelection, TextSelection }, core, latex] =
+		await Promise.all([
+			import("@milkdown/crepe"),
+			import("@milkdown/kit/utils"),
+			import("@milkdown/kit/prose/state"),
+			import("@milkdown/kit/core"),
+			import("./latexLanguage"),
+			import("./markdownEditorTheme.css"),
+		]);
+	const insertInlineEquation = makeInlineEquation(core, { NodeSelection, TextSelection });
 	const headingOptions = [
 		{ label: labels.paragraph, level: null },
 		...[1, 2, 3, 4, 5, 6].map((level) => ({ label: labels.heading(level), level })),
@@ -116,8 +125,22 @@ export async function createMarkdownEditor(
 		preserveSource: true,
 		features: { [Crepe.Feature.TopBar]: true, [Crepe.Feature.AI]: false },
 		featureConfigs: {
-			[Crepe.Feature.TopBar]: { headingOptions },
+			[Crepe.Feature.TopBar]: {
+				headingOptions,
+				// Σ is an equation inside a sentence in both toolbars; an equation on its own line is a
+				// code block in LaTeX (its language list, the slash menu's "Equation block").
+				buildTopBar: (builder: { getGroup: (key: string) => { group: { items: unknown[] } } }) =>
+					useInlineEquation(builder.getGroup("block").group.items, "math", insertInlineEquation),
+			},
+			[Crepe.Feature.CodeMirror]: { languages: [latex.latexLanguage] },
 			[Crepe.Feature.Toolbar]: {
+				latexLabel: labels.inlineEquation,
+				buildToolbar: (builder: { getGroup: (key: string) => { group: { items: unknown[] } } }) =>
+					useInlineEquation(
+						builder.getGroup("function").group.items,
+						"latex",
+						insertInlineEquation
+					),
 				boldLabel: labels.bold,
 				italicLabel: labels.italic,
 				strikethroughLabel: labels.strikethrough,
@@ -167,7 +190,7 @@ export async function createMarkdownEditor(
 					image: { label: labels.image },
 					codeBlock: { label: labels.codeBlock },
 					table: { label: labels.table },
-					math: { label: labels.math },
+					math: { label: labels.equationBlock, icon: EQUATION_BLOCK_ICON },
 				},
 			} as never,
 		},
@@ -182,10 +205,6 @@ export async function createMarkdownEditor(
 	// Crepe's table view answers a click in another cell by selecting the cell's whole content (one
 	// animation frame later), so typing right after the click replaces the cell's words, or adds to
 	// them when it came within that frame. A click in a cell places the caret, as in any text.
-	const [{ $prose }, { Plugin, NodeSelection, TextSelection }] = await Promise.all([
-		import("@milkdown/kit/utils"),
-		import("@milkdown/kit/prose/state"),
-	]);
 	builder.editor.use(
 		$prose(
 			() =>
@@ -257,7 +276,9 @@ export async function createMarkdownEditor(
 	const focusEditor = () => (root.querySelector(".ProseMirror") as HTMLElement | null)?.focus();
 	const stopOperable = makeToolbarOperable(root, labels, focusEditor);
 	const stopFit = makeToolbarFit(root, labels, focusEditor);
+	const stopBelow = makeSelectionToolbarBelow(root);
 	const stopToolbar = () => {
+		stopBelow();
 		stopFit();
 		stopOperable();
 	};
@@ -304,7 +325,7 @@ function makeToolbarOperable(
 		labels.image,
 		labels.table,
 		labels.codeBlock,
-		labels.math,
+		labels.inlineEquation,
 		labels.quote,
 		labels.divider,
 	];
@@ -508,4 +529,101 @@ function makeToolbarFit(
 		closeMenu();
 		more?.remove();
 	};
+}
+
+/** An equation on its own line: a framed line with a fraction bar (not the Σ of the inline equation). */
+const EQUATION_BLOCK_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v12h14V6zm3 5.25h8v1.5H8zM12 7.5a1 1 0 1 1 0 2a1 1 0 0 1 0-2m0 7a1 1 0 1 1 0 2a1 1 0 0 1 0-2"/></svg>`;
+
+const MATH_INLINE = "math_inline";
+/**
+ * What an equation that is still empty holds: one space. Crepe's formula editor cannot open on
+ * nothing at all, and a formula that is only spaces writes nothing to the Markdown.
+ */
+const EMPTY_EQUATION = " ";
+/** Text that is already a formula: a backslash, a `^` or a `_` (a LaTeX command, a power, an index). */
+const LOOKS_LIKE_LATEX = /[\\^_]/;
+
+/** Replaces what a Crepe toolbar item does with `run`, keeping its icon, label and place. */
+function useInlineEquation(items: unknown[], key: string, run: (ctx: Ctx) => void) {
+	const item = (items as Array<{ key?: string; onRun?: (ctx: Ctx) => void }>).find(
+		(it) => it.key === key
+	);
+	if (item) item.onRun = run;
+}
+
+/**
+ * The Σ button. One meaning in both toolbars: an equation inside the sentence.
+ * - A formula is selected: it turns back into its text (Crepe's own toggle).
+ * - Text is selected and already reads as LaTeX (a `\`, `^` or `_`): it becomes the formula.
+ * - Otherwise (no selection, or ordinary words selected): an empty formula starts at the cursor, or
+ *   after the selected words, and its editor opens. Prose never turns into math by itself.
+ */
+function makeInlineEquation(
+	core: typeof import("@milkdown/kit/core"),
+	state: {
+		NodeSelection: typeof import("@milkdown/kit/prose/state").NodeSelection;
+		TextSelection: typeof import("@milkdown/kit/prose/state").TextSelection;
+	}
+) {
+	return (ctx: Ctx) => {
+		const view = ctx.get(core.editorViewCtx);
+		const type = ctx.get(core.schemaCtx).nodes[MATH_INLINE];
+		if (!type) return;
+		const toggle = () => ctx.get(core.commandsCtx).call("ToggleLatex");
+		const { selection } = view.state;
+		if (selection instanceof state.NodeSelection) {
+			if (selection.node.type === type) toggle();
+			return;
+		}
+		if (!(selection instanceof state.TextSelection)) return;
+		const text = view.state.doc.textBetween(selection.from, selection.to);
+		if (text && LOOKS_LIKE_LATEX.test(text) && selection.$from.sameParent(selection.$to)) {
+			toggle();
+			return;
+		}
+		const at = selection.to;
+		const $at = selection.$to;
+		if (!$at.parent.canReplaceWith($at.index(), $at.index(), type)) return;
+		const tr = view.state.tr.insert(at, type.create({ value: EMPTY_EQUATION }));
+		view.dispatch(tr.setSelection(state.NodeSelection.create(tr.doc, at)).scrollIntoView());
+		// The formula's editor opens with the node selected: put the cursor in it.
+		requestAnimationFrame(() =>
+			document.querySelector<HTMLElement>(".milkdown-latex-inline-edit .ProseMirror")?.focus()
+		);
+	};
+}
+
+/**
+ * Crepe puts the selection toolbar above the selection, which covers the line above the one being
+ * edited. It sits just below the selected text instead (Crepe's own placement is kept when there is
+ * no room below). Crepe positions the bar with `top` on every update; this runs right after each one.
+ */
+function makeSelectionToolbarBelow(root: HTMLElement): () => void {
+	const GAP = 8;
+	const place = (bar: HTMLElement) => {
+		if (bar.dataset.show !== "true") return;
+		const selection = root.ownerDocument.defaultView?.getSelection();
+		if (!selection?.rangeCount) return;
+		const rects = [...selection.getRangeAt(0).getClientRects()].filter((r) => r.height > 0);
+		const last = rects.at(-1);
+		if (!last) return;
+		const box = bar.getBoundingClientRect();
+		const wanted = last.bottom + GAP;
+		if (wanted + box.height > window.innerHeight - 4) return;
+		const delta = wanted - box.top;
+		if (Math.abs(delta) < 0.5) return;
+		bar.style.top = `${(parseFloat(bar.style.top) || 0) + delta}px`;
+	};
+	const observer = new MutationObserver((records) => {
+		for (const record of records) {
+			const target = record.target as HTMLElement;
+			if (target.classList?.contains("milkdown-toolbar")) place(target);
+		}
+	});
+	observer.observe(root, {
+		subtree: true,
+		attributes: true,
+		attributeFilter: ["style", "data-show"],
+	});
+	return () => observer.disconnect();
 }

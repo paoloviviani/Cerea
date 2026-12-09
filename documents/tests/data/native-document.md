@@ -12,6 +12,12 @@ $$
 \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
 $$
 
+The editor writes an equation on its own line (a code block in LaTeX) as exactly this:
+
+$$
+\int_0^1 x\,dx = \frac{1}{2}
+$$
+
 $$\sum_{i=1}^{n} \frac{1}{i^2} = \frac{\pi^2}{6}$$
 
 $$

@@ -29,7 +29,8 @@ const labels: EditorLabels = {
 	codeBlock: "Code block",
 	table: "Table",
 	image: "Image",
-	math: "Math",
+	inlineEquation: "Inline equation",
+	equationBlock: "Equation block",
 	bold: "Bold",
 	italic: "Italic",
 	strikethrough: "Strikethrough",
@@ -225,7 +226,7 @@ describe("keyboard and names", () => {
 			"Image",
 			"Table",
 			"Code block",
-			"Math",
+			"Inline equation",
 			"Quote",
 			"Divider",
 		]);
@@ -263,6 +264,108 @@ describe("keyboard and names", () => {
 		h2?.focus();
 		await userEvent.keyboard("{Enter}");
 		await expect.poll(() => editor.getMarkdown()).toBe("## A line\n");
+		await editor.destroy();
+	});
+});
+
+describe("equations", () => {
+	const topButton = (root: HTMLElement, name: string) =>
+		[...root.querySelectorAll<HTMLElement>(".milkdown-top-bar .top-bar-item")].find(
+			(b) => b.getAttribute("aria-label") === name
+		) as HTMLElement;
+	/** Selects `word` in the text with the mouse and the keyboard (a real selection). */
+	async function select(root: HTMLElement, word: string) {
+		const pm = root.querySelector(".ProseMirror") as HTMLElement;
+		const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const at = node.textContent?.indexOf(word) ?? -1;
+			if (at < 0) continue;
+			const range = document.createRange();
+			range.setStart(node, at);
+			range.setEnd(node, at + word.length);
+			pm.focus();
+			const sel = window.getSelection() as Selection;
+			sel.removeAllRanges();
+			sel.addRange(range);
+			document.dispatchEvent(new Event("selectionchange"));
+			return;
+		}
+		throw new Error(`"${word}" not found`);
+	}
+
+	it("the top bar's Σ is the inline equation, and it starts an empty one", async () => {
+		const root = mount();
+		const editor = await createMarkdownEditor(root, "Energy is here.\n", labels);
+		await typeAfter(root, "Energy", "{ArrowRight}");
+		const sigma = topButton(root, "Inline equation");
+		expect(sigma).toBeDefined();
+		expect(topButton(root, "Math")).toBeUndefined();
+		sigma.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+		await expect
+			.poll(() => root.querySelectorAll('.ProseMirror span[data-type="math_inline"]').length)
+			.toBe(1);
+		// The prose around it is untouched, and an empty formula writes nothing.
+		expect(editor.getMarkdown()).toBe("Energy is here.\n");
+		await editor.destroy();
+	});
+
+	it("the selection toolbar's Σ never turns ordinary words into math", async () => {
+		const root = mount();
+		const editor = await createMarkdownEditor(root, "Use clear headings today.\n", labels);
+		await select(root, "headings");
+		const bar = root.querySelector<HTMLElement>(".milkdown-toolbar") as HTMLElement;
+		await expect.poll(() => bar.dataset.show).toBe("true");
+		const item = [...bar.querySelectorAll<HTMLElement>(".toolbar-item")].find((b) =>
+			(b.getAttribute("aria-label") ?? b.title ?? "").includes("Inline equation")
+		);
+		expect(item).toBeDefined();
+		item?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+		await expect
+			.poll(() => root.querySelectorAll('.ProseMirror span[data-type="math_inline"]').length)
+			.toBe(1);
+		// The words are still words; the new (empty) formula sits after them.
+		expect(root.querySelector(".ProseMirror")?.textContent).toContain("Use clear headings");
+		expect(editor.getMarkdown()).toBe("Use clear headings today.\n");
+		await editor.destroy();
+	});
+
+	it("text that already reads as LaTeX becomes the formula", async () => {
+		const root = mount();
+		const editor = await createMarkdownEditor(root, "Euler gave e^{i\\pi} here.\n", labels);
+		await select(root, "e^{i\\pi}");
+		const bar = root.querySelector<HTMLElement>(".milkdown-toolbar") as HTMLElement;
+		await expect.poll(() => bar.dataset.show).toBe("true");
+		const item = [...bar.querySelectorAll<HTMLElement>(".toolbar-item")].find((b) =>
+			(b.getAttribute("aria-label") ?? b.title ?? "").includes("Inline equation")
+		);
+		item?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+		await expect.poll(() => editor.getMarkdown()).toBe("Euler gave $e^{i\\pi}$ here.\n");
+		await editor.destroy();
+	});
+
+	it("an equation on its own line is a code block in LaTeX, written as $$ and drawn", async () => {
+		const root = mount();
+		const editor = await createMarkdownEditor(
+			root,
+			"Before\n\n```\nx^2 + y^2 = z^2\n```\n",
+			labels
+		);
+		// The block's language list offers LaTeX.
+		await expect.poll(() => root.querySelector(".language-button")).not.toBeNull();
+		root.querySelector<HTMLElement>(".milkdown-code-block .language-button")?.click();
+		await expect
+			.poll(() =>
+				[...root.querySelectorAll(".milkdown-code-block .language-list-item")].map((li) =>
+					li.textContent?.trim()
+				)
+			)
+			.toContain("LaTeX");
+		const option = [...root.querySelectorAll<HTMLElement>(".language-list-item")].find(
+			(li) => li.textContent?.trim() === "LaTeX"
+		);
+		option?.click();
+		await expect.poll(() => editor.getMarkdown()).toBe("Before\n\n$$\nx^2 + y^2 = z^2\n$$\n");
+		await expect.poll(() => root.querySelectorAll(".katex").length).toBeGreaterThan(0);
 		await editor.destroy();
 	});
 });

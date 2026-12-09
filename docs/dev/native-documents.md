@@ -11,7 +11,15 @@ Milkdown **Crepe** 7.24.0 (MIT) and never shown as source (no Preview/Code switc
   (KaTeX) and code highlighting; its `ai` feature is off. `preserveSource: true` keeps every
   block the user did not touch byte for byte. A leading front-matter block is split off
   before the editor sees the text and put back in front of what it writes
-  (`splitFrontMatter`). `makeToolbarOperable` names the toolbar and makes it keyboard
+  (`splitFrontMatter`). **Σ is one thing, an inline equation, in both toolbars**
+  (`makeInlineEquation`, wired through Crepe's `buildTopBar`/`buildToolbar`): an empty
+  `math_inline` (value one space, which writes nothing: Crepe's formula editor cannot open
+  on an empty string) after the selection; a selection that contains `\`, `^` or `_` is
+  converted with Crepe's `ToggleLatex`; words are never converted. A display equation is a
+  code block with language LaTeX (`latexLanguage.ts` puts it in the block's otherwise empty
+  language list; Crepe writes it as `$$ ... $$`); the slash menu's entry is "Equation
+  block" with its own icon. `makeSelectionToolbarBelow` moves the selection toolbar below
+  the selection (Crepe puts it above, over the previous line). `makeToolbarOperable` names the toolbar and makes it keyboard
   operable (Crepe's buttons act on `pointerdown` only: a keyboard activation, a `click`
   with `detail` 0, is turned into the pointerdown).
 - `src/lib/components/chat/ArtifactEditor.svelte`: one editing session (Edit .. Done /
