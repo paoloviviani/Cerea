@@ -567,7 +567,7 @@ export async function* executeToolCalls({
 		const argsObj = p.argsObj;
 		if (argsObj === null) {
 			const message =
-				"Invalid tool arguments: not a valid JSON object. Retry the call with a smaller, complete argument payload.";
+				"Invalid tool arguments: the call's arguments arrived cut off or were not a valid JSON object, so nothing was run. Retry with a smaller, complete argument payload (split a large document into several calls).";
 			logger.warn({ tool: p.call.name }, "[mcp] tool call had undecodable arguments");
 			results.push({
 				index,

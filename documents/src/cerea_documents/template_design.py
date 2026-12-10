@@ -527,6 +527,7 @@ def make_template(design: Any) -> tuple[bytes, dict[str, Any]]:
             _geom(ph, 17.27, 4.8, 14.6, 9.0)
             _lvl1(ph, size=24, algn="l", anchor="ctr", nobullet=True)
 
+    _ = prs.notes_master  # a notes master, so doc_edit can add speaker notes to decks made from this design
     prs.core_properties.title = d["name"]
     prs.core_properties.author = "Cerea"
     buf = io.BytesIO()

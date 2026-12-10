@@ -637,3 +637,43 @@ def test_the_heading_sizes_description_names_the_powerpoint_title() -> None:
     from cerea_documents.spec import THEME
 
     assert "PowerPoint title size" in THEME["properties"]["heading_sizes_pt"]["description"]  # type: ignore[index]
+
+
+# ---- a notes master in every deck made here; tables through add_slide ----------------------------
+
+TABLE = {"type": "table", "header": ["Algorithm", "Broken by"], "rows": [["RSA", "Shor"], ["ECC", "Shor"]]}
+
+
+def _has_notes_master(data: bytes) -> bool:
+    return bool(
+        pptx.Presentation(io.BytesIO(data)).part.part_related_by(pptx.opc.constants.RELATIONSHIP_TYPE.NOTES_MASTER)
+    )
+
+
+def test_every_deck_made_here_has_a_notes_master_so_notes_can_be_added_later() -> None:
+    slides = [{"layout": "title", "title": "No notes in the spec"}]  # no slide notes at creation
+    built = build(slides)[2]
+    designed = build(slides, theme={"design": {"name": "Plain", "mode": "light", "accents": ["2563EB"]}})[2]
+    for data in (built, designed):
+        assert _has_notes_master(data)
+        rep, out = do_edit(data, [{"op": "set_notes", "slide": 1, "text": "Said later"}], fmt="pptx")
+        assert rep["operations"][0]["result"]["notes_page_created"] is True
+        assert prs_of(out).slides[0].notes_slide.notes_text_frame.text == "Said later"
+        # ... and they persist through a second, unrelated edit
+        _, again = do_edit(
+            out, [{"op": "add_slide", "after": 1, "spec": {"layout": "title", "title": "B"}}], fmt="pptx"
+        )
+        assert prs_of(again).slides[0].notes_slide.notes_text_frame.text == "Said later"
+
+
+def test_add_slide_accepts_a_table_block_like_doc_create() -> None:
+    src = build([{"layout": "title", "title": "Cover"}])[2]
+    spec = {"layout": "title_content", "title": "Algorithms", "body": [TABLE], "notes": "table notes"}
+    rep, out = do_edit(src, [{"op": "add_slide", "after": 1, "spec": spec}], fmt="pptx")
+    slide = prs_of(out).slides[1]
+    tables = [s for s in slide.shapes if s.has_table]
+    assert len(tables) == 1 and tables[0].table.cell(1, 0).text == "RSA"
+    assert slide.notes_slide.notes_text_frame.text == "table notes" and rep["verify"]["ok"]
+    # the same table block in doc_create gives the same table
+    made = build([spec])[1].slides[0]
+    assert [s.table.cell(2, 1).text for s in made.shapes if s.has_table] == ["Shor"]
