@@ -1315,8 +1315,8 @@ for (const phone of [false, true]) {
 				.locator('[aria-label^="Open file:"], [aria-label^="Apri il file:"]')
 				.first()
 				.click();
+			// A card opens the latest version, which is the user's edit.
 			const reopened = page.getByLabel(PANEL);
-			await reopened.getByRole("button", { name: /Next version|Versione successiva/ }).click();
 			await expect(reopened.getByText("v2 / 2")).toBeVisible();
 			await expect(reopened.locator(".katex-display")).toBeVisible({ timeout: 30_000 });
 			await openEditor(page);
