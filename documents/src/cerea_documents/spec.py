@@ -27,6 +27,8 @@ FONTS = (
     "Constantia", "Corbel", "Courier New", "Garamond", "Georgia", "Palatino Linotype", "Segoe UI", "Tahoma",
     "Times New Roman", "Trebuchet MS", "Verdana",
 )  # fmt: skip
+DESIGN_MOTIFS = ("circles", "corner", "dots", "stripe", "bar", "diagonal")
+DESIGN_BACKGROUNDS = ("solid", "gradient", "panel")
 SERIF = {"Book Antiqua", "Cambria", "Constantia", "Garamond", "Georgia", "Palatino Linotype", "Times New Roman"}
 MONO = {"Consolas", "Courier New"}
 COLOR_RE = r"^#?[0-9A-Fa-f]{6}$"
@@ -440,6 +442,46 @@ TOP: dict[str, dict[str, Any]] = {
         ["slides"],
     ),
 }
+DESIGN = {
+    "type": "object",
+    "description": (
+        "A designed look for the whole deck, built into the file's master (so slides added in PowerPoint match, "
+        "and charts and tables take its accents). Alternative to `template`. Choose it for the topic and the "
+        "audience, not a generic palette."
+    ),
+    "properties": {
+        "name": {"type": "string", "maxLength": 60},
+        "mode": {"enum": ["dark", "light"]},
+        "accents": {
+            "type": "array",
+            "items": _COLOR,
+            "minItems": 1,
+            "maxItems": 6,
+            "description": "missing ones are derived",
+        },
+        "fonts": {
+            "type": "object",
+            "description": "font names from the same list as body_font",
+            "properties": {"heading": {"type": "string", "maxLength": 40}, "body": {"type": "string", "maxLength": 40}},
+            "additionalProperties": False,
+        },
+        "background": {"enum": list(DESIGN_BACKGROUNDS), "description": "default gradient"},
+        "motifs": {
+            "type": "array",
+            "items": {"enum": list(DESIGN_MOTIFS)},
+            "maxItems": 6,
+            "description": "default stripe",
+        },
+        "palette": {
+            "type": "object",
+            "description": "optional overrides of the neutral colours",
+            "properties": {k: _COLOR for k in ("dark", "light", "dark2", "light2")},
+            "additionalProperties": False,
+        },
+    },
+    "required": ["accents"],
+    "additionalProperties": False,
+}
 TOP["pptx"] = {
     **TOP["pptx"],
     "properties": {
@@ -451,6 +493,11 @@ TOP["pptx"] = {
                 "slide_background": BACKGROUND,
                 "heading_bold": {"type": "boolean", "description": "default true"},
                 "slide_numbers": {"type": "boolean", "description": "not on slide 1"},
+                "design": DESIGN,
+                "save_template": {
+                    "type": "boolean",
+                    "description": "with `design`: also save the designed template as a file (only when asked for)",
+                },
             },
         },
     },
@@ -735,6 +782,13 @@ def validate_spec(fmt: str, spec: dict[str, Any], limits: Limits) -> dict[str, A
     if count[0] > limits.max_blocks:
         raise InvalidRequest(f"the spec has more than {limits.max_blocks} blocks and items", reason="too_large")
     theme = spec.get("theme") or {}
+    if "design" in theme and "template" in theme:
+        raise InvalidRequest(
+            "spec.theme: `design` (a look the service builds) and `template` (an uploaded file) are alternatives; give one",
+            reason="schema",
+        )
+    if theme.get("save_template") and "design" not in theme:
+        raise InvalidRequest("spec.theme.save_template needs spec.theme.design", reason="schema")
     if "template" in theme and fmt == "pdf":
         raise InvalidRequest(
             "spec.theme.template: a PDF cannot take styles from a template file; use docx for that", reason="schema"

@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Fancy decks in one call; the template only on request (C279, #572).** A "fancy" PowerPoint deck is now one `doc_create` call: the call carries the look as `theme.design` (dark or light, accent colours, fonts, background, motifs) and the document service builds the template and the deck on it together. The assistant no longer loads, retypes and debugs a helper script in the sandbox (the test run that prompted this took 27 tool calls and 13 sandbox runs), and the template is no longer offered as a download unless you ask for it (`theme.save_template`). The deck is the same real, editable template-based deck as before. A spec without `design` builds exactly as before; `design` and `template` cannot be combined. The PowerPoint skill is shorter and `make_template.py` is gone from its bundled files.
+
 ## v0.80.1 — 2026-12-09
 
 Pins: Cerea `0.80.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

@@ -1,7 +1,12 @@
 {
 	"convert": false,
 	"create": true,
-	"create_formats": ["docx", "xlsx", "pptx", "pdf"],
+	"create_formats": [
+		"docx",
+		"xlsx",
+		"pptx",
+		"pdf"
+	],
 	"create_from_template": true,
 	"create_schemas": {
 		"docx": {
@@ -66,7 +71,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -85,7 +92,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"caption": {
 							"maxLength": 500,
@@ -93,14 +104,26 @@
 						},
 						"categories": {
 							"items": {
-								"type": ["string", "number"]
+								"type": [
+									"string",
+									"number"
+								]
 							},
 							"maxItems": 5000,
 							"type": "array"
 						},
 						"chart_type": {
 							"description": "stacked = stacked columns; scatter takes points",
-							"enum": ["bar", "column", "stacked", "line", "area", "pie", "doughnut", "scatter"]
+							"enum": [
+								"bar",
+								"column",
+								"stacked",
+								"line",
+								"area",
+								"pie",
+								"doughnut",
+								"scatter"
+							]
 						},
 						"height_cm": {
 							"exclusiveMinimum": 0,
@@ -112,7 +135,10 @@
 						},
 						"render": {
 							"description": "native = editable in Office; image = a PNG",
-							"enum": ["native", "image"]
+							"enum": [
+								"native",
+								"image"
+							]
 						},
 						"series": {
 							"items": {
@@ -143,7 +169,9 @@
 										"type": "array"
 									}
 								},
-								"required": ["name"],
+								"required": [
+									"name"
+								],
 								"type": "object"
 							},
 							"maxItems": 20,
@@ -171,7 +199,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["type", "chart_type", "series"],
+					"required": [
+						"type",
+						"chart_type",
+						"series"
+					],
 					"type": "object"
 				},
 				"code": {
@@ -234,7 +266,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -264,7 +298,10 @@
 							"const": "code"
 						}
 					},
-					"required": ["type", "text"],
+					"required": [
+						"type",
+						"text"
+					],
 					"type": "object"
 				},
 				"equation": {
@@ -327,7 +364,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -354,7 +393,10 @@
 							"const": "equation"
 						}
 					},
-					"required": ["type", "latex"],
+					"required": [
+						"type",
+						"latex"
+					],
 					"type": "object"
 				},
 				"heading": {
@@ -417,7 +459,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -479,7 +523,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -493,7 +539,10 @@
 							"const": "heading"
 						}
 					},
-					"required": ["type", "level"],
+					"required": [
+						"type",
+						"level"
+					],
 					"type": "object"
 				},
 				"image": {
@@ -556,7 +605,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -575,7 +626,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"alt": {
 							"maxLength": 500,
@@ -603,7 +658,10 @@
 							"type": "number"
 						}
 					},
-					"required": ["type", "image"],
+					"required": [
+						"type",
+						"image"
+					],
 					"type": "object"
 				},
 				"list": {
@@ -666,7 +724,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -743,7 +803,9 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
@@ -768,7 +830,10 @@
 							"const": "list"
 						}
 					},
-					"required": ["type", "items"],
+					"required": [
+						"type",
+						"items"
+					],
 					"type": "object"
 				},
 				"page_break": {
@@ -831,7 +896,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -853,7 +920,9 @@
 							"const": "page_break"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"paragraph": {
@@ -916,7 +985,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -935,7 +1006,12 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right", "justify"]
+							"enum": [
+								"left",
+								"center",
+								"right",
+								"justify"
+							]
 						},
 						"runs": {
 							"description": "formatted text; use instead of text",
@@ -976,7 +1052,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -990,7 +1068,9 @@
 							"const": "paragraph"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"quote": {
@@ -1053,7 +1133,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -1114,7 +1196,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -1128,7 +1212,9 @@
 							"const": "quote"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"rule": {
@@ -1191,7 +1277,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -1213,7 +1301,9 @@
 							"const": "rule"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"table": {
@@ -1276,7 +1366,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -1296,7 +1388,11 @@
 					"properties": {
 						"align": {
 							"items": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"maxItems": 50,
 							"type": "array"
@@ -1316,7 +1412,11 @@
 										"additionalProperties": false,
 										"properties": {
 											"align": {
-												"enum": ["left", "center", "right"]
+												"enum": [
+													"left",
+													"center",
+													"right"
+												]
 											},
 											"bold": {
 												"type": "boolean"
@@ -1370,17 +1470,26 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
 												"type": "array"
 											},
 											"text": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
-										"required": ["text"],
+										"required": [
+											"text"
+										],
 										"type": "object"
 									}
 								]
@@ -1393,13 +1502,22 @@
 								"items": {
 									"anyOf": [
 										{
-											"type": ["string", "number", "boolean", "null"]
+											"type": [
+												"string",
+												"number",
+												"boolean",
+												"null"
+											]
 										},
 										{
 											"additionalProperties": false,
 											"properties": {
 												"align": {
-													"enum": ["left", "center", "right"]
+													"enum": [
+														"left",
+														"center",
+														"right"
+													]
 												},
 												"bold": {
 													"type": "boolean"
@@ -1453,17 +1571,26 @@
 																"type": "boolean"
 															}
 														},
-														"required": ["text"],
+														"required": [
+															"text"
+														],
 														"type": "object"
 													},
 													"maxItems": 2000,
 													"type": "array"
 												},
 												"text": {
-													"type": ["string", "number", "boolean", "null"]
+													"type": [
+														"string",
+														"number",
+														"boolean",
+														"null"
+													]
 												}
 											},
-											"required": ["text"],
+											"required": [
+												"text"
+											],
 											"type": "object"
 										}
 									]
@@ -1475,7 +1602,12 @@
 							"type": "array"
 						},
 						"style": {
-							"enum": ["banded", "grid", "minimal", "plain"]
+							"enum": [
+								"banded",
+								"grid",
+								"minimal",
+								"plain"
+							]
 						},
 						"type": {
 							"const": "table"
@@ -1489,7 +1621,10 @@
 							"type": "array"
 						}
 					},
-					"required": ["type", "rows"],
+					"required": [
+						"type",
+						"rows"
+					],
 					"type": "object"
 				},
 				"toc": {
@@ -1552,7 +1687,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -1583,7 +1720,9 @@
 							"const": "toc"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				}
 			},
@@ -1601,7 +1740,11 @@
 						"additionalProperties": false,
 						"properties": {
 							"align": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"text": {
 								"description": "{page} and {pages} become the page fields",
@@ -1609,14 +1752,20 @@
 								"type": "string"
 							}
 						},
-						"required": ["text"],
+						"required": [
+							"text"
+						],
 						"type": "object"
 					},
 					"header": {
 						"additionalProperties": false,
 						"properties": {
 							"align": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"text": {
 								"description": "{page} and {pages} become the page fields",
@@ -1624,7 +1773,9 @@
 								"type": "string"
 							}
 						},
-						"required": ["text"],
+						"required": [
+							"text"
+						],
 						"type": "object"
 					},
 					"language": {
@@ -1677,10 +1828,19 @@
 								"description": "one number for all sides, or {top, bottom, left, right}"
 							},
 							"orientation": {
-								"enum": ["portrait", "landscape"]
+								"enum": [
+									"portrait",
+									"landscape"
+								]
 							},
 							"size": {
-								"enum": ["A4", "A3", "A5", "Letter", "Legal"]
+								"enum": [
+									"A4",
+									"A3",
+									"A5",
+									"Letter",
+									"Legal"
+								]
 							}
 						},
 						"required": [],
@@ -1845,7 +2005,12 @@
 								"type": "number"
 							},
 							"table_style": {
-								"enum": ["banded", "grid", "minimal", "plain"]
+								"enum": [
+									"banded",
+									"grid",
+									"minimal",
+									"plain"
+								]
 							},
 							"template": {
 								"maxLength": 300,
@@ -1925,7 +2090,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -1944,7 +2111,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"caption": {
 							"maxLength": 500,
@@ -1952,14 +2123,26 @@
 						},
 						"categories": {
 							"items": {
-								"type": ["string", "number"]
+								"type": [
+									"string",
+									"number"
+								]
 							},
 							"maxItems": 5000,
 							"type": "array"
 						},
 						"chart_type": {
 							"description": "stacked = stacked columns; scatter takes points",
-							"enum": ["bar", "column", "stacked", "line", "area", "pie", "doughnut", "scatter"]
+							"enum": [
+								"bar",
+								"column",
+								"stacked",
+								"line",
+								"area",
+								"pie",
+								"doughnut",
+								"scatter"
+							]
 						},
 						"height_cm": {
 							"exclusiveMinimum": 0,
@@ -1971,7 +2154,10 @@
 						},
 						"render": {
 							"description": "native = editable in Office; image = a PNG",
-							"enum": ["native", "image"]
+							"enum": [
+								"native",
+								"image"
+							]
 						},
 						"series": {
 							"items": {
@@ -2002,7 +2188,9 @@
 										"type": "array"
 									}
 								},
-								"required": ["name"],
+								"required": [
+									"name"
+								],
 								"type": "object"
 							},
 							"maxItems": 20,
@@ -2030,7 +2218,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["type", "chart_type", "series"],
+					"required": [
+						"type",
+						"chart_type",
+						"series"
+					],
 					"type": "object"
 				},
 				"code": {
@@ -2093,7 +2285,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2123,7 +2317,10 @@
 							"const": "code"
 						}
 					},
-					"required": ["type", "text"],
+					"required": [
+						"type",
+						"text"
+					],
 					"type": "object"
 				},
 				"equation": {
@@ -2186,7 +2383,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2213,7 +2412,10 @@
 							"const": "equation"
 						}
 					},
-					"required": ["type", "latex"],
+					"required": [
+						"type",
+						"latex"
+					],
 					"type": "object"
 				},
 				"heading": {
@@ -2276,7 +2478,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2338,7 +2542,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -2352,7 +2558,10 @@
 							"const": "heading"
 						}
 					},
-					"required": ["type", "level"],
+					"required": [
+						"type",
+						"level"
+					],
 					"type": "object"
 				},
 				"image": {
@@ -2415,7 +2624,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2434,7 +2645,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"alt": {
 							"maxLength": 500,
@@ -2462,7 +2677,10 @@
 							"type": "number"
 						}
 					},
-					"required": ["type", "image"],
+					"required": [
+						"type",
+						"image"
+					],
 					"type": "object"
 				},
 				"list": {
@@ -2525,7 +2743,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2602,7 +2822,9 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
@@ -2627,7 +2849,10 @@
 							"const": "list"
 						}
 					},
-					"required": ["type", "items"],
+					"required": [
+						"type",
+						"items"
+					],
 					"type": "object"
 				},
 				"page_break": {
@@ -2690,7 +2915,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2712,7 +2939,9 @@
 							"const": "page_break"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"paragraph": {
@@ -2775,7 +3004,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2794,7 +3025,12 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right", "justify"]
+							"enum": [
+								"left",
+								"center",
+								"right",
+								"justify"
+							]
 						},
 						"runs": {
 							"description": "formatted text; use instead of text",
@@ -2835,7 +3071,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -2849,7 +3087,9 @@
 							"const": "paragraph"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"quote": {
@@ -2912,7 +3152,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -2973,7 +3215,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -2987,7 +3231,9 @@
 							"const": "quote"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"rule": {
@@ -3050,7 +3296,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -3072,7 +3320,9 @@
 							"const": "rule"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"table": {
@@ -3135,7 +3385,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -3155,7 +3407,11 @@
 					"properties": {
 						"align": {
 							"items": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"maxItems": 50,
 							"type": "array"
@@ -3175,7 +3431,11 @@
 										"additionalProperties": false,
 										"properties": {
 											"align": {
-												"enum": ["left", "center", "right"]
+												"enum": [
+													"left",
+													"center",
+													"right"
+												]
 											},
 											"bold": {
 												"type": "boolean"
@@ -3229,17 +3489,26 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
 												"type": "array"
 											},
 											"text": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
-										"required": ["text"],
+										"required": [
+											"text"
+										],
 										"type": "object"
 									}
 								]
@@ -3252,13 +3521,22 @@
 								"items": {
 									"anyOf": [
 										{
-											"type": ["string", "number", "boolean", "null"]
+											"type": [
+												"string",
+												"number",
+												"boolean",
+												"null"
+											]
 										},
 										{
 											"additionalProperties": false,
 											"properties": {
 												"align": {
-													"enum": ["left", "center", "right"]
+													"enum": [
+														"left",
+														"center",
+														"right"
+													]
 												},
 												"bold": {
 													"type": "boolean"
@@ -3312,17 +3590,26 @@
 																"type": "boolean"
 															}
 														},
-														"required": ["text"],
+														"required": [
+															"text"
+														],
 														"type": "object"
 													},
 													"maxItems": 2000,
 													"type": "array"
 												},
 												"text": {
-													"type": ["string", "number", "boolean", "null"]
+													"type": [
+														"string",
+														"number",
+														"boolean",
+														"null"
+													]
 												}
 											},
-											"required": ["text"],
+											"required": [
+												"text"
+											],
 											"type": "object"
 										}
 									]
@@ -3334,7 +3621,12 @@
 							"type": "array"
 						},
 						"style": {
-							"enum": ["banded", "grid", "minimal", "plain"]
+							"enum": [
+								"banded",
+								"grid",
+								"minimal",
+								"plain"
+							]
 						},
 						"type": {
 							"const": "table"
@@ -3348,7 +3640,10 @@
 							"type": "array"
 						}
 					},
-					"required": ["type", "rows"],
+					"required": [
+						"type",
+						"rows"
+					],
 					"type": "object"
 				},
 				"toc": {
@@ -3411,7 +3706,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -3442,7 +3739,9 @@
 							"const": "toc"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				}
 			},
@@ -3460,7 +3759,11 @@
 						"additionalProperties": false,
 						"properties": {
 							"align": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"text": {
 								"description": "{page} and {pages} become the page fields",
@@ -3468,14 +3771,20 @@
 								"type": "string"
 							}
 						},
-						"required": ["text"],
+						"required": [
+							"text"
+						],
 						"type": "object"
 					},
 					"header": {
 						"additionalProperties": false,
 						"properties": {
 							"align": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"text": {
 								"description": "{page} and {pages} become the page fields",
@@ -3483,7 +3792,9 @@
 								"type": "string"
 							}
 						},
-						"required": ["text"],
+						"required": [
+							"text"
+						],
 						"type": "object"
 					},
 					"language": {
@@ -3536,10 +3847,19 @@
 								"description": "one number for all sides, or {top, bottom, left, right}"
 							},
 							"orientation": {
-								"enum": ["portrait", "landscape"]
+								"enum": [
+									"portrait",
+									"landscape"
+								]
 							},
 							"size": {
-								"enum": ["A4", "A3", "A5", "Letter", "Legal"]
+								"enum": [
+									"A4",
+									"A3",
+									"A5",
+									"Letter",
+									"Legal"
+								]
 							}
 						},
 						"required": [],
@@ -3704,7 +4024,12 @@
 								"type": "number"
 							},
 							"table_style": {
-								"enum": ["banded", "grid", "minimal", "plain"]
+								"enum": [
+									"banded",
+									"grid",
+									"minimal",
+									"plain"
+								]
 							},
 							"template": {
 								"maxLength": 300,
@@ -3784,7 +4109,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -3803,7 +4130,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"caption": {
 							"maxLength": 500,
@@ -3811,14 +4142,26 @@
 						},
 						"categories": {
 							"items": {
-								"type": ["string", "number"]
+								"type": [
+									"string",
+									"number"
+								]
 							},
 							"maxItems": 5000,
 							"type": "array"
 						},
 						"chart_type": {
 							"description": "stacked = stacked columns; scatter takes points",
-							"enum": ["bar", "column", "stacked", "line", "area", "pie", "doughnut", "scatter"]
+							"enum": [
+								"bar",
+								"column",
+								"stacked",
+								"line",
+								"area",
+								"pie",
+								"doughnut",
+								"scatter"
+							]
 						},
 						"height_cm": {
 							"exclusiveMinimum": 0,
@@ -3830,7 +4173,10 @@
 						},
 						"render": {
 							"description": "native = editable in Office; image = a PNG",
-							"enum": ["native", "image"]
+							"enum": [
+								"native",
+								"image"
+							]
 						},
 						"series": {
 							"items": {
@@ -3861,7 +4207,9 @@
 										"type": "array"
 									}
 								},
-								"required": ["name"],
+								"required": [
+									"name"
+								],
 								"type": "object"
 							},
 							"maxItems": 20,
@@ -3889,7 +4237,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["type", "chart_type", "series"],
+					"required": [
+						"type",
+						"chart_type",
+						"series"
+					],
 					"type": "object"
 				},
 				"code": {
@@ -3952,7 +4304,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -3982,7 +4336,10 @@
 							"const": "code"
 						}
 					},
-					"required": ["type", "text"],
+					"required": [
+						"type",
+						"text"
+					],
 					"type": "object"
 				},
 				"image": {
@@ -4045,7 +4402,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -4064,7 +4423,11 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right"]
+							"enum": [
+								"left",
+								"center",
+								"right"
+							]
 						},
 						"alt": {
 							"maxLength": 500,
@@ -4092,7 +4455,10 @@
 							"type": "number"
 						}
 					},
-					"required": ["type", "image"],
+					"required": [
+						"type",
+						"image"
+					],
 					"type": "object"
 				},
 				"list": {
@@ -4155,7 +4521,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -4232,7 +4600,9 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
@@ -4257,7 +4627,10 @@
 							"const": "list"
 						}
 					},
-					"required": ["type", "items"],
+					"required": [
+						"type",
+						"items"
+					],
 					"type": "object"
 				},
 				"paragraph": {
@@ -4320,7 +4693,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -4339,7 +4714,12 @@
 					"additionalProperties": false,
 					"properties": {
 						"align": {
-							"enum": ["left", "center", "right", "justify"]
+							"enum": [
+								"left",
+								"center",
+								"right",
+								"justify"
+							]
 						},
 						"runs": {
 							"description": "formatted text; use instead of text",
@@ -4380,7 +4760,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -4394,7 +4776,9 @@
 							"const": "paragraph"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"quote": {
@@ -4457,7 +4841,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -4518,7 +4904,9 @@
 										"type": "boolean"
 									}
 								},
-								"required": ["text"],
+								"required": [
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 2000,
@@ -4532,7 +4920,9 @@
 							"const": "quote"
 						}
 					},
-					"required": ["type"],
+					"required": [
+						"type"
+					],
 					"type": "object"
 				},
 				"table": {
@@ -4595,7 +4985,9 @@
 														"type": "boolean"
 													}
 												},
-												"required": ["text"],
+												"required": [
+													"text"
+												],
 												"type": "object"
 											},
 											"maxItems": 2000,
@@ -4615,7 +5007,11 @@
 					"properties": {
 						"align": {
 							"items": {
-								"enum": ["left", "center", "right"]
+								"enum": [
+									"left",
+									"center",
+									"right"
+								]
 							},
 							"maxItems": 50,
 							"type": "array"
@@ -4635,7 +5031,11 @@
 										"additionalProperties": false,
 										"properties": {
 											"align": {
-												"enum": ["left", "center", "right"]
+												"enum": [
+													"left",
+													"center",
+													"right"
+												]
 											},
 											"bold": {
 												"type": "boolean"
@@ -4689,17 +5089,26 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
 												"type": "array"
 											},
 											"text": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
-										"required": ["text"],
+										"required": [
+											"text"
+										],
 										"type": "object"
 									}
 								]
@@ -4712,13 +5121,22 @@
 								"items": {
 									"anyOf": [
 										{
-											"type": ["string", "number", "boolean", "null"]
+											"type": [
+												"string",
+												"number",
+												"boolean",
+												"null"
+											]
 										},
 										{
 											"additionalProperties": false,
 											"properties": {
 												"align": {
-													"enum": ["left", "center", "right"]
+													"enum": [
+														"left",
+														"center",
+														"right"
+													]
 												},
 												"bold": {
 													"type": "boolean"
@@ -4772,17 +5190,26 @@
 																"type": "boolean"
 															}
 														},
-														"required": ["text"],
+														"required": [
+															"text"
+														],
 														"type": "object"
 													},
 													"maxItems": 2000,
 													"type": "array"
 												},
 												"text": {
-													"type": ["string", "number", "boolean", "null"]
+													"type": [
+														"string",
+														"number",
+														"boolean",
+														"null"
+													]
 												}
 											},
-											"required": ["text"],
+											"required": [
+												"text"
+											],
 											"type": "object"
 										}
 									]
@@ -4794,7 +5221,12 @@
 							"type": "array"
 						},
 						"style": {
-							"enum": ["banded", "grid", "minimal", "plain"]
+							"enum": [
+								"banded",
+								"grid",
+								"minimal",
+								"plain"
+							]
 						},
 						"type": {
 							"const": "table"
@@ -4808,7 +5240,10 @@
 							"type": "array"
 						}
 					},
-					"required": ["type", "rows"],
+					"required": [
+						"type",
+						"rows"
+					],
 					"type": "object"
 				}
 			},
@@ -4820,7 +5255,10 @@
 						"type": "string"
 					},
 					"size": {
-						"enum": ["16:9", "4:3"]
+						"enum": [
+							"16:9",
+							"4:3"
+						]
 					},
 					"slides": {
 						"items": {
@@ -4918,6 +5356,102 @@
 								},
 								"type": "object"
 							},
+							"design": {
+								"additionalProperties": false,
+								"description": "A designed look for the whole deck, built into the file's master (so slides added in PowerPoint match, and charts and tables take its accents). Alternative to `template`. Choose it for the topic and the audience, not a generic palette.",
+								"properties": {
+									"accents": {
+										"description": "missing ones are derived",
+										"items": {
+											"description": "hex colour such as 1F3864",
+											"pattern": "^#?[0-9A-Fa-f]{6}$",
+											"type": "string"
+										},
+										"maxItems": 6,
+										"minItems": 1,
+										"type": "array"
+									},
+									"background": {
+										"description": "default gradient",
+										"enum": [
+											"solid",
+											"gradient",
+											"panel"
+										]
+									},
+									"fonts": {
+										"additionalProperties": false,
+										"description": "font names from the same list as body_font",
+										"properties": {
+											"body": {
+												"maxLength": 40,
+												"type": "string"
+											},
+											"heading": {
+												"maxLength": 40,
+												"type": "string"
+											}
+										},
+										"type": "object"
+									},
+									"mode": {
+										"enum": [
+											"dark",
+											"light"
+										]
+									},
+									"motifs": {
+										"description": "default stripe",
+										"items": {
+											"enum": [
+												"circles",
+												"corner",
+												"dots",
+												"stripe",
+												"bar",
+												"diagonal"
+											]
+										},
+										"maxItems": 6,
+										"type": "array"
+									},
+									"name": {
+										"maxLength": 60,
+										"type": "string"
+									},
+									"palette": {
+										"additionalProperties": false,
+										"description": "optional overrides of the neutral colours",
+										"properties": {
+											"dark": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"dark2": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"light": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"light2": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											}
+										},
+										"type": "object"
+									}
+								},
+								"required": [
+									"accents"
+								],
+								"type": "object"
+							},
 							"heading_bold": {
 								"description": "default true",
 								"type": "boolean"
@@ -4992,6 +5526,10 @@
 								"minimum": 0,
 								"type": "number"
 							},
+							"save_template": {
+								"description": "with `design`: also save the designed template as a file (only when asked for)",
+								"type": "boolean"
+							},
 							"slide_background": {
 								"anyOf": [
 									{
@@ -5003,7 +5541,9 @@
 												"type": "string"
 											}
 										},
-										"required": ["color"],
+										"required": [
+											"color"
+										],
 										"type": "object"
 									},
 									{
@@ -5026,7 +5566,9 @@
 												"type": "array"
 											}
 										},
-										"required": ["gradient"],
+										"required": [
+											"gradient"
+										],
 										"type": "object"
 									},
 									{
@@ -5040,7 +5582,9 @@
 												"type": "string"
 											}
 										},
-										"required": ["image"],
+										"required": [
+											"image"
+										],
 										"type": "object"
 									}
 								],
@@ -5051,7 +5595,12 @@
 								"type": "boolean"
 							},
 							"table_style": {
-								"enum": ["banded", "grid", "minimal", "plain"]
+								"enum": [
+									"banded",
+									"grid",
+									"minimal",
+									"plain"
+								]
 							},
 							"template": {
 								"maxLength": 300,
@@ -5065,7 +5614,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["slides"],
+				"required": [
+					"slides"
+				],
 				"type": "object"
 			},
 			"slide": {
@@ -5082,7 +5633,9 @@
 										"type": "string"
 									}
 								},
-								"required": ["color"],
+								"required": [
+									"color"
+								],
 								"type": "object"
 							},
 							{
@@ -5105,7 +5658,9 @@
 										"type": "array"
 									}
 								},
-								"required": ["gradient"],
+								"required": [
+									"gradient"
+								],
 								"type": "object"
 							},
 							{
@@ -5119,7 +5674,9 @@
 										"type": "string"
 									}
 								},
-								"required": ["image"],
+								"required": [
+									"image"
+								],
 								"type": "object"
 							}
 						],
@@ -5147,14 +5704,26 @@
 							"properties": {
 								"categories": {
 									"items": {
-										"type": ["string", "number"]
+										"type": [
+											"string",
+											"number"
+										]
 									},
 									"maxItems": 5000,
 									"type": "array"
 								},
 								"chart_type": {
 									"description": "stacked = stacked columns; scatter takes points",
-									"enum": ["bar", "column", "stacked", "line", "area", "pie", "doughnut", "scatter"]
+									"enum": [
+										"bar",
+										"column",
+										"stacked",
+										"line",
+										"area",
+										"pie",
+										"doughnut",
+										"scatter"
+									]
 								},
 								"height_cm": {
 									"exclusiveMinimum": 0,
@@ -5166,7 +5735,10 @@
 								},
 								"render": {
 									"description": "native = editable in Office; image = a PNG",
-									"enum": ["native", "image"]
+									"enum": [
+										"native",
+										"image"
+									]
 								},
 								"series": {
 									"items": {
@@ -5197,7 +5769,9 @@
 												"type": "array"
 											}
 										},
-										"required": ["name"],
+										"required": [
+											"name"
+										],
 										"type": "object"
 									},
 									"maxItems": 20,
@@ -5232,7 +5806,10 @@
 									"type": "string"
 								}
 							},
-							"required": ["chart_type", "series"],
+							"required": [
+								"chart_type",
+								"series"
+							],
 							"type": "object"
 						},
 						"maxItems": 10,
@@ -5274,7 +5851,9 @@
 									"type": "number"
 								}
 							},
-							"required": ["image"],
+							"required": [
+								"image"
+							],
 							"type": "object"
 						},
 						"maxItems": 20,
@@ -5295,7 +5874,11 @@
 							"additionalProperties": false,
 							"properties": {
 								"align": {
-									"enum": ["left", "center", "right"]
+									"enum": [
+										"left",
+										"center",
+										"right"
+									]
 								},
 								"color": {
 									"description": "hex colour such as 1F3864",
@@ -5320,11 +5903,22 @@
 									"type": "number"
 								},
 								"kind": {
-									"enum": ["rect", "rounded_rect", "ellipse", "line", "arrow", "chevron", "text"]
+									"enum": [
+										"rect",
+										"rounded_rect",
+										"ellipse",
+										"line",
+										"arrow",
+										"chevron",
+										"text"
+									]
 								},
 								"layer": {
 									"description": "default back: behind the title and body",
-									"enum": ["back", "front"]
+									"enum": [
+										"back",
+										"front"
+									]
 								},
 								"line": {
 									"additionalProperties": false,
@@ -5393,7 +5987,9 @@
 												"type": "boolean"
 											}
 										},
-										"required": ["text"],
+										"required": [
+											"text"
+										],
 										"type": "object"
 									},
 									"maxItems": 2000,
@@ -5409,7 +6005,11 @@
 									"type": "string"
 								},
 								"valign": {
-									"enum": ["top", "middle", "bottom"]
+									"enum": [
+										"top",
+										"middle",
+										"bottom"
+									]
 								},
 								"w_cm": {
 									"maximum": 100,
@@ -5429,7 +6029,13 @@
 									"type": "number"
 								}
 							},
-							"required": ["kind", "x_cm", "y_cm", "w_cm", "h_cm"],
+							"required": [
+								"kind",
+								"x_cm",
+								"y_cm",
+								"w_cm",
+								"h_cm"
+							],
 							"type": "object"
 						},
 						"maxItems": 40,
@@ -5624,7 +6230,12 @@
 								"type": "number"
 							},
 							"table_style": {
-								"enum": ["banded", "grid", "minimal", "plain"]
+								"enum": [
+									"banded",
+									"grid",
+									"minimal",
+									"plain"
+								]
 							},
 							"template": {
 								"maxLength": 300,
@@ -5638,7 +6249,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["sheets"],
+				"required": [
+					"sheets"
+				],
 				"type": "object"
 			},
 			"sheet": {
@@ -5653,7 +6266,12 @@
 							"additionalProperties": false,
 							"properties": {
 								"align": {
-									"enum": ["left", "center", "right", "justify"]
+									"enum": [
+										"left",
+										"center",
+										"right",
+										"justify"
+									]
 								},
 								"bold": {
 									"type": "boolean"
@@ -5694,13 +6312,20 @@
 								},
 								"value": {
 									"description": "a string starting with = is a formula",
-									"type": ["string", "number", "boolean", "null"]
+									"type": [
+										"string",
+										"number",
+										"boolean",
+										"null"
+									]
 								},
 								"wrap": {
 									"type": "boolean"
 								}
 							},
-							"required": ["ref"],
+							"required": [
+								"ref"
+							],
 							"type": "object"
 						},
 						"maxItems": 20000,
@@ -5716,7 +6341,16 @@
 								},
 								"chart_type": {
 									"description": "stacked = stacked columns; scatter takes points",
-									"enum": ["bar", "column", "stacked", "line", "area", "pie", "doughnut", "scatter"]
+									"enum": [
+										"bar",
+										"column",
+										"stacked",
+										"line",
+										"area",
+										"pie",
+										"doughnut",
+										"scatter"
+									]
 								},
 								"data_range": {
 									"description": "cells plotted: first column = categories (x for scatter), first row = series names",
@@ -5733,7 +6367,10 @@
 								},
 								"render": {
 									"description": "native = editable in Office; image = a PNG",
-									"enum": ["native", "image"]
+									"enum": [
+										"native",
+										"image"
+									]
 								},
 								"title": {
 									"maxLength": 500,
@@ -5753,7 +6390,11 @@
 									"type": "string"
 								}
 							},
-							"required": ["chart_type", "data_range", "anchor"],
+							"required": [
+								"chart_type",
+								"data_range",
+								"anchor"
+							],
 							"type": "object"
 						},
 						"maxItems": 20,
@@ -5806,7 +6447,10 @@
 									"type": "integer"
 								}
 							},
-							"required": ["image", "at"],
+							"required": [
+								"image",
+								"at"
+							],
 							"type": "object"
 						},
 						"maxItems": 20,
@@ -5831,13 +6475,22 @@
 							"items": {
 								"anyOf": [
 									{
-										"type": ["string", "number", "boolean", "null"]
+										"type": [
+											"string",
+											"number",
+											"boolean",
+											"null"
+										]
 									},
 									{
 										"additionalProperties": false,
 										"properties": {
 											"align": {
-												"enum": ["left", "center", "right"]
+												"enum": [
+													"left",
+													"center",
+													"right"
+												]
 											},
 											"bold": {
 												"type": "boolean"
@@ -5891,17 +6544,26 @@
 															"type": "boolean"
 														}
 													},
-													"required": ["text"],
+													"required": [
+														"text"
+													],
 													"type": "object"
 												},
 												"maxItems": 2000,
 												"type": "array"
 											},
 											"text": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
-										"required": ["text"],
+										"required": [
+											"text"
+										],
 										"type": "object"
 									}
 								]
@@ -5929,14 +6591,19 @@
 									"type": "string"
 								}
 							},
-							"required": ["name", "range"],
+							"required": [
+								"name",
+								"range"
+							],
 							"type": "object"
 						},
 						"maxItems": 50,
 						"type": "array"
 					}
 				},
-				"required": ["name"],
+				"required": [
+					"name"
+				],
 				"type": "object"
 			}
 		}
@@ -5944,7 +6611,9 @@
 	"engine": "cerea-documents/0.1.0",
 	"formats": {
 		"docx": {
-			"deferred_operations": ["insert_chart"],
+			"deferred_operations": [
+				"insert_chart"
+			],
 			"operation_schemas": {
 				"accept_tracked_changes": {
 					"additionalProperties": false,
@@ -5958,7 +6627,9 @@
 							"type": "string"
 						}
 					},
-					"required": ["op"],
+					"required": [
+						"op"
+					],
 					"type": "object"
 				},
 				"add_comment": {
@@ -5993,7 +6664,10 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "text"],
+					"required": [
+						"op",
+						"text"
+					],
 					"type": "object"
 				},
 				"add_table_row": {
@@ -6012,12 +6686,20 @@
 						},
 						"values": {
 							"items": {
-								"type": ["string", "number", "null"]
+								"type": [
+									"string",
+									"number",
+									"null"
+								]
 							},
 							"type": "array"
 						}
 					},
-					"required": ["op", "table", "values"],
+					"required": [
+						"op",
+						"table",
+						"values"
+					],
 					"type": "object"
 				},
 				"delete_paragraph": {
@@ -6031,7 +6713,10 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "paragraph"],
+					"required": [
+						"op",
+						"paragraph"
+					],
 					"type": "object"
 				},
 				"fill_placeholders": {
@@ -6050,13 +6735,21 @@
 						},
 						"values": {
 							"additionalProperties": {
-								"type": ["string", "number", "boolean", "null"]
+								"type": [
+									"string",
+									"number",
+									"boolean",
+									"null"
+								]
 							},
 							"minProperties": 1,
 							"type": "object"
 						}
 					},
-					"required": ["op", "values"],
+					"required": [
+						"op",
+						"values"
+					],
 					"type": "object"
 				},
 				"insert_image_after": {
@@ -6089,7 +6782,11 @@
 							"type": "number"
 						}
 					},
-					"required": ["op", "anchor", "image"],
+					"required": [
+						"op",
+						"anchor",
+						"image"
+					],
 					"type": "object"
 				},
 				"insert_paragraph_after": {
@@ -6109,7 +6806,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "anchor", "text"],
+					"required": [
+						"op",
+						"anchor",
+						"text"
+					],
 					"type": "object"
 				},
 				"reject_tracked_changes": {
@@ -6124,14 +6825,19 @@
 							"type": "string"
 						}
 					},
-					"required": ["op"],
+					"required": [
+						"op"
+					],
 					"type": "object"
 				},
 				"replace_image": {
 					"additionalProperties": false,
 					"properties": {
 						"fit": {
-							"enum": ["cover", "stretch"]
+							"enum": [
+								"cover",
+								"stretch"
+							]
 						},
 						"image": {
 							"type": "string"
@@ -6144,7 +6850,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "image_id", "image"],
+					"required": [
+						"op",
+						"image_id",
+						"image"
+					],
 					"type": "object"
 				},
 				"replace_text": {
@@ -6169,7 +6879,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "find", "replace"],
+					"required": [
+						"op",
+						"find",
+						"replace"
+					],
 					"type": "object"
 				},
 				"set_paragraph_text": {
@@ -6186,7 +6900,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "paragraph", "text"],
+					"required": [
+						"op",
+						"paragraph",
+						"text"
+					],
 					"type": "object"
 				},
 				"set_table_cell": {
@@ -6211,7 +6929,13 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "table", "row", "col", "text"],
+					"required": [
+						"op",
+						"table",
+						"row",
+						"col",
+						"text"
+					],
 					"type": "object"
 				}
 			},
@@ -6278,7 +7002,10 @@
 							"type": "object"
 						}
 					},
-					"required": ["op", "values"],
+					"required": [
+						"op",
+						"values"
+					],
 					"type": "object"
 				},
 				"place_text": {
@@ -6333,7 +7060,10 @@
 										"type": "number"
 									}
 								},
-								"required": ["page", "text"],
+								"required": [
+									"page",
+									"text"
+								],
 								"type": "object"
 							},
 							"maxItems": 300,
@@ -6344,17 +7074,26 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "items"],
+					"required": [
+						"op",
+						"items"
+					],
 					"type": "object"
 				}
 			},
-			"operations": ["fill_form", "place_text"],
+			"operations": [
+				"fill_form",
+				"place_text"
+			],
 			"outline": true,
 			"read": false,
 			"track_changes": false
 		},
 		"pptx": {
-			"deferred_operations": ["insert_chart", "insert_image into a picture placeholder"],
+			"deferred_operations": [
+				"insert_chart",
+				"insert_image into a picture placeholder"
+			],
 			"operation_schemas": {
 				"add_slide": {
 					"additionalProperties": false,
@@ -6372,7 +7111,11 @@
 							"type": "object"
 						}
 					},
-					"required": ["op", "after", "spec"],
+					"required": [
+						"op",
+						"after",
+						"spec"
+					],
 					"type": "object"
 				},
 				"delete_slide": {
@@ -6386,7 +7129,10 @@
 							"type": "integer"
 						}
 					},
-					"required": ["op", "slide"],
+					"required": [
+						"op",
+						"slide"
+					],
 					"type": "object"
 				},
 				"duplicate_slide": {
@@ -6400,7 +7146,10 @@
 							"type": "integer"
 						}
 					},
-					"required": ["op", "slide"],
+					"required": [
+						"op",
+						"slide"
+					],
 					"type": "object"
 				},
 				"insert_image": {
@@ -6448,7 +7197,11 @@
 							"type": "integer"
 						}
 					},
-					"required": ["op", "slide", "image"],
+					"required": [
+						"op",
+						"slide",
+						"image"
+					],
 					"type": "object"
 				},
 				"reorder_slides": {
@@ -6466,14 +7219,20 @@
 							"type": "array"
 						}
 					},
-					"required": ["op", "order"],
+					"required": [
+						"op",
+						"order"
+					],
 					"type": "object"
 				},
 				"replace_image": {
 					"additionalProperties": false,
 					"properties": {
 						"fit": {
-							"enum": ["cover", "stretch"]
+							"enum": [
+								"cover",
+								"stretch"
+							]
 						},
 						"image": {
 							"type": "string"
@@ -6490,7 +7249,12 @@
 							"type": "integer"
 						}
 					},
-					"required": ["op", "slide", "shape", "image"],
+					"required": [
+						"op",
+						"slide",
+						"shape",
+						"image"
+					],
 					"type": "object"
 				},
 				"replace_slide": {
@@ -6508,7 +7272,11 @@
 							"type": "object"
 						}
 					},
-					"required": ["op", "slide", "spec"],
+					"required": [
+						"op",
+						"slide",
+						"spec"
+					],
 					"type": "object"
 				},
 				"replace_text": {
@@ -6539,7 +7307,11 @@
 							"type": "array"
 						}
 					},
-					"required": ["op", "find", "replace"],
+					"required": [
+						"op",
+						"find",
+						"replace"
+					],
 					"type": "object"
 				},
 				"set_notes": {
@@ -6566,7 +7338,11 @@
 							]
 						}
 					},
-					"required": ["op", "slide", "text"],
+					"required": [
+						"op",
+						"slide",
+						"text"
+					],
 					"type": "object"
 				},
 				"set_placeholder_text": {
@@ -6605,7 +7381,12 @@
 							]
 						}
 					},
-					"required": ["op", "slide", "placeholder", "text"],
+					"required": [
+						"op",
+						"slide",
+						"placeholder",
+						"text"
+					],
 					"type": "object"
 				},
 				"update_shape": {
@@ -6644,7 +7425,11 @@
 							"type": "number"
 						}
 					},
-					"required": ["op", "slide", "shape"],
+					"required": [
+						"op",
+						"slide",
+						"shape"
+					],
 					"type": "object"
 				}
 			},
@@ -6666,7 +7451,11 @@
 			"track_changes": false
 		},
 		"xlsx": {
-			"deferred_operations": ["insert_rows", "delete_rows", "insert_chart"],
+			"deferred_operations": [
+				"insert_rows",
+				"delete_rows",
+				"insert_chart"
+			],
 			"operation_schemas": {
 				"add_sheet": {
 					"additionalProperties": false,
@@ -6675,7 +7464,12 @@
 							"additionalProperties": {
 								"anyOf": [
 									{
-										"type": ["string", "number", "boolean", "null"]
+										"type": [
+											"string",
+											"number",
+											"boolean",
+											"null"
+										]
 									},
 									{
 										"additionalProperties": false,
@@ -6696,7 +7490,12 @@
 												"type": "string"
 											},
 											"value": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
 										"type": "object"
@@ -6718,7 +7517,10 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "name"],
+					"required": [
+						"op",
+						"name"
+					],
 					"type": "object"
 				},
 				"clear_cells": {
@@ -6740,7 +7542,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "sheet", "ranges"],
+					"required": [
+						"op",
+						"sheet",
+						"ranges"
+					],
 					"type": "object"
 				},
 				"insert_image": {
@@ -6774,7 +7580,12 @@
 							"type": "integer"
 						}
 					},
-					"required": ["op", "sheet", "cell", "image"],
+					"required": [
+						"op",
+						"sheet",
+						"cell",
+						"image"
+					],
 					"type": "object"
 				},
 				"set_cells": {
@@ -6784,7 +7595,12 @@
 							"additionalProperties": {
 								"anyOf": [
 									{
-										"type": ["string", "number", "boolean", "null"]
+										"type": [
+											"string",
+											"number",
+											"boolean",
+											"null"
+										]
 									},
 									{
 										"additionalProperties": false,
@@ -6805,7 +7621,12 @@
 												"type": "string"
 											},
 											"value": {
-												"type": ["string", "number", "boolean", "null"]
+												"type": [
+													"string",
+													"number",
+													"boolean",
+													"null"
+												]
 											}
 										},
 										"type": "object"
@@ -6827,20 +7648,38 @@
 							"type": "string"
 						}
 					},
-					"required": ["op", "sheet", "cells"],
+					"required": [
+						"op",
+						"sheet",
+						"cells"
+					],
 					"type": "object"
 				}
 			},
-			"operations": ["add_sheet", "clear_cells", "insert_image", "set_cells"],
+			"operations": [
+				"add_sheet",
+				"clear_cells",
+				"insert_image",
+				"set_cells"
+			],
 			"outline": true,
 			"read": true,
 			"track_changes": false
 		}
 	},
-	"image_types": ["png", "jpeg", "gif"],
+	"image_types": [
+		"png",
+		"jpeg",
+		"gif"
+	],
 	"limits": {},
 	"render": {
-		"formats": ["pdf"],
-		"image_types": ["png", "jpeg"]
+		"formats": [
+			"pdf"
+		],
+		"image_types": [
+			"png",
+			"jpeg"
+		]
 	}
 }

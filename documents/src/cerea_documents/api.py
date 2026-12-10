@@ -194,7 +194,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
             out_name = name or "document"
             if kind == "create":
                 out_name = _created_name(body.get("file_name"), body["format"])
-            return _edit_response(request, res.result, res.file, out_name)
+            result = res.result
+            if result.get("template_base64"):  # `theme.save_template`: the designed template, named after the deck
+                result = {**result, "template_file_name": out_name.rsplit(".", 1)[0] + "-template.pptx"}
+            return _edit_response(request, result, res.file, out_name)
         except DocumentError as exc:
             if exc.status >= 500:
                 log.error("request failed: %s", exc.message)

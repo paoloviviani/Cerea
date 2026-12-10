@@ -16,6 +16,7 @@ from .errors import InvalidDocument, InvalidRequest, PatchError, UnsafeDocument
 from .images_ref import ImageSet
 from .pkg import Pkg
 from .spec import validate_envelope, validate_spec
+from .template_design import TemplateError, make_template
 from .theme import resolve_theme
 from .verify import verify_created
 
@@ -135,6 +136,13 @@ def create(
     raw_images = embed_data_images(body, raw_images, limits)
     spec = validate_spec(fmt, body["spec"], limits)
     theme = resolve_theme(spec.get("theme"))
+    designed: dict[str, Any] | None = None
+    if (spec.get("theme") or {}).get("design") is not None:  # a look to build: the template is made here, in memory
+        try:
+            template, designed = make_template(spec["theme"]["design"])
+        except TemplateError as exc:
+            raise InvalidRequest(f"spec.theme.design: {exc}", reason="schema") from exc
+        theme.template = f"{designed['theme']['heading_font']}-design.pptx"
     if theme.template is not None:
         if not template:
             raise InvalidRequest(
@@ -149,7 +157,7 @@ def create(
         try:
             data, extra = _build(fmt, spec, images, theme, template)
         except (KeyError, ValueError, AttributeError, TypeError, IndexError) as exc:
-            if template is None:
+            if template is None or designed:
                 raise  # a fault in the builder is an internal error, never blamed on the person's spec
             raise InvalidDocument(
                 f"the template could not be used ({type(exc).__name__}: {str(exc)[:160]}); "
@@ -164,9 +172,14 @@ def create(
         "engine": ENGINE,
         "outline": _outline_summary(fmt, data, limits, spec),
         "verify": verify,
-        "styled_from": "template" if theme.template else "built-in",
+        "styled_from": "design" if designed else "template" if theme.template else "built-in",
         **{k: v for k, v in extra.items() if v},
     }
+    if designed:
+        if designed["warnings"]:
+            report["notes"] = [*report.get("notes", []), *[f"design: {w}" for w in designed["warnings"]]]
+        if (spec.get("theme") or {}).get("save_template") and template:
+            report["template_base64"] = base64.b64encode(template).decode("ascii")
     report["charts"] = extra.get("charts", [])
     return report, data
 
