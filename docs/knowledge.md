@@ -10,6 +10,17 @@ indexes them, and the model is given the passages relevant to each question. A
 **project** groups chats that share standing instructions and
 knowledge.
 
+## How search works
+
+For each question Cerea runs two searches over the same passages and combines
+them. One compares **meaning**, so a question phrased differently from the
+document still finds it. The other matches the **words themselves**, so an
+exact string (a clause number, an invoice id, a name, a figure) is found even
+when it says nothing about meaning. Accents are ignored and Italian and English
+are matched the same way. The two rankings are merged, favouring passages both
+put near the top, and the best few go to the model. Who may read what does not
+change: only bases you can read are searched.
+
 ## Knowledge bases
 
 ![The Knowledge tab of the Resources page.](assets/screenshots/workspace-knowledge.webp)
@@ -281,6 +292,7 @@ group (by name).
 |                  |                                                                                                                                                                                               |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Switch           | `CHAT_KNOWLEDGE_ENABLED`: on unless set to `false`; `false` hides the Knowledge tab and the project and composer affordances                                                                  |
+| Hybrid search    | `CHAT_KNOWLEDGE_HYBRID`: on unless set to `false`; `false` searches by meaning alone and does not create the keyword index                                                                    |
 | Passage store    | PostgreSQL with pgvector, as `CHAT_PG_URL`. the deploy kit creates this database on the stack's Postgres. Use **pgvector 0.8.2 or later** (0.8.2 fixed CVE-2026-3172 in parallel HNSW builds) |
 | Embeddings       | an embedding model in the gateway's catalogue (`POST /v1/embeddings`), the default is chosen on the Knowledge screen by an administrator; each base can use another the user chooses          |
 | Document reading | the gateway's extraction endpoint (`POST /v1/ocr`). The stack's own extractor runs locally, so documents do not leave the deployment unless an operator configures an external OCR model      |

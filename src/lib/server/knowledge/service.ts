@@ -22,6 +22,7 @@ import { isMrlModel, tooWideMessage, truncateRenormalise } from "./mrl";
 import { fromUuid } from "./db";
 import { deleteDerived } from "./deleteDerived";
 import { embed } from "./embed";
+import { candidateCount, fuseRanked, hybridEnabled, lexicalQuery, type Match } from "./hybrid";
 import { detectPreset, passagePrefixChanged, prefixFor } from "$lib/embeddingPrefix";
 import { memoryBaseOwner, memoryBaseOwners, type MemoryBaseOwner } from "./memoryBases";
 import {
@@ -1756,10 +1757,16 @@ export async function search(
 		document_id: string;
 		chunk_id: string;
 		ordinal: number;
+		/**
+		 * With hybrid search on, the Reciprocal Rank Fusion score (rank-based,
+		 * comparable across bases, about 0.008 to 0.033); off, the cosine similarity.
+		 */
 		score: number;
 		text: string;
 		title: string | null;
 		source_ref: string | null;
+		/** Which list found it (hybrid search only): the vectors, the keywords, or both. */
+		match?: Match;
 	}[];
 }> {
 	const base = await reachableStore(storeId, caller);
@@ -1768,13 +1775,19 @@ export async function search(
 		return { search_query: body.query, data: [] };
 	}
 	const limit = body.max_num_results ?? 8;
+	// With hybrid on, `min_score` is a floor on the vector list's cosine
+	// similarity; a keyword hit is a literal match and is not held to it.
 	const floor = body.min_score ?? 0;
+	const hybrid = hybridEnabled();
+	const keywords = hybrid ? lexicalQuery(body.query) : null;
+	const dims = base.dimensions;
+	const fetchLimit = hybrid ? candidateCount(limit) : Math.min(limit * 3 + 10, 200);
 	// The query embeds with the reader's token: the chat holds no other
 	// credential, and a search charged to whoever asks is visible in the
 	// ledger and cannot be a hidden cost on a shared base's owner.
+	let literal: string | null = null;
 	try {
 		const [vector] = await embedChunks(token, base, [body.query], "query");
-		const dims = base.dimensions;
 		// A provider that ignores `dimensions`, for a model that is not a known
 		// MRL one, answers at its native width, which is not the base's
 		// recorded one. Casting that to halfvec(dims) would die in Postgres
@@ -1785,91 +1798,158 @@ export async function search(
 				`This base's embedding width (${dims}) does not match what its model "${base.embeddingModel}" returns (${vector.length}). Re-embed the base (reindex it) or pick an embedding model that honours the requested width.`
 			);
 		}
-		const literal = `[${vector.map((v) => (Number.isFinite(v) ? v : 0)).join(",")}]`;
+		literal = `[${vector.map((v) => (Number.isFinite(v) ? v : 0)).join(",")}]`;
 		if (!INDEXED_DIMENSIONS.includes(dims as (typeof INDEXED_DIMENSIONS)[number])) {
 			throw new KnowledgeError(400, `This base's vectors are ${dims} wide; no index covers that.`);
 		}
-		const hits = await withClient(async (client) => {
-			const { ensureSchema } = await import("./db");
-			await ensureSchema();
-			// Over-fetch past the caller's limit: hits whose document row is
-			// gone are dropped below ("no row, no passage"), so asking for
-			// exactly `limit` would return short pages — or nothing — while
-			// orphans outrank live passages.
-			const fetchLimit = Math.min(limit * 3 + 10, 200);
-			const result = await client.query(
-				`SELECT c.id AS chunk_id, c.document_id AS document_id, c.ordinal, c.text,
-					1 - (c.embedding::halfvec(${dims}) <=> ($3::vector)::halfvec(${dims})) AS score
-				 FROM knowledge_chunks c
-				 WHERE c.store_id = $1 AND c.dimensions = $2
-				 ORDER BY c.embedding::halfvec(${dims}) <=> ($3::vector)::halfvec(${dims})
-				 LIMIT $4`,
-				[toUuid(base._id.toString()), dims, literal, fetchLimit]
-			);
-			return result.rows as {
-				chunk_id: string;
-				document_id: string;
-				ordinal: number;
-				text: string;
-				score: number;
-			}[];
-		});
-		const titles = await collections.knowledgeDocuments
-			.find({ _id: { $in: hits.map((h) => new ObjectId(fromUuid(h.document_id))) } })
-			.toArray();
-		// The store hands uuids back; the documents are keyed by their Mongo
-		// ids, which is the first 24 hex of that uuid.
-		const byId = new Map(titles.map((row) => [row._id.toString(), row]));
-		return {
-			search_query: body.query,
-			data: hits
-				.filter((hit) => hit.score >= floor)
-				.filter((hit) => byId.has(fromUuid(hit.document_id)))
-				.filter(
-					(hit) =>
-						!opts?.excludeSourceRefPrefix ||
-						!byId.get(fromUuid(hit.document_id))?.sourceRef?.startsWith(opts.excludeSourceRefPrefix)
-				)
-				.slice(0, limit)
-				.map((hit) => {
-					const documentId = fromUuid(hit.document_id);
-					const document = byId.get(documentId);
-					return {
-						document_id: documentId,
-						chunk_id: fromUuid(hit.chunk_id),
-						ordinal: hit.ordinal,
-						score: hit.score,
-						text: hit.text,
-						title: document?.title ?? null,
-						source_ref: document?.sourceRef ?? null,
-					};
-				}),
-		};
 	} catch (err) {
-		// A base built with another embedding model than the deployment's now
-		// uses may not be searchable at all (the old model can be gone, or
-		// answer at another width). Say what to do rather than the raw error.
-		if (err instanceof GatewayCallFailed) {
-			// A shared base's model the reader is not granted: say so, not the
-			// gateway's refusal. The query is never embedded with the owner's
-			// grant (no owner credential is held here), and the base is skipped.
-			const mine = await embeddingModelsFor(token);
-			if (mine && base.embeddingModel && !mine.includes(base.embeddingModel)) {
-				throw new KnowledgeError(409, unavailableModelMessage(base.embeddingModel));
-			}
+		const failure = await searchFailure(err, base, token);
+		// A base whose embedding model this reader cannot use (or that was built
+		// with an older one) still has its words: the reader may read the base, so
+		// the keyword list answers for it, and each hit says so (`match`).
+		if (keywords && failure instanceof KnowledgeError && failure.status === 409) {
+			logger.debug({ base: base._id.toString() }, "knowledge_search_keyword_only");
+		} else {
+			throw failure;
 		}
-		if (err instanceof GatewayCallFailed || (err instanceof KnowledgeError && err.status === 400)) {
-			const current = (await readConfig()).embeddingModel;
-			if (!base.embeddingChosen && current && base.embeddingModel !== current) {
-				throw new KnowledgeError(409, OLD_MODEL_MESSAGE);
-			}
-		}
-		if (err instanceof GatewayCallFailed) {
-			logger.warn({ err, base: base._id.toString() }, "knowledge_search_gateway_failed");
-			throw new KnowledgeError(502, "Search is unavailable right now. Try again.");
-		}
-		throw err;
 	}
+	const hits = await withClient(async (client) => {
+		const { ensureSchema } = await import("./db");
+		await ensureSchema();
+		const store = toUuid(base._id.toString());
+		type Row = { chunk_id: string; document_id: string; ordinal: number; text: string };
+		// Over-fetch past the caller's limit: hits whose document row is
+		// gone are dropped below ("no row, no passage"), so asking for
+		// exactly `limit` would return short pages — or nothing — while
+		// orphans outrank live passages.
+		const dense: (Row & { score: number })[] = literal
+			? (
+					await client.query(
+						`SELECT c.id AS chunk_id, c.document_id AS document_id, c.ordinal, c.text,
+							1 - (c.embedding::halfvec(${dims}) <=> ($3::vector)::halfvec(${dims})) AS score
+						 FROM knowledge_chunks c
+						 WHERE c.store_id = $1 AND c.dimensions = $2
+						 ORDER BY c.embedding::halfvec(${dims}) <=> ($3::vector)::halfvec(${dims})
+						 LIMIT $4`,
+						[store, dims, literal, fetchLimit]
+					)
+				).rows
+			: [];
+		// Same store, same reader (the base was reached as them above), same
+		// limit; the words are matched by the GIN index on `tsv`, ranked by cover
+		// density (how many of the terms, and how close together).
+		const lexical: Row[] = keywords
+			? (
+					await client.query(
+						`SELECT c.id AS chunk_id, c.document_id AS document_id, c.ordinal, c.text
+						 FROM knowledge_chunks c,
+							(SELECT websearch_to_tsquery('simple', knowledge_fold($2)) AS q) AS query
+						 WHERE c.store_id = $1 AND numnode(query.q) > 0 AND c.tsv @@ query.q
+						 ORDER BY ts_rank_cd(c.tsv, query.q, 1) DESC, c.id
+						 LIMIT $3`,
+						[store, keywords, fetchLimit]
+					)
+				).rows
+			: [];
+		return { dense, lexical };
+	});
+	const titles = await collections.knowledgeDocuments
+		.find({
+			_id: {
+				$in: [...new Set([...hits.dense, ...hits.lexical].map((h) => h.document_id))].map(
+					(id) => new ObjectId(fromUuid(id))
+				),
+			},
+		})
+		.toArray();
+	// The store hands uuids back; the documents are keyed by their Mongo
+	// ids, which is the first 24 hex of that uuid.
+	const byId = new Map(titles.map((row) => [row._id.toString(), row]));
+	const visible = (hit: { document_id: string }) => {
+		const document = byId.get(fromUuid(hit.document_id));
+		return (
+			document !== undefined &&
+			(!opts?.excludeSourceRefPrefix ||
+				!document.sourceRef?.startsWith(opts.excludeSourceRefPrefix))
+		);
+	};
+	// Orphans and filtered documents leave *before* fusion, so they cannot
+	// take a rank from a live passage.
+	const dense = hits.dense.filter((hit) => hit.score >= floor).filter(visible);
+	const lexical = hits.lexical.filter(visible);
+	const rows = new Map([...lexical, ...dense].map((hit) => [hit.chunk_id, hit]));
+	const denseScore = new Map(dense.map((hit) => [hit.chunk_id, hit.score]));
+	const ranked: { id: string; score: number; match?: Match }[] = hybrid
+		? fuseRanked(
+				dense.map((hit) => hit.chunk_id),
+				lexical.map((hit) => hit.chunk_id)
+			)
+		: dense.map((hit) => ({ id: hit.chunk_id, score: hit.score }));
+	if (hybrid) {
+		// Ids, ranks and scores only: never the question or the passages.
+		logger.debug(
+			{
+				base: base._id.toString(),
+				dense: dense.length,
+				keyword: lexical.length,
+				top: ranked.slice(0, limit).map((r) => ({
+					chunk: fromUuid(r.id),
+					score: Number(r.score.toFixed(5)),
+					match: r.match,
+					cosine:
+						denseScore.get(r.id) !== undefined ? Number(denseScore.get(r.id)?.toFixed(4)) : null,
+				})),
+			},
+			"knowledge_search_hybrid"
+		);
+	}
+	return {
+		search_query: body.query,
+		data: ranked.slice(0, limit).map((entry) => {
+			const hit = rows.get(entry.id) as NonNullable<ReturnType<typeof rows.get>>;
+			const documentId = fromUuid(hit.document_id);
+			const document = byId.get(documentId);
+			return {
+				document_id: documentId,
+				chunk_id: fromUuid(hit.chunk_id),
+				ordinal: hit.ordinal,
+				score: entry.score,
+				text: hit.text,
+				title: document?.title ?? null,
+				source_ref: document?.sourceRef ?? null,
+				...(entry.match ? { match: entry.match } : {}),
+			};
+		}),
+	};
+}
+
+/**
+ * What a failed query embedding means for the caller: the error to throw.
+ * A base built with another embedding model than the deployment's now
+ * uses may not be searchable at all (the old model can be gone, or
+ * answer at another width). Say what to do rather than the raw error.
+ */
+async function searchFailure(err: unknown, base: VectorStore, token: string): Promise<unknown> {
+	if (err instanceof GatewayCallFailed) {
+		// A shared base's model the reader is not granted: say so, not the
+		// gateway's refusal. The query is never embedded with the owner's
+		// grant (no owner credential is held here), and the base is skipped.
+		const mine = await embeddingModelsFor(token);
+		if (mine && base.embeddingModel && !mine.includes(base.embeddingModel)) {
+			return new KnowledgeError(409, unavailableModelMessage(base.embeddingModel));
+		}
+	}
+	if (err instanceof GatewayCallFailed || (err instanceof KnowledgeError && err.status === 400)) {
+		const current = (await readConfig()).embeddingModel;
+		if (!base.embeddingChosen && current && base.embeddingModel !== current) {
+			return new KnowledgeError(409, OLD_MODEL_MESSAGE);
+		}
+	}
+	if (err instanceof GatewayCallFailed) {
+		logger.warn({ err, base: base._id.toString() }, "knowledge_search_gateway_failed");
+		return new KnowledgeError(502, "Search is unavailable right now. Try again.");
+	}
+	return err;
 }
 
 /**
