@@ -551,6 +551,7 @@ services:
       CHAT_USAGE_ENABLED: ${CHAT_USAGE_ENABLED-true}
       CHAT_CONSOLE_ENABLED: ${CHAT_CONSOLE_ENABLED-true}
       CHAT_KNOWLEDGE_ENABLED: ${CHAT_KNOWLEDGE_ENABLED-true}
+      CHAT_KNOWLEDGE_HYBRID: ${CHAT_KNOWLEDGE_HYBRID:-}
       CHAT_MEMORY_ENABLED: ${CHAT_MEMORY_ENABLED-true}
       # The document reader for uploads and the knowledge base. Empty means
       # the chat resolves one on its own: this deployment's local extractor
