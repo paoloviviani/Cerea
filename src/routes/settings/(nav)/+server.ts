@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "$lib/utils/reasoningEfforts";
 import { collections } from "$lib/server/database";
 import { z } from "zod";
 import { locationSettingsFields } from "$lib/utils/location";
@@ -58,7 +59,7 @@ const settingsSchema = z.object({
 	multimodalOverrides: boundedRecord(z.boolean()),
 	toolsOverrides: boundedRecord(z.boolean()),
 	artifactsOverrides: boundedRecord(z.boolean()),
-	reasoningEffortOverrides: boundedRecord(z.enum(["low", "medium", "high"])),
+	reasoningEffortOverrides: boundedRecord(z.enum(REASONING_EFFORTS)),
 	reasoningOverrides: boundedRecord(z.boolean()),
 	streamingMode: z.enum(["raw", "smooth"]).optional(),
 	directPaste: z.boolean().default(false),

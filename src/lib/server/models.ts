@@ -7,6 +7,7 @@ import { imageLimitsSchema } from "./endpoints/images";
 
 import JSON5 from "json5";
 import { logger } from "$lib/server/logger";
+import { normaliseEfforts } from "$lib/utils/reasoningEfforts";
 import { preservesReasoningByDefault } from "$lib/server/reasoningPolicy";
 import { assertModelModeValid, isPystinoMode, sanitizeJSONEnv } from "$lib/server/modelMode";
 
@@ -92,6 +93,14 @@ const modelConfig = z.object({
 	// `preservesReasoning`, which defaults on and is derived, not opted into.
 	supportsReasoning: z.boolean().default(false),
 	/**
+	 * The thinking levels the model accepts, as the gateway catalogue declares
+	 * them (`reasoning_efforts`). Absent = unknown: the Effort menu keeps its
+	 * three usual levels and nothing is mapped. See `utils/reasoningEfforts.ts`.
+	 */
+	reasoningEfforts: z.array(z.string()).optional(),
+	/** The level the gateway applies to a request that names none, when the model has one. */
+	defaultReasoningEffort: z.string().optional(),
+	/**
 	 * Whether the model may be sent its own prior reasoning back. Derived from
 	 * the id (see reasoningPolicy.ts) when the config says nothing; an explicit
 	 * entry here wins, so a backend needing the opposite can say so per model.
@@ -173,6 +182,12 @@ const listSchema = z
 				input_modalities: z.array(z.string()).nullish(),
 				output_modalities: z.array(z.string()).nullish(),
 				supported_features: z.array(z.string()).nullish(),
+				// The thinking levels the model accepts and the one applied when a request
+				// names none (Pystino `reasoning_efforts`, `default_reasoning_effort`).
+				// Both null until an administrator sets them; Pystino 0.37.0 sends no
+				// `reasoning_efforts` at all.
+				reasoning_efforts: z.array(z.string()).nullish(),
+				default_reasoning_effort: z.string().nullish(),
 				// What a client's model picker should show. Distinct from `id`,
 				// which is what a request carries and what every stored reference
 				// (a conversation's model, a custom model's base) keys on, so this
@@ -346,6 +361,8 @@ const toModelConfig = (
 		multimodalAcceptedMimetypes: supportsImageInput ? ["image/*"] : undefined,
 		supportsTools,
 		supportsReasoning,
+		reasoningEfforts: normaliseEfforts(m.reasoning_efforts ?? undefined),
+		defaultReasoningEffort: m.default_reasoning_effort?.trim().toLowerCase() || undefined,
 		endpoints: [
 			{
 				type: "openai" as const,

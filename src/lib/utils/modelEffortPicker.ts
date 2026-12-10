@@ -76,6 +76,9 @@ export function shortList(
 /** "Default" for no explicit effort, else the level, capitalised. */
 export function effortLabel(effort: string | undefined | null): string {
 	if (!effort) return m["chat.effort.default"]();
+	// The words people use for the levels models added after low/medium/high.
+	if (effort === "off" || effort === "none") return m["chat.effort.off"]();
+	if (effort === "xhigh") return m["chat.effort.xhigh"]();
 	return effort.charAt(0).toUpperCase() + effort.slice(1);
 }
 

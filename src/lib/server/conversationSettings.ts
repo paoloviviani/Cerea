@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import { thinkTagPattern } from "$lib/utils/thinkTags";
 import type { Filter, UpdateResult } from "mongodb";
 import { collections } from "$lib/server/database";
@@ -9,7 +10,7 @@ import { isCustomModelId } from "$lib/utils/customModelId";
 export interface ConversationSettingsUpdate {
 	title?: string;
 	/** This conversation's thinking effort; null clears it back to the user default. */
-	reasoningEffort?: "low" | "medium" | "high" | null;
+	reasoningEffort?: Effort | null;
 	model?: string;
 	/**
 	 * Knowledge bases attached to the conversation, replacing the previous

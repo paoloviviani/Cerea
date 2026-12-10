@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "$lib/utils/reasoningEfforts";
 import { promptForRetry } from "$lib/utils/tree/promptForRetry";
 import { classifyGatewayError, quotaMessageForUser } from "$lib/server/gatewayErrors";
 import { usageEnabled } from "$lib/server/usage/enabled";
@@ -1128,7 +1129,7 @@ export async function PATCH({ request, locals, params }) {
 			model: z.string().optional(),
 			webSearch: z.boolean().optional(),
 			toolApprovalOverride: z.enum(["always-allow", "manual"]).optional(),
-			reasoningEffort: z.enum(["low", "medium", "high"]).nullable().optional(),
+			reasoningEffort: z.enum(REASONING_EFFORTS).nullable().optional(),
 		})
 		.parse(body);
 

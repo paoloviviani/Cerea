@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import { browser } from "$app/environment";
 import type { Message } from "$lib/types/Message";
 import type { PlanState } from "$lib/types/Plan";
@@ -18,7 +19,7 @@ export interface ConversationData {
 	webSearch?: boolean;
 	/** Chat-local override of the tool-approval policy (ADR 0075); absent means "inherit the setting". */
 	toolApprovalOverride?: "always-allow" | "manual";
-	reasoningEffort?: "low" | "medium" | "high";
+	reasoningEffort?: Effort;
 	/** Owning project, when created under one. */
 	projectId?: string;
 	/** That project's name, when the viewer can still read it; the way back to it. */

@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import type { ObjectId } from "mongodb";
 import type { Message } from "./Message";
 import type { PlanState } from "./Plan";
@@ -132,7 +133,7 @@ export interface Conversation extends Timestamps {
 	toolApprovalOverride?: "always-allow" | "manual";
 	/** Thinking effort chosen for this conversation; unset means the user's
 	 * per-model default (`settings.reasoningEffortOverrides`), then the model's. */
-	reasoningEffort?: "low" | "medium" | "high";
+	reasoningEffort?: Effort;
 
 	/**
 	 * Written by the `update_plan` builtin tool with its own targeted `$set`, so

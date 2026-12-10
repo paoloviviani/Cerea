@@ -209,6 +209,18 @@ model takes, plus **Default** (the model's own). The pill itself shows only
 the model name; the current effort is shown on the **Effort** row. Effort is per chat. A
 preset that pins its own effort shows it read-only.
 
+Which levels a model takes is declared by the administrator on the model's page in
+the gateway console (**Reasoning efforts the model accepts**), because servers such as
+vLLM do not say. The menu then lists exactly those, with **Off** and **Extra high**
+where the model has them. A model with nothing declared offers **Low**, **Medium** and
+**High**. A level you chose earlier that the model does not take (you switched model,
+or the list changed) is shown, and sent, as the nearest level it does take: Medium
+becomes High (or Low when High is not there), Extra high becomes High, and Off is only
+sent to a model that has it. If a model still turns a level down, the turn ends with a
+card that says so and lists what the model takes; **Change thinking level** switches
+the chat to one of them and tries again, and the menu stops offering the rest for the
+browser session.
+
 The models themselves are managed in the **Resources** page's **Models** tab.
 There, **Set as default** decides what a _new_ chat starts on: an open
 chat keeps its own model. The list is the gateway's, and the switches
