@@ -23,6 +23,7 @@ import {
 	storeAssistantDeliverable as storeDeliverable,
 } from "$lib/server/documents/live/liveDocument";
 import { logger } from "$lib/server/logger";
+import { lenientArg, undecodableMessage } from "./documentArgs";
 import {
 	MessageCodeExecutionUpdateType,
 	MessageUpdateType,
@@ -532,7 +533,8 @@ async function loadImages(ctx: BuiltinToolContext, references: unknown): Promise
 		return { ok: false, error: "There is no conversation to take the files from." };
 	const branch = await branchOfCall(ctx);
 	const images: Array<{ name: string; bytes: Buffer }> = [];
-	for (const reference of Array.isArray(references) ? references : []) {
+	const list = lenientArg("doc_tool", "images", references, "array");
+	for (const reference of list.ok ? (list.value as unknown[]) : []) {
 		if (typeof reference !== "string" || !reference.trim()) continue;
 		const image = await findConversationFile(conversationId, reference, {
 			prefer: "output",
@@ -789,9 +791,16 @@ export function createDocumentBuiltins(
 			async execute(args, ctx) {
 				const limit = countCall();
 				if (limit) return { error: limit };
-				if (!Array.isArray(args.targets) || args.targets.length === 0) {
+				const targetsArg = lenientArg("doc_read", "targets", args.targets, "array");
+				if (!targetsArg.ok && targetsArg.reason === "undecodable") {
+					return {
+						error: undecodableMessage("targets", "array", "ask for fewer targets in one call."),
+					};
+				}
+				if (!targetsArg.ok || (targetsArg.value as unknown[]).length === 0) {
 					return { error: "Give `targets`: a non-empty list of what to read." };
 				}
+				args = { ...args, targets: targetsArg.value };
 				const loaded = await loadDocument(ctx, args.file, args.version);
 				if (!loaded.ok) return { error: loaded.error };
 				if (/\.pdf$/i.test(loaded.file.name)) {
@@ -802,7 +811,7 @@ export function createDocumentBuiltins(
 					};
 				}
 				try {
-					const content = await readDocument(loaded.file, args.targets, {
+					const content = await readDocument(loaded.file, targetsArg.value as unknown[], {
 						signal: ctx.abortSignal,
 					});
 					await loaded.newsSeen?.();
@@ -881,6 +890,8 @@ export function createDocumentBuiltins(
 				const limit = countCall();
 				if (limit) return { error: limit };
 				if (!ctx.conversationId) return { error: "There is no conversation to save the file in." };
+				const opsArg = lenientArg("doc_edit", "operations", args.operations, "array");
+				if (opsArg.ok) args = { ...args, operations: opsArg.value };
 				const restoring =
 					args.version !== undefined &&
 					args.version !== null &&
@@ -888,6 +899,15 @@ export function createDocumentBuiltins(
 					(args.operations === undefined ||
 						args.operations === null ||
 						(Array.isArray(args.operations) && args.operations.length === 0));
+				if (!restoring && !opsArg.ok && opsArg.reason === "undecodable") {
+					return {
+						error: undecodableMessage(
+							"operations",
+							"array",
+							"fewer operations per call (for a deck, add_slide a few slides at a time)."
+						),
+					};
+				}
 				if (!restoring && (!Array.isArray(args.operations) || args.operations.length === 0)) {
 					return {
 						error:
@@ -1139,10 +1159,20 @@ export function createDocumentBuiltins(
 							MAX_SPEC_IN_ERROR
 						);
 					};
-					if (!args.spec || typeof args.spec !== "object" || Array.isArray(args.spec)) {
+					const specArg = lenientArg("doc_create", "spec", args.spec, "object");
+					if (!specArg.ok && specArg.reason === "undecodable") {
+						return {
+							error: undecodableMessage(
+								"spec",
+								"object",
+								"create the file with fewer slides, sections or sheets, then add the rest in small calls with doc_edit (for a deck, add_slide a few slides at a time)."
+							),
+						};
+					}
+					if (!specArg.ok) {
 						return { error: `Give \`spec\`: the document spec, an object.${specHelp()}` };
 					}
-					const spec = JSON.parse(JSON.stringify(args.spec)) as Record<string, unknown>;
+					const spec = JSON.parse(JSON.stringify(specArg.value)) as Record<string, unknown>;
 
 					// A template the person uploaded: its bytes travel with the request.
 					let template: { name: string; bytes: Buffer; sha256: string } | undefined;
@@ -1238,10 +1268,17 @@ export function createDocumentBuiltins(
 				const limit = countCall();
 				if (limit) return { error: limit };
 				if (!ctx.conversationId) return { error: "There is no conversation to save the file in." };
-				if (!args.values || typeof args.values !== "object" || Array.isArray(args.values)) {
+				const valuesArg = lenientArg("doc_create_from_template", "values", args.values, "object");
+				if (!valuesArg.ok && valuesArg.reason === "undecodable") {
+					return {
+						error: undecodableMessage("values", "object", "fill fewer placeholders in one call."),
+					};
+				}
+				if (!valuesArg.ok) {
 					return { error: "Give `values`: an object mapping each placeholder name to its value." };
 				}
-				if (Object.keys(args.values).length === 0) {
+				args = { ...args, values: valuesArg.value };
+				if (Object.keys(args.values as object).length === 0) {
 					return { error: "`values` is empty: give at least one placeholder." };
 				}
 				const loaded = await loadDocument(ctx, args.template);

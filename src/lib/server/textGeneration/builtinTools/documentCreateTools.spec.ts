@@ -655,7 +655,7 @@ describe("doc_create", () => {
 		expect(failed(await tool.execute({ format: "rtf", spec: SPEC }, ctx()))).toContain(
 			"one of: docx, xlsx, pptx, pdf"
 		);
-		expect(failed(await tool.execute({ format: "docx", spec: "text" }, ctx()))).toContain(
+		expect(failed(await tool.execute({ format: "docx", spec: 42 }, ctx()))).toContain(
 			"Give `spec`"
 		);
 		expect(failed(await tool.execute({ format: "docx", spec: [] }, ctx()))).toContain(
@@ -749,9 +749,29 @@ describe("the service's errors become messages a model can act on", () => {
 		);
 	});
 
+	it("accepts a `spec` that arrives as a JSON string, once or twice encoded", async () => {
+		const tool = await named(DOC_CREATE_TOOL_NAME);
+		ok(await tool.execute({ format: "docx", spec: JSON.stringify(SPEC) }, ctx()));
+		ok(await tool.execute({ format: "docx", spec: JSON.stringify(JSON.stringify(SPEC)) }, ctx()));
+		const sent = requests.filter((r) => r.path === "/v1/create");
+		expect(sent).toHaveLength(2);
+		for (const call of sent) expect(call.body).toContain('"title":"Q3 report"');
+	});
+
+	it("says a `spec` that arrived cut off was cut off, and to send less, never `Give spec`", async () => {
+		const tool = await named(DOC_CREATE_TOOL_NAME);
+		const cut = JSON.stringify(SPEC).slice(0, -7);
+		const error = failed(await tool.execute({ format: "pptx", spec: cut }, ctx()));
+		expect(error).toContain("cut off");
+		expect(error).toContain("smaller call");
+		expect(error).toContain("add_slide");
+		expect(error).not.toContain("Give `spec`");
+		expect(requests.filter((r) => r.path === "/v1/create")).toHaveLength(0);
+	});
+
 	it("names the skill and gives the spec when `spec` is not an object", async () => {
 		const tool = await named(DOC_CREATE_TOOL_NAME);
-		const error = failed(await tool.execute({ format: "pptx", spec: "slides" }, ctx()));
+		const error = failed(await tool.execute({ format: "pptx", spec: [] }, ctx()));
 		expect(error).toContain("Give `spec`");
 		expect(error).toContain("`powerpoint` skill");
 		expect(error).toContain("A slide: {");

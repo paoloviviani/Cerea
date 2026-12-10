@@ -409,6 +409,30 @@ describe("file access", () => {
 describe("doc_edit versioning", () => {
 	const ops = [{ op: "replace_text", find: "Acme", replace: "Beta" }];
 
+	it("accepts `operations` that arrive as a JSON string", async () => {
+		const out = result(
+			await (
+				await named(DOC_EDIT_TOOL_NAME)
+			).execute({ file: "report.docx", operations: JSON.stringify(ops) }, ctx())
+		);
+		expect(stored.saved).toHaveLength(1);
+		expect(out).toBeTruthy();
+	});
+
+	it("says cut-off `operations` were cut off, and still asks for a list when none was sent", async () => {
+		const edit = await named(DOC_EDIT_TOOL_NAME);
+		const cut = await edit.execute(
+			{ file: "report.docx", operations: JSON.stringify(ops).slice(0, -9) },
+			ctx()
+		);
+		expect(cut).toMatchObject({ error: expect.stringContaining("cut off") });
+		expect(cut).toMatchObject({ error: expect.stringContaining("add_slide") });
+		expect(cut).toMatchObject({ error: expect.not.stringContaining("Give `operations`") });
+		const none = await edit.execute({ file: "report.docx", operations: { op: "x" } }, ctx());
+		expect(none).toMatchObject({ error: expect.stringContaining("Give `operations`") });
+		expect(stored.saved).toHaveLength(0);
+	});
+
 	it("stores the edit as a new file under the source's name, linked to it, and lists it for the person", async () => {
 		const out = result(
 			await (

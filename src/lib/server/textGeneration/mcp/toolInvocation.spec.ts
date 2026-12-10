@@ -297,6 +297,7 @@ describe("executeToolCalls argument handling", () => {
 		expect(toolMessages).toHaveLength(1);
 		expect(toolMessages[0].tool_call_id).toBe("call_1");
 		expect(String(toolMessages[0].content)).toContain("Invalid tool arguments");
+		expect(String(toolMessages[0].content)).toContain("cut off");
 
 		const error = toolUpdatesOf(events).find((u) => u.subtype === MessageToolUpdateType.Error);
 		expect(error).toBeDefined();
