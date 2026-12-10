@@ -236,8 +236,8 @@ def test_a_spec_without_design_builds_the_same_bytes_as_before() -> None:
         ],
     }
     report, data = make(plain, None)
-    # the digest of what the service built before `theme.design` existed (same pinned python-pptx)
-    assert hashlib.sha256(data).hexdigest() == "723694467613c76c15523326a727c698b2972b4338a7308fe72260bf00ebda20"
+    # the digest of what the service builds without `theme.design` (same pinned python-pptx); it changed once, when decks gained a notes master (C283)
+    assert hashlib.sha256(data).hexdigest() == "db674397bf3e31c74dff5d745b072ae5fb92b77fc3dfedebadcaa53fb163de8d"
     assert "template_base64" not in report and report["styled_from"] == "built-in"
 
 

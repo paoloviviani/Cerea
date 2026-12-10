@@ -145,6 +145,8 @@ class PptxBuilder:
             self.prs = Presentation()
             self._lay_out_base(12_192_000 if spec.get("size", "16:9") == "16:9" else 9_144_000)
             self._restyle()
+            # every deck made here has a notes master, so doc_edit can add speaker notes to it later
+            _ = self.prs.notes_master
         self.W, self.H = int(self.prs.slide_width), int(self.prs.slide_height)
 
     # ---- the built-in set ---------------------------------------------------------------------

@@ -194,3 +194,18 @@ first call of the turn that reads or writes it (`loadDocument`) takes the file f
 saves, goes to reading, and reopens when the turn ends. See [euro-office.md](euro-office.md#turn-based-editing-adr-0135-amendment)
 for the sequence, the lease and the late-save rules. With no editor configured the tools are exactly the
 stored-file engine.
+
+## Arguments that arrive as text, or cut off (C283)
+
+Some servers (vLLM's Qwen tool parsers) hand a nested argument over as a JSON **string** rather than a parsed
+object, and a long call can be cut at the output limit. `documentArgs.ts` (`lenientArg`) reads every object or array
+argument of the document tools (`spec`, `operations`, `targets`, `values`, `images`): a string that parses to the
+expected shape, once or twice encoded, is accepted (the log line `doc_tool_argument_stringified` carries the tool,
+the argument and the length, never the content). A string that does not parse says the argument arrived cut off and
+asks for a smaller call (create with fewer slides, then `add_slide` a few at a time); the old "Give `spec`" message
+with the spec help stays for an argument that is genuinely missing or of the wrong type. A whole `arguments` string
+that does not parse never reaches a tool: `toolInvocation.ts` answers it with the same advice and runs nothing.
+
+Every deck `doc_create` builds (built-in master and `theme.design`) carries a notes master, so `doc_edit`
+`set_notes` and `add_slide` notes work later. A deck from a user's template that lacks one keeps the refusal, and its
+message says how to go on.

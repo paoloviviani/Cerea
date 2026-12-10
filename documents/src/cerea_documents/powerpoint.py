@@ -710,8 +710,9 @@ def write_notes(pkg: Pkg, part: str, lines: list[str], slide: Any) -> bool:
         master = _notes_master(pkg)
         if master is None:
             raise PatchError(
-                "this deck has no notes master, so a notes page cannot be created safely; add notes in PowerPoint once, "
-                "or edit a slide that already has notes"
+                "this deck has no notes master (it came from a template without one), so a notes page cannot be created "
+                "safely. Put the speaker notes in the slide's `notes` when you create the deck with doc_create, "
+                "add them once in PowerPoint, or edit a slide that already has notes"
             )
         n = next_numbered(pkg, r"ppt/notesSlides/notesSlide(\d+)\.xml$")
         notes = f"ppt/notesSlides/notesSlide{n}.xml"
