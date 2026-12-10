@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Documents and tables: your own edit shows in the chat, and every card opens the latest version (C282, #575).** Editing a document or a table by hand now puts a card on your side of the chat where you made the edit (**You edited Notes · v2**, one for each editing session); before, the chat showed only the assistant's card, which opened the old version. The assistant's card says **Newer version** when a later version exists, and every card of a document or a table opens the **latest version, ready to edit**. An earlier version (the arrows at the foot of the pane) is read-only, with **A newer version exists. Open it** at the top. If earlier versions are deleted, the card of a deleted version says so and opens the current one; the card is part of an exported conversation as a line, is gone with the conversation or the account like the edit, and is not sent to the assistant. English and Italian. No action needed on update.
+
 ## v0.80.1 — 2026-12-09
 
 Pins: Cerea `0.80.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.

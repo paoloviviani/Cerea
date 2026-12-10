@@ -310,3 +310,36 @@ describe("one version per reply: the notes the model sees", () => {
 		expect(stubbed.messages[1].content).toContain("→ v2: updated, 1 edit");
 	});
 });
+
+describe("a hand edit of a document and the model", () => {
+	// The card on the user's side of the chat is drawn from the stored edit, not from a message:
+	// nothing is added to the history, and the model reads the edited text as the current version.
+	const edited = (): Msg[] => [
+		user("u1", "write notes"),
+		{
+			...create("a1", "notes", "Notes", "# first draft", "markdown"),
+			artifactEdits: [
+				{ id: "e1", identifier: "notes", content: "# edited by the user", at: new Date() },
+			],
+		} as Msg,
+		user("u2", "now shorten it"),
+	];
+
+	it("adds no message and no note to the history", () => {
+		const input = edited();
+		const { messages } = stubArtifactHistory(input, { mode: "tool" });
+		expect(messages).toHaveLength(input.length);
+		expect(messages.map((m) => m.content).join("\n")).not.toContain("edited by the user");
+	});
+
+	it("shows the edited text as the current version", () => {
+		const { registry } = stubArtifactHistory(edited(), { mode: "tool" });
+		const block = buildCurrentArtifactsBlock(registry, edited(), {
+			mode: "tool",
+			budgetChars: 50_000,
+		});
+		expect(block).toContain("# edited by the user");
+		expect(block).toContain('version="2"');
+		expect(block).not.toContain("# first draft");
+	});
+});

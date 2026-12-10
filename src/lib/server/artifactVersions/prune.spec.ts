@@ -378,3 +378,53 @@ describe("the keep-at-most-N sweep", () => {
 		expect(result.deleted).toBe(1);
 	});
 });
+
+describe("the user's own edit of a document (a card on the user's side of the chat)", () => {
+	const editKey = (id: string) => `m1:edit:${id}`;
+
+	/** v1 the assistant's, v2 the user's hand edit (stored on its own, after m1), v3 the assistant's. */
+	async function editedChat() {
+		const owner = await createTestUser();
+		const chat = await createTestConversation(owner.locals, {
+			title: "Planning",
+			messages: [message("m1", tag("# one")), message("m3", tag("# three"))],
+		});
+		await collections.artifactEdits.insertOne({
+			conversationId: chat._id,
+			messageId: "m1",
+			id: "e1",
+			identifier: "notes",
+			content: "# one, by hand",
+			session: "s1",
+			at: new Date(),
+		} as never);
+		return { owner, chat };
+	}
+
+	it("is deleted with the older versions, like the assistant's", async () => {
+		const { owner, chat } = await editedChat();
+		const result = await deleteOlderVersions(
+			{ userId: owner.user._id },
+			{ conversationId: chat._id, identifier: "notes" }
+		);
+		expect(result).toMatchObject({ deleted: 2, keptShared: 0 });
+		expect(await pruned(chat._id)).toEqual(
+			expect.arrayContaining([artifactVersionKey("m1", 0), editKey("e1")])
+		);
+	});
+
+	it("is kept while a share link points at it", async () => {
+		const { owner, chat } = await editedChat();
+		await createShare(owner.user, {
+			conversationId: chat._id,
+			target: { kind: "text", identifier: "notes", version: 2 },
+			audience: "anyone",
+		});
+		const result = await deleteOlderVersions(
+			{ userId: owner.user._id },
+			{ conversationId: chat._id, identifier: "notes" }
+		);
+		expect(result).toMatchObject({ deleted: 1, keptShared: 1 });
+		expect(await pruned(chat._id)).toEqual([artifactVersionKey("m1", 0)]);
+	});
+});

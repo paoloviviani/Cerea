@@ -433,3 +433,30 @@ describe("exportConversationToMarkdown and turn details", () => {
 		expect(md).not.toContain("PERSON");
 	});
 });
+
+describe("a hand edit of a document in the export", () => {
+	const tag = (body: string) =>
+		`<artifact identifier="notes" type="markdown" title="Notes">${body}</artifact>`;
+	const at = (s: string) => new Date(`2026-12-09T${s}Z`);
+
+	it("is a short note from the user where it happened, not the edited text", () => {
+		const markdown = exportConversationToMarkdown({
+			title: "Plan",
+			conversationId: "abc123",
+			messages: [
+				userMessage("write notes", { createdAt: at("10:00:00") }),
+				assistantMessage(tag("# one"), {
+					createdAt: at("10:00:05"),
+					artifactEdits: [
+						{ id: "e1", identifier: "notes", content: "# secret edit", at: at("10:05:00") },
+					],
+				}),
+				userMessage("thanks", { id: "user-2", createdAt: at("10:10:00") }),
+			],
+		});
+		expect(markdown).toContain('## User\n\n_Edited "Notes" by hand (v2)._');
+		expect(markdown.indexOf("by hand")).toBeLessThan(markdown.indexOf("thanks"));
+		expect(markdown.indexOf("by hand")).toBeGreaterThan(markdown.indexOf("# one"));
+		expect(markdown).not.toContain("secret edit");
+	});
+});
