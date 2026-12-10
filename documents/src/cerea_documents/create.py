@@ -16,7 +16,6 @@ from .errors import InvalidDocument, InvalidRequest, PatchError, UnsafeDocument
 from .images_ref import ImageSet
 from .pkg import Pkg
 from .spec import validate_envelope, validate_spec
-from .template_design import TemplateError, make_template
 from .theme import resolve_theme
 from .verify import verify_created
 
@@ -138,6 +137,8 @@ def create(
     theme = resolve_theme(spec.get("theme"))
     designed: dict[str, Any] | None = None
     if (spec.get("theme") or {}).get("design") is not None:  # a look to build: the template is made here, in memory
+        from .template_design import TemplateError, make_template  # lazy: python-pptx and lxml load only for a design
+
         try:
             template, designed = make_template(spec["theme"]["design"])
         except TemplateError as exc:
