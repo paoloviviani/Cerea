@@ -1253,6 +1253,9 @@ for (const phone of [false, true]) {
 			await page.keyboard.type("x^2");
 			await page.keyboard.press("Enter");
 			await expect(editor.locator(".katex")).toHaveCount(1);
+			// Enter hands the cursor back to the text a frame later: an arrow pressed before that
+			// goes to the formula's box, which is still open. Wait for the hand-back.
+			await expect(editor).toBeFocused();
 			// Back in the text: the formula's editor closes when the cursor moves off it.
 			await page.keyboard.press("ArrowRight");
 			await expect(panel.locator(".milkdown-latex-inline-edit")).toBeHidden();
@@ -1276,9 +1279,10 @@ for (const phone of [false, true]) {
 			await shot(page, `${tag}-sigma-3-inline-equations`);
 			await panel.getByTestId("artifact-editor-done").click();
 			await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
-			const saved = (await editsIn(db, "memo")).at(-1)?.content ?? "";
-			expect(saved).toContain("Use clear headings$x^2$ today.");
-			expect(saved).toContain("Last line here.$y_1$");
+			// The edit is stored a moment after the editor closes.
+			const saved = () => editsIn(db, "memo").then((e) => e.at(-1)?.content ?? "");
+			await expect.poll(saved).toContain("Use clear headings$x^2$ today.");
+			expect(await saved()).toContain("Last line here.$y_1$");
 		});
 
 		test(`${tag}: an equation on its own line is a LaTeX code block, drawn, and survives save and reopen`, async ({
@@ -1307,8 +1311,10 @@ for (const phone of [false, true]) {
 			await shot(page, `${tag}-sigma-4-equation-block`);
 			await panel.getByTestId("artifact-editor-done").click();
 			await expect(panel.getByTestId("artifact-editor")).toHaveCount(0);
-			const saved = (await editsIn(db, "memo")).at(-1)?.content ?? "";
-			expect(saved).toContain("$$\n\\int_0^1 x\\,dx = \\frac12\n$$");
+			// The edit is stored a moment after the editor closes.
+			await expect
+				.poll(() => editsIn(db, "memo").then((e) => e.at(-1)?.content ?? ""))
+				.toContain("$$\n\\int_0^1 x\\,dx = \\frac12\n$$");
 			// Reopened from the chat card, the document shows it as a display equation.
 			await page.reload();
 			await page
@@ -1363,6 +1369,8 @@ for (const [name, options] of [
 			await shot(page, `${name}-sigma-2-empty-formula`);
 			await page.keyboard.type("x^2");
 			await page.keyboard.press("Enter");
+			// Enter hands the cursor back to the text a frame later (see the test above).
+			await expect(editor).toBeFocused();
 			await page.keyboard.press("ArrowRight");
 			await expect(panel.locator(".milkdown-latex-inline-edit")).toBeHidden();
 			await editor.getByText("Last line here.").click();
