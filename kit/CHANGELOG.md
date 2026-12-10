@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Knowledge search finds exact words as well as meaning (C277, #571).** Search used to compare meaning only, so a clause number, an invoice id, a surname or a figure could be missed when the passage was not "about" the question. Search now also matches the words themselves and combines the two rankings (Reciprocal Rank Fusion), over the same bases and with the same access rules as before; paraphrased questions are found as they were. Accents are ignored, and Italian and English are matched alike. **To update:** nothing to configure. The first start after the upgrade adds a keyword index to the passage table (a one-off rewrite, seconds for thousands of passages); a base your model grant cannot embed for is now answered by its words alone instead of being skipped. An operator who needs the old behaviour sets `CHAT_KNOWLEDGE_HYBRID=false`.
+
 ## v0.80.1 — 2026-12-09
 
 Pins: Cerea `0.80.1` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.37.0`, opencode `2.4.4`, goose `1.61.1`.
