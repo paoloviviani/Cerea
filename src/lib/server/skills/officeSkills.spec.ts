@@ -12,7 +12,7 @@ const OFFICE = ["word", "excel", "powerpoint", "pdf"] as const;
 const FALLBACK = "## Fallback: only when the doc_* tools are not available";
 /** PowerPoint alone has a second case: the person's explicit custom-design request. */
 const PPTX_FALLBACK = "## Fallback: when the doc_* tools are not available, or for a custom design";
-const FANCY = "Fancy decks: a template first";
+const FANCY = "Fancy decks: one call";
 const fallbackOf = (name: string) => (name === "powerpoint" ? PPTX_FALLBACK : FALLBACK);
 /** Names that mean "write Python for the document": only the fallback may use them. */
 const SANDBOX_WAYS =
@@ -70,11 +70,7 @@ describe.each(OFFICE)("the %s skill", (name) => {
 
 	it("names no way of writing documents in Python outside the fallback, except to forbid it", () => {
 		const { toolsFirst } = parts(name);
-		let withoutRule = toolsFirst.replace(section(toolsFirst, "One rule"), "");
-		// the fancy-deck flow runs a bundled helper in the sandbox to make a TEMPLATE (the deck is still doc_create)
-		if (name === "powerpoint") {
-			withoutRule = withoutRule.replace(section(toolsFirst, FANCY), "");
-		}
+		const withoutRule = toolsFirst.replace(section(toolsFirst, "One rule"), "");
 		// the frontmatter description is read in skill lists: it must not advertise a library either
 		const description = skill(name).description;
 		expect(description, "description").not.toMatch(SANDBOX_WAYS);
@@ -98,16 +94,14 @@ describe.each(OFFICE)("the %s skill", (name) => {
 });
 
 describe("the powerpoint fancy-deck flow and hand-drawn exception", () => {
-	it("a fancy request needs no question: a template first, then the deck from doc_create", () => {
+	it("a fancy request needs no question and no sandbox: one doc_create call with theme.design", () => {
 		const { toolsFirst } = parts("powerpoint");
 		const rule = section(toolsFirst, "One rule");
 		expect(rule).toContain("ONLY way");
 		expect(rule).toMatch(/Fancy decks need no question/);
-		expect(rule).toMatch(
-			/design a \*\*template\*\* first, then build\s+the deck from it with `doc_create`/
-		);
+		expect(rule).toMatch(/call `doc_create` with\s+`theme.design`/);
 		expect(rule).toMatch(/Never ask which way/);
-		expect(rule).toMatch(/the deck itself is still `doc_create`/);
+		expect(rule).not.toMatch(/make_template|sandbox makes/);
 		// the old question between "clean" and "custom" is gone
 		expect(toolsFirst).not.toMatch(/clean deck in\s+standard layouts/);
 		expect(toolsFirst).not.toMatch(/When it is unclear which the person wants/);
@@ -128,15 +122,28 @@ describe("the powerpoint fancy-deck flow and hand-drawn exception", () => {
 		expect(rule).toMatch(/\bdoc_edit\b/);
 	});
 
-	it("the fancy section names the bundled helper, the layouts and the doc_create step", () => {
-		const fancy = section(parts("powerpoint").toolsFirst, FANCY);
-		expect(fancy).toContain("scripts/make_template.py");
-		expect(fancy).toContain("load_skill_file");
+	it("the fancy section is one doc_create call: the design, the layouts, the template only on request", () => {
+		const { toolsFirst } = parts("powerpoint");
+		const fancy = section(toolsFirst, FANCY);
+		expect(fancy).toContain("`theme.design`");
 		for (const layout of ["Title Slide", "Section Header", "Two Content", "Big Number"]) {
 			expect(fancy).toContain(layout);
 		}
-		expect(fancy).toMatch(/theme: \{template:/);
-		expect(fancy).toMatch(/new slides\s+in PowerPoint match/);
+		for (const key of ["mode", "accents", "fonts", "background", "motifs"]) {
+			expect(fancy).toContain(`\`${key}\``);
+		}
+		expect(fancy).toMatch(/new\s+slides added in PowerPoint match/);
+		expect(fancy).toContain("`theme.save_template: true`");
+		expect(fancy).toMatch(/alternatives, never both/);
+		expect(fancy).toMatch(/Say nothing\s+about how the look was built/);
+		// no sandbox path, no bundled helper, anywhere above the fallback
+		expect(toolsFirst).not.toMatch(/make_template/);
+		expect(toolsFirst).not.toMatch(/\/mnt\/output\/\S*template/);
+	});
+
+	it("the bundled template helper is gone (it lives in the documents service now)", () => {
+		const { fallback } = parts("powerpoint");
+		expect(fallback).not.toMatch(/make_template/);
 	});
 
 	it("building on a user's deck means the template or doc_edit, never a re-creation", () => {

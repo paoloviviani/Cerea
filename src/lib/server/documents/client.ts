@@ -429,6 +429,8 @@ export interface CreateResult {
 	filled?: string[];
 	unfilled?: string[];
 	passed_through?: unknown[];
+	/** `theme.design` with `theme.save_template`: the designed template, a .pptx. */
+	template?: Buffer;
 	bytes: Buffer;
 }
 
@@ -453,6 +455,10 @@ function createResult(
 		filled: strings(json.filled),
 		unfilled: strings(json.unfilled),
 		passed_through: Array.isArray(json.passed_through) ? json.passed_through : undefined,
+		template:
+			typeof json.template_base64 === "string" && json.template_base64
+				? Buffer.from(json.template_base64, "base64")
+				: undefined,
 		bytes,
 	};
 }

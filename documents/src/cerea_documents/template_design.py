@@ -1,60 +1,34 @@
-"""make_template - a short design description in, a real PowerPoint TEMPLATE (.pptx, no slides) out.
+"""Fancy decks in one `doc_create` call (ADR 0136 amendment, Cerea #557/C279): a short design description
+(`spec.theme.design`) becomes a real PowerPoint TEMPLATE (no slides) in memory, and the deck is built on it.
 
-Build the deck from it with `doc_create` (`theme.template`). The design lives in the master: colour and font scheme,
-gradient background, decorative shapes, layouts with real placeholders, so new slides match and charts and tables take
-its accents. Needs python-pptx and lxml only. Write the file out, import it:
-
-    import make_template as mt
-    report = mt.make_template({
-        "name": "Aurora", "mode": "dark",                    # "dark" or "light"
-        "accents": ["2EC4B6", "FF9F1C"],                     # 1 to 6 hex colours; missing ones are derived
-        "fonts": {"heading": "Georgia", "body": "Calibri"},  # from mt.FONTS
-        "background": "gradient",                            # "solid", "gradient" or "panel"
-        "motifs": ["circles", "stripe"],                     # from mt.MOTIFS
-    }, "/mnt/output/aurora-template.pptx")
+The design lives in the master: colour and font scheme, gradient background, decorative shapes, layouts with real
+placeholders, so slides added in PowerPoint match and charts and tables take its accents. The template is an
+intermediate product: it is returned only when the request asks for it (`theme.save_template`).
 
 Layouts: Title Slide, Section Header, Title and Content, Two Content, Title Only, Big Number (figure in `body`,
-caption in `body_right`), Blank. `palette` may also give dark, light, dark2, light2. Unreadable text raises
-TemplateError saying what to change; `check_template(path)` re-checks a template you edited further.
+caption in `body_right`), Blank. Unreadable text raises TemplateError saying what to change;
+`check_template` re-checks a template (path or bytes).
 
 Licence: Apache-2.0, as the rest of this repository. Original work.
 """
 
 import colorsys
+import io
 import re
+from typing import Any
 
 from lxml import etree
 from pptx import Presentation
 from pptx.util import Emu
 
+from .spec import DESIGN_BACKGROUNDS, DESIGN_MOTIFS, FONTS
+
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 NS = {"a": A, "p": P}
 
-# the fonts doc_create allows (documents service: spec.FONTS); a test keeps this list the same
-FONTS = (
-    "Arial",
-    "Book Antiqua",
-    "Calibri",
-    "Calibri Light",
-    "Cambria",
-    "Candara",
-    "Century Gothic",
-    "Consolas",
-    "Constantia",
-    "Corbel",
-    "Courier New",
-    "Garamond",
-    "Georgia",
-    "Palatino Linotype",
-    "Segoe UI",
-    "Tahoma",
-    "Times New Roman",
-    "Trebuchet MS",
-    "Verdana",
-)
-MOTIFS = ("circles", "corner", "dots", "stripe", "bar", "diagonal")
-BACKGROUNDS = ("solid", "gradient", "panel")
+MOTIFS = DESIGN_MOTIFS
+BACKGROUNDS = DESIGN_BACKGROUNDS
 LAYOUTS = ("Title Slide", "Title and Content", "Section Header", "Two Content", "Title Only", "Big Number", "Blank")
 
 W, H = 12_192_000, 6_858_000  # 16:9
@@ -296,7 +270,9 @@ def _lvl1(ph, size=None, bold=None, algn=None, color=None, anchor=None, nobullet
     if anchor:
         body.set("anchor", anchor)
     if autofit:
-        for old in body.findall("a:noAutofit", NS) + body.findall("a:normAutofit", NS) + body.findall("a:spAutoFit", NS):
+        for old in (
+            body.findall("a:noAutofit", NS) + body.findall("a:normAutofit", NS) + body.findall("a:spAutoFit", NS)
+        ):
             body.remove(old)
         _sub(body, "a:normAutofit")
     lst = tx.find("a:lstStyle", NS)
@@ -337,7 +313,15 @@ def _motifs(d, kind, sid):
     if "stripe" in ms:
         seg = W // 6
         for i in range(6):
-            add("Stripe %d" % (i + 1), "rect", i * seg, H - 130_000, seg + (W - seg * 6 if i == 5 else 0), 130_000, acc[i])
+            add(
+                "Stripe %d" % (i + 1),
+                "rect",
+                i * seg,
+                H - 130_000,
+                seg + (W - seg * 6 if i == 5 else 0),
+                130_000,
+                acc[i],
+            )
     if "bar" in ms:
         if big:
             add("Bar", "rect", 0, 0, 420_000, H, "accent1")
@@ -376,8 +360,8 @@ def _motifs(d, kind, sid):
 # ---- the build --------------------------------------------------------------------------------------
 
 
-def make_template(design, path):
-    """Write a template .pptx for `design` to `path`; returns {"path", "layouts", "warnings", "theme"}."""
+def make_template(design: Any) -> tuple[bytes, dict[str, Any]]:
+    """The template .pptx for `design` as bytes, with a report {"layouts", "warnings", "theme"}."""
     d = resolve_design(design)
     prs = Presentation()
     prs.slide_width, prs.slide_height = Emu(W), Emu(H)
@@ -497,7 +481,8 @@ def make_template(design, path):
     acc_text, acc_c = on(a1, a2)
     if acc_c < MIN_TEXT_CONTRAST:
         warnings.append(
-            "section slides: text on accent1 (%s) has contrast %.1f; pick a lighter or darker first accent" % (a1, acc_c)
+            "section slides: text on accent1 (%s) has contrast %.1f; pick a lighter or darker first accent"
+            % (a1, acc_c)
         )
     if hero_c < MIN_TEXT_CONTRAST:
         warnings.append("title slide: text contrast %.1f on the cover background" % hero_c)
@@ -544,19 +529,21 @@ def make_template(design, path):
 
     prs.core_properties.title = d["name"]
     prs.core_properties.author = "Cerea"
-    prs.save(path)
-    report = check_template(path)
+    buf = io.BytesIO()
+    prs.save(buf)
+    data = buf.getvalue()
+    report = check_template(data)
     report["warnings"] = warnings + report["warnings"]
-    return report
+    return data, report
 
 
 # ---- the check --------------------------------------------------------------------------------------
 
 
-def check_template(path):
+def check_template(source):
     """Reopen a template and check it is one doc_create can use: layouts with real placeholders, a full
-    colour scheme and readable text. Returns {"path", "layouts", "warnings", "theme"}; raises TemplateError."""
-    prs = Presentation(path)
+    colour scheme and readable text. Returns {"layouts", "warnings", "theme"}; raises TemplateError."""
+    prs = Presentation(io.BytesIO(source) if isinstance(source, bytes) else source)
     problems, warnings = [], []
     if len(prs.slides):
         problems.append("a template holds no slides (it has %d)" % len(prs.slides))
@@ -587,6 +574,6 @@ def check_template(path):
     major = root.find(".//a:fontScheme/a:majorFont/a:latin", NS).get("typeface")
     minor = root.find(".//a:fontScheme/a:minorFont/a:latin", NS).get("typeface")
     return {
-        "path": path, "layouts": names, "warnings": warnings,
+        "layouts": names, "warnings": warnings,
         "theme": {"colors": colours, "heading_font": major, "body_font": minor},
     }  # fmt: skip
