@@ -1344,6 +1344,25 @@
 		</div>
 	</header>
 
+	<!-- An older version of a document or a table is read-only: the way to the current one is one tap. -->
+	{#if artifact && version && viewingOlder && (version.type === "markdown" || version.type === "table")}
+		<div
+			class="flex flex-none items-center gap-2 border-b border-blue-100 bg-blue-50 px-3 py-1.5 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200"
+			role="status"
+			data-testid="newer-version-note"
+		>
+			<span class="min-w-0 truncate">{m["chat.panel.newer_version"]()}</span>
+			<button
+				type="button"
+				class="flex-none font-medium underline"
+				data-testid="open-newer-version"
+				onclick={() => (sidePane.version = null)}
+			>
+				{m["chat.panel.newer_version_open"]()}
+			</button>
+		</div>
+	{/if}
+
 	<!-- body -->
 	<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
 		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->

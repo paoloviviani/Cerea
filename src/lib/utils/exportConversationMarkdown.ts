@@ -1,7 +1,13 @@
 import type { Message } from "$lib/types/Message";
 import { MessageCodeExecutionUpdateType, MessageUpdateType } from "$lib/types/MessageUpdate";
 import { extractThink, stripThink } from "$lib/utils/stripThink";
-import { isHtmlDeck, splitArtifactSegments } from "$lib/utils/artifacts";
+import {
+	artifactEditKey,
+	collectArtifacts,
+	isHtmlDeck,
+	splitArtifactSegments,
+} from "$lib/utils/artifacts";
+import { userEditPlacements } from "$lib/utils/userEditCards";
 import { isMessageToolCallUpdate } from "$lib/utils/messageUpdates";
 
 /**
@@ -39,6 +45,9 @@ import { isMessageToolCallUpdate } from "$lib/utils/messageUpdates";
  *   (`_Used 5 tools: `ask_user_question` ×5._`). Arguments and results are
  *   omitted: they can carry huge/base64 payloads and are call internals, not
  *   conversation text.
+ * - The user's own hand edits of a document or a table are a short user note where they
+ *   happened (`_Edited "<title>" by hand (v2)._`), as in the chat: the new text is not repeated,
+ *   it is the document's current version.
  * - Attachments and generated files are listed by name; bytes are out of
  *   scope for a text export.
  */
@@ -249,13 +258,27 @@ function renderAssistantMessage(message: Message, model?: string): string {
 /** Serialize the visible branch to Markdown, one section per turn in order. */
 export function exportConversationToMarkdown(input: ExportConversationInput): string {
 	const title = input.title.trim() || "Untitled conversation";
-	const turns = input.messages
-		.filter((message) => message.from === "user" || message.from === "assistant")
-		.map((message) =>
+	const visible = input.messages.filter(
+		(message) => message.from === "user" || message.from === "assistant"
+	);
+	const edits = userEditPlacements(visible);
+	const registry = edits.size > 0 ? collectArtifacts(visible) : undefined;
+	const turns = visible.flatMap((message) => {
+		const rendered =
 			message.from === "user"
 				? renderUserMessage(message)
-				: renderAssistantMessage(message, input.model)
-		);
+				: renderAssistantMessage(message, input.model);
+		const notes = (edits.get(message.id) ?? []).flatMap(({ messageId, edit }) => {
+			const key = artifactEditKey(messageId, edit.id);
+			const version = registry?.artifacts
+				.get(edit.identifier)
+				?.versions.find((v) => v.opKey === key);
+			if (!version) return [];
+			const docTitle = version.title.replace(/["\n\r]/g, " ").trim();
+			return [`## User\n\n_Edited "${docTitle}" by hand (v${version.version})._`];
+		});
+		return [rendered, ...notes];
+	});
 	return `# ${title}\n\n${turns.join("\n\n---\n\n")}\n`;
 }
 
