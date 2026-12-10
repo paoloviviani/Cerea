@@ -1078,6 +1078,7 @@ export function createDocumentBuiltins(
 							`format's skill when it is listed in your skills (${createFormats.map((f) => `${f}: \`${CREATE_SPEC_SKILL[f]}\``).join(", ")}; ` +
 							"load it with load_skill before the first file of that format), and in the error of a first " +
 							"call that is wrong, so a short first attempt is fine. " +
+							'A designed ("fancy") PowerPoint deck is still one call: give the look as `spec.theme.design`. ' +
 							"Images are files in the " +
 							"conversation: list them in `images` and name them the same way in the spec. The result gives " +
 							"the file's name and an outline; to change the file afterwards use doc_edit with that name.",
@@ -1307,6 +1308,21 @@ async function saveCreated(
 		messageId: ctx.messageId,
 	});
 	if (!stored.ok) return { error: stored.error };
+	// `theme.save_template`: the designed template, saved beside the deck only because it was asked for
+	let templateRef: typeof stored.ref | undefined;
+	if (made.template) {
+		const saved = await storeDeliverable({
+			conversationId: ctx.conversationId,
+			userId: ctx.userId,
+			name: options.name.replace(/\.[A-Za-z0-9]{1,5}$/, "") + "-template.pptx",
+			mime: made.content_type,
+			bytes: made.template,
+			tool: options.tool,
+			summary: "the deck's template",
+			messageId: ctx.messageId,
+		});
+		if (saved.ok) templateRef = saved.ref;
+	}
 	options.turn?.touchedSlides.delete(stored.ref.name); // a new file: every slide is new
 	if (stored.existing)
 		await markCurrentVersion(ctx.conversationId, stored.ref.name, stored.ref.sha256);
@@ -1319,6 +1335,7 @@ async function saveCreated(
 			version,
 			format: made.format,
 			styled_from: made.styled_from,
+			...(templateRef ? { template_file: templateRef.name } : {}),
 			note:
 				"Saved as a file the person can open and download; refer to it by this name." +
 				(options.canEdit ? " To change it later use doc_edit with this name." : ""),
@@ -1341,7 +1358,7 @@ async function saveCreated(
 				type: MessageUpdateType.CodeExecution,
 				subtype: MessageCodeExecutionUpdateType.Outputs,
 				runKey: `${options.runKey}:${randomUUID()}`,
-				files: [stored.ref],
+				files: templateRef ? [stored.ref, templateRef] : [stored.ref],
 			},
 		],
 	};

@@ -18,7 +18,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import type { Message } from "$lib/types/Message";
 	import { flushSync, untrack } from "svelte";
-	import type { Snippet } from "svelte";
+	import type { ComponentProps, Snippet } from "svelte";
 
 	import ChatMessage from "./ChatMessage.svelte";
 	import ScrollToBottomBtn from "../ScrollToBottomBtn.svelte";
@@ -59,6 +59,8 @@
 			continueFromPartial?: boolean;
 		}) => void;
 		onshowAlternateMsg?: (payload: { id: Message["id"] }) => void;
+		/** The "provider refused this thinking level" card's pick, threaded to ChatMessage (see it). */
+		onchangeeffort?: ComponentProps<typeof ChatMessage>["onchangeeffort"];
 		/** Pluggable approval-card answer path, threaded to ChatMessage (see it). */
 		onanswerElicitation?: (
 			request: ElicitationRequestPayload,
@@ -117,6 +119,7 @@
 		historyLoading,
 		conversationKey = undefined,
 		onretry,
+		onchangeeffort,
 		onshowAlternateMsg,
 		onanswerElicitation,
 		subagentFor,
@@ -509,6 +512,7 @@
 												onretry?.(payload);
 											}
 										: undefined}
+									{onchangeeffort}
 									onshowAlternateMsg={(payload) => {
 										chatScroll.notifyBranchSwitch();
 										onshowAlternateMsg?.(payload);

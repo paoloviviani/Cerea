@@ -94,6 +94,22 @@ gone, or whose base left the catalogue, **falls back to the deployment default**
 instead of failing the turn (a deleted one's conversations are moved to its base
 when it is deleted, so that is the safety net).
 
+**Thinking levels (C280).** The gateway catalogue declares which `reasoning_effort`
+values a model takes (`reasoning_efforts` on a `/v1/models` card, null = unknown;
+Pystino 0.38 or later: an older gateway sends none and everything behaves as
+before). `models.ts` keeps it as `reasoningEfforts` (cleaned and ordered by
+`normaliseEfforts`) beside `defaultReasoningEffort`. The Effort menu lists
+`menuEfforts(...)` (`utils/reasoningEfforts.ts`). Nothing unsupported leaves the
+server: `guardReasoningEffort` (`server/reasoningEffort.ts`) wraps the `fetch` of both
+OpenAI clients (the turn and tool loop in `runMcpFlow`, the generic endpoint), so the
+main turn, sub-agents on another model, browse, titles and summaries are all mapped on
+the wire by `nearestEffort`; a request that names no level but whose model's gateway
+default is not among the declared ones carries the nearest declared level instead. A 400
+that mentions `reasoning_effort` and lists what it expects (`parseEffortRefusal`) is
+remembered per model for the life of the process, which wins over the catalogue, so the
+user's Retry goes out right; the chat shows `EffortRefusedCard` for it (the client keeps
+the learned levels for the browser session in `stores/learnedEfforts.ts`).
+
 **The client sees custom models as ordinary catalogue entries.** `+layout.ts`
 loads `GET /api/v2/custom-models` beside the catalogue and appends
 `customModelEntries()` (`utils/customModelEntries.ts`) to `data.models`: each

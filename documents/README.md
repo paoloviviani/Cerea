@@ -34,6 +34,7 @@ documents/
                     and the check of a created file (verify_created)
     spec.py         the document spec: JSON schemas, validation, the Markdown shorthand (published in capabilities)
     omml.py         LaTeX to Word equations (OMML): latex2mathml, then our MathML to OMML transform
+    template_design.py  `theme.design`: a short design (mode, accents, fonts, background, motifs) becomes a template in memory
     theme.py        the neutral built-in style set and the spec's theme overrides
     create.py       create and create_from_template: validate, build, verify, outline; fills uploaded templates
     make_docx.py make_xlsx.py make_pptx.py make_pdf.py   the four builders (python-docx, openpyxl, python-pptx, reportlab)
@@ -326,8 +327,8 @@ uses), and optionally one `file` part: the uploaded file `spec.theme.template` t
 The response is the same as an edit's: `multipart/form-data` with `result` and `file` parts, or one JSON object with
 `file_base64` for `Accept: application/json`. The result carries `format`, `engine`, `outline` (what was written,
 with ids the edit tools take), `verify` (valid package, reopens, or for a PDF its page count), `charts` (per chart:
-what was asked and what was written), `notes` (for example a style the template lacks), `styled_from` (`built-in`
-or `template`), `file_name`, `content_type` and `file_bytes`. `file_name` is made safe and given the format's
+what was asked and what was written), `notes` (for example a style the template lacks), `styled_from` (`built-in`,
+`template` or `design`), `file_name`, `content_type` and `file_bytes`. `file_name` is made safe and given the format's
 extension.
 
 **The spec** (all properties are checked; an unknown or misplaced one is refused with the allowed list, and the
@@ -400,6 +401,18 @@ size; Excel: named styles), the template's own content is dropped, only what the
 applied on top, and a style the template lacks falls back to direct formatting and is listed in `notes`. A
 template is hostile input like any file: package checks, the right type, and **macros, ActiveX and OLE objects
 are refused** (`unsafe_document` / `active_content`), because created files never carry active content.
+
+**A designed look (PowerPoint, one call).** `theme.design` (`{name?, mode: dark|light, accents: 1 to 6 hex colours,
+fonts?: {heading, body}, background?: solid|gradient|panel, motifs?: circles|corner|dots|stripe|bar|diagonal,
+palette?}`) makes the service build a template in memory (`template_design.py`: master, seven layouts with real
+placeholders, colour and font scheme, a background and decorative shapes; text contrast is checked, and a design
+whose text would be unreadable is a `schema` rejection saying which colour to change) and build the deck on it, so
+the result is a template-based deck whose new slides match and whose charts and tables take the design's accents
+(`styled_from: "design"`). `theme.design` and `theme.template` are alternatives (a `schema` rejection if both
+are given), and `design` is for PowerPoint only. The template is an intermediate product and is **not** returned
+by default; `theme.save_template: true` adds `template_base64` (a `.pptx` with no slides that `theme.template`
+accepts) and `template_file_name` (`<deck>-template.pptx`) to the JSON result. A spec without `design` builds
+byte for byte as before.
 
 **Charts.** `chart_type`: bar, column, stacked (stacked columns), line, area, pie, doughnut, scatter (series of
 `points`). `render`: `native` (the default) or `image`.

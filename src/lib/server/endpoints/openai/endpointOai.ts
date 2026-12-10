@@ -26,6 +26,7 @@ import {
 } from "../images";
 import { prepareMessagesWithFiles } from "$lib/server/textGeneration/utils/prepareFiles";
 import { withoutContentLength } from "$lib/server/undiciCompat";
+import { guardReasoningEffort, type SdkEffort } from "$lib/server/reasoningEffort";
 import {
 	linkedRequestSignal,
 	streamIdleTimeoutMs,
@@ -83,7 +84,7 @@ export async function endpointOai(
 	let routerMetadata: { route?: string; model?: string; provider?: string } = {};
 
 	// Custom fetch wrapper to capture response headers for router metadata
-	const customFetch = async (url: RequestInfo, init?: RequestInit): Promise<Response> => {
+	const customFetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const response = await fetch(url, withoutContentLength(init));
 
 		// Capture router headers if present (fallback for non-streaming)
@@ -116,7 +117,7 @@ export async function endpointOai(
 		defaultQuery,
 		// The wait for response headers; the idle watchdog covers the stream after.
 		timeout: streamIdleTimeoutMs(),
-		fetch: customFetch,
+		fetch: guardReasoningEffort(customFetch),
 	});
 
 	const imageOptions = imageProcessorOptionsFor({
@@ -260,7 +261,8 @@ export async function endpointOai(
 				top_p: parameters?.top_p,
 				frequency_penalty: parameters?.frequency_penalty,
 				presence_penalty: parameters?.presence_penalty,
-				...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+				// The wire guard (reasoningEffort.ts) owns what the model takes; the SDK type is narrower.
+				...(reasoningEffort ? { reasoning_effort: reasoningEffort as SdkEffort } : {}),
 			};
 
 			// Handle both streaming and non-streaming responses with appropriate processors

@@ -21,6 +21,7 @@ export type Model = Pick<
 	| "unlisted"
 	| "supportsTools"
 	| "supportsReasoning"
+	| "reasoningEfforts"
 	| "supportsArtifacts"
 	| "byok"
 > & {

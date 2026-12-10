@@ -25,8 +25,8 @@ With the document service (the default in the kit, see
 [Word, Excel, PowerPoint and PDF files](office.md)) the `word`, `excel`,
 `powerpoint` and `pdf` skills create and edit files **only** through the
 `doc_*` tools: one rule, stated first in each skill, and no Python for
-documents. The sandbox is used for a deck only to design its **template** (a fancy
-deck) and, after asking you, for a design that cannot be a template (see
+documents. The sandbox is used for a deck only, after asking you, for a design that
+cannot be a template (see
 [powerpoint](#powerpoint)). Where the service is not deployed they fall back to **Python in your
 browser** (see [Python in the browser](pyodide.md)): the needed packages are
 already vendored by the deployment, and the files the code writes come back as
@@ -40,7 +40,7 @@ honest limits are listed with each skill.
 | `excel`            | Workbooks with formulas, formatting and native charts                                                                         |
 | `pdf`              | Creating PDF documents (document tools)                                                                                       |
 | `pdf-tools`        | Working with existing PDFs: merge, split, forms, encryption                                                                   |
-| `powerpoint`       | Decks on real layouts, designed templates for fancy decks, backgrounds and shapes (document tools)                            |
+| `powerpoint`       | Decks on real layouts, designed looks for fancy decks (one call), backgrounds and shapes (document tools)                     |
 | `charts`           | Publication-minded figures with matplotlib and seaborn                                                                        |
 | `data-analysis`    | Profiling data and testing hypotheses, with the caveats stated                                                                |
 | `business-writing` | Internal communications in the usual formats                                                                                  |
@@ -113,10 +113,11 @@ run off an edge if at least 0.5 cm shows; text always stays on the slide. The
 result warns about overflow, overlap and low contrast.
 
 The tools are the default. For a **fancy** deck ("make it look great", "show off")
-the assistant designs a template first with a bundled helper
-(`scripts/make_template.py`, run in the sandbox: python-pptx and lxml) and then
-builds the deck from it with `doc_create`, so the result is a real template-based
-deck, with no question to you. Hand-drawn slides in the sandbox are the last
+the assistant makes the deck in one `doc_create` call with a design
+(`theme.design`: mode, accents, fonts, background, motifs), which the document
+service turns into a real template and builds the deck on, so the result is a
+real template-based deck, with no question to you and nothing run in the sandbox.
+The template is saved as a file only when you ask for it. Hand-drawn slides in the sandbox are the last
 resort, for a design that cannot be a template: the assistant asks first (it is
 harder to edit and new slides will not match) unless you asked for free-form
 slides. An uploaded deck is used as the template or edited in place, never

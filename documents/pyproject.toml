@@ -53,6 +53,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101", "S603", "S311", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/cerea_documents/template_design.py" = ["UP031", "E741", "B905", "RUF005"]  # the original helper, kept as written
 "tests/*" = ["S", "B011", "E501", "RUF012", "UP031", "RUF043", "SIM105", "SIM117"]
 
 [tool.mypy]
@@ -70,6 +71,15 @@ module = ["cerea_documents.make_docx", "cerea_documents.make_pptx", "cerea_docum
 disallow_untyped_calls = false
 disallow_subclassing_any = false
 disable_error_code = ["attr-defined", "arg-type", "union-attr", "unused-ignore", "no-any-return"]
+
+[[tool.mypy.overrides]]
+# the design builder drives python-pptx and lxml element trees without annotations
+module = ["cerea_documents.template_design"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+warn_return_any = false
+disable_error_code = ["attr-defined", "arg-type", "call-overload", "union-attr", "no-any-return", "var-annotated", "index", "operator", "misc", "assignment"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

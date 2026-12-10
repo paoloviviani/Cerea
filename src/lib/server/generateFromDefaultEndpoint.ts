@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import { taskModel, models } from "$lib/server/models";
 import { MessageUpdateType, type MessageUpdate } from "$lib/types/MessageUpdate";
 import type { EndpointMessage } from "./endpoints/endpoints";
@@ -16,7 +17,7 @@ export async function* generateFromDefaultEndpoint({
 	/** Optional: use this model instead of the default task model */
 	modelId?: string;
 	/** Optional thinking-effort, forwarded as OpenAI `reasoning_effort` when set */
-	reasoningEffort?: "low" | "medium" | "high";
+	reasoningEffort?: Effort;
 	locals: App.Locals | undefined;
 }): AsyncGenerator<MessageUpdate, string, undefined> {
 	try {

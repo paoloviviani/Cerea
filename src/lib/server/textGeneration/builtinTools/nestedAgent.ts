@@ -1,5 +1,6 @@
 import { endOnUserTurn } from "$lib/server/textGeneration/utils/endOnUserTurn";
 import type { OpenAI } from "openai";
+import type { SdkEffort } from "$lib/server/reasoningEffort";
 import type {
 	ChatCompletionCreateParamsNonStreaming,
 	ChatCompletionCreateParamsStreaming,
@@ -51,7 +52,7 @@ const REPETITION_THRESHOLD = 3;
 const MAX_LENGTH_CUT_RETRIES = 2;
 
 export type NestedCompletionBase = Omit<ChatCompletionCreateParamsStreaming, "messages"> & {
-	reasoning_effort?: "low" | "medium" | "high";
+	reasoning_effort?: SdkEffort;
 };
 
 export interface NestedAgentDeps {

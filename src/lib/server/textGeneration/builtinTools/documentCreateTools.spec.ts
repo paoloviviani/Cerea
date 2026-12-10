@@ -435,8 +435,11 @@ describe("the per-format spec comes from the service's schemas", () => {
 		expect(pptx).toContain("A slide: {");
 		expect(pptx).toContain("Background = {color: Hex} | {");
 		expect(pptx).toMatch(
-			/PptxTheme = Theme plus \{[^}]*slide_background\?: Background[^}]*slide_numbers\?: boolean/
+			/PptxTheme = Theme plus \{design\?: \{[\s\S]*slide_background\?: Background[^}]*slide_numbers\?: boolean/
 		);
+		// the designed look (one call, no template file) and its optional template file
+		expect(pptx).toContain("design?: {accents: Hex[]");
+		expect(pptx).toContain("save_template?: boolean");
 		expect(pptx).toContain("heading_bold?: boolean");
 		expect(pptx).toContain("h1 is also the PowerPoint title size");
 		expect(pptx).toMatch(
@@ -536,6 +539,55 @@ describe("doc_create", () => {
 				files: [expect.objectContaining({ name: "q3 report.docx" })],
 			}),
 		]);
+	});
+
+	it("a designed deck is one call and saves one file: the template is not offered by default", async () => {
+		const spec = {
+			title: "Q3",
+			theme: { design: { accents: ["2EC4B6"], mode: "dark" } },
+			slides: [{ layout: "Title Slide", title: "Q3" }],
+		};
+		reply = { status: 200, body: created({ format: "pptx", styled_from: "design" }) };
+		const out = ok(
+			await (await named(DOC_CREATE_TOOL_NAME)).execute({ format: "pptx", spec }, ctx())
+		);
+		expect(requests.filter((r) => r.path === "/v1/create")).toHaveLength(1);
+		expect(requests.find((r) => r.path === "/v1/create")?.body).toContain('"design"');
+		expect(stored.saved.map((f) => f.name)).toEqual(["Q3.pptx"]);
+		const body = JSON.parse(out.resultText);
+		expect(body.styled_from).toBe("design");
+		expect(body.template_file).toBeUndefined();
+	});
+
+	it("with save_template the designed template is saved too, as <deck>-template.pptx", async () => {
+		const template = Buffer.from("PK the designed template");
+		reply = {
+			status: 200,
+			body: created({
+				format: "pptx",
+				styled_from: "design",
+				template_base64: template.toString("base64"),
+			}),
+		};
+		const spec = {
+			title: "Q3",
+			theme: { design: { accents: ["2EC4B6"] }, save_template: true },
+			slides: [{ layout: "Title Slide", title: "Q3" }],
+		};
+		const out = ok(
+			await (
+				await named(DOC_CREATE_TOOL_NAME)
+			).execute({ format: "pptx", spec, file_name: "Q3 review" }, ctx())
+		);
+		expect(stored.saved.map((f) => f.name)).toEqual(["Q3 review.pptx", "Q3 review-template.pptx"]);
+		expect(stored.saved[1].bytes.equals(template)).toBe(true);
+		expect(JSON.parse(out.resultText).template_file).toBe("Q3 review-template.pptx");
+		expect(out.extraUpdates?.[0]).toMatchObject({
+			files: [
+				expect.objectContaining({ name: "Q3 review.pptx" }),
+				expect.objectContaining({ name: "Q3 review-template.pptx" }),
+			],
+		});
 	});
 
 	it("names the file from the title when no name is given, with the right extension", async () => {

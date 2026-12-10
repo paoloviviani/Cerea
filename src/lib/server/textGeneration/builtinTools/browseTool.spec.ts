@@ -944,6 +944,44 @@ describe("openAiComplete", () => {
 		expect(request.tool_choice).toBe("auto");
 	});
 
+	it("sends a sub-agent's model only a thinking level it takes (C280)", async () => {
+		const { default: OpenAI } = await import("openai");
+		const { guardReasoningEffort, forgetLearnedEfforts } =
+			await import("$lib/server/reasoningEffort");
+		forgetLearnedEfforts();
+		const wire: Record<string, unknown>[] = [];
+		const qwen = {
+			reasoningEfforts: ["off", "low", "high", "xhigh"],
+			defaultReasoningEffort: "medium",
+		};
+		const openai = new OpenAI({
+			apiKey: "k",
+			baseURL: "http://gw.test.invalid/v1",
+			maxRetries: 0,
+			fetch: guardReasoningEffort(
+				async (_url, init) => {
+					wire.push(JSON.parse(String(init?.body)));
+					return new Response(JSON.stringify(turn), {
+						status: 200,
+						headers: { "content-type": "application/json" },
+					});
+				},
+				async (id) => (id === "spark/qwen4" ? qwen : undefined)
+			),
+		});
+		// The main turn is on High; the browse model is another one (sameModel false), so the request
+		// carries no level of its own and the gateway's default ("medium", refused here) would apply.
+		const other = { ...deps(vi.fn()), openai } as NestedAgentDeps;
+		(other.completionBase as Record<string, unknown>).reasoning_effort = "high";
+		await openAiComplete(other, "spark/qwen4", false)({ messages: [] });
+		expect(wire[0].reasoning_effort).toBe("high");
+		// The same model with a level carried over that it does not take: mapped.
+		(other.completionBase as Record<string, unknown>).reasoning_effort = "medium";
+		(other.completionBase as Record<string, unknown>).model = "spark/qwen4";
+		await openAiComplete(other, "spark/qwen4", true)({ messages: [] });
+		expect(wire[1].reasoning_effort).toBe("high");
+	});
+
 	it("samples at 0.2 for a model with no temperature of its own, and keeps one it has", async () => {
 		expect(BROWSE_TEMPERATURE).toBe(0.2);
 		const bare = vi.fn(async () => turn);

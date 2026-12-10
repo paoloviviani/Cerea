@@ -84,6 +84,13 @@
 	import { tap, error as hapticError } from "$lib/utils/haptics";
 	import { page } from "$app/state";
 	import { safeInvalidate } from "$lib/utils/safeInvalidate";
+	import { learnedEfforts } from "$lib/stores/learnedEfforts";
+	import {
+		isReasoningEffort,
+		menuEfforts,
+		nearestEffort,
+		type ReasoningEffort,
+	} from "$lib/utils/reasoningEfforts";
 	import { UrlDependency } from "$lib/types/UrlDependency";
 
 	// Only this conversation's question; the store outlives a navigation by a tick.
@@ -140,7 +147,7 @@
 		 */
 		autoApproveTools?: boolean;
 		/** This conversation's own thinking effort, when it has chosen one. */
-		conversationEffort?: "low" | "medium" | "high";
+		conversationEffort?: ReasoningEffort;
 		/** Conversation title, used for the Markdown export heading and filename. */
 		conversationTitle?: string;
 		/** The project this chat belongs to and its name, when the viewer can still read it. */
@@ -632,19 +639,28 @@
 	let modelThinks = $derived(
 		$settings.reasoningOverrides?.[settingsKey] ?? currentModel.supportsReasoning ?? false
 	);
-	let effortLevels = $derived(modelThinks ? ["low", "medium", "high"] : null);
+	// The model's own levels (declared by the gateway catalogue, or learned from a
+	// provider's refusal this session); the usual three when nobody knows.
+	let effortLevels = $derived(
+		modelThinks ? menuEfforts(currentModel.reasoningEfforts, $learnedEfforts[settingsKey]) : null
+	);
 	// The conversation's choice, as the page loaded it and as picked since.
-	let pickedEffort = $state<{ value: "low" | "medium" | "high" | null } | null>(null);
+	let pickedEffort = $state<{ value: ReasoningEffort | null } | null>(null);
 	$effect(() => {
 		void page.params?.id;
 		pickedEffort = null;
 	});
-	let shownEffort = $derived(
-		chatEffort({
+	// What is in force, as the model will get it: a stored choice this model does
+	// not take (the chat moved to another model, or the catalogue changed) reads
+	// and goes out as the nearest level it does, never as the unsupported one.
+	let shownEffort = $derived.by(() => {
+		const chosen = chatEffort({
 			conversation: pickedEffort ? (pickedEffort.value ?? undefined) : conversationEffort,
 			userDefault: $settings.reasoningEffortOverrides?.[settingsKey],
-		})
-	);
+		});
+		if (!chosen || !isReasoningEffort(chosen) || !effortLevels) return chosen;
+		return nearestEffort(chosen, effortLevels);
+	});
 
 	function rememberModel(id: string) {
 		recentIds = withRecent(recentIds, id);
@@ -675,7 +691,7 @@
 	 * the person's default for this model, which new chats start from. */
 	async function pickEffort(level: string | undefined) {
 		if (requireAuthUser()) return;
-		const value = (level ?? null) as "low" | "medium" | "high" | null;
+		const value = (level ?? null) as ReasoningEffort | null;
 		const convId = page.params?.id;
 		if (!convId) {
 			const next = { ...($settings.reasoningEffortOverrides ?? {}) };
@@ -694,6 +710,17 @@
 			return;
 		}
 		pickedEffort = { value };
+	}
+
+	/** The refusal card's pick: remember what the provider takes, switch, and go again. */
+	async function changeEffort(payload: {
+		id: Message["id"];
+		level: ReasoningEffort;
+		expected: ReasoningEffort[];
+	}) {
+		if (payload.expected.length > 0) learnedEfforts.learn(settingsKey, payload.expected);
+		await pickEffort(payload.level);
+		if (pickedEffort?.value === payload.level) onretry?.({ id: payload.id });
 	}
 	// Below `sm`, the composer's stop/mic/send controls stay pinned over its
 	// bottom-right corner (unchanged from `fix/mobile-composer`); at `sm`
@@ -786,6 +813,7 @@
 		showPlaceholder={showPendingPlaceholder}
 		conversationKey={page.params?.id}
 		{onretry}
+		onchangeeffort={changeEffort}
 		{onshowAlternateMsg}
 		centerIntroWhenEmpty
 		bind:this={column}

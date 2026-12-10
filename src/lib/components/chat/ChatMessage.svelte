@@ -33,6 +33,8 @@
 	import TurnWaitBanner from "./TurnWaitBanner.svelte";
 	import SilenceNotice from "./SilenceNotice.svelte";
 	import TurnFailedActions from "./TurnFailedActions.svelte";
+	import EffortRefusedCard from "./EffortRefusedCard.svelte";
+	import { parseEffortRefusal, type ReasoningEffort } from "$lib/utils/reasoningEfforts";
 	import TurnFailedBanner from "./TurnFailedBanner.svelte";
 	import {
 		failedTurnReasonOf,
@@ -133,6 +135,17 @@
 		}) => void;
 		onshowAlternateMsg?: (payload: { id: Message["id"] }) => void;
 		/**
+		 * The user's pick on the "provider refused this thinking level" card:
+		 * switch the conversation to `level` and retry. Without it the card is
+		 * not offered and the plain failure banner shows.
+		 */
+		onchangeeffort?: (payload: {
+			id: Message["id"];
+			level: ReasoningEffort;
+			/** What the provider said it takes, so the menu can stop offering the rest. */
+			expected: ReasoningEffort[];
+		}) => void;
+		/**
 		 * Pluggable answer path for approval cards: when set, the agent-style
 		 * approval (see ToolApprovalCard) answers through it instead of the
 		 * conversation elicitation endpoint. Absent on chat routes, where the
@@ -206,6 +219,7 @@
 		isLatestFailedTurn = true,
 		onretry,
 		onshowAlternateMsg,
+		onchangeeffort,
 		onanswerElicitation,
 		subagentFor,
 		subagentCard,
@@ -977,6 +991,8 @@
 	// A turn that died on the stream with nothing to show (a spent quota, say):
 	// no empty bubble, just the reason, where the answer would have been.
 	let streamError = $derived(failedReason ? undefined : streamErrorOf(message));
+	// A provider turning down the thinking level gets its own card, with a way out.
+	let effortRefusal = $derived(parseEffortRefusal(streamError));
 	let errorOnly = $derived(
 		!!streamError && !loading && blocks.length === 0 && !message.content && !message.files?.length
 	);
@@ -1378,7 +1394,15 @@
 			{:else if failedReason}
 				<TurnFailedBanner reason={failedReason} isLatest={isLatestFailedTurn} />
 			{:else if streamError}
-				<TurnFailedBanner reason={streamError} isLatest />
+				{#if effortRefusal && onchangeeffort && isLast && !loading}
+					<EffortRefusedCard
+						refusal={effortRefusal}
+						onchange={(level) =>
+							onchangeeffort?.({ id: message.id, level, expected: effortRefusal.expected })}
+					/>
+				{:else}
+					<TurnFailedBanner reason={streamError} isLatest />
+				{/if}
 				{#if onretry && isLast && !loading}
 					<TurnFailedActions
 						onretry={() => onretry?.({ id: message.id })}
