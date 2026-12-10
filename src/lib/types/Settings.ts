@@ -5,7 +5,8 @@ import type { Timestamps } from "./Timestamps";
 import type { User } from "./User";
 
 export type StreamingMode = "raw" | "smooth";
-export type ReasoningEffort = "low" | "medium" | "high";
+export type { ReasoningEffort } from "$lib/utils/reasoningEfforts";
+import type { ReasoningEffort } from "$lib/utils/reasoningEfforts";
 
 export interface Settings extends Timestamps {
 	userId?: User["_id"];

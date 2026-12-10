@@ -238,7 +238,13 @@ export default defineConfig({
 				// tools). Every other spec's model is untouched.
 				MODELS: JSON.stringify([
 					{ id: "test-org/artifact-tool", supportsArtifacts: true },
-					{ id: "test-org/artifact-tags", supportsArtifacts: true },
+					// A model whose catalogue declares the thinking levels it takes (reasoning-efforts.spec.ts).
+					{
+						id: "test-org/artifact-tags",
+						supportsArtifacts: true,
+						supportsReasoning: true,
+						reasoningEfforts: ["off", "low", "high", "xhigh"],
+					},
 					// The model/effort pill's spec: a model that takes an effort.
 					{ id: "test-org/thinking-model", supportsReasoning: true },
 				]),

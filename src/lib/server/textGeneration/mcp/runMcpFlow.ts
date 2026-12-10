@@ -47,6 +47,7 @@ import {
 import { logger } from "$lib/server/logger";
 import { AbortedGenerations } from "$lib/server/abortedGenerations";
 import { withoutContentLength } from "$lib/server/undiciCompat";
+import { guardReasoningEffort, type SdkEffort } from "$lib/server/reasoningEffort";
 import { createRepeatedCallGuard } from "./repeatedCallGuard";
 import { withRepairedToolSchemas } from "$lib/server/mcp/schemaRepair";
 import { createSchemaPreflightGuard } from "$lib/server/mcp/preflightGuard";
@@ -755,7 +756,7 @@ export async function* runMcpFlow({
 			baseURL: config.OPENAI_BASE_URL,
 			// The wait for response headers; the idle watchdog covers the stream after.
 			timeout: streamIdleTimeoutMs(),
-			fetch: captureProviderFetch,
+			fetch: guardReasoningEffort(captureProviderFetch),
 			defaultHeaders: {
 				// Which group pays, when the person chose one (ADR 0061). The
 				// gateway bills the tool loop's completions like any other, so
@@ -917,8 +918,11 @@ export async function* runMcpFlow({
 
 		const modelId = model.id ?? model.name;
 
-		const completionBase: Omit<ChatCompletionCreateParamsStreaming, "messages"> & {
-			reasoning_effort?: "low" | "medium" | "high";
+		const completionBase: Omit<
+			ChatCompletionCreateParamsStreaming,
+			"messages" | "reasoning_effort"
+		> & {
+			reasoning_effort?: SdkEffort;
 		} = {
 			model: modelId,
 			stream: true,
@@ -936,7 +940,8 @@ export async function* runMcpFlow({
 			max_tokens: typeof maxTokens === "number" ? maxTokens : undefined,
 			tools: oaTools,
 			tool_choice: "auto",
-			...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+			// The SDK types only the levels OpenAI knows; the wire guard (reasoningEffort.ts) owns what a model takes.
+			...(reasoningEffort ? { reasoning_effort: reasoningEffort as SdkEffort } : {}),
 		};
 
 		// Sub-agent builtins run nested tool loops and need the request plumbing

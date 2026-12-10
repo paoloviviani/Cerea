@@ -19,6 +19,8 @@ export type GETModelsResponse = Array<{
 	multimodalAcceptedMimetypes?: string[];
 	supportsTools: boolean;
 	supportsReasoning: boolean;
+	/** The thinking levels the model accepts (gateway-declared); absent = unknown. */
+	reasoningEfforts?: string[];
 	supportsArtifacts: boolean;
 	unlisted: boolean;
 	/** A model on the user's own API key (gateway BYOK, id `my/<name>`). */

@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "$lib/utils/reasoningEfforts";
 import type { RequestHandler } from "@sveltejs/kit";
 import { guardAnonymousSettingsRow } from "$lib/server/anonymousSettings";
 import { superjsonResponse } from "$lib/server/api/utils/superjsonResponse";
@@ -51,7 +52,7 @@ const settingsSchema = z.object({
 	multimodalOverrides: z.record(z.boolean()).default({}),
 	toolsOverrides: z.record(z.boolean()).default({}),
 	artifactsOverrides: z.record(z.boolean()).default({}),
-	reasoningEffortOverrides: z.record(z.enum(["low", "medium", "high"])).default({}),
+	reasoningEffortOverrides: z.record(z.enum(REASONING_EFFORTS)).default({}),
 	reasoningOverrides: z.record(z.boolean()).default({}),
 	streamingMode: z.enum(["raw", "smooth"]).optional(),
 	directPaste: z.boolean().default(false),

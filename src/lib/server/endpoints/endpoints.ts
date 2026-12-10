@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import type { Conversation } from "$lib/types/Conversation";
 import type { Message } from "$lib/types/Message";
 import { z } from "zod";
@@ -20,7 +21,7 @@ export interface EndpointParameters {
 	locals: App.Locals | undefined;
 	abortSignal?: AbortSignal;
 	/** Optional thinking-effort, forwarded as OpenAI `reasoning_effort` when set */
-	reasoningEffort?: "low" | "medium" | "high";
+	reasoningEffort?: Effort;
 	/** Artifacts are on this turn (tags mode): history carries notes, not contents, and the current versions at the tail. */
 	artifactHistory?: import("../textGeneration/artifactHistory").ArtifactHistoryOptions;
 	/** Per-model user override for reasoning; wins over the model's supportsReasoning flag in both directions */

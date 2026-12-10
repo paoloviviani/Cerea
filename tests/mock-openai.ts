@@ -79,6 +79,14 @@ export interface ScenarioScript {
 	errorStatus?: number;
 	errorMessage?: string;
 	/**
+	 * The thinking levels this upstream takes, like a vLLM that does not advertise them: a request
+	 * whose `reasoning_effort` is not one of these is refused with a 400 in vLLM's words
+	 * (`unsupported Qwen4 reasoning_effort "medium"; expected xhigh, high, low, or off`).
+	 */
+	acceptEfforts?: string[];
+	/** With `acceptEfforts`: refuse without saying what is accepted, so nothing can be learned from it. */
+	refusalHidesEfforts?: boolean;
+	/**
 	 * Fail mid-stream: after the content (and any reasoning) tokens, send an
 	 * in-band `error` event instead of finishing, as a gateway does when a
 	 * quota runs out or the upstream dies part-way. The partial text has
@@ -665,6 +673,24 @@ export async function startMockOpenAI(port: number = MOCK_OPENAI_PORT): Promise<
 					requests: have.requests + 1,
 					cost: have.cost + Number(script.tagCost),
 				});
+			}
+
+			if (
+				script.acceptEfforts &&
+				typeof body.reasoning_effort === "string" &&
+				!script.acceptEfforts.includes(body.reasoning_effort)
+			) {
+				const taken = [...script.acceptEfforts].reverse();
+				const list = `${taken.slice(0, -1).join(", ")}, or ${taken.at(-1)}`;
+				json(res, 400, {
+					error: {
+						message: `unsupported Qwen4 reasoning_effort "${body.reasoning_effort}"${
+							script.refusalHidesEfforts ? "" : `; expected ${list}`
+						}`,
+						type: "invalid_request_error",
+					},
+				});
+				return;
 			}
 
 			if (script.errorStatus) {

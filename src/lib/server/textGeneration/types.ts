@@ -1,3 +1,4 @@
+import type { ReasoningEffort as Effort } from "$lib/utils/reasoningEfforts";
 import type { ProcessedModel } from "../models";
 import type { Endpoint } from "../endpoints/endpoints";
 import type { Conversation } from "$lib/types/Conversation";
@@ -16,7 +17,7 @@ export interface TextGenerationContext {
 	/** Per-model user override for tool calling; wins over the model's advertised flag in both directions */
 	forceTools?: boolean;
 	/** Optional thinking-effort override forwarded as `reasoning_effort` to OpenAI-compatible endpoints */
-	reasoningEffort?: "low" | "medium" | "high";
+	reasoningEffort?: Effort;
 	/** Per-model user override for reasoning; wins over the model's supportsReasoning flag in both directions */
 	reasoningOverride?: boolean;
 	/** Per-model user override for artifacts; wins over the model's supportsArtifacts flag in both directions */

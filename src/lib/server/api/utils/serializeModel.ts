@@ -24,6 +24,7 @@ export function serializeModelSummary(model: ProcessedModel): GETModelsResponse[
 		multimodalAcceptedMimetypes: model.multimodalAcceptedMimetypes,
 		supportsTools,
 		supportsReasoning: model.supportsReasoning ?? false,
+		reasoningEfforts: model.reasoningEfforts,
 		// The effective default (`artifactsEnabledForTurn`): an explicit flag on
 		// the model entry always wins; absent one, any tool-capable model has
 		// artifacts on — so this reports what a turn would actually do, not

@@ -548,6 +548,60 @@ describe("a slash command's echo", () => {
 	});
 });
 
+describe("a turn the provider refused over its thinking level (C280)", () => {
+	const refused = {
+		type: "status",
+		status: "error",
+		message: '400 unsupported Qwen4 reasoning_effort "medium"; expected xhigh, high, low, or off',
+	};
+	const mount = (extra: Record<string, unknown>) =>
+		render(ChatMessage, {
+			message: { id: "r1", from: "assistant", content: "", children: [], updates: [refused] },
+			loading: false,
+			isLast: true,
+			readOnly: false,
+			...extra,
+		} as never);
+
+	it("says it in plain words and offers Change thinking level, with Retry beside it", async () => {
+		const { baseElement } = mount({ onretry: vi.fn(), onchangeeffort: vi.fn() });
+		const card = baseElement.querySelector('[data-testid="effort-refused"]');
+		expect(card?.textContent).toContain("does not accept the thinking level Medium");
+		expect(card?.textContent).toContain("Off, Low, High, Extra high");
+		expect(card?.textContent).not.toContain("unsupported Qwen4");
+		expect(baseElement.querySelector('[data-testid="turn-failed-reason"]')).toBeNull();
+		expect(baseElement.querySelector('[data-testid="turn-failed-retry"]')).not.toBeNull();
+	});
+
+	it("hands the picked level, and what the provider takes, to the caller", async () => {
+		const onchangeeffort = vi.fn();
+		const { baseElement } = mount({ onretry: vi.fn(), onchangeeffort });
+		(baseElement.querySelector('[data-testid="effort-refused-change"]') as HTMLElement).click();
+		await tick();
+		const levels = [...baseElement.querySelectorAll('[data-testid="effort-refused-level"]')];
+		expect(levels.map((el) => el.textContent?.trim())).toEqual([
+			"Off",
+			"Low",
+			"High",
+			"Extra high",
+		]);
+		(levels[2] as HTMLElement).click();
+		expect(onchangeeffort).toHaveBeenCalledWith({
+			id: "r1",
+			level: "high",
+			expected: ["off", "low", "high", "xhigh"],
+		});
+	});
+
+	it("keeps the plain failure banner where nobody can act on the card", () => {
+		const { baseElement } = mount({});
+		expect(baseElement.querySelector('[data-testid="effort-refused"]')).toBeNull();
+		expect(baseElement.querySelector('[data-testid="turn-failed-reason"]')?.textContent).toContain(
+			"unsupported Qwen4"
+		);
+	});
+});
+
 describe("a turn that died on the stream", () => {
 	const errorUpdate = {
 		type: "status",
