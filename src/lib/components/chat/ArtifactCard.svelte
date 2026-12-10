@@ -59,6 +59,18 @@
 			version.version === artifact.versions.length
 	);
 
+	// A document or a table can be edited by hand, so its card never leads to a stale copy: it opens
+	// the latest version, and says so when a newer one exists (the user's own edit, or the assistant's).
+	let editableKind = $derived(version?.type === "markdown" || version?.type === "table");
+	let hasNewer = $derived(
+		editableKind &&
+			!!version &&
+			!!artifact &&
+			!streaming &&
+			!missing &&
+			version.version < artifact.versions.length
+	);
+
 	const KIND_LABELS: Record<ArtifactKind, () => string> = {
 		html: m["chat.artifact.kind.html"],
 		react: m["chat.artifact.kind.react"],
@@ -115,10 +127,10 @@
 		// Follow the latest version when this card points at it, so streaming
 		// updates keep flowing into the panel; otherwise pin the version.
 		const isLatest = version.version === artifact.versions.length;
-		ctx.panel.openArtifact(version.identifier, isLatest ? null : version.version);
+		ctx.panel.openArtifact(version.identifier, isLatest || editableKind ? null : version.version);
 		// Edited cards land on the code diff, scrolled to the change, so the
-		// edit itself is what the click reveals
-		if (version.op === "update") {
+		// edit itself is what the click reveals (only where the card is the version shown)
+		if (version.op === "update" && (isLatest || !editableKind)) {
 			ctx.panel.selectTab("code");
 			ctx.panel.diffView = true;
 		}
@@ -200,7 +212,13 @@
 				{subtitle}
 			</p>
 		</div>
-		{#if isNewVersion}
+		{#if hasNewer}
+			<span
+				data-testid="artifact-card-newer"
+				class="flex-none rounded-full bg-gray-100 px-2 py-0.5 text-xxs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+				>{m["chat.artifact.card.newer"]()}</span
+			>
+		{:else if isNewVersion}
 			<span
 				data-testid="artifact-card-updated"
 				class="flex-none rounded-full bg-gray-100 px-2 py-0.5 text-xxs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"

@@ -42,6 +42,16 @@ Everything you change in one session of editing is **one version**, labelled
 **Your edits**. The assistant reads your version, not the one it wrote before.
 Opening the editor and closing it without changing anything makes no version.
 
+Your edit also appears in the chat, on your side, where you made it: a card, **You edited
+\<name\> · v2**, one for each time you edited. The assistant's card for the same document gets a
+**Newer version** label. **Every card opens the latest version of the document, ready to edit**,
+so you never land on a copy that is out of date. To see an earlier version, step back with the
+arrows at the foot of the pane: it is read-only, and a line at the top says **A newer version
+exists** with **Open it**. The same goes for a table you edit. If you delete earlier versions,
+the card of a version that is gone says so and opens the current one. Your edits show in an
+exported conversation as a short line (_Edited "Notes" by hand (v2)._); the card is not sent to
+the assistant, which reads the latest text, yours included, as before.
+
 ### You and the assistant take turns
 
 While the assistant is working on a document you have open, your editor saves what

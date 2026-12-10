@@ -37,6 +37,8 @@
 	import FileDropzone from "./FileDropzone.svelte";
 	import { base } from "$app/paths";
 	import ChatMessageColumn from "./ChatMessageColumn.svelte";
+	import ArtifactEditCard from "./ArtifactEditCard.svelte";
+	import { userEditPlacements } from "$lib/utils/userEditCards";
 	import ModelEffortPicker from "./ModelEffortPicker.svelte";
 	import {
 		chatEffort,
@@ -296,6 +298,10 @@
 			prunedVersions.all
 		)
 	);
+
+	// The user's own edits of documents and tables, as cards on their side of the chat, each right
+	// after what existed when it was made.
+	let userEditCards = $derived(userEditPlacements(clientArtifactEdits.merge(messages)));
 
 	// On a phone the panel is a fullscreen overlay that covers the chat, so a
 	// new version never opens it: the card updates and a tap opens it.
@@ -812,6 +818,11 @@
 		centerIntroWhenEmpty
 		bind:this={column}
 	>
+		{#snippet afterMessage(message)}
+			{#each userEditCards.get(message.id) ?? [] as card (card.edit.id)}
+				<ArtifactEditCard messageId={card.messageId} edit={card.edit} />
+			{/each}
+		{/snippet}
 		{#snippet overlay()}
 			{#if canExport}
 				<!-- Lives in the chat column (not the layout) so it stays visible when
