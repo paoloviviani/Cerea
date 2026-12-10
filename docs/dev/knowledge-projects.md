@@ -60,6 +60,41 @@ bite:
   from there: `deleteStore` refuses with 409), shown under "Project search
   indexes".
 
+## Search: dense + keyword, fused by rank (C277, #571)
+
+`knowledge/service.ts` `search()` runs two lists per base and fuses them
+(`knowledge/hybrid.ts`; switch `CHAT_KNOWLEDGE_HYBRID`, on unless `false`):
+
+- **Dense**: the pgvector HNSW cosine query, unchanged (`dimensions` filter,
+  `min_score` is a floor on this list's cosine).
+- **Keyword**: `knowledge_chunks.tsv`, a generated STORED
+  `to_tsvector('simple', knowledge_fold(text))` with a GIN index
+  (`ensureKeywordIndex`, `db.ts`, idempotent, under an advisory lock; adding the
+  column rewrites the table once, which is also the backfill). `simple`, no
+  stemming: Italian and English share a deployment and a stemmer for one mangles
+  the other; the keyword side is for exact strings, paraphrase is the dense side.
+  `knowledge_fold` is an IMMUTABLE wrapper over `unaccent` (the identity where the
+  extension cannot be created: accent-sensitive, logged
+  `knowledge_unaccent_unavailable`). The query (`lexicalQuery`) is the question's
+  terms, stop words of both languages dropped, each quoted and joined by `or`
+  into `websearch_to_tsquery`, ranked by `ts_rank_cd`. No terms left: dense only.
+- **Fusion**: Reciprocal Rank Fusion, `sum 1/(60 + rank)`, N = 4x the limit
+  (30..200) per list. Orphans (no Mongo row) and the `excludeSourceRefPrefix`
+  documents leave **before** fusion so they cannot take a rank. Both lists run
+  against the one base `reachableStore` returned for the caller, so scope and
+  permissions are those of dense search.
+- **`score`** in a hit is the fused RRF score (about 0.008 to 0.033, rank-based,
+  so `retrieve` can still sort across bases); with the switch off it is the
+  cosine as before. `match` says `vector`, `keyword` or `both`. Logs
+  (`knowledge_search_hybrid`, debug) carry ids, ranks and scores, never text.
+- **A base whose model the reader cannot use** (409 from the embedding step)
+  still answers from the keyword list: the reader may read the base, and the
+  words need no embedding. Its hits are `match: "keyword"`. No keyword terms: the
+  409 stands.
+
+The function is the entry for later iterative tools (search / outline / read):
+they call `search()` with a narrower query and the same rules.
+
 ## Naming: the UI's words, and the code's (ADR 0137)
 
 The UI says **Project files**, **Project notes**, **Linked knowledge bases**
