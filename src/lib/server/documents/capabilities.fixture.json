@@ -4918,6 +4918,86 @@
 								},
 								"type": "object"
 							},
+							"design": {
+								"additionalProperties": false,
+								"description": "A designed look for the whole deck, built into the file's master (so slides added in PowerPoint match, and charts and tables take its accents). Alternative to `template`. Choose it for the topic and the audience, not a generic palette.",
+								"properties": {
+									"accents": {
+										"description": "missing ones are derived",
+										"items": {
+											"description": "hex colour such as 1F3864",
+											"pattern": "^#?[0-9A-Fa-f]{6}$",
+											"type": "string"
+										},
+										"maxItems": 6,
+										"minItems": 1,
+										"type": "array"
+									},
+									"background": {
+										"description": "default gradient",
+										"enum": ["solid", "gradient", "panel"]
+									},
+									"fonts": {
+										"additionalProperties": false,
+										"description": "font names from the same list as body_font",
+										"properties": {
+											"body": {
+												"maxLength": 40,
+												"type": "string"
+											},
+											"heading": {
+												"maxLength": 40,
+												"type": "string"
+											}
+										},
+										"type": "object"
+									},
+									"mode": {
+										"enum": ["dark", "light"]
+									},
+									"motifs": {
+										"description": "default stripe",
+										"items": {
+											"enum": ["circles", "corner", "dots", "stripe", "bar", "diagonal"]
+										},
+										"maxItems": 6,
+										"type": "array"
+									},
+									"name": {
+										"maxLength": 60,
+										"type": "string"
+									},
+									"palette": {
+										"additionalProperties": false,
+										"description": "optional overrides of the neutral colours",
+										"properties": {
+											"dark": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"dark2": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"light": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											},
+											"light2": {
+												"description": "hex colour such as 1F3864",
+												"pattern": "^#?[0-9A-Fa-f]{6}$",
+												"type": "string"
+											}
+										},
+										"type": "object"
+									}
+								},
+								"required": ["accents"],
+								"type": "object"
+							},
 							"heading_bold": {
 								"description": "default true",
 								"type": "boolean"
@@ -4991,6 +5071,10 @@
 								"maximum": 36,
 								"minimum": 0,
 								"type": "number"
+							},
+							"save_template": {
+								"description": "with `design`: also save the designed template as a file (only when asked for)",
+								"type": "boolean"
 							},
 							"slide_background": {
 								"anyOf": [

@@ -185,18 +185,21 @@ defaults for. It can also move or resize a single shape.
 If the request is refused, the message says which value was wrong and what is
 allowed, so the assistant can correct it.
 
-### A fancy deck: a template first
+### A fancy deck: one request
 
 Ask for a "fancy" deck, or say "make it look great", "something eye-catching" or
-"show off", and the assistant designs a **template** first, then builds your deck
-from it. It does not ask which way you want. The template is a real PowerPoint
-template made in the sandbox from a short design (dark or light, two to four
-accent colours that suit the subject, a heading and a body font, a gradient
-background, a few decorative shapes): a master and layouts (title, section,
-title and content, two content, title only, a big-number page and blank) with
-real placeholders, and a colour and font scheme. The deck itself is still made by
-the document tools, so it is a normal, editable PowerPoint file, new slides you
-add in PowerPoint match it, and the charts and tables take its accent colours.
+"show off", and the assistant designs a look for it and builds the deck in one
+step. It does not ask which way you want. The look is a short design (dark or
+light, accent colours that suit the subject, a heading and a body font, a
+gradient, solid or panel background, a few decorative shapes) that the document
+service turns into a real PowerPoint master and layouts (title, section, title
+and content, two content, title only, a big-number page and blank) with real
+placeholders, and a colour and font scheme. The deck is a normal, editable
+PowerPoint file: new slides you add in PowerPoint match it, and the charts and
+tables take its accent colours. The design is not left behind as a separate
+file; if you want it for other decks, ask for "the template" and the assistant
+saves it as a `.pptx` beside the deck (`<deck>-template.pptx`), which you can then
+give back as the template of a new deck. Nothing runs in the sandbox for this.
 
 Charts and tables in **any template** (yours or a designed one) now take the
 template's own colours (accent 1 to 6, its text and background colours) instead
