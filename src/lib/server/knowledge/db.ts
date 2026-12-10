@@ -13,6 +13,7 @@ import { Pool, type PoolClient } from "pg";
 
 import { env } from "$env/dynamic/private";
 import { logger } from "$lib/server/logger";
+import { hybridEnabled } from "./hybrid";
 
 let pool: Pool | undefined;
 let ensured: Promise<void> | undefined;
@@ -119,6 +120,7 @@ export async function ensureSchema(): Promise<void> {
 				`);
 			}
 		});
+		if (hybridEnabled()) await ensureKeywordIndex();
 		logger.info("knowledge schema ensured");
 	})().catch((err) => {
 		// Allow a later request to retry: a transient failure at boot must not
@@ -127,4 +129,64 @@ export async function ensureSchema(): Promise<void> {
 		throw err;
 	});
 	return ensured;
+}
+
+/**
+ * The keyword side of hybrid search: a generated `tsv` column and its GIN index.
+ *
+ * - `simple` configuration, no stemming, no stop words: a deployment mixes
+ *   Italian and English, and a stemmer for one language mangles the other. What
+ *   hybrid search needs from this index is exact strings (ids, numbers, clause
+ *   references, names); paraphrase is the vector side's job. Common words are
+ *   dropped from the *query* instead (`hybrid.ts`).
+ * - `knowledge_fold` strips accents (`unaccent`) on both the document and the
+ *   query side, so "perche" finds "perché" and "Muller" finds "Müller". It is an
+ *   IMMUTABLE wrapper because a generated column may only use immutable
+ *   functions and `unaccent()` itself is merely STABLE. Where the extension
+ *   cannot be created (it is a trusted extension, so a database owner can, but
+ *   a locked-down role may not) the wrapper is the identity and search still
+ *   works, just accent-sensitive.
+ * - A generated STORED column backfills every existing row when it is added and
+ *   keeps itself in step on insert, so no ingest code knows about it. Adding it
+ *   rewrites the table once, at the first start after an upgrade.
+ *
+ * Idempotent; the DDL runs under an advisory lock so two app processes starting
+ * together do not both rewrite the table.
+ */
+async function ensureKeywordIndex(): Promise<void> {
+	await withClient(async (client) => {
+		let body = "SELECT $1";
+		try {
+			await client.query("CREATE EXTENSION IF NOT EXISTS unaccent");
+			const found = await client.query(
+				`SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+				 WHERE e.extname = 'unaccent'`
+			);
+			const schema = found.rows[0]?.nspname as string | undefined;
+			if (schema) {
+				const q = client.escapeIdentifier(schema);
+				body = `SELECT ${q}.unaccent(${client.escapeLiteral(`${q}.unaccent`)}::regdictionary, $1)`;
+			}
+		} catch (err) {
+			logger.warn(
+				{ err },
+				"knowledge_unaccent_unavailable: keyword search will be accent-sensitive"
+			);
+		}
+		await client.query("BEGIN");
+		try {
+			await client.query("SELECT pg_advisory_xact_lock(hashtext('knowledge_keyword_index'))");
+			await client.query(`CREATE OR REPLACE FUNCTION knowledge_fold(text) RETURNS text
+				LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $f$ ${body} $f$`);
+			await client.query(`ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS tsv tsvector
+				GENERATED ALWAYS AS (to_tsvector('simple', knowledge_fold(text))) STORED`);
+			await client.query(
+				"CREATE INDEX IF NOT EXISTS ix_knowledge_chunks_tsv ON knowledge_chunks USING gin (tsv)"
+			);
+			await client.query("COMMIT");
+		} catch (err) {
+			await client.query("ROLLBACK");
+			throw err;
+		}
+	});
 }
