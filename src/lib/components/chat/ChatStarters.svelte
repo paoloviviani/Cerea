@@ -51,7 +51,7 @@
      so on a phone all four stay in view (two short rows) instead of hiding behind a scroll. -->
 <ul
 	data-testid="starters"
-	class="mb-4 flex w-full max-w-4xl flex-wrap items-center justify-center gap-2"
+	class="mb-3 flex w-full max-w-4xl flex-wrap items-center justify-center gap-2"
 	aria-label={m["chat.intro.starters_label"]()}
 >
 	{#each starters as starter (starter.id)}
@@ -59,7 +59,7 @@
 			<button
 				type="button"
 				data-testid="starter-{starter.id}"
-				class="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-sm whitespace-nowrap text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
+				class="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm whitespace-nowrap text-ink-muted shadow-sm transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 				onclick={() => onstarter?.(starter.prompt, starter.send)}
 			>
 				<starter.icon class="size-4 text-ink-faint" aria-hidden="true" />

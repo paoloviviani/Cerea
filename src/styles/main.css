@@ -331,23 +331,23 @@ html.side-pane-open body {
   screen. Tighter, still comfortable at the 16px running text.
 */
 .prose {
-	line-height: 1.5;
+	line-height: 1.65;
 }
 .prose :where(p):not(:where([class~="not-prose"] *)) {
-	margin-top: 0.6em;
-	margin-bottom: 0.6em;
+	margin-top: 0.85em;
+	margin-bottom: 0.85em;
 }
 .prose :where(ul, ol):not(:where([class~="not-prose"] *)) {
 	margin-top: 0.5em;
 	margin-bottom: 0.5em;
 }
 .prose :where(li):not(:where([class~="not-prose"] *)) {
-	margin-top: 0.15em;
-	margin-bottom: 0.15em;
+	margin-top: 0.25em;
+	margin-bottom: 0.25em;
 }
 .prose :where(h1, h2, h3, h4):not(:where([class~="not-prose"] *)) {
-	margin-top: 1em;
-	margin-bottom: 0.35em;
+	margin-top: 1.5em;
+	margin-bottom: 0.5em;
 }
 .prose :where(th, td):not(:where([class~="not-prose"] *)) {
 	padding-top: 0.35em;

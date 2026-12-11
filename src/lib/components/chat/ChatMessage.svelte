@@ -1043,7 +1043,7 @@
 	// em-scaled child (code, pre, lists, tables, KaTeX) — in line with the rest
 	// of the UI. Single source for both the streaming and final render branches.
 	const proseClasses =
-		"prose max-w-none text-smd dark:prose-invert prose-headings:font-semibold prose-h1:text-lg prose-h2:text-base prose-h3:text-base prose-pre:bg-gray-800 prose-img:my-0 prose-img:cursor-pointer prose-img:rounded-lg dark:prose-pre:bg-gray-900";
+		"prose max-w-none text-smd dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-h1:text-[1.5rem] prose-h2:text-[1.25rem] prose-h3:text-[1.0625rem] prose-pre:bg-gray-800 prose-img:my-0 prose-img:cursor-pointer prose-img:rounded-lg dark:prose-pre:bg-gray-900";
 
 	let editMode = $derived(editMsdgId === message.id);
 	$effect(() => {
@@ -1094,10 +1094,10 @@
 		     instead — alone while nothing has arrived yet, then inline where the
 		     three dots used to be. -->
 		<div
-			class="relative flex min-w-[60px] flex-col gap-2 wrap-break-word text-gray-600 dark:text-gray-300 prose-pre:my-2 {awaitingFirstContent ||
+			class="relative flex min-w-[60px] flex-col gap-3 wrap-break-word text-ink prose-pre:my-2 {awaitingFirstContent ||
 			errorOnly
 				? 'answer-card answer-card-bare py-2.5'
-				: 'answer-card rounded-2xl border border-line bg-linear-to-br from-page px-3 py-2.5 sm:px-4 sm:py-3 dark:from-surface dark:to-surface/60'}"
+				: 'answer-card py-1'}"
 		>
 			{#if message.files?.length}
 				<ImageGroup class="flex h-fit flex-wrap gap-x-5 gap-y-2">
@@ -1420,7 +1420,7 @@
 			<div
 				class="absolute -bottom-3.5 {message.routerMetadata && messageInfoWidth > messageWidth
 					? 'left-1 pl-1 @2xl:pl-7'
-					: 'right-1'} flex max-w-[100cqw] items-center gap-0.5"
+					: 'left-0'} flex max-w-[100cqw] items-center gap-0.5 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
 				bind:offsetWidth={messageInfoWidth}
 			>
 				{#if message.routerMetadata && (message.routerMetadata.route || message.routerMetadata.model || message.routerMetadata.provider) && (!isLast || !loading)}
@@ -1605,7 +1605,7 @@
 					{:else}
 						<CollapsibleUserText
 							text={message.content.trim()}
-							class="disabled appearance-none px-3.5 py-2.5 text-wrap wrap-break-word whitespace-break-spaces text-gray-800 sm:px-4 dark:text-gray-100"
+							class="disabled appearance-none px-5 py-3 text-wrap wrap-break-word whitespace-break-spaces text-ink"
 						/>
 					{/if}
 				{:else}

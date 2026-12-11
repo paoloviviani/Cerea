@@ -16,7 +16,7 @@
 	import InlineRasterImage from "./InlineRasterImage.svelte";
 	import MiddleTruncate from "./MiddleTruncate.svelte";
 
-	import CarbonDocument from "~icons/carbon/document";
+	import LucideFileText from "~icons/lucide/file-text";
 	import CarbonDownload from "~icons/carbon/download";
 	import CarbonLaunch from "~icons/carbon/launch";
 	import CarbonRenew from "~icons/carbon/renew";
@@ -205,15 +205,15 @@
 <li
 	class="@container list-none {variant === 'row'
 		? 'py-3 first:pt-1 last:pb-1 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-gray-300/50 dark:[&:not(:first-child)]:border-gray-600/40'
-		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-xl border bg-gray-500/[0.06] px-3 py-3 ${isActive ? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30' : 'border-gray-300/60 dark:border-gray-600/50'}`}"
+		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-card border bg-surface px-3.5 py-3.5 shadow-sm dark:bg-raised ${isActive ? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30' : 'border-line'}`}"
 	data-exclude-from-copy
 	data-testid="file-artifact-card"
 >
 	<div class="flex items-center gap-2.5 @[520px]:gap-3">
 		<div
-			class="flex size-9 flex-none items-center justify-center rounded-lg bg-gray-500/10 text-gray-500 @max-[380px]:hidden dark:text-gray-300"
+			class="flex size-11 flex-none items-center justify-center rounded-xl bg-sunken text-ink-muted @max-[380px]:hidden"
 		>
-			<CarbonDocument class="text-base" />
+			<LucideFileText class="size-5" />
 		</div>
 		<div class="min-w-[8ch] flex-1">
 			<MiddleTruncate

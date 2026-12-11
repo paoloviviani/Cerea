@@ -92,7 +92,7 @@
 
 <div
 	class={[
-		"grid items-center justify-center gap-6 text-center",
+		"grid items-center justify-center gap-8 text-center",
 		!docked && "my-auto -translate-y-16 md:-translate-y-12",
 	]}
 >
@@ -100,13 +100,13 @@
 	     object, rather than a logo and a sentence competing along a row. The greeting is the
 	     display size (`text-greeting`, semibold); nothing else on the screen is that large. -->
 	<div
-		class="flex max-w-full flex-col items-center justify-center gap-4 text-greeting font-semibold tracking-tight select-none"
+		class="flex max-w-full flex-col items-center justify-center gap-5 text-greeting font-semibold tracking-tight select-none"
 	>
 		<!-- Decorative while the name itself is the text beside it, so a screen
 		     reader does not hear "Cerea logo, Cerea"; labelled once a phrase
 		     replaces the name. -->
 		<Logo
-			classNames="h-10 md:h-12 w-auto flex-none"
+			classNames="h-12 md:h-16 w-auto flex-none"
 			decorative={!phrase || phrase === publicConfig.PUBLIC_APP_NAME}
 		/>
 		<!-- The picked phrase REPLACES the name, in the name's own type: it

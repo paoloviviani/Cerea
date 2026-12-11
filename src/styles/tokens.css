@@ -190,7 +190,7 @@
    * speaks first. It is fluid (a phone gets the floor, a wide window the ceiling)
    * and always semibold, which is what makes it read as confident rather than
    * large. Nothing else is set this big. */
-  --text-greeting: clamp(1.75rem, 1.35rem + 1.6vw, 2.5rem);
+  --text-greeting: clamp(2rem, 1.5rem + 2vw, 3.25rem);
 
   /* A variable font, so these are real instances rather than a synthetic bold.
    * Medium is the workhorse: headings and labels sit at 500, which reads as

@@ -38,9 +38,7 @@
 </script>
 
 <div class="flex w-full flex-col items-end">
-	<div
-		class="relative w-fit max-w-[85%] overflow-hidden rounded-[1.1rem] bg-gray-100 dark:bg-raised"
-	>
+	<div class="relative w-fit max-w-[85%] overflow-hidden rounded-[1.5rem] bg-sunken dark:bg-raised">
 		<p
 			bind:this={el}
 			class={className}
@@ -51,7 +49,7 @@
 		</p>
 		{#if overflows && !expanded}
 			<div
-				class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-gray-100 dark:from-raised"
+				class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-sunken dark:from-raised"
 			></div>
 		{/if}
 	</div>

@@ -96,12 +96,12 @@
 
 	/** The bottom block's rows, which are all the same shape. */
 	const ROW =
-		"flex h-8 flex-none items-center gap-2.5 rounded-lg px-2 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 	const ROW_ACTIVE =
-		"flex h-8 flex-none items-center gap-2.5 rounded-lg px-2 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 
 	const NEW_BUTTON =
-		"flex h-8 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-2 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-9";
+		"flex h-10 items-center justify-center gap-2 rounded-xl bg-accent-solid px-3 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-solid-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11";
 
 	const publicConfig = usePublicConfig();
 	const client = useAPIClient();
@@ -279,7 +279,7 @@
 	let newAgentOpen = $state(false);
 </script>
 
-<div class="sticky top-0 flex flex-none touch-none flex-col gap-2 px-1.5 pt-3.5 pb-2 max-sm:pt-0">
+<div class="sticky top-0 flex flex-none touch-none flex-col gap-3 px-2.5 pt-4 pb-3 max-sm:pt-0">
 	<!-- The logo and the panel switch share one row: the mark links home and
 	     carries the product's name as its accessible name. -->
 	<div class="flex items-center gap-2" data-testid="sidebar-head">
@@ -298,12 +298,12 @@
 		     NavMenu child to the nav's column (`--nav-width`), so horizontal insets
 		     must be padding inside that box. -->
 		<div
-			class="@container flex h-8 min-w-0 flex-1 rounded-lg bg-hover p-0.5 max-sm:h-9"
+			class="@container flex h-10 min-w-0 flex-1 rounded-xl bg-hover p-1 max-sm:h-11"
 			data-testid="sidebar-switch"
 		>
 			<button
 				data-testid="sidebar-view-chats"
-				class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
+				class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 				'chats'
 					? 'bg-surface text-ink shadow-sm dark:bg-raised'
 					: 'text-ink-muted hover:text-ink'}"
@@ -317,7 +317,7 @@
 			</button>
 			<button
 				data-testid="sidebar-view-recent"
-				class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
+				class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 				'recent'
 					? 'bg-surface text-ink shadow-sm dark:bg-raised'
 					: 'text-ink-muted hover:text-ink'}"
@@ -332,7 +332,7 @@
 			{#if codeAgentsEnabled}
 				<button
 					data-testid="sidebar-view-agents"
-					class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
+					class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 					'agents'
 						? 'bg-surface text-ink shadow-sm dark:bg-raised'
 						: 'text-ink-muted hover:text-ink'}"
@@ -385,7 +385,7 @@
 </div>
 
 <div
-	class="scrollbar-custom flex touch-pan-y flex-col gap-px overflow-y-auto px-2 pt-2 pb-3 text-sm"
+	class="scrollbar-custom flex touch-pan-y flex-col gap-0.5 overflow-y-auto px-3 pt-1 pb-3 text-sm"
 >
 	{#if codeAgentsEnabled && effectiveView === "agents"}
 		<!-- While the sign-in is stale the tree draws no machines and no counts;
@@ -435,7 +435,9 @@
 						/>
 					</div>
 				{:else}
-					<h4 class="mt-2 mb-1 pl-6 text-xs text-ink-faint first:mt-0.5">
+					<h4
+						class="mt-4 mb-1 pl-7 text-xxs font-medium tracking-wide text-ink-faint uppercase first:mt-1"
+					>
 						{titles[row.group]}
 					</h4>
 				{/if}
@@ -450,7 +452,7 @@
 	{/if}
 </div>
 
-<div class="flex touch-none flex-col gap-px border-t border-line-quiet p-2 text-base sm:text-sm">
+<div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
 	<!-- Rows, not branches: each is one address and contains nothing to expand.
 	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
 	     Transcription; Resources is the tabbed page

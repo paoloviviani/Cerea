@@ -65,7 +65,7 @@
 	import ModelSwitch from "./ModelSwitch.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { exportConversation as exportConversationStore } from "$lib/stores/exportConversation";
-	import CarbonSidePanelOpen from "~icons/carbon/side-panel-open";
+	import LucidePanelRight from "~icons/lucide/panel-right";
 	import {
 		downloadMarkdown,
 		exportConversationToMarkdown,
@@ -834,12 +834,12 @@
 					{#if canExport}
 						<button
 							type="button"
-							class="flex size-8 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white/90 text-sm font-medium text-gray-700 shadow-xs hover:bg-white/60 hover:text-gray-500 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-700"
+							class="flex size-9 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 							onclick={() => sidePane.toggleLibrary()}
 							aria-label={m["app.mobile_nav.open_files"]()}
 							title={m["app.mobile_nav.files_title"]()}
 						>
-							<CarbonSidePanelOpen />
+							<LucidePanelRight class="size-5" />
 						</button>
 					{/if}
 				</div>
@@ -862,7 +862,7 @@
 					class="pointer-events-none z-10 h-8 shrink-0 md:h-14 {crumb ? '' : 'max-md:hidden'}"
 				>
 					<div
-						class="mx-auto flex h-full max-w-3xl items-center gap-2 px-3 sm:px-5 md:pt-4 md:pr-16 xl:max-w-4xl"
+						class="mx-auto flex h-full max-w-[48rem] items-center gap-2 px-3 sm:px-5 md:pt-4 md:pr-16"
 					>
 						{#if crumb}
 							<a
@@ -878,7 +878,7 @@
 						{#if shownTitle}
 							<span
 								data-testid="chat-header-title"
-								class="pointer-events-auto min-w-0 truncate text-sm font-medium text-ink max-md:hidden"
+								class="pointer-events-auto min-w-0 truncate text-sm font-medium text-ink-muted max-md:hidden"
 							>
 								{#if crumb}<span class="mr-2 text-ink-faint">·</span>{/if}{conversationTitle}
 							</span>

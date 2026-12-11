@@ -117,7 +117,7 @@
 
 {#snippet frameHeader(heading: string)}
 	<header
-		class="flex h-11 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
+		class="flex h-11 flex-none items-center gap-2 border-b border-line-quiet px-3"
 		data-testid="side-pane-header"
 	>
 		<h2 class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{heading}</h2>
@@ -125,7 +125,7 @@
 		{#if expandable && isDesktop.current}
 			<button
 				type="button"
-				class="flex h-7 flex-none items-center gap-1 rounded-lg px-2 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				class="flex h-7 flex-none items-center gap-1 rounded-lg px-2 text-xs text-ink-muted hover:bg-hover hover:text-ink"
 				aria-pressed={expanded}
 				title={expanded ? m["chat.side_pane.collapse_title"]() : m["chat.side_pane.expand_title"]()}
 				data-testid="side-pane-expand"
@@ -142,7 +142,7 @@
 		{/if}
 		<button
 			type="button"
-			class="flex size-7 flex-none items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+			class="flex size-7 flex-none items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
 			aria-label={m["chat.side_pane.close"]({ label })}
 			title={m["chat.side_pane.close_title"]()}
 			onclick={() => sidePane.close()}
@@ -214,12 +214,12 @@
 		use:focusPane
 	>
 		<header
-			class="flex h-12 flex-none items-center gap-1 border-b border-gray-100 px-1.5 dark:border-gray-800"
+			class="flex h-12 flex-none items-center gap-1 border-b border-line-quiet px-1.5"
 			data-testid="side-pane-header"
 		>
 			<button
 				type="button"
-				class="flex size-10 flex-none items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				class="flex size-10 flex-none items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
 				aria-label={m["chat.side_pane.back"]()}
 				data-testid="side-pane-back"
 				onclick={() => sidePane.back()}
@@ -232,7 +232,7 @@
 			{@render actions?.()}
 			<button
 				type="button"
-				class="flex size-10 flex-none items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+				class="flex size-10 flex-none items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
 				aria-label={m["chat.side_pane.close"]({ label })}
 				title={m["chat.side_pane.close_title"]()}
 				data-testid="side-pane-close"

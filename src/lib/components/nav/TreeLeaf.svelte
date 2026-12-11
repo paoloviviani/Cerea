@@ -25,7 +25,7 @@
 
 	const shell = $derived(
 		[
-			"group flex h-8 items-center gap-1.5 rounded-lg pr-1 text-sm max-sm:h-9",
+			"group flex h-9 items-center gap-2 rounded-lg pr-1 text-sm max-sm:h-10",
 			active ? "bg-selected font-medium text-ink" : "text-ink-muted hover:bg-hover hover:text-ink",
 		].join(" ")
 	);

@@ -4,12 +4,12 @@
 	import { artifactOpKey } from "$lib/utils/artifacts";
 	import { getArtifactsContext } from "$lib/utils/artifactsContext";
 
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonImage from "~icons/carbon/image";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonLogoReact from "~icons/carbon/logo-react";
-	import CarbonTable from "~icons/carbon/table";
-	import CarbonWarning from "~icons/carbon/warning";
+	import LucideCode from "~icons/lucide/code-xml";
+	import LucideImage from "~icons/lucide/image";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideAtom from "~icons/lucide/atom";
+	import LucideTable from "~icons/lucide/table";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideAppWindow from "~icons/lucide/app-window";
 	import LucideWorkflow from "~icons/lucide/workflow";
 	import LucidePresentation from "~icons/lucide/presentation";
@@ -141,16 +141,16 @@
 	<div
 		data-exclude-from-copy
 		data-testid="artifact-card-deleted"
-		class="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border border-gray-200 bg-white py-3 pr-4 pl-3.5 opacity-80 shadow-xs dark:border-gray-700 dark:bg-gray-800/80"
+		class="my-2 flex w-full max-w-md items-center gap-3 rounded-lg border border-line bg-surface py-3 pr-4 pl-3.5 opacity-80 shadow-sm dark:bg-raised"
 	>
 		<div
-			class="flex size-9 flex-none items-center justify-center rounded-lg bg-gray-100 text-gray-500 dark:bg-gray-700/70 dark:text-gray-300"
+			class="flex size-11 flex-none items-center justify-center rounded-xl bg-sunken text-ink-muted"
 		>
-			<CarbonWarning class="text-base text-amber-500" />
+			<LucideTriangleAlert class="size-5 text-amber-500" />
 		</div>
 		<div class="min-w-0 flex-1">
-			<p class="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{title}</p>
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>
+			<p class="truncate text-smd font-medium text-ink">{title}</p>
+			<p class="truncate text-xs text-ink-faint">{subtitle}</p>
 		</div>
 		<button
 			type="button"
@@ -167,11 +167,11 @@
 	<button
 		type="button"
 		data-exclude-from-copy
-		class="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border bg-white py-3 pr-6 pl-3.5 text-left shadow-xs has-[+.prose]:mb-4! [.prose+&]:mt-4!
+		class="my-3 flex w-full max-w-md items-center gap-4 rounded-card border bg-surface py-3.5 pr-6 pl-3.5 text-left shadow-sm transition-shadow hover:shadow-md has-[+.prose]:mb-4! [.prose+&]:mt-4!
 		{isActive
 			? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30'
-			: 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'}
-		{missing ? 'cursor-default opacity-80' : 'cursor-pointer'} dark:bg-gray-800/80"
+			: 'border-line hover:border-line-strong'}
+		{missing ? 'cursor-default opacity-80' : 'cursor-pointer'} dark:bg-raised"
 		onclick={(e) => {
 			e.stopPropagation();
 			openInPanel();
@@ -180,48 +180,48 @@
 		aria-label={m["chat.artifact.card.open"]({ title })}
 	>
 		<div
-			class="flex size-9 flex-none items-center justify-center rounded-lg bg-gray-100 text-gray-500 dark:bg-gray-700/70 dark:text-gray-300"
+			class="flex size-11 flex-none items-center justify-center rounded-xl bg-sunken text-ink-muted"
 		>
 			{#if streaming}
-				<EosIconsLoading class="text-base" />
+				<EosIconsLoading class="size-5" />
 			{:else if missing}
-				<CarbonWarning class="text-base text-amber-500" />
+				<LucideTriangleAlert class="size-5 text-amber-500" />
 			{:else if version?.type === "html"}
-				<LucideAppWindow class="text-base" />
+				<LucideAppWindow class="size-5" />
 			{:else if version?.type === "react"}
-				<CarbonLogoReact class="text-base" />
+				<LucideAtom class="size-5" />
 			{:else if version?.type === "svg"}
-				<CarbonImage class="text-base" />
+				<LucideImage class="size-5" />
 			{:else if version?.type === "markdown"}
-				<CarbonDocument class="text-base" />
+				<LucideFileText class="size-5" />
 			{:else if version?.type === "mermaid"}
-				<LucideWorkflow class="text-base" />
+				<LucideWorkflow class="size-5" />
 			{:else if version?.type === "slides"}
-				<LucidePresentation class="text-base" />
+				<LucidePresentation class="size-5" />
 			{:else if version?.type === "table"}
-				<CarbonTable class="text-base" />
+				<LucideTable class="size-5" />
 			{:else}
-				<CarbonCode class="text-base" />
+				<LucideCode class="size-5" />
 			{/if}
 		</div>
 		<div class="min-w-0 flex-1">
-			<p class="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+			<p class="truncate text-smd font-medium text-ink">
 				{title}
 			</p>
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+			<p class="truncate text-xs text-ink-faint">
 				{subtitle}
 			</p>
 		</div>
 		{#if hasNewer}
 			<span
 				data-testid="artifact-card-newer"
-				class="flex-none rounded-full bg-gray-100 px-2 py-0.5 text-xxs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xxs font-medium text-ink-muted"
 				>{m["chat.artifact.card.newer"]()}</span
 			>
 		{:else if isNewVersion}
 			<span
 				data-testid="artifact-card-updated"
-				class="flex-none rounded-full bg-gray-100 px-2 py-0.5 text-xxs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xxs font-medium text-ink-muted"
 				>{m["chat.artifact.card.updated"]()}</span
 			>
 		{/if}

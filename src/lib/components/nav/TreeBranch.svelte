@@ -98,7 +98,7 @@
 
 <div class="flex flex-col">
 	<div
-		class="group flex h-8 items-center gap-1 rounded-lg pr-1 text-ink-faint hover:bg-hover hover:text-ink-muted max-sm:h-10"
+		class="group flex h-9 items-center gap-1 rounded-lg pr-1 text-ink-faint hover:bg-hover hover:text-ink-muted max-sm:h-10"
 		style="padding-left: {0.25 + depth * 0.75}rem"
 		class:ring-2={dropOver}
 		class:ring-accent={dropOver}
@@ -132,7 +132,7 @@
 			</button>
 			<a {href} class="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-0.5">
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium tracking-wide uppercase">{label}</span>
 			</a>
 		{:else}
 			<button
@@ -149,7 +149,7 @@
 					<span class="size-3 shrink-0"></span>
 				{/if}
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium tracking-wide uppercase">{label}</span>
 			</button>
 		{/if}
 
