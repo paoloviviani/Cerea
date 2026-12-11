@@ -549,7 +549,7 @@
 			? "h-9 text-sm font-medium max-sm:h-11"
 			: `h-9 text-sm max-sm:h-11${holdsSelection ? " font-medium" : ""}`;
 		const wash = active
-			? "bg-sunken font-semibold text-ink"
+			? "bg-selected font-medium text-ink"
 			: holdsSelection
 				? "bg-sunken text-ink-muted hover:bg-hover"
 				: "text-ink-muted hover:bg-hover";

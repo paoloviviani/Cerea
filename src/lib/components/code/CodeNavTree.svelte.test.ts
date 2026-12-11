@@ -168,7 +168,7 @@ describe("CodeNavTree collapse", () => {
 		const screen = mount();
 		await expect.element(screen.getByText("alpha")).toBeVisible();
 		const wsRow = screen.getByText("alpha").element().closest("a.flex");
-		expect(wsRow?.className).toContain("bg-sunken font-medium");
+		expect(wsRow?.className).toContain("bg-selected font-medium");
 		expect(wsRow?.hasAttribute("data-holds-selection")).toBe(false);
 	});
 });

@@ -788,9 +788,9 @@
 					</div>
 				</div>
 			{:else}
-				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone:
-				     "Always allow" full width on top, then Deny left and Allow right on one row. -->
-				<div class="mt-3 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone the
+				     buttons stack full width: Allow once, Always allow, then Deny. -->
+				<div class="mt-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
 					<button
 						type="button"
 						onclick={() => send("decline")}
@@ -810,7 +810,7 @@
 							onclick={() => send("accept", "site")}
 							disabled={submitting !== null}
 							data-testid="browse-approval-site"
-							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-first max-sm:col-span-2 sm:min-h-9"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-2 sm:min-h-9"
 							>{m["chat.approval.browse.allow_site"]()}</button
 						>
 					{/if}
@@ -819,7 +819,7 @@
 							type="button"
 							onclick={chooseAlways}
 							disabled={submitting !== null}
-							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-first max-sm:col-span-2 sm:min-h-9"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-2 sm:min-h-9"
 						>
 							{onanswer ? alwaysLabel : m["chat.approval.allow_conversation"]()}
 						</button>
@@ -829,7 +829,7 @@
 							type="button"
 							onclick={() => send("accept", onanswer ? undefined : "once")}
 							disabled={submitting !== null}
-							class="min-h-11 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-ink-inverse transition-opacity hover:opacity-85 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 sm:min-h-9"
+							class="min-h-11 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-ink-inverse transition-opacity hover:opacity-85 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-1 sm:min-h-9"
 						>
 							<LucideCheck class="mr-1 inline size-3.5 align-text-bottom" />
 							{proposesSchedule
