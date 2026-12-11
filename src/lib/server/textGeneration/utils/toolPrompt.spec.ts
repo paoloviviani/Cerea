@@ -51,13 +51,11 @@ describe("buildToolPreprompt", () => {
 		const askBuiltin = {
 			name: "ask_user_question",
 			preprompt: "ASKING THE USER: put decisions to the user as options.",
-			exemptFromToolRestraint: true,
 		};
 
 		// Declared builtins whose definition is not among the offered tools stay silent.
 		const without = buildToolPreprompt([tool("web_search_exa")], undefined, [askBuiltin]);
 		expect(without).not.toContain("ASKING THE USER:");
-		expect(without).not.toContain("This does not apply to");
 
 		const withAsk = buildToolPreprompt(
 			[tool("web_search_exa"), tool("ask_user_question")],
@@ -65,27 +63,6 @@ describe("buildToolPreprompt", () => {
 			[askBuiltin]
 		);
 		expect(withAsk).toContain("ASKING THE USER:");
-		// Without the carve-out the blanket "do not use a tool" above rules the question out.
-		expect(withAsk).toContain("This does not apply to ask_user_question");
-	});
-
-	it("names every restraint-exempt builtin in the carve-out", () => {
-		const builtins = [
-			{
-				name: "ask_user_question",
-				preprompt: "ASKING THE USER: ask.",
-				exemptFromToolRestraint: true,
-			},
-			{ name: "update_plan", preprompt: "PLANNING: plan.", exemptFromToolRestraint: true },
-		];
-		const prompt = buildToolPreprompt(
-			[tool("ask_user_question"), tool("update_plan")],
-			undefined,
-			builtins
-		);
-		expect(prompt).toContain("This does not apply to ask_user_question or update_plan");
-		expect(prompt).toContain("ASKING THE USER:");
-		expect(prompt).toContain("PLANNING:");
 	});
 });
 
@@ -101,7 +78,6 @@ describe("buildToolPreprompt artifact rule", () => {
 		const askBuiltin = {
 			name: "ask_user_question",
 			preprompt: "ASKING THE USER: put decisions to the user as options.",
-			exemptFromToolRestraint: true,
 		};
 		const prompt = buildToolPreprompt(
 			[tool("web_search_exa"), tool("ask_user_question")],
@@ -111,10 +87,9 @@ describe("buildToolPreprompt artifact rule", () => {
 		);
 
 		expect(prompt).toContain(ARTIFACT_TOOL_RULE);
-		// Right after the restraint paragraph it qualifies, ahead of the
-		// per-builtin guidance and the parallel-calls rule.
+		// Right after the tools line, ahead of the per-builtin guidance and the parallel-calls rule.
 		const ruleIdx = prompt.indexOf(ARTIFACT_TOOL_RULE);
-		expect(ruleIdx).toBeGreaterThan(prompt.indexOf("Do NOT call a tool unless"));
+		expect(ruleIdx).toBeGreaterThan(prompt.indexOf("You have access to these tools"));
 		expect(ruleIdx).toBeLessThan(prompt.indexOf("ASKING THE USER:"));
 		expect(ruleIdx).toBeLessThan(prompt.indexOf("PARALLEL TOOL CALLS:"));
 	});
@@ -204,24 +179,14 @@ describe("buildToolPreprompt gates the generic lines on the tools offered", () =
 		expect(prompt.split(shared)).toHaveLength(2);
 	});
 
-	it("sends the guidance for smaller models by default and when switched on", () => {
-		for (const options of [undefined, { modelGuidance: true }]) {
-			const prompt = buildToolPreprompt([tool("a")], undefined, undefined, options);
-			for (const line of Object.values(MODEL_GUIDANCE)) expect(prompt).toContain(line);
-		}
-	});
-
-	it("sends none of the guidance for smaller models when switched off, and keeps the rest", () => {
-		const prompt = buildToolPreprompt(
-			[tool("a"), tool("web_search")],
-			undefined,
-			[{ name: "a", preprompt: "A GUIDANCE.", exemptFromToolRestraint: true }],
-			{ modelGuidance: false }
-		);
-		for (const line of Object.values(MODEL_GUIDANCE)) expect(prompt).not.toContain(line);
+	it("always sends the two guard sentences, and never tells the model to avoid tools", () => {
+		const prompt = buildToolPreprompt([tool("a")], undefined, [
+			{ name: "a", preprompt: "A GUIDANCE." },
+		]);
+		for (const line of Object.values(MODEL_GUIDANCE)) expect(prompt).toContain(line);
+		expect(Object.keys(MODEL_GUIDANCE)).toEqual(["parallel", "functionCalling"]);
+		expect(prompt).not.toContain("Do NOT call a tool");
+		expect(prompt).not.toContain("When in doubt");
 		expect(prompt).not.toContain("This does not apply to");
-		expect(prompt).toContain("You have access to these tools: a, web_search.");
-		expect(prompt).toContain("A GUIDANCE.");
-		expect(prompt).toContain("SEARCH:");
 	});
 });

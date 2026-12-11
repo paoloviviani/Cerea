@@ -82,9 +82,8 @@ describe("artifact tool schema", () => {
 		expect(desc).not.toContain("<artifact identifier=");
 	});
 
-	it("is exempt from the tool restraint and never parks", () => {
+	it("never parks", () => {
 		const tool = createArtifactTool();
-		expect(tool.exemptFromToolRestraint).toBe(true);
 		expect(tool.mayPark).toBeUndefined();
 	});
 });

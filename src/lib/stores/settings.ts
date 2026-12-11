@@ -23,7 +23,6 @@ type SettingsStore = {
 	multimodalOverrides: Record<string, boolean>;
 	toolsOverrides: Record<string, boolean>;
 	artifactsOverrides: Record<string, boolean>;
-	guidanceOverrides: Record<string, boolean>;
 	hidePromptExamples: Record<string, boolean>;
 	reasoningEffortOverrides: Record<string, ReasoningEffort>;
 	reasoningOverrides: Record<string, boolean>;

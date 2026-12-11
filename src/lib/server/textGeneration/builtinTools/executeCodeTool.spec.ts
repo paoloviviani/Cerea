@@ -88,7 +88,7 @@ describe("the execute_code tool", () => {
 	});
 
 	it("leaves 'call through function calling' to the guidance for smaller models, and says it once", () => {
-		// The sentence lives in `MODEL_GUIDANCE.functionCalling` (toolPrompt.ts), behind the per-model switch.
+		// The sentence lives in `MODEL_GUIDANCE.functionCalling` (toolPrompt.ts).
 		const description = createExecuteCodeBuiltin()[0]?.definition.function.description ?? "";
 		expect(description).not.toContain("function-calling mechanism");
 	});

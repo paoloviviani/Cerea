@@ -149,7 +149,11 @@ export function resolvePreprompt({
 		? [withArtifacts, EXECUTION_OFF_PROMPT].filter(Boolean).join("\n\n")
 		: executionAvailable === false
 			? [withArtifacts, NO_EXECUTION_PROMPT].filter(Boolean).join("\n\n")
-			: injectExecutionPrompt(withArtifacts, backend.promptEngine);
+			: injectExecutionPrompt(
+					withArtifacts,
+					backend.promptEngine,
+					backend.kind === "server" ? "server" : "browser"
+				);
 	// Skills ride on top of the execution contract: a skill body is a
 	// procedure the model carries out through those same channels, never
 	// execution of its own.

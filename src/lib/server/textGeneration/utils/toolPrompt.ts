@@ -24,14 +24,10 @@ const RETRIEVAL_NAME =
 const SEARCH_NAME = /search|fetch|crawl|browse|research/i;
 
 /**
- * The guard sentences that help a smaller model and that a strong one can do without: not calling a tool
- * it does not need, calling independent tools together, and writing a call as a real tool call rather than
- * as text in its reply. Behind one per-model switch (`guidanceOverrides`, "Extra guidance for smaller
- * models"), on by default; about 1k characters in all, and nothing else in the prompt depends on the switch.
+ * The guard sentences: calling independent tools together, and writing a call as a real tool call rather than
+ * as text in its reply. Always sent; about 600 characters in all.
  */
 export const MODEL_GUIDANCE = {
-	restraint:
-		"IMPORTANT: Do NOT call a tool unless the user's request requires capabilities you lack (e.g., real-time data, image generation, code execution) or external information you do not have. For tasks like writing code, creative writing, math, or building apps, respond directly without tools. When in doubt, do not use a tool.",
 	parallel:
 		"PARALLEL TOOL CALLS: When multiple tool calls are needed and they are independent of each other (i.e., one does not need the result of another), call them all at once in a single response instead of one at a time. Only chain tool calls sequentially when a later call depends on an earlier call's output.",
 	functionCalling:
@@ -41,7 +37,7 @@ export const MODEL_GUIDANCE = {
 export function buildToolPreprompt(
 	tools: OpenAiTool[],
 	timezone?: string,
-	builtins?: Array<Pick<BuiltinTool, "name" | "preprompt" | "exemptFromToolRestraint">>,
+	builtins?: Array<Pick<BuiltinTool, "name" | "preprompt">>,
 	/**
 	 * `artifacts` repeats the artifact/tool rule beside the tool guidance. The
 	 * full artifacts instructions travel in the conversation preprompt, which the
@@ -59,11 +55,6 @@ export function buildToolPreprompt(
 		artifactsMode?: ArtifactsMode;
 		/** `{"$file": ...}` references can be resolved: the calls run inside a conversation (a sub-agent's do not). */
 		fileRefs?: boolean;
-		/**
-		 * The guard sentences for smaller models (`MODEL_GUIDANCE`): on unless `false`. A per-model switch
-		 * (`Settings.guidanceOverrides`); off, none of them is sent.
-		 */
-		modelGuidance?: boolean;
 	}
 ): string {
 	if (!Array.isArray(tools) || tools.length === 0) return "";
@@ -79,9 +70,6 @@ export function buildToolPreprompt(
 	const year = isoDate.slice(0, 4);
 	// Only builtins actually on offer this turn contribute guidance.
 	const offered = (builtins ?? []).filter((builtin) => names.includes(builtin.name));
-	const exemptNames = offered
-		.filter((builtin) => builtin.exemptFromToolRestraint)
-		.map((builtin) => builtin.name);
 	// Identical blocks once: tools that share one paragraph (the document tools do) each carry it, and a
 	// future pair of tools must not double it.
 	const builtinGuidance = [
@@ -97,16 +85,9 @@ export function buildToolPreprompt(
 	const wantsSearch = hasConnectors || names.some((name) => SEARCH_NAME.test(name));
 	const wantsGrounding = wantsSearch || names.some((name) => RETRIEVAL_NAME.test(name));
 	const wantsImages = hasConnectors || names.includes(GATE_TOOL_NAMES.generateImage);
-	const guidance = options?.modelGuidance !== false;
-	const restraint = `${MODEL_GUIDANCE.restraint}${
-		exemptNames.length > 0
-			? ` This does not apply to ${exemptNames.join(" or ")}, covered below.`
-			: ""
-	}`;
 	const general = [
 		`You have access to these tools: ${names.join(", ")}.`,
-		...(guidance ? [restraint] : []),
-		// Right after the restraint paragraph, never anywhere else: the rule only
+		// Right after the tools line, never anywhere else: the rule only
 		// works read together with the tool guidance, not restated pages later.
 		// Tool mode replaces the tags rule with a pointer — the contract lives
 		// on the tool description and the model must never write tags.
@@ -116,7 +97,8 @@ export function buildToolPreprompt(
 				? [ARTIFACT_TOOL_RULE]
 				: []),
 		...builtinGuidance,
-		...(guidance ? [MODEL_GUIDANCE.parallel, MODEL_GUIDANCE.functionCalling] : []),
+		MODEL_GUIDANCE.parallel,
+		MODEL_GUIDANCE.functionCalling,
 		...(wantsSearch
 			? [
 					`SEARCH: Use 3-6 precise keywords. For historical events, include the year the event occurred. For recent or current topics, use today's year (${year}). When a tool accepts date-range parameters (e.g., startPublishedDate, endPublishedDate), always use today's date (${isoDate}) as the end date unless the user specifies otherwise. For multi-part questions, search each part separately. If the results only partially cover the question, run a follow-up search or crawl the most relevant result URL instead of answering from memory.`,

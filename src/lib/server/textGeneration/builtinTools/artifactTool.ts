@@ -400,16 +400,13 @@ export function resolveArtifactOp(
  * no persistence change. The result itself stays short and never echoes
  * content.
  *
- * It never parks the turn (`mayPark` unset) and is exempt from the blanket
- * tool restraint, so the "do not use tools" guidance names it as covered
- * elsewhere.
+ * It never parks the turn (`mayPark` unset).
  */
 export function createArtifactTool(params: { turnBlocks?: string[] } = {}): BuiltinTool {
 	const turnBlocks = params.turnBlocks ?? [];
 	return {
 		name: ARTIFACT_TOOL_NAME,
 		definition: artifactToolDefinition,
-		exemptFromToolRestraint: true,
 		// The contract (types, sandbox, deliver-first, update vs rewrite) is the tool
 		// description's: it travels with the schema and is offered exactly when this tool
 		// is, so the system prompt only adds the one rule the schema cannot carry.
