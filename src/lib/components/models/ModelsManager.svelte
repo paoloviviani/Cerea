@@ -57,11 +57,13 @@
 
 	/** One switch: what it is called, what it does, and where its value lives. */
 	interface Capability {
-		key: "tools" | "multimodal" | "reasoning" | "artifacts";
+		key: "tools" | "multimodal" | "reasoning" | "artifacts" | "guidance";
 		label: string;
 		detail: string;
 		/** What the gateway advertises for this model, and the switch's default. */
 		advertised: boolean;
+		/** Not a capability the model can lack: no "the model says otherwise" note beside the switch. */
+		plain?: boolean;
 		current: boolean;
 		set: (value: boolean) => void;
 	}
@@ -137,6 +139,12 @@
 			artifactsOverrides: { ...current.artifactsOverrides, [id]: value },
 		}));
 	}
+	function setGuidance(id: string, value: boolean) {
+		settings.update((current) => ({
+			...current,
+			guidanceOverrides: { ...current.guidanceOverrides, [id]: value },
+		}));
+	}
 	function setTools(id: string, value: boolean) {
 		settings.update((current) => ({
 			...current,
@@ -203,6 +211,16 @@
 					model.supportsArtifacts ??
 					Boolean(model.supportsTools),
 				set: (value) => setArtifacts(settingsModelId(model), value),
+			},
+			{
+				// On unless switched off: strong models can do without these sentences.
+				key: "guidance",
+				label: m["models.manager.cap.guidance.label"](),
+				detail: m["models.manager.cap.guidance.detail"](),
+				advertised: true,
+				plain: true,
+				current: $settings.guidanceOverrides?.[settingsModelId(model)] ?? true,
+				set: (value) => setGuidance(settingsModelId(model), value),
 			},
 		];
 	}
@@ -434,7 +452,7 @@
 									<span class="block text-xs text-gray-500 dark:text-gray-400">
 										{capability.detail}
 									</span>
-									{#if capability.current !== capability.advertised}
+									{#if !capability.plain && capability.current !== capability.advertised}
 										<!-- Said out loud, because a switch disagreeing with the
 										     model is the case where somebody needs to know which
 										     of the two they are looking at. -->

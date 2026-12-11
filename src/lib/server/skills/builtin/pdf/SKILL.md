@@ -1,7 +1,7 @@
 ---
 name: pdf
 description: >
-  Create new PDF documents with doc_create (format pdf): reports, letters, structured pages, tables, images, charts. Use when the person names PDF or needs a structured page; for filling a form, merging, splitting or reading an existing PDF use pdf-tools.
+  Create new PDF documents with doc_create (format pdf): reports, letters, structured pages, tables, images, charts. Use when the person names PDF or needs a structured page; for an existing PDF (form, merge, split, read) use pdf-tools.
 ---
 
 # PDF documents

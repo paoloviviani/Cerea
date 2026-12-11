@@ -37,10 +37,35 @@ vi.mock("$lib/server/documents/client", async (importOriginal) => ({
 /** Budget = what it measured when this was written, plus about 5%. */
 const BUDGET = {
 	/** Case (a): system prompt + tool definitions (JSON), the team-preset chat. */
-	chat: 60_800,
+	chat: 49_800,
 	/** Case (b): the powerpoint skill's load_skill result, when the doc tools are offered. */
-	powerpointSkill: 14_650,
+	powerpointSkill: 13_200,
+	/** The skills index: preamble and one capped description per skill. */
+	skillsIndex: 3_500,
+	/** What the per-model guidance switch adds when it is on. */
+	modelGuidance: 1_500,
 };
+
+/**
+ * One tool's description, in characters. The contract-bearing tools (what the arguments mean, a grammar of
+ * operations) may use up to 3,000; every other tool is a sentence or two and a few lines of arguments.
+ */
+const CONTRACT_TOOLS = new Set(["artifact", "doc_edit", "execute_code"]);
+const TOOL_DESCRIPTION_MAX = { contract: 3_000, ordinary: 1_200 };
+
+/** The words in a run that must not be said twice across the system prompt and the tool descriptions. */
+const SHINGLE_WORDS = 12;
+/**
+ * Runs that really are meant twice. Empty: say a thing once, where the model reads it when it needs it. An
+ * entry needs a reason next to it.
+ */
+const SHINGLE_ALLOWLIST: string[] = [];
+/**
+ * The untrusted-data sentence that ends every tool whose result comes from outside (untrusted.ts) is left out
+ * of the comparison: three layers of one control on purpose (the system line, this sentence, a first line on
+ * each result), and the one next to the data is the one a model reads.
+ */
+const UNTRUSTED_SUFFIX = /what this tool returns comes from outside[^]*$/i;
 
 const HOW_TO_FIX = (name: string, size: number, budget: number) =>
 	`${name} is ${size} characters, over its budget of ${budget}. This text is sent on every request, ` +
@@ -49,7 +74,7 @@ const HOW_TO_FIX = (name: string, size: number, budget: number) =>
 	`offered (see utils/toolPrompt.ts)? If the growth is worth it, raise BUDGET in ` +
 	`src/lib/server/textGeneration/promptBudget.spec.ts to the new size plus about 5%, and say why in the PR.`;
 
-async function assemble() {
+async function assemble(options: { modelGuidance?: boolean } = {}) {
 	const { getEnabledBuiltinTools } = await import("./builtinTools");
 	const { resolvePreprompt } = await import("./preprompt");
 	const { buildToolPreprompt } = await import("./utils/toolPrompt");
@@ -89,6 +114,7 @@ async function assemble() {
 			artifacts: false,
 			artifactsMode: "tool",
 			fileRefs: true,
+			modelGuidance: options.modelGuidance,
 		}),
 		resolvePreprompt({
 			supportsArtifacts: true,
@@ -128,5 +154,98 @@ describe("prompt size budget", () => {
 			size,
 			HOW_TO_FIX("The powerpoint load_skill result", size, BUDGET.powerpointSkill)
 		).toBeLessThanOrEqual(BUDGET.powerpointSkill);
+	});
+
+	it("the skills index stays small: a capped description per skill", async () => {
+		const { skills } = await assemble();
+		const { buildSkillsPreprompt, SKILL_INDEX_DESCRIPTION_MAX } =
+			await import("$lib/server/skills/prompt");
+		const frontmatter = skills
+			.listAdminSkills()
+			.map((s) => ({ name: s.name, description: s.description, owner: "admin" as const }));
+		const index = buildSkillsPreprompt(frontmatter, []) ?? "";
+		console.info(`[budget] skills index=${index.length} for ${frontmatter.length} skills`);
+		expect(
+			index.length,
+			HOW_TO_FIX("The skills index", index.length, BUDGET.skillsIndex)
+		).toBeLessThanOrEqual(BUDGET.skillsIndex);
+		for (const skill of frontmatter) {
+			expect(
+				skill.description.length,
+				`The built-in skill "${skill.name}" has a ${skill.description.length}-character description; the index shows at most ` +
+					`${SKILL_INDEX_DESCRIPTION_MAX}. A description is a trigger and an exclusion: shorten it in its SKILL.md.`
+			).toBeLessThanOrEqual(SKILL_INDEX_DESCRIPTION_MAX);
+		}
+	});
+
+	it("no tool description is longer than its ceiling", async () => {
+		const { definitions } = await assemble();
+		for (const definition of definitions) {
+			const { name, description = "" } = definition.function;
+			const contract = CONTRACT_TOOLS.has(name);
+			const max = contract ? TOOL_DESCRIPTION_MAX.contract : TOOL_DESCRIPTION_MAX.ordinary;
+			expect(
+				description.length,
+				`The description of the tool "${name}" is ${description.length} characters; a ${
+					contract ? "contract-bearing" : "regular"
+				} tool's is at most ${max}. It is sent on every request: cut what the argument descriptions or the ` +
+					`system prompt already say, or the tool's own spec text. Only artifact, doc_edit and execute_code ` +
+					`carry a contract and may reach ${TOOL_DESCRIPTION_MAX.contract}.`
+			).toBeLessThanOrEqual(max);
+		}
+	});
+
+	it("no run of twelve words is said twice across the system prompt and the tool descriptions", async () => {
+		const { definitions, system } = await assemble();
+		const texts = [
+			{ where: "the system prompt", text: system },
+			...definitions.map((d) => ({
+				where: `the ${d.function.name} description`,
+				text: (d.function.description ?? "").replace(UNTRUSTED_SUFFIX, ""),
+			})),
+		];
+		const seen = new Map<string, string>();
+		const repeated: string[] = [];
+		for (const { where, text } of texts) {
+			const words = text
+				.toLowerCase()
+				.split(/\s+/)
+				.map((w) => w.replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}$]+$/gu, ""))
+				.filter(Boolean);
+			const inThisText = new Set<string>();
+			for (let i = 0; i + SHINGLE_WORDS <= words.length; i++) {
+				const run = words.slice(i, i + SHINGLE_WORDS).join(" ");
+				if (inThisText.has(run) || SHINGLE_ALLOWLIST.some((a) => run.includes(a))) continue;
+				inThisText.add(run);
+				const first = seen.get(run);
+				if (first !== undefined) repeated.push(`"${run}…" (in ${first} and in ${where})`);
+				else seen.set(run, where);
+			}
+		}
+		expect(
+			repeated.slice(0, 5),
+			"The same twelve words appear in two places of what every request carries. Say each thing once, where " +
+				"the model reads it when it needs it (the system prompt for what to do, the tool description for how " +
+				"to call it); if a repeat is truly meant, add it to SHINGLE_ALLOWLIST with the reason."
+		).toEqual([]);
+	});
+
+	it("the guidance for smaller models is small, and off means it is not sent", async () => {
+		const on = await assemble({ modelGuidance: true });
+		const off = await assemble({ modelGuidance: false });
+		const { MODEL_GUIDANCE } = await import("./utils/toolPrompt");
+		const lines = Object.values(MODEL_GUIDANCE);
+		const size = lines.reduce((n, line) => n + line.length, 0);
+		expect(size, HOW_TO_FIX("The model guidance", size, BUDGET.modelGuidance)).toBeLessThanOrEqual(
+			BUDGET.modelGuidance
+		);
+		for (const line of lines) {
+			expect(on.system).toContain(line);
+			expect(off.system).not.toContain(line);
+		}
+		expect(off.system.length).toBeLessThan(on.system.length);
+		// Unset is on: nothing changes for a deployment that never sets it.
+		const unset = await assemble();
+		expect(unset.system).toBe(on.system);
 	});
 });

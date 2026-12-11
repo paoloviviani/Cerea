@@ -176,13 +176,9 @@ function pdfNote(caps: DocumentCapabilities): string {
 	return (
 		"A PDF has " +
 		(place ? "two operations, fill_form and place_text" : "one operation, fill_form") +
-		", and no other edit. Call doc_outline first (fields have `rect`, `label`, `table`); map values by " +
-		"label and position, never by name order. fill_form `values`: text; true/false or a checkbox's " +
-		"on-state; a radio option; a list option's value or label (a list for a multi-select). Never " +
-		"`flatten` unless the user asks: it saves <name>-flattened.pdf. Signed and XFA PDFs cannot be " +
-		"filled. Values are vector text (Helvetica): sharp in the file; macOS Preview shows them soft " +
-		"until a field is clicked (a viewer quirk). If it will be sent or printed and must look the same " +
-		"everywhere, offer the flattened copy. " +
+		", and no other edit. Call doc_outline first (fields have `rect`, `label`, `table`) and map values by " +
+		"label and position, never by name order; the pdf-tools skill has the procedure. Never `flatten` unless " +
+		"the user asks (it saves <name>-flattened.pdf). Signed and XFA PDFs cannot be filled. " +
 		(place
 			? "place_text writes text at positions on a PDF with no fields; refused on one with fields " +
 				"unless allow_on_form. "
@@ -229,10 +225,10 @@ function sharedPreprompt(caps: DocumentCapabilities): string {
 		"and doc_edit to change it. Never write code to edit a supplied Office file, and never rewrite a whole file " +
 		"to change a part of it; the edit tools touch only what the operations name. Files are given by name (an " +
 		"attachment, or a file you produced); an edit is saved as a new version under the same name, and the " +
-		"user's original stays as it was. doc_outline lists a file's versions; `version` works from an earlier one. To fill a PDF form, doc_outline lists its fields and doc_edit fill_form " +
-		"fills them; " +
-		(place ? "to write on a PDF without fields, doc_edit place_text; " : "") +
-		"fill form fields only with fill_form; never touch a digitally signed PDF, flatten unasked or rebuild a form in the sandbox. " +
+		"user's original stays as it was. doc_outline lists a file's versions; `version` works from an earlier one. PDF forms: doc_outline lists the fields and doc_edit fill_form " +
+		"fills them" +
+		(place ? " (place_text writes on a PDF without fields)" : "") +
+		"; never rebuild a form in the sandbox. " +
 		reviewNote(caps)
 	);
 }
@@ -241,6 +237,40 @@ const CREATE_LABEL: Record<CreateFormat, string> = FORMAT_LABEL;
 
 /** Shared definitions printed once and referred to by name (the theme, a text run, a table cell). */
 type Aliases = Map<string, string>;
+
+/**
+ * Named object types whose properties recur inside a bigger object: an object that has all of them
+ * (same schemas) is written `Name plus {the rest}` instead of repeating them (a slide's chart is a chart
+ * block's properties plus a position; a shape's run is a text run plus a size).
+ */
+const SPREADS = new WeakMap<
+	Aliases,
+	Array<{ name: string; properties: Record<string, JsonSchema> }>
+>();
+
+/** `Name plus {rest}` when the object schema contains one of the aliases' spread types, else undefined. */
+function describeWithSpread(
+	schema: JsonSchema,
+	depth: number,
+	aliases: Aliases | undefined
+): string | undefined {
+	const spreads = aliases ? SPREADS.get(aliases) : undefined;
+	if (!spreads || !schema.properties) return undefined;
+	for (const { name, properties } of spreads) {
+		const keys = Object.keys(properties);
+		if (
+			!keys.every((k) => JSON.stringify(schema.properties?.[k]) === JSON.stringify(properties[k]))
+		) {
+			continue;
+		}
+		const rest = Object.fromEntries(
+			Object.entries(schema.properties).filter(([k]) => !(k in properties))
+		);
+		const required = (schema.required ?? []).filter((k) => !(k in properties));
+		return `${name} plus {${propertyList({ properties: rest, required }, depth - 1, true, aliases)}}`;
+	}
+	return undefined;
+}
 
 /** Text of a JSON schema, `depth` levels of object properties deep: `{level: 1|2, text?: string}`. */
 export function describeSchema(
@@ -264,6 +294,8 @@ export function describeSchema(
 	}
 	if (type === "object" && schema.properties) {
 		if (depth <= 0) return "object";
+		const spread = describeWithSpread(schema, depth, aliases);
+		if (spread) return spread;
 		return `{${propertyList(schema, depth - 1, true, aliases)}}`;
 	}
 	return type ?? "any";
@@ -276,6 +308,7 @@ function propertyList(
 	aliases?: Aliases
 ): string {
 	const required = new Set(schema.required ?? []);
+	const said = new Set<string>();
 	return Object.entries(schema.properties ?? {})
 		.filter(([key]) => key !== "type")
 		.map(([key, value]) => {
@@ -283,17 +316,26 @@ function propertyList(
 				notes &&
 				typeof value.description === "string" &&
 				value.description.length <= 110 &&
-				!aliases?.has(JSON.stringify(value))
+				!aliases?.has(JSON.stringify(value)) &&
+				!said.has(value.description)
 					? ` (${value.description})`
 					: "";
+			if (hint) said.add(value.description as string);
 			return `${key}${required.has(key) ? "" : "?"}: ${describeSchema(value, depth, aliases)}${hint}`;
 		})
 		.join(", ");
 }
 
 /** A block as `table{header?: string[], rows: ...}`; the block's name is its `type`. */
-export function describeBlock(name: string, schema: JsonSchema, aliases?: Aliases): string {
-	return `${name}{${propertyList(schema, 2, true, aliases)}}`;
+export function describeBlock(
+	name: string,
+	schema: JsonSchema,
+	aliases?: Aliases,
+	/** Write a block that contains a shared type as `name{Type plus {rest}}` (a deck's chart). */
+	useSpreads = false
+): string {
+	const spread = useSpreads ? describeWithSpread(schema, 3, aliases) : undefined;
+	return spread ? `${name}{${spread}}` : `${name}{${propertyList(schema, 2, true, aliases)}}`;
 }
 
 /** The pieces that recur across blocks and formats, found in the schemas themselves. */
@@ -315,6 +357,11 @@ function sharedAliases(schemas: Partial<Record<CreateFormat, CreateFormatSchemas
 		legend.push({ name: "Hex", line: "Hex = hex colour string such as 1F3864" });
 		aliases.set(JSON.stringify(hex), "Hex");
 	}
+	// the font list appears for the body and the heading font: written once
+	const font = first?.document.properties?.theme?.properties?.body_font;
+	if (font && Array.isArray(font.enum)) define("Font", font, 1);
+	const align = first?.blocks.image?.properties?.align;
+	if (align && Array.isArray(align.enum)) define("Align", align, 1);
 	define("Theme", first?.document.properties?.theme, 3);
 	const slide = schemas.pptx?.slide;
 	define("Background", slide?.properties?.background, 2);
@@ -333,12 +380,44 @@ function sharedAliases(schemas: Partial<Record<CreateFormat, CreateFormatSchemas
 	}
 	const paragraph = first?.blocks.paragraph;
 	define("Run", paragraph?.properties?.runs?.items, 1);
+	const spreads: Array<{ name: string; properties: Record<string, JsonSchema> }> = [];
+	const run = paragraph?.properties?.runs?.items;
+	if (run?.properties) spreads.push({ name: "Run", properties: run.properties });
+	// a chart block and a slide's chart share most of their properties: the shared ones once
+	const chartBlock = Object.values(schemas)
+		.map((f) => f?.blocks.chart)
+		.find(Boolean);
+	const slideCharts = schemas.pptx?.slide?.properties?.charts?.items;
+	if (chartBlock?.properties && slideCharts?.properties) {
+		const shared = Object.fromEntries(
+			Object.entries(chartBlock.properties).filter(
+				([k, v]) => JSON.stringify(slideCharts.properties?.[k]) === JSON.stringify(v)
+			)
+		);
+		if (Object.keys(shared).length >= 3) {
+			const chart: JsonSchema = {
+				type: "object",
+				properties: shared,
+				required: (chartBlock.required ?? []).filter((k) => k in shared),
+			};
+			legend.push({ name: "Chart", line: `Chart = ${describeSchema(chart, 3, aliases)}` });
+			spreads.push({ name: "Chart", properties: shared });
+		}
+	}
+	SPREADS.set(aliases, spreads);
+	// a table cell is a string or number, or a record: the record is also what a header cell is
 	const rows = first?.blocks.table?.properties?.rows;
-	define("Cell", rows?.items?.items, 2);
+	const cell = rows?.items?.items;
+	const cellRecord = Array.isArray(cell?.anyOf)
+		? (cell.anyOf as JsonSchema[]).find((alt) => alt.type === "object")
+		: undefined;
+	if (cellRecord) define("CellRecord", cellRecord, 2);
+	define("Cell", cell, 2);
 	const item = Object.values(first?.blocks ?? {}).find((b) => b.$defs)?.$defs as
 		Record<string, JsonSchema> | undefined;
 	if (item?.item) {
 		legend.push({ name: "item", line: `item = ${describeSchema(item.item, 2, aliases)}` });
+		aliases.set(JSON.stringify(item.item), "item");
 	}
 	return { aliases, legend };
 }
@@ -367,7 +446,7 @@ function describeCreateFormat(
 ): string {
 	const lines = [`spec: {${propertyList(entry.document, 2, true, aliases)}}`];
 	const blocks = Object.entries(entry.blocks).map(([name, schema]) =>
-		describeBlock(name, schema, aliases)
+		describeBlock(name, schema, aliases, format === "pptx")
 	);
 	if (blocks.length > 0) {
 		lines.push(
@@ -442,14 +521,12 @@ export function createdName(requested: unknown, title: unknown, format: string):
 }
 
 const SHARED_CREATE_PREPROMPT =
-	"To make a NEW Word, Excel, PowerPoint or PDF file the person needs as an Office file (they name the format or an extension, " +
-	"want a template, formulas or a workbook, or a deck to edit in PowerPoint), use doc_create (or doc_create_from_template for a " +
-	"template the person uploaded); when artifacts are available, a document to read here is a markdown artifact instead, and you never " +
-	"ask which. These tools are the only way to make such a file: the service builds, " +
-	"checks and saves the file, and you never write code for a document or handle its bytes. Charts and images " +
-	"go inside the spec (a chart is a chart block; an image you made in the sandbox is passed by name). Say in " +
-	"a line what the file contains and anything you could not do. Never put the person's organisation, employer, clients or any " +
-	"real person's name into sample or placeholder content unless they asked for it; use neutral invented names.";
+	"A NEW Word, Excel, PowerPoint or PDF file is made with doc_create (or doc_create_from_template for a template the person " +
+	"uploaded) and only with it: the service builds, checks and saves the file, and you never write code for a document or " +
+	"handle its bytes. Charts and images go inside the spec (a chart is a chart block; an image you made in the sandbox is " +
+	"passed by name). Say in a line what the file contains and anything you could not do. Never put the person's " +
+	"organisation, employer, clients or any real person's name into sample or placeholder content unless they asked for it; " +
+	"use neutral invented names.";
 
 function userMessage(error: unknown): string {
 	if (error instanceof DocumentsError) return error.message;
@@ -1088,20 +1165,16 @@ export function createDocumentBuiltins(
 					function: {
 						name: DOC_CREATE_TOOL_NAME,
 						description:
-							"Create a NEW Office file (Word, Excel, PowerPoint) or a structured PDF from a document spec. Use it only when an Office file is " +
-							"what the person needs (they name Word, Excel, PowerPoint or an extension, want a template, formulas or a workbook, or a deck to " +
-							"edit in PowerPoint); for a document to read here write a markdown artifact, for plain data a table artifact, for a deck to show " +
-							"a Markdown slides artifact. The service builds it, " +
-							"checks that it opens, and saves it as a file the person can open and download; you never write " +
-							"code for it. All or nothing: a spec problem comes back as a message naming what is allowed. " +
-							"The full spec of each format (blocks, sheets, slides, theme, charts, cells) comes with that " +
-							`format's skill when it is listed in your skills (${createFormats.map((f) => `${f}: \`${CREATE_SPEC_SKILL[f]}\``).join(", ")}; ` +
-							"load it with load_skill before the first file of that format), and in the error of a first " +
+							"Create a NEW Office file (Word, Excel, PowerPoint) or a structured PDF from a document spec, only when an Office file is " +
+							"what the person needs (a document to read here is an artifact). The service builds it, checks that it opens, and saves it " +
+							"as a file the person can open and download. All or nothing: a spec problem comes back as a message naming what is allowed. " +
+							"The full spec of each format comes with that " +
+							`format's skill (${createFormats.map((f) => `${f}: \`${CREATE_SPEC_SKILL[f]}\``).join(", ")}; ` +
+							"load it with load_skill before the first file of that format) and in the error of a first " +
 							"call that is wrong, so a short first attempt is fine. " +
 							'A designed ("fancy") PowerPoint deck is still one call: give the look as `spec.theme.design`. ' +
-							"Images are files in the " +
-							"conversation: list them in `images` and name them the same way in the spec. The result gives " +
-							"the file's name and an outline; to change the file afterwards use doc_edit with that name.",
+							"Images are files in the conversation: list them in `images` and name them the same way in the spec. " +
+							"The result gives the file's name and an outline; to change the file afterwards use doc_edit with that name.",
 						parameters: {
 							type: "object",
 							properties: {

@@ -28,6 +28,19 @@ export interface SkillFrontmatter {
 	owner: "user" | "admin";
 }
 
+/**
+ * The longest description the index carries per skill. A description is a trigger plus an exclusion; the
+ * loaded skill shows the whole text. Longer ones (a user's or administrator's own) are cut at a word.
+ */
+export const SKILL_INDEX_DESCRIPTION_MAX = 250;
+
+function indexDescription(description: string): string {
+	const text = description.replace(/\s+/g, " ").trim();
+	if (text.length <= SKILL_INDEX_DESCRIPTION_MAX) return text;
+	const cut = text.slice(0, SKILL_INDEX_DESCRIPTION_MAX - 1);
+	return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).replace(/[\s,;:.-]+$/, "")}…`;
+}
+
 /** `@name` mentions in message text, in order, deduplicated. */
 export function parseSkillMentions(text: string): string[] {
 	const names: string[] = [];
@@ -52,14 +65,13 @@ export function buildSkillsPreprompt(
 	bodies: { name: string; description: string; body: string; files?: string[] }[]
 ): string | undefined {
 	if (frontmatter.length === 0) return undefined;
-	const lines = frontmatter.map((skill) => `- \`${skill.name}\`: ${skill.description}`);
+	const lines = frontmatter.map(
+		(skill) => `- \`${skill.name}\`: ${indexDescription(skill.description)}`
+	);
 	let section =
 		`## Skills\n\n` +
-		`Available skills — procedural knowledge for you to follow with the app's normal ` +
-		`capabilities. A skill runs nothing by itself; when one matches the work at hand, ` +
-		`load its full instructions with the \`${LOAD_SKILL_TOOL_NAME}\` tool (exact \`name\`). ` +
-		`Skills use Python through the existing sandbox channels, with the packages the ` +
-		`code-execution section allows — never shell, never network.\n` +
+		`Procedures to follow with this app's normal tools. When one matches the work, ` +
+		`load it with the \`${LOAD_SKILL_TOOL_NAME}\` tool (exact \`name\`).\n` +
 		lines.join("\n");
 	for (const loaded of bodies) {
 		section +=

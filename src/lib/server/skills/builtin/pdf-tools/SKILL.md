@@ -1,6 +1,7 @@
 ---
 name: pdf-tools
-description: Work with existing PDFs - fill in a PDF form (with the doc_outline and doc_edit tools when they are offered), merge, split, rotate, reorder pages, extract text and metadata, encrypt and decrypt with pypdf. Use when the task is manipulating a PDF the user already has, not creating a new one.
+description: >
+  Work with an existing PDF: fill in a form (doc_outline and doc_edit), merge, split, rotate, reorder pages, extract text and metadata, encrypt or decrypt with pypdf. Not for creating a new PDF (pdf).
 ---
 
 # PDF tools

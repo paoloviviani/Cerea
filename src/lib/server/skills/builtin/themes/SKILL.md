@@ -1,6 +1,6 @@
 ---
 name: themes
-description: Apply a professional colour-and-font theme to any document, deck, chart or HTML artifact — ten curated themes plus custom themes on the fly. Use when the person asks for consistent styling, branding, or a nicer look across their files.
+description: Apply a professional colour-and-font theme to any document, deck, chart or HTML artifact — ten curated themes or a custom one. Use when the person asks for consistent styling, branding, or a nicer look.
 license: Complete terms in LICENSE.txt
 ---
 

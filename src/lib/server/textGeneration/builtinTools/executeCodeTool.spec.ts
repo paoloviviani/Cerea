@@ -87,14 +87,20 @@ describe("the execute_code tool", () => {
 		}
 	});
 
-	it("says in its own description that the call goes through function calling", () => {
-		// Pinned beside the execution prompt's rule (executionPrompt.spec.ts):
-		// the description reaches models that never read the system prompt, and
-		// the recorded failure was a model writing the call into its reply as
-		// text because nothing anywhere said how the tool is invoked.
+	it("leaves 'call through function calling' to the guidance for smaller models, and says it once", () => {
+		// The sentence lives in `MODEL_GUIDANCE.functionCalling` (toolPrompt.ts), behind the per-model switch.
 		const description = createExecuteCodeBuiltin()[0]?.definition.function.description ?? "";
-		expect(description).toContain("function-calling mechanism, as a real");
-		expect(description).toContain("never by writing the call into your reply as text markup");
+		expect(description).not.toContain("function-calling mechanism");
+	});
+
+	it("keeps execute_code from standing in for a missing tool or connector", () => {
+		// Without this, a request for a service with no tool on offer was answered by Python faking the
+		// service: the sandbox has no network to reach it.
+		for (const kind of ["browser", "server"]) {
+			const d = executeCodeDescription(kind);
+			expect(d).toContain("cannot search, fetch or call a service or connector");
+			expect(d).toContain("must not simulate one with made-up data");
+		}
 	});
 
 	it("states the sandbox's CPU and memory in the server description only when known", () => {
@@ -109,16 +115,6 @@ describe("the execute_code tool", () => {
 		expect(executeCodeDescription("browser", { cpus: 0.5, memoryMb: 512 })).not.toContain(
 			"This sandbox has"
 		);
-	});
-
-	it("says plainly that figures and raster images are shown in the chat, in both backends", () => {
-		for (const kind of ["server", "browser"]) {
-			const d = executeCodeDescription(kind);
-			expect(d).toContain("shown to the person inline in the chat");
-			expect(d).toContain("plt.show()");
-			expect(d).toContain("PNG, JPEG, GIF or WebP image you save to /mnt/output/ is shown inline");
-			expect(d).toContain("SVG files are download only");
-		}
 	});
 
 	it("says saved images are shown to the user, not the model, only while view_image is offered", () => {
@@ -136,12 +132,18 @@ describe("the execute_code tool", () => {
 		);
 	});
 
-	it("tells the model where deliverables go and what a time-limit stop does", () => {
-		const description = createExecuteCodeBuiltin()[0]?.definition.function.description ?? "";
-		expect(description).toContain("only files written under /mnt/output/");
-		expect(description).toContain("scratch");
-		expect(description).toContain("restored automatically if the sandbox restarts");
-		expect(description).toContain("stopped after a time limit (60 seconds by default)");
+	it("says what the model sees and how a missing runner is handled, and leaves the sandbox facts to the system prompt", () => {
+		for (const kind of ["browser", "server"]) {
+			const d = executeCodeDescription(kind);
+			expect(d).toContain("You see the truncated stdout, stderr and the last expression's result");
+			expect(d).toContain("execution environment is unavailable");
+			expect(d).toContain("no `title=`");
+			expect(d).toContain('{"$file": "<name>"}');
+			// said once, in executionPrompt.ts
+			expect(d).not.toContain("time limit");
+			expect(d).not.toContain("scratch");
+			expect(d).not.toContain("micropip");
+		}
 	});
 
 	it("parks the turn on the browser and emits the code execution request", async () => {

@@ -49,8 +49,8 @@ describe("load_skill delivers the format's spec", () => {
 		const text = await load(name);
 		expect(text).toContain(`## The \`doc_create\` spec for ${format}`);
 		expect(text).toContain(needle);
-		// first, right after the description and before the guidance
-		expect(text.indexOf("## The `doc_create` spec for")).toBeLessThan(1_200);
+		// after the skill's text, which says what to build and refers to the spec appended to it
+		expect(text.indexOf("## The `doc_create` spec for")).toBeGreaterThan(text.indexOf("# ", 40));
 	});
 
 	it("no bundled built-in file reaches the load_skill_file cap, so a script is never cut in the middle", () => {
@@ -108,8 +108,8 @@ describe("documentSpecSection and withDocumentSpec", () => {
 		expect(await documentSpecSection("word", "admin")).not.toBe("");
 	});
 
-	it("puts the spec first, and is a no-op without one", () => {
-		expect(withDocumentSpec("body", "\n\n## S\nspec")).toBe("## S\nspec\n\nbody");
+	it("puts the spec after the body, and is a no-op without one", () => {
+		expect(withDocumentSpec("body\n", "\n\n## S\nspec")).toBe("body\n\n## S\nspec");
 		expect(withDocumentSpec("body", "")).toBe("body");
 	});
 });

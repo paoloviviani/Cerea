@@ -10,15 +10,7 @@ export const askUserQuestionBuiltin: BuiltinTool = {
 	name: ASK_USER_QUESTION_TOOL_NAME,
 	definition: askUserQuestionTool,
 	exemptFromToolRestraint: true,
-	preprompt:
-		`ASKING THE USER: When the request has more than one sensible reading and those readings lead to materially different work, call ${ASK_USER_QUESTION_TOOL_NAME} before starting rather than guessing. ` +
-		`Asking in prose instead does not count — a question in your reply cannot be answered with a click, and the user may not be there to read it. ` +
-		`Tool calls happen only through the function-calling mechanism — writing <${ASK_USER_QUESTION_TOOL_NAME}> tags into reply text calls nothing and shows the user broken markup. ` +
-		`Give 2-4 concrete options, each with a short note on what picking it means, and set multiSelect when more than one can apply together. ` +
-		`An "Other" free-text choice is added automatically; never add your own. ` +
-		`Ask once, then get on with the work using what you are told. ` +
-		`Never use it to confirm ("did it work?") or in the step that delivers content (an artifact, code): deliver first; the user replies in chat. ` +
-		`Not for what you can look up, an obvious default, or what the user already said.`,
+	preprompt: `ASKING THE USER: When the readings of a request differ materially, ask with ${ASK_USER_QUESTION_TOOL_NAME} before starting; a question in prose cannot be answered with a click.`,
 	mayPark: true,
 	// One call carries several questions, so say that instead of asking twice.
 	parkRefusalMessage:

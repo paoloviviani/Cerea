@@ -1,6 +1,7 @@
 ---
 name: business-writing
-description: Write internal communications in the formats companies actually use — 3P updates, company newsletters, FAQ answers, status reports, leadership updates, project updates, and incident reports. Use when asked to write any sort of internal communication.
+description: >
+  Write internal communications in company formats: 3P updates, newsletters, FAQ answers, status reports, leadership and project updates, incident reports. Use when asked to write any sort of internal communication.
 ---
 
 ## When to use this skill

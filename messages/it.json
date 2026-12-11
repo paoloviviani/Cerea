@@ -2908,6 +2908,8 @@
 	"models.manager.byok_link": "I tuoi provider e modelli",
 	"models.manager.cap.artifacts.detail": "Mostra i risultati più lunghi in un pannello laterale invece che nella chat.",
 	"models.manager.cap.artifacts.label": "File in un pannello laterale",
+	"models.manager.cap.guidance.detail": "Qualche promemoria quando usa gli strumenti: solo se servono, più insieme, mai scritti come testo. Disattiva per i modelli che non ne hanno bisogno.",
+	"models.manager.cap.guidance.label": "Indicazioni aggiuntive per i modelli più piccoli",
 	"models.manager.cap.multimodal.detail": "Permetti agli utenti di allegare immagini che il modello può guardare.",
 	"models.manager.cap.multimodal.label": "Input di immagini",
 	"models.manager.cap.reasoning.detail": "Fallo ragionare prima di rispondere e offri la scelta dell'impegno.",
