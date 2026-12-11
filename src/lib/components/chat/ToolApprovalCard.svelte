@@ -795,7 +795,7 @@
 						type="button"
 						onclick={() => send("decline")}
 						disabled={submitting !== null}
-						class="min-h-11 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger-subtle focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 sm:mr-auto sm:min-h-9"
+						class="min-h-11 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger-subtle focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-3 sm:mr-auto sm:min-h-9"
 					>
 						<LucideX class="mr-1 inline size-3.5 align-text-bottom" />
 						{browse?.challenge
