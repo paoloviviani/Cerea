@@ -14,6 +14,8 @@ within one deck. These instructions write Python inside the sandbox; the helper 
 
 ### Setup
 
+python-pptx is preinstalled on the server runner; in the browser runner install it first:
+
 ```python
 import micropip
 await micropip.install("python-pptx")

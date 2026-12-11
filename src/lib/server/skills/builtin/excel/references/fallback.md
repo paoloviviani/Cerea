@@ -6,8 +6,8 @@ tools. These instructions write Python inside the browser sandbox; the helper sc
 
 ### Setup
 
-Install before importing (openpyxl and pandas both ship with this runtime's
-package set):
+openpyxl and pandas are preinstalled on the server runner; in the browser runner
+install openpyxl before importing (pandas ships with that runtime):
 
 ```python
 import micropip

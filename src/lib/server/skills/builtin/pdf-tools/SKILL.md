@@ -78,9 +78,11 @@ font?}]})`, one call with all the items, putting each value next to its label fr
 
 ## Setup
 
+pypdf and reportlab are preinstalled on the server runner; in the browser runner install them first:
+
 ```python
 import micropip
-await micropip.install("pypdf")
+await micropip.install(["pypdf", "reportlab"])
 ```
 
 ## The bundled toolkit

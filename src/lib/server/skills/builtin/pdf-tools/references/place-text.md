@@ -29,7 +29,6 @@ are only drawn lines), `fill_form` can't fill it, but `doc_edit` can write on th
   `rotate`) are always the first choice. Only for what they cannot do (a tick or mark in a printed box, an
   image or signature picture, shapes, non-Western-European text, or an item `place_text` refuses for a reason
   other than safety) draw an overlay with `reportlab`, merge it with `pypdf` onto the **current version** and
-  save it as `/mnt/output/<the same name>` (only `/mnt/output` is stored): it becomes the next version, and the original stays. Install them with
-  `micropip`. Check the result with `look_doc` (`region` or `grid`). **Never in the sandbox:** a signed PDF
+  save it as `/mnt/output/<the same name>` (only `/mnt/output` is stored): it becomes the next version, and the original stays. They are preinstalled on the server runner; in the browser runner install them first (Setup in SKILL.md). Check the result with `look_doc` (`region` or `grid`). **Never in the sandbox:** a signed PDF
   (the tools refuse it, and the sandbox is not a way around that), filling real form fields by drawing over
   them, rebuilding the form, or flattening unasked.
