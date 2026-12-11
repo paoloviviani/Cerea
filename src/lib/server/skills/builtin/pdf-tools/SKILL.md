@@ -5,22 +5,17 @@ description: Work with existing PDFs - fill in a PDF form (with the doc_outline 
 
 # PDF tools
 
-Use this skill when the user wants an existing PDF changed or inspected:
-filling a form, merging, splitting, rotating, reordering, extracting text or
-metadata, encrypting or decrypting. For **creating** a new PDF, use the `pdf`
-skill instead.
+An existing PDF changed or inspected: filling a form, merging, splitting, rotating, reordering, extracting text or
+metadata, encrypting or decrypting. For **creating** a new PDF, use the `pdf` skill instead.
 
-**A scanned or image-only PDF** has no text to extract. When `look_doc` is in your tool list, look at its pages to
-read it as it really looks (a form with no fields, a scan, a drawing): a few pages at a time, only the ones you need.
+**A scanned or image-only PDF** has no text to extract: look at its pages with `look_doc`, only the ones you need.
 
 ## One rule for forms
 
 **When `doc_edit` is in your tool list, form fields are filled ONLY with
-`fill_form`, and text on a PDF is placed with `place_text`.** The sandbox is only
-the overlay fallback in step 7, for what those tools cannot do; do not use the
-helper's `form_fields` or `fill_form` below. If the tools are not in your tool
-list, jump to the last section, "Fallback: forms in the sandbox without the
-document tools".
+`fill_form`, and text on a PDF is placed with `place_text`.** Do not use the
+helper's `form_fields` or `fill_form`; the sandbox is only for what those tools cannot do. If the tools are not in your tool
+list, read `references/fallback.md` (load_skill_file) and follow it instead.
 Everything else in this skill (merge, split, rotate, reorder, text, metadata,
 encryption) has no tool and is always done in the sandbox.
 
@@ -69,38 +64,12 @@ encryption) has no tool and is always done in the sandbox.
    and there is no way around it here), it cannot be filled: say so plainly and
    offer what can be done (the user can fill an XFA form in Adobe Acrobat, or a
    signed one in a copy made before signing).
-7. If the PDF has **no form fields** (a scanned or printed form, or blanks that
-   are only drawn lines), `fill_form` can't fill it, but `doc_edit` can write on the page:
-   `place_text({items: [{page, x, y, text, size?, font?}]})`. Say there are no fields, then:
-   - read the text lines of `doc_outline` (`x`, `y` is the baseline start, `w` the estimated width) and put each
-     value next to its label: `x` a little past the label's `x + w` (or on the blank line), `y` the label's `y` plus
-     about 1 point; size 9 to 11 unless the blank is small. Look at the form with `look_doc` first when the blanks
-     are not obvious from the text;
-   - **never estimate positions by eye from `look_doc`.** On a **scan** (a page that is only an image),
-     `doc_outline` gives `skew_deg` (the tilt, counter-clockwise) and `rules` (the blank lines, `x1, y1` to
-     `x2, y2` in points): write each value with `along: [x1, y1, x2, y2]` on its rule (add `fit: true` to shrink
-     a long value to the line), or `rotate` set to `skew_deg` where there is no rule, one item per value, so the
-     text follows the printed line instead of stepping across it. Check one blank at a time with `look_doc`
-     and `region: {x, y, width, height}` (a zoomed area), or `grid: true` to read positions in points;
-   - call `place_text` once with all the items (it cannot be combined with `fill_form` and is refused on a PDF
-     that has fields, unless `allow_on_form: true` is given to add text the fields do not cover);
-   - **check with `look_doc`** and adjust. To correct misplaced text, do not place more text on top of it: call
-     `doc_edit` with `version` set to the version before the placement (`file_versions` in `doc_outline` lists
-     them), and place again with the corrected positions (the result lists each item and whether it was found at
-     its position);
-   - positions are in the page's own space, not the picture's: on a **rotated** page (`rotation` in the page's
-     entry) compare with the `lines` positions, not with what `look_doc` shows, and a page whose visible area is
-     cropped says where it starts (`origin_x`, `origin_y`); `place_text` refuses a rotated page's item that is not
-     next to a listed line;
-   - text is limited to Western European characters, as above;
-   - **doc tools first, the sandbox only for what they cannot do.** `fill_form` and `place_text` (with `along` or
-     `rotate`) are always the first choice. Only for what they cannot do (a tick or mark in a printed box, an
-     image or signature picture, shapes, non-Western-European text, or an item `place_text` refuses for a reason
-     other than safety) draw an overlay with `reportlab`, merge it with `pypdf` onto the **current version** and
-     save it as `/mnt/output/<the same name>` (only `/mnt/output` is stored): it becomes the next version, and the original stays. Install them with
-     `micropip`. Check the result with `look_doc` (`region` or `grid`). **Never in the sandbox:** a signed PDF
-     (the tools refuse it, and the sandbox is not a way around that), filling real form fields by drawing over
-     them, rebuilding the form, or flattening unasked.
+7. If the PDF has **no form fields** (a scanned or printed form, or blanks that are only drawn lines), `fill_form`
+   cannot fill it: say there are no fields and write with `doc_edit` `place_text({items: [{page, x, y, text, size?,
+font?}]})`, one call with all the items, putting each value next to its label from the text lines in
+   `doc_outline`. **Read `references/place-text.md` (load_skill_file) first**: positions, scans (`along`, `rotate`,
+   `region`, `grid`), correcting misplaced text, rotated pages, and the sandbox overlay for what the tools cannot do.
+   `fill_form` and `place_text` are always the first choice; check the result with `look_doc`.
 8. **Never rebuild an official or third-party form as a substitute** (not with `doc_create`, not in the sandbox):
    a lookalike is not the form the user has to submit. If the original is damaged or lost, restore the earlier
    version (`doc_edit` with `version` set to a version that is still the original; `file_versions` in `doc_outline`
@@ -147,52 +116,7 @@ pdf_tools.decrypt_pdf("locked.pdf", "secret", "open.pdf")
 
 ## Rules
 
-- An attached PDF is readable in the sandbox at `/mnt/data/<its filename>` -
-  pass that path to the toolkit; outputs you write go to the working
-  directory and come back as downloads.
-
-- `pdfplumber`, `pdftoppm`/Poppler, LibreOffice and image rendering do not
-  exist here and no install makes them appear - pypdf is the tool for all of
+- `pdfplumber`, `pdftoppm`/Poppler, LibreOffice and image rendering do not exist here; pypdf is the tool for all of
   the above.
-- Never alter content the user didn't ask to change; work page-structurally
-  (merge, split, rotate, reorder) or on the named fields only.
-- Deliverables are saved to `/mnt/output/<clear name>`; only files under
-  `/mnt/output/` are offered as downloads, scratch files elsewhere are never
-  shown. Only describe files you actually produced. Verify by re-opening the output with pypdf and
-  reporting page counts or extracted values.
-
-## Fallback: forms in the sandbox without the document tools
-
-**Read this section only if `doc_edit` is NOT in your tool list.** If it is,
-stop reading here: this is the in-sandbox method for deployments without the
-document service, and it must not be mixed with the tools. (The overlay of step 7,
-for what the tools cannot do, is separate and allowed.)
-
-```python
-listing = pdf_tools.form_fields("/mnt/data/form.pdf")     # always first
-for f in listing["fields"]:
-    print(f["name"], f["type"], f["pages"], f["value"], f.get("allowed") or f.get("options"))
-report = pdf_tools.fill_form(
-    "/mnt/data/form.pdf", {"full_name": "Ada", "agree": True}, "/mnt/output/form-filled.pdf"
-)
-```
-
-- `form_fields` returns `{"has_form", "xfa", "fields", "note"?}`. Each field has
-  `name`, `type` (text, checkbox, radio, list, combo, signature, button),
-  `pages`, `value`, `allowed` (a checkbox: `True`, `False` and its on-state; a
-  radio group: its options), `options` (list or combo box: `value` and
-  `label`), `max_length`, `required`, `read_only`. Use the names exactly; ask the
-  user about anything ambiguous; never guess.
-- `fill_form(path, values, out_path, flatten=False)` fills every page. Values:
-  text; `True`/`False` or the on-state name for a checkbox; one of `allowed`
-  for a radio group; an option's value or label for a list or combo box.
-  Every value is checked first: a bad one raises an error naming the field and
-  what it takes, and nothing is written, so fix the value and call again.
-- It returns a report read back from the written file: `filled`, `rejected`
-  (did not take - say so), `skipped` (fields given no value),
-  `required_missing`, `diff`. Report
-  what was filled from it. `flatten=True` bakes the values in and removes the
-  form.
-- An XFA form (`xfa: True`), a signed PDF (`signed: True`) or a PDF with no
-  fields (`has_form: False`) cannot be filled here either: say so. Text is
-  limited to Western European characters.
+- Never alter content the user didn't ask to change; work page-structurally (merge, split, rotate, reorder) or on
+  the named fields only. Verify by re-opening the output with pypdf and reporting page counts or extracted values.
