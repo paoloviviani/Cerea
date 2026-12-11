@@ -805,52 +805,20 @@ export function describeSkillFiles(name: string, files: string[]): string {
  * it — client-side, through the existing sandbox tools.
  */
 /**
- * Whether `name` is already in this conversation's history: an earlier successful
- * `load_skill` on the path to the message being generated (ancestors only, so a
- * retried branch that never loaded it still gets the body), or one made earlier in
- * this very message, which may not be persisted yet. A reload costs the whole body
- * again for text the model can already read.
+ * Whether `name` was already loaded earlier in this very assistant message. Only that
+ * is certain to be visible to the model: an earlier turn's result may have fallen back
+ * to the flat replay form (`prepareFiles` spends its replay budget newest first), so a
+ * load from an earlier turn always gets the full body again.
  */
 const loadedThisMessage = new Map<string, Set<string>>();
 const LOADED_THIS_MESSAGE_MAX = 200;
 
-async function skillAlreadyLoaded(
-	ctx: { conversationId?: ObjectId; messageId?: string; uuid: string },
+function skillAlreadyLoaded(
+	ctx: { conversationId?: ObjectId; messageId?: string },
 	name: string
-): Promise<boolean> {
+): boolean {
 	if (!ctx.conversationId || !ctx.messageId) return false;
-	if (loadedThisMessage.get(`${ctx.conversationId}:${ctx.messageId}`)?.has(name)) return true;
-	try {
-		const conv = await collections.conversations.findOne(
-			{ _id: ctx.conversationId },
-			{
-				projection: {
-					rootMessageId: 1,
-					"messages.id": 1,
-					"messages.ancestors": 1,
-					"messages.updates": 1,
-				},
-			}
-		);
-		const messages = conv?.messages ?? [];
-		const current = messages.find((m) => m.id === ctx.messageId);
-		const path = new Set(current?.ancestors ?? []);
-		for (const message of messages) {
-			if (!path.has(message.id)) continue;
-			const calls = new Map<string, string>();
-			for (const u of message.updates ?? []) {
-				if (u.type !== "tool") continue;
-				if (u.subtype === "call" && u.call.name === LOAD_SKILL_TOOL_NAME) {
-					calls.set(u.uuid, String(u.call.parameters?.name ?? ""));
-				} else if (u.subtype === "result" && u.result.status === "success") {
-					if (calls.get(u.uuid) === name) return true;
-				}
-			}
-		}
-	} catch (err) {
-		logger.warn({ err: String(err), name }, "[skills] loaded-skill lookup failed; loading in full");
-	}
-	return false;
+	return loadedThisMessage.get(`${ctx.conversationId}:${ctx.messageId}`)?.has(name) ?? false;
 }
 
 function rememberLoaded(ctx: { conversationId?: ObjectId; messageId?: string }, name: string) {
@@ -900,9 +868,9 @@ export const skillLoadBuiltin: BuiltinTool = {
 				error: `There is no enabled skill named \`${name}\`. Use only the names listed in the system prompt.`,
 			};
 		}
-		if (await skillAlreadyLoaded(ctx, resolved.name)) {
+		if (skillAlreadyLoaded(ctx, resolved.name)) {
 			return {
-				resultText: `Skill \`${resolved.name}\` is already loaded above in this conversation; scroll up and follow it.`,
+				resultText: `Skill \`${resolved.name}\` is already loaded earlier in this reply; scroll up and follow it.`,
 			};
 		}
 		rememberLoaded(ctx, resolved.name);

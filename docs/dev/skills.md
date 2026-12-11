@@ -57,9 +57,11 @@ Budget, pinned by `skillBudget.spec.ts`: a `SKILL.md` is at most 12,000 characte
 lives in `DOCUMENT_ROUTING_RULE` (`textGeneration/artifacts.ts`); a skill points at
 it and never restates it.
 
-`load_skill` is idempotent per conversation: a second call for a skill that an
-earlier message on the same branch (or the same message) already loaded answers
-"already loaded above" instead of the body, since the body is still in history.
+`load_skill` is idempotent within one assistant message: a second call for a skill that
+the same message already loaded answers "already loaded earlier in this reply" instead of
+the body. It does not look at earlier turns: `prepareFiles` spends its replay budget newest
+first, so an older turn's load result may be gone from what the model sees, and a load in a
+later turn always returns the full body.
 
 A changed default reaches deployments through the seeding rule above: the new
 `SKILL.md` and its `references/` files are one definition with one hash, so an
