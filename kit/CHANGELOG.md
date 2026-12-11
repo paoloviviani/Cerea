@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Design refresh (in progress, #584).** New design tokens (display greeting size, neutral hover and selected fills, card radius, two soft elevations, one icon stroke), a new first screen (logo above a larger greeting, the composer lifted into the group on desktop, starters with icons), a calmer composer card and sidebar, one menu style. No behaviour changes.
+
 ## v0.81.0 — 2026-12-10
 
 Pins: Cerea `0.81.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.38.0`, opencode `2.4.4`, goose `1.61.1`.

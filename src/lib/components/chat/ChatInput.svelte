@@ -7,19 +7,25 @@
 
 	import { DropdownMenu } from "bits-ui";
 	import IconPlus from "~icons/lucide/plus";
-	import CarbonImage from "~icons/carbon/image";
-	import CarbonCamera from "~icons/carbon/camera";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonMicrophone from "~icons/carbon/microphone";
-	import CarbonMagicWand from "~icons/carbon/magic-wand";
-	import CarbonUpload from "~icons/carbon/upload";
-	import CarbonLink from "~icons/carbon/link";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import {
+		MENU_CONTENT,
+		MENU_ITEM,
+		MENU_SUBTRIGGER,
+		MENU_HINT,
+	} from "$lib/components/overlay/styles";
+	import LucideImage from "~icons/lucide/image";
+	import LucideCamera from "~icons/lucide/camera";
+	import LucideFile from "~icons/lucide/file";
+	import LucideMicrophone from "~icons/lucide/mic";
+	import LucideWand from "~icons/lucide/wand-sparkles";
+	import LucideUpload from "~icons/lucide/upload";
+	import LucideLink from "~icons/lucide/link";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideLibrary from "~icons/lucide/library";
 	import UrlFetchModal from "./UrlFetchModal.svelte";
 	import OpenBrowserModal from "./OpenBrowserModal.svelte";
 	import { listBrowserComputers, type BrowserComputer } from "$lib/browserApi";
-	import CarbonEarth from "~icons/carbon/earth";
+	import LucideGlobe from "~icons/lucide/globe";
 	import LucideMic from "~icons/lucide/mic";
 	import PermissionShield from "./PermissionShield.svelte";
 	import { fileMatchesAllowlist } from "$lib/utils/mimeMatch";
@@ -927,7 +933,7 @@
 			     same font, same wrapping — and retires with the first typed
 			     argument (ghostHint's own rule). -->
 			<div
-				class="pointer-events-none absolute inset-x-0 top-0 px-2.5 py-2.5 sm:px-3"
+				class="pointer-events-none absolute inset-x-0 top-0 px-4 pt-4 pb-2"
 				style:right={showDictation && !disabled ? "2.25rem" : undefined}
 				aria-hidden="true"
 			>
@@ -951,7 +957,7 @@
 			aria-activedescendant={isSlashMenuOpen && slash.activeIndex >= 0
 				? `slash-command-option-${slash.activeIndex}`
 				: undefined}
-			class="scrollbar-custom max-h-[min(12lh,calc(var(--app-dvh,100dvh)*0.4))] min-w-0 flex-1 resize-none overflow-x-hidden overflow-y-auto border-0 bg-transparent px-2.5 py-2.5 outline-hidden focus:ring-0 focus-visible:ring-0 sm:px-3 md:max-h-[min(16lh,calc(var(--app-dvh,100dvh)*0.45))]"
+			class="scrollbar-custom max-h-[min(12lh,calc(var(--app-dvh,100dvh)*0.4))] min-w-0 flex-1 resize-none overflow-x-hidden overflow-y-auto border-0 bg-transparent px-4 pt-4 pb-2 outline-hidden focus:ring-0 focus-visible:ring-0 md:max-h-[min(16lh,calc(var(--app-dvh,100dvh)*0.45))]"
 			class:text-ink-faint={disabled}
 			bind:value
 			bind:this={textareaElement}
@@ -990,10 +996,10 @@
 				type="button"
 				bind:this={micButton}
 				class={[
-					"m-1 btn size-7 shrink-0 rounded-full transition-none",
+					"m-2 btn size-8 shrink-0 rounded-full transition-colors",
 					listening
 						? "bg-red-600 text-white hover:bg-red-700 motion-safe:animate-pulse"
-						: "text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white",
+						: "text-ink-muted hover:bg-hover hover:text-ink",
 				]}
 				aria-pressed={listening}
 				aria-label={listening
@@ -1038,7 +1044,7 @@
 					// wrapped block's vertical middle instead of level with
 					// its first line, which is where it belongs (brief item 2:
 					// "the + stays at the start of the first [row]").
-					"-ml-0.5 flex max-w-[calc(100%-var(--composer-actions-width,40px))] items-start gap-1.5 px-3 pt-1.5 pb-2.5 text-gray-500 dark:text-gray-400",
+					"flex max-w-[calc(100%-var(--composer-actions-width,40px))] items-start gap-1.5 px-3 pt-1 pb-3 text-ink-muted",
 				]}
 			>
 				{#if showFileUpload}
@@ -1103,15 +1109,15 @@
 							}}
 						>
 							<DropdownMenu.Trigger
-								class="btn size-8 rounded-full border bg-white text-black shadow-sm transition-none enabled:hover:bg-white enabled:hover:shadow-inner sm:size-7 dark:border-transparent dark:bg-gray-600/50 dark:text-white dark:hover:enabled:bg-gray-600"
+								class="btn size-8 rounded-full border border-line bg-transparent text-ink-muted transition-colors focus-visible:shadow-focus enabled:hover:bg-hover enabled:hover:text-ink"
 								disabled={loading}
 								aria-label={m["chat.input.attach"]()}
 							>
-								<IconPlus class="text-base sm:text-sm" />
+								<IconPlus class="size-4" />
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Portal>
 								<DropdownMenu.Content
-									class="z-50 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+									class={MENU_CONTENT + ""}
 									side="top"
 									sideOffset={8}
 									align="start"
@@ -1120,84 +1126,64 @@
 									interactOutsideBehavior="defer-otherwise-close"
 								>
 									{#if modelIsMultimodal}
-										<DropdownMenu.Item
-											class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-											onSelect={() => openFilePickerImage()}
-										>
-											<CarbonImage class="size-4 opacity-90 dark:opacity-80" />
+										<DropdownMenu.Item class={MENU_ITEM} onSelect={() => openFilePickerImage()}>
+											<LucideImage class="size-4 text-ink-muted" />
 											{m["chat.input.add_images"]()}
 										</DropdownMenu.Item>
 										{#if canTakePhoto}
-											<DropdownMenu.Item
-												class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-												onSelect={() => openCamera()}
-											>
-												<CarbonCamera class="size-4 opacity-90 dark:opacity-80" />
+											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => openCamera()}>
+												<LucideCamera class="size-4 text-ink-muted" />
 												{m["chat.input.take_photo"]()}
 											</DropdownMenu.Item>
 										{/if}
 									{/if}
 
 									{#if audioAttachmentsOn}
-										<DropdownMenu.Item
-											class="flex min-h-9 items-center gap-1 rounded-md px-2 py-1 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:min-h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-											onSelect={() => openFilePickerAudio()}
-										>
-											<CarbonMicrophone class="size-4 shrink-0 opacity-90 dark:opacity-80" />
+										<DropdownMenu.Item class={MENU_ITEM} onSelect={() => openFilePickerAudio()}>
+											<LucideMicrophone class="size-4 shrink-0 text-ink-muted" />
 											<div class="flex flex-col leading-tight">
 												<span>{m["chat.input.add_audio"]()}</span>
-												<span class="text-xs text-gray-500 dark:text-gray-400"
-													>{m["chat.input.add_audio_hint"]()}</span
-												>
+												<span class={MENU_HINT}>{m["chat.input.add_audio_hint"]()}</span>
 											</div>
 										</DropdownMenu.Item>
 									{/if}
 
 									{#if imageGenerationOn}
-										<DropdownMenu.Item
-											class="flex min-h-9 items-center gap-1 rounded-md px-2 py-1 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:min-h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-											onSelect={() => startImageDraft()}
-										>
-											<CarbonMagicWand class="size-4 shrink-0 opacity-90 dark:opacity-80" />
+										<DropdownMenu.Item class={MENU_ITEM} onSelect={() => startImageDraft()}>
+											<LucideWand class="size-4 shrink-0 text-ink-muted" />
 											<div class="flex flex-col leading-tight">
 												<span>{m["chat.input.create_image"]()}</span>
-												<span class="text-xs text-gray-500 dark:text-gray-400"
-													>{m["chat.input.create_image_hint"]()}</span
-												>
+												<span class={MENU_HINT}>{m["chat.input.create_image_hint"]()}</span>
 											</div>
 										</DropdownMenu.Item>
 									{/if}
 
 									{#if browserOffered && browserComputers.length > 0}
 										<DropdownMenu.Item
-											class="flex min-h-9 items-center gap-1 rounded-md px-2 py-1 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:min-h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+											class={MENU_ITEM}
 											data-testid="open-browser-item"
 											onSelect={() => (isBrowserModalOpen = true)}
 										>
-											<CarbonEarth class="size-4 shrink-0 opacity-90 dark:opacity-80" />
+											<LucideGlobe class="size-4 shrink-0 text-ink-muted" />
 											<div class="flex flex-col leading-tight">
 												<span>{m["chat.input.open_browser"]()}</span>
-												<span class="text-xs text-gray-500 dark:text-gray-400"
-													>{m["chat.input.open_browser_hint"]()}</span
-												>
+												<span class={MENU_HINT}>{m["chat.input.open_browser_hint"]()}</span>
 											</div>
 										</DropdownMenu.Item>
 									{/if}
 
 									<DropdownMenu.Sub>
-										<DropdownMenu.SubTrigger
-											class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 data-[state=open]:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10 dark:data-[state=open]:bg-white/10"
-										>
-											<div class="flex items-center gap-1">
-												<CarbonDocument class="size-4 opacity-90 dark:opacity-80" />
+										<DropdownMenu.SubTrigger class={MENU_SUBTRIGGER}>
+											<div class="flex items-center gap-2">
+												<LucideFile class="size-4 text-ink-muted" />
 												{m["chat.input.add_file"]()}
 											</div>
 											<div class="ml-auto flex items-center">
-												<CarbonChevronRight class="size-4 opacity-70 dark:opacity-80" />
+												<LucideChevronRight class="size-4 text-ink-faint" />
 											</div>
 										</DropdownMenu.SubTrigger>
 										<DropdownMenu.SubContent
-											class="z-50 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+											class={MENU_CONTENT + ""}
 											side={narrowViewport.current ? "bottom" : "right"}
 											align={narrowViewport.current ? "start" : "center"}
 											sideOffset={10}
@@ -1207,18 +1193,12 @@
 											onCloseAutoFocus={(e) => e.preventDefault()}
 											interactOutsideBehavior="defer-otherwise-close"
 										>
-											<DropdownMenu.Item
-												class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-												onSelect={() => openFilePickerText()}
-											>
-												<CarbonUpload class="size-4 opacity-90 dark:opacity-80" />
+											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => openFilePickerText()}>
+												<LucideUpload class="size-4 text-ink-muted" />
 												{m["chat.input.upload_device"]()}
 											</DropdownMenu.Item>
-											<DropdownMenu.Item
-												class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
-												onSelect={() => (isUrlModalOpen = true)}
-											>
-												<CarbonLink class="size-4 opacity-90 dark:opacity-80" />
+											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (isUrlModalOpen = true)}>
+												<LucideLink class="size-4 text-ink-muted" />
 												{m["chat.input.add_url"]()}
 											</DropdownMenu.Item>
 										</DropdownMenu.SubContent>
@@ -1234,11 +1214,9 @@
 												if (open) void loadKnowledgeStores();
 											}}
 										>
-											<DropdownMenu.SubTrigger
-												class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 data-[state=open]:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10 dark:data-[state=open]:bg-white/10"
-											>
-												<div class="flex items-center gap-1">
-													<LucideLibrary class="size-4 opacity-90 dark:opacity-80" />
+											<DropdownMenu.SubTrigger class={MENU_SUBTRIGGER}>
+												<div class="flex items-center gap-2">
+													<LucideLibrary class="size-4 text-ink-muted" />
 													{m["chat.input.knowledge"]()}
 													{#if knowledgeBases.length > 0}
 														<span
@@ -1249,11 +1227,11 @@
 													{/if}
 												</div>
 												<div class="ml-auto flex items-center">
-													<CarbonChevronRight class="size-4 opacity-70 dark:opacity-80" />
+													<LucideChevronRight class="size-4 text-ink-faint" />
 												</div>
 											</DropdownMenu.SubTrigger>
 											<DropdownMenu.SubContent
-												class="z-50 scrollbar-custom max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+												class={MENU_CONTENT + " scrollbar-custom max-h-64 overflow-y-auto"}
 												side={narrowViewport.current ? "bottom" : "right"}
 												align={narrowViewport.current ? "start" : "center"}
 												sideOffset={10}
@@ -1264,24 +1242,15 @@
 												interactOutsideBehavior="defer-otherwise-close"
 											>
 												{#if knowledgeStoresLoading}
-													<DropdownMenu.Item
-														class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-500 select-none sm:h-8 dark:text-gray-400"
-														disabled
-													>
+													<DropdownMenu.Item class={MENU_ITEM} disabled>
 														{m["chat.input.knowledge_loading"]()}
 													</DropdownMenu.Item>
 												{:else if knowledgeStoresFailed}
-													<DropdownMenu.Item
-														class="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-gray-500 select-none sm:h-8 dark:text-gray-400"
-														disabled
-													>
+													<DropdownMenu.Item class={MENU_ITEM} disabled>
 														{m["chat.input.knowledge_load_failed"]()}
 													</DropdownMenu.Item>
 												{:else if !knowledgeStores || knowledgeStores.length === 0}
-													<DropdownMenu.Item
-														class="flex h-9 items-center rounded-md px-2 py-1 text-sm text-gray-500 select-none sm:h-8 dark:text-gray-400"
-														disabled
-													>
+													<DropdownMenu.Item class={MENU_ITEM} disabled>
 														{m["chat.input.knowledge_none"]()}
 													</DropdownMenu.Item>
 												{:else}
@@ -1290,10 +1259,10 @@
 															checked={isBaseAttached(store.id)}
 															onCheckedChange={(checked) => toggleKnowledgeBase(store, checked)}
 															closeOnSelect={false}
-															class="flex h-9 items-center gap-2 rounded-md px-2 text-sm leading-none text-gray-800 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 dark:text-gray-100 dark:data-highlighted:bg-white/10"
+															class={MENU_ITEM}
 														>
 															{#snippet children({ checked })}
-																<LucideLibrary class="size-4 shrink-0 opacity-90 dark:opacity-80" />
+																<LucideLibrary class="size-4 shrink-0 text-ink-muted" />
 																<span class="max-w-52 truncate py-1" title={store.description}>
 																	{store.name}
 																</span>
@@ -1302,7 +1271,7 @@
 																	<span
 																		class={[
 																			"relative mt-px flex h-4 w-7 items-center self-center rounded-full transition-colors",
-																			checked ? "bg-blue-600/80" : "bg-gray-300 dark:bg-gray-700",
+																			checked ? "bg-accent-solid" : "bg-line-strong",
 																		]}
 																	>
 																		<span
@@ -1356,7 +1325,7 @@
 					     of the pill row's own flex flow, it always sits level
 					     with the row's first line, in the max-w gap that row
 					     reserves for it. -->
-					<div class="flex flex-none items-center gap-1.5 sm:absolute sm:top-1.5 sm:right-3">
+					<div class="flex flex-none items-center gap-1.5 sm:absolute sm:top-1 sm:right-3">
 						{@render trailingActions()}
 					</div>
 				{/if}

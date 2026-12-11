@@ -92,25 +92,23 @@
 
 <div
 	class={[
-		"grid items-center justify-center gap-8 text-center",
+		"grid items-center justify-center gap-6 text-center",
 		!docked && "my-auto -translate-y-16 md:-translate-y-12",
 	]}
 >
+	<!-- The mark sits above the greeting and the pair is centred: one confident line, one
+	     object, rather than a logo and a sentence competing along a row. The greeting is the
+	     display size (`text-greeting`, semibold); nothing else on the screen is that large. -->
 	<div
-		class="flex max-w-full flex-col items-center justify-center gap-2 rounded-xl text-[1.6rem] font-semibold select-none md:flex-row md:gap-0 md:text-[2.55rem]"
+		class="flex max-w-full flex-col items-center justify-center gap-4 text-greeting font-semibold tracking-tight select-none"
 	>
 		<!-- Decorative while the name itself is the text beside it, so a screen
 		     reader does not hear "Cerea logo, Cerea"; labelled once a phrase
 		     replaces the name. -->
 		<Logo
-			classNames="h-[2.25rem] md:h-[3.25rem] w-auto flex-none md:mr-3"
+			classNames="h-10 md:h-12 w-auto flex-none"
 			decorative={!phrase || phrase === publicConfig.PUBLIC_APP_NAME}
 		/>
-		<!-- On a phone the logo sits above the text: a phrase that wraps to two
-		     lines would otherwise stretch its box to the full width and leave the
-		     logo stranded at the left edge. From md up the pair is one row, and the
-		     text box is `min-w-0` so a long phrase wraps inside the row. text-balance
-		     evens out the lines. -->
 		<!-- The picked phrase REPLACES the name, in the name's own type: it
 		     says Cerea, Com'è?, Va bin — not a name with a whisper beside
 		     it. Empty until onMount picks, so the SSR payload (pinned by
@@ -128,7 +126,7 @@
 				<span>
 					<button
 						type="button"
-						class="cursor-help font-[inherit] select-none hover:text-gray-600 dark:hover:text-gray-300"
+						class="cursor-help rounded-md font-[inherit] select-none hover:text-ink-muted focus-visible:shadow-focus focus-visible:outline-hidden"
 						title={gloss}
 						aria-label="{phrase} — {gloss}"
 						data-testid="intro-phrase"
@@ -146,7 +144,7 @@
 		</span>
 	</div>
 	{#if glossOpen}
-		<span role="status" class="-mt-5 text-sm text-ink-muted" data-testid="intro-gloss">
+		<span role="status" class="-mt-3 text-sm text-ink-muted" data-testid="intro-gloss">
 			{gloss}
 		</span>
 	{/if}

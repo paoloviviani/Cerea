@@ -14,7 +14,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import type { Snippet } from "svelte";
-	import CarbonOverflowMenuHorizontal from "~icons/carbon/overflow-menu-horizontal";
+	import LucideEllipsis from "~icons/lucide/ellipsis";
 
 	interface Props {
 		/** Names the row this menu belongs to, for screen readers. */
@@ -58,7 +58,7 @@
 			? 'bg-gray-200 text-gray-700 dark:bg-gray-600 dark:text-gray-200'
 			: ''}"
 	>
-		<CarbonOverflowMenuHorizontal class="size-3.5" />
+		<LucideEllipsis class="size-3.5" />
 	</button>
 
 	{#if open}

@@ -60,9 +60,9 @@
 	import type { ConvSidebar } from "$lib/types/ConvSidebar";
 	import type { ProjectView } from "$lib/types/Project";
 	import DeleteProjectModal from "../projects/DeleteProjectModal.svelte";
-	import CarbonFolder from "~icons/carbon/folder";
-	import CarbonSettings from "~icons/carbon/settings";
-	import CarbonTrash from "~icons/carbon/trash-can";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideSettings from "~icons/lucide/settings";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 	import { onMount } from "svelte";
 	import { readProjectsTreeOpen, writeProjectsTreeOpen } from "$lib/utils/projectsTreeOpen";
 
@@ -445,7 +445,7 @@
 	addTitle={m["nav.projects.new_project"]()}
 >
 	{#snippet icon()}
-		<CarbonFolder class="size-3.5 shrink-0" />
+		<LucideFolder class="size-3.5 shrink-0" />
 	{/snippet}
 
 	<SkeletonRegion loading={!cache.loaded} label={m["nav.projects.loading"]()}>
@@ -475,7 +475,7 @@
 					ondropchat={() => dropOn(project)}
 				>
 					{#snippet icon()}
-						<CarbonFolder class="size-3.5 shrink-0" />
+						<LucideFolder class="size-3.5 shrink-0" />
 					{/snippet}
 
 					{#snippet actions()}
@@ -488,9 +488,9 @@
 										close();
 										void openProject(project.id);
 									}}
-									class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+									class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-ink hover:bg-hover"
 								>
-									<CarbonSettings class="size-3.5" />
+									<LucideSettings class="size-3.5" />
 									{m["nav.projects.settings"]()}
 								</button>
 								{#if project.owned}
@@ -504,7 +504,7 @@
 										}}
 										class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
 									>
-										<CarbonTrash class="size-3.5" />
+										<LucideTrash2 class="size-3.5" />
 										{m["nav.projects.delete"]()}
 									</button>
 								{/if}
@@ -537,9 +537,7 @@
 						<!-- The guide begins at the folder's disclosure-arrow centre. Its
 					     padding plus the shared row's own padding leaves chat titles
 					     aligned with the other depth-two leaves. -->
-						<div
-							class="ml-[1.375rem] flex flex-col gap-px border-l border-gray-200 pl-2.5 dark:border-gray-700"
-						>
+						<div class="ml-[1.375rem] flex flex-col gap-px border-l border-line pl-2.5">
 							{#each cache.chats[project.id] as conversation (conversation.id)}
 								{@const sidebarConv = {
 									id: conversation.id,
@@ -562,7 +560,7 @@
 					{/if}
 					{#if !chatsFailed[project.id] && cache.chats[project.id] !== undefined && (cache.others[project.id] ?? 0) > 0}
 						<p
-							class="ml-[1.375rem] px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400"
+							class="ml-[1.375rem] px-2.5 py-1 text-xs text-ink-faint"
 							data-testid="project-others-count"
 						>
 							{m["projects.page.chats.others_count"]({ count: cache.others[project.id] })}

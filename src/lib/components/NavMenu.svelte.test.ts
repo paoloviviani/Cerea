@@ -103,11 +103,11 @@ describe("NavMenu's foot", () => {
 			new URL("http://localhost/tools/schedules")
 		);
 		const active = host.querySelector('[data-testid="tools-link"]');
-		expect(active?.className).toContain("font-semibold");
-		expect(active?.className).not.toContain("hover:bg-gray-100");
+		expect(active?.className).toContain("bg-selected");
+		expect(active?.className).not.toContain("hover:bg-hover");
 		host.innerHTML = "";
 		mount({ username: "ada" }, false, {}, new URL("http://localhost/tools/transcription"));
-		expect(host.querySelector('[data-testid="tools-link"]')?.className).toContain("font-semibold");
+		expect(host.querySelector('[data-testid="tools-link"]')?.className).toContain("bg-selected");
 	});
 
 	it("draws the attention badge on the Schedules row only when a run needs attention", async () => {

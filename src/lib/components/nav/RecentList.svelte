@@ -18,9 +18,9 @@
 	import { onMount } from "svelte";
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
-	import CarbonChat from "~icons/carbon/chat";
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonFolder from "~icons/carbon/folder";
+	import LucideMessageSquare from "~icons/lucide/message-square";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideFolder from "~icons/lucide/folder";
 	import IconHelp from "~icons/carbon/help-filled";
 	import IconRenew from "~icons/carbon/renew";
 	import InfiniteScroll from "$lib/components/InfiniteScroll.svelte";
@@ -221,7 +221,7 @@
 				data-testid="recent-row"
 				data-kind="chat"
 			>
-				<CarbonChat class="size-3.5 shrink-0" aria-hidden="true" />
+				<LucideMessageSquare class="size-3.5 shrink-0" aria-hidden="true" />
 				<span class="sr-only">{m["app.nav.recent_chat"]()}</span>
 				{#if item.unread && page.params.id !== item.id}
 					<span
@@ -234,7 +234,7 @@
 				<span class="min-w-0 flex-1 truncate">{item.title}</span>
 				{#if item.project?.name}
 					<span class={BADGE} data-testid="recent-project" title={item.project.name}>
-						<CarbonFolder class="size-2.5 shrink-0" />
+						<LucideFolder class="size-2.5 shrink-0" />
 						<span class="truncate">{item.project.name}</span>
 					</span>
 				{/if}
@@ -254,7 +254,7 @@
 				data-testid="recent-row"
 				data-kind="agent"
 			>
-				<CarbonCode class="size-3.5 shrink-0" aria-hidden="true" />
+				<LucideCodeXml class="size-3.5 shrink-0" aria-hidden="true" />
 				<span class="sr-only">{m["app.nav.recent_agent"]()}</span>
 				<span class="min-w-0 flex-1 truncate">{item.title}</span>
 				{#if item.state === "waiting-permission"}

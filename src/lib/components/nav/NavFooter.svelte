@@ -43,12 +43,12 @@
 	import { formatCurrency, formatNumber } from "$lib/i18n/format";
 	import { summariseQuota, type QuotaSummary } from "$lib/utils/quotaSummary";
 	import type { UsageReport } from "$lib/types/UsageReport";
-	import CarbonLogout from "~icons/carbon/logout";
-	import CarbonRenew from "~icons/carbon/renew";
-	import CarbonSettings from "~icons/carbon/settings";
-	import CarbonUserAdmin from "~icons/carbon/user-admin";
-	import CarbonLaunch from "~icons/carbon/launch";
-	import CarbonChevronUp from "~icons/carbon/chevron-up";
+	import LucideLogOut from "~icons/lucide/log-out";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideSettings from "~icons/lucide/settings";
+	import LucideUserCog from "~icons/lucide/user-cog";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideChevronUp from "~icons/lucide/chevron-up";
 
 	interface Props {
 		/** `null` as well as `undefined`: that is what the layout's `user` is. */
@@ -136,7 +136,7 @@
 	});
 
 	const ITEM =
-		"flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-gray-700 no-underline hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700";
+		"flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink no-underline hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden";
 </script>
 
 <div class="relative" bind:this={root}>
@@ -144,7 +144,7 @@
 		<div
 			role="menu"
 			data-testid="user-menu"
-			class="absolute right-0 bottom-full left-0 z-40 mb-1 flex flex-col gap-px rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+			class="absolute right-0 bottom-full left-0 z-40 mb-1 flex flex-col gap-px rounded-lg border border-line bg-raised p-1.5 shadow-md"
 		>
 			{#if usageEnabled && quota}
 				<!-- Not a menu item to act on but a glance: spend against the limit,
@@ -153,19 +153,19 @@
 					href="{base}/settings/usage"
 					role="menuitem"
 					data-testid="user-menu-quota"
-					class="mb-1 flex flex-col gap-1 rounded-lg px-2 py-1.5 no-underline hover:bg-gray-100 dark:hover:bg-gray-700"
+					class="mb-1 flex flex-col gap-1 rounded-lg px-2 py-1.5 no-underline hover:bg-hover"
 					onclick={() => (open = false)}
 				>
 					{#if quota.kind === "limit"}
 						<span class="flex items-baseline justify-between gap-2 text-xs">
-							<span class="font-medium text-gray-800 dark:text-gray-200">
+							<span class="font-medium text-ink">
 								{m["nav.user_menu.quota_of"]({
 									used: money(quota.used, quota.entry.unit),
 									limit: money(quota.limit, quota.entry.unit),
 								})}
 							</span>
 							{#if quota.entry.period}
-								<span class="shrink-0 text-gray-500 dark:text-gray-400">{quota.entry.period}</span>
+								<span class="shrink-0 text-ink-faint">{quota.entry.period}</span>
 							{/if}
 						</span>
 						<span
@@ -175,7 +175,7 @@
 							aria-valuemax={quota.limit}
 							aria-valuenow={quota.used}
 							data-near={quota.near}
-							class="h-1 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700"
+							class="h-1 w-full overflow-hidden rounded-full bg-selected"
 						>
 							<span
 								class="block h-full rounded-full {quota.near ? 'bg-amber-500' : 'bg-blue-600'}"
@@ -184,16 +184,16 @@
 						</span>
 					{:else}
 						<span class="flex items-baseline justify-between gap-2 text-xs">
-							<span class="font-medium text-gray-800 dark:text-gray-200">
+							<span class="font-medium text-ink">
 								{m["nav.user_menu.quota_spent"]({ used: money(quota.used, quota.entry.unit) })}
 							</span>
 							{#if quota.entry.period}
-								<span class="shrink-0 text-gray-500 dark:text-gray-400">{quota.entry.period}</span>
+								<span class="shrink-0 text-ink-faint">{quota.entry.period}</span>
 							{/if}
 						</span>
 					{/if}
 				</a>
-				<div class="mx-1 mb-1 border-t border-gray-200/70 dark:border-gray-700/70"></div>
+				<div class="mx-1 mb-1 border-t border-line"></div>
 			{/if}
 
 			<a
@@ -202,7 +202,7 @@
 				class={ITEM}
 				onclick={() => (open = false)}
 			>
-				<CarbonSettings class="size-4 shrink-0" />
+				<LucideSettings class="size-4 shrink-0" />
 				{m["app.nav.settings"]()}
 			</a>
 
@@ -212,7 +212,7 @@
 				     panel's own gate re-asks the gateway; the item merely spares an
 				     administrator the URL. -->
 				<a href="{base}/admin" role="menuitem" class={ITEM} onclick={() => (open = false)}>
-					<CarbonUserAdmin class="size-4 shrink-0" />
+					<LucideUserCog class="size-4 shrink-0" />
 					{m["app.nav.admin"]()}
 				</a>
 			{/if}
@@ -228,12 +228,12 @@
 					title={m["admin.layout.console_link"]()}
 					onclick={() => (open = false)}
 				>
-					<CarbonLaunch class="size-4 shrink-0" />
+					<LucideExternalLink class="size-4 shrink-0" />
 					{m["admin.layout.console"]()}
 				</a>
 			{/if}
 
-			<div class="mx-1 my-1 border-t border-gray-200/70 dark:border-gray-700/70"></div>
+			<div class="mx-1 my-1 border-t border-line"></div>
 
 			<button type="button" role="menuitem" onclick={switchTheme} class={ITEM}>
 				{#if browser && isDark}
@@ -254,7 +254,7 @@
 				title={m["nav.footer.reload_label"]()}
 				class={ITEM}
 			>
-				<CarbonRenew class="size-4 shrink-0" />
+				<LucideRefreshCw class="size-4 shrink-0" />
 				{m["nav.footer.reload"]()}
 			</button>
 
@@ -278,7 +278,7 @@
 					role="menuitem"
 					class="{ITEM} hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
 				>
-					<CarbonLogout class="size-4 shrink-0" />
+					<LucideLogOut class="size-4 shrink-0" />
 					{m["nav.footer.sign_out"]()}
 				</button>
 			</form>
@@ -291,16 +291,16 @@
 		aria-haspopup="menu"
 		aria-expanded={open}
 		data-testid="user-menu-button"
-		class="flex h-10 w-full items-center gap-1.5 rounded-lg px-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+		class="flex h-10 w-full items-center gap-1.5 rounded-lg px-2 text-left hover:bg-hover"
 	>
 		<span
 			class="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xxs font-semibold text-white"
 		>
 			{initials}
 		</span>
-		<span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-300">{label}</span>
-		<CarbonChevronUp
-			class="size-3.5 shrink-0 text-gray-400 transition-transform {open ? '' : 'rotate-180'}"
+		<span class="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
+		<LucideChevronUp
+			class="size-3.5 shrink-0 text-ink-faint transition-transform {open ? '' : 'rotate-180'}"
 		/>
 	</button>
 </div>

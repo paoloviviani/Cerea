@@ -18,13 +18,14 @@
 <script lang="ts">
 	import * as s from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
+	import { MENU_CONTENT, MENU_ITEM } from "$lib/components/overlay/styles";
 	import { DropdownMenu } from "bits-ui";
 	import type { Snippet } from "svelte";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonRows from "$lib/components/skeleton/SkeletonRows.svelte";
-	import CarbonCaretDown from "~icons/carbon/caret-down";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideCheck from "~icons/lucide/check";
 	import {
 		effortLabel,
@@ -101,15 +102,10 @@
 		{disabled}
 	>
 		{@render children()}
-		<CarbonCaretDown class="-ml-0.5 shrink-0 text-xxs" />
+		<LucideChevronDown class="-ml-0.5 size-3.5 shrink-0" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
-		<DropdownMenu.Content
-			class="z-50 w-72 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
-			side="top"
-			align="start"
-			sideOffset={6}
-		>
+		<DropdownMenu.Content class={`${MENU_CONTENT} w-72`} side="top" align="start" sideOffset={6}>
 			{#if sk.visible}
 				<SkeletonBusy region="model-picker" label={m["code.composer.loading_models"]()}>
 					<SkeletonRows count={4} rowHeight="2.5rem" />
@@ -120,16 +116,14 @@
 			{:else}
 				{#each rows as row (row.id)}
 					<DropdownMenu.Item
-						class="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm select-none data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10"
+						class={`${MENU_ITEM} items-start py-1.5`}
 						onSelect={() => pick(row.id)}
 					>
 						<span class="min-w-0 flex-1">
 							<span class="flex items-center gap-1.5">
 								<span class="truncate"
 									>{row.name}{#if row.baseName}
-										<span class="text-gray-500 dark:text-gray-400">
-											· {row.baseName}</span
-										>{/if}</span
+										<span class="text-ink-faint"> · {row.baseName}</span>{/if}</span
 								>
 								{#if row.baseName}
 									<span class="{s.PILL} {s.PILL_TONES.busy}"
@@ -145,43 +139,36 @@
 								{/if}
 							</span>
 							{#if row.description}
-								<span class="block truncate text-xs text-gray-500 dark:text-gray-400"
-									>{row.description}</span
-								>
+								<span class="block truncate text-xs text-ink-faint">{row.description}</span>
 							{/if}
 						</span>
 						{#if row.id === currentId}
-							<LucideCheck class="mt-0.5 size-4 shrink-0 text-gray-500" />
+							<LucideCheck class="mt-0.5 size-4 shrink-0 text-ink-faint" />
 						{/if}
 					</DropdownMenu.Item>
 				{:else}
-					<p class="px-2 py-1.5 text-xs text-gray-500">{m["chat.effort_picker.none"]()}</p>
+					<p class="px-2 py-1.5 text-xs text-ink-faint">{m["chat.effort_picker.none"]()}</p>
 				{/each}
 				{@render footer?.()}
-				<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
+				<DropdownMenu.Separator class="my-1 h-px bg-line" />
 				{#if efforts}
 					<DropdownMenu.Sub>
-						<DropdownMenu.SubTrigger
-							class="flex h-8 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-sm select-none data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10"
-						>
+						<DropdownMenu.SubTrigger class="{MENU_ITEM} justify-between">
 							<span>{m["chat.effort_picker.effort"]()}</span>
-							<span class="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+							<span class="flex items-center gap-1 text-ink-faint">
 								{effortLabel(effort)}
-								<CarbonChevronRight class="size-3" />
+								<LucideChevronRight class="size-3.5" />
 							</span>
 						</DropdownMenu.SubTrigger>
-						<DropdownMenu.SubContent
-							class="z-50 min-w-36 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
-							sideOffset={4}
-						>
+						<DropdownMenu.SubContent class={`${MENU_CONTENT} min-w-36`} sideOffset={4}>
 							{#each [undefined, ...efforts] as level (level ?? "default")}
 								<DropdownMenu.Item
-									class="flex h-8 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-sm select-none data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10"
+									class="{MENU_ITEM} justify-between"
 									onSelect={() => onpickEffort(level)}
 								>
 									<span>{effortLabel(level)}</span>
 									{#if effort === level}
-										<LucideCheck class="size-4 text-gray-500" />
+										<LucideCheck class="size-4 text-ink-faint" />
 									{/if}
 								</DropdownMenu.Item>
 							{/each}
@@ -190,14 +177,14 @@
 				{/if}
 				{#if !listsEveryModel(models)}
 					<DropdownMenu.Item
-						class="flex h-8 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-sm select-none data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10"
+						class="{MENU_ITEM} justify-between"
 						onSelect={() => {
 							open = false;
 							onmore();
 						}}
 					>
 						<span>{m["chat.effort_picker.more"]()}</span>
-						<CarbonChevronRight class="size-3 text-gray-500" />
+						<LucideChevronRight class="size-3.5 text-ink-faint" />
 					</DropdownMenu.Item>
 				{/if}
 			{/if}

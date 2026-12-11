@@ -108,6 +108,9 @@ select {
 	--color-line-strong: var(--colour-border-strong);
 	--color-line-quiet: var(--colour-border-quiet);
 
+	--color-hover: var(--colour-hover);
+	--color-selected: var(--colour-selected);
+
 	--color-ink: var(--colour-text);
 	--color-ink-muted: var(--colour-text-muted);
 	--color-ink-faint: var(--colour-text-faint);
@@ -141,6 +144,8 @@ select {
 	--text-xl: var(--text-xl);
 	--text-xxs: var(--text-xxs);
 	--text-smd: var(--text-smd);
+	--text-greeting: var(--text-greeting);
+	--text-greeting--line-height: var(--leading-tight);
 	--text-sm--line-height: var(--leading-normal);
 	--text-base--line-height: var(--leading-normal);
 	--text-md--line-height: var(--leading-tight);
@@ -150,6 +155,7 @@ select {
 	--radius-sm: var(--radius-sm);
 	--radius-md: var(--radius-md);
 	--radius-lg: var(--radius-lg);
+	--radius-card: var(--radius-card);
 
 	--shadow-sm: var(--shadow-sm);
 	--shadow-md: var(--shadow-md);
@@ -182,6 +188,16 @@ select {
 		color: var(--colour-text-faint);
 		opacity: 1;
 	}
+}
+
+/*
+  One icon set, one stroke. Every Lucide glyph (`~icons/lucide/*`) is drawn by Iconify as a
+  <g stroke-width="2">; the rule below restates it from `--icon-stroke` (tokens.css), so no
+  component picks a weight. Carbon icons are filled shapes with no stroke and are unaffected;
+  they are being retired where a screen is touched (docs/dev/design-tokens.md).
+*/
+svg g[stroke-width="2"] {
+	stroke-width: var(--icon-stroke, 1.75);
 }
 
 html,

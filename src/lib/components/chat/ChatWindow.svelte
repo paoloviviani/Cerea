@@ -975,7 +975,7 @@
 						handleSubmit();
 					}}
 					class={{
-						"relative flex w-full max-w-4xl flex-1 flex-col rounded-xl border bg-surface shadow-sm focus-within:border-accent/40 dark:border-gray-700 dark:bg-raised": true,
+						"relative flex w-full max-w-4xl flex-1 flex-col rounded-card border border-line bg-surface shadow-sm transition-shadow focus-within:border-line-strong focus-within:shadow-md dark:bg-raised": true,
 						"opacity-30": isReadOnly,
 						"max-sm:mb-4": focused && isVirtualKeyboard(),
 					}}
@@ -1017,7 +1017,7 @@
 								/>
 							{/if}
 							<div
-								class="flex w-full flex-1 rounded-xl border-none bg-transparent"
+								class="flex w-full flex-1 rounded-card border-none bg-transparent"
 								class:paste-glow={pastedLongContent}
 							>
 								{#if lastIsError}
@@ -1057,7 +1057,7 @@
 														if (requireAuthUser()) return;
 														pickerOpen = true;
 													}}
-													triggerClass="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 rounded-full px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-gray-100 hover:text-ink max-sm:h-8 max-sm:text-sm dark:hover:bg-white/10"
+													triggerClass="inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 												>
 													{#if currentModel.logoUrl}
 														<img
@@ -1113,7 +1113,7 @@
 							showBorder={true}
 							classNames="{pinned
 								? 'absolute right-2 bottom-2 size-8'
-								: 'size-7'} self-end rounded-full border bg-white text-black shadow-sm transition-none dark:border-transparent dark:bg-gray-600 dark:text-white"
+								: 'size-8'} self-end rounded-full border border-line bg-surface transition-colors hover:bg-hover"
 						/>
 					{:else}
 						{#if transcriptionEnabled}
@@ -1121,7 +1121,7 @@
 								type="button"
 								class="{pinned
 									? 'absolute right-10 bottom-2 mr-1.5 size-8'
-									: 'size-7'} btn self-end rounded-full border bg-white/50 text-gray-500 transition-none hover:bg-gray-50 hover:text-gray-700 dark:border-transparent dark:bg-gray-600/50 dark:text-gray-300 dark:hover:bg-gray-500 dark:hover:text-white"
+									: 'size-8'} btn self-end rounded-full text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
 								disabled={isReadOnly}
 								onclick={() => {
 									isRecording = true;
@@ -1134,10 +1134,10 @@
 						<button
 							class="{pinned
 								? 'absolute right-2 bottom-2 size-8'
-								: 'size-7'} btn self-end rounded-full border bg-white text-black shadow transition-none enabled:hover:bg-white enabled:hover:shadow-inner dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:enabled:bg-black {!draft ||
+								: 'size-8'} btn self-end rounded-full transition-colors focus-visible:shadow-focus {!draft ||
 							isReadOnly
-								? ''
-								: 'bg-accent-solid! text-white! focus:ring-offset-2 focus:ring-offset-surface enabled:hover:bg-accent-solid-hover!'}"
+								? 'bg-sunken text-ink-faint'
+								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
 							disabled={!draft || isReadOnly}
 							type="submit"
 							aria-label={m["chat.window.send"]()}

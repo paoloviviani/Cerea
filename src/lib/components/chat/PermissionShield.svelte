@@ -13,6 +13,7 @@
 	import LucideShieldCheck from "~icons/lucide/shield-check";
 	import LucideCheck from "~icons/lucide/check";
 	import { m } from "$lib/paraglide/messages";
+	import { MENU_CONTENT, MENU_ITEM } from "$lib/components/overlay/styles";
 
 	export type ShieldMode = "ask" | "allow";
 
@@ -29,8 +30,7 @@
 	const modeLabel = $derived(
 		mode === "allow" ? m["chat.input.shield_allow"]() : m["chat.input.shield_ask"]()
 	);
-	const itemClass =
-		"flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-sm select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10";
+	const itemClass = `${MENU_ITEM} items-start py-1.5`;
 </script>
 
 <DropdownMenu.Root>
@@ -46,7 +46,7 @@
 			"flex h-7 flex-none items-center gap-1.5 rounded-full text-xs font-medium transition-colors disabled:opacity-60 max-sm:h-8",
 			nonDefault
 				? "bg-accent-subtle px-2.5 text-accent max-sm:px-2"
-				: "w-7 justify-center text-ink-faint hover:bg-gray-100 hover:text-ink-muted max-sm:w-8 dark:hover:bg-white/10",
+				: "w-7 justify-center text-ink-muted hover:bg-hover hover:text-ink max-sm:w-8",
 		]}
 	>
 		{#if nonDefault}
@@ -58,7 +58,7 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
 		<DropdownMenu.Content
-			class="z-50 w-64 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+			class={`${MENU_CONTENT} w-64`}
 			side="top"
 			align="end"
 			sideOffset={8}
@@ -90,7 +90,7 @@
 					{/snippet}
 				</DropdownMenu.RadioItem>
 			</DropdownMenu.RadioGroup>
-			<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
+			<DropdownMenu.Separator class="my-1 h-px bg-line" />
 			<DropdownMenu.Item
 				class={itemClass}
 				data-testid="permission-shield-settings"
