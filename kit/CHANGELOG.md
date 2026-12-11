@@ -7,7 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
-- **Design refresh (in progress, #584).** New design tokens (display greeting size, neutral hover and selected fills, card radius, two soft elevations, one icon stroke), a new first screen (logo above a larger greeting, the composer lifted into the group on desktop, starters with icons), a calmer composer card and sidebar, one menu style. No behaviour changes.
+- **Design refresh (#584).** New design tokens (display greeting size, neutral hover and selected fills, one step smaller radii, a 24px composer radius, two soft elevations, one icon stroke, row heights, motion), a quieter new-chat screen (logo above a larger greeting, the composer lifted into the group on desktop; the starter suggestions are ghost chips above the composer on desktop only and never on a phone; the existing Administration → Assistant switch is now labelled "Show starter suggestions on the new chat screen"), a calmer composer and sidebar, a borderless conversation in a narrower reading column, one menu style, Lucide as the one icon set on the chat, sidebar and Agents panel, and the Agents panel on the same tokens (machines as headings, a segmented panel switch, neutral notices, a warn rail on what needs you). No other behaviour changes.
 
 ## v0.81.0 — 2026-12-10
 

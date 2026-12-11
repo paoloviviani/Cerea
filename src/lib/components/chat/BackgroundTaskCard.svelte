@@ -20,7 +20,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import type { MessageBackgroundTaskUpdate } from "$lib/types/MessageUpdate";
 	import LucideUsers from "~icons/lucide/users";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		update: MessageBackgroundTaskUpdate;
@@ -37,9 +37,9 @@
 	};
 
 	const DOT_TONES: Record<MessageBackgroundTaskUpdate["state"], string> = {
-		running: "bg-blue-500 animate-pulse",
-		error: "bg-red-500",
-		completed: "bg-green-500",
+		running: "bg-accent-solid animate-pulse",
+		error: "bg-danger",
+		completed: "bg-ok",
 	};
 
 	let label = $derived(STATE_LABEL[update.state]());
@@ -48,8 +48,8 @@
 
 <div class="flex max-w-full min-w-0 flex-col items-stretch" data-testid="background-task-marker">
 	<div class="flex max-w-full min-w-0 items-center gap-1.5 text-sm">
-		<LucideUsers class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
-		<span class="shrink-0 font-medium text-gray-600 dark:text-gray-300">{label}</span>
+		<LucideUsers class="size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+		<span class="shrink-0 font-medium text-ink-muted">{label}</span>
 		<span
 			class="size-2 shrink-0 rounded-full {DOT_TONES[update.state]}"
 			title={update.state}
@@ -57,7 +57,7 @@
 		>
 		</span>
 		{#if update.summary}
-			<span class="min-w-0 flex-1 truncate text-gray-500 dark:text-gray-400" title={update.summary}>
+			<span class="min-w-0 flex-1 truncate text-ink-faint" title={update.summary}>
 				{update.summary}
 			</span>
 		{/if}
@@ -74,12 +74,12 @@
 		{#if canExpand}
 			<button
 				type="button"
-				class="flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 py-px text-xs text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200"
+				class="flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 py-px text-xs text-ink-faint hover:text-ink"
 				onclick={() => (open = !open)}
 				aria-expanded={open}
 				aria-label={open ? m["chat.background.hide_label"]() : m["chat.background.show_label"]()}
 			>
-				<CarbonChevronRight
+				<LucideChevronRight
 					class="size-3.5 shrink-0 transition-transform duration-200 {open ? 'rotate-90' : ''}"
 				/>
 				{open ? m["chat.background.hide"]() : m["chat.background.show"]()}
@@ -88,7 +88,7 @@
 	</div>
 	{#if open && canExpand}
 		<p
-			class="mt-1 ml-4 max-h-40 min-w-0 overflow-y-auto border-l border-gray-200 pl-3 text-xs break-words whitespace-pre-wrap text-gray-500 dark:border-gray-700 dark:text-gray-400"
+			class="mt-1 ml-4 max-h-40 min-w-0 overflow-y-auto border-l border-line pl-3 text-xs break-words whitespace-pre-wrap text-ink-faint"
 		>
 			{update.text}
 		</p>

@@ -50,12 +50,7 @@
 </script>
 
 {#if active && text}
-	<p
-		class="mt-1 text-xs text-gray-500 dark:text-gray-400"
-		role="status"
-		aria-live="off"
-		data-testid="silence-notice"
-	>
+	<p class="mt-1 text-xs text-ink-faint" role="status" aria-live="off" data-testid="silence-notice">
 		{text}
 	</p>
 {/if}

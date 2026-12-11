@@ -111,7 +111,7 @@
    * faint are the chat's gray-600/500 steps (9.6:1 and 4.7:1 on white). */
   --colour-text: #0a0a0a;
   --colour-text-muted: #454545;
-  --colour-text-faint: #737373;
+  --colour-text-faint: #6b6b6b;
   --colour-text-inverse: #ffffff;
 
   /* -- accent ---------------------------------------------------------------
@@ -190,7 +190,7 @@
    * speaks first. It is fluid (a phone gets the floor, a wide window the ceiling)
    * and always semibold, which is what makes it read as confident rather than
    * large. Nothing else is set this big. */
-  --text-greeting: clamp(2rem, 1.5rem + 2vw, 3.25rem);
+  --text-greeting: clamp(1.75rem, 1.25rem + 1.5vw, 2.5rem);
 
   /* A variable font, so these are real instances rather than a synthetic bold.
    * Medium is the workhorse: headings and labels sit at 500, which reads as
@@ -227,9 +227,9 @@
    * as a region of a grid. Buttons are pills — it makes a button unmistakably
    * a button on a page otherwise made of rectangles.
    */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   /* The composer, and any card that is the one thing a screen is about. */
   --radius-card: 24px;
   --radius-pill: 999px;
@@ -254,6 +254,14 @@
    * that varies by component is one that will be missing somewhere. The ring
    * sits outside a surface-coloured halo so it survives on any ground. */
   --focus-ring: 0 0 0 2px var(--colour-surface), 0 0 0 4px var(--colour-accent);
+
+  /* One row height, so a list never picks: 36px with a pointer, 44px on a touch screen. */
+  --row-h: 2.25rem;
+  --row-h-touch: 2.75rem;
+
+  /* Hover and menu transitions; colour and opacity only, never a transform on a card. */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
 
   --layout-max-width: 76rem;
   --layout-sidebar-width: 14rem;

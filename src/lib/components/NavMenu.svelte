@@ -101,7 +101,7 @@
 		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 
 	const NEW_BUTTON =
-		"flex h-10 items-center justify-center gap-2 rounded-xl bg-accent-solid px-3 text-sm font-medium text-white shadow-sm transition-colors hover:bg-accent-solid-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11";
+		"flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11";
 
 	const publicConfig = usePublicConfig();
 	const client = useAPIClient();
@@ -298,7 +298,7 @@
 		     NavMenu child to the nav's column (`--nav-width`), so horizontal insets
 		     must be padding inside that box. -->
 		<div
-			class="@container flex h-10 min-w-0 flex-1 rounded-xl bg-hover p-1 max-sm:h-11"
+			class="@container flex h-9 min-w-0 flex-1 rounded-lg bg-hover p-1 max-sm:h-11"
 			data-testid="sidebar-switch"
 		>
 			<button
@@ -435,9 +435,7 @@
 						/>
 					</div>
 				{:else}
-					<h4
-						class="mt-4 mb-1 pl-7 text-xxs font-medium tracking-wide text-ink-faint uppercase first:mt-1"
-					>
+					<h4 class="mt-4 mb-1 pl-7 text-xs font-medium text-ink-faint first:mt-1">
 						{titles[row.group]}
 					</h4>
 				{/if}

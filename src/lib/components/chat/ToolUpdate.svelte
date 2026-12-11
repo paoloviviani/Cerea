@@ -12,7 +12,7 @@
 	import { ToolResultStatus, type ToolFront } from "$lib/types/Tool";
 	import { page } from "$app/state";
 	import { base } from "$app/paths";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideWrench from "~icons/lucide/wrench";
 	import LucidePlug from "~icons/lucide/plug";
@@ -322,9 +322,9 @@
 	<BlockWrapper>
 		<div
 			data-testid="load-tools-line"
-			class="flex max-w-full items-center gap-1 text-sm text-gray-500 select-none dark:text-gray-400"
+			class="flex max-w-full items-center gap-1 text-sm text-ink-faint select-none"
 		>
-			<LucidePlug class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+			<LucidePlug class="size-3.5 shrink-0 text-ink-faint" />
 			<span class="min-w-0 truncate" class:router-shimmer={isExecuting}>{loadLine.label}</span>
 		</div>
 	</BlockWrapper>
@@ -349,16 +349,16 @@
 				     a second icon in a row that also carries a label, a name and a
 				     chevron is where this stops being scannable. -->
 					{#if toolError}
-						<LucideTriangleAlert class="size-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
+						<LucideTriangleAlert class="size-3.5 shrink-0 text-warn" />
 					{:else}
 						<LucideWrench
-							class="size-3.5 shrink-0 text-gray-400 transition-colors group-hover/header:text-gray-600 dark:text-gray-500 dark:group-hover/header:text-gray-300"
+							class="size-3.5 shrink-0 text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 						/>
 					{/if}
 					<span
 						class="shrink-0 text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-							? 'text-gray-600 dark:text-gray-300'
-							: 'text-gray-500 dark:text-gray-400'}"
+							? 'text-ink-muted'
+							: 'text-ink-faint'}"
 						class:router-shimmer={isExecuting}
 					>
 						{#if coordination}{coordination.label}{:else}{toolError
@@ -369,21 +369,19 @@
 					</span>
 					{#if !coordination}
 						<code
-							class="min-w-0 truncate rounded-sm bg-gray-100 px-1 py-px font-mono text-xs text-gray-700 opacity-90 dark:bg-gray-800 dark:text-gray-300"
+							class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
 						>
 							{availableTools.find((entry) => entry.name === toolFnName)?.displayName ?? toolFnName}
 						</code>
 					{/if}
 					{#if isExecuting && progressCount}
-						<span class="shrink-0 text-xs text-gray-500 tabular-nums dark:text-gray-400"
-							>({progressCount})</span
-						>
+						<span class="shrink-0 text-xs text-ink-faint tabular-nums">({progressCount})</span>
 					{/if}
 					{#if !coordination}
-						<CarbonChevronRight
+						<LucideChevronRight
 							class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-								? 'rotate-90 text-gray-600 dark:text-gray-300'
-								: 'text-gray-400'}"
+								? 'rotate-90 text-ink-muted'
+								: 'text-ink-faint'}"
 						/>
 					{/if}
 				</button>
@@ -391,18 +389,17 @@
 					{#if coordination.href}
 						<a
 							href={coordination.href}
-							class="min-w-0 truncate rounded-sm bg-gray-100 px-1 py-px text-xs text-gray-700 underline-offset-2 hover:underline dark:bg-gray-800 dark:text-gray-300"
+							class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted underline-offset-2 hover:underline"
 							data-testid="session-link">{coordination.title}</a
 						>
 					{:else}
-						<span
-							class="min-w-0 truncate rounded-sm bg-gray-100 px-1 py-px text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+						<span class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
 							>{coordination.title}</span
 						>
 					{/if}
 					{#if coordination.autoApproved}
 						<span
-							class="shrink-0 rounded-sm bg-gray-100 px-1 py-px text-xs text-gray-600 dark:bg-gray-700/50 dark:text-gray-300"
+							class="shrink-0 rounded-sm bg-sunken px-1 py-px text-xs text-ink-muted"
 							title={m["chat.tool.auto_approved_title"]()}
 							data-testid="auto-approved-badge">{m["chat.tool.auto_approved"]()}</span
 						>
@@ -413,17 +410,17 @@
 						onclick={() => (isOpen = !isOpen)}
 						aria-label={isOpen ? m["chat.tool.collapse"]() : m["chat.tool.expand"]()}
 					>
-						<CarbonChevronRight
+						<LucideChevronRight
 							class="size-3.5 transition-all duration-200 group-hover/chevron:text-gray-600 dark:group-hover/chevron:text-gray-300 {isOpen
-								? 'rotate-90 text-gray-600 dark:text-gray-300'
-								: 'text-gray-400'}"
+								? 'rotate-90 text-ink-muted'
+								: 'text-ink-faint'}"
 						/>
 					</button>
 				{/if}
 			</div>
 			{#if coordination?.cleaned?.length || coordination?.remote?.length}
 				<ul
-					class="ml-6 flex min-w-0 flex-col gap-0.5 text-xs text-gray-600 dark:text-gray-400"
+					class="ml-6 flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted"
 					data-testid="cleanup-list"
 				>
 					{#each coordination.cleaned ?? [] as row (row.sessionId)}
@@ -449,14 +446,14 @@
 						</li>
 					{/each}
 					{#each coordination.remote ?? [] as note (note)}
-						<li class="min-w-0 truncate text-amber-600 dark:text-amber-400">{note}</li>
+						<li class="min-w-0 truncate text-warn">{note}</li>
 					{/each}
 				</ul>
 			{/if}
 			{#if isExecuting && progressLines.length}
 				<div class="flex min-w-0 flex-col gap-0.5">
 					{#each progressLines as line (line)}
-						<span class="truncate text-xs text-gray-500 dark:text-gray-400">{line}</span>
+						<span class="truncate text-xs text-ink-faint">{line}</span>
 					{/each}
 				</div>
 			{/if}
@@ -476,7 +473,7 @@
 					{#if typeof image.size === "number" && image.size > STRIP_LOAD_GATE_BYTES && !stripLoaded.has(key)}
 						<button
 							type="button"
-							class="flex h-12 items-center rounded-md border border-gray-200 bg-gray-50 px-2 text-xs text-gray-500 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+							class="flex h-12 items-center rounded-md border border-line bg-sunken px-2 text-xs text-ink-faint hover:bg-hover"
 							data-testid="tool-image-gated"
 							aria-label={m["chat.tool.image_load"]({
 								index: index + 1,
@@ -490,7 +487,7 @@
 					{:else}
 						<button
 							type="button"
-							class="size-12 shrink-0 overflow-hidden rounded-md border border-gray-200 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
+							class="size-12 shrink-0 overflow-hidden rounded-md border border-line bg-sunken"
 							aria-label={m["chat.tool.image_view"]({
 								index: index + 1,
 								total: stripImages.length,
@@ -510,7 +507,7 @@
 				{#if stripMore > 0}
 					<button
 						type="button"
-						class="flex h-12 min-w-12 items-center justify-center rounded-md bg-gray-100 px-2 text-xs font-medium text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+						class="flex h-12 min-w-12 items-center justify-center rounded-md bg-sunken px-2 text-xs font-medium text-ink-faint hover:bg-hover"
 						title={m["chat.tool.more_images"]({ count: stripMore })}
 						aria-label={m["chat.tool.more_images_expand"]({ count: stripMore })}
 						data-testid="tool-image-more"
@@ -530,36 +527,36 @@
 
 		<!-- Expandable content -->
 		{#if isOpen}
-			<div class="mt-2 mb-4 space-y-3 text-gray-500 dark:text-gray-400">
+			<div class="mt-2 mb-4 space-y-3 text-ink-faint">
 				{#each tool as update, i (`${update.subtype}-${i}`)}
 					{#if update.subtype === MessageToolUpdateType.Call}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+							<div class="text-xxs font-semibold text-ink-faint uppercase">
 								{m["chat.tool.input"]()}
 							</div>
 							<pre
-								class="rounded-lg bg-gray-100 p-2 font-mono text-xs break-all whitespace-pre-wrap dark:bg-gray-800/70">{formatInput(
+								class="rounded-lg bg-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap">{formatInput(
 									inputParameters
 								)}</pre>
 						</div>
 					{:else if update.subtype === MessageToolUpdateType.Error}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-amber-600 uppercase dark:text-amber-400">
+							<div class="text-xxs font-semibold text-warn uppercase">
 								{m["chat.tool.error"]()}
 							</div>
 							<pre
-								class="rounded-lg bg-amber-50 p-2 font-mono text-xs break-all whitespace-pre-wrap text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">{update.message}</pre>
+								class="rounded-lg bg-warn-subtle p-2 font-mono text-xs break-all whitespace-pre-wrap text-warn">{update.message}</pre>
 						</div>
 					{:else if isMessageToolResultUpdate(update) && update.result.status === ToolResultStatus.Success && update.result.display}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+							<div class="text-xxs font-semibold text-ink-faint uppercase">
 								{m["chat.tool.output"]()}
 							</div>
 							{#each parseToolOutputs(update.result.outputs) as parsedOutput}
 								<div class="space-y-2">
 									{#if parsedOutput.text}
 										<pre
-											class="scrollbar-custom max-h-60 overflow-y-auto rounded-lg bg-gray-100 p-2 font-mono text-xs break-all whitespace-pre-wrap dark:bg-gray-800/70">{parsedOutput.text}</pre>
+											class="scrollbar-custom max-h-60 overflow-y-auto rounded-lg bg-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap">{parsedOutput.text}</pre>
 									{/if}
 
 									{#if parsedOutput.images.length > 0}
@@ -567,7 +564,7 @@
 											{#each parsedOutput.images as image, imageIndex}
 												<img
 													alt={m["chat.tool.image_n"]({ index: imageIndex + 1 })}
-													class="max-h-60 cursor-pointer rounded-sm border border-gray-200 dark:border-gray-700"
+													class="max-h-60 cursor-pointer rounded-sm border border-line"
 													src={imageSrc(image)}
 												/>
 											{/each}
@@ -576,7 +573,7 @@
 
 									{#if parsedOutput.metadata.length > 0}
 										<pre
-											class="rounded-lg bg-gray-100 p-2 font-mono text-xs break-all whitespace-pre-wrap dark:bg-gray-800/70">{formatValue(
+											class="rounded-lg bg-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap">{formatValue(
 												Object.fromEntries(parsedOutput.metadata)
 											)}</pre>
 									{/if}
@@ -585,11 +582,11 @@
 						</div>
 					{:else if isMessageToolResultUpdate(update) && update.result.status === ToolResultStatus.Error && update.result.display}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-amber-600 uppercase dark:text-amber-400">
+							<div class="text-xxs font-semibold text-warn uppercase">
 								{m["chat.tool.error"]()}
 							</div>
 							<pre
-								class="rounded-lg bg-amber-50 p-2 font-mono text-xs break-all whitespace-pre-wrap text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">{update
+								class="rounded-lg bg-warn-subtle p-2 font-mono text-xs break-all whitespace-pre-wrap text-warn">{update
 									.result.message}</pre>
 						</div>
 					{/if}

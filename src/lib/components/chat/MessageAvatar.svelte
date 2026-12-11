@@ -19,7 +19,7 @@
 	height="8"
 	viewBox="0 0 24 8"
 	shape-rendering="crispEdges"
-	class="text-black dark:text-white {classNames}"
+	class="text-black {classNames}"
 	role="img"
 	aria-label={animating ? m["chat.avatar.generating"]() : m["chat.avatar.response"]()}
 	xmlns="http://www.w3.org/2000/svg"

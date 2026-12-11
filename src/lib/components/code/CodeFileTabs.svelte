@@ -15,8 +15,8 @@
 
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconClose from "~icons/carbon/close";
-	import IconChevronDown from "~icons/carbon/chevron-down";
+	import LucideX from "~icons/lucide/x";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
 
 	interface Props {
 		tabs: TabItem[];
@@ -40,10 +40,7 @@
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && (menuOpen = false)} />
 
-<div
-	class="relative shrink-0 border-b border-gray-200 dark:border-gray-700"
-	data-testid="file-tabs"
->
+<div class="relative shrink-0 border-b border-line" data-testid="file-tabs">
 	<!-- Wide: the strip. -->
 	<div
 		class="scrollbar-custom hidden overflow-x-auto sm:flex"
@@ -52,10 +49,9 @@
 	>
 		{#each tabs as tab (tab.path)}
 			<div
-				class="group flex shrink-0 items-center border-r border-gray-200 text-xs dark:border-gray-700 {tab.path ===
-				active
-					? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-white'
-					: 'text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800'}"
+				class="group flex shrink-0 items-center border-r border-line text-xs {tab.path === active
+					? 'bg-sunken text-ink'
+					: 'text-ink-muted hover:bg-hover'}"
 				data-testid="file-tab"
 				data-path={tab.path}
 				data-dirty={tab.dirty ? "true" : undefined}
@@ -71,7 +67,7 @@
 					<span class="truncate">{tab.name}</span>
 					{#if tab.dirty}
 						<span
-							class="size-2 shrink-0 rounded-full bg-amber-500"
+							class="size-2 shrink-0 rounded-full bg-warn"
 							role="img"
 							aria-label={m["code.tabs.unsaved"]()}
 							data-testid="file-tab-dirty"
@@ -80,12 +76,12 @@
 				</button>
 				<button
 					type="button"
-					class="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600"
+					class="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-ink-faint hover:bg-hover"
 					aria-label={m["code.tabs.close"]({ name: tab.name })}
 					data-testid="file-tab-close"
 					onclick={() => onclose(tab.path)}
 				>
-					<IconClose class="size-3" />
+					<LucideX class="size-3" />
 				</button>
 			</div>
 		{/each}
@@ -95,7 +91,7 @@
 	<div class="sm:hidden">
 		<button
 			type="button"
-			class="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-gray-700 dark:text-gray-200"
+			class="flex min-h-10 w-full items-center gap-2 px-3 text-left text-xs text-ink-muted"
 			aria-haspopup="listbox"
 			aria-expanded={menuOpen}
 			data-testid="file-tabs-switcher"
@@ -106,15 +102,13 @@
 			>
 			{#if anyDirty}
 				<span
-					class="size-2 shrink-0 rounded-full bg-amber-500"
+					class="size-2 shrink-0 rounded-full bg-warn"
 					role="img"
 					aria-label={m["code.tabs.unsaved"]()}
 				></span>
 			{/if}
-			<span class="shrink-0 rounded-full bg-gray-200 px-1.5 text-[11px] dark:bg-gray-600"
-				>{tabs.length}</span
-			>
-			<IconChevronDown class="size-3.5 shrink-0" />
+			<span class="shrink-0 rounded-full bg-sunken px-1.5 text-[11px]">{tabs.length}</span>
+			<LucideChevronDown class="size-3.5 shrink-0" />
 		</button>
 		{#if menuOpen}
 			<button
@@ -125,16 +119,15 @@
 				onclick={() => (menuOpen = false)}
 			></button>
 			<ul
-				class="absolute inset-x-0 top-full z-20 max-h-64 overflow-y-auto border-b border-gray-200 bg-white shadow-md dark:border-gray-700 dark:bg-gray-800"
+				class="absolute inset-x-0 top-full z-20 max-h-64 overflow-y-auto border-b border-line bg-surface shadow-md"
 				role="listbox"
 				aria-label={m["code.tabs.label"]()}
 				data-testid="file-tabs-menu"
 			>
 				{#each tabs as tab (tab.path)}
 					<li
-						class="flex items-center border-b border-gray-100 last:border-b-0 dark:border-gray-700 {tab.path ===
-						active
-							? 'bg-gray-100 dark:bg-gray-700'
+						class="flex items-center border-b border-line last:border-b-0 {tab.path === active
+							? 'bg-sunken'
 							: ''}"
 						data-testid="file-tab"
 						data-path={tab.path}
@@ -154,19 +147,19 @@
 								<span class="truncate font-medium">{tab.name}</span>
 								{#if tab.dirty}
 									<span
-										class="size-2 shrink-0 rounded-full bg-amber-500"
+										class="size-2 shrink-0 rounded-full bg-warn"
 										role="img"
 										aria-label={m["code.tabs.unsaved"]()}
 									></span>
 								{/if}
 							</span>
 							{#if parentFolder(tab.path)}
-								<span class="truncate text-[11px] text-gray-500">{parentFolder(tab.path)}</span>
+								<span class="truncate text-[11px] text-ink-faint">{parentFolder(tab.path)}</span>
 							{/if}
 						</button>
 						<button
 							type="button"
-							class="flex size-11 shrink-0 items-center justify-center text-gray-500"
+							class="flex size-11 shrink-0 items-center justify-center text-ink-faint"
 							aria-label={m["code.tabs.close"]({ name: tab.name })}
 							data-testid="file-tab-close"
 							onclick={() => {
@@ -174,7 +167,7 @@
 								onclose(tab.path);
 							}}
 						>
-							<IconClose class="size-4" />
+							<LucideX class="size-4" />
 						</button>
 					</li>
 				{/each}

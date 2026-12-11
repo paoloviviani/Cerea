@@ -158,7 +158,7 @@
 	<div class="p-4 sm:p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class="{s.STRIP_TILE} shrink-0">
-				<IconShield class="size-5 text-blue-600" />
+				<IconShield class="size-5 text-accent" />
 			</div>
 			<div class="min-w-0 pr-8">
 				<h2 id="permissions-dialog-title" class="{s.TITLE} break-words">
@@ -178,11 +178,11 @@
 					<p class="text-ink" data-testid="permission-step">{stepSentence}</p>
 				{/if}
 				{#if setup.noDecisionModel && mode === "auto"}
-					<p class="text-amber-700 dark:text-amber-400" data-testid="permission-no-model">
+					<p class="text-warn" data-testid="permission-no-model">
 						{m["code.auto.no_model"]()}
 					</p>
 				{:else if setup.degraded && mode === "auto"}
-					<p class="text-amber-700 dark:text-amber-400" data-testid="permission-degraded">
+					<p class="text-warn" data-testid="permission-degraded">
 						{m["code.auto.degraded"]()}
 					</p>
 				{/if}

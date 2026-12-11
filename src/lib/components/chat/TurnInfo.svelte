@@ -17,9 +17,8 @@
 	import { formatDateTime } from "$lib/i18n/format";
 	import { FULL_DATE_TIME } from "$lib/i18n/dateOptions";
 	import Portal from "$lib/components/Portal.svelte";
-	import CarbonInformation from "~icons/carbon/information";
-	import CarbonInformationFilled from "~icons/carbon/information-filled";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideInfo from "~icons/lucide/info";
+	import LucideX from "~icons/lucide/x";
 	import { page } from "$app/state";
 	import { useAPIClient, handleResponse } from "$lib/APIClient";
 	import type { Message } from "$lib/types/Message";
@@ -165,17 +164,13 @@
 		<span
 			data-testid="turn-info-glyph"
 			class="flex size-4 items-center justify-center rounded-full
-				{dot === 'applied'
-				? 'bg-yellow text-neutral-900'
-				: dot === 'blocked'
-					? 'bg-red text-white dark:text-neutral-900'
-					: ''}"
+				{dot === 'applied' ? 'bg-yellow text-ink' : dot === 'blocked' ? 'bg-red text-white' : ''}"
 			aria-hidden="true"
 		>
 			{#if dot === "neutral"}
-				<CarbonInformation class="size-3.5" />
+				<LucideInfo class="size-3.5" />
 			{:else}
-				<CarbonInformationFilled class="size-3.5" />
+				<LucideInfo class="size-3.5" />
 			{/if}
 		</span>
 	</button>
@@ -206,14 +201,14 @@
 						aria-label={m["chat.turn_details.close"]()}
 						onclick={() => (open = false)}
 					>
-						<CarbonClose />
+						<LucideX />
 					</button>
 					{#if dotStateWord(dot)}
 						<span
 							data-testid="turn-info-state"
 							class="rounded-full px-2 py-0.5 text-xs font-medium {dot === 'blocked'
-								? 'bg-red text-white dark:text-neutral-900'
-								: 'bg-yellow text-neutral-900'}">{dotStateWord(dot)}</span
+								? 'bg-red text-white'
+								: 'bg-yellow text-ink'}">{dotStateWord(dot)}</span
 						>
 					{/if}
 				</div>

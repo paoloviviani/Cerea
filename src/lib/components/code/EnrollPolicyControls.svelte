@@ -23,9 +23,9 @@
 	import * as s from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import Rich from "$lib/i18n/Rich.svelte";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { page } from "$app/state";
-	import IconClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import {
 		advancedChangedCount,
 		maxTerminalsProblem,
@@ -60,7 +60,7 @@
 	let terminalProblem = $derived(maxTerminalsProblem(choices.maxTerminals));
 
 	const FIELD =
-		"rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-blue-600 focus:outline-hidden";
+		"rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-hidden";
 	const SMALL_BTN =
 		"rounded-lg border border-line px-2 py-0.5 text-xs font-medium text-ink-muted hover:bg-sunken";
 </script>
@@ -80,10 +80,12 @@
 		/>
 		<span>
 			<span
-				class="font-medium {risky ? 'text-amber-700 dark:text-amber-400' : 'text-ink'}"
+				class="font-medium {risky ? 'text-warn' : 'text-ink'}"
 				data-risky={risky ? "true" : undefined}
 			>
-				{#if risky}<IconWarning class="mr-0.5 inline size-3 align-text-top" />{/if}{label}</span
+				{#if risky}<LucideTriangleAlert
+						class="mr-0.5 inline size-3 align-text-top"
+					/>{/if}{label}</span
 			>
 			{text}
 		</span>
@@ -117,7 +119,7 @@
 						label: label.toLowerCase(),
 						index: index + 1,
 					})}
-					onclick={() => remove(index)}><IconClose class="size-3.5" /></button
+					onclick={() => remove(index)}><LucideX class="size-3.5" /></button
 				>
 			</div>
 		{/each}
@@ -192,8 +194,8 @@
 						bind:checked={choices.allowTerminal}
 					/>
 					<span>
-						<span class="font-medium text-amber-700 dark:text-amber-400" data-risky="true">
-							<IconWarning class="mr-0.5 inline size-3 align-text-top" />{m[
+						<span class="font-medium text-warn" data-risky="true">
+							<LucideTriangleAlert class="mr-0.5 inline size-3 align-text-top" />{m[
 								"code.enroll.terminals_label"
 							]()}</span
 						>
@@ -224,10 +226,7 @@
 						<span>{m["code.enroll.max_terminals_after"]()}</span>
 					</label>
 					{#if terminalProblem}
-						<p
-							class="mt-1 ml-6 text-red-600 dark:text-red-400"
-							data-testid="enroll-max-terminals-problem"
-						>
+						<p class="mt-1 ml-6 text-danger" data-testid="enroll-max-terminals-problem">
 							{m["code.enroll.max_terminals_problem"]({ problem: terminalProblem })}
 						</p>
 					{/if}

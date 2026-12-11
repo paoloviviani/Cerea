@@ -44,9 +44,9 @@
 	import { parseExternalUrl } from "$lib/utils/externalLink";
 	import { subscribeToTheme } from "$lib/switchTheme";
 	import ExternalLinkModal from "$lib/components/ExternalLinkModal.svelte";
-	import CarbonMaximize from "~icons/carbon/maximize";
+	import LucideMaximize2 from "~icons/lucide/maximize-2";
 	import { MCP_APP_DIAG_MAX_CHARS, MCP_APP_DIAG_MAX_COUNT } from "$lib/utils/mcpApp";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 
 	/**
 	 * An MCP App page in the tool card (ADR 0132): the HTML the server stored when the
@@ -773,9 +773,9 @@
 		aria-modal={fullscreen ? "true" : undefined}
 		aria-label={fullscreen ? m["chat.mcp_app.title"]({ server: app.server }) : undefined}
 		class={fullscreen
-			? "fixed inset-0 z-50 flex flex-col bg-white pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] dark:bg-gray-900"
-			: "relative my-2 flex w-full flex-col overflow-hidden rounded-xl bg-white dark:bg-gray-900 " +
-				(app.prefersBorder === false ? "" : "border border-gray-200 dark:border-gray-700")}
+			? "fixed inset-0 z-50 flex flex-col bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+			: "relative my-2 flex w-full flex-col overflow-hidden rounded-xl bg-surface " +
+				(app.prefersBorder === false ? "" : "border border-line")}
 	>
 		{#if fullscreen}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -788,7 +788,7 @@
 			></span>
 		{/if}
 		<div
-			class="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400 {fullscreen
+			class="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 text-xs text-ink-faint {fullscreen
 				? 'py-1'
 				: 'py-1.5'}"
 		>
@@ -797,7 +797,7 @@
 				{#if fullscreen && declaredDomains.length > 0}
 					<div
 						data-testid="mcp-app-domains"
-						class="truncate text-xxs text-gray-400 dark:text-gray-500"
+						class="truncate text-xxs text-ink-faint"
 						title={declaredDomains.join(", ")}
 					>
 						{m["chat.mcp_app.domains"]({ domains: declaredDomains.join(", ") })}
@@ -807,9 +807,7 @@
 			<button
 				bind:this={toggleEl}
 				type="button"
-				class="shrink-0 rounded-md p-1 hover:bg-gray-100 dark:hover:bg-gray-800 {fullscreen
-					? 'p-2'
-					: ''}"
+				class="shrink-0 rounded-md p-1 hover:bg-hover {fullscreen ? 'p-2' : ''}"
 				aria-label={fullscreen
 					? m["chat.mcp_app.exit_fullscreen"]()
 					: m["chat.mcp_app.fullscreen"]()}
@@ -819,14 +817,14 @@
 					setFullscreen(!fullscreen, true);
 				}}
 			>
-				{#if fullscreen}<CarbonClose class="size-5" />{:else}<CarbonMaximize class="size-4" />{/if}
+				{#if fullscreen}<LucideX class="size-5" />{:else}<LucideMaximize2 class="size-4" />{/if}
 			</button>
 		</div>
 
 		{#if !fullscreen && declaredDomains.length > 0}
 			<p
 				data-testid="mcp-app-domains"
-				class="truncate border-b border-gray-100 px-3 py-1 text-xxs text-gray-400 dark:border-gray-800 dark:text-gray-500"
+				class="truncate border-b border-line px-3 py-1 text-xxs text-ink-faint"
 				title={declaredDomains.join(", ")}
 			>
 				{m["chat.mcp_app.domains"]({ domains: declaredDomains.join(", ") })}
@@ -840,7 +838,7 @@
 				data-testid="mcp-app-approval"
 				role="alertdialog"
 				aria-label={m["chat.mcp_app.approval.title"]({ server: app.server, tool: approval.tool })}
-				class="max-h-[60%] shrink-0 space-y-2 overflow-auto border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-100"
+				class="max-h-[60%] shrink-0 space-y-2 overflow-auto border-b border-warn/30 bg-warn-subtle px-3 py-2 text-sm text-warn"
 			>
 				<p>
 					{m["chat.mcp_app.approval.title"]({ server: app.server, tool: approval.tool })}
@@ -850,7 +848,7 @@
 				</p>
 				<div class="text-xxs font-semibold uppercase">{m["chat.mcp_app.approval.args"]()}</div>
 				<pre
-					class="scrollbar-custom max-h-32 overflow-auto rounded-lg bg-white/70 p-2 font-mono text-xs break-all whitespace-pre-wrap dark:bg-black/20">{JSON.stringify(
+					class="scrollbar-custom max-h-32 overflow-auto rounded-lg bg-surface p-2 font-mono text-xs break-all whitespace-pre-wrap">{JSON.stringify(
 						approval.args,
 						null,
 						2
@@ -859,19 +857,19 @@
 					<button
 						type="button"
 						disabled={!approvalReady}
-						class="rounded-lg bg-gray-900 px-3 py-1 text-xs font-semibold text-white hover:bg-black disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
+						class="rounded-lg bg-gray-900 px-3 py-1 text-xs font-semibold text-white hover:bg-black disabled:opacity-40"
 						onclick={() => approval?.answer("once")}>{m["chat.approval.allow_once"]()}</button
 					>
 					<button
 						type="button"
 						disabled={!approvalReady}
-						class="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+						class="rounded-lg border border-line bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-hover disabled:opacity-40"
 						onclick={() => approval?.answer("conversation")}
 						>{m["chat.mcp_app.approval.allow_conversation"]()}</button
 					>
 					<button
 						type="button"
-						class="rounded-lg px-3 py-1 text-xs font-medium text-gray-700 hover:bg-white/60 dark:text-gray-300"
+						class="rounded-lg px-3 py-1 text-xs font-medium text-ink-muted hover:bg-hover"
 						onclick={() => approval?.answer("deny")}>{m["chat.approval.deny"]()}</button
 					>
 				</div>
@@ -881,18 +879,18 @@
 		{#if note}
 			<p
 				data-testid="mcp-app-note"
-				class="border-b border-blue-100 bg-blue-50 px-3 py-1.5 text-xs text-blue-800 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-200"
+				class="border-b border-accent bg-accent-subtle px-3 py-1.5 text-xs text-accent"
 			>
 				{note}
 			</p>
 		{/if}
 
 		{#if dead}
-			<p data-testid="mcp-app-closed" class="px-3 py-6 text-center text-xs text-gray-500">
+			<p data-testid="mcp-app-closed" class="px-3 py-6 text-center text-xs text-ink-faint">
 				{m["chat.mcp_app.closed"]()}
 			</p>
 		{:else if html === null}
-			<div class="px-3 py-6 text-center text-xs text-gray-400" data-testid="mcp-app-loading">
+			<div class="px-3 py-6 text-center text-xs text-ink-faint" data-testid="mcp-app-loading">
 				{m["chat.mcp_app.loading"]()}
 			</div>
 		{:else}
@@ -902,7 +900,7 @@
 				<iframe
 					bind:this={iframeEl}
 					title={m["chat.mcp_app.frame_title"]({ server: app.server })}
-					class="w-full border-0 bg-white dark:bg-gray-900 {fullscreen ? 'min-h-0 flex-1' : ''}"
+					class="w-full border-0 bg-surface {fullscreen ? 'min-h-0 flex-1' : ''}"
 					style={fullscreen ? undefined : `height: ${frameHeight}px`}
 					sandbox={MCP_APP_SANDBOX}
 					onload={onFrameLoad}
@@ -915,11 +913,11 @@
 		{#if hasRealProblem}
 			<div
 				data-testid="mcp-app-diagnostics"
-				class="shrink-0 border-t border-gray-100 px-3 py-1 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
+				class="shrink-0 border-t border-line px-3 py-1 text-xs text-ink-faint"
 			>
 				<button
 					type="button"
-					class="underline decoration-dotted underline-offset-2 hover:text-gray-700 dark:hover:text-gray-200"
+					class="underline decoration-dotted underline-offset-2 hover:text-ink"
 					aria-expanded={detailsOpen}
 					onclick={() => (detailsOpen = !detailsOpen)}
 				>
@@ -929,18 +927,18 @@
 					<div class="mt-1 space-y-1" data-testid="mcp-app-details">
 						<p>{m["chat.mcp_app.details_intro"]()}</p>
 						<pre
-							class="scrollbar-custom max-h-40 overflow-auto rounded-lg bg-gray-100 p-2 font-mono text-xxs break-all whitespace-pre-wrap text-gray-700 select-text dark:bg-gray-800/70 dark:text-gray-300">{diagnosticsText}</pre>
+							class="scrollbar-custom max-h-40 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xxs break-all whitespace-pre-wrap text-ink-muted select-text">{diagnosticsText}</pre>
 						<div class="flex gap-2">
 							<button
 								type="button"
-								class="rounded-md border border-gray-200 px-2 py-0.5 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+								class="rounded-md border border-line px-2 py-0.5 hover:bg-hover"
 								onclick={copyDiagnostics}
 							>
 								{copied ? m["chat.mcp_app.details_copied"]() : m["chat.mcp_app.details_copy"]()}
 							</button>
 							<button
 								type="button"
-								class="rounded-md border border-gray-200 px-2 py-0.5 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+								class="rounded-md border border-line px-2 py-0.5 hover:bg-hover"
 								onclick={reloadView}
 							>
 								{m["chat.mcp_app.reload"]()}

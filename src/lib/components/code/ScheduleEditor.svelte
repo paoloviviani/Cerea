@@ -21,8 +21,8 @@
 	import { useSettingsStore } from "$lib/stores/settings";
 	import { getScheduleGrant, type ScheduleGrantStatus } from "$lib/scheduleGrantApi";
 	import ScheduleCreatedBy from "./ScheduleCreatedBy.svelte";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconTime from "~icons/carbon/time";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideClock from "~icons/lucide/clock";
 	import {
 		createSchedule,
 		createWorkspace,
@@ -444,7 +444,7 @@
 			{#if failure}
 				<div class="{s.ERROR} mb-4" role="alert">
 					<p class="flex items-center gap-1.5 font-medium">
-						<IconWarning class="size-4 shrink-0" />
+						<LucideTriangleAlert class="size-4 shrink-0" />
 						{m["code.schedule_editor.save_failed"]()}
 					</p>
 					<p class="mt-1 break-words">{failure}</p>
@@ -951,7 +951,7 @@
 			<div class="mt-3 rounded-lg bg-sunken p-3" data-testid="schedule-preview" aria-live="polite">
 				{#if preview?.ok}
 					<p class="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink">
-						<IconTime class="size-3.5" />
+						<LucideClock class="size-3.5" />
 						{m["code.schedule_editor.next_runs"]({ timezone })}
 					</p>
 					<ul class="space-y-0.5 text-xs text-ink-muted">
@@ -961,7 +961,7 @@
 					</ul>
 				{:else if preview}
 					<p class="flex items-start gap-1.5 text-xs text-danger" data-testid="preview-error">
-						<IconWarning class="mt-px size-3.5 shrink-0" />
+						<LucideTriangleAlert class="mt-px size-3.5 shrink-0" />
 						<span class="min-w-0 break-words">{preview.error}</span>
 					</p>
 				{:else}

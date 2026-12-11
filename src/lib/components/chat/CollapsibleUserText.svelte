@@ -56,7 +56,7 @@
 	{#if overflows}
 		<button
 			type="button"
-			class="mt-1 mr-2 mb-2 text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+			class="mt-1 mr-2 mb-2 text-xs font-medium text-ink-faint hover:text-ink"
 			aria-expanded={expanded}
 			onclick={() => (expanded = !expanded)}
 		>

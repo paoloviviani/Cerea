@@ -21,8 +21,8 @@
 	import LucideMessageSquare from "~icons/lucide/message-square";
 	import LucideCodeXml from "~icons/lucide/code-xml";
 	import LucideFolder from "~icons/lucide/folder";
-	import IconHelp from "~icons/carbon/help-filled";
-	import IconRenew from "~icons/carbon/renew";
+	import LucideCircleHelp from "~icons/lucide/circle-help";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import InfiniteScroll from "$lib/components/InfiniteScroll.svelte";
 	import type { ConvSidebar } from "$lib/types/ConvSidebar";
 	import type { ProjectView } from "$lib/types/Project";
@@ -202,13 +202,9 @@
 	const ROW =
 		"group flex h-8 min-w-0 flex-none items-center gap-1.5 rounded-lg pr-2 pl-2 text-smd no-underline max-sm:h-10 sm:text-sm";
 	const rowClass = (active: boolean) =>
-		`${ROW} ${
-			active
-				? "bg-gray-100 font-medium text-gray-900 dark:bg-gray-700 dark:text-white"
-				: "text-ink-muted hover:bg-gray-100 dark:hover:bg-gray-700"
-		}`;
+		`${ROW} ${active ? "bg-sunken font-medium text-ink" : "text-ink-muted hover:bg-hover"}`;
 	const BADGE =
-		"inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full bg-gray-100 px-1.5 text-xxs text-gray-500 dark:bg-gray-700 dark:text-gray-300";
+		"inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full bg-sunken px-1.5 text-xxs text-ink-faint";
 </script>
 
 <div class="flex flex-col gap-px" data-testid="recent-list">
@@ -239,7 +235,7 @@
 					</span>
 				{/if}
 				<time
-					class="shrink-0 text-xxs text-gray-400 dark:text-gray-500"
+					class="shrink-0 text-xxs text-ink-faint"
 					datetime={new Date(item.activityAt).toISOString()}
 					data-testid="recent-time">{formatRelativeTime(item.activityAt, now)}</time
 				>
@@ -259,20 +255,20 @@
 				<span class="min-w-0 flex-1 truncate">{item.title}</span>
 				{#if item.state === "waiting-permission"}
 					<span
-						class="flex shrink-0 items-center text-amber-500 dark:text-amber-400"
+						class="flex shrink-0 items-center text-warn"
 						title={m["code.nav.waiting_title"]()}
 						data-testid="recent-needs-you"
 					>
-						<IconHelp class="size-3.5" aria-hidden="true" />
+						<LucideCircleHelp class="size-3.5" aria-hidden="true" />
 						<span class="sr-only">{m["code.nav.needs_you"]()}</span>
 					</span>
 				{:else if item.state === "running"}
 					<span
-						class="flex shrink-0 items-center text-blue-600 dark:text-blue-400"
+						class="flex shrink-0 items-center text-accent"
 						title={m["code.nav.state_running"]()}
 						data-testid="recent-running"
 					>
-						<IconRenew class="size-3.5 animate-spin" aria-hidden="true" />
+						<LucideRefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
 						<span class="sr-only">{m["code.nav.state_running"]()}</span>
 					</span>
 				{/if}
@@ -285,13 +281,13 @@
 						data-testid="recent-machine-dot"
 						data-status={item.machine.online ? "online" : "offline"}
 						class="size-1.5 shrink-0 rounded-full {item.machine.online
-							? 'bg-green-500'
-							: 'border border-gray-400 dark:border-gray-500'}"
+							? 'bg-ok'
+							: 'border border-line'}"
 					></span>
 					<span class="truncate">{item.machine.name}</span>
 				</span>
 				<time
-					class="shrink-0 text-xxs text-gray-400 dark:text-gray-500"
+					class="shrink-0 text-xxs text-ink-faint"
 					datetime={new Date(item.activityAt).toISOString()}
 					data-testid="recent-time">{formatRelativeTime(item.activityAt, now)}</time
 				>

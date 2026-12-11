@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonWarning from "~icons/carbon/warning-alt";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { effortLabel } from "$lib/utils/modelEffortPicker";
 	import {
 		DEFAULT_EFFORT_LEVELS,
@@ -33,7 +33,7 @@
 	class="mt-2 w-fit max-w-full rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-1.5 text-xs text-danger"
 >
 	<div class="flex items-start gap-1.5">
-		<CarbonWarning class="mt-px size-3.5 shrink-0" />
+		<LucideTriangleAlert class="mt-px size-3.5 shrink-0" />
 		<span class="min-w-0 break-words">
 			{#if refusal.rejected}
 				{m["chat.effort_refused.rejected"]({ level: effortLabel(refusal.rejected) })}
@@ -52,7 +52,7 @@
 			type="button"
 			data-testid="effort-refused-change"
 			aria-expanded={choosing}
-			class="btn inline-flex h-7 items-center rounded-lg border bg-white px-2 py-1 text-sm text-gray-700 shadow-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+			class="btn inline-flex h-7 items-center rounded-lg border bg-surface px-2 py-1 text-sm text-ink-muted shadow-xs hover:bg-hover"
 			onclick={() => (choosing = !choosing)}
 		>
 			{m["chat.effort_refused.change"]()}
@@ -63,7 +63,7 @@
 					type="button"
 					data-testid="effort-refused-level"
 					data-level={level}
-					class="btn inline-flex h-7 items-center rounded-lg border bg-white px-2 py-1 text-sm text-gray-700 shadow-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+					class="btn inline-flex h-7 items-center rounded-lg border bg-surface px-2 py-1 text-sm text-ink-muted shadow-xs hover:bg-hover"
 					onclick={() => onchange(level)}
 				>
 					{effortLabel(level)}

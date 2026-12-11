@@ -442,7 +442,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		for (const width of [390, 1200]) {
 			await browserPage.viewport(width, 800);
 			const newChat = host.querySelector('[data-testid="new-chat"]') as HTMLElement;
-			const want = width < 640 ? 44 : 40;
+			const want = width < 640 ? 44 : 36;
 			expect(sw().getBoundingClientRect().height).toBe(want);
 			expect(newChat.getBoundingClientRect().height).toBe(want);
 		}
@@ -453,7 +453,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		for (const width of [390, 1200]) {
 			await browserPage.viewport(width, 800);
 			const newSession = host.querySelector('[data-testid="new-agent-session"]') as HTMLElement;
-			const want = width < 640 ? 44 : 40;
+			const want = width < 640 ? 44 : 36;
 			expect(sw().getBoundingClientRect().height).toBe(want);
 			expect(newSession.getBoundingClientRect().height).toBe(want);
 		}

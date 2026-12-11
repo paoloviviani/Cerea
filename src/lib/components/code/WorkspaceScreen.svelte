@@ -19,7 +19,7 @@
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
-	import IconAdd from "~icons/carbon/add";
+	import LucidePlus from "~icons/lucide/plus";
 	import AgentHeaderRow, { type PaneId, type PaneItem } from "./AgentHeaderRow.svelte";
 	import AgentDialog from "./AgentDialog.svelte";
 	import CodeFiles from "./CodeFiles.svelte";
@@ -149,10 +149,10 @@
 		error: m["code.view.state.error"],
 	};
 	const DOT: Record<CodeTurnState, string> = {
-		done: "bg-green-500",
-		running: "animate-pulse bg-blue-500",
-		"waiting-permission": "bg-amber-500",
-		error: "bg-red-500",
+		done: "bg-ok",
+		running: "animate-pulse bg-accent-solid",
+		"waiting-permission": "bg-warn",
+		error: "bg-danger",
 		idle: "bg-gray-400",
 	};
 	const href = (agent: CodeAgentSession) =>
@@ -203,14 +203,14 @@
 							disabled={!workspace || offline}
 							onclick={() => (dialogOpen = true)}
 						>
-							<IconAdd class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["code.nav.new_session"]()}
 						</button>
 					</div>
 
 					{#if offline}
 						<p
-							class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+							class="rounded-lg bg-sunken px-3 py-2 text-xs text-ink-faint"
 							data-testid="workspace-offline"
 						>
 							{m["code.workspace.offline"]()}
@@ -242,7 +242,7 @@
 										<li>
 											<a
 												href={href(agent)}
-												class="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm text-ink hover:bg-gray-50 dark:hover:bg-gray-800"
+												class="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm text-ink hover:bg-hover"
 												data-testid="workspace-session"
 											>
 												<span

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
-	import EosIconsLoading from "~icons/eos-icons/loading";
-	import CarbonWarningAlt from "~icons/carbon/warning-alt";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideCheck from "~icons/lucide/check";
 	import RunFiles from "./RunFiles.svelte";
 	import type { RunState } from "$lib/utils/execution/runs.svelte";
 	import type { Snippet } from "svelte";
@@ -96,20 +96,20 @@
 {#snippet blocksView()}
 	{#if runState?.sandboxError}
 		<pre
-			class="scrollbar-custom max-h-60 overflow-y-auto rounded-lg bg-amber-50 p-2 font-mono text-xs break-all whitespace-pre-wrap text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">{runState.sandboxError}</pre>
+			class="scrollbar-custom max-h-60 overflow-y-auto rounded-lg bg-warn-subtle p-2 font-mono text-xs break-all whitespace-pre-wrap text-warn">{runState.sandboxError}</pre>
 	{/if}
 	{#each outputBlocks as block (block.label)}
 		<div class="space-y-1">
 			<div
 				class="text-xxs font-semibold uppercase {block.tone === 'error'
-					? 'text-amber-600 dark:text-amber-400'
-					: 'text-gray-400 dark:text-gray-500'}"
+					? 'text-warn'
+					: 'text-ink-faint'}"
 			>
 				{block.label}
 			</div>
 			<pre
 				class="scrollbar-custom max-h-60 overflow-y-auto rounded-lg {block.tone === 'error'
-					? 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300'
+					? 'bg-warn-subtle text-warn'
 					: 'bg-gray-500/10'} p-2 font-mono text-xs break-all whitespace-pre-wrap">{block.text}</pre>
 		</div>
 	{/each}
@@ -119,20 +119,20 @@
 	<div class="space-y-2 {className}">{@render blocksView()}</div>
 {:else if runState}
 	<div
-		class="min-w-[min(26rem,calc(100cqw-3rem))] rounded-[14px] border border-gray-300/60 bg-gray-500/[0.06] dark:border-gray-600/50 {className}"
+		class="min-w-[min(26rem,calc(100cqw-3rem))] rounded-[14px] border border-line bg-gray-500/[0.06] {className}"
 		data-testid="run-output"
 	>
-		<div class="flex items-center gap-2 px-4 py-2.5 text-xs text-gray-500 dark:text-gray-400">
+		<div class="flex items-center gap-2 px-4 py-2.5 text-xs text-ink-faint">
 			{#if spinner}
-				<EosIconsLoading class="text-gray-400" />
+				<LucideLoaderCircle class="animate-spin text-ink-faint" />
 				<span class={runState.status === "loading" ? "router-shimmer" : ""}>
 					{runState.status === "loading" ? m["chat.run.starting"]() : m["chat.run.running"]()}
 				</span>
 			{:else if runState.status === "error"}
-				<CarbonWarningAlt class="text-amber-500 dark:text-amber-400" />
+				<LucideTriangleAlert class="text-warn" />
 				<span>{runState.outcome ? m["chat.run.finished_errors"]() : m["chat.run.failed"]()}</span>
 			{:else}
-				<CarbonCheckmark class="text-green-600 dark:text-green-500" />
+				<LucideCheck class="text-ok" />
 				<span>{duration ? m["chat.run.finished_in"]({ duration }) : m["chat.run.finished"]()}</span>
 			{/if}
 		</div>

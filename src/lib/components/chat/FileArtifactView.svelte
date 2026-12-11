@@ -14,8 +14,8 @@
 		previewUrlFor,
 		slidesPayloadFor,
 	} from "$lib/utils/officePreview";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonDownload from "~icons/carbon/download";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideDownload from "~icons/lucide/download";
 	import { renderDocxPreview } from "$lib/utils/docxPreview";
 	import type { FileArtifactVersion } from "$lib/utils/fileArtifacts";
 	import { readFileBytes, triggerBrowserDownload } from "$lib/utils/fileBytes";
@@ -273,7 +273,7 @@
 <div class="flex h-full flex-col" data-testid="file-artifact-view" data-kind={kind}>
 	{#if editorFailed === version.sha256 && !useEditor}
 		<p
-			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
 			role="status"
 			data-testid="office-editor-unavailable"
 		>
@@ -291,53 +291,50 @@
 		/>
 	{:else if !available}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
-			<p class="max-w-sm text-center text-sm text-gray-400">
+			<p class="max-w-sm text-center text-sm text-ink-faint">
 				{stored ? m["chat.file_view.gone"]() : m["chat.file_view.gone_unsaved"]()}
 			</p>
 		</div>
 	{:else if kind === "none"}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
 			<div
-				class="flex w-full max-w-sm items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800/80"
+				class="flex w-full max-w-sm items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3"
 			>
-				<CarbonDocument class="size-8 flex-none text-gray-400" />
+				<LucideFileText class="size-8 flex-none text-ink-faint" />
 				<div class="min-w-0 flex-1">
-					<p
-						class="truncate font-mono text-sm text-gray-800 dark:text-gray-200"
-						title={version.name}
-					>
+					<p class="truncate font-mono text-sm text-ink" title={version.name}>
 						{version.name}
 					</p>
-					<p class="text-xs text-gray-500 dark:text-gray-400">{formatFileSize(version.size)}</p>
+					<p class="text-xs text-ink-faint">{formatFileSize(version.size)}</p>
 				</div>
 				<button
 					type="button"
 					onclick={downloadNone}
-					class="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10"
+					class="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-xs text-accent hover:bg-accent-solid-hover"
 					aria-label={m["chat.file_view.download_label"]({ name: baseName })}
 				>
-					<CarbonDownload class="size-3.5" />
+					<LucideDownload class="size-3.5" />
 					{m["chat.file_view.download"]()}
 				</button>
 			</div>
 		</div>
 	{:else if status === "loading" || status === "idle"}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
-			<p class="text-sm text-gray-400">{m["chat.file_view.loading"]()}</p>
+			<p class="text-sm text-ink-faint">{m["chat.file_view.loading"]()}</p>
 		</div>
 	{:else if status === "error"}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
-			<p class="max-w-sm text-center text-sm text-amber-600 dark:text-amber-400">{error}</p>
+			<p class="max-w-sm text-center text-sm text-warn">{error}</p>
 		</div>
 	{:else if payload?.kind === "text"}
 		<div class="scrollbar-custom min-h-0 flex-1 overflow-y-auto px-6 py-5">
 			<!-- eslint-disable svelte/no-at-html-tags -->
 			<pre
-				class="overflow-auto rounded-lg border border-gray-200/70 bg-gray-50 p-3 font-mono text-xs break-words whitespace-pre-wrap text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">{@html escapeHTML(
+				class="overflow-auto rounded-lg border border-line bg-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-ink">{@html escapeHTML(
 					payload.text
 				)}</pre>
 			{#if payload.truncated}
-				<p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+				<p class="mt-2 text-xs text-ink-faint">
 					{m["chat.file_view.truncated"]({
 						chars: formatNumber(FILE_PREVIEW_TEXT_CHARS / 1000, { maximumFractionDigits: 0 }),
 						size: formatFileSize(version.size),
@@ -352,7 +349,7 @@
 			<img
 				src={payload.url}
 				alt={m["chat.file_view.preview_alt"]({ name: version.name })}
-				class="max-h-full rounded-lg border border-gray-200/70 dark:border-gray-700"
+				class="max-h-full rounded-lg border border-line"
 			/>
 		</div>
 	{:else if payload?.kind === "pdf"}
@@ -376,7 +373,7 @@
 		<div class="min-h-0 flex-1">
 			<iframe
 				title={m["chat.file_view.preview_alt"]({ name: version.name })}
-				class="h-full w-full bg-white dark:bg-gray-900"
+				class="h-full w-full bg-surface"
 				sandbox={PREVIEW_SANDBOX}
 				allow={PREVIEW_ALLOW}
 				allowfullscreen

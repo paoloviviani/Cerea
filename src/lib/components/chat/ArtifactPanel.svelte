@@ -73,19 +73,19 @@
 	import { deleteOlderVersions } from "$lib/utils/artifactVersions";
 	import { prunedVersions } from "$lib/stores/prunedVersions.svelte";
 
-	import CarbonCloseLarge from "~icons/carbon/close-large";
-	import CarbonChevronLeft from "~icons/carbon/chevron-left";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonCamera from "~icons/carbon/camera";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonShare from "~icons/carbon/share";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
-	import CarbonMaximize from "~icons/carbon/maximize";
-	import CarbonPlayFilledAlt from "~icons/carbon/play-filled-alt";
+	import LucideX from "~icons/lucide/x";
+	import LucideChevronLeft from "~icons/lucide/chevron-left";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideCamera from "~icons/lucide/camera";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideShare2 from "~icons/lucide/share-2";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideMaximize2 from "~icons/lucide/maximize-2";
+	import LucidePlay from "~icons/lucide/play";
 	import LucideWrapText from "~icons/lucide/wrap-text";
 	import LucideDiff from "~icons/lucide/diff";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	interface Props {
 		registry: ArtifactRegistry;
@@ -1126,11 +1126,10 @@
 
 	const tabBase =
 		"rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40";
-	const tabActive = "bg-white text-gray-800 shadow-xs dark:bg-gray-600 dark:text-gray-100";
-	const tabInactive =
-		"text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200";
+	const tabActive = "bg-surface text-ink shadow-xs";
+	const tabInactive = "text-ink-faint hover:text-ink";
 	const codeFloatBtn =
-		"btn rounded-md border border-gray-200/80 bg-white/90 p-1.5 text-xs backdrop-blur-xs hover:bg-gray-100 hover:text-gray-600 dark:border-gray-700/80 dark:bg-gray-900/90 dark:hover:bg-gray-800 dark:hover:text-gray-300";
+		"btn rounded-md border border-line bg-raised p-1.5 text-xs backdrop-blur-xs hover:bg-hover hover:text-ink";
 
 	let panelTitle = $derived(
 		version?.title ??
@@ -1149,7 +1148,7 @@
 	{#if editing && editorRef && !ui?.busy}
 		<button
 			type="button"
-			class="btn rounded-md px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+			class="btn rounded-md px-2.5 py-1 text-xs hover:bg-hover"
 			data-testid="artifact-editor-cancel"
 			onclick={() => editorRef?.cancel()}
 		>
@@ -1157,7 +1156,7 @@
 		</button>
 		<button
 			type="button"
-			class="btn rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300"
+			class="btn rounded-md bg-gray-900 px-2.5 py-1 text-xs text-white hover:bg-hover disabled:opacity-50"
 			data-testid="artifact-editor-done"
 			disabled={!ui?.canFinish}
 			onclick={() => void editorRef?.done()}
@@ -1170,47 +1169,39 @@
 {#snippet panelContent(resizing: boolean)}
 	<!-- header (z-10 so button tooltips aren't painted over by the body) -->
 	<header
-		class="@container relative z-20 flex h-12 flex-none items-center gap-2 border-b border-gray-100 px-3 dark:border-gray-800"
+		class="@container relative z-20 flex h-12 flex-none items-center gap-2 border-b border-line px-3"
 	>
 		<PaneItemNav {items} />
 		<div class="flex min-w-0 flex-1 items-center gap-2">
 			{#if isStreamingVersion || pendingDraft || editingDraft}
-				<EosIconsLoading class="flex-none text-sm text-gray-400" />
+				<LucideLoaderCircle class="flex-none animate-spin text-sm text-ink-faint" />
 			{/if}
 			<!-- On a phone the pane's own header carries the title, with Back and Close -->
 			<h2
-				class="line-clamp-2 text-sm leading-tight font-semibold break-words text-gray-800 max-md:hidden dark:text-gray-200"
+				class="line-clamp-2 text-sm leading-tight font-semibold break-words text-ink max-md:hidden"
 				title={panelTitle}
 			>
 				{panelTitle}
 			</h2>
 			{#if editingDraft}
-				<span
-					class="flex-none rounded-sm bg-gray-100 px-1 py-px text-xxs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-				>
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xxs text-ink-faint">
 					{m["chat.panel.editing"]({ title: editingDraft.title ?? sidePane.identifier ?? "" })}
 				</span>
 			{:else if pendingDraft}
-				<span
-					class="flex-none rounded-sm bg-gray-100 px-1 py-px text-xxs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-				>
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xxs text-ink-faint">
 					{m["chat.panel.streaming"]()}
 				</span>
 			{:else if fileVersion && fileLiveVersions > 1}
-				<span
-					class="flex-none rounded-sm bg-gray-100 px-1 py-px font-mono text-xxs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-				>
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xxs text-ink-faint">
 					{m["chat.panel.version"]({ number: fileDisplayVersionNumber })}
 				</span>
 			{:else if liveVersions > 1}
-				<span
-					class="flex-none rounded-sm bg-gray-100 px-1 py-px font-mono text-xxs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-				>
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xxs text-ink-faint">
 					{m["chat.panel.version"]({ number: displayVersionNumber })}
 				</span>
 				{#if version?.author === "user"}
 					<span
-						class="flex-none rounded-sm bg-blue-50 px-1 py-px text-xxs text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+						class="flex-none rounded-sm bg-accent-subtle px-1 py-px text-xxs text-accent"
 						data-testid="version-author"
 					>
 						{#if version.beforeAssistant}
@@ -1228,7 +1219,7 @@
 		</div>
 
 		{#if !fileVersion && !nativeDoc}
-			<div class="flex flex-none items-center rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
+			<div class="flex flex-none items-center rounded-lg bg-sunken p-0.5">
 				<button
 					type="button"
 					class="{tabBase} {effectiveTab === 'preview' ? tabActive : tabInactive}"
@@ -1247,48 +1238,48 @@
 			</div>
 		{/if}
 
-		<div class="flex flex-none items-center gap-0.5 text-gray-500 dark:text-gray-400">
+		<div class="flex flex-none items-center gap-0.5 text-ink-faint">
 			{#if isDesktop.current}
 				<div class="mr-1 flex items-center gap-1">{@render editButtons()}</div>
 			{/if}
 			{#if canEdit && !editing}
 				<button
 					type="button"
-					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink disabled:opacity-40"
 					title={m["chat.panel.edit.button"]()}
 					data-testid="artifact-edit-button"
 					disabled={loading}
 					onclick={startEditing}
 				>
-					<CarbonEdit />
+					<LucidePencil />
 					<span class="font-medium max-md:hidden">{m["chat.panel.edit.button"]()}</span>
 				</button>
 			{/if}
 			{#if canShare}
 				<button
 					type="button"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={m["share.panel.button"]()}
 					aria-label={m["share.panel.button"]()}
 					data-testid="share-link-button"
 					onclick={() => (shareOpen = true)}
 				>
-					<CarbonShare />
+					<LucideShare2 />
 				</button>
 			{/if}
 			{#if version}
 				<CopyToClipBoardBtn
 					value={exportContent ?? version.content}
-					classNames="btn rounded-md p-1.5 text-sm hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 focus:ring-0"
+					classNames="btn rounded-md p-1.5 text-sm hover:bg-hover hover:text-ink focus:ring-0"
 					iconClassNames="text-xs"
 				/>
 				<button
 					type="button"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={m["chat.panel.download_named"]({ name: artifactFileName(version) })}
 					onclick={download}
 				>
-					<CarbonDownload />
+					<LucideDownload />
 				</button>
 				{#if canEdit && conversationId && version}
 					<DocumentExportMenu
@@ -1302,11 +1293,11 @@
 				{#if fullscreenSupported}
 					<button
 						type="button"
-						class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 max-md:hidden dark:hover:bg-gray-800 dark:hover:text-gray-300"
+						class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink max-md:hidden"
 						title={m["chat.panel.fullscreen"]()}
 						onclick={() => (fullscreenOpen = true)}
 					>
-						<CarbonMaximize />
+						<LucideMaximize2 />
 					</button>
 				{/if}
 			{:else if fileVersion && fileDownloadUrl}
@@ -1321,12 +1312,12 @@
 				<a
 					href={fileDownloadUrl}
 					download={fileVersion.name}
-					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={label}
 					aria-label={label}
 					data-testid="download-original"
 				>
-					<CarbonDownload />
+					<LucideDownload />
 					{#if ext}<span class="font-medium">{ext}</span>{/if}
 				</a>
 			{/if}
@@ -1335,11 +1326,11 @@
 			     p-1 keeps the button footprint identical to its p-1.5 text-xs siblings -->
 			<button
 				type="button"
-				class="ml-0.5 btn rounded-md p-1 text-base hover:bg-gray-100 hover:text-gray-600 max-md:hidden dark:hover:bg-gray-800 dark:hover:text-gray-300"
+				class="ml-0.5 btn rounded-md p-1 text-base hover:bg-hover hover:text-ink max-md:hidden"
 				title={m["chat.panel.close"]()}
 				onclick={() => sidePane.close()}
 			>
-				<CarbonCloseLarge />
+				<LucideX />
 			</button>
 		</div>
 	</header>
@@ -1347,7 +1338,7 @@
 	<!-- An older version of a document or a table is read-only: the way to the current one is one tap. -->
 	{#if artifact && version && viewingOlder && (version.type === "markdown" || version.type === "table")}
 		<div
-			class="flex flex-none items-center gap-2 border-b border-blue-100 bg-blue-50 px-3 py-1.5 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200"
+			class="flex flex-none items-center gap-2 border-b border-accent bg-accent-subtle px-3 py-1.5 text-xs text-accent"
 			role="status"
 			data-testid="newer-version-note"
 		>
@@ -1364,13 +1355,13 @@
 	{/if}
 
 	<!-- body -->
-	<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
+	<div class="relative min-h-0 flex-1 bg-surface">
 		<!-- A file the coding agent showed (/code): what the preview can't tell by itself -->
 		{#if version?.presented && effectiveTab === "preview" && (version.presented.state === "changed" || version.presented.relativeFiles)}
 			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1 p-2">
 				{#if version.presented.state === "changed"}
 					<p
-						class="pointer-events-auto rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 shadow-xs dark:bg-amber-900/60 dark:text-amber-100"
+						class="pointer-events-auto rounded-md bg-warn-subtle px-2.5 py-1.5 text-xs text-warn shadow-xs"
 						data-testid="presented-changed"
 					>
 						{m["code.present.changed_note"]()}
@@ -1378,7 +1369,7 @@
 				{/if}
 				{#if version.presented.relativeFiles}
 					<p
-						class="pointer-events-auto rounded-md bg-gray-100 px-2.5 py-1.5 text-xs text-gray-700 shadow-xs dark:bg-gray-800 dark:text-gray-200"
+						class="pointer-events-auto rounded-md bg-sunken px-2.5 py-1.5 text-xs text-ink-muted shadow-xs"
 						data-testid="presented-external-files"
 					>
 						{m["code.present.external_files"]()}
@@ -1440,7 +1431,7 @@
 				<iframe
 					bind:this={iframeEl}
 					title={m["chat.panel.file_preview"]()}
-					class="h-full w-full bg-white dark:bg-gray-900 {resizing ? 'pointer-events-none' : ''}"
+					class="h-full w-full bg-surface {resizing ? 'pointer-events-none' : ''}"
 					sandbox={PREVIEW_SANDBOX}
 					allow={PREVIEW_ALLOW}
 					allowfullscreen
@@ -1482,7 +1473,7 @@
 				ownFile={canPersistFiles}
 			/>
 		{:else if !version}
-			<div class="flex h-full items-center justify-center text-sm text-gray-400">
+			<div class="flex h-full items-center justify-center text-sm text-ink-faint">
 				{#if writingDraft}
 					{m["chat.panel.writing"]()}
 				{:else}
@@ -1517,25 +1508,23 @@
 							<ExecutionFiles />
 							<button
 								type="button"
-								class="{codeFloatBtn} text-gray-600 hover:text-gray-700 dark:text-gray-300 dark:hover:text-gray-200"
+								class="{codeFloatBtn} text-ink-muted hover:text-ink"
 								title={m["chat.panel.run_title"]()}
 								aria-label={m["chat.panel.run_label"]()}
 								disabled={isStreamingVersion || cellSpinner}
 								onclick={runCell}
 							>
 								{#if cellSpinner}
-									<EosIconsLoading />
+									<LucideLoaderCircle class="animate-spin" />
 								{:else}
-									<CarbonPlayFilledAlt />
+									<LucidePlay class="fill-current" />
 								{/if}
 							</button>
 						{/if}
 						{#if canDiff}
 							<button
 								type="button"
-								class="{codeFloatBtn} {sidePane.diffView
-									? 'text-gray-600 dark:text-gray-300'
-									: 'text-gray-400'}"
+								class="{codeFloatBtn} {sidePane.diffView ? 'text-ink-muted' : 'text-ink-faint'}"
 								title={sidePane.diffView
 									? m["chat.panel.diff_full"]()
 									: m["chat.panel.diff_changes"]()}
@@ -1547,9 +1536,7 @@
 						{/if}
 						<button
 							type="button"
-							class="{codeFloatBtn} {sidePane.codeWrap
-								? 'text-gray-600 dark:text-gray-300'
-								: 'text-gray-400'}"
+							class="{codeFloatBtn} {sidePane.codeWrap ? 'text-ink-muted' : 'text-ink-faint'}"
 							title={sidePane.codeWrap
 								? m["chat.panel.wrap_disable"]()
 								: m["chat.panel.wrap_enable"]()}
@@ -1579,44 +1566,44 @@
 
 	<!-- footer -->
 	<footer
-		class="@container flex h-10 flex-none items-center justify-between gap-2 border-t border-gray-100 px-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
+		class="@container flex h-10 flex-none items-center justify-between gap-2 border-t border-line px-3 text-xs text-ink-faint"
 	>
 		<div class="flex items-center gap-1">
 			{#if liveVersions > 1 && artifact}
 				<button
 					type="button"
-					class="btn rounded-sm p-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800"
+					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
 					disabled={stepVersion(artifact.versions, displayVersionNumber, -1) ===
 						displayVersionNumber}
 					title={m["chat.panel.previous_version"]()}
 					onclick={() => gotoVersion(stepVersion(artifact.versions, displayVersionNumber, -1))}
 				>
-					<CarbonChevronLeft />
+					<LucideChevronLeft />
 				</button>
 				<span class="whitespace-nowrap tabular-nums">
 					{m["chat.panel.version_of"]({ number: displayVersionNumber, total: totalVersions })}
 				</span>
 				<button
 					type="button"
-					class="btn rounded-sm p-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800"
+					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
 					disabled={stepVersion(artifact.versions, displayVersionNumber, 1) ===
 						displayVersionNumber}
 					title={m["chat.panel.next_version"]()}
 					onclick={() => gotoVersion(stepVersion(artifact.versions, displayVersionNumber, 1))}
 				>
-					<CarbonChevronRight />
+					<LucideChevronRight />
 				</button>
 			{:else if fileVersion && fileLiveVersions > 1 && fileArtifact}
 				<button
 					type="button"
-					class="btn rounded-sm p-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800"
+					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
 					disabled={stepVersion(fileArtifact.versions, fileDisplayVersionNumber, -1) ===
 						fileDisplayVersionNumber}
 					title={m["chat.panel.previous_version"]()}
 					onclick={() =>
 						gotoFileVersion(stepVersion(fileArtifact.versions, fileDisplayVersionNumber, -1))}
 				>
-					<CarbonChevronLeft />
+					<LucideChevronLeft />
 				</button>
 				<span class="whitespace-nowrap tabular-nums">
 					{m["chat.panel.version_of"]({
@@ -1626,14 +1613,14 @@
 				</span>
 				<button
 					type="button"
-					class="btn rounded-sm p-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800"
+					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
 					disabled={stepVersion(fileArtifact.versions, fileDisplayVersionNumber, 1) ===
 						fileDisplayVersionNumber}
 					title={m["chat.panel.next_version"]()}
 					onclick={() =>
 						gotoFileVersion(stepVersion(fileArtifact.versions, fileDisplayVersionNumber, 1))}
 				>
-					<CarbonChevronRight />
+					<LucideChevronRight />
 				</button>
 			{:else if version}
 				<span class="capitalize">
@@ -1649,13 +1636,13 @@
 			{#if canDeleteOlder}
 				<button
 					type="button"
-					class="btn flex items-center gap-1 rounded-sm p-1 hover:bg-gray-100 dark:hover:bg-gray-800"
+					class="btn flex items-center gap-1 rounded-sm p-1 hover:bg-hover"
 					title={m["chat.panel.delete_older"]()}
 					aria-label={m["chat.panel.delete_older"]()}
 					data-testid="delete-older-versions"
 					onclick={() => (deleteOlderOpen = true)}
 				>
-					<CarbonTrashCan />
+					<LucideTrash2 />
 					<span class="hidden @sm:inline">{m["chat.panel.delete_older"]()}</span>
 				</button>
 			{/if}
@@ -1672,7 +1659,7 @@
 			{:else if errors.length > 0 && onsend}
 				<button
 					type="button"
-					class="btn flex items-center gap-1.5 rounded-full border border-red-300/60 bg-red-50 px-2.5 py-0.5 text-red-600 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20"
+					class="btn flex items-center gap-1.5 rounded-full border border-danger/30 bg-danger-subtle px-2.5 py-0.5 text-danger hover:bg-danger-subtle disabled:cursor-not-allowed disabled:opacity-50"
 					title={loading ? m["chat.panel.wait"]() : m["chat.panel.fix"]()}
 					disabled={loading}
 					onclick={askToFixErrors}
@@ -1680,18 +1667,18 @@
 					{m["chat.panel.problems"]({ count: errors.length })}
 				</button>
 			{:else if version?.failedPairs}
-				<span class="truncate text-amber-600 dark:text-amber-500">
+				<span class="truncate text-warn">
 					{m["chat.panel.failed_pairs"]({ count: version.failedPairs })}
 				</span>
 			{:else if stats && effectiveTab === "code" && stats.added + stats.removed > 0}
 				<button
 					type="button"
-					class="btn rounded-sm px-1.5 py-0.5 whitespace-nowrap tabular-nums hover:bg-gray-100 dark:hover:bg-gray-800"
+					class="btn rounded-sm px-1.5 py-0.5 whitespace-nowrap tabular-nums hover:bg-hover"
 					title={m["chat.panel.first_change"]()}
 					onclick={() => codeScrollEl && scrollToFirstChange(codeScrollEl)}
 				>
-					<span class="text-green-600 dark:text-green-500">+{stats.added}</span>
-					<span class="ml-0.5 text-red-600 dark:text-red-500">−{stats.removed}</span>
+					<span class="text-ok">+{stats.added}</span>
+					<span class="ml-0.5 text-danger">−{stats.removed}</span>
 				</button>
 			{/if}
 			{#if !previewStreaming && screenshotSupported}
@@ -1700,15 +1687,15 @@
 				     screenshot-and-annotate feedback loop -->
 				<button
 					type="button"
-					class="btn flex-none gap-1.5 rounded-md border border-gray-200/80 bg-white/90 px-2 py-0.5 font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700/80 dark:bg-gray-900/90 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+					class="btn flex-none gap-1.5 rounded-md border border-line bg-raised px-2 py-0.5 font-medium text-ink-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
 					title={m["chat.panel.annotate_title"]()}
 					disabled={capturing}
 					onclick={screenshotPreview}
 				>
 					{#if capturing}
-						<EosIconsLoading class="text-xs" />
+						<LucideLoaderCircle class="animate-spin text-xs" />
 					{:else}
-						<CarbonCamera class="text-xs" />
+						<LucideCamera class="text-xs" />
 					{/if}
 					{m["chat.panel.annotate"]()}
 				</button>

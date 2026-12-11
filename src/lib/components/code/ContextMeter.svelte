@@ -35,7 +35,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
 	import { DropdownMenu } from "bits-ui";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { base } from "$app/paths";
 	import { CodeApiError, compactAgent, getAgentGatewayUsage } from "$lib/codeApi";
 	import {
@@ -51,7 +51,7 @@
 	import type { UsageReport, UsageSection } from "$lib/types/UsageReport";
 	import UsageBar from "$lib/components/settings/UsageBar.svelte";
 	import { deriveQuotaDisplay } from "./contextMeterQuotas";
-	import CarbonArrowUpRight from "~icons/carbon/arrow-up-right";
+	import LucideArrowUpRight from "~icons/lucide/arrow-up-right";
 
 	interface Props {
 		deviceId: string;
@@ -178,9 +178,9 @@
 	});
 
 	const RING_CLASS: Record<Tone, string> = {
-		grey: "text-gray-400 dark:text-gray-500",
-		amber: "text-amber-500 dark:text-amber-400",
-		red: "text-red-500 dark:text-red-400",
+		grey: "text-ink-faint",
+		amber: "text-warn",
+		red: "text-danger",
 	};
 
 	const RADIUS = 7;
@@ -228,14 +228,13 @@
 		}
 	}
 
-	const menuContentClass =
-		"z-50 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100";
+	const menuContentClass = "z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
 </script>
 
 {#if engine || gateway}
 	<DropdownMenu.Root onOpenChange={onPopupOpenChange}>
 		<DropdownMenu.Trigger
-			class="flex h-7 flex-none items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50 max-sm:h-6 max-sm:w-6 max-sm:justify-center max-sm:gap-0 max-sm:px-0 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+			class="flex h-7 flex-none items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-hover max-sm:h-6 max-sm:w-6 max-sm:justify-center max-sm:gap-0 max-sm:px-0"
 			title={m["code.context.title"]()}
 		>
 			<svg viewBox="0 0 18 18" class="size-3.5 {RING_CLASS[tone]}">
@@ -277,9 +276,7 @@
 			>
 				<div class="space-y-2 px-3 py-2.5 text-xs">
 					{#if engine}
-						<div
-							class="flex items-center justify-between font-medium text-gray-800 dark:text-gray-100"
-						>
+						<div class="flex items-center justify-between font-medium text-ink">
 							<span>{m["code.context.heading"]()}</span>
 							<span>
 								{engine.max
@@ -290,7 +287,7 @@
 									: m["code.context.tokens"]({ used: formatNumber(engine.used ?? 0) })}
 							</span>
 						</div>
-						<dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-gray-500 dark:text-gray-400">
+						<dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-ink-faint">
 							<dt>{m["code.context.input"]()}</dt>
 							<dd class="text-right">{formatNumber(engine.input ?? 0)}</dd>
 							<dt>{m["code.context.output"]()}</dt>
@@ -302,18 +299,18 @@
 						</dl>
 					{/if}
 					{#if compactionNote}
-						<div class="text-gray-500 dark:text-gray-400">{compactionNote}</div>
+						<div class="text-ink-faint">{compactionNote}</div>
 					{/if}
 					{#if compactFailure}
-						<div class="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-							<IconWarning class="size-3 shrink-0" />
+						<div class="flex items-center gap-1 text-warn">
+							<LucideTriangleAlert class="size-3 shrink-0" />
 							<span class="min-w-0 truncate" title={compactFailure}>{compactFailure}</span>
 						</div>
 					{/if}
 					{#if !compactUnsupported}
 						<button
 							type="button"
-							class="w-full rounded-md border border-gray-200 px-2 py-1 text-center font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+							class="w-full rounded-md border border-line px-2 py-1 text-center font-medium text-ink-muted transition-colors hover:bg-hover disabled:opacity-60"
 							disabled={compacting}
 							onclick={() => void compactNow()}
 						>
@@ -323,10 +320,10 @@
 
 					{#if gateway?.session}
 						<div class="space-y-1">
-							<div class="font-medium text-gray-800 dark:text-gray-100">
+							<div class="font-medium text-ink">
 								{m["code.context.cost_heading"]()}
 							</div>
-							<dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-gray-500 dark:text-gray-400">
+							<dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-ink-faint">
 								<dt>{m["code.context.this_session"]()}</dt>
 								<dd class="text-right" data-testid="gateway-session">
 									{formatCost(gateway.session.cost, gateway.currency)}
@@ -344,36 +341,36 @@
 									</dd>
 								{/if}
 							</dl>
-							<p class="text-[11px] text-gray-400 dark:text-gray-500">
+							<p class="text-[11px] text-ink-faint">
 								{m["code.context.cost_note"]()}
 							</p>
 						</div>
 					{/if}
 
 					{#if quotaDisplay.kind !== "hidden"}
-						<div class="mt-1 border-t border-gray-200 pt-2 dark:border-gray-700">
-							<div class="mb-1 font-medium text-gray-800 dark:text-gray-100">
+						<div class="mt-1 border-t border-line pt-2">
+							<div class="mb-1 font-medium text-ink">
 								{m["code.context.quotas"]()}
 							</div>
 							{#if quotaDisplay.kind === "error"}
-								<div class="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-									<IconWarning class="size-3 shrink-0" />
+								<div class="flex items-center gap-1 text-warn">
+									<LucideTriangleAlert class="size-3 shrink-0" />
 									<span>{quotaDisplay.message}</span>
 								</div>
 							{:else if quotaDisplay.kind === "empty"}
-								<p class="text-gray-500 dark:text-gray-400">{m["code.context.no_quotas"]()}</p>
+								<p class="text-ink-faint">{m["code.context.no_quotas"]()}</p>
 							{:else}
-								<div class="-mx-3 divide-y divide-gray-200 px-3 dark:divide-gray-700">
+								<div class="-mx-3 divide-y divide-line px-3">
 									{#each quotaDisplay.quotas as quota, i (`${i}:${quota.label}`)}
 										<UsageBar entry={quota} />
 									{/each}
 								</div>
 								<a
 									href="{base}/settings/usage"
-									class="flex items-center gap-1 text-[12px] text-blue-600 hover:underline dark:text-blue-400"
+									class="flex items-center gap-1 text-[12px] text-accent hover:underline"
 								>
 									{m["code.context.settings_usage"]()}
-									<CarbonArrowUpRight class="text-xs" />
+									<LucideArrowUpRight class="text-xs" />
 								</a>
 							{/if}
 						</div>

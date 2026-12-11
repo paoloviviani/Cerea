@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onMount, onDestroy } from "svelte";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
+	import LucideX from "~icons/lucide/x";
+	import LucideCheck from "~icons/lucide/check";
 	import IconArrowUp from "~icons/lucide/arrow-up";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 	import IconLoading from "$lib/components/icons/IconLoading.svelte";
 	import AudioWaveform from "$lib/components/voice/AudioWaveform.svelte";
 	import {
@@ -206,18 +206,18 @@
 	<!-- Cancel button -->
 	<button
 		type="button"
-		class="btn grid size-8 place-items-center rounded-full border bg-white text-black shadow-sm transition-none hover:bg-gray-100 sm:size-7 dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500"
+		class="btn grid size-8 place-items-center rounded-full border bg-surface text-black shadow-sm transition-none hover:bg-hover sm:size-7 dark:border-transparent"
 		onclick={handleCancel}
 		aria-label={m["chat.voice.cancel"]()}
 	>
-		<CarbonClose class="size-4" />
+		<LucideX class="size-4" />
 	</button>
 
 	<!-- Waveform / Loading -->
 	<div class="flex h-12 flex-1 items-center overflow-hidden pr-1.5 pl-2.5">
 		{#if isTranscribing}
 			<div class="flex h-full w-full items-center justify-center">
-				<IconLoading classNames="text-gray-400" />
+				<IconLoading classNames="text-ink-faint" />
 			</div>
 		{:else}
 			<AudioWaveform {frequencyData} minHeight={4} maxHeight={40} />
@@ -226,7 +226,7 @@
 
 	{#if !isTranscribing}
 		<span
-			class="mr-2 text-sm text-gray-600 tabular-nums dark:text-gray-300"
+			class="mr-2 text-sm text-ink-muted tabular-nums"
 			role="timer"
 			data-testid="recording-timer"
 			aria-label={m["chat.voice.recording_time"]({ time: formatRecordingTime(elapsed) })}
@@ -238,8 +238,8 @@
 	<button
 		type="button"
 		class="btn grid size-8 place-items-center rounded-full border shadow-sm transition-none disabled:opacity-50 sm:size-7 {isTouchDevice
-			? 'border-transparent bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200'
-			: 'bg-white text-black hover:bg-gray-100 dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500'}"
+			? 'border-transparent bg-black text-white hover:bg-hover'
+			: 'bg-surface text-black hover:bg-hover dark:border-transparent'}"
 		onclick={handleConfirm}
 		disabled={isTranscribing}
 		aria-label={isTranscribing
@@ -249,11 +249,11 @@
 				: m["chat.voice.confirm"]()}
 	>
 		{#if isTranscribing}
-			<EosIconsLoading class="size-4" />
+			<LucideLoaderCircle class="size-4 animate-spin" />
 		{:else if isTouchDevice}
 			<IconArrowUp class="size-4" />
 		{:else}
-			<CarbonCheckmark class="size-4" />
+			<LucideCheck class="size-4" />
 		{/if}
 	</button>
 </div>

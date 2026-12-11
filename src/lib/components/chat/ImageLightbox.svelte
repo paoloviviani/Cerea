@@ -3,7 +3,7 @@
 	import { onMount } from "svelte";
 	import Portal from "../Portal.svelte";
 	import PinchZoomImage from "./PinchZoomImage.svelte";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 
 	interface Props {
 		src: string;
@@ -40,11 +40,11 @@
 <Portal>
 	<div class="fixed inset-0 z-50 overflow-hidden bg-black/90 backdrop-blur-xs">
 		<button
-			class="absolute top-3 right-3 z-10 grid size-8 place-items-center rounded-full border border-white/25 bg-white/20 text-gray-300 hover:bg-white/30 sm:top-6 sm:right-6"
+			class="absolute top-3 right-3 z-10 grid size-8 place-items-center rounded-full border border-white/25 bg-white/20 text-ink-faint hover:bg-white/30 sm:top-6 sm:right-6"
 			onclick={onclose}
 			aria-label={m["app.close"]()}
 		>
-			<CarbonClose />
+			<LucideX />
 		</button>
 
 		<PinchZoomImage

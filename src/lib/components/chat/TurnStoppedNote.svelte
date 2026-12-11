@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonStopOutline from "~icons/carbon/stop-outline";
+	import LucideSquare from "~icons/lucide/square";
 </script>
 
 <!-- A turn the machine ended on purpose because the agent was repeating the same action (its
@@ -11,6 +11,6 @@
 	data-testid="turn-stopped-note"
 	class="mt-2 flex w-fit max-w-full items-start gap-1.5 rounded-lg border border-line bg-sunken px-2.5 py-1.5 text-xs text-ink-muted"
 >
-	<CarbonStopOutline class="mt-px size-3.5 shrink-0" />
+	<LucideSquare class="mt-px size-3.5 shrink-0 fill-current" />
 	<span class="min-w-0 break-words">{m["chat.turn_stopped.loop"]()}</span>
 </div>

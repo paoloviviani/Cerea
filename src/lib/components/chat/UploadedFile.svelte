@@ -3,13 +3,13 @@
 	import Rich from "$lib/i18n/Rich.svelte";
 	import { page } from "$app/state";
 	import type { MessageFile } from "$lib/types/Message";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonDocumentBlank from "~icons/carbon/document-blank";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonDocument from "~icons/carbon/document";
+	import LucideX from "~icons/lucide/x";
+	import LucideFile from "~icons/lucide/file";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideFileText from "~icons/lucide/file-text";
 	import Modal from "../Modal.svelte";
 	import IconMic from "~icons/lucide/mic";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 	import { base } from "$app/paths";
 	import Skeleton from "../skeleton/Skeleton.svelte";
 	import { getImageGroup } from "$lib/utils/imageGroup.svelte";
@@ -408,40 +408,40 @@
 		{#if detailsPanel}
 			<div class="flex w-full flex-col gap-3 p-4" data-testid="file-details">
 				<div class="flex items-center gap-2">
-					<CarbonDocumentBlank class="flex-none text-gray-600 dark:text-gray-300" />
+					<LucideFile class="flex-none text-ink-muted" />
 					<h3 class="truncate text-lg font-semibold">{file.name}</h3>
 					<button
-						class="ml-auto text-xl text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
+						class="ml-auto text-xl text-ink-faint hover:text-ink"
 						aria-label={m["app.close"]()}
 						onclick={() => (showModal = false)}
 					>
-						<CarbonClose class="text-xl" />
+						<LucideX class="text-xl" />
 					</button>
 				</div>
-				<p class="text-sm text-gray-500" data-testid="file-details-meta">
+				<p class="text-sm text-ink-faint" data-testid="file-details-meta">
 					{file.mime || m["chat.uploaded.unknown_kind"]()}{#if fileBytes !== null}
 						· {formatSize(fileBytes)}{/if}
 				</p>
 				{#if file.type === "hash" && file.readerFallback}
-					<p class="text-sm text-amber-700 dark:text-amber-400" data-testid="reader-fallback">
+					<p class="text-sm text-warn" data-testid="reader-fallback">
 						{m["chat.uploaded.reader_fallback"]({ name: file.readerModel ?? "" })}
 					</p>
 				{:else if file.type === "hash" && file.readerModel}
-					<p class="text-sm text-gray-500" data-testid="reader-used">
+					<p class="text-sm text-ink-faint" data-testid="reader-used">
 						{m["chat.uploaded.reader_used"]({ name: file.readerModel })}
 					</p>
 				{/if}
-				<p class="text-sm text-gray-500">
+				<p class="text-sm text-ink-faint">
 					{pdfFailed && officeError ? officeError : m["chat.uploaded.no_preview"]()}
 				</p>
 				<div class="flex flex-wrap gap-2">
 					<a
 						href={fileUrl}
 						download={file.name}
-						class="flex items-center gap-1.5 rounded-lg bg-black px-3 py-1.5 text-sm text-white dark:bg-white dark:text-black"
+						class="flex items-center gap-1.5 rounded-lg bg-black px-3 py-1.5 text-sm text-white"
 						data-testid="file-download"
 					>
-						<CarbonDownload />
+						<LucideDownload />
 						{m["chat.uploaded.download"]()}
 					</a>
 				</div>
@@ -449,33 +449,33 @@
 		{:else if audioPanel}
 			<div class="flex w-full flex-col gap-3 p-4" data-testid="audio-panel">
 				<div class="flex items-center gap-2">
-					<IconMic class="flex-none text-gray-600 dark:text-gray-300" />
+					<IconMic class="flex-none text-ink-muted" />
 					<h3 class="truncate text-lg font-semibold">{file.name}</h3>
 					{#if audioSeconds}
-						<span class="text-sm text-gray-500 tabular-nums">{formatDuration(audioSeconds)}</span>
+						<span class="text-sm text-ink-faint tabular-nums">{formatDuration(audioSeconds)}</span>
 					{/if}
 					<button
-						class="ml-auto text-xl text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
+						class="ml-auto text-xl text-ink-faint hover:text-ink"
 						aria-label={m["chat.uploaded.close_audio"]()}
 						onclick={() => (showModal = false)}
 					>
-						<CarbonClose class="text-xl" />
+						<LucideX class="text-xl" />
 					</button>
 				</div>
 				<audio controls preload="metadata" src={audioSrc} class="w-full"></audio>
 				<h4 class="text-sm font-medium">{m["chat.uploaded.transcript"]()}</h4>
 				{#if transcript.state === "loading"}
-					<p class="text-sm text-gray-500">{m["chat.uploaded.transcript_loading"]()}</p>
+					<p class="text-sm text-ink-faint">{m["chat.uploaded.transcript_loading"]()}</p>
 				{:else if transcript.state === "ready"}
 					<pre
 						class="max-h-[50dvh] overflow-y-auto font-sans text-sm wrap-break-word whitespace-pre-wrap"
 						data-testid="audio-transcript">{transcript.text}</pre>
 				{:else if transcript.state === "failed"}
-					<p class="text-sm text-amber-700 dark:text-amber-400">
+					<p class="text-sm text-warn">
 						{m["chat.uploaded.transcript_failed"]()}
 					</p>
 				{:else}
-					<p class="text-sm text-gray-500">
+					<p class="text-sm text-ink-faint">
 						{file.extractionError?.reason ?? m["chat.uploaded.transcript_none"]()}
 					</p>
 				{/if}
@@ -498,24 +498,24 @@
 		{:else if isPlainText(file.mime)}
 			<div class="relative flex h-full w-full flex-col gap-2 p-4">
 				<div class="flex items-center gap-1">
-					<CarbonDocument />
+					<LucideFileText />
 					<h3 class="text-lg font-semibold">{file.name}</h3>
 				</div>
 				{#if file.mime === "application/vnd.chatui.clipboard"}
-					<p class="text-sm text-gray-500">
+					<p class="text-sm text-ink-faint">
 						<Rich parts={m["chat.uploaded.paste_hint"].parts()} tags={{ link }} />
 					</p>
 				{/if}
 				<button
-					class="absolute top-4 right-4 text-xl text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
+					class="absolute top-4 right-4 text-xl text-ink-faint hover:text-ink"
 					onclick={() => (showModal = false)}
 				>
-					<CarbonClose class="text-xl" />
+					<LucideX class="text-xl" />
 				</button>
 				{#if file.type === "hash"}
 					{#await fetch(outputBase + "/" + file.value).then((res) => res.text())}
 						<div class="flex h-full w-full items-center justify-center">
-							<EosIconsLoading class="text-xl" />
+							<LucideLoaderCircle class="animate-spin text-xl" />
 						</div>
 					{:then result}
 						<pre
@@ -564,10 +564,10 @@
 			>
 				{#if tileBroken}
 					<div
-						class="grid h-full w-full place-items-center bg-gray-200 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+						class="grid h-full w-full place-items-center bg-sunken text-ink-faint"
 						title={file.name}
 					>
-						<CarbonDocumentBlank class="text-3xl" />
+						<LucideFile class="text-3xl" />
 					</div>
 				{:else}
 					<!-- A new element for the original after a refused thumbnail: events of the old one are stale. -->
@@ -594,21 +594,19 @@
 			</div>
 		{:else if isAudio(file.mime) && !withheld}
 			<div
-				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
+				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-line bg-surface p-2"
 				class:file-hoverable={isClickable}
 				data-testid="audio-chip"
 				aria-label={audioPanel ? m["chat.uploaded.audio_open"]({ name: file.name }) : undefined}
 			>
-				<div
-					class="grid size-10 flex-none place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
-				>
-					<IconMic class="text-base text-gray-700 dark:text-gray-300" />
+				<div class="grid size-10 flex-none place-items-center rounded-lg bg-sunken">
+					<IconMic class="text-base text-ink-muted" />
 				</div>
 				<dl class="flex flex-col items-start truncate leading-tight">
 					<dd class="text-sm">{truncateMiddle(file.name, 28)}</dd>
-					<dt class="flex items-center gap-1.5 text-xs text-gray-400">
+					<dt class="flex items-center gap-1.5 text-xs text-ink-faint">
 						<span
-							class="rounded bg-gray-100 px-1 text-xxs font-medium tracking-wide text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300"
+							class="rounded bg-sunken px-1 text-xxs font-medium tracking-wide text-ink-muted uppercase"
 							data-testid="audio-badge">{m["chat.uploaded.audio_badge"]()}</span
 						>
 						{#if audioSeconds}
@@ -620,9 +618,7 @@
 				</dl>
 			</div>
 		{:else if isVideo(file.mime) && !withheld}
-			<div
-				class="w-72 overflow-clip rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
-			>
+			<div class="w-72 overflow-clip rounded-xl border border-line bg-surface">
 				<!-- svelte-ignore a11y_media_has_caption -->
 				<video
 					src={file.type === "base64"
@@ -633,40 +629,36 @@
 			</div>
 		{:else if isPlainText(file.mime) && !withheld}
 			<div
-				class="flex h-14 w-64 items-center gap-2 overflow-hidden rounded-xl border border-gray-200 bg-white p-2 2xl:w-72 dark:border-gray-800 dark:bg-gray-900"
+				class="flex h-14 w-64 items-center gap-2 overflow-hidden rounded-xl border border-line bg-surface p-2 2xl:w-72"
 				class:file-hoverable={isClickable}
 			>
-				<div
-					class="grid size-10 flex-none place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
-				>
-					<CarbonDocument class="text-base text-gray-700 dark:text-gray-300" />
+				<div class="grid size-10 flex-none place-items-center rounded-lg bg-sunken">
+					<LucideFileText class="text-base text-ink-muted" />
 				</div>
 				<dl class="flex flex-col items-start truncate leading-tight">
 					<dd class="text-sm">
 						{truncateMiddle(file.name, 28)}
 					</dd>
 					{#if file.mime === "application/vnd.chatui.clipboard"}
-						<dt class="text-xs text-gray-400">{m["chat.uploaded.pasted"]()}</dt>
+						<dt class="text-xs text-ink-faint">{m["chat.uploaded.pasted"]()}</dt>
 					{:else}
-						<dt class="text-xs text-gray-400">{file.mime}</dt>
+						<dt class="text-xs text-ink-faint">{file.mime}</dt>
 					{/if}
 				</dl>
 			</div>
 		{:else if file.mime === "application/octet-stream" && !withheld}
 			<div
-				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
+				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-line bg-surface p-2"
 				class:file-hoverable={isClickable}
 			>
-				<div
-					class="grid size-10 flex-none place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
-				>
-					<CarbonDocumentBlank class="text-base text-gray-700 dark:text-gray-300" />
+				<div class="grid size-10 flex-none place-items-center rounded-lg bg-sunken">
+					<LucideFile class="text-base text-ink-muted" />
 				</div>
 				<dl class="flex grow flex-col truncate leading-tight">
 					<dd class="text-sm">
 						{truncateMiddle(file.name, 28)}
 					</dd>
-					<dt class="text-xs text-gray-400">{m["chat.uploaded.unknown_kind"]()}</dt>
+					<dt class="text-xs text-ink-faint">{m["chat.uploaded.unknown_kind"]()}</dt>
 				</dl>
 				<a
 					href={file.type === "base64"
@@ -676,30 +668,28 @@
 					class="ml-auto flex-none"
 					onclick={(e) => e.stopPropagation()}
 				>
-					<CarbonDownload class="text-base text-gray-700 dark:text-gray-300" />
+					<LucideDownload class="text-base text-ink-muted" />
 				</a>
 			</div>
 		{:else}
 			<div
-				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
+				class="flex h-14 w-72 items-center gap-2 overflow-hidden rounded-xl border border-line bg-surface p-2"
 				class:file-hoverable={isClickable}
 			>
-				<div
-					class="grid size-10 flex-none place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
-				>
-					<CarbonDocumentBlank class="text-base text-gray-700 dark:text-gray-300" />
+				<div class="grid size-10 flex-none place-items-center rounded-lg bg-sunken">
+					<LucideFile class="text-base text-ink-muted" />
 				</div>
 				<dl class="flex flex-col items-start truncate leading-tight">
 					<dd class="text-sm">
 						{truncateMiddle(file.name, 28)}
 					</dd>
 					{#if officeError}
-						<dt class="text-xs text-amber-600 dark:text-amber-400">{officeError}</dt>
+						<dt class="text-xs text-warn">{officeError}</dt>
 					{:else if officeBusy}
-						<dt class="text-xs text-gray-400">{m["chat.uploaded.preparing"]()}</dt>
+						<dt class="text-xs text-ink-faint">{m["chat.uploaded.preparing"]()}</dt>
 					{:else if withheld}
 						<dt
-							class="max-w-full truncate text-xs text-amber-600 dark:text-amber-400"
+							class="max-w-full truncate text-xs text-warn"
 							data-testid="withheld-chip"
 							title={withheld.pipeline
 								? m["chat.uploaded.withheld_pipeline"]({
@@ -711,13 +701,13 @@
 							{m["chat.uploaded.withheld"]({ rule: withheld.rule })}
 						</dt>
 					{:else}
-						<dt class="text-xs text-gray-400">{file.mime}</dt>
+						<dt class="text-xs text-ink-faint">{file.mime}</dt>
 					{/if}
 					{#if withheld && canDownloadWithheld && !fileBaseUrl}
 						<dt class="max-w-full truncate text-xs">
 							<button
 								type="button"
-								class="text-gray-600 underline hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+								class="text-ink-muted underline hover:text-ink"
 								data-testid="withheld-download"
 								disabled={withheldBusy}
 								onclick={downloadWithheld}
@@ -725,14 +715,12 @@
 								{m["chat.uploaded.withheld_download"]()}
 							</button>
 							{#if withheldError}
-								<span class="text-amber-600 dark:text-amber-400"
-									>{m["chat.uploaded.withheld_download_failed"]()}</span
-								>
+								<span class="text-warn">{m["chat.uploaded.withheld_download_failed"]()}</span>
 							{/if}
 						</dt>
 					{/if}
 					{#if file.type === "hash" && file.readerModel}
-						<dt class="max-w-full truncate text-xs text-gray-400" data-testid="reader-used-chip">
+						<dt class="max-w-full truncate text-xs text-ink-faint" data-testid="reader-used-chip">
 							{m["chat.uploaded.reader_used"]({ name: file.readerModel })}
 						</dt>
 					{/if}
@@ -742,7 +730,7 @@
 		<!-- add a button on top that removes the image -->
 		{#if canClose}
 			<button
-				class="absolute -top-2 -right-2 z-10 grid size-6 place-items-center rounded-full border bg-black group-hover:visible dark:border-gray-700"
+				class="absolute -top-2 -right-2 z-10 grid size-6 place-items-center rounded-full border bg-black group-hover:visible"
 				class:invisible={navigator.maxTouchPoints === 0}
 				onclick={(e) => {
 					e.preventDefault();
@@ -750,7 +738,7 @@
 					onclose?.();
 				}}
 			>
-				<CarbonClose class=" text-xs  text-white" />
+				<LucideX class=" text-xs  text-white" />
 			</button>
 		{/if}
 	</div>

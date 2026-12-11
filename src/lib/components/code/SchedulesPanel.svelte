@@ -23,13 +23,13 @@
 	import { goto } from "$app/navigation";
 	import { setScheduleAttention } from "$lib/stores/scheduleAttention.svelte";
 	import ScheduleCreatedBy from "./ScheduleCreatedBy.svelte";
-	import IconTime from "~icons/carbon/time";
-	import IconAdd from "~icons/carbon/add";
-	import IconEdit from "~icons/carbon/edit";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconPlay from "~icons/carbon/play";
-	import IconList from "~icons/carbon/list";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideClock from "~icons/lucide/clock";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucidePlay from "~icons/lucide/play";
+	import LucideList from "~icons/lucide/list";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import {
 		deleteSchedule,
 		listSchedules,
@@ -200,7 +200,7 @@
 					<!-- The same gray pill the sidebar's Chats | Recent | Agents switch uses. Links, not
 					     buttons: the filter is the address, so it survives reload and back. -->
 					<div
-						class="mb-4 flex w-fit rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800"
+						class="mb-4 flex w-fit rounded-lg bg-sunken p-0.5"
 						role="group"
 						aria-label={m["code.schedules.filter_label"]()}
 						data-testid="schedules-filter"
@@ -212,7 +212,7 @@
 								aria-current={filter === option.key ? "true" : undefined}
 								class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter ===
 								option.key
-									? 'bg-white text-gray-900 shadow-xs dark:bg-gray-600/60 dark:text-white'
+									? 'bg-surface text-ink shadow-xs'
 									: 'text-ink-muted hover:text-ink'}"
 							>
 								{option.label}
@@ -224,7 +224,7 @@
 				<div class="{s.STRIP} {shown.length ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 					<div class="flex items-center gap-3">
 						<div class="{s.STRIP_TILE} {shown.length ? '' : 'grayscale'} shrink-0">
-							<IconTime class="size-5 text-accent" />
+							<LucideClock class="size-5 text-accent" />
 						</div>
 						<div class="min-w-0">
 							<p class={s.STRIP_HEADLINE}>
@@ -239,7 +239,7 @@
 						</div>
 					</div>
 					<a href={address({ new: "1" })} class={s.PRIMARY} data-testid="new-schedule">
-						<IconAdd class="size-4" />
+						<LucidePlus class="size-4" />
 						{m["code.schedules.new"]()}
 					</a>
 				</div>
@@ -252,7 +252,7 @@
 					<p class="text-sm text-ink-muted">{m["code.schedules.loading"]()}</p>
 				{:else if shown.length === 0}
 					<div class={s.EMPTY}>
-						<IconTime class={s.EMPTY_ICON} />
+						<LucideClock class={s.EMPTY_ICON} />
 						<p class={s.EMPTY_TITLE}>{m["code.schedules.empty_title"]()}</p>
 						<p class="{s.EMPTY_DETAIL} text-center">
 							{filter === "chat"
@@ -262,7 +262,7 @@
 									: m["code.schedules.empty_detail_all"]()}
 						</p>
 						<a href={address({ new: "1" })} class={s.PRIMARY}>
-							<IconAdd class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["code.schedules.new"]()}
 						</a>
 					</div>
@@ -372,7 +372,7 @@
 											class="mt-2 flex items-start gap-1.5 rounded-lg bg-danger-subtle px-2.5 py-1.5 text-xs text-danger"
 											data-testid="disabled-reason"
 										>
-											<IconWarning class="mt-px size-3.5 shrink-0" />
+											<LucideTriangleAlert class="mt-px size-3.5 shrink-0" />
 											<span class="min-w-0 break-words">{schedule.disabledReason}</span>
 										</p>
 									{:else if schedule.accessIssue && schedule.enabled}
@@ -380,7 +380,7 @@
 											class="mt-2 flex items-start gap-1.5 rounded-lg bg-warn-subtle px-2.5 py-1.5 text-xs text-warn"
 											data-testid="access-issue"
 										>
-											<IconWarning class="mt-px size-3.5 shrink-0" />
+											<LucideTriangleAlert class="mt-px size-3.5 shrink-0" />
 											<span class="min-w-0 break-words">{schedule.accessIssue}</span>
 										</p>
 									{:else if !deviceOnline(schedule) && schedule.enabled}
@@ -407,15 +407,15 @@
 											disabled={busyId === schedule.id}
 											onclick={() => runNow(schedule)}
 										>
-											<IconPlay class="size-3.5" />
+											<LucidePlay class="size-3.5" />
 											{m["code.schedules.run_now"]()}
 										</button>
 										<a href={address({ schedule: schedule.id })} class={s.CARD_ACTION}>
-											<IconList class="size-3.5" />
+											<LucideList class="size-3.5" />
 											{m["code.schedules.history"]()}
 										</a>
 										<a href={address({ schedule: schedule.id, edit: "1" })} class={s.CARD_ACTION}>
-											<IconEdit class="size-3.5" />
+											<LucidePencil class="size-3.5" />
 											{m["code.schedules.edit"]()}
 										</a>
 										<button
@@ -423,7 +423,7 @@
 											class={s.CARD_DESTRUCTIVE}
 											onclick={() => (confirmDelete = schedule)}
 										>
-											<IconTrash class="size-3.5" />
+											<LucideTrash2 class="size-3.5" />
 											{m["code.schedules.delete"]()}
 										</button>
 									</div>

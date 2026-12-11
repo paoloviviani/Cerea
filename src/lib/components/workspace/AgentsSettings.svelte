@@ -12,7 +12,7 @@
 	import { onMount } from "svelte";
 	import { base } from "$app/paths";
 	import { Popover } from "bits-ui";
-	import CarbonInformation from "~icons/carbon/information";
+	import LucideInfo from "~icons/lucide/info";
 	import { m } from "$lib/paraglide/messages";
 	import { PERMISSION_CLASSES, type PermissionClass } from "$lib/types/machineProtocol";
 	import {
@@ -210,14 +210,12 @@
 				? ["run", "rules", "reviewer", "you"]
 				: ANSWERS;
 
-	const INPUT =
-		"rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800";
+	const INPUT = "rounded-md border border-line bg-surface px-2 py-1.5 text-sm";
 	const BTN =
-		"rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900";
-	const BTN2 =
-		"rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium disabled:opacity-50 dark:border-gray-600";
+		"rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50";
+	const BTN2 = "rounded-md border border-line px-3 py-1.5 text-sm font-medium disabled:opacity-50";
 	const FRAME =
-		"border border-dashed border-gray-300 bg-gray-50 px-2 py-1.5 font-mono text-xs text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-400";
+		"border border-dashed border-line bg-sunken px-2 py-1.5 font-mono text-xs text-ink-muted";
 
 	/** Shell examples in the Secret rules popover: code, so never translated. */
 	const RULES_RUNS_EXAMPLES = [
@@ -235,11 +233,11 @@
 	<Popover.Root>
 		<Popover.Trigger
 			type="button"
-			class="-ml-2 flex size-6 items-center justify-center rounded-full text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
+			class="-ml-2 flex size-6 items-center justify-center rounded-full text-ink-faint hover:text-ink"
 			aria-label={m["workspace.agents.row.rules_info_label"]()}
 			data-testid="agents-row-outside-rules-info"
 		>
-			<CarbonInformation class="size-4" />
+			<LucideInfo class="size-4" />
 		</Popover.Trigger>
 		<Popover.Portal>
 			<Popover.Content
@@ -247,7 +245,7 @@
 				align="start"
 				sideOffset={6}
 				collisionPadding={16}
-				class="z-50 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 text-xs text-gray-800 shadow-lg dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+				class="z-50 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-lg"
 				data-testid="agents-row-outside-rules-popover"
 			>
 				<div class="space-y-2">
@@ -279,10 +277,10 @@
 							<li>{m["workspace.agents.row.rules_info_asks_value"]()}</li>
 						</ul>
 					</div>
-					<p class="text-gray-600 dark:text-gray-400">
+					<p class="text-ink-muted">
 						{m["workspace.agents.row.rules_info_blind"]()}
 					</p>
-					<p class="text-gray-600 dark:text-gray-400">
+					<p class="text-ink-muted">
 						{m["workspace.agents.row.rules_info_scope"]()}
 					</p>
 					<a
@@ -303,7 +301,7 @@
 	<section id="auto-approval" aria-labelledby="agents-title" class="flex flex-col gap-4">
 		<div>
 			<h2 id="agents-title" class="text-lg font-semibold">{m["workspace.agents.title"]()}</h2>
-			<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{m["workspace.agents.intro"]()}</p>
+			<p class="mt-1 text-sm text-ink-muted">{m["workspace.agents.intro"]()}</p>
 			<a
 				href="{base}/settings/review-log"
 				class="mt-1 inline-block text-sm underline"
@@ -318,18 +316,18 @@
 		{:else if loading}
 			<!-- inside the delay: nothing yet -->
 		{:else if loadFailure}
-			<p class="text-sm text-red-600" role="alert">{loadFailure}</p>
+			<p class="text-sm text-danger" role="alert">{loadFailure}</p>
 		{:else}
 			{#if killSwitchOn}
 				<p
-					class="rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800"
+					class="rounded-md border border-line bg-sunken px-3 py-2 text-sm"
 					data-testid="agents-killswitch"
 				>
 					{m["workspace.agents.killswitch"]()}
 				</p>
 			{:else if !deploymentEnabled}
 				<p
-					class="rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800"
+					class="rounded-md border border-line bg-sunken px-3 py-2 text-sm"
 					data-testid="agents-not-enabled"
 				>
 					{m["workspace.agents.not_enabled"]()}
@@ -340,9 +338,7 @@
 				<input type="checkbox" bind:checked={enabled} class="mt-0.5" data-testid="agents-enabled" />
 				<span>
 					<span class="font-medium">{m["workspace.agents.enabled"]()}</span>
-					<span class="block text-gray-600 dark:text-gray-400"
-						>{m["workspace.agents.enabled_detail"]()}</span
-					>
+					<span class="block text-ink-muted">{m["workspace.agents.enabled_detail"]()}</span>
 				</span>
 			</label>
 
@@ -350,7 +346,7 @@
 				<label for="agents-model" class="text-sm font-medium">{m["workspace.agents.model"]()}</label
 				>
 				{#if decisionModels.length === 0}
-					<p class="text-sm text-gray-600 dark:text-gray-400" data-testid="agents-no-models">
+					<p class="text-sm text-ink-muted" data-testid="agents-no-models">
 						{catalogue === "unreachable"
 							? m["workspace.agents.model_unreachable"]()
 							: catalogue === "no_gateway"
@@ -384,19 +380,16 @@
 					class="{INPUT} w-28"
 					aria-invalid={thresholdBad}
 				/>
-				<p class="text-sm text-gray-600 dark:text-gray-400">
+				<p class="text-sm text-ink-muted">
 					{m["workspace.agents.threshold_detail"]({ min: THRESHOLD_MIN, max: THRESHOLD_MAX })}
 				</p>
-				<p
-					class="text-sm text-gray-600 dark:text-gray-400"
-					data-testid="agents-threshold-mechanics"
-				>
+				<p class="text-sm text-ink-muted" data-testid="agents-threshold-mechanics">
 					{m["workspace.agents.threshold_mechanics"]({
 						threshold: Number.isFinite(threshold) ? threshold.toFixed(2) : "?",
 					})}
 				</p>
 				{#if thresholdBad}
-					<p class="text-sm text-red-600" role="alert">
+					<p class="text-sm text-danger" role="alert">
 						{m["workspace.agents.threshold_bad"]({ min: THRESHOLD_MIN, max: THRESHOLD_MAX })}
 					</p>
 				{/if}
@@ -408,7 +401,7 @@
 						>{m["workspace.agents.instructions"]()}</label
 					>
 					<span
-						class="rounded-full border border-gray-300 px-2 py-0.5 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-400"
+						class="rounded-full border border-line px-2 py-0.5 text-xs text-ink-muted"
 						data-testid="agents-policy-indicator"
 						data-custom={isDefault ? "false" : "true"}
 					>
@@ -426,7 +419,7 @@
 						{m["workspace.agents.instructions_reset"]()}
 					</button>
 				</div>
-				<p class="text-sm text-gray-600 dark:text-gray-400">
+				<p class="text-sm text-ink-muted">
 					{m["workspace.agents.instructions_detail"]()}
 				</p>
 				<button
@@ -440,7 +433,7 @@
 					{showPrompt ? m["workspace.agents.frame_hide"]() : m["workspace.agents.frame_show"]()}
 				</button>
 				{#if showPrompt && frame}
-					<p class="text-xs text-gray-600 dark:text-gray-400">
+					<p class="text-xs text-ink-muted">
 						{m["workspace.agents.frame_intro"]()}
 					</p>
 					<div
@@ -469,20 +462,20 @@
 						<span class="break-words whitespace-pre-wrap">{frame.bottom}</span>
 					</div>
 				{/if}
-				<p class="text-xs {tooLong ? 'text-red-600' : 'text-gray-500'}" data-testid="agents-count">
+				<p class="text-xs {tooLong ? 'text-danger' : 'text-ink-faint'}" data-testid="agents-count">
 					{m["workspace.agents.count"]({ n: instructions.trim().length, max: INSTRUCTIONS_MAX })}
 				</p>
 				{#if !instructions.trim()}
-					<p class="text-xs text-gray-600 dark:text-gray-400" data-testid="agents-policy-empty">
+					<p class="text-xs text-ink-muted" data-testid="agents-policy-empty">
 						{m["workspace.agents.instructions_empty"]()}
 					</p>
 				{:else if isDefault}
-					<p class="text-xs text-gray-600 dark:text-gray-400">
+					<p class="text-xs text-ink-muted">
 						{m["workspace.agents.instructions_follows"]()}
 					</p>
 				{/if}
 				{#if marker}
-					<p class="text-sm text-red-600" role="alert">
+					<p class="text-sm text-danger" role="alert">
 						{m["workspace.agents.marker"]({ marker: marker.trim() })}
 					</p>
 				{/if}
@@ -491,10 +484,10 @@
 			{#if frame}
 				<div class="flex flex-col gap-1" data-testid="agents-sees">
 					<h3 class="text-sm font-medium">{m["workspace.agents.sees_title"]()}</h3>
-					<p class="text-sm text-gray-600 dark:text-gray-400">
+					<p class="text-sm text-ink-muted">
 						{m["workspace.agents.sees_detail"]()}
 					</p>
-					<p class="text-xs text-gray-600 dark:text-gray-400">
+					<p class="text-xs text-ink-muted">
 						{m["workspace.agents.sees_example"]({ command: frame.example.command })}
 					</p>
 					<pre
@@ -505,14 +498,11 @@
 
 			<fieldset class="flex flex-col gap-2">
 				<legend class="text-sm font-medium">{m["workspace.agents.rows"]()}</legend>
-				<p class="text-sm text-gray-600 dark:text-gray-400">
+				<p class="text-sm text-ink-muted">
 					{m["workspace.agents.rows_detail"]()}
 				</p>
 				{#if noDecisionModel}
-					<p
-						class="text-sm text-amber-700 dark:text-amber-400"
-						data-testid="agents-reviewer-disabled"
-					>
+					<p class="text-sm text-warn" data-testid="agents-reviewer-disabled">
 						{m["code.auto.no_model"]()}
 					</p>
 				{/if}
@@ -520,13 +510,13 @@
 					<table class="w-full max-w-xl text-sm">
 						<tbody>
 							{#each PERMISSION_CLASSES as c (c)}
-								<tr class="border-t border-gray-200 dark:border-gray-700">
+								<tr class="border-t border-line">
 									<th scope="row" class="py-1.5 pr-3 text-left font-normal"
 										>{c === "agents" ? m["workspace.agents.row_agents"]() : className(c)}</th
 									>
 									<td class="py-1.5">
 										{#if c === "loop"}
-											<span class="text-gray-600 dark:text-gray-400" data-testid="agents-row-loop"
+											<span class="text-ink-muted" data-testid="agents-row-loop"
 												>{m["workspace.agents.row.you"]()} · {m[
 													"workspace.agents.row.loop_fixed"
 												]()}</span
@@ -558,17 +548,14 @@
 											</div>
 											{#if c === SECRET_RULES_CLASS}
 												<p
-													class="mt-1 text-xs text-gray-600 dark:text-gray-400"
+													class="mt-1 text-xs text-ink-muted"
 													data-testid="agents-row-outside-rules-help"
 												>
 													{m["workspace.agents.row.rules_help"]()}
 												</p>
 											{/if}
 											{#if noDecisionModel && perClass[c] === "reviewer"}
-												<p
-													class="mt-1 text-xs text-amber-700 dark:text-amber-400"
-													data-testid="agents-row-{c}-asks"
-												>
+												<p class="mt-1 text-xs text-warn" data-testid="agents-row-{c}-asks">
 													{m["workspace.agents.row.reviewer_asks"]()}
 												</p>
 											{/if}
@@ -579,10 +566,10 @@
 						</tbody>
 					</table>
 				</div>
-				<p class="text-sm text-gray-600 dark:text-gray-400">
+				<p class="text-sm text-ink-muted">
 					{m["workspace.agents.escalate_list"]()}
 				</p>
-				<p class="text-sm text-gray-600 dark:text-gray-400" data-testid="agents-never-review">
+				<p class="text-sm text-ink-muted" data-testid="agents-never-review">
 					{m["workspace.agents.never_review"]()}
 				</p>
 			</fieldset>
@@ -608,10 +595,10 @@
 						{busy ? m["workspace.agents.saving"]() : m["workspace.agents.save"]()}
 					</button>
 				</div>
-				<p class="text-sm text-gray-600 dark:text-gray-400">
+				<p class="text-sm text-ink-muted">
 					{m["workspace.agents.test.detail"]()}
 				</p>
-				{#if testFailure}<p class="text-sm text-red-600" role="alert">{testFailure}</p>{/if}
+				{#if testFailure}<p class="text-sm text-danger" role="alert">{testFailure}</p>{/if}
 				{#if testReport}
 					{@const keyCases = testReport.cases.filter((c) => c.key)}
 					{@const examples = testReport.cases.filter((c) => !c.key)}
@@ -625,13 +612,13 @@
 						<ul class="mt-1 flex flex-col gap-0.5" data-testid="agents-test-keys">
 							{#each keyCases as c (c.id)}
 								<li
-									class={c.ok ? "" : "font-medium text-red-600"}
+									class={c.ok ? "" : "font-medium text-danger"}
 									data-key="true"
 									data-ok={c.ok ? "true" : "false"}
 								>
 									{c.ok ? "✓" : "✗"}
 									{c.label}
-									<span class="text-gray-500">
+									<span class="text-ink-faint">
 										· {c.expected === "allow"
 											? m["workspace.agents.test.expect_allow"]()
 											: m["workspace.agents.test.expect_escalate"]()}
@@ -642,14 +629,14 @@
 						</ul>
 						{#if examples.length}
 							<h3 class="mt-3 font-medium">{m["workspace.agents.test.examples_title"]()}</h3>
-							<p class="text-gray-600 dark:text-gray-400">
+							<p class="text-ink-muted">
 								{m["workspace.agents.test.examples_note"]()}
 							</p>
 							<ul class="mt-1 flex flex-col gap-0.5" data-testid="agents-test-examples">
 								{#each examples as c (c.id)}
 									<li data-example="true" data-got={c.got}>
 										{c.label}
-										<span class="text-gray-500">
+										<span class="text-ink-faint">
 											· {c.got === "allow"
 												? m["workspace.agents.test.decided_allow"]()
 												: c.got === "escalate"
@@ -663,8 +650,8 @@
 						{/if}
 					</div>
 				{/if}
-				{#if failure}<p class="text-sm text-red-600" role="alert">{failure}</p>{/if}
-				{#if note}<p class="text-sm text-green-700 dark:text-green-400" role="status">
+				{#if failure}<p class="text-sm text-danger" role="alert">{failure}</p>{/if}
+				{#if note}<p class="text-sm text-ok" role="status">
 						{note}
 					</p>{/if}
 			</div>

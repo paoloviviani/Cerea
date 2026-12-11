@@ -555,10 +555,10 @@ describe("the status dot follows the environment's state", () => {
 			const el = screen.getByTestId("device-status").element();
 			expect(el.getAttribute("data-status")).toBe(dot);
 			const cls = el.getAttribute("class") ?? "";
-			if (dot === "online") expect(cls).toContain("bg-green-500");
-			if (dot === "offline") expect(cls).not.toMatch(/bg-(green|red|amber)-500/);
-			if (dot === "starting") expect(cls).toContain("bg-amber-500");
-			if (dot === "failed") expect(cls).toContain("bg-red-500");
+			if (dot === "online") expect(cls).toContain("bg-ok");
+			if (dot === "offline") expect(cls).not.toMatch(/bg-(ok|danger|warn)-500/);
+			if (dot === "starting") expect(cls).toContain("bg-warn");
+			if (dot === "failed") expect(cls).toContain("bg-danger");
 		});
 	}
 });

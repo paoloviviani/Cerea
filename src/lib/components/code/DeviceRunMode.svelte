@@ -42,9 +42,7 @@
 
 {#if mode}
 	<span
-		class="shrink-0 text-[11px] font-medium {mode === 'mac_app'
-			? 'text-amber-700 dark:text-amber-300'
-			: 'text-ink-muted'}"
+		class="shrink-0 text-[11px] font-medium {mode === 'mac_app' ? 'text-warn' : 'text-ink-muted'}"
 		data-testid="device-run-mode"
 		data-mode={mode}
 		title={full}

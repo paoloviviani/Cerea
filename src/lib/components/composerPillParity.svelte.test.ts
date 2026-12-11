@@ -91,13 +91,15 @@ describe("composer pill parity: chat toggle vs agent picker", () => {
 		});
 	}
 
-	it("marks the selected permission segment with chat's pressed style, and no other", async () => {
+	it("marks the selected permission segment as the raised segment of the control, and no other", async () => {
 		await page.viewport(1200, 800);
 		const screen = mountAgent();
-		const pressed = tokens(PILL_PRESSED);
 		const ask = screen.getByTestId("permission-mode-ask").element();
 		const deny = screen.getByTestId("permission-mode-deny").element();
-		for (const t of pressed) expect(ask.classList.contains(t), t).toBe(true);
-		expect(deny.classList.contains("bg-blue-100")).toBe(false);
+		for (const t of ["bg-surface", "shadow-sm", "text-ink"])
+			expect(ask.classList.contains(t), t).toBe(true);
+		expect(deny.classList.contains("bg-surface")).toBe(false);
+		// Blue is for the pressed toggle, never the segmented selection.
+		expect(ask.classList.contains("bg-blue-100")).toBe(false);
 	});
 });

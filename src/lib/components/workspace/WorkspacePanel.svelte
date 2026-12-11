@@ -38,7 +38,7 @@
 	import LucideBoxes from "~icons/lucide/boxes";
 	import LucideLibrary from "~icons/lucide/library";
 	import IconMCP from "$lib/components/icons/IconMCP.svelte";
-	import IconDocument from "~icons/carbon/document";
+	import LucideFileText from "~icons/lucide/file-text";
 	import LucideBrain from "~icons/lucide/brain";
 	import { CUSTOM_MODELS_ID, ON_YOUR_MACHINES_ID } from "$lib/utils/workspaceTabs";
 	import { scrollWithin } from "$lib/utils/scrollWithin";
@@ -65,7 +65,7 @@
 		{ key: "models", label: m["workspace.tab.models"], icon: LucideBoxes },
 		{ key: "memory", label: m["workspace.tab.memory"], icon: LucideBrain },
 		{ key: "kb", label: m["workspace.tab.kb"], icon: LucideLibrary },
-		{ key: "skills", label: m["workspace.tab.skills"], icon: IconDocument },
+		{ key: "skills", label: m["workspace.tab.skills"], icon: LucideFileText },
 		{ key: "mcp", label: m["workspace.tab.mcp"], icon: IconMCP },
 		{ key: "agents", label: m["workspace.tab.agents"], icon: LucideBot },
 	] as const;
@@ -137,7 +137,7 @@
 
 	<nav
 		aria-label={m["workspace.sections_label"]()}
-		class="hidden flex-wrap gap-0.5 border-b border-gray-200 sm:gap-1 md:flex dark:border-gray-700"
+		class="hidden flex-wrap gap-0.5 border-b border-line sm:gap-1 md:flex"
 	>
 		{#each TABS as t (t.key)}
 			{@const active = tab === t.key}
@@ -145,8 +145,8 @@
 				href="{base}/resources?tab={t.key}"
 				aria-current={active ? "page" : undefined}
 				class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
-					? 'border-blue-600 text-blue-700 dark:text-blue-400'
-					: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
+					? 'border-accent text-accent'
+					: 'border-transparent text-ink-muted hover:text-ink'}"
 			>
 				<t.icon class="size-3.5 sm:size-4" />
 				{t.label()}

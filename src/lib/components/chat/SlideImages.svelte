@@ -20,12 +20,12 @@
 </script>
 
 <div
-	class="scrollbar-custom flex h-full flex-col gap-3 overflow-y-auto bg-gray-50 p-3 dark:bg-gray-900"
+	class="scrollbar-custom flex h-full flex-col gap-3 overflow-y-auto bg-sunken p-3"
 	data-testid="pptx-slides"
 >
 	{#if note}
 		<p
-			class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+			class="rounded-lg border border-warn/30 bg-warn-subtle px-3 py-2 text-xs text-warn"
 			data-testid="pptx-approximate"
 			title={details.join("\n")}
 		>
@@ -36,7 +36,7 @@
 		<img
 			src={slide.src}
 			alt={m["chat.slides.alt"]({ title, number: slide.number })}
-			class="w-full flex-none rounded-md border border-gray-200 bg-white shadow-xs dark:border-gray-700"
+			class="w-full flex-none rounded-md border border-line bg-surface shadow-xs"
 			loading="lazy"
 			decoding="async"
 		/>

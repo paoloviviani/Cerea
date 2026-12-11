@@ -11,8 +11,8 @@
 		ElicitationValue,
 	} from "$lib/types/McpElicitation";
 	import type { MessageElicitationResolvedUpdate } from "$lib/types/MessageUpdate";
-	import CarbonLaunch from "~icons/carbon/launch";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import BlockWrapper from "./BlockWrapper.svelte";
 	import { sendElicitationAnswer } from "$lib/utils/sendElicitationAnswer";
 	import { isCatchAllLabel } from "$lib/utils/questionOptions";
@@ -289,15 +289,12 @@
 		Array.isArray(value) ? value.join(", ") : String(value);
 
 	const inputClass =
-		"w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm " +
-		"focus:ring-2 focus:ring-gray-300 focus:outline-hidden dark:focus:ring-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-white";
+		"w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm " +
+		"focus:ring-2 focus:ring-gray-300 focus:outline-hidden";
 </script>
 
 {#snippet code(text: string)}
-	<code
-		class="rounded-sm bg-gray-100 px-1 py-px font-mono text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-		>{text}</code
-	>
+	<code class="rounded-sm bg-sunken px-1 py-px font-mono text-ink-muted">{text}</code>
 {/snippet}
 
 {#if liftedToComposer}
@@ -312,32 +309,32 @@
 				aria-label={showAnswers ? m["chat.elicitation.collapse"]() : m["chat.elicitation.expand"]()}
 			>
 				<span
-					class="shrink-0 text-sm font-medium text-gray-500 transition-colors group-hover/header:text-gray-600 dark:text-gray-400 dark:group-hover/header:text-gray-300"
+					class="shrink-0 text-sm font-medium text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 				>
 					{settledLabel}{summary && outcome === "accept" ? ":" : ""}
 				</span>
 				{#if summary}
 					<!-- The assistant's own question: say what was asked and chosen, not
 					     which "server" asked (chat's has none; an agent's is no server). -->
-					<span class="min-w-0 truncate text-sm text-gray-600 dark:text-gray-300">{summary}</span>
+					<span class="min-w-0 truncate text-sm text-ink-muted">{summary}</span>
 				{:else if request.source !== "assistant"}
 					<code
-						class="min-w-0 truncate rounded-sm bg-gray-100 px-1 py-px font-mono text-xs text-gray-700 opacity-90 dark:bg-gray-800 dark:text-gray-300"
+						class="min-w-0 truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
 						>{request.server}</code
 					>
 				{/if}
-				<CarbonChevronRight
+				<LucideChevronRight
 					class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {showAnswers
-						? 'rotate-90 text-gray-600 dark:text-gray-300'
-						: 'text-gray-400'}"
+						? 'rotate-90 text-ink-muted'
+						: 'text-ink-faint'}"
 				/>
 			</button>
 		</div>
 
 		{#if showAnswers}
-			<div class="mt-2 mb-4 space-y-3 text-gray-500 dark:text-gray-400">
+			<div class="mt-2 mb-4 space-y-3 text-ink-faint">
 				<div class="space-y-1">
-					<div class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+					<div class="text-xxs font-semibold text-ink-faint uppercase">
 						{m["chat.elicitation.asked"]()}
 					</div>
 					<p class="text-xs whitespace-pre-wrap">{request.message}</p>
@@ -347,16 +344,16 @@
 				</div>
 				{#if answered && Object.keys(answered).length > 0}
 					<div class="space-y-1">
-						<div class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+						<div class="text-xxs font-semibold text-ink-faint uppercase">
 							{m["chat.elicitation.answered"]()}
 						</div>
-						<dl class="rounded-lg bg-gray-100 p-2 text-xs dark:bg-gray-800/70">
+						<dl class="rounded-lg bg-sunken p-2 text-xs">
 							{#each Object.entries(answered) as [name, value] (name)}
 								<div class="flex gap-2 py-px">
-									<dt class="shrink-0 font-medium text-gray-500 dark:text-gray-400">
+									<dt class="shrink-0 font-medium text-ink-faint">
 										{labelFor(name)}
 									</dt>
-									<dd class="min-w-0 break-words text-gray-700 dark:text-gray-300">
+									<dd class="min-w-0 break-words text-ink-muted">
 										{shown(value)}
 									</dd>
 								</div>
@@ -369,17 +366,15 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div
-			class="rounded-xl border border-gray-200 bg-gray-50/60 p-4 dark:border-gray-700 dark:bg-gray-800/40"
-		>
+		<div class="rounded-xl border border-line bg-sunken p-4">
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-				<span class="text-sm font-medium text-gray-700 dark:text-gray-200">
+				<span class="text-sm font-medium text-ink-muted">
 					{request.mode === "url"
 						? m["chat.elicitation.reply_needed"]()
 						: m["chat.elicitation.question"]()}
 				</span>
 				{#if request.source !== "assistant"}
-					<span class="text-xs text-gray-500 dark:text-gray-400">
+					<span class="text-xs text-ink-faint">
 						<Rich
 							parts={m["chat.elicitation.from"].parts({ server: request.server })}
 							tags={{ code }}
@@ -387,13 +382,13 @@
 					</span>
 				{/if}
 				{#if open}
-					<span class="ml-auto text-xs text-gray-400 tabular-nums dark:text-gray-500">
+					<span class="ml-auto text-xs text-ink-faint tabular-nums">
 						{timeLeft}
 					</span>
 				{/if}
 			</div>
 
-			<p class="mt-2 text-sm whitespace-pre-wrap text-gray-600 dark:text-gray-300">
+			<p class="mt-2 text-sm whitespace-pre-wrap text-ink-muted">
 				{request.message}
 			</p>
 
@@ -403,16 +398,16 @@
 						href={request.url}
 						target="_blank"
 						rel="noopener noreferrer nofollow"
-						class="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm text-white hover:bg-gray-700 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white"
+						class="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm text-white hover:bg-hover"
 					>
-						<CarbonLaunch class="size-3.5" />
+						<LucideExternalLink class="size-3.5" />
 						{m["chat.elicitation.open_host"]({ host: linkHost })}
 					</a>
-					<p class="mt-1.5 font-mono text-xs break-all text-gray-400 dark:text-gray-500">
+					<p class="mt-1.5 font-mono text-xs break-all text-ink-faint">
 						{request.url}
 					</p>
 					{#each urlWarnings as warning (warning)}
-						<p class="mt-1.5 text-xs text-amber-700 dark:text-amber-500">{warning}</p>
+						<p class="mt-1.5 text-xs text-warn">{warning}</p>
 					{/each}
 				</div>
 			{:else if fields.length > 0}
@@ -428,7 +423,7 @@
 						{@const id = `elicit-${request.elicitationId}-${field.name}`}
 						<div>
 							{#if field.kind === "boolean"}
-								<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+								<label class="flex items-start gap-2 text-sm text-ink-muted">
 									<input
 										{id}
 										type="checkbox"
@@ -445,15 +440,15 @@
 									this={grouped ? "span" : "label"}
 									id={`${id}-label`}
 									for={grouped ? undefined : id}
-									class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
+									class="mb-1 block text-sm font-medium text-ink-muted"
 								>
 									{field.title ?? field.name}
-									{#if field.required}<span class="text-red-500">*</span>{/if}
+									{#if field.required}<span class="text-danger">*</span>{/if}
 								</svelte:element>
 							{/if}
 
 							{#if field.description}
-								<p class="mb-1 text-xs text-gray-500 dark:text-gray-400">{field.description}</p>
+								<p class="mb-1 text-xs text-ink-faint">{field.description}</p>
 							{/if}
 
 							{#if field.kind === "string"}
@@ -514,7 +509,7 @@
 								<div class="space-y-1" role="group" aria-labelledby={`${id}-label`}>
 									{#each fieldOptions(field) as option (option.value)}
 										{@const picked = isPicked(field.name, option.value)}
-										<label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+										<label class="flex items-center gap-2 text-sm text-ink-muted">
 											<input
 												type="checkbox"
 												value={option.value}
@@ -528,7 +523,7 @@
 									{/each}
 									{#if field.allowOther}
 										{@const picked = isPicked(field.name, OTHER)}
-										<label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+										<label class="flex items-center gap-2 text-sm text-ink-muted">
 											<input
 												type="checkbox"
 												checked={picked}
@@ -540,7 +535,7 @@
 										</label>
 									{/if}
 									{#if field.maxItems !== undefined}
-										<p class="text-xs text-gray-500 dark:text-gray-400">
+										<p class="text-xs text-ink-faint">
 											{field.minItems
 												? m["chat.elicitation.up_to_min"]({
 														max: field.maxItems,
@@ -569,7 +564,7 @@
 			{/if}
 
 			{#if error}
-				<p class="mt-3 text-xs text-red-600 dark:text-red-400">{error}</p>
+				<p class="mt-3 text-xs text-danger">{error}</p>
 			{/if}
 
 			{#if open}
@@ -579,7 +574,7 @@
 							type="submit"
 							form={formId}
 							disabled={submitting}
-							class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white"
+							class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-hover disabled:opacity-50"
 						>
 							{m["chat.elicitation.send"]()}
 						</button>
@@ -588,7 +583,7 @@
 							type="button"
 							onclick={() => send("accept")}
 							disabled={submitting}
-							class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white"
+							class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-hover disabled:opacity-50"
 						>
 							{m["chat.elicitation.done"]()}
 						</button>
@@ -597,7 +592,7 @@
 						type="button"
 						onclick={() => send("decline")}
 						disabled={submitting}
-						class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+						class="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-muted hover:bg-hover disabled:opacity-50"
 					>
 						{m["chat.elicitation.decline"]()}
 					</button>
@@ -606,7 +601,7 @@
 						type="button"
 						onclick={() => send("cancel")}
 						disabled={submitting}
-						class="rounded-lg px-3 py-1.5 text-sm text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-700"
+						class="rounded-lg px-3 py-1.5 text-sm text-ink-faint hover:bg-hover disabled:opacity-50"
 					>
 						{m["chat.elicitation.dismiss"]()}
 					</button>

@@ -92,7 +92,7 @@
 
 <div
 	class={[
-		"grid items-center justify-center gap-8 text-center",
+		"grid items-center justify-center gap-6 text-center",
 		!docked && "my-auto -translate-y-16 md:-translate-y-12",
 	]}
 >
@@ -100,13 +100,13 @@
 	     object, rather than a logo and a sentence competing along a row. The greeting is the
 	     display size (`text-greeting`, semibold); nothing else on the screen is that large. -->
 	<div
-		class="flex max-w-full flex-col items-center justify-center gap-5 text-greeting font-semibold tracking-tight select-none"
+		class="flex max-w-full flex-col items-center justify-center gap-4 text-greeting font-semibold tracking-tight select-none"
 	>
 		<!-- Decorative while the name itself is the text beside it, so a screen
 		     reader does not hear "Cerea logo, Cerea"; labelled once a phrase
 		     replaces the name. -->
 		<Logo
-			classNames="h-12 md:h-16 w-auto flex-none"
+			classNames="h-10 w-auto flex-none"
 			decorative={!phrase || phrase === publicConfig.PUBLIC_APP_NAME}
 		/>
 		<!-- The picked phrase REPLACES the name, in the name's own type: it
@@ -155,12 +155,12 @@
 				<Logo classNames="mr-1 flex-none h-7 w-auto" />
 				{publicConfig.PUBLIC_APP_NAME}
 				<div
-					class="ml-3 flex h-6 items-center rounded-lg border border-gray-100 bg-gray-50 px-2 text-base text-gray-400 dark:border-gray-700/60 dark:bg-gray-800"
+					class="ml-3 flex h-6 items-center rounded-lg border border-line bg-sunken px-2 text-base text-ink-faint"
 				>
 					{publicConfig.PUBLIC_VERSION}
 				</div>
 			</div>
-			<p class="text-base text-gray-600 dark:text-gray-400">
+			<p class="text-base text-ink-muted">
 				{publicConfig.PUBLIC_APP_DESCRIPTION ||
 					"Making the community's best AI chat models available to everyone."}
 			</p>
@@ -176,20 +176,20 @@
 				>
 			</AnnouncementBanner>
 		{/each}
-		<div class="overflow-hidden rounded-xl border dark:border-gray-800">
+		<div class="overflow-hidden rounded-xl border">
 			<div class="flex p-3">
 				<div>
-					<div class="text-sm text-gray-600 dark:text-gray-400">Current Model</div>
+					<div class="text-sm text-ink-muted">Current Model</div>
 					<div class="flex items-center gap-1.5 font-semibold max-sm:text-smd">
 						{#if currentModel.logoUrl}
 							<img
-								class="aspect-square size-4 rounded-sm border bg-white dark:border-gray-700"
+								class="aspect-square size-4 rounded-sm border bg-surface"
 								src={currentModel.logoUrl}
 								alt=""
 							/>
 						{:else}
 							<div
-								class="size-4 rounded-sm border border-transparent bg-gray-300 dark:bg-gray-800"
+								class="size-4 rounded-sm border border-transparent bg-gray-300"
 							></div>
 						{/if}
 						{currentModel.displayName}
@@ -199,7 +199,7 @@
 					type="button"
 					onclick={() => goto(`/resources?tab=models&id=${currentModel.id}`)}
 					aria-label="Settings"
-					class="btn ml-auto flex h-7 w-7 self-start rounded-full bg-gray-100 p-1 text-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-600"
+					class="btn ml-auto flex h-7 w-7 self-start rounded-full bg-sunken p-1 text-xs hover:bg-hover"
 					><IconGear /></button
 				>
 			</div>

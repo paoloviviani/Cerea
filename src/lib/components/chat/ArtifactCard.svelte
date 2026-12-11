@@ -13,7 +13,7 @@
 	import LucideAppWindow from "~icons/lucide/app-window";
 	import LucideWorkflow from "~icons/lucide/workflow";
 	import LucidePresentation from "~icons/lucide/presentation";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	interface Props {
 		op: ArtifactOperation;
@@ -144,17 +144,17 @@
 		class="my-2 flex w-full max-w-md items-center gap-3 rounded-lg border border-line bg-surface py-3 pr-4 pl-3.5 opacity-80 shadow-sm dark:bg-raised"
 	>
 		<div
-			class="flex size-11 flex-none items-center justify-center rounded-xl bg-sunken text-ink-muted"
+			class="flex size-10 flex-none items-center justify-center rounded-md bg-sunken text-ink-muted"
 		>
-			<LucideTriangleAlert class="size-5 text-amber-500" />
+			<LucideTriangleAlert class="size-5 text-warn" />
 		</div>
 		<div class="min-w-0 flex-1">
-			<p class="truncate text-smd font-medium text-ink">{title}</p>
+			<p class="truncate text-sm font-medium text-ink">{title}</p>
 			<p class="truncate text-xs text-ink-faint">{subtitle}</p>
 		</div>
 		<button
 			type="button"
-			class="flex-none text-xs text-blue-600 underline dark:text-blue-400"
+			class="flex-none text-xs text-accent underline"
 			onclick={(e) => {
 				e.stopPropagation();
 				if (version) ctx?.panel.openArtifact(version.identifier, null);
@@ -167,10 +167,8 @@
 	<button
 		type="button"
 		data-exclude-from-copy
-		class="my-3 flex w-full max-w-md items-center gap-4 rounded-card border bg-surface py-3.5 pr-6 pl-3.5 text-left shadow-sm transition-shadow hover:shadow-md has-[+.prose]:mb-4! [.prose+&]:mt-4!
-		{isActive
-			? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30'
-			: 'border-line hover:border-line-strong'}
+		class="my-3 flex w-full max-w-md items-center gap-4 rounded-lg border bg-surface py-3 pr-6 pl-3.5 text-left transition-colors has-[+.prose]:mb-4! [.prose+&]:mt-4!
+		{isActive ? 'border-accent ring-1 ring-blue-300' : 'border-line hover:border-line-strong'}
 		{missing ? 'cursor-default opacity-80' : 'cursor-pointer'} dark:bg-raised"
 		onclick={(e) => {
 			e.stopPropagation();
@@ -180,12 +178,12 @@
 		aria-label={m["chat.artifact.card.open"]({ title })}
 	>
 		<div
-			class="flex size-11 flex-none items-center justify-center rounded-xl bg-sunken text-ink-muted"
+			class="flex size-10 flex-none items-center justify-center rounded-md bg-sunken text-ink-muted"
 		>
 			{#if streaming}
-				<EosIconsLoading class="size-5" />
+				<LucideLoaderCircle class="size-5 animate-spin" />
 			{:else if missing}
-				<LucideTriangleAlert class="size-5 text-amber-500" />
+				<LucideTriangleAlert class="size-5 text-warn" />
 			{:else if version?.type === "html"}
 				<LucideAppWindow class="size-5" />
 			{:else if version?.type === "react"}
@@ -205,7 +203,7 @@
 			{/if}
 		</div>
 		<div class="min-w-0 flex-1">
-			<p class="truncate text-smd font-medium text-ink">
+			<p class="truncate text-sm font-medium text-ink">
 				{title}
 			</p>
 			<p class="truncate text-xs text-ink-faint">

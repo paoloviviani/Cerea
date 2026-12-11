@@ -32,7 +32,7 @@
 	import { consumeAgentUpdates } from "$lib/utils/consumeAgentUpdates";
 	import { lastFailedTurnId } from "$lib/utils/generationState";
 	import ChatMessage from "$lib/components/chat/ChatMessage.svelte";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import LucideUsers from "~icons/lucide/users";
 
 	/** At most one timeline re-sync per second while expanded. */
@@ -75,9 +75,9 @@
 		canceled: m["code.subagent.status.canceled"],
 	};
 	const DOT_TONES: Record<CodeSubagentStatus, string> = {
-		running: "bg-blue-500 animate-pulse",
-		completed: "bg-green-500",
-		failed: "bg-red-500",
+		running: "bg-accent-solid animate-pulse",
+		completed: "bg-ok",
+		failed: "bg-danger",
 		canceled: "bg-gray-400",
 	};
 
@@ -157,12 +157,12 @@
 			: m["code.subagent.expand"]({ title })}
 	>
 		<LucideUsers
-			class="size-3.5 shrink-0 text-gray-400 transition-colors group-hover/header:text-gray-600 dark:text-gray-500 dark:group-hover/header:text-gray-300"
+			class="size-3.5 shrink-0 text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 		/>
 		<span
 			class="min-w-0 shrink truncate text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {open
-				? 'text-gray-600 dark:text-gray-300'
-				: 'text-gray-500 dark:text-gray-400'}"
+				? 'text-ink-muted'
+				: 'text-ink-faint'}"
 			{title}
 		>
 			{title}
@@ -174,28 +174,28 @@
 		>
 		</span>
 		{#if subtitle}
-			<span class="min-w-0 flex-1 truncate text-xs text-gray-400 dark:text-gray-500">
+			<span class="min-w-0 flex-1 truncate text-xs text-ink-faint">
 				{subtitle}
 			</span>
 		{/if}
 		{#if expandable}
-			<CarbonChevronRight
+			<LucideChevronRight
 				class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {open
-					? 'rotate-90 text-gray-600 dark:text-gray-300'
-					: 'text-gray-400'}"
+					? 'rotate-90 text-ink-muted'
+					: 'text-ink-faint'}"
 			/>
 		{/if}
 	</button>
 
 	{#if open}
-		<div class="mt-1.5 ml-4 min-w-0 border-l border-gray-200 pl-3 dark:border-gray-700">
+		<div class="mt-1.5 ml-4 min-w-0 border-l border-line pl-3">
 			{#if working && !transcript}
-				<p class="py-1 text-xs text-gray-400 dark:text-gray-500">{m["code.subagent.loading"]()}</p>
+				<p class="py-1 text-xs text-ink-faint">{m["code.subagent.loading"]()}</p>
 			{:else if failure}
-				<p class="py-1 text-xs text-red-600 dark:text-red-400">{failure}</p>
+				<p class="py-1 text-xs text-danger">{failure}</p>
 			{:else if transcript && transcript.length > 0}
 				<div
-					class="scrollbar-custom flex max-h-80 min-w-0 flex-col gap-3 overflow-y-auto rounded-lg bg-gray-50 p-2 dark:bg-gray-800/40"
+					class="scrollbar-custom flex max-h-80 min-w-0 flex-col gap-3 overflow-y-auto rounded-lg bg-sunken p-2"
 				>
 					{#each transcript as message, i (message.id)}
 						<ChatMessage
@@ -207,7 +207,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="py-1 text-xs text-gray-400 dark:text-gray-500">{m["code.subagent.empty"]()}</p>
+				<p class="py-1 text-xs text-ink-faint">{m["code.subagent.empty"]()}</p>
 			{/if}
 		</div>
 	{/if}

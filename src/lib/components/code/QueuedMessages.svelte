@@ -7,8 +7,8 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconClock from "~icons/carbon/time";
-	import IconClose from "~icons/carbon/close";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideX from "~icons/lucide/x";
 
 	interface Props {
 		queued: Array<{ id: string; text: string; files?: number }>;
@@ -27,20 +27,20 @@
 	>
 		{#each queued as item (item.id)}
 			<li
-				class="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+				class="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-ink-muted"
 				data-testid="queued-message"
 			>
-				<IconClock class="size-3.5 flex-none" aria-hidden="true" />
+				<LucideClock class="size-3.5 flex-none" aria-hidden="true" />
 				<span class="min-w-0 flex-1 truncate" title={item.text}>{item.text}</span>
 				<span class="flex-none text-xs">{m["code.queued.waiting"]()}</span>
 				<button
 					type="button"
-					class="flex-none rounded-full p-1 hover:bg-gray-100 dark:hover:bg-gray-700"
+					class="flex-none rounded-full p-1 hover:bg-hover"
 					aria-label={m["code.queued.cancel"]()}
 					title={m["code.queued.cancel"]()}
 					onclick={() => oncancel(item.id)}
 				>
-					<IconClose class="size-3.5" />
+					<LucideX class="size-3.5" />
 				</button>
 			</li>
 		{/each}

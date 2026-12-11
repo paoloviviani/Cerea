@@ -3,7 +3,7 @@
 	import { modelLabel, settingsModelId } from "$lib/utils/customModelEntries";
 	import type { Message } from "$lib/types/Message";
 	import { onDestroy, tick, untrack } from "svelte";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
 
 	import ArtifactPanel from "./ArtifactPanel.svelte";
 	import PreviewPane from "./PreviewPane.svelte";
@@ -27,7 +27,7 @@
 
 	import ChatInput from "./ChatInput.svelte";
 	import AskQuestion from "./AskQuestion.svelte";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import { firstQuestionFor } from "$lib/stores/pendingQuestion";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
 	import VoiceRecorder from "./VoiceRecorder.svelte";
@@ -449,10 +449,12 @@
 			) ?? -1) !== -1
 	);
 
-	// The starter pills sit above the composer of an empty chat (an administrator's switch,
-	// off by default) and go once the conversation starts.
+	const narrowViewport = new MediaQuery("(max-width: 639px)");
+	// The starter chips sit above the composer of an empty chat on a desktop (an administrator's
+	// switch, off by default; never on a phone) and go once the conversation starts.
 	const showStarters = $derived(
 		(page.data as { starterSuggestionsEnabled?: boolean }).starterSuggestionsEnabled === true &&
+			!narrowViewport.current &&
 			messages.length === 0 &&
 			!pending &&
 			!loading &&
@@ -727,7 +729,7 @@
 	// and up they render inline instead, right after the toolbar row's pill
 	// group, since that pin only ever lined up with the row by coincidence
 	// (brief item 2 — see the composer markup below for the long version).
-	const narrowViewport = new MediaQuery("(max-width: 639px)");
+
 	// Composer content queued from outside (e.g. an annotated artifact
 	// screenshot plus its notes), consumed and cleared on arrival: files use
 	// the same accept rules as paste, text appends to the editable draft
@@ -871,7 +873,7 @@
 								aria-label={m["chat.project.back_label"]({ name: projectName ?? "" })}
 								class="pointer-events-auto flex w-fit max-w-[40%] shrink-0 items-center gap-1 text-xs text-ink-muted no-underline hover:text-ink"
 							>
-								<IconArrowLeft class="size-3 shrink-0" />
+								<LucideArrowLeft class="size-3 shrink-0" />
 								<span class="truncate">{projectName}</span>
 							</a>
 						{/if}
@@ -923,7 +925,7 @@
 					<div
 						role="status"
 						data-testid="model-retired"
-						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300"
+						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-sunken px-3 py-2 text-sm text-ink-muted"
 					>
 						<span class="min-w-0 flex-1"
 							>{m["chat.window.model_retired"]({ model: modelLabel(currentModel) })}</span
@@ -940,11 +942,11 @@
 						</button>
 						<button
 							type="button"
-							class="btn shrink-0 rounded-lg px-2 py-1 text-sm text-gray-500"
+							class="btn shrink-0 rounded-lg px-2 py-1 text-sm text-ink-faint"
 							aria-label={m["chat.window.model_retired_dismiss"]()}
 							onclick={dismissRetired}
 						>
-							<CarbonClose />
+							<LucideX />
 						</button>
 					</div>
 				{/if}
@@ -952,7 +954,7 @@
 					<div
 						role="alert"
 						data-testid="model-gone"
-						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-danger/30 bg-danger-subtle px-3 py-2 text-sm text-danger"
 					>
 						<span class="min-w-0 flex-1">{modelGoneMessage}</span>
 						<button
@@ -1063,7 +1065,7 @@
 														<img
 															src={currentModel.logoUrl}
 															alt=""
-															class="size-3 flex-none rounded-sm border bg-white dark:border-gray-700"
+															class="size-3 flex-none rounded-sm border bg-surface"
 														/>
 													{/if}
 													<span class="truncate">{modelLabel(currentModel)}</span>

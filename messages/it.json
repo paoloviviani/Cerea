@@ -1698,7 +1698,7 @@
 	"chat.inline_image.loading": "Caricamento dell'anteprima…",
 	"chat.inline_image.unavailable": "l'anteprima non è disponibile; il download funziona comunque",
 	"admin.starters.title": "Suggerimenti iniziali",
-	"admin.starters.label": "Suggerimenti iniziali nelle nuove chat",
+	"admin.starters.label": "Mostra i suggerimenti iniziali nella schermata di nuova chat",
 	"admin.starters.saved": "Salvato.",
 	"chat.intro.gloss.how_is_it": "Come va?",
 	"chat.intro.gloss.all_good": "Tutto bene",

@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onDestroy, onMount } from "svelte";
-	import CarbonChevronLeft from "~icons/carbon/chevron-left";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonDocumentPdf from "~icons/carbon/document-pdf";
-	import CarbonPresentationFile from "~icons/carbon/presentation-file";
-	import CarbonMaximize from "~icons/carbon/maximize";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideChevronLeft from "~icons/lucide/chevron-left";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucidePresentation from "~icons/lucide/presentation";
+	import LucideMaximize2 from "~icons/lucide/maximize-2";
+	import LucideX from "~icons/lucide/x";
 	import LucideStickyNote from "~icons/lucide/sticky-note";
-	import EosIconsLoading from "~icons/eos-icons/loading";
-	import CarbonChevronDown from "~icons/carbon/chevron-down";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
 	import ExternalLinkModal from "../ExternalLinkModal.svelte";
 	import { base } from "$app/paths";
 	import { PREVIEW_ALLOW, PREVIEW_SANDBOX } from "$lib/utils/previewSrcdoc";
@@ -375,7 +375,7 @@
 	}
 
 	const btn =
-		"btn flex size-8 items-center justify-center rounded-md text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-gray-300 dark:hover:bg-gray-800";
+		"btn flex size-8 items-center justify-center rounded-md text-sm text-ink-muted hover:bg-hover disabled:opacity-40";
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -385,14 +385,14 @@
 	data-testid="slides-view"
 	data-presenting={presenting ? "true" : "false"}
 >
-	<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
+	<div class="relative min-h-0 flex-1 bg-surface">
 		{#if srcdoc}
 			<iframe
 				bind:this={iframeEl}
 				title={m["chat.slides.label"]()}
 				class={presenting && !fullscreenNative
 					? "fixed inset-0 z-50 h-full w-full bg-black"
-					: `h-full w-full bg-white dark:bg-gray-900 ${resizing ? "pointer-events-none" : ""}`}
+					: `h-full w-full bg-surface ${resizing ? "pointer-events-none" : ""}`}
 				sandbox={PREVIEW_SANDBOX}
 				allow={PREVIEW_ALLOW}
 				allowfullscreen
@@ -407,7 +407,7 @@
 					aria-label={m["chat.slides.exit"]()}
 					onclick={exitPresenting}
 				>
-					<CarbonClose />
+					<LucideX />
 				</button>
 			{/if}
 		{/if}
@@ -415,7 +415,7 @@
 
 	{#if pptxCustom}
 		<div
-			class="flex-none border-t border-gray-200 bg-white px-3 py-2 text-xs text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200"
+			class="flex-none border-t border-line bg-surface px-3 py-2 text-xs text-ink-muted"
 			role="status"
 			data-testid="slides-pptx-custom"
 		>
@@ -427,17 +427,17 @@
 							slides: pptxCustom.join(", "),
 						})}
 			</p>
-			<p class="mt-0.5 text-gray-500 dark:text-gray-400">{m["chat.slides.pptx_custom_detail"]()}</p>
+			<p class="mt-0.5 text-ink-faint">{m["chat.slides.pptx_custom_detail"]()}</p>
 			<div class="mt-1.5 flex gap-2">
 				<button
 					type="button"
-					class="rounded-md bg-gray-900 px-2.5 py-1 text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300"
+					class="rounded-md bg-gray-900 px-2.5 py-1 text-white hover:bg-hover"
 					data-testid="slides-pptx-custom-go"
 					onclick={() => downloadPptx(true)}>{m["chat.slides.pptx_custom_go"]()}</button
 				>
 				<button
 					type="button"
-					class="rounded-md px-2.5 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+					class="rounded-md px-2.5 py-1 text-ink-muted hover:bg-hover"
 					data-testid="slides-pptx-custom-cancel"
 					onclick={() => (pptxCustom = null)}>{m["chat.slides.pptx_custom_cancel"]()}</button
 				>
@@ -446,9 +446,9 @@
 	{/if}
 	{#if pptxNote}
 		<p
-			class="flex-none border-t border-gray-200 bg-white px-3 py-1 text-xs {pptxNote === 'failed'
-				? 'text-red-600 dark:text-red-400'
-				: 'text-gray-600 dark:text-gray-300'}"
+			class="flex-none border-t border-line bg-surface px-3 py-1 text-xs {pptxNote === 'failed'
+				? 'text-danger'
+				: 'text-ink-muted'}"
 			role={pptxNote === "failed" ? "alert" : "status"}
 			data-testid="slides-pptx-note"
 		>
@@ -458,10 +458,7 @@
 		</p>
 	{/if}
 	{#if pdfFailed}
-		<p
-			class="flex-none border-t border-gray-200 bg-white px-3 py-1 text-xs text-red-600 dark:border-gray-800 dark:bg-gray-900 dark:text-red-400"
-			role="alert"
-		>
+		<p class="flex-none border-t border-line bg-surface px-3 py-1 text-xs text-danger" role="alert">
 			{pdfFailed === "large"
 				? m["chat.slides.pdf_too_large"]()
 				: pdfFailed === "server"
@@ -470,7 +467,7 @@
 		</p>
 	{/if}
 	<div
-		class="flex flex-none items-center gap-1 border-t border-gray-200 bg-white px-2 py-1 dark:border-gray-800 dark:bg-gray-900"
+		class="flex flex-none items-center gap-1 border-t border-line bg-surface px-2 py-1"
 		data-testid="slides-bar"
 	>
 		<button
@@ -481,10 +478,10 @@
 			disabled={total === 0}
 			onclick={() => send("prev")}
 		>
-			<CarbonChevronLeft />
+			<LucideChevronLeft />
 		</button>
 		<span
-			class="min-w-14 text-center font-mono text-xs text-gray-600 tabular-nums dark:text-gray-300"
+			class="min-w-14 text-center font-mono text-xs text-ink-muted tabular-nums"
 			aria-live="polite"
 			data-testid="slides-counter"
 		>
@@ -498,12 +495,12 @@
 			disabled={total === 0}
 			onclick={() => send("next")}
 		>
-			<CarbonChevronRight />
+			<LucideChevronRight />
 		</button>
 		<span class="flex-1"></span>
 		<button
 			type="button"
-			class="{btn} {notesOpen ? 'bg-gray-100 dark:bg-gray-800' : ''}"
+			class="{btn} {notesOpen ? 'bg-sunken ' : ''}"
 			title={m["chat.slides.notes"]()}
 			aria-label={m["chat.slides.notes"]()}
 			aria-pressed={notesOpen}
@@ -525,7 +522,9 @@
 				disabled={!!pdfProgress || serverBusy || total === 0 || serverPdf === null}
 				onclick={pdfDefault}
 			>
-				{#if pdfProgress || serverBusy}<EosIconsLoading />{:else}<CarbonDocumentPdf />{/if}
+				{#if pdfProgress || serverBusy}<LucideLoaderCircle
+						class="animate-spin"
+					/>{:else}<LucideFileText />{/if}
 			</button>
 			<button
 				type="button"
@@ -537,19 +536,19 @@
 				disabled={!!pdfProgress || serverBusy || total === 0}
 				onclick={() => (pdfMenuOpen = !pdfMenuOpen)}
 			>
-				<CarbonChevronDown class="text-xs" />
+				<LucideChevronDown class="text-xs" />
 			</button>
 			{#if pdfMenuOpen}
 				<div
 					role="menu"
-					class="absolute right-0 bottom-full z-20 mb-1 flex w-60 flex-col rounded-lg border border-gray-200 bg-white p-1 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-800"
+					class="absolute right-0 bottom-full z-20 mb-1 flex w-60 flex-col rounded-lg border border-line bg-surface p-1 text-sm shadow-lg"
 					data-testid="slides-pdf-menu"
 				>
 					{#if serverPdf}
 						<button
 							type="button"
 							role="menuitem"
-							class="rounded-md px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+							class="rounded-md px-3 py-2 text-left hover:bg-hover"
 							onclick={downloadServerPdf}
 						>
 							{m["chat.slides.pdf_server"]()}
@@ -558,7 +557,7 @@
 					<button
 						type="button"
 						role="menuitem"
-						class="rounded-md px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+						class="rounded-md px-3 py-2 text-left hover:bg-hover"
 						onclick={() => printTab(false)}
 					>
 						{m["chat.slides.pdf_print"]()}
@@ -566,7 +565,7 @@
 					<button
 						type="button"
 						role="menuitem"
-						class="rounded-md px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+						class="rounded-md px-3 py-2 text-left hover:bg-hover"
 						onclick={() => printTab(true)}
 					>
 						{m["chat.slides.pdf_print_notes"]()}
@@ -574,11 +573,11 @@
 					<button
 						type="button"
 						role="menuitem"
-						class="rounded-md px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+						class="rounded-md px-3 py-2 text-left hover:bg-hover"
 						onclick={downloadImagePdf}
 					>
 						{m["chat.slides.pdf_images"]()}
-						<span class="block text-xs text-gray-500 dark:text-gray-400">
+						<span class="block text-xs text-ink-faint">
 							{m["chat.slides.pdf_images_note"]()}
 						</span>
 					</button>
@@ -595,7 +594,7 @@
 				disabled={pptxBusy || total === 0}
 				onclick={() => downloadPptx()}
 			>
-				{#if pptxBusy}<EosIconsLoading />{:else}<CarbonPresentationFile />{/if}
+				{#if pptxBusy}<LucideLoaderCircle class="animate-spin" />{:else}<LucidePresentation />{/if}
 			</button>
 		{/if}
 		{#if pdfProgress || serverBusy}
@@ -606,7 +605,7 @@
 				aria-label={m["chat.slides.pdf_cancel"]()}
 				onclick={cancelPdf}
 			>
-				<CarbonClose />
+				<LucideX />
 			</button>
 		{/if}
 		<button
@@ -617,7 +616,7 @@
 			disabled={total === 0}
 			onclick={present}
 		>
-			<CarbonMaximize />
+			<LucideMaximize2 />
 		</button>
 	</div>
 </div>

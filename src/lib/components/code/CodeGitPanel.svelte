@@ -11,11 +11,11 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onMount, untrack } from "svelte";
-	import IconBranch from "~icons/carbon/branch";
-	import IconAdd from "~icons/carbon/add";
-	import IconSubtract from "~icons/carbon/subtract";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
-	import IconRenew from "~icons/carbon/renew";
+	import LucideGitBranch from "~icons/lucide/git-branch";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideMinus from "~icons/lucide/minus";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import CodeMergeView from "./CodeMergeView.svelte";
 	import {
 		gitBranches,
@@ -191,35 +191,32 @@
 	});
 
 	const BUTTON =
-		"rounded-md border border-gray-200 px-2 py-0.5 text-xs hover:bg-gray-50 disabled:opacity-50 max-sm:min-h-9 dark:border-gray-600 dark:hover:bg-gray-700";
+		"rounded-md border border-line px-2 py-0.5 text-xs hover:bg-hover disabled:opacity-50 max-sm:min-h-9";
 	const ROW_BUTTON =
-		"flex size-6 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 disabled:opacity-40 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700";
+		"flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover disabled:opacity-40 max-sm:size-9";
 </script>
 
 <div class="flex h-full min-h-0 flex-col text-xs" data-testid="git-panel">
 	{#if !capable}
-		<p class="p-4 text-sm text-gray-500" data-testid="git-update">
+		<p class="p-4 text-sm text-ink-faint" data-testid="git-update">
 			{m["code.git.update_galopin"]()}
 		</p>
 	{:else if diff}
-		<div
-			class="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-1.5 dark:border-gray-700"
-		>
+		<div class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
 			<button
 				type="button"
-				class="flex items-center gap-1 text-gray-600 hover:text-gray-900 max-sm:min-h-9 dark:text-gray-300 dark:hover:text-white"
+				class="flex items-center gap-1 text-ink-muted hover:text-ink max-sm:min-h-9"
 				data-testid="git-diff-back"
 				onclick={() => {
 					diff = null;
 					diffResult = null;
 				}}
 			>
-				<IconArrowLeft class="size-3.5" />
+				<LucideArrowLeft class="size-3.5" />
 				{m["code.git.back"]()}
 			</button>
-			<span
-				class="min-w-0 flex-1 truncate font-mono text-gray-600 dark:text-gray-300"
-				title={diff.path}>{diff.path}</span
+			<span class="min-w-0 flex-1 truncate font-mono text-ink-muted" title={diff.path}
+				>{diff.path}</span
 			>
 			{#if onopenfile}
 				<button type="button" class={BUTTON} onclick={() => diff && onopenfile?.(diff.path)}
@@ -229,11 +226,11 @@
 		</div>
 		<div class="min-h-0 flex-1 overflow-auto" data-testid="git-diff">
 			{#if diffLoading && !diffResult}
-				<p class="p-4 text-gray-400">{m["code.git.loading_diff"]()}</p>
+				<p class="p-4 text-ink-faint">{m["code.git.loading_diff"]()}</p>
 			{:else if diffError}
-				<p class="p-4 text-red-600 dark:text-red-400" role="alert">{diffError}</p>
+				<p class="p-4 text-danger" role="alert">{diffError}</p>
 			{:else if diffResult?.binary}
-				<p class="p-4 text-gray-500">{m["code.git.binary"]()}</p>
+				<p class="p-4 text-ink-faint">{m["code.git.binary"]()}</p>
 			{:else if diffResult}
 				<CodeMergeView
 					original={diffResult.base}
@@ -249,13 +246,11 @@
 			{/if}
 		</div>
 	{:else}
-		<div
-			class="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-3 py-1.5 dark:border-gray-700"
-		>
-			<IconBranch class="size-3.5 shrink-0 text-gray-500" />
+		<div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
+			<LucideGitBranch class="size-3.5 shrink-0 text-ink-faint" />
 			{#if branches}
 				<select
-					class="max-w-full min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-1.5 py-1 text-xs max-sm:min-h-9 max-sm:text-base dark:border-gray-600"
+					class="max-w-full min-w-0 flex-1 rounded-md border border-line bg-transparent px-1.5 py-1 text-xs max-sm:min-h-9 max-sm:text-base"
 					aria-label={m["code.git.branch_label"]()}
 					data-testid="git-branch"
 					value={branches.current}
@@ -280,7 +275,7 @@
 					>
 				{/if}
 			{:else}
-				<span class="flex-1 text-gray-500">{loading ? m["code.git.loading"]() : ""}</span>
+				<span class="flex-1 text-ink-faint">{loading ? m["code.git.loading"]() : ""}</span>
 			{/if}
 			<button
 				type="button"
@@ -289,19 +284,19 @@
 				aria-label={m["code.files.refresh_label"]()}
 				onclick={load}
 			>
-				<IconRenew class="size-3.5 {loading ? 'animate-spin' : ''}" />
+				<LucideRefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
 			</button>
 		</div>
 		{#if newBranch !== null && writable}
 			<form
-				class="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-1.5 dark:border-gray-700"
+				class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5"
 				onsubmit={(e) => {
 					e.preventDefault();
 					void createBranch();
 				}}
 			>
 				<input
-					class="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1 max-sm:min-h-9 max-sm:text-base dark:border-gray-600"
+					class="min-w-0 flex-1 rounded-md border border-line bg-transparent px-2 py-1 max-sm:min-h-9 max-sm:text-base"
 					placeholder={m["code.git.branch_name"]()}
 					aria-label={m["code.git.branch_name"]()}
 					data-testid="git-branch-name"
@@ -317,31 +312,26 @@
 		{/if}
 
 		{#if problem}
-			<p class="p-4 text-sm text-gray-500" data-testid="git-problem">{problem}</p>
+			<p class="p-4 text-sm text-ink-faint" data-testid="git-problem">{problem}</p>
 		{:else if status}
 			<div class="min-h-0 flex-1 overflow-auto">
 				{#if !writable && blockedNote}
-					<p
-						class="border-b border-gray-200 px-3 py-2 text-gray-500 dark:border-gray-700"
-						data-testid="git-read-only"
-					>
+					<p class="border-b border-line px-3 py-2 text-ink-faint" data-testid="git-read-only">
 						{blockedNote}
 					</p>
 				{/if}
 				{#if status.entries.length === 0}
-					<p class="p-4 text-sm text-gray-500" data-testid="git-clean">{m["code.git.clean"]()}</p>
+					<p class="p-4 text-sm text-ink-faint" data-testid="git-clean">{m["code.git.clean"]()}</p>
 				{/if}
 				{#each [{ id: "staged", title: m["code.git.staged"](), rows: groups.staged }, { id: "changes", title: m["code.git.changes"](), rows: groups.changes }] as group (group.id)}
 					{#if group.rows.length > 0}
 						<section data-testid="git-{group.id}">
-							<div
-								class="flex items-center gap-2 bg-gray-50 px-3 py-1 font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-							>
+							<div class="flex items-center gap-2 bg-sunken px-3 py-1 font-medium text-ink-muted">
 								<span class="flex-1">{group.title} ({group.rows.length})</span>
 								{#if writable}
 									<button
 										type="button"
-										class="text-gray-500 hover:underline disabled:opacity-50 max-sm:min-h-9"
+										class="text-ink-faint hover:underline disabled:opacity-50 max-sm:min-h-9"
 										data-testid="git-{group.id}-all"
 										disabled={busy}
 										onclick={() =>
@@ -357,17 +347,17 @@
 							<ul>
 								{#each group.rows as row (row.path)}
 									<li
-										class="flex items-center gap-1 border-b border-gray-100 px-3 dark:border-gray-800"
+										class="flex items-center gap-1 border-b border-line px-3"
 										data-testid="git-file"
 										data-path={row.path}
 										data-state={group.id}
 									>
 										<span
 											class="w-4 shrink-0 text-center font-mono font-medium {row.letter === 'D'
-												? 'text-red-600 dark:text-red-400'
+												? 'text-danger'
 												: row.letter === 'M'
-													? 'text-amber-600 dark:text-amber-400'
-													: 'text-green-700 dark:text-green-400'}"
+													? 'text-warn'
+													: 'text-ok'}"
 											title={gitLetter(row.letter)}>{row.letter}</span
 										>
 										<button
@@ -391,9 +381,9 @@
 												onclick={() =>
 													group.id === "staged" ? unstage([row.path]) : stage([row.path])}
 											>
-												{#if group.id === "staged"}<IconSubtract class="size-3.5" />{:else}<IconAdd
+												{#if group.id === "staged"}<LucideMinus
 														class="size-3.5"
-													/>{/if}
+													/>{:else}<LucidePlus class="size-3.5" />{/if}
 											</button>
 										{/if}
 									</li>
@@ -403,19 +393,19 @@
 					{/if}
 				{/each}
 				{#if status.truncated}
-					<p class="px-3 py-2 text-gray-500">{m["code.git.truncated"]()}</p>
+					<p class="px-3 py-2 text-ink-faint">{m["code.git.truncated"]()}</p>
 				{/if}
 			</div>
 			{#if writable}
 				<form
-					class="flex shrink-0 flex-col gap-2 border-t border-gray-200 p-3 dark:border-gray-700"
+					class="flex shrink-0 flex-col gap-2 border-t border-line p-3"
 					onsubmit={(e) => {
 						e.preventDefault();
 						void commit();
 					}}
 				>
 					<textarea
-						class="min-h-16 w-full resize-y rounded-md border border-gray-200 bg-transparent px-2 py-1.5 max-sm:text-base dark:border-gray-600"
+						class="min-h-16 w-full resize-y rounded-md border border-line bg-transparent px-2 py-1.5 max-sm:text-base"
 						rows="2"
 						placeholder={m["code.git.message_placeholder"]()}
 						aria-label={m["code.git.message_label"]()}
@@ -424,19 +414,17 @@
 					></textarea>
 					{#if hookOutput}
 						<div data-testid="git-hook-output">
-							<p class="mb-1 text-gray-500">
+							<p class="mb-1 text-ink-faint">
 								{actionError ? m["code.git.hook_output_failed"]() : m["code.git.hook_output"]()}
 							</p>
 							<pre
-								class="max-h-48 overflow-auto rounded-md border border-gray-200 bg-gray-50 p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap dark:border-gray-600 dark:bg-gray-800">{hookOutput}</pre>
+								class="max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap">{hookOutput}</pre>
 						</div>
 					{/if}
 					<div class="flex items-center gap-2">
-						<span class="min-w-0 flex-1 text-gray-500">
+						<span class="min-w-0 flex-1 text-ink-faint">
 							{#if actionError}
-								<span class="text-red-600 dark:text-red-400" role="alert" data-testid="git-error"
-									>{actionError}</span
-								>
+								<span class="text-danger" role="alert" data-testid="git-error">{actionError}</span>
 							{:else if notice}
 								<span data-testid="git-notice">{notice}</span>
 							{:else if groups.staged.length === 0}
@@ -453,12 +441,12 @@
 					</div>
 				</form>
 			{:else if actionError}
-				<p class="px-3 py-2 text-red-600 dark:text-red-400" role="alert" data-testid="git-error">
+				<p class="px-3 py-2 text-danger" role="alert" data-testid="git-error">
 					{actionError}
 				</p>
 			{/if}
 		{:else if loading}
-			<p class="p-4 text-gray-400">{m["code.git.loading"]()}</p>
+			<p class="p-4 text-ink-faint">{m["code.git.loading"]()}</p>
 		{/if}
 	{/if}
 </div>

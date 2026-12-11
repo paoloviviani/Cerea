@@ -103,7 +103,7 @@
 {#if outdated && !running}
 	<div
 		class="mb-1.5 ml-7 rounded-lg border p-2 text-xs text-ink-muted {required
-			? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+			? 'border-warn/30 bg-warn-subtle'
 			: 'border-line bg-sunken'}"
 		data-testid="device-upgrade"
 		data-severity={required ? "required" : "available"}

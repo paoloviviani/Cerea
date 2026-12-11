@@ -2,7 +2,7 @@
 	import { m } from "$lib/paraglide/messages";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
 	import BlockWrapper from "./BlockWrapper.svelte";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		content: string;
@@ -35,16 +35,16 @@
 	>
 		<span
 			class="text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'text-gray-600 dark:text-gray-300'
-				: 'text-gray-500 dark:text-gray-400'}"
+				? 'text-ink-muted'
+				: 'text-ink-faint'}"
 			class:thinking-shimmer={loading}
 		>
 			{m["chat.reasoning.thinking"]()}
 		</span>
-		<CarbonChevronRight
+		<LucideChevronRight
 			class="size-3.5 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'rotate-90 text-gray-600 dark:text-gray-300'
-				: 'text-gray-400'}"
+				? 'rotate-90 text-ink-muted'
+				: 'text-ink-faint'}"
 		/>
 	</button>
 
@@ -63,14 +63,14 @@
 			>
 				<div
 					bind:clientHeight={contentHeight}
-					class="prose prose-sm max-w-none text-sm leading-relaxed text-gray-500 *:first:mt-0 *:last:mb-0 dark:text-gray-400 dark:prose-invert"
+					class="prose prose-sm max-w-none text-sm leading-relaxed text-ink-faint *:first:mt-0 *:last:mb-0 dark:prose-invert"
 				>
 					<MarkdownRenderer {content} {loading} />
 				</div>
 			</div>
 		{:else}
 			<div
-				class="prose prose-sm mt-2 max-w-none text-sm leading-relaxed text-gray-500 dark:text-gray-400 dark:prose-invert"
+				class="prose prose-sm mt-2 max-w-none text-sm leading-relaxed text-ink-faint dark:prose-invert"
 			>
 				<MarkdownRenderer {content} {loading} />
 			</div>

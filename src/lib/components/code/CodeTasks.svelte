@@ -8,7 +8,7 @@
 	import type { MessagePlanUpdate } from "$lib/types/MessageUpdate";
 	import { TASKS_COMPLETED_FOLD_ABOVE, planProgress } from "$lib/utils/codeTasks";
 	import PlanSteps from "$lib/components/chat/PlanSteps.svelte";
-	import IconChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		plan: MessagePlanUpdate | null;
@@ -43,7 +43,7 @@
 		{/if}
 		{#if progress.total > 0}
 			<div
-				class="mt-2 h-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700"
+				class="mt-2 h-1 overflow-hidden rounded-full bg-sunken"
 				role="progressbar"
 				aria-label={m["code.tasks.progress_label"]()}
 				aria-valuemin={0}
@@ -51,7 +51,7 @@
 				aria-valuenow={progress.done}
 			>
 				<div
-					class="h-full rounded-full bg-green-600 transition-[width] dark:bg-green-500"
+					class="h-full rounded-full bg-ok transition-[width]"
 					style:width="{(progress.done / progress.total) * 100}%"
 				></div>
 			</div>
@@ -75,7 +75,7 @@
 						aria-expanded={completedOpen}
 						onclick={() => (completedOpenChoice = !completedOpen)}
 					>
-						<IconChevronRight
+						<LucideChevronRight
 							class="size-3 transition-transform {completedOpen ? 'rotate-90' : ''}"
 						/>
 						{m["code.tasks.completed"]({ count: completed.length })}

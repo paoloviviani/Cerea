@@ -25,11 +25,11 @@
 	import { codeReauth } from "$lib/stores/codeReauth.svelte";
 	import { codeTreeCache, isCodeTreeFresh, loadDeviceTree } from "$lib/stores/codeTreeCache.svelte";
 	import type { MessageAgentSessionUpdate } from "$lib/types/MessageUpdate";
-	import IconCode from "~icons/carbon/code";
-	import IconHelp from "~icons/carbon/help";
-	import IconRenew from "~icons/carbon/renew";
-	import IconWarning from "~icons/carbon/warning";
-	import IconLaunch from "~icons/carbon/launch";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideCircleHelp from "~icons/lucide/circle-help";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideExternalLink from "~icons/lucide/external-link";
 
 	interface Props {
 		update: MessageAgentSessionUpdate;
@@ -133,7 +133,7 @@
 >
 	<div class="flex min-w-0 flex-wrap items-start gap-x-2.5 gap-y-2">
 		<div class="flex min-w-0 flex-1 basis-52 items-start gap-2.5">
-			<IconCode class="mt-0.5 size-4 shrink-0 text-ink-faint" aria-hidden="true" />
+			<LucideCodeXml class="mt-0.5 size-4 shrink-0 text-ink-faint" aria-hidden="true" />
 			<div class="min-w-0 flex-1">
 				<p class="line-clamp-2 text-sm font-semibold break-words text-ink" {title}>
 					{title}
@@ -150,11 +150,11 @@
 				data-testid="agent-session-state"
 			>
 				{#if state === "working"}
-					<IconRenew class="size-3.5 animate-spin" aria-hidden="true" />
+					<LucideRefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
 				{:else if state === "needs-you"}
-					<IconHelp class="size-3.5" aria-hidden="true" />
+					<LucideCircleHelp class="size-3.5" aria-hidden="true" />
 				{:else if state === "error"}
-					<IconWarning class="size-3.5" aria-hidden="true" />
+					<LucideTriangleAlert class="size-3.5" aria-hidden="true" />
 				{:else}
 					<span
 						class="size-1.5 rounded-full {state === 'idle' ? 'bg-ok' : 'bg-ink-faint'} ml-0.5"
@@ -183,7 +183,7 @@
 				class={s.CARD_ACTION + " w-fit"}
 				aria-label={m["chat.agent_session.open_label"]({ title })}
 			>
-				<IconLaunch class="size-3.5" aria-hidden="true" />
+				<LucideExternalLink class="size-3.5" aria-hidden="true" />
 				{m["chat.agent_session.open"]()}
 			</a>
 		</div>

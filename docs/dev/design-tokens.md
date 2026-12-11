@@ -7,14 +7,14 @@ change to it is **additive** and followed by a copy over there. Cerea's own `mai
 
 ## What the refresh added
 
-| Token                                  | Utility                   | Use                                                                                                                                                            |
-| -------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--text-greeting` (fluid 1.75-2.5rem)  | `text-greeting`           | The greeting on a new chat, and any empty state that speaks first. Always `font-semibold`. Nothing else is this big.                                           |
-| `--weight-semibold` (600)              | `font-semibold`           | Display and emphasis.                                                                                                                                          |
-| `--radius-card` (24px)                 | `rounded-card`            | The composer and any card that is the one thing a screen is about. Menus, cards in a list and panes stay `rounded-lg` (16px) or `rounded-md`.                  |
-| `--colour-hover`, `--colour-selected`  | `bg-hover`, `bg-selected` | Neutral, translucent fills for a hovered and a selected row (sidebar, menus, ghost buttons). Colour is for actions and states, not for "this row is selected". |
-| `--shadow-sm`, `--shadow-md` (retuned) | `shadow-sm`, `shadow-md`  | Two elevations only: `sm` lifts what a screen is about (composer, a card); `md` floats what is above the screen (menu, popover, dialog).                       |
-| `--icon-stroke` (1.75)                 | none                      | Applied in `main.css` to every Lucide glyph. A component never picks a stroke width.                                                                           |
+| Token                                                              | Utility                   | Use                                                                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--text-greeting` (fluid 1.75-2.5rem, one step above the headings) | `text-greeting`           | The greeting on a new chat, and any empty state that speaks first. Always `font-semibold`. Nothing else is this big.                                           |
+| `--weight-semibold` (600)                                          | `font-semibold`           | Display and emphasis.                                                                                                                                          |
+| `--radius-card` (24px)                                             | `rounded-card`            | The composer and any card that is the one thing a screen is about. Menus, cards in a list and panes stay `rounded-lg` (16px) or `rounded-md`.                  |
+| `--colour-hover`, `--colour-selected`                              | `bg-hover`, `bg-selected` | Neutral, translucent fills for a hovered and a selected row (sidebar, menus, ghost buttons). Colour is for actions and states, not for "this row is selected". |
+| `--shadow-sm`, `--shadow-md` (retuned)                             | `shadow-sm`, `shadow-md`  | Two elevations only: `sm` lifts what a screen is about (composer, a card); `md` floats what is above the screen (menu, popover, dialog).                       |
+| `--icon-stroke` (1.75)                                             | none                      | Applied in `main.css` to every Lucide glyph. A component never picks a stroke width.                                                                           |
 
 ## Scales to use
 
@@ -45,3 +45,18 @@ chips, never `text-sm` as a size.
 
 Copy `src/styles/tokens.css` to `Pystino/packages/ui/src/tokens.css`. Nothing in the console reads the new
 tokens yet, so the copy changes no console pixels except the two retuned shadows.
+
+## No raw greys in components
+
+`src/lib/components/rawGreys.spec.ts` fails on any `gray-N`/`slate-N`/`zinc-N`/`neutral-N` utility in a
+component that is not listed in `rawGreys.allowlist.json`, and on any listed one whose count went up.
+The list only shrinks: when you migrate a file, lower its number (the test tells you) or delete the line.
+The Agents panel (`components/code/`) and the chat were migrated in the refresh; settings, admin and the
+dialogs are on the list.
+
+## Segmented controls and notices
+
+`overlay/styles.ts`: `SEGMENTS`/`SEGMENT`/`SEGMENT_ON` (the sidebar tabs, the agent panel switch, the
+permission mode: a `bg-hover` track, the selected segment `bg-surface shadow-sm`; blue is never the
+selection), `NOTICE` (neutral notice, the only recipe for "read this"), `NEEDS_YOU` (a left rail in `warn`
+for the one thing that needs the user: approval cards, the inbox). Status dots use `bg-ok/warn/danger`.

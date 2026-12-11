@@ -18,10 +18,10 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount } from "svelte";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconUsers from "~icons/carbon/user-multiple";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconAdd from "~icons/carbon/add";
-	import IconTrash from "~icons/carbon/trash-can";
+	import LucideUsers from "~icons/lucide/users";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 	import {
 		getDelegateProfiles,
 		listProviderModels,
@@ -162,7 +162,7 @@
 	<div class="p-6">
 		<div class="mb-4 flex items-center gap-3">
 			<div class={s.STRIP_TILE}>
-				<IconUsers class="size-5 text-blue-600" />
+				<LucideUsers class="size-5 text-accent" />
 			</div>
 			<div class="min-w-0">
 				<h2 id="machine-profiles-title" class={s.TITLE}>{m["code.profiles.title"]()}</h2>
@@ -183,7 +183,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{saved ? m["code.profiles.saved_heading"]() : m["code.profiles.not_saved_heading"]()}
 				</p>
 				<p class="mt-1">{failure}</p>
@@ -265,7 +265,7 @@
 								disabled={!editable}
 								onclick={() => remove(row.key)}
 							>
-								<IconTrash class="size-4" />
+								<LucideTrash2 class="size-4" />
 							</button>
 						</li>
 					{/each}
@@ -299,7 +299,7 @@
 					disabled={!editable || rows.length >= MAX_DELEGATE_PROFILES || models.length === 0}
 					onclick={add}
 				>
-					<IconAdd class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["code.profiles.add"]()}
 				</button>
 				<div class="flex gap-2">

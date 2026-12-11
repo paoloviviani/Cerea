@@ -11,8 +11,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { onDestroy, onMount } from "svelte";
-	import IconClose from "~icons/carbon/close";
-	import IconDocument from "~icons/carbon/document";
+	import LucideX from "~icons/lucide/x";
+	import LucideFileText from "~icons/lucide/file-text";
 	import { findWorkspaceFiles, grepWorkspaceFiles } from "$lib/codeApi";
 	import { groupMatches, snippet, splitPath } from "$lib/utils/codeFileSearch";
 	import type { FilesGrepResult } from "$lib/types/machineProtocol";
@@ -155,20 +155,20 @@
 	});
 
 	const TAB =
-		"flex-1 rounded-md px-2 py-1 text-xs font-medium max-sm:min-h-9 aria-selected:bg-gray-100 aria-selected:text-gray-900 text-gray-500 hover:text-gray-800 dark:aria-selected:bg-gray-700 dark:aria-selected:text-white dark:hover:text-gray-200";
+		"flex-1 rounded-md px-2 py-1 text-xs font-medium max-sm:min-h-9 aria-selected:bg-gray-100 aria-selected:text-gray-900 text-ink-faint hover:text-ink dark:aria-selected:bg-gray-700 dark:aria-selected:text-white";
 	const TOGGLE =
-		"flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 font-mono text-xs max-sm:h-9 max-sm:min-w-9 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-700 border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:aria-pressed:bg-blue-900/30 dark:aria-pressed:text-blue-200";
+		"flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 font-mono text-xs max-sm:h-9 max-sm:min-w-9 aria-pressed:border-blue-500 aria-pressed:bg-blue-50 aria-pressed:text-blue-700 border-line text-ink-muted hover:bg-hover dark:aria-pressed:bg-blue-900/30 dark:aria-pressed:text-blue-200";
 	const FIELD =
-		"w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100";
+		"w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink placeholder:text-gray-400 focus:border-accent focus:outline-none";
 </script>
 
 <div
-	class="absolute inset-0 z-20 flex min-h-0 flex-col bg-white dark:bg-gray-900"
+	class="absolute inset-0 z-20 flex min-h-0 flex-col bg-surface"
 	role="dialog"
 	aria-label={m["code.files.search_open"]()}
 	data-testid="file-search"
 >
-	<div class="flex shrink-0 items-center gap-1 border-b border-gray-200 p-2 dark:border-gray-700">
+	<div class="flex shrink-0 items-center gap-1 border-b border-line p-2">
 		<div class="flex min-w-0 flex-1 gap-1" role="tablist">
 			<button
 				type="button"
@@ -189,22 +189,22 @@
 		</div>
 		<button
 			type="button"
-			class="flex size-7 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 max-sm:size-9 dark:hover:bg-gray-700"
+			class="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-hover max-sm:size-9"
 			aria-label={m["code.files.search_close"]()}
 			title={m["code.files.search_close"]()}
 			data-testid="search-close"
 			onclick={onclose}
 		>
-			<IconClose class="size-4" />
+			<LucideX class="size-4" />
 		</button>
 	</div>
 
 	{#if !supported}
-		<p class="p-4 text-sm text-gray-600 dark:text-gray-300" data-testid="search-unsupported">
+		<p class="p-4 text-sm text-ink-muted" data-testid="search-unsupported">
 			{m["code.files.search_unsupported"]()}
 		</p>
 	{:else}
-		<div class="flex shrink-0 flex-col gap-2 border-b border-gray-200 p-2 dark:border-gray-700">
+		<div class="flex shrink-0 flex-col gap-2 border-b border-line p-2">
 			<div class="flex items-center gap-1">
 				<input
 					bind:this={input}
@@ -265,7 +265,7 @@
 
 		<div class="min-h-0 flex-1 overflow-auto" data-testid="search-results">
 			{#if failure}
-				<p class="p-3 text-sm text-red-600 dark:text-red-400" role="alert">
+				<p class="p-3 text-sm text-danger" role="alert">
 					{m["code.files.search_failed_reason"]({ reason: failure })}
 				</p>
 			{:else if mode === "files" && paths.length > 0}
@@ -275,18 +275,18 @@
 						<li role="option" aria-selected={i === active}>
 							<button
 								type="button"
-								class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-sm hover:bg-gray-100 max-sm:min-h-11 dark:hover:bg-gray-800 {i ===
+								class="flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-sm hover:bg-hover max-sm:min-h-11 {i ===
 								active
-									? 'bg-gray-100 dark:bg-gray-800'
+									? 'bg-sunken'
 									: ''}"
 								data-testid="search-file"
 								onclick={() => onopen(path)}
 								onmousemove={() => (active = i)}
 							>
-								<IconDocument class="size-3.5 shrink-0 text-gray-400" />
-								<span class="shrink-0 text-gray-900 dark:text-gray-100">{part.name}</span>
+								<LucideFileText class="size-3.5 shrink-0 text-ink-faint" />
+								<span class="shrink-0 text-ink">{part.name}</span>
 								{#if part.dir}
-									<span class="min-w-0 truncate text-xs text-gray-500" dir="ltr">{part.dir}</span>
+									<span class="min-w-0 truncate text-xs text-ink-faint" dir="ltr">{part.dir}</span>
 								{/if}
 							</button>
 						</li>
@@ -297,18 +297,14 @@
 					{#each groups as group (group.path)}
 						{@const part = splitPath(group.path)}
 						<li data-testid="search-group">
-							<div
-								class="sticky top-0 flex items-center gap-2 bg-gray-50 px-3 py-1 text-xs dark:bg-gray-800"
-							>
-								<span class="shrink-0 font-medium text-gray-900 dark:text-gray-100"
-									>{part.name}</span
-								>
+							<div class="sticky top-0 flex items-center gap-2 bg-sunken px-3 py-1 text-xs">
+								<span class="shrink-0 font-medium text-ink">{part.name}</span>
 								{#if part.dir}
-									<span class="min-w-0 flex-1 truncate text-gray-500">{part.dir}</span>
+									<span class="min-w-0 flex-1 truncate text-ink-faint">{part.dir}</span>
 								{:else}
 									<span class="flex-1"></span>
 								{/if}
-								<span class="shrink-0 text-gray-500">{formatNumber(group.matches.length)}</span>
+								<span class="shrink-0 text-ink-faint">{formatNumber(group.matches.length)}</span>
 							</div>
 							<ul>
 								{#each group.matches as hit (hit.line + ":" + hit.column)}
@@ -316,20 +312,18 @@
 									<li>
 										<button
 											type="button"
-											class="flex min-h-7 w-full items-baseline gap-2 px-3 py-0.5 text-left font-mono text-xs hover:bg-gray-100 max-sm:min-h-11 max-sm:items-center dark:hover:bg-gray-800"
+											class="flex min-h-7 w-full items-baseline gap-2 px-3 py-0.5 text-left font-mono text-xs hover:bg-hover max-sm:min-h-11 max-sm:items-center"
 											data-testid="search-hit"
 											onclick={() => onopen(hit.path, hit.line)}
 										>
 											<span
-												class="w-8 shrink-0 text-right text-gray-400"
+												class="w-8 shrink-0 text-right text-ink-faint"
 												aria-label={m["code.files.search_line"]({ line: hit.line })}
 												>{hit.line}</span
 											>
-											<span
-												class="min-w-0 flex-1 truncate whitespace-pre text-gray-700 dark:text-gray-300"
+											<span class="min-w-0 flex-1 truncate whitespace-pre text-ink-muted"
 												>{#if s.cut}…{/if}{s.before}<mark
-													class="rounded-sm bg-amber-200 text-inherit dark:bg-amber-700/60"
-													>{s.hit}</mark
+													class="rounded-sm bg-warn-subtle text-inherit">{s.hit}</mark
 												>{s.after}</span
 											>
 										</button>
@@ -340,16 +334,16 @@
 					{/each}
 				</ul>
 			{:else if busy}
-				<p class="p-3 text-sm text-gray-500">{m["code.files.search_searching"]()}</p>
+				<p class="p-3 text-sm text-ink-faint">{m["code.files.search_searching"]()}</p>
 			{:else if searched}
-				<p class="p-3 text-sm text-gray-500" data-testid="search-none">
+				<p class="p-3 text-sm text-ink-faint" data-testid="search-none">
 					{mode === "files"
 						? m["code.files.search_none_files"]()
 						: m["code.files.search_none_text"]()}
 				</p>
 			{/if}
 			{#if truncated && !failure && (paths.length > 0 || groups.length > 0)}
-				<p class="p-3 text-xs text-gray-500" data-testid="search-truncated">
+				<p class="p-3 text-xs text-ink-faint" data-testid="search-truncated">
 					{m["code.files.search_truncated"]()}
 				</p>
 			{/if}

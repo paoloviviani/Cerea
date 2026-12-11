@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonDocumentAttachment from "~icons/carbon/document-attachment";
-	import CarbonClose from "~icons/carbon/close";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucidePaperclip from "~icons/lucide/paperclip";
+	import LucideX from "~icons/lucide/x";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { getMountsStore } from "$lib/utils/execution/mounts.svelte";
 	import { listKnowledgeFiles, type KnowledgeFileRef } from "$lib/utils/execution/files";
@@ -67,66 +67,64 @@
 <div class="relative">
 	<button
 		type="button"
-		class="btn rounded-md border border-gray-200/80 bg-white/90 p-1.5 text-xs text-gray-500 backdrop-blur-xs hover:bg-gray-100 hover:text-gray-600 dark:border-gray-700/80 dark:bg-gray-900/90 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+		class="btn rounded-md border border-line bg-raised p-1.5 text-xs text-ink-faint backdrop-blur-xs hover:bg-hover hover:text-ink"
 		title={m["chat.exec_files.button_title"]()}
 		aria-expanded={open}
 		onclick={toggle}
 	>
 		{#if mounts?.busy}
-			<EosIconsLoading />
+			<LucideLoaderCircle class="animate-spin" />
 		{:else}
-			<CarbonDocumentAttachment />
+			<LucidePaperclip />
 		{/if}
 	</button>
 
 	{#if open}
 		<div
-			class="absolute top-full right-0 z-20 mt-1 w-72 rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800"
+			class="absolute top-full right-0 z-20 mt-1 w-72 rounded-lg border border-line bg-surface shadow-lg"
 		>
 			<div
-				class="flex items-center justify-between border-b border-gray-100 px-3 py-2 text-xs font-medium text-gray-600 dark:border-gray-700 dark:text-gray-300"
+				class="flex items-center justify-between border-b border-line px-3 py-2 text-xs font-medium text-ink-muted"
 			>
 				<span>{m["chat.exec_files.heading"]()}</span>
 				<button
 					type="button"
-					class="btn rounded p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+					class="btn rounded p-0.5 text-ink-faint hover:text-ink"
 					title={m["app.close"]()}
 					onclick={() => (open = false)}
 				>
-					<CarbonClose class="text-xs" />
+					<LucideX class="text-xs" />
 				</button>
 			</div>
 			<div class="scrollbar-custom max-h-72 overflow-y-auto p-1.5">
 				{#if loading}
-					<div class="flex items-center justify-center gap-2 p-4 text-xs text-gray-400">
-						<EosIconsLoading />
+					<div class="flex items-center justify-center gap-2 p-4 text-xs text-ink-faint">
+						<LucideLoaderCircle class="animate-spin" />
 						{m["chat.exec_files.loading"]()}
 					</div>
 				{:else if error}
-					<div class="flex items-start gap-1.5 p-2 text-xs text-amber-600 dark:text-amber-400">
+					<div class="flex items-start gap-1.5 p-2 text-xs text-warn">
 						<LucideTriangleAlert class="mt-0.5 shrink-0" />
 						<span>{error}</span>
 					</div>
 				{:else if grouped(files).length === 0}
-					<div class="p-3 text-xs text-gray-400">{m["chat.exec_files.none"]()}</div>
+					<div class="p-3 text-xs text-ink-faint">{m["chat.exec_files.none"]()}</div>
 				{:else}
 					{#each grouped(files) as [storeName, group] (storeName)}
-						<div
-							class="px-2 pt-1.5 pb-0.5 text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500"
-						>
+						<div class="px-2 pt-1.5 pb-0.5 text-xxs font-semibold text-ink-faint uppercase">
 							{storeName}
 						</div>
 						{#each group as file (file.documentId)}
 							<button
 								type="button"
-								class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-200 dark:hover:bg-gray-700/60"
+								class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-ink-muted hover:bg-hover disabled:opacity-50"
 								disabled={busyName !== null}
 								onclick={() => mount(file)}
 							>
-								<CarbonDocumentAttachment class="shrink-0 text-gray-400" />
+								<LucidePaperclip class="shrink-0 text-ink-faint" />
 								<span class="min-w-0 flex-1 truncate">{file.title}</span>
 								{#if busyName === file.title}
-									<EosIconsLoading class="shrink-0 text-gray-400" />
+									<LucideLoaderCircle class="shrink-0 animate-spin text-ink-faint" />
 								{/if}
 							</button>
 						{/each}

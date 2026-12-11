@@ -42,8 +42,8 @@ function mount(over: Record<string, unknown> = {}) {
 
 describe("AgentHeaderRow status", () => {
 	it.each([
-		["done", "bg-green-500"],
-		["running", "bg-blue-500"],
+		["done", "bg-ok"],
+		["running", "bg-accent"],
 	] as const)("%s is a labelled dot, with no status word", async (state, colour) => {
 		const screen = mount({ state });
 		const dot = screen.getByRole("img", { name: state });
@@ -54,8 +54,8 @@ describe("AgentHeaderRow status", () => {
 	});
 
 	it.each([
-		["waiting-permission", "Waiting for you", "bg-amber-500"],
-		["error", "error", "bg-red-500"],
+		["waiting-permission", "Waiting for you", "bg-warn"],
+		["error", "error", "bg-danger"],
 	] as const)("%s spells out its word", async (state, word, colour) => {
 		const screen = mount({ state });
 		await expect.element(screen.getByTestId("status-word")).toHaveTextContent(word);

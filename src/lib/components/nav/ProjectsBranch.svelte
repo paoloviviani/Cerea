@@ -502,7 +502,7 @@
 											close();
 											deleting = project;
 										}}
-										class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
+										class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-danger hover:bg-danger-subtle disabled:opacity-50"
 									>
 										<LucideTrash2 class="size-3.5" />
 										{m["nav.projects.delete"]()}

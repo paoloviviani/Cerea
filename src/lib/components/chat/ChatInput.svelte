@@ -998,7 +998,7 @@
 				class={[
 					"m-2 btn size-8 shrink-0 rounded-full transition-colors",
 					listening
-						? "bg-red-600 text-white hover:bg-red-700 motion-safe:animate-pulse"
+						? "bg-danger text-white hover:bg-danger motion-safe:animate-pulse"
 						: "text-ink-muted hover:bg-hover hover:text-ink",
 				]}
 				aria-pressed={listening}
@@ -1219,9 +1219,7 @@
 													<LucideLibrary class="size-4 text-ink-muted" />
 													{m["chat.input.knowledge"]()}
 													{#if knowledgeBases.length > 0}
-														<span
-															class="rounded-md bg-blue-600/10 px-1.5 text-xs text-blue-600 dark:bg-blue-600/20 dark:text-blue-400"
-														>
+														<span class="rounded-md bg-accent-subtle px-1.5 text-xs text-accent">
 															{knowledgeBases.length}
 														</span>
 													{/if}
@@ -1276,7 +1274,7 @@
 																	>
 																		<span
 																			class={[
-																				"block size-3 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform",
+																				"block size-3 translate-x-0.5 rounded-full bg-surface shadow-sm transition-transform",
 																				checked ? "translate-x-[14px]" : "translate-x-0.5",
 																			]}
 																		></span>

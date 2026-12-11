@@ -42,12 +42,12 @@
 	import { onDestroy, untrack } from "svelte";
 	import { beforeNavigate } from "$app/navigation";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
-	import IconRenew from "~icons/carbon/renew";
-	import IconSearch from "~icons/carbon/search";
-	import IconUpload from "~icons/carbon/upload";
-	import IconDownload from "~icons/carbon/download";
-	import IconFolderAdd from "~icons/carbon/folder-add";
-	import IconZip from "~icons/carbon/zip";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideSearch from "~icons/lucide/search";
+	import LucideUpload from "~icons/lucide/upload";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideFolderPlus from "~icons/lucide/folder-plus";
+	import LucideFileArchive from "~icons/lucide/file-archive";
 	import { UPLOAD_MAX_FILE_BYTES } from "$lib/constants/transfer";
 	import { formatNumber } from "$lib/i18n/format";
 	import {
@@ -59,14 +59,14 @@
 		overFileLimit,
 		type UploadItem,
 	} from "$lib/utils/codeUpload";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
-	import IconLocked from "~icons/carbon/locked";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideLock from "~icons/lucide/lock";
 	import CodeFileTree from "./CodeFileTree.svelte";
 	import CodeFileViewer, { type SaveOutcome } from "./CodeFileViewer.svelte";
 	import CodeFileSearch, { type SearchMode } from "./CodeFileSearch.svelte";
 	import CodeFileTabs from "./CodeFileTabs.svelte";
 	import CodeGitPanel from "./CodeGitPanel.svelte";
-	import IconBranch from "~icons/carbon/branch";
+	import LucideGitBranch from "~icons/lucide/git-branch";
 	import { recallTabs, rememberTabs, tabsKey, type FileTab } from "$lib/stores/codeFileTabs";
 	import { watchWorkspaceFiles } from "$lib/utils/codeFileWatch";
 	import {
@@ -871,36 +871,33 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="relative flex h-full min-h-0 flex-col" data-testid="code-files">
-	<div
-		class="flex h-9 shrink-0 items-center gap-2 border-b border-gray-200 px-3 dark:border-gray-700"
-	>
+	<div class="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
 		{#if open}
 			<button
 				type="button"
-				class="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-900 max-md:hidden dark:text-gray-300 dark:hover:text-white"
+				class="flex items-center gap-1 text-xs text-ink-muted hover:text-ink max-md:hidden"
 				aria-label={m["code.files.back_label"]()}
 				onclick={back}
 			>
-				<IconArrowLeft class="size-3.5" />
+				<LucideArrowLeft class="size-3.5" />
 				{m["code.files.back"]()}
 			</button>
-			<span
-				class="min-w-0 flex-1 truncate font-mono text-xs text-gray-600 dark:text-gray-300"
-				title={open.path}>{open.path}</span
+			<span class="min-w-0 flex-1 truncate font-mono text-xs text-ink-muted" title={open.path}
+				>{open.path}</span
 			>
 			{#if downloadable && !open.redacted}
 				<a
 					href={workspaceFileDownloadUrl(deviceId, workspaceId, open.path)}
 					download={open.name}
-					class="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+					class="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-ink-muted hover:bg-hover"
 					data-testid="file-download-open"
 				>
-					<IconDownload class="size-3.5" />
+					<LucideDownload class="size-3.5" />
 					{m["code.files.download"]()}
 				</a>
 			{/if}
 		{:else}
-			<span class="min-w-0 flex-1 truncate text-xs text-gray-500">
+			<span class="min-w-0 flex-1 truncate text-xs text-ink-faint">
 				{branch ? m["code.files.on_branch"]({ branch }) : m["code.files.workspace_files"]()}
 			</span>
 		{/if}
@@ -908,12 +905,12 @@
 			<a
 				href={workspaceFileZipUrl(deviceId, workspaceId, uploadDir)}
 				download
-				class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+				class="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
 				title={m["code.files.zip_title"]({ folder: uploadFolder })}
 				aria-label={m["code.files.zip_title"]({ folder: uploadFolder })}
 				data-testid="folder-zip"
 			>
-				<IconZip class="size-3.5" />
+				<LucideFileArchive class="size-3.5" />
 			</a>
 		{/if}
 		{#if uploadable}
@@ -944,29 +941,29 @@
 			/>
 			<button
 				type="button"
-				class="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+				class="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-ink-muted hover:bg-hover"
 				title={m["code.files.upload_title"]({ folder: uploadFolder })}
 				data-testid="file-upload"
 				onclick={() => fileInput?.click()}
 			>
-				<IconUpload class="size-3.5" />
+				<LucideUpload class="size-3.5" />
 				{m["code.files.upload"]()}
 			</button>
 			<button
 				type="button"
-				class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+				class="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
 				title={m["code.files.upload_folder_title"]({ folder: uploadFolder })}
 				aria-label={m["code.files.upload_folder"]()}
 				data-testid="folder-upload"
 				onclick={() => folderInput?.click()}
 			>
-				<IconFolderAdd class="size-3.5" />
+				<LucideFolderPlus class="size-3.5" />
 			</button>
 		{/if}
 		<button
 			type="button"
-			class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700 {gitOpen
-				? 'bg-gray-100 dark:bg-gray-700'
+			class="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover max-sm:size-9 {gitOpen
+				? 'bg-sunken'
 				: ''}"
 			title={m["code.git.open"]()}
 			aria-label={m["code.git.open"]()}
@@ -974,32 +971,32 @@
 			data-testid="git-open"
 			onclick={() => (gitOpen = !gitOpen)}
 		>
-			<IconBranch class="size-3.5" />
+			<LucideGitBranch class="size-3.5" />
 		</button>
 		<button
 			type="button"
-			class="flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700"
+			class="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover max-sm:size-9"
 			title={m["code.files.search_open"]()}
 			aria-label={m["code.files.search_open"]()}
 			data-testid="file-search-open"
 			onclick={() => openSearch("files")}
 		>
-			<IconSearch class="size-3.5" />
+			<LucideSearch class="size-3.5" />
 		</button>
 		<button
 			type="button"
-			class="flex size-6 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+			class="flex size-6 items-center justify-center rounded-md text-ink-faint hover:bg-hover"
 			title={m["code.files.refresh"]()}
 			aria-label={m["code.files.refresh_label"]()}
 			onclick={refresh}
 		>
-			<IconRenew class="size-3.5 {loading ? 'animate-spin' : ''}" />
+			<LucideRefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
 		</button>
 	</div>
 
 	{#if conflictAsk}
 		<div
-			class="shrink-0 border-b border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-100"
+			class="shrink-0 border-b border-warn/30 bg-warn-subtle px-3 py-2 text-xs text-warn"
 			role="alertdialog"
 			aria-label={m["code.files.conflict_label"]()}
 			data-testid="upload-conflicts"
@@ -1012,7 +1009,7 @@
 			<div class="flex flex-wrap gap-2">
 				<button
 					type="button"
-					class="rounded-md border border-amber-400 px-2 py-0.5 font-medium hover:bg-amber-100 dark:hover:bg-amber-900/40"
+					class="rounded-md border border-warn/30 px-2 py-0.5 font-medium hover:bg-warn-subtle"
 					data-testid="conflict-replace"
 					onclick={() => conflictAsk?.answer("replace")}
 					>{conflictAsk.count === 1
@@ -1021,13 +1018,13 @@
 				>
 				<button
 					type="button"
-					class="rounded-md border border-amber-400 px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+					class="rounded-md border border-warn/30 px-2 py-0.5 hover:bg-warn-subtle"
 					data-testid="conflict-skip"
 					onclick={() => conflictAsk?.answer("skip")}>{m["code.files.conflict_skip"]()}</button
 				>
 				<button
 					type="button"
-					class="rounded-md border border-amber-400 px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+					class="rounded-md border border-warn/30 px-2 py-0.5 hover:bg-warn-subtle"
 					data-testid="conflict-cancel"
 					onclick={() => conflictAsk?.answer("cancel")}>{m["code.files.conflict_cancel"]()}</button
 				>
@@ -1035,15 +1032,10 @@
 		</div>
 	{/if}
 	{#if uploads.length > 0}
-		<ul
-			class="shrink-0 border-b border-gray-200 text-xs dark:border-gray-700"
-			data-testid="uploads"
-		>
+		<ul class="shrink-0 border-b border-line text-xs" data-testid="uploads">
 			{#each uploads as row (row.id)}
 				<li
-					class="px-3 py-1 {row.state === 'error'
-						? 'text-red-600 dark:text-red-400'
-						: 'text-gray-500'}"
+					class="px-3 py-1 {row.state === 'error' ? 'text-danger' : 'text-ink-faint'}"
 					data-state={row.state}
 				>
 					<div class="flex items-center gap-2">
@@ -1062,10 +1054,10 @@
 						{/if}
 					</div>
 					{#each row.failures.slice(0, 5) as failure (failure)}
-						<p class="truncate text-red-600 dark:text-red-400" title={failure}>{failure}</p>
+						<p class="truncate text-danger" title={failure}>{failure}</p>
 					{/each}
 					{#if row.failures.length > 5}
-						<p class="text-gray-500">
+						<p class="text-ink-faint">
 							{m["code.files.upload_more_failures"]({ count: row.failures.length - 5 })}
 						</p>
 					{/if}
@@ -1120,7 +1112,7 @@
 	>
 		{#if dragging}
 			<div
-				class="pointer-events-none absolute inset-1 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-blue-500 bg-blue-50/80 text-sm text-blue-700 dark:bg-blue-900/40 dark:text-blue-200"
+				class="pointer-events-none absolute inset-1 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-accent-subtle text-sm text-accent"
 				data-testid="file-drop-hint"
 			>
 				{m["code.files.drop_hint"]({ folder: uploadFolder })}
@@ -1145,14 +1137,14 @@
 		</div>
 		{#if open}
 			{#if open.redacted}
-				<p class="flex items-center gap-2 p-4 text-sm text-gray-500">
-					<IconLocked class="size-4 shrink-0" />
+				<p class="flex items-center gap-2 p-4 text-sm text-ink-faint">
+					<LucideLock class="size-4 shrink-0" />
 					{m["code.files.redacted"]()}
 				</p>
 			{:else if failure}
-				<p class="p-4 text-sm text-red-600 dark:text-red-400">{failure}</p>
+				<p class="p-4 text-sm text-danger">{failure}</p>
 			{:else if !file}
-				<p class="p-4 text-sm text-gray-400">{m["code.files.loading"]()}</p>
+				<p class="p-4 text-sm text-ink-faint">{m["code.files.loading"]()}</p>
 			{:else if file.kind === "image" && isInlineRasterMime(file.mime)}
 				<!-- Raster only: an SVG never takes this branch (it reads as
 				     text), and the raw route 415s anything non-raster — this
@@ -1161,30 +1153,30 @@
 					<img
 						src={workspaceFileRawUrl(deviceId, workspaceId, open.path)}
 						alt={open.name}
-						class="max-w-full rounded-sm border border-gray-200 dark:border-gray-700"
+						class="max-w-full rounded-sm border border-line"
 					/>
 				</div>
 				{#if writable}
-					<p class="px-4 text-center text-xs text-gray-500" data-testid="file-read-only">
+					<p class="px-4 text-center text-xs text-ink-faint" data-testid="file-read-only">
 						{m["code.files.edit.image_read_only"]()}
 					</p>
 				{/if}
 			{:else if file.kind === "binary"}
-				<p class="p-4 text-sm text-gray-500">
+				<p class="p-4 text-sm text-ink-faint">
 					{m["code.files.binary"]({ size: humanSize(file.size) })}
 				</p>
 				{#if writable}
-					<p class="px-4 text-xs text-gray-500" data-testid="file-read-only">
+					<p class="px-4 text-xs text-ink-faint" data-testid="file-read-only">
 						{m["code.files.edit.binary_read_only"]()}
 					</p>
 				{/if}
 			{:else}
 				{#if !writable && saveBlocked}
 					<p
-						class="flex items-start gap-2 border-b border-gray-200 px-3 py-2 text-xs text-gray-500 dark:border-gray-700"
+						class="flex items-start gap-2 border-b border-line px-3 py-2 text-xs text-ink-faint"
 						data-testid="file-save-blocked"
 					>
-						<IconLocked class="mt-0.5 size-3.5 shrink-0" />
+						<LucideLock class="mt-0.5 size-3.5 shrink-0" />
 						{SAVE_BLOCKED[saveBlocked]()}
 					</p>
 				{/if}
@@ -1192,7 +1184,7 @@
 					<!-- Narrow: the text takes the whole width and the buttons sit under it
 					     (beside it they squeezed the text into a column on a phone). -->
 					<div
-						class="flex flex-col gap-2 border-b border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 sm:flex-row sm:items-center dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+						class="flex flex-col gap-2 border-b border-warn/30 bg-warn-subtle px-2 py-1.5 text-xs text-warn sm:flex-row sm:items-center"
 						role="alert"
 						data-testid="file-changed-on-disk"
 					>
@@ -1203,13 +1195,13 @@
 						<span class="flex shrink-0 gap-2">
 							<button
 								type="button"
-								class="rounded-md border border-amber-400 px-2 py-0.5 font-medium hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+								class="rounded-md border border-warn/30 px-2 py-0.5 font-medium hover:bg-warn-subtle max-sm:min-h-9"
 								data-testid="file-changed-keep"
 								onclick={keepMine}>{m["code.files.changed_keep"]()}</button
 							>
 							<button
 								type="button"
-								class="rounded-md border border-amber-400 px-2 py-0.5 hover:bg-amber-100 max-sm:min-h-9 dark:hover:bg-amber-900/40"
+								class="rounded-md border border-warn/30 px-2 py-0.5 hover:bg-warn-subtle max-sm:min-h-9"
 								data-testid="file-changed-load"
 								onclick={loadTheirs}>{m["code.files.changed_load"]()}</button
 							>
@@ -1233,10 +1225,8 @@
 					/>
 				{/key}
 				{#if !file.eof}
-					<div
-						class="flex items-center gap-2 border-t border-gray-200 p-2 text-xs dark:border-gray-700"
-					>
-						<span class="text-gray-500"
+					<div class="flex items-center gap-2 border-t border-line p-2 text-xs">
+						<span class="text-ink-faint"
 							>{m["code.files.showing"]({
 								shown: humanSize(file.offset + file.length),
 								total: humanSize(file.size),
@@ -1244,7 +1234,7 @@
 						>
 						<button
 							type="button"
-							class="rounded-md border border-gray-200 px-2 py-0.5 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700"
+							class="rounded-md border border-line px-2 py-0.5 hover:bg-hover"
 							disabled={loading}
 							onclick={() => open && loadFile(open, true)}
 						>
@@ -1263,26 +1253,26 @@
 			data-testid="tab-close-prompt"
 		>
 			<div
-				class="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-lg dark:border-gray-600 dark:bg-gray-800"
+				class="w-full max-w-sm rounded-xl border border-line bg-surface p-4 text-sm shadow-lg"
 				role="alertdialog"
 				aria-modal="true"
 				aria-labelledby="tab-close-title"
 			>
 				<p id="tab-close-title" class="font-medium">{m["code.tabs.close_title"]({ name })}</p>
-				<p class="mt-1 text-xs text-gray-500">{m["code.tabs.close_text"]()}</p>
+				<p class="mt-1 text-xs text-ink-faint">{m["code.tabs.close_text"]()}</p>
 				{#if closeAsk.error}
-					<p class="mt-2 text-xs text-red-600 dark:text-red-400" role="alert">{closeAsk.error}</p>
+					<p class="mt-2 text-xs text-danger" role="alert">{closeAsk.error}</p>
 				{/if}
 				<div class="mt-3 flex flex-wrap justify-end gap-2">
 					<button
 						type="button"
-						class="rounded-md border border-gray-200 px-3 py-1 hover:bg-gray-50 max-sm:min-h-10 dark:border-gray-600 dark:hover:bg-gray-700"
+						class="rounded-md border border-line px-3 py-1 hover:bg-hover max-sm:min-h-10"
 						data-testid="tab-close-cancel"
 						onclick={() => (closeAsk = null)}>{m["code.tabs.close_keep"]()}</button
 					>
 					<button
 						type="button"
-						class="rounded-md border border-gray-200 px-3 py-1 hover:bg-gray-50 max-sm:min-h-10 dark:border-gray-600 dark:hover:bg-gray-700"
+						class="rounded-md border border-line px-3 py-1 hover:bg-hover max-sm:min-h-10"
 						data-testid="tab-close-discard"
 						disabled={closeAsk.saving}
 						onclick={() => closeAsk && dropTab(closeAsk.path)}
@@ -1290,7 +1280,7 @@
 					>
 					<button
 						type="button"
-						class="rounded-md border border-gray-300 px-3 py-1 font-medium hover:bg-gray-50 disabled:opacity-50 max-sm:min-h-10 dark:border-gray-500 dark:hover:bg-gray-700"
+						class="rounded-md border border-line px-3 py-1 font-medium hover:bg-hover disabled:opacity-50 max-sm:min-h-10"
 						data-testid="tab-close-save"
 						disabled={closeAsk.saving || !writable}
 						onclick={saveAndClose}>{m["code.tabs.close_save"]()}</button

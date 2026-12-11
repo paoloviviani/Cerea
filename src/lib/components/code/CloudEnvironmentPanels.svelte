@@ -47,7 +47,7 @@
 		/>
 		<button
 			type="submit"
-			class="{BTN} bg-blue-600 text-white hover:bg-blue-700"
+			class="{BTN} bg-accent-solid text-white hover:bg-accent-solid-hover"
 			disabled={busy === "rename" || !name.trim()}
 		>
 			{m["code.cloud.rename_save"]()}
@@ -62,7 +62,7 @@
 	</form>
 {:else}
 	<div
-		class="mb-1.5 ml-7 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+		class="mb-1.5 ml-7 rounded-lg border border-danger/30 bg-danger-subtle p-2 text-xs text-danger"
 		role="alertdialog"
 		aria-label={m["code.cloud.delete"]()}
 		data-testid="cloud-delete-confirm"
@@ -71,7 +71,7 @@
 		<div class="mt-2 flex items-center gap-1.5">
 			<button
 				type="button"
-				class="{BTN} bg-red-600 text-white hover:bg-red-700"
+				class="{BTN} bg-danger text-white hover:bg-danger"
 				disabled={busy === "delete"}
 				onclick={remove}
 			>

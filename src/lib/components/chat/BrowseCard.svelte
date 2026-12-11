@@ -14,10 +14,10 @@
 	import type { MessageBrowseUpdate, MessageToolUpdate } from "$lib/types/MessageUpdate";
 	import { isMessageToolErrorUpdate, isMessageToolResultUpdate } from "$lib/utils/messageUpdates";
 	import { ToolResultStatus } from "$lib/types/Tool";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonWarning from "~icons/carbon/warning";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideGlobe from "~icons/lucide/globe";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
 
@@ -119,7 +119,7 @@
 </script>
 
 <div
-	class="my-1.5 flex w-full max-w-full min-w-0 min-w-[17rem] flex-col rounded-lg border border-gray-200 bg-white/60 sm:min-w-[28rem] dark:border-gray-700 dark:bg-gray-900/30"
+	class="my-1.5 flex w-full max-w-full min-w-0 min-w-[17rem] flex-col rounded-lg border border-line bg-surface sm:min-w-[28rem]"
 	data-testid="browse-card"
 	data-status={phase}
 >
@@ -132,57 +132,51 @@
 			? m["chat.browse.collapse"]({ goal: update.goal })
 			: m["chat.browse.expand"]({ goal: update.goal })}
 	>
-		<LucideGlobe class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+		<LucideGlobe class="size-3.5 shrink-0 text-ink-faint" />
 		<span
-			class="min-w-0 truncate text-sm font-medium text-gray-700 dark:text-gray-200"
+			class="min-w-0 truncate text-sm font-medium text-ink-muted"
 			data-testid="browse-title"
 			title={update.goal}>{m["chat.browse.title"]()}: {update.goal}</span
 		>
 		<span class="ml-auto flex shrink-0 items-center gap-1 text-xs" data-testid="browse-status">
 			{#if phase === "working"}
-				<span class="router-shimmer text-gray-500 dark:text-gray-400">{label}</span>
+				<span class="router-shimmer text-ink-faint">{label}</span>
 			{:else if phase === "waiting"}
-				<CarbonWarning class="size-3.5 text-amber-500 dark:text-amber-400" />
-				<span class="text-amber-700 dark:text-amber-300">{label}</span>
+				<LucideTriangleAlert class="size-3.5 text-warn" />
+				<span class="text-warn">{label}</span>
 			{:else if phase === "done"}
-				<CarbonCheckmark class="size-3.5 text-green-600 dark:text-green-500" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideCheck class="size-3.5 text-ok" />
+				<span class="text-ink-faint">{label}</span>
 			{:else if phase === "failed"}
-				<CarbonWarning class="size-3.5 text-amber-500 dark:text-amber-400" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideTriangleAlert class="size-3.5 text-warn" />
+				<span class="text-ink-faint">{label}</span>
 			{:else}
-				<CarbonClose class="size-3.5 text-gray-400 dark:text-gray-500" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideX class="size-3.5 text-ink-faint" />
+				<span class="text-ink-faint">{label}</span>
 			{/if}
 		</span>
-		<CarbonChevronRight
+		<LucideChevronRight
 			class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {open
-				? 'rotate-90 text-gray-600 dark:text-gray-300'
-				: 'text-gray-400'}"
+				? 'rotate-90 text-ink-muted'
+				: 'text-ink-faint'}"
 		/>
 	</button>
 
 	{#if phase === "waiting" && update.driving}
 		<div class="px-2.5 pb-2">
-			<p
-				class="text-xs break-words text-amber-700 dark:text-amber-300"
-				data-testid="browse-driving"
-			>
+			<p class="text-xs break-words text-warn" data-testid="browse-driving">
 				{m["chat.browse.driving"]()}
 			</p>
 		</div>
 	{:else if phase === "waiting" && update.waitingOn}
 		<div class="px-2.5 pb-2">
-			<p
-				class="text-xs break-words text-amber-700 dark:text-amber-300"
-				data-testid="browse-waiting"
-			>
+			<p class="text-xs break-words text-warn" data-testid="browse-waiting">
 				{m["chat.browse.waiting"]({ sentence: update.waitingOn })}
 			</p>
 		</div>
 	{:else if phase === "working" && update.activity && !open}
 		<div class="px-2.5 pb-2">
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400" data-testid="browse-activity">
+			<p class="truncate text-xs text-ink-faint" data-testid="browse-activity">
 				{update.activity}
 			</p>
 		</div>
@@ -190,8 +184,8 @@
 		<div class="px-2.5 pb-2">
 			<p
 				class="line-clamp-2 text-xs break-words {failure !== undefined && outcome === undefined
-					? 'text-amber-700 dark:text-amber-300'
-					: 'text-gray-500 dark:text-gray-400'}"
+					? 'text-warn'
+					: 'text-ink-faint'}"
 				data-testid="browse-preview"
 			>
 				{preview}
@@ -200,60 +194,54 @@
 	{/if}
 
 	{#if open}
-		<div class="flex flex-col gap-2 border-t border-gray-200 px-2.5 py-2 dark:border-gray-700">
+		<div class="flex flex-col gap-2 border-t border-line px-2.5 py-2">
 			{#if update.where}
-				<span class="text-xs text-gray-500 dark:text-gray-400" data-testid="browse-where">
+				<span class="text-xs text-ink-faint" data-testid="browse-where">
 					{update.where.kind === "window"
 						? m["chat.browse.where_window"]()
 						: m["chat.browse.where_computer"]({ computer: update.where.name })}
 				</span>
 			{/if}
 			{#if update.vision !== undefined}
-				<span class="text-xs text-gray-500 dark:text-gray-400" data-testid="browse-vision">
+				<span class="text-xs text-ink-faint" data-testid="browse-vision">
 					{update.vision ? m["chat.browse.sees_screenshots"]() : m["chat.browse.sees_text"]()}
 				</span>
 			{/if}
 			{#if stepCount > 0}
 				<div class="flex flex-col gap-1">
-					<span class="text-xs text-gray-500 dark:text-gray-400" data-testid="browse-step-count">
+					<span class="text-xs text-ink-faint" data-testid="browse-step-count">
 						{m["chat.browse.steps"]({ count: stepCount })}
 					</span>
 					<ol class="flex list-none flex-col gap-0.5" data-testid="browse-steps">
 						{#each update.steps as step (step.id)}
 							<li
-								class="flex min-w-0 items-start gap-1.5 text-xs text-gray-600 dark:text-gray-300"
+								class="flex min-w-0 items-start gap-1.5 text-xs text-ink-muted"
 								data-state={step.state}
 							>
 								<span class="mt-px w-3 shrink-0 text-center" aria-hidden="true">
 									{#if step.state === "ok"}
-										<CarbonCheckmark class="size-3 text-green-600 dark:text-green-500" />
+										<LucideCheck class="size-3 text-ok" />
 									{:else if step.state === "running"}
-										<span class="text-gray-400">…</span>
+										<span class="text-ink-faint">…</span>
 									{:else if step.state === "error"}
-										<CarbonWarning class="size-3 text-amber-500 dark:text-amber-400" />
+										<LucideTriangleAlert class="size-3 text-warn" />
 									{:else}
-										<CarbonClose class="size-3 text-amber-500 dark:text-amber-400" />
+										<LucideX class="size-3 text-warn" />
 									{/if}
 								</span>
 								<span class="min-w-0 break-words">
 									<span data-testid="browse-step-action">{step.action}</span>
 									{#if step.page}
-										<span class="text-gray-400 dark:text-gray-500"> · {step.page}</span>
+										<span class="text-ink-faint"> · {step.page}</span>
 									{/if}
 									{#if step.state === "ok" && step.note}
-										<span class="text-gray-400 dark:text-gray-500"> · {step.note}</span>
+										<span class="text-ink-faint"> · {step.note}</span>
 									{:else if step.state === "denied"}
-										<span class="text-gray-400 dark:text-gray-500">
-											· {m["chat.browse.step.denied"]()}</span
-										>
+										<span class="text-ink-faint"> · {m["chat.browse.step.denied"]()}</span>
 									{:else if step.state === "refused"}
-										<span class="text-gray-400 dark:text-gray-500">
-											· {m["chat.browse.step.refused"]()}</span
-										>
+										<span class="text-ink-faint"> · {m["chat.browse.step.refused"]()}</span>
 									{:else if step.state === "error"}
-										<span class="text-gray-400 dark:text-gray-500">
-											· {m["chat.browse.step.failed"]()}</span
-										>
+										<span class="text-ink-faint"> · {m["chat.browse.step.failed"]()}</span>
 									{/if}
 								</span>
 							</li>
@@ -261,12 +249,12 @@
 					</ol>
 				</div>
 			{:else if phase === "working"}
-				<p class="text-xs text-gray-500 dark:text-gray-400">{m["chat.browse.no_steps"]()}</p>
+				<p class="text-xs text-ink-faint">{m["chat.browse.no_steps"]()}</p>
 			{/if}
 
 			{#if outcome !== undefined && outcome.report.length > 0}
 				<div class="flex flex-col gap-1">
-					<span class="text-xs text-gray-500 dark:text-gray-400">{m["chat.browse.result"]()}</span>
+					<span class="text-xs text-ink-faint">{m["chat.browse.result"]()}</span>
 					<div
 						class="prose prose-sm max-w-none text-sm dark:prose-invert prose-pre:bg-gray-800 dark:prose-pre:bg-gray-900"
 						data-testid="browse-result"
@@ -276,31 +264,28 @@
 				</div>
 			{:else if failure !== undefined}
 				<pre
-					class="rounded-lg bg-amber-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
+					class="rounded-lg bg-warn-subtle p-2 font-mono text-xs break-words whitespace-pre-wrap text-warn"
 					data-testid="browse-failure">{failure}</pre>
 			{/if}
 
 			{#if stopNote}
-				<p class="text-xs text-amber-700 dark:text-amber-300" data-testid="browse-stop-note">
+				<p class="text-xs text-warn" data-testid="browse-stop-note">
 					{stopNote}
 				</p>
 			{/if}
 			{#if update.pageChanged}
-				<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="browse-page-changed">
+				<p class="text-xs text-ink-faint" data-testid="browse-page-changed">
 					{m["chat.browse.page_changed"]()}
 				</p>
 			{/if}
 			{#if update.leftOpen !== undefined && phase !== "working" && phase !== "waiting"}
-				<p
-					class="min-w-0 truncate text-xs text-gray-400 dark:text-gray-500"
-					data-testid="browse-left-open"
-				>
+				<p class="min-w-0 truncate text-xs text-ink-faint" data-testid="browse-left-open">
 					{m["chat.browse.left_open"]({ title: update.leftOpen || "-" })}
 				</p>
 			{/if}
 			{#if update.finalUrl && phase !== "working" && phase !== "waiting"}
 				<p
-					class="min-w-0 truncate text-xs text-gray-400 dark:text-gray-500"
+					class="min-w-0 truncate text-xs text-ink-faint"
 					data-testid="browse-final-url"
 					title={update.finalUrl}
 				>

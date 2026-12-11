@@ -11,20 +11,20 @@
 	label lives in the panels sheet header.
 -->
 <script lang="ts">
+	import { SEGMENTS, SEGMENT, SEGMENT_ON } from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import { MediaQuery } from "svelte/reactivity";
 	import Modal from "$lib/components/Modal.svelte";
-	import TogglePill from "$lib/components/TogglePill.svelte";
 	import * as s from "$lib/components/overlay/styles";
 	import EngineIcon from "$lib/components/code/EngineIcon.svelte";
 	import { engineKey, engineLabel } from "$lib/utils/engineLabel";
-	import IconCode from "~icons/carbon/code";
-	import IconTaskComplete from "~icons/carbon/task-complete";
-	import IconFolder from "~icons/carbon/folder";
-	import IconTerminal from "~icons/carbon/terminal";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideTerminal from "~icons/lucide/terminal";
 	import IconDiff from "~icons/lucide/diff";
 	// The chat's own side-panel icon and button look (MobileNav, ChatWindow).
-	import IconPanels from "~icons/carbon/side-panel-open";
+	import LucidePanelRight from "~icons/lucide/panel-right";
 	import type { CodeTurnState } from "$lib/types/CodeAgent";
 	import { setMobileHeader } from "$lib/stores/mobileHeader.svelte";
 
@@ -71,10 +71,10 @@
 	let inBar = $derived(phone ?? barQuery.current);
 
 	const DOT: Record<CodeTurnState, string> = {
-		done: "bg-green-500",
-		running: "animate-pulse bg-blue-500",
-		"waiting-permission": "bg-amber-500",
-		error: "bg-red-500",
+		done: "bg-ok",
+		running: "animate-pulse bg-accent-solid",
+		"waiting-permission": "bg-warn",
+		error: "bg-danger",
 		idle: "bg-gray-400",
 	};
 	/** Needs the user's attention: the word stays next to the dot. */
@@ -114,10 +114,10 @@
 		onselect(item.id);
 	}
 	const ICONS = {
-		tasks: IconTaskComplete,
+		tasks: LucideCircleCheck,
 		diff: IconDiff,
-		files: IconFolder,
-		terminal: IconTerminal,
+		files: LucideFolder,
+		terminal: LucideTerminal,
 	} as const;
 	/** Anything open, so the collapsed button can show it is on. */
 	let anyPressed = $derived(items.some((i) => i.pressed));
@@ -125,17 +125,15 @@
 	// ChatWindow (bordered, on desktop) draw it.
 	let panelsClass = $derived(
 		inBar
-			? `flex h-12 w-6 shrink-0 items-center justify-center text-lg ${anyPressed ? "text-blue-700 dark:text-blue-300" : ""}`
-			: `flex size-8 shrink-0 items-center justify-center rounded-xl border bg-white/90 text-sm font-medium shadow-xs hover:bg-white/60 dark:bg-gray-800/80 dark:hover:bg-gray-700 ${
-					anyPressed
-						? "border-blue-600 text-blue-700 dark:border-blue-400 dark:text-blue-300"
-						: "border-gray-200 text-gray-700 hover:text-gray-500 dark:border-gray-700 dark:text-gray-200"
+			? `flex h-12 w-6 shrink-0 items-center justify-center text-lg ${anyPressed ? "text-accent" : ""}`
+			: `flex size-8 shrink-0 items-center justify-center rounded-xl border bg-raised text-sm font-medium shadow-xs hover:bg-hover ${
+					anyPressed ? "border-accent text-accent" : "border-line text-ink-muted hover:text-ink"
 				}`
 	);
 </script>
 
 {#snippet lead()}
-	<IconCode class="size-4 shrink-0 text-ink-muted" />
+	<LucideCodeXml class="size-4 shrink-0 text-ink-muted" />
 	{#if name}
 		<span class="min-w-0 truncate text-sm font-medium text-ink" title={path}>{name}</span>
 	{/if}
@@ -176,7 +174,7 @@
 				onopenpanels?.();
 			}}
 		>
-			<IconPanels />
+			<LucidePanelRight />
 		</button>
 	{/if}
 {/snippet}
@@ -203,7 +201,7 @@
 
 		<div
 			bind:this={groupEl}
-			class="flex items-center gap-2 whitespace-nowrap {folded
+			class="{SEGMENTS} items-center whitespace-nowrap {folded
 				? 'pointer-events-none invisible absolute right-0'
 				: ''}"
 			data-testid="pane-buttons"
@@ -211,15 +209,17 @@
 		>
 			{#each items as item (item.id)}
 				{@const Icon = ICONS[item.id]}
-				<TogglePill
-					pressed={item.pressed}
-					label={item.label}
+				<button
+					type="button"
+					class="{SEGMENT} h-7 {item.pressed ? SEGMENT_ON : ''}"
+					aria-pressed={item.pressed}
 					title={item.title}
 					disabled={item.disabled}
 					onclick={() => onselect(item.id)}
 				>
-					{#snippet icon()}<Icon class="size-3.5" />{/snippet}
-				</TogglePill>
+					<Icon class="size-4" />
+					{item.label}
+				</button>
 			{/each}
 		</div>
 		{@render panelsButton()}
@@ -247,8 +247,8 @@
 					<li>
 						<button
 							type="button"
-							class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-gray-50 disabled:opacity-60 dark:hover:bg-gray-700 {item.pressed
-								? 'bg-blue-50 dark:bg-blue-900/30'
+							class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-hover disabled:opacity-60 {item.pressed
+								? 'bg-accent-subtle'
 								: ''}"
 							aria-pressed={item.pressed}
 							aria-label={item.badge ? `${item.word} ${item.badge}` : item.word}
@@ -270,7 +270,7 @@
 							</span>
 							{#if item.badge}
 								<span
-									class="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-ink-muted tabular-nums dark:bg-gray-700"
+									class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink-muted tabular-nums"
 									data-testid="panel-badge">{item.badge}</span
 								>
 							{/if}

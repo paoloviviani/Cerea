@@ -4,10 +4,10 @@
 	import { fly } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
 	import { untrack } from "svelte";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonArrowLeft from "~icons/carbon/arrow-left";
-	import CarbonMaximize from "~icons/carbon/maximize";
-	import CarbonMinimize from "~icons/carbon/minimize";
+	import LucideX from "~icons/lucide/x";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideMaximize2 from "~icons/lucide/maximize-2";
+	import LucideMinimize2 from "~icons/lucide/minimize-2";
 
 	import { sidePane, SIDE_PANE_DEFAULT_FRACTION } from "$lib/stores/sidePane.svelte";
 	import { useIsDesktop } from "$lib/utils/isDesktop.svelte";
@@ -132,10 +132,10 @@
 				onclick={() => sidePane.toggleExpanded(sidePane.view)}
 			>
 				{#if expanded}
-					<CarbonMinimize class="size-3.5" />
+					<LucideMinimize2 class="size-3.5" />
 					{m["chat.side_pane.collapse"]()}
 				{:else}
-					<CarbonMaximize class="size-3.5" />
+					<LucideMaximize2 class="size-3.5" />
 					{m["chat.side_pane.expand"]()}
 				{/if}
 			</button>
@@ -147,7 +147,7 @@
 			title={m["chat.side_pane.close_title"]()}
 			onclick={() => sidePane.close()}
 		>
-			<CarbonClose class="size-4" />
+			<LucideX class="size-4" />
 		</button>
 	</header>
 {/snippet}
@@ -155,7 +155,7 @@
 {#if isDesktop.current}
 	<aside
 		bind:this={asideEl}
-		class="pointer-events-auto relative z-10 my-1.5 flex h-[calc(100%-0.75rem)] flex-none flex-col overflow-hidden rounded-l-xl border border-r-0 border-gray-100 bg-linear-to-r from-page to-surface shadow-[-1px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-transparent dark:from-sidebar dark:to-page dark:shadow-none"
+		class="pointer-events-auto relative z-10 my-1.5 flex h-[calc(100%-0.75rem)] flex-none flex-col overflow-hidden rounded-l-xl border border-r-0 border-line bg-linear-to-r from-page to-surface shadow-[-1px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-transparent dark:from-sidebar dark:to-page dark:shadow-none"
 		style={expanded
 			? "position: absolute; inset: 0.375rem 0; height: auto; margin: 0; width: auto; min-width: 0; max-width: none;"
 			: `width: ${
@@ -180,8 +180,8 @@
 		>
 			<span
 				class="pointer-events-none absolute top-1/2 left-0.5 h-8 w-1 -translate-y-1/2 rounded-full {resizing
-					? 'bg-blue-500/60 opacity-100'
-					: 'bg-gray-300 opacity-0 group-hover:opacity-100 dark:bg-gray-600'}"
+					? 'bg-accent-solid/60 opacity-100'
+					: 'bg-gray-300 opacity-0 group-hover:opacity-100'}"
 				data-testid="side-pane-grip"
 			></span>
 		</div>
@@ -203,7 +203,7 @@
 	     paneHistory's. `pointer-events-auto` is load-bearing: the chat column this
 	     renders inside is `pointer-events-none`. -->
 	<div
-		class="pointer-events-auto fixed inset-0 z-30 flex h-[var(--app-dvh,100dvh)] w-dvw flex-col overflow-hidden overscroll-contain bg-white pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none dark:bg-gray-900"
+		class="pointer-events-auto fixed inset-0 z-30 flex h-[var(--app-dvh,100dvh)] w-dvw flex-col overflow-hidden overscroll-contain bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none"
 		in:fly|global={{ x: "100%", easing: cubicOut, duration: slideDuration() }}
 		role="dialog"
 		aria-modal="true"
@@ -224,7 +224,7 @@
 				data-testid="side-pane-back"
 				onclick={() => sidePane.back()}
 			>
-				<CarbonArrowLeft class="size-5" />
+				<LucideArrowLeft class="size-5" />
 			</button>
 			<h2 class="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-ink">
 				{title ?? mobileTitle ?? label}
@@ -238,7 +238,7 @@
 				data-testid="side-pane-close"
 				onclick={() => sidePane.close()}
 			>
-				<CarbonClose class="size-5" />
+				<LucideX class="size-5" />
 			</button>
 		</header>
 		<div class="flex min-h-0 flex-1 flex-col">

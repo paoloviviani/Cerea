@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonRotate360 from "~icons/carbon/rotate-360";
-	import CarbonPlay from "~icons/carbon/play-filled-alt";
+	import LucideRotateCw from "~icons/lucide/rotate-cw";
+	import LucidePlay from "~icons/lucide/play";
 
 	interface Props {
 		/** Regenerate the turn from scratch: the failed attempt is left out of what the model sees. */
@@ -13,17 +13,17 @@
 	let { onretry, oncontinue }: Props = $props();
 
 	const button =
-		"btn inline-flex h-7 items-center gap-1 rounded-lg border bg-white px-2 py-1 text-sm text-gray-600 shadow-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600";
+		"btn inline-flex h-7 items-center gap-1 rounded-lg border bg-surface px-2 py-1 text-sm text-ink-muted shadow-xs hover:bg-hover";
 </script>
 
 <div class="mt-2 flex flex-wrap gap-2" data-exclude-from-copy>
 	<button type="button" data-testid="turn-failed-retry" class={button} onclick={onretry}>
-		<CarbonRotate360 class="text-[.65rem]" />
+		<LucideRotateCw class="text-[.65rem]" />
 		{m["chat.turn_failed.retry"]()}
 	</button>
 	{#if oncontinue}
 		<button type="button" data-testid="turn-failed-continue" class={button} onclick={oncontinue}>
-			<CarbonPlay class="text-[.65rem]" />
+			<LucidePlay class="fill-current text-[.65rem]" />
 			{m["chat.turn_failed.continue"]()}
 		</button>
 	{/if}

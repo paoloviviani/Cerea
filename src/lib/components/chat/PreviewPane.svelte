@@ -131,9 +131,7 @@
 						<iframe
 							bind:this={iframeEl}
 							title={m["chat.preview.title"]({ title: payload.title })}
-							class="h-full w-full bg-white dark:bg-gray-900 {resizing
-								? 'pointer-events-none'
-								: ''}"
+							class="h-full w-full bg-surface {resizing ? 'pointer-events-none' : ''}"
 							sandbox={PREVIEW_SANDBOX}
 							allow={PREVIEW_ALLOW}
 							allowfullscreen
@@ -143,7 +141,7 @@
 					{/if}
 					{#if errors.length > 0 && onsend}
 						<button
-							class="absolute right-4 bottom-4 z-10 btn flex items-center gap-2 rounded-full border-2 border-red-500/60 bg-red-800/90 px-4 py-1.5 text-sm text-white shadow-lg"
+							class="absolute right-4 bottom-4 z-10 btn flex items-center gap-2 rounded-full border-2 border-danger/30 bg-danger px-4 py-1.5 text-sm text-white shadow-lg"
 							title={m["chat.preview.fix_title"]()}
 							onclick={() => {
 								// Close only once the message is actually on its way, so the

@@ -30,9 +30,9 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onDestroy, untrack } from "svelte";
 	import type { EditorView } from "@codemirror/view";
-	import IconSearch from "~icons/carbon/search";
-	import IconCompare from "~icons/carbon/compare";
-	import IconGoTo from "~icons/carbon/list-numbered";
+	import LucideSearch from "~icons/lucide/search";
+	import LucideGitCompare from "~icons/lucide/git-compare";
+	import LucideListOrdered from "~icons/lucide/list-ordered";
 	import CodeMergeView from "./CodeMergeView.svelte";
 	import { editorTheme, themedHighlighting } from "./codeEditorTheme";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
@@ -387,29 +387,29 @@
 	});
 
 	const BUTTON =
-		"rounded-md border border-gray-200 px-2 py-0.5 hover:bg-gray-50 disabled:opacity-50 max-sm:min-h-9 dark:border-gray-600 dark:hover:bg-gray-700";
+		"rounded-md border border-line px-2 py-0.5 hover:bg-hover disabled:opacity-50 max-sm:min-h-9";
 	const ICON_BUTTON =
-		"flex size-6 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 disabled:opacity-40 max-sm:size-9 dark:text-gray-300 dark:hover:bg-gray-700";
+		"flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover disabled:opacity-40 max-sm:size-9";
 </script>
 
 <!-- Sticky inside the pane's scroll container, so Find, Go to line, Compare, Edit and
      Save stay in reach on a long file; it takes its own row, so it covers no line. -->
 <div
-	class="sticky top-0 z-20 flex min-h-8 flex-wrap items-center gap-2 border-b border-gray-200 bg-surface px-2 py-1 text-xs dark:border-gray-700"
+	class="sticky top-0 z-20 flex min-h-8 flex-wrap items-center gap-2 border-b border-line bg-surface px-2 py-1 text-xs"
 	bind:clientHeight={barHeight}
 	data-testid="file-editor-bar"
 >
 	{#if writable && onsave && editing}
-		<span class="flex min-w-0 flex-1 items-center gap-1.5 text-gray-500" data-testid="file-dirty">
+		<span class="flex min-w-0 flex-1 items-center gap-1.5 text-ink-faint" data-testid="file-dirty">
 			{#if dirty}
-				<span class="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true"></span>
+				<span class="size-2 shrink-0 rounded-full bg-warn" aria-hidden="true"></span>
 				{m["code.files.edit.unsaved"]()}
 			{:else}
 				{m["code.files.edit.no_changes"]()}
 			{/if}
 		</span>
 	{:else if writable && onsave && readOnlyReason}
-		<span class="min-w-0 flex-1 text-gray-500" data-testid="file-read-only">{readOnlyReason}</span>
+		<span class="min-w-0 flex-1 text-ink-faint" data-testid="file-read-only">{readOnlyReason}</span>
 	{:else}
 		<span class="flex-1"></span>
 	{/if}
@@ -419,7 +419,7 @@
 		title={m["code.editor.find_title"]()}
 		aria-label={m["code.editor.find_title"]()}
 		data-testid="file-find"
-		onclick={() => openFind?.()}><IconSearch class="size-3.5" /></button
+		onclick={() => openFind?.()}><LucideSearch class="size-3.5" /></button
 	>
 	<button
 		type="button"
@@ -427,18 +427,18 @@
 		title={m["code.editor.goto_title"]()}
 		aria-label={m["code.editor.goto_title"]()}
 		data-testid="file-goto"
-		onclick={() => openGoto?.()}><IconGoTo class="size-3.5" /></button
+		onclick={() => openGoto?.()}><LucideListOrdered class="size-3.5" /></button
 	>
 	{#if writable && onsave && editing}
 		<button
 			type="button"
-			class="{ICON_BUTTON} {comparing ? 'bg-gray-100 dark:bg-gray-700' : ''}"
+			class="{ICON_BUTTON} {comparing ? 'bg-sunken' : ''}"
 			title={m["code.editor.compare_title"]()}
 			aria-label={m["code.editor.compare_title"]()}
 			aria-pressed={comparing}
 			disabled={!dirty && !comparing}
 			data-testid="file-compare"
-			onclick={() => (comparing = !comparing)}><IconCompare class="size-3.5" /></button
+			onclick={() => (comparing = !comparing)}><LucideGitCompare class="size-3.5" /></button
 		>
 		<button
 			type="button"
@@ -465,7 +465,7 @@
 {#if writable && onsave}
 	{#if conflict}
 		<div
-			class="flex flex-col gap-2 border-b border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 sm:flex-row sm:items-center dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+			class="flex flex-col gap-2 border-b border-warn/30 bg-warn-subtle px-2 py-1.5 text-xs text-warn sm:flex-row sm:items-center"
 			role="alert"
 			data-testid="file-conflict"
 		>
@@ -492,15 +492,15 @@
 		</div>
 	{/if}
 	{#if saveError}
-		<p class="px-2 py-1 text-xs text-red-600 dark:text-red-400" role="alert">{saveError}</p>
+		<p class="px-2 py-1 text-xs text-danger" role="alert">{saveError}</p>
 	{/if}
 {/if}
 {#if onask && asked}
 	<div
-		class="flex items-center gap-2 border-b border-gray-200 px-2 py-1 text-xs dark:border-gray-700"
+		class="flex items-center gap-2 border-b border-line px-2 py-1 text-xs"
 		data-testid="file-ask-bar"
 	>
-		<span class="min-w-0 flex-1 truncate font-mono text-gray-500">
+		<span class="min-w-0 flex-1 truncate font-mono text-ink-faint">
 			{asked.from === asked.to ? `${path}:${asked.from}` : `${path}:${asked.from}-${asked.to}`}
 		</span>
 		<button
@@ -515,7 +515,7 @@
 {#if comparing && editing}
 	<div data-testid="file-compare-view">
 		{#if isDesktop.current}
-			<div class="flex justify-end border-b border-gray-200 px-2 py-1 text-xs dark:border-gray-700">
+			<div class="flex justify-end border-b border-line px-2 py-1 text-xs">
 				<button
 					type="button"
 					class={BUTTON}
@@ -543,7 +543,7 @@
 <div
 	bind:this={host}
 	style="--file-bar-h: {barHeight}px"
-	class="min-h-0 text-gray-800 dark:text-gray-200 {comparing && editing ? 'hidden' : ''}"
+	class="min-h-0 text-ink {comparing && editing ? 'hidden' : ''}"
 	data-testid="file-viewer"
 	data-editing={editing ? "true" : undefined}
 ></div>

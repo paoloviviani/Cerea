@@ -1,7 +1,7 @@
 /**
  * The new-chat welcome screen: logo and catchphrase centred in the empty area, no line
- * under the greeting, and the starter pills just above the composer, as wide as it. The
- * pills go once the conversation starts. Phone (390x844) and desktop (1280x800).
+ * under the greeting, and (desktop only) the starter chips just above the composer, as wide as it.
+ * The chips go once the conversation starts. A phone (390x844) never shows them.
  */
 import { test, expect, waitForHydration } from "./fixtures.ts";
 import type { Locator } from "playwright/test";
@@ -18,7 +18,9 @@ const VIEWPORTS = [
 ];
 
 for (const vp of VIEWPORTS) {
-	test(`welcome screen at ${vp.name}: no subtitle, pills above the composer`, async ({ page }) => {
+	test(`welcome screen at ${vp.name}: no subtitle, chips above the composer (desktop only)`, async ({
+		page,
+	}) => {
 		await page.setViewportSize({ width: vp.width, height: vp.height });
 		await page.goto("/");
 		await waitForHydration(page);
@@ -30,6 +32,19 @@ for (const vp of VIEWPORTS) {
 		await expect(page.getByText("What can I help you with today")).toHaveCount(0);
 
 		const pills = page.getByTestId("starters");
+		if (vp.name === "phone") {
+			// A phone never shows the starter chips; the composer stands alone under the greeting.
+			await expect(pills).toHaveCount(0);
+			const phoneForm = await boxOf(
+				page.locator("form").filter({ has: page.getByPlaceholder("Ask anything") })
+			);
+			const phoneLogo = await boxOf(logo);
+			expect(phoneLogo.y + phoneLogo.height).toBeLessThan(phoneForm.y);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+			).toBe(true);
+			return;
+		}
 		await expect(pills).toBeVisible();
 		await expect(page.getByTestId("starter-draft")).toBeVisible();
 		const composer = page.locator("form").filter({ has: page.getByPlaceholder("Ask anything") });
@@ -65,9 +80,10 @@ for (const vp of VIEWPORTS) {
 	});
 }
 
-test("a beginning goes into the composer, and the pills go once the chat starts", async ({
+test("a beginning goes into the composer, and the chips go once the chat starts", async ({
 	page,
 }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto("/");
 	await waitForHydration(page);
 	await page.getByTestId("starter-plan").click();

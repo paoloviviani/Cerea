@@ -132,7 +132,7 @@
 			</button>
 			<a {href} class="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-0.5">
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate text-xs font-medium tracking-wide uppercase">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium">{label}</span>
 			</a>
 		{:else}
 			<button
@@ -149,7 +149,7 @@
 					<span class="size-3 shrink-0"></span>
 				{/if}
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate text-xs font-medium tracking-wide uppercase">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium">{label}</span>
 			</button>
 		{/if}
 
@@ -159,7 +159,7 @@
 			     has no hover, so there it is always drawn (muted). -->
 			<span
 				data-testid="tree-badge"
-				class="shrink-0 rounded-md bg-gray-500/5 px-1.5 py-0.5 text-xs text-ink-faint transition-opacity dark:bg-gray-500/20 {badgeNew
+				class="shrink-0 rounded-md bg-gray-500/5 px-1.5 py-0.5 text-xs text-ink-faint transition-opacity {badgeNew
 					? ''
 					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'}"
 			>
@@ -175,7 +175,7 @@
 				onclick={onadd}
 				title={addTitle ?? m["nav.tree.new"]({ label: label.toLowerCase() })}
 				aria-label={addTitle ?? m["nav.tree.new"]({ label: label.toLowerCase() })}
-				class="flex size-5 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-gray-600 dark:hover:text-gray-200"
+				class="flex size-5 shrink-0 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-hover hover:text-ink"
 			>
 				<LucidePlus class="size-3.5" />
 			</button>

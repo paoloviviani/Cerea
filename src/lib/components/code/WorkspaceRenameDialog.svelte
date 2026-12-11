@@ -12,8 +12,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconFolder from "~icons/carbon/folder";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { renameWorkspace } from "$lib/codeApi";
 	import type { CodeWorkspace } from "$lib/types/CodeAgent";
 	import * as s from "$lib/components/overlay/styles";
@@ -58,7 +58,7 @@
 	<div class="p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class={s.STRIP_TILE}>
-				<IconFolder class="size-5 text-blue-600" />
+				<LucideFolder class="size-5 text-accent" />
 			</div>
 			<div>
 				<h2 id="workspace-rename-title" class={s.TITLE}>{m["code.workspace_rename.title"]()}</h2>
@@ -69,7 +69,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.agent_rename.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>

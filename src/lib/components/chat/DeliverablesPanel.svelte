@@ -16,15 +16,15 @@
 
 	import SidePane from "./SidePane.svelte";
 
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonDashboard from "~icons/carbon/dashboard";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonImage from "~icons/carbon/image";
-	import CarbonLaunch from "~icons/carbon/launch";
-	import CarbonLogoReact from "~icons/carbon/logo-react";
-	import CarbonRenew from "~icons/carbon/renew";
-	import CarbonTable from "~icons/carbon/table";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideLayoutDashboard from "~icons/lucide/layout-dashboard";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideImage from "~icons/lucide/image";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideAtom from "~icons/lucide/atom";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideTable from "~icons/lucide/table";
 	import LucideAppWindow from "~icons/lucide/app-window";
 	import LucideWorkflow from "~icons/lucide/workflow";
 	import LucidePresentation from "~icons/lucide/presentation";
@@ -160,13 +160,13 @@
 
 	const ARTIFACT_ICONS = {
 		html: LucideAppWindow,
-		react: CarbonLogoReact,
-		svg: CarbonImage,
-		markdown: CarbonDocument,
+		react: LucideAtom,
+		svg: LucideImage,
+		markdown: LucideFileText,
 		mermaid: LucideWorkflow,
 		slides: LucidePresentation,
-		table: CarbonTable,
-		code: CarbonCode,
+		table: LucideTable,
+		code: LucideCodeXml,
 	} as const;
 
 	function latestArtifactVersion(identifier: string) {
@@ -231,7 +231,7 @@
 				disabled={loadState === "loading"}
 				onclick={refresh}
 			>
-				<CarbonRenew />
+				<LucideRefreshCw />
 			</button>
 		{/snippet}
 		{#snippet children()}
@@ -241,7 +241,7 @@
 					<li
 						class="flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs"
 					>
-						<CarbonDocument class="size-3.5 shrink-0 text-ink-faint" />
+						<LucideFileText class="size-3.5 shrink-0 text-ink-faint" />
 						<span class="min-w-0 flex-1">
 							<span class="block truncate font-mono text-ink" title={file.name}>
 								{file.name}
@@ -261,7 +261,7 @@
 								title={m["chat.deliverables.open_in_panel"]({ name: file.name })}
 								onclick={() => sidePane.openArtifact(target.name, target.version)}
 							>
-								<CarbonLaunch class="size-3.5" />
+								<LucideExternalLink class="size-3.5" />
 								{m["chat.deliverables.open"]()}
 							</button>
 						{:else}
@@ -273,7 +273,7 @@
 								aria-label={m["chat.deliverables.open_named"]({ name: file.name })}
 								title={m["chat.deliverables.open_named"]({ name: file.name })}
 							>
-								<CarbonLaunch class="size-3.5" />
+								<LucideExternalLink class="size-3.5" />
 								{m["chat.deliverables.open"]()}
 							</a>
 						{/if}
@@ -284,7 +284,7 @@
 							aria-label={m["chat.deliverables.download_named"]({ name: file.name })}
 							title={m["chat.deliverables.download_named"]({ name: file.name })}
 						>
-							<CarbonDownload class="size-3.5" />
+							<LucideDownload class="size-3.5" />
 							{m["chat.deliverables.download"]()}
 						</a>
 					</li>
@@ -298,11 +298,11 @@
 						</p>
 					{:else if list.length === 0 && loadState === "failed"}
 						<div class={styles.EMPTY}>
-							<CarbonDocument class={styles.EMPTY_ICON} />
+							<LucideFileText class={styles.EMPTY_ICON} />
 							<p class={styles.EMPTY_TITLE}>{m["chat.deliverables.couldnt_load"]()}</p>
 							<p class={styles.EMPTY_DETAIL}>{loadError}</p>
 							<button type="button" class={styles.PRIMARY} onclick={refresh}>
-								<CarbonRenew />
+								<LucideRefreshCw />
 								{m["chat.deliverables.try_again"]()}
 							</button>
 						</div>
@@ -321,7 +321,7 @@
 						</ul>
 					{:else if list.length === 0}
 						<div class={styles.EMPTY}>
-							<CarbonDocument class={styles.EMPTY_ICON} />
+							<LucideFileText class={styles.EMPTY_ICON} />
 							<p class={styles.EMPTY_TITLE}>{m["chat.deliverables.empty"]()}</p>
 							<p class={styles.EMPTY_DETAIL}>
 								{m["chat.deliverables.empty_detail_unified"]()}
@@ -363,7 +363,7 @@
 											title={m["chat.deliverables.open_in_panel"]({ name: item.label })}
 											onclick={() => sidePane.openArtifact(item.identifier, null)}
 										>
-											<CarbonLaunch class="size-3.5" />
+											<LucideExternalLink class="size-3.5" />
 											{m["chat.deliverables.open"]()}
 										</button>
 									</li>
@@ -371,7 +371,7 @@
 									<li
 										class="flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs"
 									>
-										<CarbonDashboard class="size-3.5 shrink-0 text-ink-faint" />
+										<LucideLayoutDashboard class="size-3.5 shrink-0 text-ink-faint" />
 										<span class="min-w-0 flex-1">
 											<span class="block truncate font-medium text-ink" title={item.label}>
 												{item.label}
@@ -389,7 +389,7 @@
 											title={m["chat.deliverables.open_in_panel"]({ name: item.label })}
 											onclick={() => sidePane.openTrackio(item.url, item.label)}
 										>
-											<CarbonLaunch class="size-3.5" />
+											<LucideExternalLink class="size-3.5" />
 											{m["chat.deliverables.open"]()}
 										</button>
 									</li>
@@ -401,7 +401,7 @@
 										<li
 											class="flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-xs"
 										>
-											<CarbonDocument class="size-3.5 shrink-0 text-ink-faint" />
+											<LucideFileText class="size-3.5 shrink-0 text-ink-faint" />
 											<span class="min-w-0 flex-1">
 												<span class="block truncate font-mono text-ink" title={item.name}>
 													{item.name}
@@ -419,7 +419,7 @@
 												title={m["chat.deliverables.open_in_panel"]({ name: item.name })}
 												onclick={() => sidePane.openArtifact(item.name, null)}
 											>
-												<CarbonLaunch class="size-3.5" />
+												<LucideExternalLink class="size-3.5" />
 												{m["chat.deliverables.open"]()}
 											</button>
 										</li>
@@ -432,17 +432,17 @@
 					<p class="py-8 text-center text-sm text-ink-muted">{m["chat.deliverables.loading"]()}</p>
 				{:else if loadState === "failed" && files.length === 0}
 					<div class={styles.EMPTY}>
-						<CarbonDocument class={styles.EMPTY_ICON} />
+						<LucideFileText class={styles.EMPTY_ICON} />
 						<p class={styles.EMPTY_TITLE}>{m["chat.deliverables.couldnt_load"]()}</p>
 						<p class={styles.EMPTY_DETAIL}>{loadError}</p>
 						<button type="button" class={styles.PRIMARY} onclick={refresh}>
-							<CarbonRenew />
+							<LucideRefreshCw />
 							{m["chat.deliverables.try_again"]()}
 						</button>
 					</div>
 				{:else if files.length === 0}
 					<div class={styles.EMPTY}>
-						<CarbonDocument class={styles.EMPTY_ICON} />
+						<LucideFileText class={styles.EMPTY_ICON} />
 						<p class={styles.EMPTY_TITLE}>{m["chat.deliverables.empty"]()}</p>
 						<p class={styles.EMPTY_DETAIL}>
 							{m["chat.deliverables.empty_detail"]()}
@@ -478,7 +478,7 @@
 						title={m["chat.deliverables.save_label"]()}
 						onclick={() => $exportConversation.run()}
 					>
-						<CarbonDownload />
+						<LucideDownload />
 						{m["chat.deliverables.save_heading"]()}
 					</button>
 				</div>
