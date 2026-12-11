@@ -31,10 +31,10 @@ If the communication type doesn't match any existing guideline, ask for clarific
 
 ## Delivering the result
 
-The document is the deliverable: emit it directly as a fenced code block whose
-info string names the file (e.g. ```markdown title=update.md) so the app shows
-it as a downloadable file card — do not wrap it in Python and do not paste
-base64. When the person asks for the text in the chat instead, write it inline.
+The document is the deliverable: a document to read or iterate on here is a
+`markdown` artifact (document routing is in your instructions); do not wrap it
+in Python or paste base64. When the person asks for the text in the chat
+instead, write it inline.
 
 ## Rules
 
@@ -43,7 +43,3 @@ base64. When the person asks for the text in the chat instead, write it inline.
 - Match the person's language: if they write in another language, write the
   communication in it.
 - Mark anything uncertain as uncertain in the text.
-
-## Keywords
-
-3P updates, company newsletter, company comms, weekly update, faqs, common questions, updates, internal comms

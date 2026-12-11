@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Built-in skills are leaner (#587).** The PowerPoint skill drops from 23.5k to 8.1k characters, Word from 13.6k to 4.3k, Excel from 14.4k to 5.1k, PDF from 7.8k to 2.9k, PDF tools from 13.3k to 8.2k and Slides from 7.3k to 3.8k: what the assistant needs every time stays in the skill, and the rare paths (the sandbox method when document tools are absent, writing on a PDF without form fields, HTML decks) moved to reference files it reads only when needed. A skill the assistant has already loaded earlier in the same reply is no longer sent again when it asks for it a second time. No action needed on update: built-in skills that nobody edited are replaced on the first start; a built-in an administrator edited keeps the edited text (the Skills page marks it, and the shipped version can be restored).
+
 ## v0.81.0 — 2026-12-10
 
 Pins: Cerea `0.81.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.38.0`, opencode `2.4.4`, goose `1.61.1`.

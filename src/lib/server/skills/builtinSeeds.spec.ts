@@ -132,11 +132,10 @@ describe("the built-in definitions", () => {
 		for (const skill of ["word", "excel", "powerpoint", "pdf"]) {
 			const body = definition(skill).content;
 			expect(body, skill).toContain("ONLY way");
-			expect(body, skill).toContain(
-				skill === "powerpoint"
-					? "## Fallback: when the doc_* tools are not available, or for a custom design"
-					: "## Fallback: only when the doc_* tools are not available"
-			);
+			expect(
+				definition(skill).files.map((file) => file.path),
+				skill
+			).toContain("references/fallback.md");
 		}
 		for (const builtin of listBuiltinSkills()) {
 			expect(
@@ -194,11 +193,11 @@ describe("seed bootstrap", () => {
 
 describe("the seedHash upgrade rule", () => {
 	it("replaces an unedited row with the newer definition, keeping enabled", async () => {
-		const builtin = definition("pdf");
+		const builtin = definition("weather");
 		const older = `${builtin.content}\n\n<!-- an older shipped revision -->`;
 		await collections.skills.insertOne(
 			row({
-				name: "pdf",
+				name: "weather",
 				description: "older description",
 				content: older,
 				enabled: false,
@@ -207,7 +206,7 @@ describe("the seedHash upgrade rule", () => {
 		);
 		await resetSeedEnsured();
 		await ensureDeploymentSeeds();
-		const upgraded = await collections.skills.findOne({ scope: "deployment", name: "pdf" });
+		const upgraded = await collections.skills.findOne({ scope: "deployment", name: "weather" });
 		expect(upgraded?.content).toBe(builtin.content);
 		expect(upgraded?.description).toBe(builtin.description);
 		expect(upgraded?.seedHash).toBe(builtin.hash);
@@ -215,11 +214,36 @@ describe("the seedHash upgrade rule", () => {
 		expect(upgraded?.enabled).toBe(false);
 	});
 
-	it("never touches a row an administrator has edited", async () => {
-		const builtin = definition("pdf");
+	it("upgrades a row seeded from the long definition to the lean one, new references/ files included", async () => {
+		const builtin = definition("powerpoint");
+		// the shape before #587: a long SKILL.md with the fallback inside, no references/fallback.md
+		const olderContent = `${builtin.content}\n\n## Fallback: the old inline section\n`;
+		const olderFiles = builtin.files.filter((file) => file.path !== "references/fallback.md");
+		expect(olderFiles.length).toBe(builtin.files.length - 1);
 		await collections.skills.insertOne(
 			row({
-				name: "pdf",
+				name: "powerpoint",
+				description: "older description",
+				content: olderContent,
+				files: olderFiles,
+				seedHash: builtinSkillHash(olderContent, olderFiles),
+			})
+		);
+		await resetSeedEnsured();
+		await ensureDeploymentSeeds();
+		const upgraded = await collections.skills.findOne({ scope: "deployment", name: "powerpoint" });
+		expect(upgraded?.content).toBe(builtin.content);
+		expect(upgraded?.seedHash).toBe(builtin.hash);
+		expect(upgraded?.files?.map((file) => file.path)).toContain("references/fallback.md");
+		const file = await findSkillFile(undefined, "powerpoint", "references/fallback.md");
+		expect(file?.content).toContain("Read this file only if `doc_create` is NOT in your tool list");
+	});
+
+	it("never touches a row an administrator has edited", async () => {
+		const builtin = definition("weather");
+		await collections.skills.insertOne(
+			row({
+				name: "weather",
 				description: "The admin's own wording.",
 				content: "---\nname: pdf\ndescription: Edited by an admin.\n---\n\nCustom body.",
 				seedHash: builtin.hash,
@@ -227,7 +251,7 @@ describe("the seedHash upgrade rule", () => {
 		);
 		await resetSeedEnsured();
 		await ensureDeploymentSeeds();
-		const kept = await collections.skills.findOne({ scope: "deployment", name: "pdf" });
+		const kept = await collections.skills.findOne({ scope: "deployment", name: "weather" });
 		expect(kept?.description).toBe("The admin's own wording.");
 		expect(kept?.content).toContain("Custom body.");
 		expect(kept?.seedHash).toBe(builtin.hash);
@@ -343,26 +367,26 @@ describe("the changed-here status of a built-in row", () => {
 		`${definition(name).content}\n\n<!-- an older shipped revision -->`;
 
 	it("is untouched for a row still equal to what it was seeded from", () => {
-		const builtin = definition("pdf");
+		const builtin = definition("weather");
 		const status = builtinSkillStatus(
-			row({ name: "pdf", description: "", content: builtin.content, seedHash: builtin.hash })
+			row({ name: "weather", description: "", content: builtin.content, seedHash: builtin.hash })
 		);
 		expect(status).toEqual({ changed: false, newerAvailable: false });
 	});
 
 	it("is untouched, not changed, when the seed is an older shipped version nobody edited", () => {
-		const content = older("pdf");
+		const content = older("weather");
 		const status = builtinSkillStatus(
-			row({ name: "pdf", description: "", content, seedHash: builtinSkillHash(content, []) })
+			row({ name: "weather", description: "", content, seedHash: builtinSkillHash(content, []) })
 		);
 		expect(status?.changed).toBe(false);
 	});
 
 	it("is changed when an administrator edited it, with no newer version when the seed is current", () => {
-		const builtin = definition("pdf");
+		const builtin = definition("weather");
 		const status = builtinSkillStatus(
 			row({
-				name: "pdf",
+				name: "weather",
 				description: "",
 				content: `${builtin.content}\nMine.`,
 				seedHash: builtin.hash,
@@ -372,10 +396,10 @@ describe("the changed-here status of a built-in row", () => {
 	});
 
 	it("is changed with a newer version when it was edited and the seed is older than the shipped one", () => {
-		const base = older("pdf");
+		const base = older("weather");
 		const status = builtinSkillStatus(
 			row({
-				name: "pdf",
+				name: "weather",
 				description: "",
 				content: `${base}\nMine.`,
 				seedHash: builtinSkillHash(base, []),
@@ -400,13 +424,14 @@ describe("the changed-here status of a built-in row", () => {
 	});
 
 	it("treats a row with no seed hash as changed unless it equals the shipped definition", () => {
-		const builtin = definition("pdf");
+		const builtin = definition("weather");
 		expect(
-			builtinSkillStatus(row({ name: "pdf", description: "", content: builtin.content }))?.changed
+			builtinSkillStatus(row({ name: "weather", description: "", content: builtin.content }))
+				?.changed
 		).toBe(false);
 		expect(
 			builtinSkillStatus(
-				row({ name: "pdf", description: "", content: `${builtin.content}\nMine.` })
+				row({ name: "weather", description: "", content: `${builtin.content}\nMine.` })
 			)?.changed
 		).toBe(true);
 	});
@@ -415,7 +440,7 @@ describe("the changed-here status of a built-in row", () => {
 		expect(builtinSkillStatus(row({ name: "my-own", description: "", content: "x" }))).toBeNull();
 		expect(
 			builtinSkillStatus(
-				row({ name: "pdf", description: "", content: "x", scope: "user" as Skill["scope"] })
+				row({ name: "weather", description: "", content: "x", scope: "user" as Skill["scope"] })
 			)
 		).toBeNull();
 	});

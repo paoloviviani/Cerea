@@ -220,6 +220,60 @@ describe("load_skill", () => {
 		});
 	});
 
+	describe("a second load of the same skill", () => {
+		const ctxFor = (conversationId: ObjectId, messageId: string) => ({
+			uuid: "now",
+			toolCallId: "c",
+			userId: owner,
+			conversationId,
+			messageId,
+		});
+
+		it("answers briefly within the same assistant message", async () => {
+			await seed();
+			const conversationId = new ObjectId();
+			const first = await skillLoadBuiltin.execute(
+				{ name: "my-skill" },
+				ctxFor(conversationId, "m2")
+			);
+			expect(first).toStrictEqual({ resultText: expect.stringContaining("# My skill") });
+			const second = await skillLoadBuiltin.execute(
+				{ name: "my-skill" },
+				ctxFor(conversationId, "m2")
+			);
+			expect(second).toStrictEqual({
+				resultText: expect.stringMatching(/already loaded earlier in this reply/),
+			});
+			expect((second as { resultText: string }).resultText.length).toBeLessThan(200);
+		});
+
+		it("loads in full again in a later message: an earlier turn's result may no longer be replayed", async () => {
+			await seed();
+			const conversationId = new ObjectId();
+			await skillLoadBuiltin.execute({ name: "my-skill" }, ctxFor(conversationId, "m2"));
+			expect(
+				await skillLoadBuiltin.execute({ name: "my-skill" }, ctxFor(conversationId, "m4"))
+			).toStrictEqual({ resultText: expect.stringContaining("# My skill") });
+		});
+
+		it("loads in full after a failed load, for another skill, and with no message context", async () => {
+			await seed();
+			const conversationId = new ObjectId();
+			// an unknown name fails and must not count as loaded
+			expect(
+				await skillLoadBuiltin.execute({ name: "nope" }, ctxFor(conversationId, "m2"))
+			).toStrictEqual({ error: expect.stringContaining("no enabled skill") });
+			const full = { resultText: expect.stringContaining("# My skill") };
+			expect(
+				await skillLoadBuiltin.execute({ name: "my-skill" }, ctxFor(conversationId, "m2"))
+			).toStrictEqual(full);
+			// no conversation or message id: nothing to key on, always full
+			const bare = { uuid: "u", toolCallId: "c", userId: owner };
+			expect(await skillLoadBuiltin.execute({ name: "my-skill" }, bare)).toStrictEqual(full);
+			expect(await skillLoadBuiltin.execute({ name: "my-skill" }, bare)).toStrictEqual(full);
+		});
+	});
+
 	it("answers an unknown name with a retryable error, not a failure", async () => {
 		const result = await skillLoadBuiltin.execute(
 			{ name: "no-such-skill" },
