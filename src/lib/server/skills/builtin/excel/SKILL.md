@@ -1,7 +1,7 @@
 ---
 name: excel
 description: >
-  Create and edit Excel (.xlsx) workbooks with the doc_* tools: sheets, formulas, formats, tables, native charts and images; also analyse spreadsheet data in the sandbox. Use when the task involves creating, editing or analysing spreadsheet data.
+  Create and edit Excel (.xlsx) workbooks with the doc_* tools: sheets, formulas, formats, tables, native charts, images; also analyse spreadsheet data in the sandbox. Use when the task involves creating, editing or analysing spreadsheet data.
 ---
 
 # Spreadsheets

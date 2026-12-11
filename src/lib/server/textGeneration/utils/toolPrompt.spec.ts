@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildToolPreprompt, GATE_TOOL_NAMES } from "./toolPrompt";
+import { buildToolPreprompt, GATE_TOOL_NAMES, MODEL_GUIDANCE } from "./toolPrompt";
 import { GENERATE_IMAGE_TOOL_NAME } from "../builtinTools/generateImageTool";
 import { LOAD_TOOLS_TOOL_NAME } from "../builtinTools/loadToolsTool";
 import { ARTIFACT_TOOL_RULE } from "../artifacts";
@@ -202,5 +202,26 @@ describe("buildToolPreprompt gates the generic lines on the tools offered", () =
 			builtin("doc_edit", shared),
 		]);
 		expect(prompt.split(shared)).toHaveLength(2);
+	});
+
+	it("sends the guidance for smaller models by default and when switched on", () => {
+		for (const options of [undefined, { modelGuidance: true }]) {
+			const prompt = buildToolPreprompt([tool("a")], undefined, undefined, options);
+			for (const line of Object.values(MODEL_GUIDANCE)) expect(prompt).toContain(line);
+		}
+	});
+
+	it("sends none of the guidance for smaller models when switched off, and keeps the rest", () => {
+		const prompt = buildToolPreprompt(
+			[tool("a"), tool("web_search")],
+			undefined,
+			[{ name: "a", preprompt: "A GUIDANCE.", exemptFromToolRestraint: true }],
+			{ modelGuidance: false }
+		);
+		for (const line of Object.values(MODEL_GUIDANCE)) expect(prompt).not.toContain(line);
+		expect(prompt).not.toContain("This does not apply to");
+		expect(prompt).toContain("You have access to these tools: a, web_search.");
+		expect(prompt).toContain("A GUIDANCE.");
+		expect(prompt).toContain("SEARCH:");
 	});
 });

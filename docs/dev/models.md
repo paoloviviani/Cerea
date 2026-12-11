@@ -63,6 +63,19 @@ Two things worth knowing:
 - **There is no inference-provider choice.** Every call goes to the gateway,
   and which upstream serves a model is the gateway's decision (ADR 0032).
 
+### Extra guidance for smaller models
+
+One more per-model switch beside tools, images, reasoning and artifacts: `Settings.guidanceOverrides`
+(by base model id, like the others), shown in the manager as **Extra guidance for smaller models**.
+**On unless set to `false`**: no model advertises that it is "strong" (`supported_features` has `reasoning`,
+which says nothing about instruction following), so the default keeps the prompt of existing deployments as
+it was. The switch reaches `buildToolPreprompt` as `modelGuidance` (`textGeneration` context
+`guidanceOverride` → `runMcpFlow`) and decides three sentences, `MODEL_GUIDANCE` in
+`textGeneration/utils/toolPrompt.ts` (about 1k characters): the restraint line, `PARALLEL TOOL CALLS` and
+"call tools only through the function-calling mechanism". Off, none of them is sent. Everything else in the
+prompt is the same for every model: do not add model-specific prompt text elsewhere. `promptBudget.spec.ts`
+tests both states and keeps the guidance under 1,500 characters.
+
 ### Custom models: the global prompt and custom models
 
 Two things a person writes, both on the **Custom models** tab

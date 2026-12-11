@@ -1,6 +1,7 @@
 ---
 name: weather
-description: Current weather, hourly and daily forecasts, rain totals and air quality for any place, from free services that need no API key (Open-Meteo, with wttr.in for a quick check). Use for any question about weather, temperature, rain, wind, snow, sunrise and sunset or air quality, today or in the coming days.
+description: >
+  Current weather, hourly and daily forecasts, rain totals and air quality for any place, from free services that need no API key. Use for any question about weather, temperature, rain, wind, snow, sunrise or air quality.
 ---
 
 # Weather

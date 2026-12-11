@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { ready } from "$lib/server/database";
 import { ObjectId } from "mongodb";
 import {
 	MessageToolUpdateType,
@@ -84,6 +85,14 @@ async function collect(ctx: TextGenerationContext) {
 	}
 	return updates;
 }
+
+// `collections` in database.ts is assigned when the connection is ready, not when the module loads.
+// `textGeneration` reads it on its first line (`withArtifactEdits`), so a spec that does not wait
+// races the connection: alone it wins, behind other specs on a busy worker it loses and reads
+// `undefined.artifactEdits` (#590).
+beforeAll(async () => {
+	await ready;
+}, 30000);
 
 beforeEach(() => {
 	mocks.runMcpFlow.mockReset();

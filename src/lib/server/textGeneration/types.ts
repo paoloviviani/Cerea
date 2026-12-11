@@ -22,6 +22,8 @@ export interface TextGenerationContext {
 	reasoningOverride?: boolean;
 	/** Per-model user override for artifacts; wins over the model's supportsArtifacts flag in both directions */
 	artifactsOverride?: boolean;
+	/** Per-model user switch for the extra guidance for smaller models; on unless `false` */
+	guidanceOverride?: boolean;
 	locals: App.Locals | undefined;
 	abortController: AbortController;
 	/** Also identifies the audience for an MCP elicitation raised mid tool call. */
