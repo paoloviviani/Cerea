@@ -18,9 +18,9 @@ matplotlib chart, or an HTML page.
    _see_ a theme before committing, render a small preview with matplotlib:
    a row of colour swatches plus a title styled in the theme (the colors are
    in the theme file; DejaVu Sans is always available to matplotlib).
-2. **Ask for their choice**, and wait for an explicit answer. If none of the
-   ten fits, offer to build a custom theme from a short description (see
-   below), show it for review, then apply it after confirmation.
+2. **Ask only when nothing in the request points to a theme** (a dark tech
+   deck implies one: pick it and say which). If none of the ten fits, offer
+   to build a custom theme from a short description (see below).
 3. **Apply the theme** consistently across the whole artifact — every colour
    and font choice comes from the theme, not from mixed defaults.
 
@@ -68,8 +68,8 @@ Each is defined in a bundled file loaded with `load_skill_file`
 
 When none of the ten fits, write a new theme in the same shape as the bundled
 files: a name describing the combination, 3–5 hex colours with roles, a header
-and body font pairing, and a "best used for" line. Show it in the chat for
-review before applying it, exactly as you would a bundled theme.
+and body font pairing, and a "best used for" line. Say what you
+chose, as you would for a bundled theme.
 
 ## Rules
 
