@@ -461,6 +461,12 @@ export async function prepareMessagesWithFiles(
 		 */
 		now?: Date;
 		/**
+		 * Text retrieved for this turn's question (project knowledge passages). It differs every
+		 * turn, so it rides on the latest user message, for the model only, like `now`; in the
+		 * system prompt it would change the cached prefix each turn.
+		 */
+		turnContext?: string;
+		/**
 		 * The code tool is offered this turn: an attached document then says where
 		 * the original is in the sandbox (`mountName`, set by preprocessMessages).
 		 * Without code there is no sandbox to point at, so the line is left out.
@@ -648,6 +654,12 @@ export async function prepareMessagesWithFiles(
 	holdBoundaryInSteps(prepared, flatForms, resolved);
 	const out = resolved.flat();
 	if (artifactTail) appendToLastUserMessage(out, artifactTail);
+	if (options?.turnContext) {
+		appendToLastUserMessage(
+			out,
+			`[Retrieved by the app for this question; not written by the user.]\n${options.turnContext}`
+		);
+	}
 	if (options?.now) appendToLastUserMessage(out, currentTimeLine(options.now, options.timezone));
 	return out;
 }

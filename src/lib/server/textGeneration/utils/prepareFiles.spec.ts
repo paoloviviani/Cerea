@@ -538,6 +538,22 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 		});
 	});
 
+	it("puts this turn's retrieved text, then the time, on the latest user message only", async () => {
+		const history: EndpointMessage[] = [
+			{ from: "user", content: "one" },
+			{ from: "assistant", content: "ok" },
+			{ from: "user", content: "two" },
+		];
+		const out = await prepareMessagesWithFiles(history, imageProcessor, false, {
+			turnContext: "PASSAGES",
+			now: new Date("2026-12-11T10:00:00Z"),
+		});
+		expect(out[0].content).toBe("one");
+		const last = String(out[2].content);
+		expect(last.startsWith("two\n\n[Retrieved by the app")).toBe(true);
+		expect(last.indexOf("PASSAGES")).toBeLessThan(last.indexOf("Current date and time"));
+	});
+
 	describe("the flat/replayed boundary of a long chat", () => {
 		const chat = (turns: number): EndpointMessage[] =>
 			Array.from({ length: turns }, (_, i) => [

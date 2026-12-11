@@ -26,6 +26,8 @@ export interface EndpointParameters {
 	artifactHistory?: import("../textGeneration/artifactHistory").ArtifactHistoryOptions;
 	/** The moment of this chat turn: the latest user message says it (the system prompt names only the day, so the cached prefix holds). */
 	currentTime?: Date;
+	/** What was retrieved for this turn's question: added to the latest user message, not the system prompt. */
+	turnContext?: string;
 	/** Per-model user override for reasoning; wins over the model's supportsReasoning flag in both directions */
 	reasoningOverride?: boolean;
 }

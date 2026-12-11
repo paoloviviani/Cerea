@@ -37,9 +37,9 @@ vi.mock("$lib/server/documents/client", async (importOriginal) => ({
 /** Budget = what it measured when this was written, plus about 5%. */
 const BUDGET = {
 	/** Case (a): system prompt + tool definitions (JSON), the team-preset chat. */
-	chat: 61_000,
+	chat: 60_800,
 	/** Case (b): the powerpoint skill's load_skill result, when the doc tools are offered. */
-	powerpointSkill: 30_800,
+	powerpointSkill: 14_650,
 };
 
 const HOW_TO_FIX = (name: string, size: number, budget: number) =>

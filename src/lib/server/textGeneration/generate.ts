@@ -30,7 +30,8 @@ export async function* generate(
 		abortController,
 		messageId,
 	}: GenerateContext,
-	preprompt?: string
+	preprompt?: string,
+	turnContext?: string
 ): AsyncIterable<MessageUpdate> {
 	// Reasoning mode support
 	let reasoning = false;
@@ -72,6 +73,7 @@ export async function* generate(
 			reasoningEffort,
 			reasoningOverride,
 			currentTime: new Date(),
+			turnContext,
 			...(artifactsEnabledForTurn({
 				artifactsOverride,
 				supportsArtifacts: model.supportsArtifacts,

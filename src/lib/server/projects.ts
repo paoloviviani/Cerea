@@ -324,7 +324,22 @@ export async function projectView(access: ProjectAccess, viewerId: ObjectId): Pr
  */
 export const DEFAULT_RETRIEVAL_LIMIT = 6;
 
-export async function projectContext(options: {
+export async function projectContext(
+	options: Parameters<typeof projectContextParts>[0]
+): Promise<string | undefined> {
+	const { standing, retrieved } = await projectContextParts(options);
+	const all = [standing, retrieved].filter((part): part is string => Boolean(part));
+	return all.length > 0 ? all.join("\n\n") : undefined;
+}
+
+/**
+ * The same context in two parts. `standing` (levels 1-3) is the same text on every turn of a
+ * conversation until someone edits the project, so it belongs in the system prompt, where a provider's
+ * prompt cache can keep it. `retrieved` (levels 4-6) is searched for the question being asked and
+ * differs every turn: it goes on the latest user message instead (see `textGeneration/index.ts`), so it
+ * cannot invalidate the cached prefix (the tools, the system prompt and the history) each time.
+ */
+export async function projectContextParts(options: {
 	/** The conversation's project, when it belongs to one. */
 	project?: Project;
 	/** Bases attached to the conversation itself, additive to the project's. */
@@ -333,9 +348,10 @@ export async function projectContext(options: {
 	token: string | undefined;
 	/** The generation's locals: who is asking, for the store's reach checks. */
 	locals: App.Locals | undefined;
-}): Promise<string | undefined> {
+}): Promise<{ standing?: string; retrieved?: string }> {
 	const { project, question, token, locals } = options;
 	const parts: string[] = [];
+	const retrievedParts: string[] = [];
 
 	// 1. Standing instructions.
 	if (project?.instructions.trim()) parts.push(project.instructions.trim());
@@ -428,7 +444,7 @@ export async function projectContext(options: {
 		// 4. Searched: the project's files, then the linked knowledge bases.
 		const fromFiles = passages.filter((hit) => inSpace(hit) && !isChat(hit));
 		if (fromFiles.length > 0) {
-			parts.push(
+			retrievedParts.push(
 				"The following passages come from this project's files. Use them where " +
 					"they are relevant and say which one you used; ignore them where they are " +
 					`not.\n\n${fenceRetrievedPassages("this project's files", render(fromFiles))}`
@@ -441,7 +457,7 @@ export async function projectContext(options: {
 			// project's bases belong to this conversation anyway.
 			const source =
 				conversationBases.length > 0 ? "this conversation's knowledge" : "this project's knowledge";
-			parts.push(
+			retrievedParts.push(
 				`The following passages come from ${source}. Use them where ` +
 					"they are relevant and say which one you used; ignore them where they are " +
 					`not.\n\n${fenceRetrievedPassages(source, render(fromKnowledge))}`
@@ -451,7 +467,7 @@ export async function projectContext(options: {
 		// 5. Past chats.
 		const fromPastChats = passages.filter((hit) => inSpace(hit) && isChat(hit));
 		if (fromPastChats.length > 0) {
-			parts.push(
+			retrievedParts.push(
 				"The following passages come from this project's own past conversations. Use them " +
 					"where they are relevant and say which one you used; ignore them where they are " +
 					`not.\n\n${fenceRetrievedPassages("this project's past chats", render(fromPastChats))}`
@@ -459,7 +475,10 @@ export async function projectContext(options: {
 		}
 	}
 
-	return parts.length > 0 ? parts.join("\n\n") : undefined;
+	return {
+		...(parts.length > 0 ? { standing: parts.join("\n\n") } : {}),
+		...(retrievedParts.length > 0 ? { retrieved: retrievedParts.join("\n\n") } : {}),
+	};
 }
 
 /** A passage, and the base it came from — the split between levels 4 and 5. */
