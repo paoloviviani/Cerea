@@ -8,13 +8,13 @@ import { injectArtifactsPrompt } from "./artifacts";
 import { injectExecutionPrompt } from "./executionPrompt";
 
 /**
- * Every prompt ends with the one current-time line
+ * Every prompt ends with the one date line
  * (`utils/clock.spec.ts` pins it). These cases are about everything *else* in
- * the prompt staying as it was, and the line moves by the minute, so it is
- * taken off here rather than frozen into every expectation.
+ * the prompt staying as it was, so it is taken off here rather than frozen
+ * into every expectation.
  */
 const resolvePreprompt = (input: PrepromptInput) =>
-	resolveWithClock(input)?.replace(/\n\nCurrent date and time: [^\n]*$/, "");
+	resolveWithClock(input)?.replace(/\n\nToday's date: [^\n]*$/, "");
 
 /**
  * `legacy` is the plain artifacts expression, kept here verbatim so the matrix

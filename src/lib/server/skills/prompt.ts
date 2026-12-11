@@ -58,8 +58,8 @@ export function buildSkillsPreprompt(
 		`Available skills — procedural knowledge for you to follow with the app's normal ` +
 		`capabilities. A skill runs nothing by itself; when one matches the work at hand, ` +
 		`load its full instructions with the \`${LOAD_SKILL_TOOL_NAME}\` tool (exact \`name\`). ` +
-		`Skills use client-side Python (standard library only) through the existing sandbox ` +
-		`channels — never shell, never packages, never network.\n` +
+		`Skills use Python through the existing sandbox channels, with the packages the ` +
+		`code-execution section allows — never shell, never network.\n` +
 		lines.join("\n");
 	for (const loaded of bodies) {
 		section +=

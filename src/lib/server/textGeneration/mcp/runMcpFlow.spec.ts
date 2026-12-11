@@ -39,6 +39,8 @@ const mocks = vi.hoisted(() => ({
 				unavailable: unknown[];
 		  }),
 	create: vi.fn(),
+	/** Use the real message preparation instead of the flat stand-in. */
+	realPrepare: false,
 	/** The default headers each OpenAI client was built with, newest last. */
 	ctorHeaders: [] as unknown[],
 	executeToolCalls: vi.fn(),
@@ -170,16 +172,25 @@ vi.mock("$lib/server/mcp/tools", () => ({
 
 vi.mock("./toolInvocation", () => ({ executeToolCalls: mocks.executeToolCalls }));
 
-vi.mock("$lib/server/textGeneration/utils/prepareFiles", () => ({
-	prepareMessagesWithFiles: async (
-		messages: Array<{ from: string; content: string }>,
-		_processor: unknown,
-		isMultimodal: unknown
-	) => {
-		mocks.multimodalFlags.push(isMultimodal);
-		return messages.map((m) => ({ role: m.from, content: m.content }));
-	},
-}));
+vi.mock("$lib/server/textGeneration/utils/prepareFiles", async (importOriginal) => {
+	const real =
+		await importOriginal<typeof import("$lib/server/textGeneration/utils/prepareFiles")>();
+	return {
+		prepareMessagesWithFiles: async (
+			messages: Array<{ from: string; content: string }>,
+			processor: never,
+			isMultimodal: boolean,
+			options?: never
+		) => {
+			mocks.multimodalFlags.push(isMultimodal);
+			// The prompt-cache test wants the real shaping (time line on the latest user message).
+			if (mocks.realPrepare) {
+				return real.prepareMessagesWithFiles(messages as never, processor, isMultimodal, options);
+			}
+			return messages.map((m) => ({ role: m.from, content: m.content }));
+		},
+	};
+});
 
 vi.mock("$lib/server/endpoints/images", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/server/endpoints/images")>()),
@@ -373,6 +384,7 @@ beforeEach(async () => {
 	mocks.getAbortTime.mockReset();
 	mocks.mcpTools = [{ type: "function", function: { name: "do_thing" } }];
 	mocks.multimodalFlags = [];
+	mocks.realPrepare = false;
 	mocks.servers = [{ name: "hf", url: "https://example.test/mcp" }];
 	mocks.listedServers = [];
 	mocks.sentTools = [];
@@ -920,6 +932,80 @@ function systemPrompt(): string {
 	const first = requestMessages(0)[0];
 	return first?.role === "system" && typeof first.content === "string" ? first.content : "";
 }
+
+describe("runMcpFlow keeps the start of the request byte-stable between turns (prompt cache)", () => {
+	// The provider's prompt cache reads a prefix: tools, then system, then the history. Anything in
+	// that prefix that moves from one turn to the next (a clock to the minute, a replayed result cut
+	// differently, a reordered tool) costs the whole history again on every turn.
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("two turns minutes apart: same system prompt and tools, and turn 1's messages open turn 2's", async () => {
+		const { resolvePreprompt } = await import("../preprompt");
+		const { currentTimeLine } = await import("../utils/clock");
+		const zone = "Europe/Paris";
+		mocks.realPrepare = true;
+		const turn = async (at: string, messages: unknown[]) => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(at));
+			// what index.ts does for the system prompt of every chat turn
+			const preprompt = resolvePreprompt({
+				supportsTools: true,
+				forceTools: true,
+				timezone: zone,
+				conversationPreprompt: "Be brief.",
+			});
+			scriptRounds([{ content: "ok" }]);
+			const before = mocks.create.mock.calls.length;
+			await runFlow({ preprompt, messages, locals: { timezone: zone } } as never);
+			vi.useRealTimers();
+			const body = mocks.create.mock.calls[before][0];
+			return JSON.parse(JSON.stringify({ messages: body.messages, tools: body.tools })) as {
+				messages: ChatCompletionMessageParam[];
+				tools: unknown[];
+			};
+		};
+		const first = { from: "user", content: "hello", createdAt: new Date("2026-12-11T10:00:00Z") };
+		const reply = {
+			from: "assistant",
+			content: "hi there",
+			createdAt: new Date("2026-12-11T10:00:05Z"),
+		};
+		const second = {
+			from: "user",
+			content: "and now?",
+			createdAt: new Date("2026-12-11T10:07:00Z"),
+		};
+		const one = await turn("2026-12-11T10:00:30Z", [first]);
+		const two = await turn("2026-12-11T10:07:10Z", [first, reply, second]);
+
+		// the system prompt and the tool list: identical bytes
+		expect(two.messages[0]).toEqual(one.messages[0]);
+		expect(JSON.stringify(two.tools)).toBe(JSON.stringify(one.tools));
+		expect(one.messages[0].content).toContain("Today's date: Friday, December 11, 2026");
+		expect(one.messages[0].content).not.toMatch(/\d{1,2}:\d{2}/);
+
+		// the exact time rides on the latest user message of each request, and nowhere else
+		const lineOne = currentTimeLine(new Date("2026-12-11T10:00:30Z"), zone);
+		const lineTwo = currentTimeLine(new Date("2026-12-11T10:07:10Z"), zone);
+		expect(lineOne).not.toBe(lineTwo);
+		const strip = (messages: ChatCompletionMessageParam[], line: string) =>
+			messages.map((m) =>
+				m.role === "user" && typeof m.content === "string"
+					? { ...m, content: m.content.replace(`\n\n${line}`, "") }
+					: m
+			);
+		expect(one.messages.at(-1)?.content).toBe(`hello\n\n${lineOne}`);
+		expect(two.messages.at(-1)?.content).toBe(`and now?\n\n${lineTwo}`);
+		const oneBare = strip(one.messages, lineOne);
+		const twoBare = strip(two.messages, lineTwo);
+		// turn 1's request is a strict prefix of turn 2's
+		expect(twoBare.slice(0, oneBare.length)).toEqual(oneBare);
+		expect(twoBare.length).toBeGreaterThan(oneBare.length);
+		expect(JSON.stringify(two.messages.slice(0, -1))).not.toContain(lineTwo);
+	});
+});
 
 describe("runMcpFlow and connectors on demand (ADR 0104)", () => {
 	const hf = { name: "hf", url: "https://example.test/mcp" };

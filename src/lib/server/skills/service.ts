@@ -844,9 +844,9 @@ export const skillLoadBuiltin: BuiltinTool = {
 				"Load one skill's full instructions into context. The system prompt lists " +
 				"the available skills with one-line descriptions; when one matches the work " +
 				"at hand, call this with its exact `name` and follow the returned procedure " +
-				"using the app's normal capabilities (notably the Python sandbox, which takes " +
-				"standard-library code only). A skill is instructions for you to carry out — " +
-				"it runs nothing by itself.",
+				"using the app's normal capabilities (notably the Python sandbox: no shell, no " +
+				"network, packages only as its own instructions allow). A skill is instructions " +
+				"for you to carry out — it runs nothing by itself.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -926,7 +926,7 @@ export const skillLoadFileBuiltin: BuiltinTool = {
 				"Returns the file's text — or, for a binary asset, its base64 — for you to read " +
 				"and adapt. This tool runs nothing: a scripts/ file is not executed by calling " +
 				"this, you still carry out the work yourself, typically by translating the " +
-				"script into a standard-library `execute_code` call. A script that shells out " +
+				"script into an `execute_code` call. A script that shells out " +
 				"to a native program (e.g. LibreOffice, pandoc) cannot run here either way — " +
 				"read it for the approach, then reimplement the parts you can in Python.",
 			parameters: {
