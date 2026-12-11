@@ -220,6 +220,110 @@ describe("load_skill", () => {
 		});
 	});
 
+	describe("a second load in the same conversation", () => {
+		const loadCall = (uuid: string, name: string) => ({
+			type: "tool",
+			subtype: "call",
+			uuid,
+			call: { name: LOAD_SKILL_TOOL_NAME, parameters: { name } },
+		});
+		const loadResult = (uuid: string, name: string, status = "success") => ({
+			type: "tool",
+			subtype: "result",
+			uuid,
+			result: { status, call: { name: LOAD_SKILL_TOOL_NAME, parameters: { name } }, outputs: [] },
+		});
+		async function chat(messages: unknown[]) {
+			const _id = new ObjectId();
+			await collections.conversations.insertOne({
+				_id,
+				title: "t",
+				model: "m",
+				rootMessageId: "m1",
+				messages,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			} as never);
+			return _id;
+		}
+		const ctxFor = (conversationId: ObjectId, messageId: string) => ({
+			uuid: "now",
+			toolCallId: "c",
+			userId: owner,
+			conversationId,
+			messageId,
+		});
+
+		it("answers briefly when an earlier message on the path already loaded the skill", async () => {
+			await seed();
+			const conversationId = await chat([
+				{ id: "m1", from: "user", content: "hi", ancestors: [] },
+				{
+					id: "m2",
+					from: "assistant",
+					content: "",
+					ancestors: ["m1"],
+					updates: [loadCall("a", "my-skill"), loadResult("a", "my-skill")],
+				},
+				{ id: "m3", from: "user", content: "again", ancestors: ["m1", "m2"] },
+				{ id: "m4", from: "assistant", content: "", ancestors: ["m1", "m2", "m3"] },
+			]);
+			const result = await skillLoadBuiltin.execute(
+				{ name: "my-skill" },
+				ctxFor(conversationId, "m4")
+			);
+			expect(result).toStrictEqual({
+				resultText: expect.stringMatching(/already loaded above.*scroll up/),
+			});
+			expect((result as { resultText: string }).resultText.length).toBeLessThan(200);
+		});
+
+		it("loads in full on another branch, after a failed load, and for another skill", async () => {
+			await seed();
+			const conversationId = await chat([
+				{ id: "m1", from: "user", content: "hi", ancestors: [] },
+				{
+					id: "m2",
+					from: "assistant",
+					content: "",
+					ancestors: ["m1"],
+					updates: [loadCall("a", "my-skill"), loadResult("a", "my-skill")],
+				},
+				{ id: "m3", from: "user", content: "retry", ancestors: ["m1"] },
+				{ id: "m4", from: "assistant", content: "", ancestors: ["m1", "m3"] },
+				{
+					id: "m5",
+					from: "assistant",
+					content: "",
+					ancestors: ["m1", "m3", "m4"],
+					updates: [loadCall("b", "other"), loadResult("b", "other", "error")],
+				},
+			]);
+			// m4 is a sibling branch of m2: the body was never in its history
+			expect(
+				await skillLoadBuiltin.execute({ name: "my-skill" }, ctxFor(conversationId, "m4"))
+			).toStrictEqual({ resultText: expect.stringContaining("# My skill") });
+		});
+
+		it("answers briefly for a load earlier in the same message, which is not stored yet", async () => {
+			await seed();
+			const conversationId = await chat([
+				{ id: "m1", from: "user", content: "hi", ancestors: [] },
+				{ id: "m2", from: "assistant", content: "", ancestors: ["m1"] },
+			]);
+			const first = await skillLoadBuiltin.execute(
+				{ name: "my-skill" },
+				ctxFor(conversationId, "m2")
+			);
+			expect(first).toStrictEqual({ resultText: expect.stringContaining("# My skill") });
+			const second = await skillLoadBuiltin.execute(
+				{ name: "my-skill" },
+				ctxFor(conversationId, "m2")
+			);
+			expect(second).toStrictEqual({ resultText: expect.stringContaining("already loaded above") });
+		});
+	});
+
 	it("answers an unknown name with a retryable error, not a failure", async () => {
 		const result = await skillLoadBuiltin.execute(
 			{ name: "no-such-skill" },

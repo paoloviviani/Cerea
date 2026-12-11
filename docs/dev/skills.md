@@ -39,3 +39,31 @@ Pyodide check (`scripts/pyodide_skills_check.mjs`). Licences: OSI-approved
 only; never source from Anthropic's proprietary `docx`/`xlsx`/`pptx`/`pdf`
 skills or from "awesome skills" aggregates; OpenAI's removed skills come from
 OpenAI's own git history, never a third-party copy.
+
+## Lean bodies, references on demand (#587)
+
+A `SKILL.md` is what `load_skill` puts in the conversation, and the whole of it is
+replayed on every later turn. Keep in it only what the model needs each time it does
+that task; put the rest in the skill's own `references/` files (text, bundled
+through `?raw`) and say in one line in `SKILL.md` when to read which one (the model
+reads it with `load_skill_file`). The office skills keep their "no doc tools" path
+in `references/fallback.md`; `pdf-tools` keeps `place_text` in
+`references/place-text.md`; `slides` keeps HTML decks in `references/html-decks.md`.
+
+Budget, pinned by `skillBudget.spec.ts`: a `SKILL.md` is at most 12,000 characters
+(aim for 8,000); the slimmed skills (`powerpoint`, `word`, `excel`, `pdf`,
+`pdf-tools`, `slides`) hold their size plus 10%. No `SKILL.md` says the sandbox is
+"standard library only": it installs packages with `micropip`. Document routing
+lives in `DOCUMENT_ROUTING_RULE` (`textGeneration/artifacts.ts`); a skill points at
+it and never restates it.
+
+`load_skill` is idempotent per conversation: a second call for a skill that an
+earlier message on the same branch (or the same message) already loaded answers
+"already loaded above" instead of the body, since the body is still in history.
+
+A changed default reaches deployments through the seeding rule above: the new
+`SKILL.md` and its `references/` files are one definition with one hash, so an
+unedited row is replaced as a whole on the next boot, and an administrator's edited
+copy stays (the admin page shows it as changed, with the shipped version
+restorable). `builtinSeeds.spec.ts` covers an upgrade from the long definition to
+the lean one with a new `references/` file.
