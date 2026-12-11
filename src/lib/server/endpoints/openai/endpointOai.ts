@@ -193,6 +193,7 @@ export async function endpointOai(
 			reasoningEffort,
 			reasoningOverride,
 			artifactHistory,
+			currentTime,
 		}) => {
 			// Hoisted above the message prep so the history budget can reserve the
 			// reply allowance this request will actually ask for.
@@ -216,6 +217,7 @@ export async function endpointOai(
 					contextLengthTokens: model.contextLength,
 					maxOutputTokens: parameters?.max_tokens,
 					timezone: locals?.timezone,
+					...(currentTime ? { now: currentTime } : {}),
 					...(artifactHistory ? { artifactHistory } : {}),
 				});
 

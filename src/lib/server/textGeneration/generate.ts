@@ -71,6 +71,7 @@ export async function* generate(
 			abortSignal: abortController.signal,
 			reasoningEffort,
 			reasoningOverride,
+			currentTime: new Date(),
 			...(artifactsEnabledForTurn({
 				artifactsOverride,
 				supportsArtifacts: model.supportsArtifacts,

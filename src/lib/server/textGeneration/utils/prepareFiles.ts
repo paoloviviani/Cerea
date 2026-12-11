@@ -1,5 +1,5 @@
 import { thinkBlockCapturePattern } from "$lib/utils/thinkTags";
-import { gapMarker } from "./clock";
+import { currentTimeLine, gapMarker } from "./clock";
 import { attachmentMountNotice } from "$lib/utils/execution/attachmentNames";
 import type { MessageFile } from "$lib/types/Message";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
@@ -7,7 +7,6 @@ import type { OpenAI } from "openai";
 import { CLIPBOARD_MIME, isTextFile, largeContentBlock } from "./largeContent";
 import { stripThink } from "$lib/utils/stripThink";
 import { isExternalToolName, markUntrustedResult } from "../untrusted";
-import { stripLoneSurrogates } from "./loneSurrogates";
 import {
 	fitBatchToBudget,
 	type ImageBudget,
@@ -40,18 +39,6 @@ type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
  * field ignore it.
  */
 type AssistantReplayMessage = ChatMessageParam & { reasoning_content?: string };
-
-/** Cap replayed tool outputs so old turns can't flood the context window. */
-export const MAX_REPLAYED_TOOL_OUTPUT_CHARS = 8000;
-
-/**
- * A loaded skill is the model's working instructions, not an old observation: cut at 8,000 characters a turn
- * later, the PowerPoint skill lost everything past its first third (its Fallback section, which the model then
- * reported as "cut off"). Its result is replayed whole, up to this safety cap. The name is the `load_skill`
- * tool's (`LOAD_SKILL_TOOL_NAME`, kept equal by a test; importing it here would pull in the skills service).
- */
-export const MAX_REPLAYED_SKILL_CHARS = 60_000;
-const LOAD_SKILL_TOOL = "load_skill";
 
 /**
  * Cumulative cap on the WHOLE outgoing history, not just the part replay
@@ -388,14 +375,14 @@ function replayAssistantTurn(
 			const stored = outputsByUuid.has(u.uuid)
 				? (outputsByUuid.get(u.uuid) ?? "")
 				: placeholderResult(message.interrupted);
-			// The text is cut first and marked after, so the footer is never the part
-			// that gets cut off.
-			const cap =
-				u.call.name === LOAD_SKILL_TOOL ? MAX_REPLAYED_SKILL_CHARS : MAX_REPLAYED_TOOL_OUTPUT_CHARS;
-			const cut =
-				stored.length > cap
-					? stripLoneSurrogates(stored.slice(0, cap)) + "\n[...truncated]"
-					: stored;
+			// Replayed exactly as the model read it in the turn that ran the call. The
+			// stored text IS that text (whatever cap a tool put on its own output
+			// applied before it was stored), so nothing is cut here: a cut would lose
+			// information and change the request's prefix once per result, which
+			// breaks the provider's prompt cache from that point on. A long history
+			// is bounded by the replay budget below, which drops the OLDEST turns to
+			// their flat form, never by shortening a result.
+			const cut = stored;
 			// The same marks the live turn gave an external tool's successful result, so a
 			// page's text is as marked a turn later (a resumed approved call replays this
 			// way too). What the result said when it ran wins; the name is the fallback for
@@ -461,6 +448,14 @@ export async function prepareMessagesWithFiles(
 		 * The user's IANA zone, for the gap marker below. Server zone when absent.
 		 */
 		timezone?: string;
+		/**
+		 * The moment of this request. When set, the latest user message carries one
+		 * extra line saying the exact time (never stored, never shown). It lives here
+		 * and not in the system prompt because it changes by the minute: everything
+		 * before it in the request stays byte-identical from turn to turn, so the
+		 * provider's prompt cache holds.
+		 */
+		now?: Date;
 		/**
 		 * The code tool is offered this turn: an attached document then says where
 		 * the original is in the sandbox (`mountName`, set by preprocessMessages).
@@ -648,6 +643,7 @@ export async function prepareMessagesWithFiles(
 	}
 	const out = resolved.flat();
 	if (artifactTail) appendToLastUserMessage(out, artifactTail);
+	if (options?.now) appendToLastUserMessage(out, currentTimeLine(options.now, options.timezone));
 	return out;
 }
 

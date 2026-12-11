@@ -120,9 +120,13 @@ embedding a passage, searching.
 
 **When an answer stops on an error.** If a reply fails part-way (a spent allowance, an upstream failure, the turn limit), the text and tool steps written so far stay on screen with the error beneath them, and the assistant is sent exactly what you see. **Retry** answers again from scratch; the failed attempt is not shown to the assistant. **Continue** keeps it and asks the assistant to go on from where it stopped.
 
-**What the model knows about time.** Every reply is generated knowing the
-current date and time **in your timezone** (the one your browser reports), as
-one line at the end of its instructions. When you write after more than an
+**What the model knows about time.** Every reply is generated knowing today's
+date **in your timezone** (the one your browser reports), as one line at the end
+of its instructions, and the exact time of day, which is added for the model only
+to your latest message (never saved, never shown). The instructions, the tool
+list and the earlier messages are therefore identical from one turn to the next,
+which is what lets a provider's prompt cache serve them instead of reading the
+whole conversation again each minute. When you write after more than an
 hour's silence, that message reaches the model with a short prefix such as
 `(sent Sat 4 Oct 14:32, 3 hours after the previous message)`, so a chat picked
 up a week later does not read as one sitting. The prefix is added for the model

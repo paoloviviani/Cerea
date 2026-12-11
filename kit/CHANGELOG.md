@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Prompt: cache-stable start of every request, no cut tool results, less repeated text (#586).** The system prompt used to end with the current time to the minute, so every new minute changed the text that comes before the tool list and the history, and a provider's prompt cache could not reuse them. It now says only today's date; the exact time is added for the model to your latest message (never saved, never shown). A tool result replayed on a later turn is no longer cut at 8,000 characters (60,000 for a loaded skill): the assistant sees it exactly as it did when it ran, and a conversation too long for the model's window still falls back to plain text for its oldest turns. The artifact guidance and the document-tool paragraph, each sent twice, are sent once; the file, image, search and grounding guidance is sent only when a tool it is about is offered; the skills preamble no longer says "standard library only, never packages", which the sandbox does not require, and a stray line telling the assistant that code needs no tools is gone. A size-budget test keeps the prompt from growing unnoticed. Nothing to configure.
+
 ## v0.81.0 — 2026-12-10
 
 Pins: Cerea `0.81.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.38.0`, opencode `2.4.4`, goose `1.61.1`.

@@ -1,11 +1,7 @@
 import { markUntrustedResult } from "../untrusted";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import {
-	MAX_REPLAYED_SKILL_CHARS,
-	MAX_REPLAYED_TOOL_OUTPUT_CHARS,
-	prepareMessagesWithFiles,
-} from "./prepareFiles";
+import { prepareMessagesWithFiles } from "./prepareFiles";
 import { placeholderResult } from "./interruptedCalls";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
 import {
@@ -89,12 +85,11 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 		expect(await run()).toEqual(first);
 	});
 
-	it("replays a loaded skill whole on a later turn, while other long tool output is cut", async () => {
-		// the PowerPoint skill lost its last section (reported "cut off") because every tool result was cut at 8,000
+	it("replays every tool result exactly as stored, however long, a turn later and ever after", async () => {
+		// A cut (it used to be 8,000 characters, 60,000 for a skill) lost information, and changed the
+		// request's prefix once per result, which breaks the provider's prompt cache from there on.
 		const skill = `# Skill: powerpoint\n${"rule\n".repeat(5000)}END-OF-SKILL`;
-		const other = `${"x".repeat(MAX_REPLAYED_TOOL_OUTPUT_CHARS + 500)}END-OF-OUTPUT`;
-		expect(skill.length).toBeGreaterThan(MAX_REPLAYED_TOOL_OUTPUT_CHARS);
-		expect(skill.length).toBeLessThan(MAX_REPLAYED_SKILL_CHARS);
+		const other = `${"x".repeat(80_000)}END-OF-OUTPUT`;
 		const messages: EndpointMessage[] = [
 			{
 				from: "assistant",
@@ -102,19 +97,54 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 				updates: [
 					callUpdate("s", "load_skill", { name: "powerpoint" }),
 					resultUpdate("s", "load_skill", skill),
-					callUpdate("o", "search", { q: "x" }),
-					resultUpdate("o", "search", other),
+					callUpdate("o", "update_plan", { q: "x" }),
+					resultUpdate("o", "update_plan", other),
 				],
 			},
 			{ from: "user", content: "next" },
 		];
-		const prepared = await prepareMessagesWithFiles(messages, imageProcessor, false, {
-			replayToolHistory: true,
-		});
-		const tools = prepared.filter((m) => m.role === "tool");
+		const replay = async (history: EndpointMessage[]) =>
+			(
+				await prepareMessagesWithFiles(history, imageProcessor, false, {
+					replayToolHistory: true,
+				})
+			).filter((m) => m.role === "tool");
+		const tools = await replay(messages);
 		expect(tools[0].content).toBe(skill);
-		expect(String(tools[1].content)).not.toContain("END-OF-OUTPUT");
-		expect(String(tools[1].content)).toContain("[...truncated]");
+		expect(tools[1].content).toBe(other);
+		// and the same bytes after one more turn
+		const later = await replay([
+			...messages,
+			{ from: "assistant", content: "fine" },
+			{ from: "user", content: "and then" },
+		]);
+		expect(later.map((m) => m.content)).toEqual(tools.map((m) => m.content));
+	});
+
+	it("a result too big for the window still degrades by the budget, not by a cut", async () => {
+		const huge = "x".repeat(200_000);
+		const messages: EndpointMessage[] = [
+			{
+				from: "assistant",
+				content: "ok",
+				updates: [
+					callUpdate("o", "update_plan", { q: "x" }),
+					resultUpdate("o", "update_plan", huge),
+				],
+			},
+			{ from: "user", content: "next" },
+		];
+		const tools = async (contextLengthTokens: number) =>
+			(
+				await prepareMessagesWithFiles(messages, imageProcessor, false, {
+					replayToolHistory: true,
+					contextLengthTokens,
+				})
+			).filter((m) => m.role === "tool");
+		// room: replayed whole
+		expect((await tools(1_048_576))[0].content).toBe(huge);
+		// no room: the turn goes back to its flat shape (no tool messages), never a shortened result
+		expect(await tools(32_768)).toHaveLength(0);
 	});
 
 	it("keeps flat {role, content} messages when replay is off", async () => {

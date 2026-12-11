@@ -24,6 +24,8 @@ export interface EndpointParameters {
 	reasoningEffort?: Effort;
 	/** Artifacts are on this turn (tags mode): history carries notes, not contents, and the current versions at the tail. */
 	artifactHistory?: import("../textGeneration/artifactHistory").ArtifactHistoryOptions;
+	/** The moment of this chat turn: the latest user message says it (the system prompt names only the day, so the cached prefix holds). */
+	currentTime?: Date;
 	/** Per-model user override for reasoning; wins over the model's supportsReasoning flag in both directions */
 	reasoningOverride?: boolean;
 }

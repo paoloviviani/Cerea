@@ -827,6 +827,8 @@ export async function* runMcpFlow({
 				contextLengthTokens: targetContextLength,
 				maxOutputTokens: maxTokens,
 				timezone: userTimezone,
+				// The exact time rides on the latest user message, not in the system prompt.
+				now: new Date(),
 				codeToolOffered: oaTools.some((tool) => tool.function.name === EXECUTE_CODE_TOOL_NAME),
 				delegateToolOffered: oaTools.some((tool) => tool.function.name === DELEGATE_TOOL_NAME),
 				// Past artifact operations as one-line notes, the current versions at the tail.
