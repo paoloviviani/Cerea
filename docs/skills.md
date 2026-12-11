@@ -128,8 +128,9 @@ A loaded skill reaches the assistant whole on every turn of the conversation. In
 general no tool result is shortened when a later turn replays it: the assistant
 reads each one exactly as it did the first time (an earlier cut at 8,000
 characters dropped the end of long skills such as this one); a conversation that
-outgrows the model's window loses the tool steps of its oldest turns, never part
-of a result.
+outgrows the model's window loses the tool steps of its oldest turns (a few at a
+time, so the start of the request stays the same for many turns), never part of a
+result.
 
 Without the service the skill falls back to the bundled outline generator: it
 ships a demonstration template, picks visual types from a markdown outline and

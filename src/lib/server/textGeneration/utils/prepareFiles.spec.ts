@@ -1,7 +1,7 @@
 import { markUntrustedResult } from "../untrusted";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { prepareMessagesWithFiles } from "./prepareFiles";
+import { prepareMessagesWithFiles, REPLAY_BOUNDARY_STEP_TURNS } from "./prepareFiles";
 import { placeholderResult } from "./interruptedCalls";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
 import {
@@ -535,6 +535,47 @@ describe("prepareMessagesWithFiles tool history replay", () => {
 				{ role: "assistant", content: "done" },
 				{ role: "user", content: "next" },
 			]);
+		});
+	});
+
+	describe("the flat/replayed boundary of a long chat", () => {
+		const chat = (turns: number): EndpointMessage[] =>
+			Array.from({ length: turns }, (_, i) => [
+				{ from: "user", content: `question ${i}` } as EndpointMessage,
+				{
+					from: "assistant",
+					content: `answer ${i}`,
+					updates: [
+						callUpdate(`c${i}`, "update_plan", { q: String(i) }),
+						resultUpdate(`c${i}`, "update_plan", "x".repeat(20_000)),
+					],
+				} as EndpointMessage,
+			]).flat();
+		const replayedTurns = async (history: EndpointMessage[], contextLengthTokens?: number) =>
+			(
+				await prepareMessagesWithFiles(history, imageProcessor, false, {
+					replayToolHistory: true,
+					contextLengthTokens,
+				})
+			).filter((m) => m.role === "tool").length;
+
+		it("a reported window alone decides: a 1M window is not capped by the flat ceiling", async () => {
+			// 30 turns of 20k characters is 600k, past the 400k ceiling that applies with no window
+			expect(await replayedTurns(chat(30), 1_048_576)).toBe(30);
+			expect(await replayedTurns(chat(30), undefined)).toBeLessThan(30);
+		});
+
+		it("moves in steps: the set of replayed turns changes once per step, not once per request", async () => {
+			const firsts: number[] = [];
+			for (let turns = 24; turns <= 24 + 4 * REPLAY_BOUNDARY_STEP_TURNS; turns += 1) {
+				const count = await replayedTurns(chat(turns), undefined);
+				firsts.push(turns - count); // how many older turns are flat
+			}
+			const moves = firsts.filter((flat, i) => i > 0 && flat !== firsts[i - 1]).length;
+			// the boundary may move up by a whole step each time, at most once per step of growth
+			expect(moves).toBeLessThanOrEqual(5);
+			// and every boundary is a multiple of the step (counted from the oldest turn)
+			for (const flat of firsts) expect(flat % REPLAY_BOUNDARY_STEP_TURNS).toBe(0);
 		});
 	});
 

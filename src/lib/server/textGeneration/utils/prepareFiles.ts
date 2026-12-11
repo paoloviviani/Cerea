@@ -56,9 +56,10 @@ type AssistantReplayMessage = ChatMessageParam & { reasoning_content?: string };
  * Not counted: the preprompt and tool schemas, which callers prepend after
  * this function returns — see PROMPT_OVERHEAD_TOKENS.
  *
- * This is only the ceiling. When the model's context window is known it is
- * lowered to fit (see budgetCharsFor), because on a small-context model a flat
- * history that fit could otherwise be expanded into an overflow.
+ * This is the ceiling for a model that reports no context window (self-hosted
+ * backends, routers that omit it). When the window is known it decides instead
+ * (see budgetCharsFor), because on a small-context model a flat history that
+ * fit could otherwise be expanded into an overflow.
  *
  * Sized for long agentic turns: a long agentic turn parks and resumes for
  * half an hour and its tool transcript IS the working state — at the previous
@@ -108,7 +109,10 @@ function budgetCharsFor(contextLengthTokens?: number, maxOutputTokens?: number):
 	const outputReserve =
 		maxOutputTokens && maxOutputTokens > 0 ? maxOutputTokens : DEFAULT_OUTPUT_TOKENS;
 	const usableTokens = Math.max(0, contextLengthTokens - outputReserve - PROMPT_OVERHEAD_TOKENS);
-	return Math.min(HISTORY_BUDGET_CHARS, usableTokens * CHARS_PER_TOKEN);
+	// A reported window alone decides. The flat ceiling used to cap it too, which on a 200k or 1M window
+	// flattened the tool history of a long chat at about half of what the model takes, for no reason the
+	// model had.
+	return usableTokens * CHARS_PER_TOKEN;
 }
 
 /**
@@ -641,10 +645,49 @@ export async function prepareMessagesWithFiles(
 		budget -= upgrade;
 		resolved[i] = entry.replay;
 	}
+	holdBoundaryInSteps(prepared, flatForms, resolved);
 	const out = resolved.flat();
 	if (artifactTail) appendToLastUserMessage(out, artifactTail);
 	if (options?.now) appendToLastUserMessage(out, currentTimeLine(options.now, options.timezone));
 	return out;
+}
+
+/**
+ * How many replayable turns the flat/replayed boundary moves by. The budget walk above puts the boundary
+ * exactly where the history stops fitting, so in a long chat it moves up one turn per request, and every
+ * move rewrites a turn that an earlier request sent in the other shape: the provider's cached prefix ends
+ * there, so the whole history after it is read again at full price, every turn. Rounding the boundary up
+ * to a multiple of this (counted from the oldest turn, so the count does not shift as the chat grows)
+ * moves it once per this many turns instead. Degrading a few turns early is always safe for the window.
+ */
+export const REPLAY_BOUNDARY_STEP_TURNS = 6;
+
+/**
+ * Round the boundary the budget chose up to a multiple of REPLAY_BOUNDARY_STEP_TURNS (counted over the
+ * replayable turns from the oldest), flattening the turns between. A history that fit entirely is left
+ * alone, and the newest replayable turn, the one a continuation resumes into, is never flattened here.
+ */
+function holdBoundaryInSteps(
+	prepared: Array<
+		ChatMessageParam[] | { replay: AssistantReplayMessage[]; flat: ChatMessageParam }
+	>,
+	flatForms: ChatMessageParam[][],
+	resolved: ChatMessageParam[][]
+): void {
+	const candidates: number[] = [];
+	prepared.forEach((entry, index) => {
+		if (!Array.isArray(entry)) candidates.push(index);
+	});
+	// the first replayed turn: how many older ones the budget already flattened
+	const firstReplayed = candidates.findIndex((index) => resolved[index] !== flatForms[index]);
+	if (firstReplayed <= 0) return;
+	const rounded = Math.min(
+		Math.ceil(firstReplayed / REPLAY_BOUNDARY_STEP_TURNS) * REPLAY_BOUNDARY_STEP_TURNS,
+		candidates.length - 1
+	);
+	for (let ordinal = firstReplayed; ordinal < rounded; ordinal += 1) {
+		resolved[candidates[ordinal]] = flatForms[candidates[ordinal]];
+	}
 }
 
 /**
