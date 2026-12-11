@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildToolPreprompt } from "./toolPrompt";
+import { buildToolPreprompt, GATE_TOOL_NAMES } from "./toolPrompt";
+import { GENERATE_IMAGE_TOOL_NAME } from "../builtinTools/generateImageTool";
+import { LOAD_TOOLS_TOOL_NAME } from "../builtinTools/loadToolsTool";
 import { ARTIFACT_TOOL_RULE } from "../artifacts";
 import type { OpenAiTool } from "$lib/server/mcp/tools";
 
@@ -130,5 +132,75 @@ describe("buildToolPreprompt artifact rule", () => {
 
 	it("never appears without tools", () => {
 		expect(buildToolPreprompt([], undefined, undefined, { artifacts: true })).toBe("");
+	});
+});
+
+describe("buildToolPreprompt gates the generic lines on the tools offered", () => {
+	const builtin = (name: string, preprompt?: string) => ({ name, preprompt });
+
+	it("the gate names are the real tool names", () => {
+		expect(GATE_TOOL_NAMES.generateImage).toBe(GENERATE_IMAGE_TOOL_NAME);
+		expect(GATE_TOOL_NAMES.loadTools).toBe(LOAD_TOOLS_TOOL_NAME);
+	});
+
+	it("with only built-in action tools: no file, image, search or grounding text", () => {
+		const names = ["update_plan", "execute_code"];
+		const prompt = buildToolPreprompt(
+			names.map(tool),
+			"Europe/Paris",
+			names.map((n) => builtin(n)),
+			{
+				fileRefs: true,
+			}
+		);
+		for (const gone of [
+			"FILES IN TOOL ARGUMENTS",
+			"SEARCH:",
+			"GROUNDING:",
+			"generates an image",
+			"image references",
+		]) {
+			expect(prompt).not.toContain(gone);
+		}
+		expect(prompt).toContain("PARALLEL TOOL CALLS");
+	});
+
+	it("a search tool brings SEARCH and GROUNDING; a connector brings files and images too", () => {
+		const search = buildToolPreprompt([tool("web_search")], undefined, [builtin("web_search")], {
+			fileRefs: true,
+		});
+		expect(search).toContain("SEARCH:");
+		expect(search).toContain("GROUNDING:");
+		expect(search).not.toContain("FILES IN TOOL ARGUMENTS");
+		const connector = buildToolPreprompt(
+			[tool("web_search"), tool("github_commit")],
+			undefined,
+			[builtin("web_search")],
+			{ fileRefs: true }
+		);
+		expect(connector).toContain("FILES IN TOOL ARGUMENTS");
+		expect(connector).toContain("image references");
+		// load_tools can bring a connector in mid-turn
+		expect(
+			buildToolPreprompt([tool("load_tools")], undefined, [builtin("load_tools")], {
+				fileRefs: true,
+			})
+		).toContain("FILES IN TOOL ARGUMENTS");
+	});
+
+	it("generate_image brings the image lines", () => {
+		const prompt = buildToolPreprompt([tool("generate_image")], undefined, [
+			builtin("generate_image"),
+		]);
+		expect(prompt).toContain("If a tool generates an image");
+	});
+
+	it("says identical guidance once", () => {
+		const shared = "SHARED DOC RULES: be careful.";
+		const prompt = buildToolPreprompt([tool("doc_outline"), tool("doc_edit")], undefined, [
+			builtin("doc_outline", shared),
+			builtin("doc_edit", shared),
+		]);
+		expect(prompt.split(shared)).toHaveLength(2);
 	});
 });

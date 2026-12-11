@@ -1,4 +1,4 @@
-import { currentTimeLine } from "./utils/clock";
+import { currentDateLine } from "./utils/clock";
 import { artifactsEnabledForTurn, artifactsModeForTurn, injectArtifactsPrompt } from "./artifacts";
 import type { ArtifactsMode } from "./artifacts";
 import { injectExecutionPrompt } from "./executionPrompt";
@@ -154,8 +154,9 @@ export function resolvePreprompt({
 	// procedure the model carries out through those same channels, never
 	// execution of its own.
 	const withSkills = skillsPreprompt ? `${resolved}\n\n${skillsPreprompt}` : resolved;
-	// The one line that says when it is now, for every turn, in the user's zone.
-	// At the end: it changes by the minute, so everything above it stays a
-	// cacheable prefix.
-	return `${withSkills}\n\n${currentTimeLine(now ?? new Date(), timezone)}`;
+	// The one line that says what day it is, for every turn, in the user's zone.
+	// Day granularity only: the exact time rides on the latest user message
+	// (`prepareMessagesWithFiles`' `now`), because a system prompt that changes
+	// by the minute invalidates the cached prefix, tools and history included.
+	return `${withSkills}\n\n${currentDateLine(now ?? new Date(), timezone)}`;
 }

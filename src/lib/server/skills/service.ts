@@ -804,6 +804,36 @@ export function describeSkillFiles(name: string, files: string[]): string {
  * the model only as prompt text, and Python runs only where the model puts
  * it — client-side, through the existing sandbox tools.
  */
+/**
+ * Whether `name` was already loaded earlier in this very assistant message. Only that
+ * is certain to be visible to the model: an earlier turn's result may have fallen back
+ * to the flat replay form (`prepareFiles` spends its replay budget newest first), so a
+ * load from an earlier turn always gets the full body again.
+ */
+const loadedThisMessage = new Map<string, Set<string>>();
+const LOADED_THIS_MESSAGE_MAX = 200;
+
+function skillAlreadyLoaded(
+	ctx: { conversationId?: ObjectId; messageId?: string },
+	name: string
+): boolean {
+	if (!ctx.conversationId || !ctx.messageId) return false;
+	return loadedThisMessage.get(`${ctx.conversationId}:${ctx.messageId}`)?.has(name) ?? false;
+}
+
+function rememberLoaded(ctx: { conversationId?: ObjectId; messageId?: string }, name: string) {
+	if (!ctx.conversationId || !ctx.messageId) return;
+	const key = `${ctx.conversationId}:${ctx.messageId}`;
+	const set = loadedThisMessage.get(key) ?? new Set<string>();
+	set.add(name);
+	loadedThisMessage.delete(key);
+	loadedThisMessage.set(key, set);
+	if (loadedThisMessage.size > LOADED_THIS_MESSAGE_MAX) {
+		const oldest = loadedThisMessage.keys().next().value;
+		if (oldest !== undefined) loadedThisMessage.delete(oldest);
+	}
+}
+
 export const skillLoadBuiltin: BuiltinTool = {
 	name: LOAD_SKILL_TOOL_NAME,
 	definition: {
@@ -814,9 +844,9 @@ export const skillLoadBuiltin: BuiltinTool = {
 				"Load one skill's full instructions into context. The system prompt lists " +
 				"the available skills with one-line descriptions; when one matches the work " +
 				"at hand, call this with its exact `name` and follow the returned procedure " +
-				"using the app's normal capabilities (notably the Python sandbox, which takes " +
-				"standard-library code only). A skill is instructions for you to carry out — " +
-				"it runs nothing by itself.",
+				"using the app's normal capabilities (notably the Python sandbox: no shell, no " +
+				"network, packages only as its own instructions allow). A skill is instructions " +
+				"for you to carry out — it runs nothing by itself.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -838,6 +868,12 @@ export const skillLoadBuiltin: BuiltinTool = {
 				error: `There is no enabled skill named \`${name}\`. Use only the names listed in the system prompt.`,
 			};
 		}
+		if (skillAlreadyLoaded(ctx, resolved.name)) {
+			return {
+				resultText: `Skill \`${resolved.name}\` is already loaded earlier in this reply; scroll up and follow it.`,
+			};
+		}
+		rememberLoaded(ctx, resolved.name);
 		const body = withDocumentSpec(
 			resolved.body,
 			await documentSpecSection(resolved.name, resolved.owner)
@@ -890,7 +926,7 @@ export const skillLoadFileBuiltin: BuiltinTool = {
 				"Returns the file's text — or, for a binary asset, its base64 — for you to read " +
 				"and adapt. This tool runs nothing: a scripts/ file is not executed by calling " +
 				"this, you still carry out the work yourself, typically by translating the " +
-				"script into a standard-library `execute_code` call. A script that shells out " +
+				"script into an `execute_code` call. A script that shells out " +
 				"to a native program (e.g. LibreOffice, pandoc) cannot run here either way — " +
 				"read it for the approach, then reimplement the parts you can in Python.",
 			parameters: {

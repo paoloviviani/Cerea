@@ -13,6 +13,7 @@ const dir = new URL("./builtin/", import.meta.url);
 const read = (p: string) => readFileSync(new URL(p, dir), "utf8");
 const skill = read("slides/SKILL.md");
 const powerpoint = read("powerpoint/SKILL.md");
+const htmlDecks = read("slides/references/html-decks.md");
 
 describe("slides skill", () => {
 	it("parses and names itself", () => {
@@ -24,14 +25,16 @@ describe("slides skill", () => {
 	it("names every theme and the brand variables the renderer defines", () => {
 		for (const id of THEME_IDS) expect(skill).toContain(`\`${id}\``);
 		for (const name of ["--brand-accent", "--brand-font", "--brand-logo-url"]) {
-			expect(skill).toContain(name);
+			expect(htmlDecks).toContain(name);
 		}
 	});
 
 	it("teaches sections and notes, not layout classes", () => {
-		expect(skill).toContain("<section>");
-		expect(skill).toContain('<aside class="notes">');
-		expect(skill).not.toMatch(/two-columns|big-number|image-left/);
+		expect(htmlDecks).toContain("<section>");
+		expect(htmlDecks).toContain('<aside class="notes">');
+		expect(skill + htmlDecks).not.toMatch(/two-columns|big-number|image-left/);
+		// HTML decks are on demand: the body names the file and when to read it
+		expect(skill).toContain("references/html-decks.md");
 	});
 
 	it("teaches two columns with ||| and forbids raw HTML in a Markdown deck", () => {
@@ -69,7 +72,7 @@ describe("slides skill", () => {
 		}
 		const text = skill.replace(/\s+/g, " ");
 		expect(text).toContain("A Markdown deck is the default");
-		expect(text).toMatch(/only when the user explicitly asks/);
+		expect(text).toMatch(/only for an explicit request/);
 		expect(text).toContain("**PowerPoint**");
 		expect(skill).not.toContain("ask_user_question");
 	});

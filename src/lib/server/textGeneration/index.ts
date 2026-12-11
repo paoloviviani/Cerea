@@ -18,7 +18,7 @@ import { resolvePreprompt } from "./preprompt";
 import { webSearchNoticeFor } from "./webSearchNotice";
 import { locationLine } from "$lib/utils/location";
 import { collections } from "$lib/server/database";
-import { projectContext } from "$lib/server/projects";
+import { projectContextParts } from "$lib/server/projects";
 import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "$lib/server/adminInstructions";
 import { executionBackend } from "$lib/server/codeExecution/backend";
@@ -201,22 +201,28 @@ async function* textGenerationWithoutTitle(
 	// turn: every error inside is logged and swallowed, because a knowledge
 	// base being unavailable is a reason for a worse answer and not for no
 	// answer (ADR 0062).
+	let turnContext: string | undefined;
 	if (conv.projectId || conv.knowledgeBaseIds?.length) {
 		const project = conv.projectId
 			? ((await collections.projects.findOne({ _id: conv.projectId })) ?? undefined)
 			: undefined;
 		if (project || conv.knowledgeBaseIds?.length) {
 			const lastUser = [...messages].reverse().find((message) => message.from === "user");
-			const context = await projectContext({
+			const { standing, retrieved } = await projectContextParts({
 				project,
 				knowledgeBaseIds: conv.knowledgeBaseIds,
 				question: lastUser?.content ?? "",
 				token: ctx.locals?.token,
 				locals: ctx.locals,
 			});
-			if (context) {
-				preprompt = preprompt ? `${preprompt}\n\n${context}` : context;
+			// What the project IS (instructions, pinned files, notes) is the same text every turn, so it
+			// stays in the system prompt. What was FOUND for this question differs every turn: in the
+			// system prompt it would change the cached prefix (system, tools, history) each time, so it
+			// goes on the latest user message instead, for the model only.
+			if (standing) {
+				preprompt = preprompt ? `${preprompt}\n\n${standing}` : standing;
 			}
+			if (retrieved) turnContext = retrieved;
 		}
 	}
 
@@ -243,6 +249,7 @@ async function* textGenerationWithoutTitle(
 			artifactsOverride: ctx.artifactsOverride,
 			locals: ctx.locals,
 			preprompt,
+			turnContext,
 			// Also handed over on its own: the tool contract and connector notices
 			// are added ahead of `preprompt` there, and the administrator's block
 			// must still be the first thing in the system prompt.
@@ -266,7 +273,7 @@ async function* textGenerationWithoutTitle(
 		// throw, and re-running would discard whatever the user has already been shown.
 		if (mcpResult === "not_applicable" && !mcpProducedOutput) {
 			// fallback to normal text generation
-			yield* generate({ ...ctx, messages: processedMessages }, preprompt);
+			yield* generate({ ...ctx, messages: processedMessages }, preprompt, turnContext);
 		}
 		// Every other result already emitted a final answer; falling back would replace it.
 	} catch (err) {
@@ -284,7 +291,7 @@ async function* textGenerationWithoutTitle(
 			throw err;
 		} else {
 			// Nothing was shown yet, so a clean tool-free retry is a real recovery.
-			yield* generate({ ...ctx, messages: processedMessages }, preprompt);
+			yield* generate({ ...ctx, messages: processedMessages }, preprompt, turnContext);
 		}
 	}
 	done.abort();

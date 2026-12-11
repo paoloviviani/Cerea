@@ -31,7 +31,7 @@ vi.mock("$lib/server/knowledgeEnabled", () => ({
 	knowledgeEnabled: () => knowledgeSwitch.on,
 }));
 
-import { projectContext, DEFAULT_RETRIEVAL_LIMIT } from "$lib/server/projects";
+import { projectContext, projectContextParts, DEFAULT_RETRIEVAL_LIMIT } from "$lib/server/projects";
 import type { Project } from "$lib/types/Project";
 
 beforeAll(async () => {
@@ -168,6 +168,24 @@ describe("projectContext with conversation-attached bases", () => {
 		expect(searchedBases()).toEqual(["b1b1b1b1b1b1b1b1b1b1b1b1"]);
 		expect(searchBaseMock.mock.calls[0][3]).toMatchObject({ max_num_results: 3 });
 		expect(context).toContain("this project's knowledge");
+	});
+
+	it("splits what the project is (every turn the same) from what was found for the question (per turn)", async () => {
+		const project = makeProject({
+			instructions: "Answer in Italian.",
+			knowledgeBaseIds: ["b1b1b1b1b1b1b1b1b1b1b1b1"],
+		});
+		searchBaseMock.mockImplementation((baseId: string) =>
+			Promise.resolve({ data: hitsForBase(baseId) })
+		);
+		const parts = await projectContextParts(contextOptions({ project }));
+		expect(parts.standing).toBe("Answer in Italian.");
+		expect(parts.retrieved).toContain("passage from b1b1b1b1b1b1b1b1b1b1b1");
+		expect(parts.standing).not.toContain("passage from");
+		// and the joined form is what it always was
+		expect(await projectContext(contextOptions({ project }))).toBe(
+			`${parts.standing}\n\n${parts.retrieved}`
+		);
 	});
 
 	it("retrieves nothing — and adds nothing — when neither source has bases", async () => {

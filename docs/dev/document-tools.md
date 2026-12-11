@@ -85,8 +85,8 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   name in the conversation: the tool sends its bytes as the `file` part and
   rewrites the name to the bare file name. The skills (`word`, `excel`,
   `powerpoint`, `pdf`) carry one rule, "the `doc_*` tools are the ONLY way", with
-  the sandbox method in a labelled last "Fallback" section; `officeSkills.spec.ts`
-  pins that wording, so a change to a skill must keep the two apart. The execution
+  the sandbox method in the skill's `references/fallback.md`, read on demand;
+  `officeSkills.spec.ts` pins that wording, so a change to a skill must keep the two apart. The execution
   prompt's generic "write binary files with python-docx..." sentences name the
   same exception.
 - Decks (`documents/src/cerea_documents/make_pptx.py`, schema in `spec.py`): six
@@ -117,9 +117,9 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   is. It applies to every tool, not only the document ones.
 - The PowerPoint skill: the tools are the default; an **explicit** request for a
   custom design the tools cannot express (free-placed cards, an infographic) is
-  built in the sandbox from the skill's "Fallback" section, said in one line, and
-  never mixed with the tools in one deck; an unclear request asks through
-  `ask_user_question` with two options. `officeSkills.spec.ts` pins the wording.
+  built in the sandbox from the skill's `references/fallback.md`, after telling the
+  user (one sentence, `ask_user_question` unless they asked for it), and never
+  mixed with the tools in one deck. `officeSkills.spec.ts` pins the wording.
 
 - PDF forms (Cerea #39): `formats.pdf` in the capabilities lists the PDF operations, `fill_form` and `place_text`
   (`doc_edit`'s text shows them as the PDF line, plus a short note from `pdfNote` in `documentTools.ts`; one

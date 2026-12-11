@@ -6,8 +6,12 @@
  * is Saturday" in the server's zone answers a person in another one wrongly
  * for a few hours each day:
  *
- * - `currentTimeLine`, the one line of the system prompt that says when it is
- *   now. Without it the model guesses its date from training data.
+ * - `currentDateLine`, the one line of the system prompt that says what day it
+ *   is (to the day, so the system prompt and everything after it stay
+ *   byte-identical between turns of a conversation: a provider's prompt cache
+ *   reads a prefix) and `currentTimeLine`, the exact time, which rides on the
+ *   latest user message of the request instead. Without them the model guesses
+ *   its date from training data.
  * - `gapMarker`, a prefix on a user message that arrives long after the one
  *   before it, so a conversation picked up a week later does not read as one
  *   continuous sitting. It is built for the request and never stored.
@@ -46,8 +50,27 @@ export function isoDateIn(now: Date, zone?: string): string {
 }
 
 /**
+ * `Today's date: Saturday, October 4, 2026 (2026-10-04). User's timezone: Europe/Rome.`
+ * The system prompt's line: day granularity, so it changes once a day, not once a minute.
+ */
+export function currentDateLine(now: Date, timezone?: string): string {
+	const { value: text, zone } = withZone(timezone, (z) =>
+		now.toLocaleString("en-US", {
+			year: "numeric",
+			month: "long",
+			day: "numeric",
+			weekday: "long",
+			...(z ? { timeZone: z } : { timeZoneName: "short" }),
+		})
+	);
+	const iso = isoDateIn(now, zone);
+	return `Today's date: ${text} (${iso}).${zone ? ` User's timezone: ${zone}.` : ""}`;
+}
+
+/**
  * `Current date and time: Saturday, October 4, 2026 at 02:32 PM (2026-10-04).
- * User's timezone: Europe/Rome.` One line, stated once per prompt.
+ * User's timezone: Europe/Rome.` One line. Appended to the
+ * latest user message of a request (never stored, never shown), not to the system prompt.
  */
 export function currentTimeLine(now: Date, timezone?: string): string {
 	const { value: text, zone } = withZone(timezone, (z) =>

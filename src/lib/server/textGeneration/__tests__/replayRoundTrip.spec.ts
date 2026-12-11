@@ -1003,9 +1003,9 @@ describe.sequential("replay budget", () => {
 	it("degrades the oldest turns to flat text, monotonically, without leaking think markup", async () => {
 		const { conv, locals } = await newConversation();
 		await setReasoningOverride(locals, true);
-		// The history budget ceiling is 400k chars, so three turns of ~160k
-		// reasoning force the oldest one over the edge.
-		const big = (tag: string) => `${tag} `.repeat(27_000);
+		// The test model's window (262,144 tokens) leaves about 760k characters of history, so
+		// three turns of ~300k reasoning force the oldest one over the edge.
+		const big = (tag: string) => `${tag} `.repeat(50_000);
 		scriptRounds([
 			{ reasoning: big("first"), content: "Answer one." },
 			{ reasoning: big("second"), content: "Answer two." },

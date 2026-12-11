@@ -415,9 +415,10 @@ export function createArtifactTool(params: { turnBlocks?: string[] } = {}): Buil
 		name: ARTIFACT_TOOL_NAME,
 		definition: artifactToolDefinition,
 		exemptFromToolRestraint: true,
-		preprompt:
-			`ARTIFACTS: ${ARTIFACT_TOOL_GUIDANCE} ` +
-			`Make at most one artifact call per step; independent artifacts go in separate steps.`,
+		// The contract (types, sandbox, deliver-first, update vs rewrite) is the tool
+		// description's: it travels with the schema and is offered exactly when this tool
+		// is, so the system prompt only adds the one rule the schema cannot carry.
+		preprompt: `ARTIFACTS: make at most one artifact call per step; independent artifacts go in separate steps.`,
 		async execute(args, ctx) {
 			const parsed = baseArgsSchema.safeParse(args);
 			if (!parsed.success) {

@@ -451,7 +451,9 @@ Full reference: [docs/dev/knowledge-projects.md](docs/dev/knowledge-projects.md)
 Built-in skills are seeded by `ensureDeploymentSeeds`; each seeded row stores the
 hash it was seeded from, so an admin's edit is never overwritten. Bundled files
 (`scripts/`, `references/`, `assets/`) must be text: they are inlined into the
-server bundle with `?raw`.
+server bundle with `?raw`. Keep `SKILL.md` lean (12k hard ceiling, `skillBudget.spec.ts`):
+rare paths go to `references/` files named from one line in the body; document routing is
+`DOCUMENT_ROUTING_RULE`, which skills point at and never restate.
 
 Full reference: [docs/dev/skills.md](docs/dev/skills.md).
 

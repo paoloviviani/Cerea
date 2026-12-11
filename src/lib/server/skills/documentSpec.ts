@@ -45,8 +45,8 @@ export async function documentSpecSection(
 }
 
 /**
- * A skill's body with the spec first: right after the description, before the guidance. A later turn replays a
- * tool result cut at 8,000 characters (`prepareFiles`), so the spec has to sit well inside that, not at the end.
+ * A skill's body with the spec first: right after the description, before the guidance, where the model meets it
+ * before anything that refers to it.
  */
 export function withDocumentSpec(body: string, spec: string): string {
 	return spec ? `${spec.replace(/^\n+/, "")}\n\n${body}` : body;

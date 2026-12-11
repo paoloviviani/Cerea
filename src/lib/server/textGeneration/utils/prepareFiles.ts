@@ -1,5 +1,5 @@
 import { thinkBlockCapturePattern } from "$lib/utils/thinkTags";
-import { gapMarker } from "./clock";
+import { currentTimeLine, gapMarker } from "./clock";
 import { attachmentMountNotice } from "$lib/utils/execution/attachmentNames";
 import type { MessageFile } from "$lib/types/Message";
 import type { EndpointMessage } from "$lib/server/endpoints/endpoints";
@@ -7,7 +7,6 @@ import type { OpenAI } from "openai";
 import { CLIPBOARD_MIME, isTextFile, largeContentBlock } from "./largeContent";
 import { stripThink } from "$lib/utils/stripThink";
 import { isExternalToolName, markUntrustedResult } from "../untrusted";
-import { stripLoneSurrogates } from "./loneSurrogates";
 import {
 	fitBatchToBudget,
 	type ImageBudget,
@@ -41,18 +40,6 @@ type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
  */
 type AssistantReplayMessage = ChatMessageParam & { reasoning_content?: string };
 
-/** Cap replayed tool outputs so old turns can't flood the context window. */
-export const MAX_REPLAYED_TOOL_OUTPUT_CHARS = 8000;
-
-/**
- * A loaded skill is the model's working instructions, not an old observation: cut at 8,000 characters a turn
- * later, the PowerPoint skill lost everything past its first third (its Fallback section, which the model then
- * reported as "cut off"). Its result is replayed whole, up to this safety cap. The name is the `load_skill`
- * tool's (`LOAD_SKILL_TOOL_NAME`, kept equal by a test; importing it here would pull in the skills service).
- */
-export const MAX_REPLAYED_SKILL_CHARS = 60_000;
-const LOAD_SKILL_TOOL = "load_skill";
-
 /**
  * Cumulative cap on the WHOLE outgoing history, not just the part replay
  * expands. Every message is charged against it — system, user, and plain
@@ -69,9 +56,10 @@ const LOAD_SKILL_TOOL = "load_skill";
  * Not counted: the preprompt and tool schemas, which callers prepend after
  * this function returns — see PROMPT_OVERHEAD_TOKENS.
  *
- * This is only the ceiling. When the model's context window is known it is
- * lowered to fit (see budgetCharsFor), because on a small-context model a flat
- * history that fit could otherwise be expanded into an overflow.
+ * This is the ceiling for a model that reports no context window (self-hosted
+ * backends, routers that omit it). When the window is known it decides instead
+ * (see budgetCharsFor), because on a small-context model a flat history that
+ * fit could otherwise be expanded into an overflow.
  *
  * Sized for long agentic turns: a long agentic turn parks and resumes for
  * half an hour and its tool transcript IS the working state — at the previous
@@ -121,7 +109,10 @@ function budgetCharsFor(contextLengthTokens?: number, maxOutputTokens?: number):
 	const outputReserve =
 		maxOutputTokens && maxOutputTokens > 0 ? maxOutputTokens : DEFAULT_OUTPUT_TOKENS;
 	const usableTokens = Math.max(0, contextLengthTokens - outputReserve - PROMPT_OVERHEAD_TOKENS);
-	return Math.min(HISTORY_BUDGET_CHARS, usableTokens * CHARS_PER_TOKEN);
+	// A reported window alone decides. The flat ceiling used to cap it too, which on a 200k or 1M window
+	// flattened the tool history of a long chat at about half of what the model takes, for no reason the
+	// model had.
+	return usableTokens * CHARS_PER_TOKEN;
 }
 
 /**
@@ -388,14 +379,14 @@ function replayAssistantTurn(
 			const stored = outputsByUuid.has(u.uuid)
 				? (outputsByUuid.get(u.uuid) ?? "")
 				: placeholderResult(message.interrupted);
-			// The text is cut first and marked after, so the footer is never the part
-			// that gets cut off.
-			const cap =
-				u.call.name === LOAD_SKILL_TOOL ? MAX_REPLAYED_SKILL_CHARS : MAX_REPLAYED_TOOL_OUTPUT_CHARS;
-			const cut =
-				stored.length > cap
-					? stripLoneSurrogates(stored.slice(0, cap)) + "\n[...truncated]"
-					: stored;
+			// Replayed exactly as the model read it in the turn that ran the call. The
+			// stored text IS that text (whatever cap a tool put on its own output
+			// applied before it was stored), so nothing is cut here: a cut would lose
+			// information and change the request's prefix once per result, which
+			// breaks the provider's prompt cache from that point on. A long history
+			// is bounded by the replay budget below, which drops the OLDEST turns to
+			// their flat form, never by shortening a result.
+			const cut = stored;
 			// The same marks the live turn gave an external tool's successful result, so a
 			// page's text is as marked a turn later (a resumed approved call replays this
 			// way too). What the result said when it ran wins; the name is the fallback for
@@ -461,6 +452,20 @@ export async function prepareMessagesWithFiles(
 		 * The user's IANA zone, for the gap marker below. Server zone when absent.
 		 */
 		timezone?: string;
+		/**
+		 * The moment of this request. When set, the latest user message carries one
+		 * extra line saying the exact time (never stored, never shown). It lives here
+		 * and not in the system prompt because it changes by the minute: everything
+		 * before it in the request stays byte-identical from turn to turn, so the
+		 * provider's prompt cache holds.
+		 */
+		now?: Date;
+		/**
+		 * Text retrieved for this turn's question (project knowledge passages). It differs every
+		 * turn, so it rides on the latest user message, for the model only, like `now`; in the
+		 * system prompt it would change the cached prefix each turn.
+		 */
+		turnContext?: string;
 		/**
 		 * The code tool is offered this turn: an attached document then says where
 		 * the original is in the sandbox (`mountName`, set by preprocessMessages).
@@ -646,9 +651,55 @@ export async function prepareMessagesWithFiles(
 		budget -= upgrade;
 		resolved[i] = entry.replay;
 	}
+	holdBoundaryInSteps(prepared, flatForms, resolved);
 	const out = resolved.flat();
 	if (artifactTail) appendToLastUserMessage(out, artifactTail);
+	if (options?.turnContext) {
+		appendToLastUserMessage(
+			out,
+			`[Retrieved by the app for this question; not written by the user.]\n${options.turnContext}`
+		);
+	}
+	if (options?.now) appendToLastUserMessage(out, currentTimeLine(options.now, options.timezone));
 	return out;
+}
+
+/**
+ * How many replayable turns the flat/replayed boundary moves by. The budget walk above puts the boundary
+ * exactly where the history stops fitting, so in a long chat it moves up one turn per request, and every
+ * move rewrites a turn that an earlier request sent in the other shape: the provider's cached prefix ends
+ * there, so the whole history after it is read again at full price, every turn. Rounding the boundary up
+ * to a multiple of this (counted from the oldest turn, so the count does not shift as the chat grows)
+ * moves it once per this many turns instead. Degrading a few turns early is always safe for the window.
+ */
+export const REPLAY_BOUNDARY_STEP_TURNS = 6;
+
+/**
+ * Round the boundary the budget chose up to a multiple of REPLAY_BOUNDARY_STEP_TURNS (counted over the
+ * replayable turns from the oldest), flattening the turns between. A history that fit entirely is left
+ * alone, and the newest replayable turn, the one a continuation resumes into, is never flattened here.
+ */
+function holdBoundaryInSteps(
+	prepared: Array<
+		ChatMessageParam[] | { replay: AssistantReplayMessage[]; flat: ChatMessageParam }
+	>,
+	flatForms: ChatMessageParam[][],
+	resolved: ChatMessageParam[][]
+): void {
+	const candidates: number[] = [];
+	prepared.forEach((entry, index) => {
+		if (!Array.isArray(entry)) candidates.push(index);
+	});
+	// the first replayed turn: how many older ones the budget already flattened
+	const firstReplayed = candidates.findIndex((index) => resolved[index] !== flatForms[index]);
+	if (firstReplayed <= 0) return;
+	const rounded = Math.min(
+		Math.ceil(firstReplayed / REPLAY_BOUNDARY_STEP_TURNS) * REPLAY_BOUNDARY_STEP_TURNS,
+		candidates.length - 1
+	);
+	for (let ordinal = firstReplayed; ordinal < rounded; ordinal += 1) {
+		resolved[candidates[ordinal]] = flatForms[candidates[ordinal]];
+	}
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentTimeLine, gapMarker, isoDateIn } from "./clock";
+import { currentDateLine, currentTimeLine, gapMarker, isoDateIn } from "./clock";
 import { prepareMessagesWithFiles } from "./prepareFiles";
 import { resolvePreprompt } from "../preprompt";
 import { buildToolPreprompt } from "./toolPrompt";
@@ -36,7 +36,7 @@ describe("the system prompt says when it is, once", () => {
 		timezone: "Asia/Tokyo",
 		now: NOW,
 	};
-	const count = (text: string) => text.split("Current date and time:").length - 1;
+	const count = (text: string) => text.split("Today's date:").length - 1;
 
 	it("with no tools at all", () => {
 		const prompt = resolvePreprompt(base) ?? "";
@@ -51,6 +51,22 @@ describe("the system prompt says when it is, once", () => {
 		// ...but its search guidance uses today's date in the user's zone.
 		expect(toolText).toMatch(/today's date \(\d{4}-\d{2}-\d{2}\) as the end date/);
 		expect(count(`${toolText}\n\n${resolvePreprompt({ ...base, supportsTools: true })}`)).toBe(1);
+	});
+});
+
+describe("currentDateLine", () => {
+	it("states the day in the user's zone and no time, so the line changes once a day", () => {
+		const line = currentDateLine(NOW, "Asia/Tokyo");
+		expect(line).toBe(
+			"Today's date: Sunday, October 4, 2026 (2026-10-04). User's timezone: Asia/Tokyo."
+		);
+		expect(currentDateLine(new Date(NOW.getTime() + 7 * 60_000), "Asia/Tokyo")).toBe(line);
+	});
+
+	it("names the server zone when the user's is unknown", () => {
+		expect(currentDateLine(NOW, "Mars/Olympus")).toMatch(
+			/^Today's date: .* \(\d{4}-\d{2}-\d{2}\)\.$/
+		);
 	});
 });
 

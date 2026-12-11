@@ -124,8 +124,13 @@ slides. An uploaded deck is used as the template or edited in place, never
 rebuilt. A deck is never made both ways. Adding native charts to an existing deck
 and editing chart data are not available. Every skill also tells the assistant
 not to put real organisation or personal names in sample content unless you ask.
-A loaded skill reaches the assistant whole on every turn of the conversation (an
-earlier cut at 8,000 characters dropped the end of long skills such as this one).
+A loaded skill reaches the assistant whole on every turn of the conversation. In
+general no tool result is shortened when a later turn replays it: the assistant
+reads each one exactly as it did the first time (an earlier cut at 8,000
+characters dropped the end of long skills such as this one); a conversation that
+outgrows the model's window loses the tool steps of its oldest turns (a few at a
+time, so the start of the request stays the same for many turns), never part of a
+result.
 
 Without the service the skill falls back to the bundled outline generator: it
 ships a demonstration template, picks visual types from a markdown outline and

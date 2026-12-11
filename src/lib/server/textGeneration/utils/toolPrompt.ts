@@ -4,6 +4,25 @@ import type { BuiltinTool } from "../builtinTools/types";
 import { ARTIFACT_TOOL_POINTER, ARTIFACT_TOOL_RULE } from "../artifacts";
 import type { ArtifactsMode } from "../artifacts";
 
+/**
+ * Tool names this builder's gates read. Literals, not imports: the tool modules are heavy and this file
+ * stays light; `toolPrompt.spec.ts` pins them equal to the real constants.
+ */
+export const GATE_TOOL_NAMES = {
+	generateImage: "generate_image",
+	loadTools: "load_tools",
+} as const;
+
+/**
+ * A tool that looks things up or reads something and whose result the model then answers from, by name
+ * (the built-in search, fetch, research, browse and document-reading tools, and a connector's own search or
+ * fetch tools). A connector's tool of any other name counts too, in `buildToolPreprompt`.
+ */
+const RETRIEVAL_NAME =
+	/search|fetch|crawl|browse|research|read|extract|outline|look_doc|project_file|transcribe/i;
+/** A tool whose name says it looks things up on the web: what the SEARCH guidance is about. */
+const SEARCH_NAME = /search|fetch|crawl|browse|research/i;
+
 export function buildToolPreprompt(
 	tools: OpenAiTool[],
 	timezone?: string,
@@ -43,9 +62,21 @@ export function buildToolPreprompt(
 	const exemptNames = offered
 		.filter((builtin) => builtin.exemptFromToolRestraint)
 		.map((builtin) => builtin.name);
-	const builtinGuidance = offered
-		.map((builtin) => builtin.preprompt?.trim() ?? "")
-		.filter((text) => text.length > 0);
+	// Identical blocks once: tools that share one paragraph (the document tools do) each carry it, and a
+	// future pair of tools must not double it.
+	const builtinGuidance = [
+		...new Set(
+			offered.map((builtin) => builtin.preprompt?.trim() ?? "").filter((text) => text.length > 0)
+		),
+	];
+	// What is on offer decides which generic lines apply. A tool that is not a built-in is a connector's
+	// (or, with no builtin list given, anything may be), and `load_tools` brings connectors in mid-turn.
+	const builtinNames = new Set((builtins ?? []).map((builtin) => builtin.name));
+	const hasConnectors =
+		names.some((name) => !builtinNames.has(name)) || names.includes(GATE_TOOL_NAMES.loadTools);
+	const wantsSearch = hasConnectors || names.some((name) => SEARCH_NAME.test(name));
+	const wantsGrounding = wantsSearch || names.some((name) => RETRIEVAL_NAME.test(name));
+	const wantsImages = hasConnectors || names.includes(GATE_TOOL_NAMES.generateImage);
 	const restraint = `IMPORTANT: Do NOT call a tool unless the user's request requires capabilities you lack (e.g., real-time data, image generation, code execution) or external information you do not have. For tasks like writing code, creative writing, math, or building apps, respond directly without tools. When in doubt, do not use a tool.${
 		exemptNames.length > 0
 			? ` This does not apply to ${exemptNames.join(" or ")}, covered below.`
@@ -65,17 +96,33 @@ export function buildToolPreprompt(
 				: []),
 		...builtinGuidance,
 		`PARALLEL TOOL CALLS: When multiple tool calls are needed and they are independent of each other (i.e., one does not need the result of another), call them all at once in a single response instead of one at a time. Only chain tool calls sequentially when a later call depends on an earlier call's output.`,
-		`SEARCH: Use 3-6 precise keywords. For historical events, include the year the event occurred. For recent or current topics, use today's year (${year}). When a tool accepts date-range parameters (e.g., startPublishedDate, endPublishedDate), always use today's date (${isoDate}) as the end date unless the user specifies otherwise. For multi-part questions, search each part separately. If the results only partially cover the question, run a follow-up search or crawl the most relevant result URL instead of answering from memory.`,
-		`GROUNDING: When you answer from tool results, the results are your only source of facts. Do not supplement them with specifics from your own knowledge — details not present in the results are likely wrong, even when they sound plausible. If a fact is missing, search again or say you could not verify it. Attribute key facts to their sources with markdown links to the result URLs. If results conflict, say so. Never fabricate URLs, citations, or facts.`,
+		...(wantsSearch
+			? [
+					`SEARCH: Use 3-6 precise keywords. For historical events, include the year the event occurred. For recent or current topics, use today's year (${year}). When a tool accepts date-range parameters (e.g., startPublishedDate, endPublishedDate), always use today's date (${isoDate}) as the end date unless the user specifies otherwise. For multi-part questions, search each part separately. If the results only partially cover the question, run a follow-up search or crawl the most relevant result URL instead of answering from memory.`,
+				]
+			: []),
+		...(wantsGrounding
+			? [
+					`GROUNDING: When you answer from tool results, the results are your only source of facts. Do not supplement them with specifics from your own knowledge — details not present in the results are likely wrong, even when they sound plausible. If a fact is missing, search again or say you could not verify it. Attribute key facts to their sources with markdown links to the result URLs. If results conflict, say so. Never fabricate URLs, citations, or facts.`,
+				]
+			: []),
 		`INTERACTIVE APPS: When asked to build an interactive application, game, or visualization without a specific language/framework preference, create a single self-contained HTML file with embedded CSS and JavaScript.`,
-		`If a tool generates an image, you can inline it directly: ![alt text](image_url).`,
-		`If a tool needs an image, set its image field ("input_image", "image", or "image_url") to a reference like "image_1", "image_2", etc. (ordered by when the user uploaded them).`,
-		...(options?.fileRefs
+		...(wantsImages
+			? [
+					`If a tool generates an image, you can inline it directly: ![alt text](image_url).`,
+					`If a tool needs an image, set its image field ("input_image", "image", or "image_url") to a reference like "image_1", "image_2", etc. (ordered by when the user uploaded them).`,
+				]
+			: []),
+		...(options?.fileRefs && hasConnectors
 			? [
 					`FILES IN TOOL ARGUMENTS: when a connector tool needs a file's content (committing a file, uploading, attaching), do not paste the content into the call and do not recreate or re-render the file: a large or binary file will not fit in one reply. Pass a reference object, never a string, {"$file": "/mnt/data/<name>"} for text or {"$file": "/mnt/data/<name>", "encoding": "base64"} for binary, and the server fills in the content. /mnt/data/<name> sends exactly what the sandbox has at that path now (the latest version, including your edits or a file you wrote over it). To send a file exactly as the user attached it, use {"$file": "/mnt/data/<name>", "original": true}. {"$file": "/mnt/output/<name>"} is the newest file you produced under that name. A reference inside a string is refused. The tool result says which file was sent: check it.`,
 				]
 			: []),
-		`Default to image references; only use a full http(s) URL when the tool description explicitly asks for one, or reuse a URL a previous tool returned.`,
+		...(wantsImages
+			? [
+					`Default to image references; only use a full http(s) URL when the tool description explicitly asks for one, or reuse a URL a previous tool returned.`,
+				]
+			: []),
 	].join(" ");
 
 	return general;

@@ -274,12 +274,15 @@ export async function* runMcpFlow({
 	generationId,
 	messageId,
 	preprompt,
+	turnContext,
 	adminInstructions,
 	abortSignal,
 	abortController,
 	promptedAt,
 }: RunMcpFlowContext & {
 	preprompt?: string;
+	/** What was retrieved for this turn's question: sent on the latest user message, not in the system prompt. */
+	turnContext?: string;
 	/** The administrator's block, already at the start of `preprompt`: moved to the very front here. */
 	adminInstructions?: string;
 	abortSignal?: AbortSignal;
@@ -827,6 +830,9 @@ export async function* runMcpFlow({
 				contextLengthTokens: targetContextLength,
 				maxOutputTokens: maxTokens,
 				timezone: userTimezone,
+				// The exact time rides on the latest user message, not in the system prompt.
+				now: new Date(),
+				turnContext,
 				codeToolOffered: oaTools.some((tool) => tool.function.name === EXECUTE_CODE_TOOL_NAME),
 				delegateToolOffered: oaTools.some((tool) => tool.function.name === DELEGATE_TOOL_NAME),
 				// Past artifact operations as one-line notes, the current versions at the tail.
