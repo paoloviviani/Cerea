@@ -56,7 +56,7 @@
 	"lib/components/chat/SlidesView.svelte": 1,
 	"lib/components/chat/SubAgentCard.svelte": 4,
 	"lib/components/chat/TableGrid.svelte": 6,
-	"lib/components/chat/ToolApprovalCard.svelte": 9,
+	"lib/components/chat/ToolApprovalCard.svelte": 7,
 	"lib/components/chat/ToolCallsSummary.svelte": 4,
 	"lib/components/chat/ToolUpdate.svelte": 8,
 	"lib/components/chat/UrlFetchModal.svelte": 2,
