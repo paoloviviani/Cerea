@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EXECUTION_SYSTEM_PROMPT, injectExecutionPrompt } from "./executionPrompt";
+import {
+	EXECUTION_SYSTEM_PROMPT,
+	executionSystemPrompt,
+	injectExecutionPrompt,
+} from "./executionPrompt";
 
 /**
  * Two honest channels over one engine, plus the file-deliverable convention:
@@ -93,7 +97,7 @@ describe("execution prompt", () => {
 	});
 
 	it("leaves 'call it through function calling' to the guidance for smaller models", () => {
-		// `MODEL_GUIDANCE.functionCalling` (utils/toolPrompt.ts), behind the per-model switch.
+		// `MODEL_GUIDANCE.functionCalling` (utils/toolPrompt.ts).
 		expect(EXECUTION_SYSTEM_PROMPT).not.toContain("function-calling mechanism");
 	});
 
@@ -135,6 +139,35 @@ describe("execution prompt", () => {
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("Self-healing");
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("bash, a shell one-liner, Node");
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("translate it into equivalent Python");
+	});
+
+	it("server engine: execute_code has its packages preinstalled and cannot install; the browser keeps micropip", () => {
+		const server = executionSystemPrompt(
+			"in the person's browser (Pyodide, WebAssembly)",
+			"server"
+		);
+		// The real rule for the tool: nothing to install, import directly.
+		expect(server).toContain("already installed");
+		expect(server).toContain("Nothing can be installed there (no micropip, no pip, no network)");
+		for (const pkg of ["numpy", "pandas", "scipy", "scikit-learn", "python-docx", "reportlab"]) {
+			expect(server).toContain(pkg);
+		}
+		// The tool's own claim, said once, never an instruction to install for it.
+		expect(server).not.toContain("Install before importing: ");
+		expect(server).not.toContain("a plain `import` fails before the install");
+		// Code blocks still run in the browser, where micropip is the way.
+		expect(server).toContain("Code blocks run in the person's browser");
+		expect(server).toContain("micropip");
+		// The default (browser) prompt is unchanged.
+		expect(executionSystemPrompt()).toBe(EXECUTION_SYSTEM_PROMPT);
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("Install before importing");
+		expect(EXECUTION_SYSTEM_PROMPT).not.toContain("on the server");
+	});
+
+	it("injects the server variant when asked", () => {
+		expect(injectExecutionPrompt("base", undefined, "server")).toContain(
+			"execute_code runs in a sandbox on the server"
+		);
 	});
 
 	it("injects the convention with the prompt", () => {

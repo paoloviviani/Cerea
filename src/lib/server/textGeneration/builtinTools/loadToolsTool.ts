@@ -77,7 +77,6 @@ function describe(report: LoadReport): string {
 export function createLoadToolsBuiltin(runtime: ConnectorRuntime): BuiltinTool {
 	return {
 		name: LOAD_TOOLS_TOOL_NAME,
-		exemptFromToolRestraint: true,
 		definition: {
 			type: "function",
 			function: {

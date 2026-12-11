@@ -42,8 +42,8 @@ const BUDGET = {
 	powerpointSkill: 13_200,
 	/** The skills index: preamble and one capped description per skill. */
 	skillsIndex: 3_500,
-	/** What the per-model guidance switch adds when it is on. */
-	modelGuidance: 1_500,
+	/** The two guard sentences (`MODEL_GUIDANCE`), always sent. */
+	modelGuidance: 800,
 };
 
 /**
@@ -74,7 +74,7 @@ const HOW_TO_FIX = (name: string, size: number, budget: number) =>
 	`offered (see utils/toolPrompt.ts)? If the growth is worth it, raise BUDGET in ` +
 	`src/lib/server/textGeneration/promptBudget.spec.ts to the new size plus about 5%, and say why in the PR.`;
 
-async function assemble(options: { modelGuidance?: boolean } = {}) {
+async function assemble() {
 	const { getEnabledBuiltinTools } = await import("./builtinTools");
 	const { resolvePreprompt } = await import("./preprompt");
 	const { buildToolPreprompt } = await import("./utils/toolPrompt");
@@ -114,7 +114,6 @@ async function assemble(options: { modelGuidance?: boolean } = {}) {
 			artifacts: false,
 			artifactsMode: "tool",
 			fileRefs: true,
-			modelGuidance: options.modelGuidance,
 		}),
 		resolvePreprompt({
 			supportsArtifacts: true,
@@ -230,22 +229,15 @@ describe("prompt size budget", () => {
 		).toEqual([]);
 	});
 
-	it("the guidance for smaller models is small, and off means it is not sent", async () => {
-		const on = await assemble({ modelGuidance: true });
-		const off = await assemble({ modelGuidance: false });
+	it("the guard sentences are small and always sent, and none tells the model to avoid tools", async () => {
+		const sent = await assemble();
 		const { MODEL_GUIDANCE } = await import("./utils/toolPrompt");
 		const lines = Object.values(MODEL_GUIDANCE);
 		const size = lines.reduce((n, line) => n + line.length, 0);
 		expect(size, HOW_TO_FIX("The model guidance", size, BUDGET.modelGuidance)).toBeLessThanOrEqual(
 			BUDGET.modelGuidance
 		);
-		for (const line of lines) {
-			expect(on.system).toContain(line);
-			expect(off.system).not.toContain(line);
-		}
-		expect(off.system.length).toBeLessThan(on.system.length);
-		// Unset is on: nothing changes for a deployment that never sets it.
-		const unset = await assemble();
-		expect(unset.system).toBe(on.system);
+		for (const line of lines) expect(sent.system).toContain(line);
+		expect(sent.system).not.toContain("Do NOT call a tool");
 	});
 });

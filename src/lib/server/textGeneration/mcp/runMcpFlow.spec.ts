@@ -1199,8 +1199,8 @@ describe("runMcpFlow connectors that did not load", () => {
 		const prompt = systemPrompt();
 		expect(prompt.startsWith(block)).toBe(true);
 		expect(prompt.split("RULES")).toHaveLength(2);
-		expect(prompt).toContain("Do NOT call a tool unless");
-		expect(prompt.indexOf("Do NOT call a tool unless")).toBeGreaterThan(prompt.indexOf("RULES"));
+		expect(prompt).toContain("PARALLEL TOOL CALLS");
+		expect(prompt.indexOf("PARALLEL TOOL CALLS")).toBeGreaterThan(prompt.indexOf("RULES"));
 		expect(prompt.indexOf("GLOBAL PROMPT")).toBeLessThan(prompt.indexOf("UNAVAILABLE CONNECTORS"));
 	});
 
@@ -1740,7 +1740,7 @@ describe("runMcpFlow and the generic tool preprompt", () => {
 	it("sends the generic tool preprompt", async () => {
 		scriptRounds([{ content: "the answer" }]);
 		await runFlow();
-		expect(systemPrompt()).toContain("Do NOT call a tool unless");
+		expect(systemPrompt()).toContain("PARALLEL TOOL CALLS");
 	});
 
 	const plan = {

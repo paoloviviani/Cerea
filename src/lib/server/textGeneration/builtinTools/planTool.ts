@@ -226,7 +226,6 @@ export function createPlanTool(conv: Pick<Conversation, "_id" | "plan">): Builti
 	return {
 		name: PLAN_TOOL_NAME,
 		definition: planToolDefinition,
-		exemptFromToolRestraint: true,
 		async execute(args, ctx) {
 			const parsed = parsePlanArgs(args);
 			if (!parsed.ok) return { error: parsed.error };

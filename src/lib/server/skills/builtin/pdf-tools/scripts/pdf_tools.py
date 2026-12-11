@@ -2,7 +2,8 @@
 
 Every function takes and returns file paths in the working directory. All of
 it runs in Cerea's Python sandbox (pypdf only, standard library otherwise):
-`import micropip; await micropip.install("pypdf")` first, then write this file
+pypdf is preinstalled on the server runner; in the browser runner run
+`import micropip; await micropip.install("pypdf")` first. Then write this file
 into the working directory and `import pdf_tools`.
 
 Note on encryption: AES needs the `cryptography` package, which is not

@@ -90,7 +90,6 @@ export function parseScheduleToolArgs(
 export function createScheduleTool(defaults: { timezone?: string }): BuiltinTool {
 	return {
 		name: SCHEDULE_TOOL_NAME,
-		exemptFromToolRestraint: true,
 		definition: {
 			type: "function",
 			function: {

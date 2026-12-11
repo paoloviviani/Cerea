@@ -151,7 +151,7 @@ describe.sequential("a chat turn", () => {
 		expect(system.indexOf("GLOBAL PROMPT")).toBeGreaterThan(
 			system.indexOf(ADMIN_INSTRUCTIONS_CLOSE)
 		);
-		expect(system).toContain("Do NOT call a tool unless");
+		expect(system).toContain("PARALLEL TOOL CALLS");
 		expect(system.split("ADMIN RULES")).toHaveLength(2);
 	});
 

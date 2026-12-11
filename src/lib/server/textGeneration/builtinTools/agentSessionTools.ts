@@ -636,7 +636,6 @@ export function createAgentSessionBuiltins(options: {
 	return [
 		{
 			name: AGENT_SESSIONS_TOOL_NAME,
-			exemptFromToolRestraint: true,
 			definition: {
 				type: "function",
 				function: {
@@ -650,7 +649,6 @@ export function createAgentSessionBuiltins(options: {
 		},
 		{
 			name: AGENT_START_TOOL_NAME,
-			exemptFromToolRestraint: true,
 			preprompt:
 				"agent_start and agent_send hand work to a coding agent on the user's own machine and return at once: " +
 				"never wait for the result. Tell the user the session was started or prompted, and read it with agent_read " +
@@ -684,7 +682,6 @@ export function createAgentSessionBuiltins(options: {
 		},
 		{
 			name: AGENT_SEND_TOOL_NAME,
-			exemptFromToolRestraint: true,
 			definition: {
 				type: "function",
 				function: {
@@ -706,7 +703,6 @@ export function createAgentSessionBuiltins(options: {
 		},
 		{
 			name: AGENT_READ_TOOL_NAME,
-			exemptFromToolRestraint: true,
 			definition: {
 				type: "function",
 				function: {

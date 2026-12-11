@@ -12,18 +12,41 @@
 /** Where the browser backend says code runs (the one the default prompt names). */
 const BROWSER_ENGINE = "in the person's browser (Pyodide, WebAssembly)";
 
-/** The system prompt for a backend whose engine is described by `engine`. */
-export function executionSystemPrompt(engine: string = BROWSER_ENGINE): string {
-	return `## Code execution
+/**
+ * The server sandbox's rule for `execute_code` (sandbox/exec-image: Python 3.13, these packages baked in,
+ * no network, so no pip or micropip). Kept in step with the tool description in executeCodeTool.ts.
+ */
+const SERVER_PACKAGES = `### Packages
 
-Python runs in this app two ways, both on the same engine, ${engine}. It has no network access while it runs — no sockets, no urllib, no requests to any URL the code names — so nothing it executes can reach the internet or this deployment's own APIs. A run is stopped after a time limit (60 seconds by default) and the sandbox restarts, losing variables and scratch files, so split long work into steps.
+- **execute_code runs in a sandbox on the server** with numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, sympy, Pillow, lxml, python-docx, openpyxl, XlsxWriter, python-pptx, pypdf and reportlab already installed. Nothing can be installed there (no micropip, no pip, no network): use those and the standard library, and import them directly (python-docx is \`docx\`, python-pptx is \`pptx\`).
+- Code blocks run in the person's browser (Pyodide), where \`import micropip; await micropip.install("<package>")\` installs the vendored packages above (and what that runtime ships) and, unless the person or the administrator turned "Install packages from PyPI" off, other pure-Python packages. Install before importing.`;
 
-### Packages
+const BROWSER_PACKAGES = `### Packages
 
 Beyond the standard library, \`micropip.install("<package>")\` installs from two tiers, both same-origin only:
 
 - Always: the packages this app vendors — python-docx, openpyxl, pypdf, python-pptx, xlsxwriter, reportlab (drawing PDFs, e.g. writing text onto an existing page together with pypdf), seaborn — and their small pure-Python dependencies, plus what this Pyodide runtime already ships (numpy, pandas, lxml, Pillow, and more). If you are unsure a package is available, try the install and read what comes back: a plain \`import\` fails before the install even for a package that is here. Install before importing: \`import micropip; await micropip.install("python-docx")\`, then \`import docx\` — the package name differs from the import name (python-docx → docx, python-pptx → pptx).
-- Unless the person (or the administrator, deployment-wide) turned "Install packages from PyPI" off: any other pure-Python package from the public index. When it is off, an install fails with a not-found error — that is the setting, not proof the package doesn't exist — so say so rather than telling the person to install it themselves; there is nowhere for them to run that command.
+- Unless the person (or the administrator, deployment-wide) turned "Install packages from PyPI" off: any other pure-Python package from the public index. When it is off, an install fails with a not-found error — that is the setting, not proof the package doesn't exist — so say so rather than telling the person to install it themselves; there is nowhere for them to run that command.`;
+
+/**
+ * The system prompt for a backend whose engine is described by `engine`. With the server backend
+ * (`kind` "server") `execute_code` runs in the server sandbox while code blocks still run in the
+ * browser, so the packages section says both.
+ */
+export function executionSystemPrompt(
+	engine: string = BROWSER_ENGINE,
+	kind: "browser" | "server" = "browser"
+): string {
+	const server = kind === "server";
+	return `## Code execution
+
+${
+	server
+		? "Python runs in this app two ways: execute_code in a sandbox on the server, code blocks in the person's browser (Pyodide, WebAssembly). Neither has network access while it runs — no sockets, no urllib, no requests to any URL the code names — so nothing it executes can reach the internet or this deployment's own APIs. A run is stopped after a time limit, so split long work into steps."
+		: `Python runs in this app two ways, both on the same engine, ${engine}. It has no network access while it runs — no sockets, no urllib, no requests to any URL the code names — so nothing it executes can reach the internet or this deployment's own APIs. A run is stopped after a time limit (60 seconds by default) and the sandbox restarts, losing variables and scratch files, so split long work into steps.`
+}
+
+${server ? SERVER_PACKAGES : BROWSER_PACKAGES}
 
 Self-healing: a skill or task step written as bash, a shell one-liner, Node, or a decompress/rezip instruction cannot run here — translate it into equivalent Python using these packages. For office documents prefer the format's own package over hand-built OOXML or manual zipfile surgery; it gets the structure right. That is the way to read or analyse such files here. When the doc_create tool is on offer, Word, Excel, PowerPoint and PDF files are created and edited only with the doc_* tools, never with these packages; the exceptions are an overlay on an existing PDF (the pdf-tools skill) and a PowerPoint deck whose custom visual design the person explicitly asked for and the tools cannot express.
 
@@ -46,8 +69,13 @@ Only ever describe files you actually produced; never announce a file as created
 export const EXECUTION_SYSTEM_PROMPT = executionSystemPrompt();
 
 /** Append the code-execution instructions to a conversation's system prompt. */
-export function injectExecutionPrompt(preprompt?: string, engine?: string): string {
+export function injectExecutionPrompt(
+	preprompt?: string,
+	engine?: string,
+	kind: "browser" | "server" = "browser"
+): string {
 	const base = preprompt?.trim();
-	const prompt = engine ? executionSystemPrompt(engine) : EXECUTION_SYSTEM_PROMPT;
+	const prompt =
+		engine || kind === "server" ? executionSystemPrompt(engine, kind) : EXECUTION_SYSTEM_PROMPT;
 	return base ? `${base}\n\n${prompt}` : prompt;
 }
