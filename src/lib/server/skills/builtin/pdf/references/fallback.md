@@ -6,7 +6,8 @@ tools. These instructions write Python inside the browser sandbox; the helper sc
 
 ### Setup
 
-Install before importing (both ship with this runtime's package set):
+reportlab and pypdf are preinstalled on the server runner; in the browser runner
+install before importing (both ship with that runtime's package set):
 
 ```python
 import micropip
@@ -38,7 +39,7 @@ from reportlab.lib.pagesizes import A4, letter
 ### Checking before delivery
 
 There is no renderer in this environment, so a PDF is verified by reading it
-back with pypdf, not by looking at a picture:
+back with pypdf (installed as above), not by looking at a picture:
 
 ```python
 import micropip

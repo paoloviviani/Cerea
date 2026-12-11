@@ -247,7 +247,6 @@ async function* textGenerationWithoutTitle(
 			reasoningEffort: ctx.reasoningEffort,
 			reasoningOverride: ctx.reasoningOverride,
 			artifactsOverride: ctx.artifactsOverride,
-			guidanceOverride: ctx.guidanceOverride,
 			locals: ctx.locals,
 			preprompt,
 			turnContext,

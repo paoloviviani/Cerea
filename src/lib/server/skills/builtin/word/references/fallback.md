@@ -6,7 +6,8 @@ tools. These instructions write Python inside the browser sandbox; the helper sc
 
 ### Setup
 
-Install before importing — the package name differs from the import name:
+python-docx is preinstalled on the server runner; in the browser runner install it
+before importing (the package name differs from the import name):
 
 ```python
 import micropip

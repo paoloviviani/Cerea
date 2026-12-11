@@ -884,7 +884,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							: undefined,
 					reasoningOverride: userSettings?.reasoningOverrides?.[model.id],
 					artifactsOverride: userSettings?.artifactsOverrides?.[model.id],
-					guidanceOverride: userSettings?.guidanceOverrides?.[model.id],
 					locals,
 					abortController: ctrl,
 					generationId: effectiveGenerationId,

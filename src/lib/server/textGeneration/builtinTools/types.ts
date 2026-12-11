@@ -73,8 +73,6 @@ export interface BuiltinTool {
 	definition: OpenAiTool;
 	/** Static guidance appended to the tool preprompt while the tool is offered. */
 	preprompt?: string;
-	/** Whether the blanket "do not use a tool" restraint should name this tool as exempt. */
-	exemptFromToolRestraint?: boolean;
 	/** Whether execute may return `{awaitingInput: true}`. See BuiltinToolResult. */
 	mayPark?: boolean;
 	/** Refusal sent for a second parking-capable call in the same round. */

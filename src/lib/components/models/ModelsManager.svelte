@@ -139,12 +139,6 @@
 			artifactsOverrides: { ...current.artifactsOverrides, [id]: value },
 		}));
 	}
-	function setGuidance(id: string, value: boolean) {
-		settings.update((current) => ({
-			...current,
-			guidanceOverrides: { ...current.guidanceOverrides, [id]: value },
-		}));
-	}
 	function setTools(id: string, value: boolean) {
 		settings.update((current) => ({
 			...current,
@@ -211,16 +205,6 @@
 					model.supportsArtifacts ??
 					Boolean(model.supportsTools),
 				set: (value) => setArtifacts(settingsModelId(model), value),
-			},
-			{
-				// On unless switched off: strong models can do without these sentences.
-				key: "guidance",
-				label: m["models.manager.cap.guidance.label"](),
-				detail: m["models.manager.cap.guidance.detail"](),
-				advertised: true,
-				plain: true,
-				current: $settings.guidanceOverrides?.[settingsModelId(model)] ?? true,
-				set: (value) => setGuidance(settingsModelId(model), value),
 			},
 		];
 	}

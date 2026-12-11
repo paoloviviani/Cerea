@@ -46,13 +46,6 @@ export interface Settings extends Timestamps {
 	artifactsOverrides?: Record<string, boolean>;
 
 	/**
-	 * Per-model "extra guidance for smaller models": a few guard sentences in the tool prompt (do not
-	 * call a tool unless needed, call independent tools together, never write a tool call as text).
-	 * On unless this is `false` for the model; strong models can do without them.
-	 */
-	guidanceOverrides?: Record<string, boolean>;
-
-	/**
 	 * The user's default document reader for chat uploads: a gateway OCR model
 	 * they may use. Absent follows the deployment's default reader. Set through
 	 * `api/v2/user/document-reader`, which validates it. Knowledge bases carry
@@ -228,7 +221,6 @@ export const DEFAULT_SETTINGS = {
 	multimodalOverrides: {},
 	toolsOverrides: {},
 	artifactsOverrides: {},
-	guidanceOverrides: {},
 	hidePromptExamples: {},
 	reasoningEffortOverrides: {},
 	reasoningOverrides: {},

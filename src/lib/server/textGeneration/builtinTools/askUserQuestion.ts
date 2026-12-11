@@ -9,7 +9,6 @@ import type { BuiltinTool } from "./types";
 export const askUserQuestionBuiltin: BuiltinTool = {
 	name: ASK_USER_QUESTION_TOOL_NAME,
 	definition: askUserQuestionTool,
-	exemptFromToolRestraint: true,
 	preprompt: `ASKING THE USER: When the readings of a request differ materially, ask with ${ASK_USER_QUESTION_TOOL_NAME} before starting; a question in prose cannot be answered with a click.`,
 	mayPark: true,
 	// One call carries several questions, so say that instead of asking twice.
