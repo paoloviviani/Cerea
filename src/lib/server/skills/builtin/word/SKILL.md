@@ -1,7 +1,7 @@
 ---
 name: word
 description: >
-  Create and edit Word (.docx) documents with the doc_* tools: reports, letters, memos, contracts, with real styles, tables, images and charts. Use when the person names Word or .docx, uploads a Word file to change, or needs tracked changes or a template.
+  Create and edit Word (.docx) documents with the doc_* tools: reports, letters, contracts, styles, tables, images, charts. Use when the person names Word or .docx, uploads one to change, or needs tracked changes or a template.
 ---
 
 # Word documents

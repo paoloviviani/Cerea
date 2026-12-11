@@ -1,6 +1,7 @@
 ---
 name: cerea
-description: Explains Cerea itself, the assistant the user is talking to, and what it can do for them. Use when the user asks what you can do, what Cerea is, how to use it, how to get started, what is available, what tools, connectors or skills you have, what an administrator can set up, or asks for help or the documentation about the assistant. Not for ordinary tasks such as writing, analysis or files.
+description: >
+  Explains Cerea itself, the assistant the user is talking to: what you can do, how to start, what tools, connectors or skills exist, what an administrator can set up. Not for ordinary tasks such as writing, analysis or files.
 ---
 
 # About Cerea

@@ -743,9 +743,9 @@ describe("PDF forms", () => {
 		expect(text).toMatch(/by label and position, never by name order/);
 		expect(text).toMatch(/Never `flatten` unless the user asks[^]*<name>-flattened\.pdf/);
 		expect(text).toMatch(/Signed and XFA PDFs cannot be filled/);
-		expect(text).toMatch(
-			/Values are vector text \(Helvetica\): sharp in the file; macOS Preview shows them soft until a field is clicked \(a viewer quirk\)\. If it will be sent or printed and must look the same everywhere, offer the flattened copy\./
-		);
+		// the rest of the procedure (vector text, Preview, the flattened copy) is the pdf-tools skill's
+		expect(text).toContain("the pdf-tools skill has the procedure");
+		expect(text).not.toContain("Helvetica");
 		const outline = (await named(DOC_OUTLINE_TOOL_NAME)).definition.function.description ?? "";
 		expect(outline).toMatch(/PDF's pages \(size and text lines with positions\)/);
 		expect(outline).toMatch(/rect, label, table/);
@@ -776,7 +776,9 @@ describe("PDF forms", () => {
 		expect(text).toMatch(/A PDF has two operations, fill_form and place_text, and no other edit/);
 		expect(text).toMatch(/place_text writes text at positions/);
 		expect(text).toMatch(/refused on one with fields unless allow_on_form/);
-		expect((await named(DOC_EDIT_TOOL_NAME)).preprompt).toContain("doc_edit place_text");
+		expect((await named(DOC_EDIT_TOOL_NAME)).preprompt).toContain(
+			"place_text writes on a PDF without fields"
+		);
 	});
 
 	it("saves a flattened PDF as <name>-flattened.pdf and leaves the fillable file alone", async () => {

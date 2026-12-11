@@ -99,27 +99,13 @@ export function isExecuteCodeEnabled(): boolean {
 }
 
 /**
- * What the chat does with images, as the client renders them: a raster image a run saves under the
- * output folder (PNG, JPEG, GIF, WebP) is shown inline under its card, and a matplotlib figure is
- * saved there as figure-<n>.png when it is drawn. SVG is not shown inline (docs/artifacts.md).
- */
-const FIGURE_SENTENCE =
-	"A matplotlib figure is shown to the person inline in the chat when it is drawn (plt.show(), " +
-	`or at the end of the run), saved as ${OUTPUT_ROOT}/figure-1.png, figure-2.png and so on; ` +
-	`a PNG, JPEG, GIF or WebP image you save to ${OUTPUT_ROOT}/ is shown inline too, ` +
-	"as well as being offered for download. So you can tell the person the figure is on screen. " +
-	"SVG files are download only.";
-
-/**
  * Said only while `view_image` is offered: an image saved here is shown to the person, never to the model,
  * so the model is told how to look at one itself.
  */
 export const VIEW_IMAGE_SENTENCE =
-	` Images you save to ${OUTPUT_ROOT}/ are shown to the person, not to you: to see one yourself ` +
-	"(a crop or an enlarged region you made, a figure you drew), call view_image on it. ";
-
-const figureSentence = (viewImage: boolean) =>
-	viewImage ? FIGURE_SENTENCE + VIEW_IMAGE_SENTENCE : FIGURE_SENTENCE;
+	" Images you save to " +
+	`${OUTPUT_ROOT}/ are shown to the person, not to you: to see one yourself (a crop or an enlarged ` +
+	"region you made, a figure you drew), call view_image on it.";
 
 /** One line of facts about this sandbox's share of the host, when the manager has said. */
 function limitsLine(limits: SandboxLimits | null): string {
@@ -134,104 +120,50 @@ function limitsLine(limits: SandboxLimits | null): string {
 	);
 }
 
-const FILE_HANDOFF_SENTENCE =
-	"To send a file you saved here to a connector tool, do not read it back and paste it into that " +
-	'call: pass {"$file": "<name>"} (or {"$file": "<name>", "encoding": "base64"} for binary) as the ' +
-	"argument and the server fills in the content. Stdout is cut at about 8000 characters; to read " +
-	"a long file or string yourself, print it in slices (text[0:6000], text[6000:12000], ...).";
+/**
+ * The call contract, the same for both engines. What the sandbox is (network, packages, folders,
+ * time limit, figures) is said once in the system prompt's code-execution section
+ * (`executionPrompt.ts`); this says how the tool behaves when called.
+ */
+const callContract = (viewImage: boolean) =>
+	"You see the truncated stdout, stderr and the last expression's result yourself, plus the " +
+	`names of files the run saved to ${OUTPUT_ROOT}/ (download cards, kept ${retentionPhrase()}).` +
+	(viewImage ? VIEW_IMAGE_SENTENCE : "") +
+	" Stdout is cut at about 8000 characters; to read a long file or string yourself, print it in " +
+	"slices (text[0:6000], text[6000:12000], ...).\n\n" +
+	"It computes on data already in the conversation, attached files or earlier tool results. It " +
+	"cannot search, fetch or call a service or connector, and must not simulate one with made-up " +
+	"data: say the capability is missing instead. To send a file you saved here to a connector " +
+	'tool, do not paste its content into that call: pass {"$file": "<name>"} (or ' +
+	'{"$file": "<name>", "encoding": "base64"} for binary) as the argument and the server fills ' +
+	"it in.\n\n" +
+	"If the answer says the execution environment is unavailable, do NOT claim any execution " +
+	"result or file: fall back to a plain fenced ```python code block with no `title=`; it runs " +
+	"automatically once complete.\n\n" +
+	"Code the person wants to read or keep belongs in a code block, not here. Each call spends " +
+	"one of this turn's few execute_code calls; prefer one decisive snippet over many fragments.";
 
 const browserDescription = (viewImage = false) =>
-	"Run a Python snippet in the person's own browser sandbox and read the " +
-	"result, so you can iterate: run, read the output, fix, run again. " +
-	"Invoke this tool through the function-calling mechanism, as a real " +
-	"tool call — never by writing the call into your reply as text markup, " +
-	"which runs nothing and leaves the person with broken markup. The " +
-	"engine is the same sandbox the code blocks run in: no network access " +
-	"at run time (no sockets, no urllib, no requests), but " +
-	'micropip.install("<package>") works for the standard library plus ' +
-	"vendored packages (python-docx, openpyxl, pypdf, python-pptx, xlsxwriter, " +
-	"reportlab, seaborn; install first, a plain import fails until then) " +
-	"and whatever else this runtime already bundles (numpy, pandas, lxml, " +
-	"Pillow, ...) — same-origin only, never a third-party request. Any other " +
-	"PyPI package installs unless the person or the administrator has turned " +
-	"that off in the settings; if it fails as not-found, say the setting controls it rather " +
-	"than telling them to install it themselves.\n\n" +
-	"You see the truncated stdout, stderr and the last expression's result " +
-	"yourself, plus the names of files the run saved to the output folder. " +
-	figureSentence(viewImage) +
-	"\n\n" +
-	`Where files go: only files written under ${OUTPUT_ROOT}/ (for example ` +
-	`${OUTPUT_ROOT}/report.xlsx) are offered to the person as download cards ` +
-	`(kept ${retentionPhrase()}). Anything else you write, in the working directory ` +
-	"or /tmp, is scratch: it stays in the sandbox and is never shown, so " +
-	"save a deliverable only once, in its final form, to the output folder " +
-	"and keep test or round-trip copies elsewhere. Files the person " +
-	"attached are read-only inputs at /mnt/data/<name>, and they are " +
-	"restored automatically if the sandbox restarts.\n\n" +
-	"Each run is stopped after a time limit (60 seconds by default). A " +
-	"stopped run restarts the sandbox: variables, imports and files " +
-	"outside /mnt/data are lost, so work in steps that each finish in " +
-	"time and write results to the output folder as you go.\n\n" +
-	"If the answer says the execution environment is unavailable (the " +
-	"person's browser did not answer in time), do NOT claim any execution " +
-	"result or file: fall back to a plain fenced ```python code block with " +
-	"no `title=` (a `title=` block is a downloadable file, not a running " +
-	"one) — it runs automatically the moment it is complete, with no Run " +
-	"button to mention.\n\n" +
-	"It computes on data already in the conversation, attached files or " +
-	"earlier tool results. It is not a stand-in for a tool you lack: it " +
-	"cannot search, fetch or call a service or connector, and must not " +
-	"simulate one with made-up data — say the capability is missing " +
-	"instead. " +
-	FILE_HANDOFF_SENTENCE +
-	"\n\n" +
-	"Do not use this for code the person wants to read or keep — that " +
-	"belongs in a code block, which stays in the transcript and can be run " +
-	"manually. Each call spends one of this turn's few execute_code calls; " +
-	"prefer one decisive snippet over many fragments.";
+	"Run a Python snippet in the person's own browser sandbox and read the result, so you can " +
+	"iterate: run, read the output, fix, run again.\n\n" +
+	callContract(viewImage);
 
 /**
  * The same tool, described for the engine it runs on. The server sandbox (ADR 0115) has its
- * packages installed and no network, keeps variables between calls within a conversation, and
- * reads and writes the same two folders; the browser's has micropip and loses state on a restart.
+ * packages installed and no network, and keeps variables between calls within a conversation; the
+ * browser's installs with micropip (system prompt) and loses state on a restart.
  */
 const serverDescription = (limits: SandboxLimits | null = null, viewImage = false) =>
 	"Run a Python snippet in a sandbox on the server and read the result, so you can iterate: run, " +
-	"read the output, fix, run again. " +
-	"Invoke this tool through the function-calling mechanism, as a real tool call — never by " +
-	"writing the call into your reply as text markup, which runs nothing and leaves the person " +
-	"with broken markup. The sandbox is Python 3.13 with numpy, pandas, scipy, scikit-learn, " +
-	"matplotlib, seaborn, sympy, Pillow, lxml, python-docx, openpyxl, XlsxWriter, python-pptx, " +
-	"pypdf and reportlab already installed, and NO network access: nothing can be installed or " +
-	"downloaded, so use only those and the standard library.\n\n" +
+	"read the output, fix, run again. The sandbox is Python 3.13 with numpy, pandas, scipy, " +
+	"scikit-learn, matplotlib, seaborn, sympy, Pillow, lxml, python-docx, openpyxl, XlsxWriter, " +
+	"python-pptx, pypdf and reportlab already installed, and NO network access: nothing can be " +
+	"installed or downloaded, so use only those and the standard library.\n\n" +
 	limitsLine(limits) +
 	"Variables, imports and files you create stay between calls in this conversation, for as " +
 	"long as the sandbox lives (it is released after about twenty idle minutes; if it was, the " +
 	"result tells you, and you must run the earlier steps again).\n\n" +
-	"You see the truncated stdout, stderr and the last expression's result yourself, plus the " +
-	"names of files the run saved to the output folder. " +
-	figureSentence(viewImage) +
-	"\n\n" +
-	`Where files go: only files written under ${OUTPUT_ROOT}/ (for example ` +
-	`${OUTPUT_ROOT}/report.xlsx) are offered to the person as download cards ` +
-	`(kept ${retentionPhrase()}). Anything else you write is scratch: it stays in the sandbox ` +
-	"and is never shown, so save a deliverable only once, in its final form, to the output folder. " +
-	"Files the person attached are read-only inputs at /mnt/data/<name>.\n\n" +
-	"Each run is stopped after a time limit (60 seconds by default). A stopped run restarts the " +
-	"interpreter: variables and imports are lost, so work in steps that each finish in time.\n\n" +
-	"If the answer says the execution environment is unavailable, do NOT claim any execution " +
-	"result or file: fall back to a plain fenced ```python code block with no `title=` (a " +
-	"`title=` block is a downloadable file, not a running one) — it runs automatically the " +
-	"moment it is complete.\n\n" +
-	"It computes on data already in the conversation, attached files or earlier tool results. It " +
-	"is not a stand-in for a tool you lack: it cannot search, fetch or call a service or " +
-	"connector, and must not simulate one with made-up data — say the capability is missing " +
-	"instead. " +
-	FILE_HANDOFF_SENTENCE +
-	"\n\n" +
-	"Do not use this for code the person wants to read or keep — that belongs in a code block. " +
-	"Each call spends one of this turn's few execute_code calls; prefer one decisive snippet over " +
-	"many fragments.";
+	callContract(viewImage);
 
 export function executeCodeDescription(
 	kind: string,

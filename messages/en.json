@@ -2864,6 +2864,8 @@
 	"models.manager.byok_link": "Your providers and models",
 	"models.manager.cap.artifacts.detail": "Show longer results in a side panel instead of in the chat.",
 	"models.manager.cap.artifacts.label": "Files in a side panel",
+	"models.manager.cap.guidance.detail": "A few reminders when it uses tools: only when needed, several at once, never as text. Switch off for models that do not need them.",
+	"models.manager.cap.guidance.label": "Extra guidance for smaller models",
 	"models.manager.cap.multimodal.detail": "Let users attach images for the model to look at.",
 	"models.manager.cap.multimodal.label": "Image input",
 	"models.manager.cap.reasoning.detail": "Let it think before answering, and offer the effort choice.",

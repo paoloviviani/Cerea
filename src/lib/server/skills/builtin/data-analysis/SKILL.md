@@ -1,11 +1,7 @@
 ---
 name: data-analysis
 description: >
-  Explore and analyse tabular data with pandas, scipy and statsmodels —
-  profiling, distribution and missingness checks, hypothesis tests with
-  assumption checking and effect sizes, power analysis, and APA-style
-  reporting. Use when the person wants to understand a dataset or test a
-  hypothesis, even if they never name a specific test.
+  Explore and analyse tabular data with pandas, scipy and statsmodels: profiling, hypothesis tests with assumption checks and effect sizes, APA-style reporting. Use when the person wants to understand a dataset or test a hypothesis.
 license: MIT
 ---
 

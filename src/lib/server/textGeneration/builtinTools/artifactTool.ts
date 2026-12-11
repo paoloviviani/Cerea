@@ -35,11 +35,7 @@ export const artifactToolDefinition = {
 	type: "function" as const,
 	function: {
 		name: ARTIFACT_TOOL_NAME,
-		description:
-			"Create or edit a live artifact in the side panel (apps, pages, components, documents, diagrams, longer code). " +
-			"Each reply makes at most one version of an artifact: the first create, update or rewrite of the reply makes it and later ones in the same reply change that same version (earlier replies keep their versions); the result is short and never echoes the content. " +
-			"read returns the content of an artifact (the current version, or an earlier one) without changing anything. " +
-			ARTIFACT_TOOL_GUIDANCE,
+		description: "Create or edit a live artifact in the side panel. " + ARTIFACT_TOOL_GUIDANCE,
 		parameters: {
 			type: "object",
 			properties: {
@@ -47,7 +43,7 @@ export const artifactToolDefinition = {
 					type: "string",
 					enum: ["create", "update", "rewrite", "read"],
 					description:
-						"create makes a new artifact (identifier must be new); update edits the latest version with an exact old_str/new_str pair (the way to change an artifact); rewrite replaces the whole content of an existing artifact (same identifier), only for a fresh version or when most of it changes; read returns the content of an artifact version.",
+						"create makes a new artifact (identifier must be new); update edits the latest version with an exact old_str/new_str pair; rewrite replaces the whole content (same identifier); read returns the content of a version.",
 				},
 				identifier: {
 					type: "string",
@@ -57,8 +53,7 @@ export const artifactToolDefinition = {
 				type: {
 					type: "string",
 					enum: [...ARTIFACT_TYPES],
-					description:
-						'Required for create. One of "html", "react", "svg", "mermaid", "markdown", "code", "table", "slides".',
+					description: "Required for create.",
 				},
 				language: {
 					type: "string",
@@ -67,7 +62,7 @@ export const artifactToolDefinition = {
 				title: {
 					type: "string",
 					description:
-						'Short human-readable title. Required for create; optional for update/rewrite (sets a new title when present). Never put markup in it. For update, never put the artifact opening tag inside old_str to rename — set title="New Title" on the call instead.',
+						"Short human-readable title, no markup. Required for create; on update/rewrite it renames the artifact.",
 				},
 				content: {
 					type: "string",

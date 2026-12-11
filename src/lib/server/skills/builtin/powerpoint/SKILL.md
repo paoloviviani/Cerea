@@ -1,10 +1,7 @@
 ---
 name: powerpoint
 description: >
-  Create and edit PowerPoint (.pptx) files with the doc_* tools: real layouts and placeholders, native charts,
-  tables and images, the person's own template, or a designed look ("a fancy deck"). Use when the person names
-  PowerPoint or .pptx, wants their own .pptx used or changed, or asks for a designed deck. A plain request for
-  a deck or slides is the slides skill, not this.
+  Create and edit PowerPoint (.pptx) files with the doc_* tools: native charts, tables, the person's template, or a designed look. Use when the person names PowerPoint or .pptx, or asks for a designed deck; a plain deck request is the slides skill.
 ---
 
 # PowerPoint from layouts

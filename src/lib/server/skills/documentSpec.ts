@@ -35,8 +35,8 @@ export async function documentSpecSection(
 		if (!createToolText(caps).formats.includes(format)) return "";
 		return (
 			`\n\n## The \`doc_create\` spec for ${format}\n\n` +
-			'What the `spec` argument of `doc_create` takes for `format: "' +
-			`${format}". Generated from the document service, \`?\` marks an optional property:\n\n` +
+			`What the \`spec\` argument of \`doc_create\` takes for \`format: "${format}"\`, generated from the ` +
+			"document service; `?` marks an optional property:\n\n" +
 			createFormatSpec(caps, format)
 		);
 	} catch {
@@ -45,9 +45,9 @@ export async function documentSpecSection(
 }
 
 /**
- * A skill's body with the spec first: right after the description, before the guidance, where the model meets it
- * before anything that refers to it.
+ * A skill's body with the spec after it: the body says what to build and refers to "the spec below"; the
+ * spec is the reference the model looks the names up in.
  */
 export function withDocumentSpec(body: string, spec: string): string {
-	return spec ? `${spec.replace(/^\n+/, "")}\n\n${body}` : body;
+	return spec ? `${body.replace(/\n+$/, "")}\n\n${spec.replace(/^\n+/, "")}` : body;
 }

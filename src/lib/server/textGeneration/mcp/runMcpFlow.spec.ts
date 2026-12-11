@@ -1755,11 +1755,10 @@ describe("runMcpFlow and the generic tool preprompt", () => {
 				?.tools ?? []
 		).map((t) => t.function.name);
 
-	it("offers the plan tool in an ordinary tool-capable chat, with a short preprompt", async () => {
+	it("offers the plan tool in an ordinary tool-capable chat", async () => {
 		scriptRounds([{ content: "the answer" }]);
 		await runFlow();
 		expect(offeredNames()).toContain("update_plan");
-		expect(systemPrompt()).toContain("PLAN: for multi-step work");
 	});
 
 	it("shows the model its stored plan on the next turn, on the last user message", async () => {

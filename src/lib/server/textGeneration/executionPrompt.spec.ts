@@ -11,10 +11,10 @@ import { EXECUTION_SYSTEM_PROMPT, injectExecutionPrompt } from "./executionPromp
 describe("execution prompt", () => {
 	it("teaches the output folder rule: only /mnt/output files are deliverables, scratch is not", () => {
 		expect(EXECUTION_SYSTEM_PROMPT).toContain(
-			"Only files saved under `/mnt/output/` are offered to the person as downloads"
+			"Only files saved under `/mnt/output/` are offered as downloads"
 		);
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("scratch and never shown");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("they stay available when the sandbox restarts");
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("They stay available when the sandbox restarts");
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("/mnt/output/name.png");
 	});
 
@@ -25,17 +25,9 @@ describe("execution prompt", () => {
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("earlier versions are not mounted");
 	});
 
-	it("keeps execute_code from standing in for a missing tool or connector", () => {
-		// Without this, a request for a service with no tool on offer was answered
-		// by Python faking the service — the sandbox has no network to reach it.
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("It is not a substitute for a tool you do not have");
-		expect(EXECUTION_SYSTEM_PROMPT).toMatch(/must not simulate one/);
-		expect(EXECUTION_SYSTEM_PROMPT).toMatch(/say which one and how to turn it on/);
-	});
-
 	it("tells file-deliverables apart from code-deliverables", () => {
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("the file is the deliverable, not the code");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("do not paste base64");
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("Do not paste base64");
 		expect(EXECUTION_SYSTEM_PROMPT).toContain("the code is the deliverable");
 	});
 
@@ -62,7 +54,7 @@ describe("execution prompt", () => {
 		// Figures are captured automatically; reuse needs an explicit savefig.
 		expect(EXECUTION_SYSTEM_PROMPT).toContain('plt.savefig("/mnt/output/name.png")');
 		// The no-phantom-files rule survives the rewording, path-independent.
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("only ever describe files you actually produced");
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("Only ever describe files you actually produced");
 		expect(EXECUTION_SYSTEM_PROMPT).not.toContain(
 			"Only ever describe files your code block actually wrote"
 		);
@@ -77,30 +69,17 @@ describe("execution prompt", () => {
 	});
 
 	it("prefers the vendored document packages over hand-built OOXML for binary files", () => {
-		expect(EXECUTION_SYSTEM_PROMPT).toContain(
-			"using the format's proper package where one is available"
-		);
-		expect(EXECUTION_SYSTEM_PROMPT).toContain(
-			"rather than hand-built OOXML or stdlib zipfile surgery"
-		);
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("using the format's proper package");
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("over hand-built OOXML or manual zipfile surgery");
 	});
 
-	it("describes the autonomous tool channel honestly", () => {
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("execute_code");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("You see the truncated stdout");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("Run, read the output, fix, run again");
-		// The unavailable fallback: never claim results, fall back to a fence —
-		// specifically a plain one with no `title=`, since that renders as a
-		// downloadable file card of the source rather than a running block, and
-		// without a Run button to point the person at (there is no such control;
-		// the fence auto-runs, and unlike the tool it carries no park deadline).
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("execution environment is unavailable");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain(
-			"fall back to a plain fenced ```python code block with no `title=`"
-		);
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("does not belong here");
+	it("describes the two channels honestly, and leaves the call contract to the tool description", () => {
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("execute_code, when YOU need a result");
+		expect(EXECUTION_SYSTEM_PROMPT).toContain("You see the output and may iterate");
+		// The unavailable fallback, the truncation and the "$file" hand-off are the tool's own
+		// (executeCodeTool.spec.ts); said once.
+		expect(EXECUTION_SYSTEM_PROMPT).not.toContain("execution environment is unavailable");
 		expect(EXECUTION_SYSTEM_PROMPT).not.toContain("Run button");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("no timeout of its own");
 	});
 
 	it("warns against putting title= on Python meant to be executed", () => {
@@ -113,22 +92,9 @@ describe("execution prompt", () => {
 		);
 	});
 
-	it("pins the tool to the function-calling mechanism and away from reply markup", () => {
-		// Recorded live (glm-5.3-flash, 2026-09-15): with the tool advertised and
-		// nothing here saying HOW to call it, the model invented an XML tag from
-		// the tool's name and wrote the call into its reply as text — twice, even
-		// after the runMcpFlow leak correction. Nothing tells a model the markup
-		// did nothing (from its side the turn just ends), so the only fix before
-		// the recovery path existed was this paragraph. The wording names the
-		// mechanism and the consequence, and deliberately shows no example of the
-		// broken syntax: models imitate examples, and the tag they would imitate
-		// is the one invented from the tool name in the first place.
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("function-calling mechanism, as a real tool call");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("NEVER write the call into your reply as text");
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("nothing runs, no result ever comes back");
-		// Showing code is the fence channel's job, and the paragraph must say so —
-		// otherwise "illustrate the call" and "make the call" share one syntax.
-		expect(EXECUTION_SYSTEM_PROMPT).toContain("use a fenced code block");
+	it("leaves 'call it through function calling' to the guidance for smaller models", () => {
+		// `MODEL_GUIDANCE.functionCalling` (utils/toolPrompt.ts), behind the per-model switch.
+		expect(EXECUTION_SYSTEM_PROMPT).not.toContain("function-calling mechanism");
 	});
 
 	it("states which packages are installable and which need the person's opt-in", () => {

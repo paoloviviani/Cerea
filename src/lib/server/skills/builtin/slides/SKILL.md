@@ -1,10 +1,7 @@
 ---
 name: slides
 description: >
-  Write slides to show or share in the chat: a Markdown deck (slides separated by ---) shown in the side panel
-  with presenting, notes, a PDF download and an editable PowerPoint export. The default for any deck, slides or
-  presentation request. Not for .pptx files asked for by name or uploaded (the powerpoint skill); an HTML deck only
-  for an explicit request for something interactive or animated.
+  Write slides to show or share in the chat: a Markdown deck in the side panel, with presenting, notes, PDF download and PowerPoint export. The default for any deck, slides or presentation request. Not for .pptx by name or upload (powerpoint).
 ---
 
 # Slides in the chat

@@ -60,13 +60,13 @@ describe("the plan tool", () => {
 		expect(off.map((tool) => tool.name)).not.toContain("update_plan");
 	});
 
-	it("carries a short preprompt that says when to use it and when not", () => {
+	it("says when to use it and when not in its description, with no preprompt to repeat it", () => {
 		const tool = getEnabledBuiltinTools({ conv: { _id: new ObjectId() }, toolsEnabled: true }).find(
 			(t) => t.name === "update_plan"
 		);
-		expect(tool?.preprompt).toMatch(/multi-step/);
-		expect(tool?.preprompt).toMatch(/Not for simple/);
-		expect((tool?.preprompt ?? "").length).toBeLessThan(500);
+		expect(tool?.definition.function.description).toMatch(/multi-step/);
+		expect(tool?.definition.function.description).toMatch(/skip it for simple/);
+		expect(tool?.preprompt).toBeUndefined();
 	});
 });
 
@@ -249,13 +249,12 @@ describe("shouldSkipMcpFlow", () => {
 
 describe("askUserQuestionBuiltin", () => {
 	it("tells the model to deliver first, never to ask for confirmation or instead of content", () => {
-		expect(askUserQuestionBuiltin.preprompt).toMatch(/Never use it to confirm \("did it work\?"\)/);
+		// The rules (never to confirm, deliver first, "Other" is automatic) are the description's; the
+		// preprompt is one sentence on when to ask.
 		expect(askUserQuestionBuiltin.preprompt).toMatch(
-			/or in the step that delivers content \(an artifact/
+			/differ materially, ask with ask_user_question/
 		);
-		expect(askUserQuestionBuiltin.preprompt).toMatch(
-			/"Other" free-text choice is added automatically; never add your own/
-		);
+		expect((askUserQuestionBuiltin.preprompt ?? "").length).toBeLessThan(250);
 	});
 
 	const sink: ElicitationSink = { conversationId: new ObjectId(), emit: vi.fn() };

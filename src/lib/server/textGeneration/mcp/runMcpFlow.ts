@@ -100,6 +100,7 @@ export type RunMcpFlowContext = Pick<
 	| "reasoningEffort"
 	| "reasoningOverride"
 	| "artifactsOverride"
+	| "guidanceOverride"
 	| "locals"
 	| "generationId"
 	| "messageId"
@@ -270,6 +271,7 @@ export async function* runMcpFlow({
 	reasoningEffort,
 	reasoningOverride,
 	artifactsOverride,
+	guidanceOverride,
 	locals,
 	generationId,
 	messageId,
@@ -850,6 +852,7 @@ export async function* runMcpFlow({
 			artifacts: artifactsEnabled && artifactsMode === "tags",
 			artifactsMode,
 			fileRefs: true,
+			modelGuidance: guidanceOverride !== false,
 		});
 		const prepromptPieces: string[] = [];
 		// The administrator's instructions are the first thing the model reads,

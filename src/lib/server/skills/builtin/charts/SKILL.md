@@ -1,10 +1,7 @@
 ---
 name: charts
 description: >
-  Build truthful, accessible, publication-ready figures with matplotlib and
-  seaborn — honest encodings, uncertainty displays, colour-vision-safe
-  palettes, and clean exports as PNG/SVG. Use when the person wants a chart,
-  plot, or figure from data, or asks to check or improve an existing figure.
+  Build truthful, accessible figures with matplotlib and seaborn: honest encodings, uncertainty displays, colour-vision-safe palettes, PNG/SVG export. Use when the person wants a chart or figure from data, or asks to improve one.
 license: MIT
 ---
 

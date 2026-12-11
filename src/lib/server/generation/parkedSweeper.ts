@@ -408,6 +408,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			reasoningEffort: effectiveReasoningEffort(conv, settings, model.id),
 			reasoningOverride: settings?.reasoningOverrides?.[model.id],
 			artifactsOverride: settings?.artifactsOverrides?.[model.id],
+			guidanceOverride: settings?.guidanceOverrides?.[model.id],
 			locals,
 			abortController,
 			generationId,
