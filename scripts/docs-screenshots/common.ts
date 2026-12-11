@@ -189,7 +189,8 @@ export async function connectFake(
 	name: string,
 	sub: string,
 	model = emptyModel(),
-	mcp?: FakeMcpOptions
+	mcp?: FakeMcpOptions,
+	agentVersion = "0.64.0"
 ): Promise<FakeMachine> {
 	const res = await fetch(`${MOCK_OIDC_ISSUER}/__control/mint`, {
 		method: "POST",
@@ -208,7 +209,7 @@ export async function connectFake(
 			...(mcp ? { mcp } : {}),
 			policy: { workspaceRoots: [], allowFreeModels: false, terminal: "allowed" },
 			hostname: name,
-			agentVersion: "0.64.0",
+			agentVersion,
 		},
 		model
 	);

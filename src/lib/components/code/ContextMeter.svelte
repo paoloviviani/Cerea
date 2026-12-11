@@ -328,7 +328,7 @@
 								<dd class="text-right" data-testid="gateway-session">
 									{formatCost(gateway.session.cost, gateway.currency)}
 								</dd>
-								<dt class="col-span-2 -mt-0.5 text-[11px]">
+								<dt class="col-span-2 -mt-0.5 text-xs">
 									{m["code.context.cost_tokens"]({
 										input: formatTokens(gateway.session.promptTokens),
 										output: formatTokens(gateway.session.completionTokens),
@@ -341,7 +341,7 @@
 									</dd>
 								{/if}
 							</dl>
-							<p class="text-[11px] text-ink-faint">
+							<p class="text-xs text-ink-faint">
 								{m["code.context.cost_note"]()}
 							</p>
 						</div>

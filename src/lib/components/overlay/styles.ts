@@ -167,8 +167,6 @@ export const MENU_SUBTRIGGER = `${MENU_ITEM} data-[state=open]:bg-hover`;
 /** A one-line description under a menu item's label. */
 export const MENU_HINT = "text-xs text-ink-muted";
 
-/** The one "needs you" tone: a left rail in `warn`, not a filled box. */
-export const NEEDS_YOU = "rounded-lg border border-line border-l-2 border-l-warn bg-surface";
 /** A segmented control (the sidebar tabs, the agent panels, the permission mode). */
 export const SEGMENTS = "inline-flex rounded-lg bg-hover p-1";
 export const SEGMENT =

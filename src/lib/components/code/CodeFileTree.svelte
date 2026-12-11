@@ -160,7 +160,7 @@
 						{/if}
 						{#if badge}
 							<span
-								class="shrink-0 font-mono text-[10px] font-semibold {badgeClass[badge]}"
+								class="shrink-0 font-mono text-xs font-semibold {badgeClass[badge]}"
 								data-testid="git-badge">{badge === "?" ? "U" : badge === "U" ? "!" : badge}</span
 							>
 						{/if}

@@ -797,7 +797,7 @@
 				{#if fullscreen && declaredDomains.length > 0}
 					<div
 						data-testid="mcp-app-domains"
-						class="truncate text-xxs text-ink-faint"
+						class="truncate text-xs text-ink-faint"
 						title={declaredDomains.join(", ")}
 					>
 						{m["chat.mcp_app.domains"]({ domains: declaredDomains.join(", ") })}
@@ -824,7 +824,7 @@
 		{#if !fullscreen && declaredDomains.length > 0}
 			<p
 				data-testid="mcp-app-domains"
-				class="truncate border-b border-line px-3 py-1 text-xxs text-ink-faint"
+				class="truncate border-b border-line px-3 py-1 text-xs text-ink-faint"
 				title={declaredDomains.join(", ")}
 			>
 				{m["chat.mcp_app.domains"]({ domains: declaredDomains.join(", ") })}
@@ -846,7 +846,7 @@
 						<span class="text-xs opacity-70">+{approvals.length - 1}</span>
 					{/if}
 				</p>
-				<div class="text-xxs font-semibold uppercase">{m["chat.mcp_app.approval.args"]()}</div>
+				<div class="text-xs font-semibold uppercase">{m["chat.mcp_app.approval.args"]()}</div>
 				<pre
 					class="scrollbar-custom max-h-32 overflow-auto rounded-lg bg-surface p-2 font-mono text-xs break-all whitespace-pre-wrap">{JSON.stringify(
 						approval.args,
@@ -927,7 +927,7 @@
 					<div class="mt-1 space-y-1" data-testid="mcp-app-details">
 						<p>{m["chat.mcp_app.details_intro"]()}</p>
 						<pre
-							class="scrollbar-custom max-h-40 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xxs break-all whitespace-pre-wrap text-ink-muted select-text">{diagnosticsText}</pre>
+							class="scrollbar-custom max-h-40 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap text-ink-muted select-text">{diagnosticsText}</pre>
 						<div class="flex gap-2">
 							<button
 								type="button"

@@ -16,7 +16,6 @@
 	import CopyToClipBoardBtn from "../CopyToClipBoardBtn.svelte";
 	import TurnInfo from "./TurnInfo.svelte";
 	import LucideRotateCw from "~icons/lucide/rotate-cw";
-	// import CarbonDownload from "~icons/carbon/download";
 
 	import LucidePen from "~icons/lucide/pen";
 	import LucideCopy from "~icons/lucide/copy";
@@ -1425,7 +1424,7 @@
 			>
 				{#if message.routerMetadata && (message.routerMetadata.route || message.routerMetadata.model || message.routerMetadata.provider) && (!isLast || !loading)}
 					<div
-						class="mr-2 flex items-center gap-1.5 truncate text-xxs whitespace-nowrap text-ink-faint @xl:text-xs"
+						class="mr-2 flex items-center gap-1.5 truncate text-xs whitespace-nowrap text-ink-faint @xl:text-xs"
 					>
 						{#if message.routerMetadata.route && message.routerMetadata.model}
 							<span class="truncate rounded-sm bg-sunken px-1 font-mono @xl:py-px">

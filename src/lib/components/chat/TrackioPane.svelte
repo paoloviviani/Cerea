@@ -155,7 +155,7 @@
 							{m["chat.trackio.starting_hint"]()}
 						</p>
 					</div>
-					<span class="font-mono text-xxs text-ink-faint">{dashboard.label}</span>
+					<span class="font-mono text-xs text-ink-faint">{dashboard.label}</span>
 				</div>
 				{#key `${frameUrl}:${reloadNonce}`}
 					<iframe

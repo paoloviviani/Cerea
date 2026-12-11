@@ -111,7 +111,7 @@
 					<div class="p-3 text-xs text-ink-faint">{m["chat.exec_files.none"]()}</div>
 				{:else}
 					{#each grouped(files) as [storeName, group] (storeName)}
-						<div class="px-2 pt-1.5 pb-0.5 text-xxs font-semibold text-ink-faint uppercase">
+						<div class="px-2 pt-1.5 pb-0.5 text-xs font-semibold text-ink-faint uppercase">
 							{storeName}
 						</div>
 						{#each group as file (file.documentId)}

@@ -204,7 +204,7 @@
 	const rowClass = (active: boolean) =>
 		`${ROW} ${active ? "bg-sunken font-medium text-ink" : "text-ink-muted hover:bg-hover"}`;
 	const BADGE =
-		"inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full bg-sunken px-1.5 text-xxs text-ink-faint";
+		"inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full bg-sunken px-1.5 text-xs text-ink-faint";
 </script>
 
 <div class="flex flex-col gap-px" data-testid="recent-list">
@@ -235,7 +235,7 @@
 					</span>
 				{/if}
 				<time
-					class="shrink-0 text-xxs text-ink-faint"
+					class="shrink-0 text-xs text-ink-faint"
 					datetime={new Date(item.activityAt).toISOString()}
 					data-testid="recent-time">{formatRelativeTime(item.activityAt, now)}</time
 				>
@@ -287,7 +287,7 @@
 					<span class="truncate">{item.machine.name}</span>
 				</span>
 				<time
-					class="shrink-0 text-xxs text-ink-faint"
+					class="shrink-0 text-xs text-ink-faint"
 					datetime={new Date(item.activityAt).toISOString()}
 					data-testid="recent-time">{formatRelativeTime(item.activityAt, now)}</time
 				>

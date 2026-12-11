@@ -1151,7 +1151,7 @@
 										<IconShield class="size-3.5" />
 										{#if permissionExceptions > 0}
 											<span
-												class="absolute -top-1.5 -right-1.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-sunken px-0.5 text-[9px] font-semibold text-ink-muted sm:hidden"
+												class="absolute -top-1.5 -right-1.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-sunken px-0.5 text-xs font-semibold text-ink-muted sm:hidden"
 												>{permissionExceptions}</span
 											>
 										{/if}

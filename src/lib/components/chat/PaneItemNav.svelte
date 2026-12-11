@@ -59,7 +59,7 @@
 		>
 			<LucideChevronLeft class="text-xs" />
 		</button>
-		<span class="font-mono text-xxs tabular-nums">
+		<span class="font-mono text-xs tabular-nums">
 			{index < 0 ? "–" : index + 1}/{items.length}
 		</span>
 		<button

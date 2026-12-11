@@ -463,9 +463,9 @@
 											>
 											{#if sortCol === col}
 												{#if sortDir === 1}
-													<LucideArrowUp class="flex-none text-xxs" />
+													<LucideArrowUp class="flex-none text-xs" />
 												{:else}
-													<LucideArrowDown class="flex-none text-xxs" />
+													<LucideArrowDown class="flex-none text-xs" />
 												{/if}
 											{/if}
 										</button>

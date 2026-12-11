@@ -577,7 +577,7 @@
 								<span class="shrink-0 text-danger">−{stats.removed}</span>
 								{#if state}
 									<span
-										class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-[10px] text-ink-muted"
+										class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-xs text-ink-muted"
 										data-testid="review-file-state">{STATE_LABEL[state]()}</span
 									>
 								{/if}
@@ -624,7 +624,7 @@
 			<div class="flex flex-none flex-wrap items-center gap-2 border-b border-line px-3 py-2">
 				{#if state}
 					<span
-						class="rounded-full bg-sunken px-2 py-0.5 text-[10px] text-ink-muted"
+						class="rounded-full bg-sunken px-2 py-0.5 text-xs text-ink-muted"
 						data-testid="review-open-state"
 					>
 						{STATE_LABEL[state]()}

@@ -163,7 +163,7 @@
 								<span class="min-w-0 flex-1 truncate">{dir.path}</span>
 								{#if dir.isGitRepo}
 									<!-- i18n: literal (the git command) -->
-									<span class="shrink-0 text-[10px] text-ink-faint">git</span>
+									<span class="shrink-0 text-xs text-ink-faint">git</span>
 								{/if}
 							</button>
 						{/each}

@@ -606,7 +606,7 @@
 					<dd class="text-sm">{truncateMiddle(file.name, 28)}</dd>
 					<dt class="flex items-center gap-1.5 text-xs text-ink-faint">
 						<span
-							class="rounded bg-sunken px-1 text-xxs font-medium tracking-wide text-ink-muted uppercase"
+							class="rounded bg-sunken px-1 text-xs font-medium tracking-wide text-ink-muted uppercase"
 							data-testid="audio-badge">{m["chat.uploaded.audio_badge"]()}</span
 						>
 						{#if audioSeconds}

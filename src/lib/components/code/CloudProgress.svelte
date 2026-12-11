@@ -25,7 +25,7 @@
 </script>
 
 <ol
-	class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]"
+	class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
 	aria-label={m["code.cloud.progress_label"]({ name })}
 	data-testid="cloud-progress"
 	data-step={step}

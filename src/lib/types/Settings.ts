@@ -229,6 +229,6 @@ export const DEFAULT_SETTINGS = {
 	hapticsEnabled: true,
 	accent: "blue",
 	neutral: "warm",
-	sidebar: "flat",
+	sidebar: "contrast",
 	background: "none",
 } satisfies SettingsEditable;

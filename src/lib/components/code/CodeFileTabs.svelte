@@ -107,7 +107,7 @@
 					aria-label={m["code.tabs.unsaved"]()}
 				></span>
 			{/if}
-			<span class="shrink-0 rounded-full bg-sunken px-1.5 text-[11px]">{tabs.length}</span>
+			<span class="shrink-0 rounded-full bg-sunken px-1.5 text-xs">{tabs.length}</span>
 			<LucideChevronDown class="size-3.5 shrink-0" />
 		</button>
 		{#if menuOpen}
@@ -154,7 +154,7 @@
 								{/if}
 							</span>
 							{#if parentFolder(tab.path)}
-								<span class="truncate text-[11px] text-ink-faint">{parentFolder(tab.path)}</span>
+								<span class="truncate text-xs text-ink-faint">{parentFolder(tab.path)}</span>
 							{/if}
 						</button>
 						<button

@@ -334,7 +334,7 @@
 		{#if showAnswers}
 			<div class="mt-2 mb-4 space-y-3 text-ink-faint">
 				<div class="space-y-1">
-					<div class="text-xxs font-semibold text-ink-faint uppercase">
+					<div class="text-xs font-semibold text-ink-faint uppercase">
 						{m["chat.elicitation.asked"]()}
 					</div>
 					<p class="text-xs whitespace-pre-wrap">{request.message}</p>
@@ -344,7 +344,7 @@
 				</div>
 				{#if answered && Object.keys(answered).length > 0}
 					<div class="space-y-1">
-						<div class="text-xxs font-semibold text-ink-faint uppercase">
+						<div class="text-xs font-semibold text-ink-faint uppercase">
 							{m["chat.elicitation.answered"]()}
 						</div>
 						<dl class="rounded-lg bg-sunken p-2 text-xs">

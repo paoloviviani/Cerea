@@ -219,7 +219,7 @@
 	<SidePane label={m["chat.deliverables.panel_label"]()} title={m["chat.deliverables.title"]()}>
 		{#snippet actions()}
 			{#if showCount}
-				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xxs text-ink-muted">
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted">
 					{headerCount}
 				</span>
 			{/if}

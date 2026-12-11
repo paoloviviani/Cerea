@@ -213,13 +213,13 @@
 		{#if hasNewer}
 			<span
 				data-testid="artifact-card-newer"
-				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xxs font-medium text-ink-muted"
+				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xs font-medium text-ink-muted"
 				>{m["chat.artifact.card.newer"]()}</span
 			>
 		{:else if isNewVersion}
 			<span
 				data-testid="artifact-card-updated"
-				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xxs font-medium text-ink-muted"
+				class="flex-none rounded-full bg-hover px-2 py-0.5 text-xs font-medium text-ink-muted"
 				>{m["chat.artifact.card.updated"]()}</span
 			>
 		{/if}

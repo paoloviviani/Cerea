@@ -121,7 +121,7 @@
 	>
 		<LucideFileOutput />
 		<span class="font-medium max-md:hidden">{m["chat.panel.export.menu"]()}</span>
-		<LucideChevronDown class="text-[0.6rem]" />
+		<LucideChevronDown class="text-xs" />
 	</button>
 	{#if open}
 		<div

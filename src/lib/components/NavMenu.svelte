@@ -349,7 +349,7 @@
 						<span
 							data-testid="sidebar-agents-badge"
 							aria-hidden="true"
-							class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xxs leading-4 font-semibold text-white"
+							class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
 							>{needsYouCount}</span
 						>
 					{/if}
@@ -470,7 +470,7 @@
 				<span
 					data-testid="schedules-attention"
 					aria-hidden="true"
-					class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xxs leading-4 font-semibold text-white"
+					class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
 					>{scheduleAttention.count}</span
 				>
 			{/if}

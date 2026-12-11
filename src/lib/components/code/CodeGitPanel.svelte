@@ -418,7 +418,7 @@
 								{actionError ? m["code.git.hook_output_failed"]() : m["code.git.hook_output"]()}
 							</p>
 							<pre
-								class="max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-[11px] leading-snug break-words whitespace-pre-wrap">{hookOutput}</pre>
+								class="max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-xs leading-snug break-words whitespace-pre-wrap">{hookOutput}</pre>
 						</div>
 					{/if}
 					<div class="flex items-center gap-2">

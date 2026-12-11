@@ -1184,24 +1184,24 @@
 				{panelTitle}
 			</h2>
 			{#if editingDraft}
-				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xxs text-ink-faint">
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xs text-ink-faint">
 					{m["chat.panel.editing"]({ title: editingDraft.title ?? sidePane.identifier ?? "" })}
 				</span>
 			{:else if pendingDraft}
-				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xxs text-ink-faint">
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px text-xs text-ink-faint">
 					{m["chat.panel.streaming"]()}
 				</span>
 			{:else if fileVersion && fileLiveVersions > 1}
-				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xxs text-ink-faint">
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint">
 					{m["chat.panel.version"]({ number: fileDisplayVersionNumber })}
 				</span>
 			{:else if liveVersions > 1}
-				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xxs text-ink-faint">
+				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint">
 					{m["chat.panel.version"]({ number: displayVersionNumber })}
 				</span>
 				{#if version?.author === "user"}
 					<span
-						class="flex-none rounded-sm bg-accent-subtle px-1 py-px text-xxs text-accent"
+						class="flex-none rounded-sm bg-accent-subtle px-1 py-px text-xs text-accent"
 						data-testid="version-author"
 					>
 						{#if version.beforeAssistant}

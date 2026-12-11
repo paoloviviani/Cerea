@@ -10,7 +10,6 @@
 	import LucideImage from "~icons/lucide/image";
 
 	interface Props {
-		// import EosIconsLoading from "~icons/eos-icons/loading";
 		files: File[];
 		mimeTypes?: string[];
 		onDrag?: boolean;

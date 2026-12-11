@@ -171,24 +171,22 @@ describe.each([
 
 	it("persists valid values and reads them back", async () => {
 		const { locals } = await createTestUser();
-		expect((await save(locals, { sidebar: "contrast", background: "glow" })).status).toBe(200);
+		expect((await save(locals, { sidebar: "flat", background: "glow" })).status).toBe(200);
 		const s = await stored(locals);
-		expect([s?.sidebar, s?.background]).toEqual(["contrast", "glow"]);
-		expect(await paletteAttributesFor(locals)).toBe(
-			'data-sidebar="contrast" data-background="glow"'
-		);
+		expect([s?.sidebar, s?.background]).toEqual(["flat", "glow"]);
+		expect(await paletteAttributesFor(locals)).toBe('data-sidebar="flat" data-background="glow"');
 	});
 
 	it("ignores unknown values and leaves a saved choice alone", async () => {
 		const { locals } = await createTestUser();
-		await save(locals, { sidebar: "contrast", background: "bold" });
+		await save(locals, { sidebar: "flat", background: "bold" });
 		expect((await save(locals, { sidebar: "wide", background: 9 })).status).toBe(200);
 		const s = await stored(locals);
-		expect([s?.sidebar, s?.background]).toEqual(["contrast", "bold"]);
+		expect([s?.sidebar, s?.background]).toEqual(["flat", "bold"]);
 		// An older client that omits them changes nothing either.
 		await save(locals, { accent: "teal" });
 		const t = await stored(locals);
-		expect([t?.sidebar, t?.background]).toEqual(["contrast", "bold"]);
+		expect([t?.sidebar, t?.background]).toEqual(["flat", "bold"]);
 	});
 });
 
@@ -198,13 +196,13 @@ describe("sidebar and background defaults", () => {
 		await collections.settings.deleteMany({});
 	}, 20000);
 
-	it("a user with settings saved before these fields existed reads flat / none", async () => {
+	it("a user with settings saved before these fields existed reads contrast / none", async () => {
 		const { locals } = await createTestUser();
 		await post(locals, { accent: "teal" });
 		const body = superjson.parse<{ sidebar: string; background: string }>(
 			await (await testRequest(GET, { path: "/api/v2/user/settings", locals })).text()
 		);
-		expect([body.sidebar, body.background]).toEqual(["flat", "none"]);
+		expect([body.sidebar, body.background]).toEqual(["contrast", "none"]);
 		expect(await paletteAttributesFor(locals)).toBe('data-accent="teal"');
 	});
 });

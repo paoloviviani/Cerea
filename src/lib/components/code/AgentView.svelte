@@ -1581,7 +1581,7 @@
 					''}&agent={agent.parentId}"
 				data-testid="subagent-of"
 			>
-				<span class="shrink-0 rounded-sm bg-sunken px-1 text-[10px] font-medium uppercase"
+				<span class="shrink-0 rounded-sm bg-sunken px-1 text-xs font-medium uppercase"
 					>{m["code.view.sub_badge"]()}</span
 				>
 				<span class="truncate"

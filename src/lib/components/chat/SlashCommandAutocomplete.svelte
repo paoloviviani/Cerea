@@ -90,7 +90,7 @@
 				<div role="group" aria-label={labels[entry.group]}>
 					<div
 						data-command-header={entry.group}
-						class="px-2.5 pt-2 pb-1 text-xxs font-medium tracking-wide text-ink-faint uppercase"
+						class="px-2.5 pt-2 pb-1 text-xs font-medium tracking-wide text-ink-faint uppercase"
 					>
 						{labels[entry.group]}
 					</div>

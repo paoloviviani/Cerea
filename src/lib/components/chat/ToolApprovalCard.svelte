@@ -471,7 +471,7 @@
 
 		{#if showArgs}
 			<div class="mt-2 mb-4 space-y-1 text-ink-faint">
-				<div class="text-xxs font-semibold text-ink-faint uppercase">
+				<div class="text-xs font-semibold text-ink-faint uppercase">
 					{m["chat.approval.arguments"]()}
 				</div>
 				<pre
@@ -481,7 +481,7 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div class="rounded-lg border border-l-2 border-line border-l-warn bg-surface p-4">
+		<div class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5">
 			{#if relay}
 				<p class="mb-1.5">
 					<span class="{s.PILL} {s.PILL_TONES.warn}" data-testid="relay-badge"
@@ -512,6 +512,15 @@
 						/>
 					</span>
 				{/if}
+				{#if summary && summary.tags.length > 0}
+					<ul class="flex flex-wrap gap-1.5" data-testid="risk-tags">
+						{#each summary.tags as tag (tag)}
+							<li class="rounded-full px-2 py-0.5 text-xs font-medium {TAG_TONES[tag]}">
+								{RISK_LABELS[tag]()}
+							</li>
+						{/each}
+					</ul>
+				{/if}
 				{#if firstTurnChip}
 					<span
 						class="{s.PILL} {s.PILL_TONES.warn}"
@@ -520,16 +529,6 @@
 					>
 				{/if}
 			</div>
-
-			{#if summary && summary.tags.length > 0}
-				<ul class="mt-2 flex flex-wrap gap-1.5" data-testid="risk-tags">
-					{#each summary.tags as tag (tag)}
-						<li class="rounded-full px-2 py-0.5 text-xs font-medium {TAG_TONES[tag]}">
-							{RISK_LABELS[tag]()}
-						</li>
-					{/each}
-				</ul>
-			{/if}
 
 			{#if request.secretValue}
 				<p class="mt-2 text-sm font-medium text-danger" data-testid="secret-value-note">
@@ -789,29 +788,14 @@
 					</div>
 				</div>
 			{:else}
-				<div class="mt-4 flex flex-wrap items-center gap-2">
-					{#if !relay || relayFacts}
-						<button
-							type="button"
-							onclick={() => send("accept", onanswer ? undefined : "once")}
-							disabled={submitting !== null}
-							class="min-h-9 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-hover disabled:opacity-50"
-						>
-							<LucideCheck class="mr-1 inline size-3.5 align-text-bottom" />
-							{proposesSchedule
-								? m["chat.approval.schedule.create"]()
-								: browse
-									? browse.challenge
-										? m["chat.approval.browse.continue"]()
-										: m["chat.approval.browse.allow"]()
-									: approveLabel}
-						</button>
-					{/if}
+				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone:
+				     "Always allow" full width on top, then Deny left and Allow right on one row. -->
+				<div class="mt-3 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
 					<button
 						type="button"
 						onclick={() => send("decline")}
 						disabled={submitting !== null}
-						class="min-h-9 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger hover:bg-danger-subtle disabled:opacity-50"
+						class="min-h-11 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger-subtle focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 sm:mr-auto sm:min-h-9"
 					>
 						<LucideX class="mr-1 inline size-3.5 align-text-bottom" />
 						{browse?.challenge
@@ -826,7 +810,7 @@
 							onclick={() => send("accept", "site")}
 							disabled={submitting !== null}
 							data-testid="browse-approval-site"
-							class="min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-muted hover:bg-hover disabled:opacity-50"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-first max-sm:col-span-2 sm:min-h-9"
 							>{m["chat.approval.browse.allow_site"]()}</button
 						>
 					{/if}
@@ -835,9 +819,26 @@
 							type="button"
 							onclick={chooseAlways}
 							disabled={submitting !== null}
-							class="min-h-9 px-1 text-sm text-ink-muted underline decoration-gray-300 underline-offset-2 hover:text-ink disabled:opacity-50"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-first max-sm:col-span-2 sm:min-h-9"
 						>
 							{onanswer ? alwaysLabel : m["chat.approval.allow_conversation"]()}
+						</button>
+					{/if}
+					{#if !relay || relayFacts}
+						<button
+							type="button"
+							onclick={() => send("accept", onanswer ? undefined : "once")}
+							disabled={submitting !== null}
+							class="min-h-11 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-ink-inverse transition-opacity hover:opacity-85 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 sm:min-h-9"
+						>
+							<LucideCheck class="mr-1 inline size-3.5 align-text-bottom" />
+							{proposesSchedule
+								? m["chat.approval.schedule.create"]()
+								: browse
+									? browse.challenge
+										? m["chat.approval.browse.continue"]()
+										: m["chat.approval.browse.allow"]()
+									: approveLabel}
 						</button>
 					{/if}
 				</div>

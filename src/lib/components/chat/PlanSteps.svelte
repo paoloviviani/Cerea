@@ -45,7 +45,7 @@
 			<span class="min-w-0 break-words">{step.step}</span>
 			{#if step.priority === "high"}
 				<span
-					class="mt-0.5 shrink-0 rounded-sm bg-danger-subtle px-1 text-xxs font-medium text-danger uppercase"
+					class="mt-0.5 shrink-0 rounded-sm bg-danger-subtle px-1 text-xs font-medium text-danger uppercase"
 					data-testid="priority-high">{m["chat.plan.priority_high"]()}</span
 				>
 			{/if}

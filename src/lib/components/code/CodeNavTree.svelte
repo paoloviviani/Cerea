@@ -739,7 +739,7 @@
 								<span class="min-w-0 flex-1 truncate">{device.name}</span>
 								{#if offline}
 									<span
-										class="shrink-0 text-[11px] font-normal text-ink-faint"
+										class="shrink-0 text-xs font-normal text-ink-faint"
 										data-testid="offline-since"
 										>{offlineAge
 											? m["code.nav.offline_since"]({ age: offlineAge })
@@ -951,7 +951,7 @@
 							</p>
 							<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
 								<pre
-									class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{reenrollCommand}</pre>
+									class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-pre text-ink">{reenrollCommand}</pre>
 								<CopyToClipBoardBtn
 									classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
 									value={reenrollCommand}
@@ -1043,7 +1043,7 @@
 											     branch badge is what marks the relationship, kept
 											     simple rather than building a second tree level. -->
 												<span
-													class="flex shrink-0 items-center gap-0.5 text-[10px] text-ink-faint"
+													class="flex shrink-0 items-center gap-0.5 text-xs text-ink-faint"
 													title={m["code.nav.worktree_on"]({ branch: ws.branch })}
 												>
 													<LucideGitBranch class="size-2.5" />
@@ -1159,7 +1159,7 @@
 													{/if}
 													{#if cancelledSub}
 														<span
-															class="shrink-0 rounded-sm bg-sunken px-1 text-xxs font-medium text-ink-faint"
+															class="shrink-0 rounded-sm bg-sunken px-1 text-xs font-medium text-ink-faint"
 															title={m["code.nav.cancelled_title"]()}
 															data-testid="subagent-cancelled">{m["code.nav.cancelled"]()}</span
 														>
@@ -1200,7 +1200,7 @@
 													<!-- Idle is the common case and draws nothing. -->
 													{#if age}
 														<time
-															class="shrink-0 text-[11px] font-normal text-ink-faint tabular-nums"
+															class="shrink-0 text-xs font-normal text-ink-faint tabular-nums"
 															datetime={agent.updatedAt}
 															data-testid="session-age">{age}</time
 														>
@@ -1293,7 +1293,7 @@
 														{#if !spawned.gone && spawned.workspaceId}
 															<a
 																href="{base}/code?device={device.id}&ws={spawned.workspaceId}&agent={spawned.sessionId}"
-																class="flex min-w-0 items-center gap-1 pl-2 text-[11px] text-ink-faint hover:text-ink"
+																class="flex min-w-0 items-center gap-1 pl-2 text-xs text-ink-faint hover:text-ink"
 																data-testid="spawned-from"
 															>
 																<LucideGitFork class="size-3 shrink-0" />
@@ -1308,7 +1308,7 @@
 															</a>
 														{:else}
 															<p
-																class="flex min-w-0 items-center gap-1 pl-2 text-[11px] text-ink-faint italic"
+																class="flex min-w-0 items-center gap-1 pl-2 text-xs text-ink-faint italic"
 																data-testid="spawned-from"
 															>
 																<LucideGitFork class="size-3 shrink-0" />
@@ -1322,7 +1322,7 @@
 														{#if sub.parentWorkspaceId}
 															<a
 																href="{base}/code?device={device.id}&ws={sub.parentWorkspaceId}&agent={sub.parentId}"
-																class="block truncate pl-2 text-[11px] text-ink-faint hover:text-ink"
+																class="block truncate pl-2 text-xs text-ink-faint hover:text-ink"
 																data-testid="subagent-from"
 																>{sub.elsewhere
 																	? m["code.nav.from_elsewhere"]({
@@ -1333,7 +1333,7 @@
 															>
 														{:else}
 															<p
-																class="truncate pl-2 text-[11px] text-ink-faint"
+																class="truncate pl-2 text-xs text-ink-faint"
 																data-testid="subagent-from"
 															>
 																{m["code.nav.from_unlisted"]()}

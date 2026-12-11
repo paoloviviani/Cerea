@@ -110,7 +110,7 @@
 			title={m["chat.wait.check_now_title"]()}
 			class="flex cursor-pointer items-center justify-center border-l border-line px-2 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
 		>
-			<LucidePlay class="text-[0.7rem]" />
+			<LucidePlay class="text-xs" />
 		</button>
 	{/if}
 </div>

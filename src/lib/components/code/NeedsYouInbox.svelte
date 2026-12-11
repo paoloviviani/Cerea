@@ -556,7 +556,7 @@
 				>
 					{#each listed as item (item.key)}
 						<li
-							class="rounded-lg border border-l-2 border-line border-l-warn bg-surface p-3"
+							class="rounded-lg border border-line bg-surface p-3 sm:p-4"
 							data-testid="needs-you-item"
 						>
 							<div class="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -621,7 +621,7 @@
 					{/each}
 					{#each browseListed as item (item.elicitationId)}
 						<li
-							class="rounded-lg border border-l-2 border-line border-l-warn bg-surface p-3"
+							class="rounded-lg border border-line bg-surface p-3 sm:p-4"
 							data-testid="needs-you-browse-item"
 						>
 							<div class="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">

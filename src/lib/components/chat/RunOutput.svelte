@@ -101,7 +101,7 @@
 	{#each outputBlocks as block (block.label)}
 		<div class="space-y-1">
 			<div
-				class="text-xxs font-semibold uppercase {block.tone === 'error'
+				class="text-xs font-semibold uppercase {block.tone === 'error'
 					? 'text-warn'
 					: 'text-ink-faint'}"
 			>

@@ -18,12 +18,12 @@
 
 <div class="mt-2 flex flex-wrap gap-2" data-exclude-from-copy>
 	<button type="button" data-testid="turn-failed-retry" class={button} onclick={onretry}>
-		<LucideRotateCw class="text-[.65rem]" />
+		<LucideRotateCw class="text-xs" />
 		{m["chat.turn_failed.retry"]()}
 	</button>
 	{#if oncontinue}
 		<button type="button" data-testid="turn-failed-continue" class={button} onclick={oncontinue}>
-			<LucidePlay class="fill-current text-[.65rem]" />
+			<LucidePlay class="fill-current text-xs" />
 			{m["chat.turn_failed.continue"]()}
 		</button>
 	{/if}

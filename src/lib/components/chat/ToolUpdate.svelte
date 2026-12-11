@@ -531,7 +531,7 @@
 				{#each tool as update, i (`${update.subtype}-${i}`)}
 					{#if update.subtype === MessageToolUpdateType.Call}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-ink-faint uppercase">
+							<div class="text-xs font-semibold text-ink-faint uppercase">
 								{m["chat.tool.input"]()}
 							</div>
 							<pre
@@ -541,7 +541,7 @@
 						</div>
 					{:else if update.subtype === MessageToolUpdateType.Error}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-warn uppercase">
+							<div class="text-xs font-semibold text-warn uppercase">
 								{m["chat.tool.error"]()}
 							</div>
 							<pre
@@ -549,7 +549,7 @@
 						</div>
 					{:else if isMessageToolResultUpdate(update) && update.result.status === ToolResultStatus.Success && update.result.display}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-ink-faint uppercase">
+							<div class="text-xs font-semibold text-ink-faint uppercase">
 								{m["chat.tool.output"]()}
 							</div>
 							{#each parseToolOutputs(update.result.outputs) as parsedOutput}
@@ -582,7 +582,7 @@
 						</div>
 					{:else if isMessageToolResultUpdate(update) && update.result.status === ToolResultStatus.Error && update.result.display}
 						<div class="space-y-1">
-							<div class="text-xxs font-semibold text-warn uppercase">
+							<div class="text-xs font-semibold text-warn uppercase">
 								{m["chat.tool.error"]()}
 							</div>
 							<pre
