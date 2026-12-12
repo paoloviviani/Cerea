@@ -26,11 +26,11 @@
 	import { goto } from "$app/navigation";
 	import { modelLabel, settingsModelId } from "$lib/utils/customModelEntries";
 	import Switch from "$lib/components/Switch.svelte";
-	import IconCheckmark from "~icons/carbon/checkmark-filled";
-	import IconSearch from "~icons/carbon/search";
-	import IconLaunch from "~icons/carbon/launch";
-	import IconSettings from "~icons/carbon/settings";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideSearch from "~icons/lucide/search";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideSettings from "~icons/lucide/settings";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
 	import LucideHammer from "~icons/lucide/hammer";
 	import LucideImage from "~icons/lucide/image";
 	import LucideBoxes from "~icons/lucide/boxes";
@@ -232,7 +232,7 @@
 			<div class="{s.STRIP} {defaultModel ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 				<div class="flex items-center gap-3">
 					<div class={s.STRIP_TILE} class:grayscale={!defaultModel}>
-						<LucideBoxes class="size-5 text-blue-600 dark:text-blue-500" />
+						<LucideBoxes class="size-5 text-accent" />
 					</div>
 					<div>
 						<p class={s.STRIP_HEADLINE}>
@@ -255,15 +255,15 @@
 						href={BYOK_CONSOLE_PATH}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:underline dark:text-blue-400"
+						class="inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
 					>
 						{m["models.manager.byok_link"]()}
-						<IconLaunch class="size-4" />
+						<LucideExternalLink class="size-4" />
 					</a>
 				{/if}
 				<div class="relative">
-					<IconSearch
-						class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400"
+					<LucideSearch
+						class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint"
 					/>
 					<input
 						type="search"
@@ -308,14 +308,14 @@
 												</p>
 											</div>
 											{#if isDefault}
-												<IconCheckmark class="size-5 shrink-0 text-blue-600 dark:text-blue-500" />
+												<LucideCircleCheck class="size-5 shrink-0 text-accent" />
 											{/if}
 										</div>
 
 										<div class="mb-3 flex flex-wrap items-center gap-2">
 											{#if isDefault}
 												<span class="{s.PILL} {s.PILL_TONES.busy}">
-													<IconCheckmark class="size-3" />
+													<LucideCircleCheck class="size-3" />
 													{m["models.manager.pill.default"]()}
 												</span>
 											{/if}
@@ -332,25 +332,19 @@
 												>
 											{/if}
 											{#if model.supportsTools}
-												<span
-													class="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400"
-												>
+												<span class="inline-flex items-center gap-1 text-xs text-ink-muted">
 													<LucideHammer class="size-3" />
 													{m["models.manager.trait.tools"]()}
 												</span>
 											{/if}
 											{#if model.multimodal}
-												<span
-													class="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400"
-												>
+												<span class="inline-flex items-center gap-1 text-xs text-ink-muted">
 													<LucideImage class="size-3" />
 													{m["models.manager.trait.images"]()}
 												</span>
 											{/if}
 											{#if model.supportsReasoning}
-												<span
-													class="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400"
-												>
+												<span class="inline-flex items-center gap-1 text-xs text-ink-muted">
 													<LucideBrain class="size-3" />
 													{m["models.manager.trait.reasoning"]()}
 												</span>
@@ -360,17 +354,17 @@
 										<div class="flex flex-wrap gap-1">
 											{#if isDefault}
 												<span class="{s.CARD_ACTION} cursor-default opacity-60">
-													<IconCheckmark class="size-3" />
+													<LucideCircleCheck class="size-3" />
 													{m["models.manager.card.is_default"]()}
 												</span>
 											{:else}
 												<button onclick={() => setDefault(model)} class={s.CARD_ACTION}>
-													<IconCheckmark class="size-3" />
+													<LucideCircleCheck class="size-3" />
 													{m["models.manager.card.set_default"]()}
 												</button>
 											{/if}
 											<button onclick={() => open(model)} class={s.CARD_ACTION}>
-												<IconSettings class="size-3" />
+												<LucideSettings class="size-3" />
 												{m["models.manager.card.edit"]()}
 											</button>
 										</div>
@@ -401,7 +395,7 @@
 				<div class="{s.STRIP} {isDefault ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 					<div class="flex items-center gap-3">
 						<div class={s.STRIP_TILE} class:grayscale={!isDefault}>
-							<LucideBoxes class="size-5 text-blue-600 dark:text-blue-500" />
+							<LucideBoxes class="size-5 text-accent" />
 						</div>
 						<div>
 							<p class={s.STRIP_HEADLINE}>
@@ -414,12 +408,12 @@
 					</div>
 					<div class="flex gap-2">
 						<button onclick={backToList} class={s.SECONDARY}>
-							<IconArrowLeft class="size-4" />
+							<LucideArrowLeft class="size-4" />
 							{m["models.manager.detail.all"]()}
 						</button>
 						{#if !isDefault}
 							<button onclick={() => setDefault(model)} class={s.PRIMARY}>
-								<IconCheckmark class="size-4" />
+								<LucideCircleCheck class="size-4" />
 								{m["models.manager.card.set_default"]()}
 							</button>
 						{/if}
@@ -428,19 +422,19 @@
 
 				<div>
 					<h3 class={s.SECTION_TITLE}>{m["models.manager.detail.may_do"]()}</h3>
-					<div class="flex flex-col divide-y divide-gray-200/60 dark:divide-gray-700/60">
+					<div class="flex flex-col divide-y divide-line/60">
 						{#each capabilitiesFor(model) as capability (capability.key)}
 							<label class="flex items-start justify-between gap-3 py-2.5 text-sm">
 								<span class="min-w-0">
 									{capability.label}
-									<span class="block text-xs text-gray-500 dark:text-gray-400">
+									<span class="block text-xs text-ink-faint">
 										{capability.detail}
 									</span>
 									{#if !capability.plain && capability.current !== capability.advertised}
 										<!-- Said out loud, because a switch disagreeing with the
 										     model is the case where somebody needs to know which
 										     of the two they are looking at. -->
-										<span class="mt-0.5 block text-xs text-amber-700 dark:text-amber-500">
+										<span class="mt-0.5 block text-xs text-warn">
 											{capability.advertised
 												? m["models.manager.detail.supports"]()
 												: m["models.manager.detail.not_known"]()}

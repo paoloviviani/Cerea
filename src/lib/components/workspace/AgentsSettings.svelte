@@ -6,6 +6,7 @@
 	save. The administrator only switches reviewers on for the deployment.
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -210,12 +211,13 @@
 				? ["run", "rules", "reviewer", "you"]
 				: ANSWERS;
 
-	const INPUT = "rounded-md border border-line bg-surface px-2 py-1.5 text-sm";
+	const INPUT =
+		"min-h-9 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm focus-visible:shadow-focus focus-visible:outline-hidden max-sm:min-h-11";
 	const BTN =
-		"rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50";
-	const BTN2 = "rounded-md border border-line px-3 py-1.5 text-sm font-medium disabled:opacity-50";
-	const FRAME =
-		"border border-dashed border-line bg-sunken px-2 py-1.5 font-mono text-xs text-ink-muted";
+		"min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
+	const BTN2 =
+		"min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
+	const FRAME = "rounded-lg bg-sunken px-2 py-1.5 font-mono text-xs text-ink-muted";
 
 	/** Shell examples in the Secret rules popover: code, so never translated. */
 	const RULES_RUNS_EXAMPLES = [
@@ -245,7 +247,7 @@
 				align="start"
 				sideOffset={6}
 				collisionPadding={16}
-				class="z-50 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-lg"
+				class="z-50 max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-surface p-3 text-xs text-ink shadow-md"
 				data-testid="agents-row-outside-rules-popover"
 			>
 				<div class="space-y-2">
@@ -357,7 +359,7 @@
 							{m["workspace.agents.model_current"]({ model: modelId })}
 						</p>{/if}
 				{:else}
-					<select id="agents-model" bind:value={modelId} class="{INPUT} max-w-sm">
+					<select id="agents-model" bind:value={modelId} class={SELECT_NATIVE}>
 						<option value="">{m["workspace.agents.model_choose"]()}</option>
 						{#each decisionModels as id (id)}
 							<option value={id}>{id}</option>

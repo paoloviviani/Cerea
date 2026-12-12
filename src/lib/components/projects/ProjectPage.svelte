@@ -67,14 +67,13 @@
 	import EmbeddingModelPicker from "$lib/components/knowledge/EmbeddingModelPicker.svelte";
 	import type { ProjectView } from "$lib/types/Project";
 	import * as s from "$lib/components/overlay/styles";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconAdd from "~icons/carbon/add";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
-	import IconShare from "~icons/carbon/share";
-	import IconChat from "~icons/carbon/chat";
-	import IconSettings from "~icons/carbon/settings";
-	import IconClose from "~icons/carbon/close";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideShare2 from "~icons/lucide/share-2";
+	import LucideMessageSquare from "~icons/lucide/message-square";
+	import LucideSettings from "~icons/lucide/settings";
+	import LucideX from "~icons/lucide/x";
 	import LucideFolderOpen from "~icons/lucide/folder-open";
 	import LucideShapes from "~icons/lucide/shapes";
 	import ArtifactsList from "$lib/components/artifacts/ArtifactsList.svelte";
@@ -616,10 +615,10 @@
 			href="{base}/projects"
 			class="flex w-fit items-center gap-1 text-xs text-ink-muted no-underline hover:text-ink"
 		>
-			<IconArrowLeft class="size-3" />
+			<LucideArrowLeft class="size-3" />
 			{m["projects.page.all"]()}
 		</a>
-		<h1 class="text-xl font-semibold text-ink">
+		<h1 class="text-lg font-semibold text-ink">
 			{creating
 				? m["projects.page.new_title"]()
 				: (project?.name ?? m["projects.page.fallback_title"]())}
@@ -640,7 +639,7 @@
 		-->
 		<nav
 			aria-label={m["projects.page.sections_label"]()}
-			class="flex flex-wrap gap-0.5 border-b border-gray-200 sm:gap-1 dark:border-gray-700"
+			class="flex flex-wrap gap-0.5 border-b border-line sm:gap-1"
 		>
 			{#each TABS as t (t.key)}
 				{@const active = tab === t.key}
@@ -650,15 +649,15 @@
 						: `${base}/projects/${id}?tab=${t.key}`}
 					aria-current={active ? "page" : undefined}
 					class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
-						? 'border-blue-600 text-blue-700 dark:text-blue-400'
-						: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
+						? 'border-accent text-accent'
+						: 'border-transparent text-ink-muted hover:text-ink'}"
 				>
 					{#if t.key === "conversations"}
-						<IconChat class="size-3.5 sm:size-4" />
+						<LucideMessageSquare class="size-3.5 sm:size-4" />
 					{:else if t.key === "artifacts"}
 						<LucideShapes class="size-3.5 sm:size-4" />
 					{:else}
-						<IconSettings class="size-3.5 sm:size-4" />
+						<LucideSettings class="size-3.5 sm:size-4" />
 					{/if}
 					{t.label()}
 				</a>
@@ -816,7 +815,7 @@
 														onclick={() =>
 															setAttached(attached.filter((entry) => entry !== row.id))}
 													>
-														<IconClose class="size-3" />
+														<LucideX class="size-3" />
 														{m["projects.page.kb.detach"]()}
 													</button>
 												{/if}
@@ -863,7 +862,7 @@
 														})}
 														onclick={() => setAttached([...attached, store.id])}
 													>
-														<IconAdd class="size-3" />
+														<LucidePlus class="size-3" />
 														{m["projects.page.kb.attach"]()}
 													</button>
 												</li>
@@ -947,7 +946,7 @@
 								<span class="text-sm text-ink">{m["projects.page.defaults.web_search"]()}</span>
 							</div>
 							{#if webSearchUnavailable}
-								<p class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+								<p class="mt-1 text-xs text-warn">
 									{webSearchUnavailable}
 								</p>
 							{/if}
@@ -996,7 +995,7 @@
 										{/if}
 									</div>
 									<button type="submit" disabled={busy || !shareWith.trim()} class={s.PRIMARY}>
-										<IconShare class="size-4" />
+										<LucideShare2 class="size-4" />
 										{m["projects.page.share.button"]()}
 									</button>
 								</form>
@@ -1019,7 +1018,7 @@
 													disabled={busy}
 													class={s.CARD_DESTRUCTIVE}
 												>
-													<IconTrash class="size-3" />
+													<LucideTrash2 class="size-3" />
 													{m["projects.page.share.remove"]()}
 												</button>
 											</li>
@@ -1064,12 +1063,9 @@
 					<section
 						id="project-danger"
 						aria-labelledby="project-danger-title"
-						class="scroll-mt-2 rounded-lg border border-red-300 p-4 pb-4 dark:border-red-900/60"
+						class="scroll-mt-2 rounded-lg border border-danger/25 p-4 pb-4"
 					>
-						<h2
-							id="project-danger-title"
-							class="mb-3 text-base font-semibold text-red-700 dark:text-red-400"
-						>
+						<h2 id="project-danger-title" class="mb-3 text-base font-semibold text-danger">
 							{m["projects.page.danger.title"]()}
 						</h2>
 						<button
@@ -1078,7 +1074,7 @@
 							disabled={busy}
 							class={s.CARD_DESTRUCTIVE}
 						>
-							<IconTrash class="size-3" />
+							<LucideTrash2 class="size-3" />
 							{m["projects.page.delete.button"]()}
 						</button>
 					</section>
@@ -1121,7 +1117,7 @@
 							</div>
 						</div>
 						<button type="button" onclick={newChat} disabled={busy} class={s.PRIMARY}>
-							<IconAddLarge class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["projects.page.chats.new"]()}
 						</button>
 					</div>
@@ -1133,13 +1129,13 @@
 							</h2>
 							{#if conversations.length === 0}
 								<div class={s.EMPTY}>
-									<IconChat class={s.EMPTY_ICON} />
+									<LucideMessageSquare class={s.EMPTY_ICON} />
 									<p class={s.EMPTY_TITLE}>{m["projects.page.chats.empty.title"]()}</p>
 									<p class={s.EMPTY_DETAIL}>
 										{m["projects.page.chats.empty.detail"]()}
 									</p>
 									<button type="button" onclick={newChat} disabled={busy} class={s.PRIMARY}>
-										<IconAddLarge class="size-4" />
+										<LucidePlus class="size-4" />
 										{m["projects.page.chats.empty.start"]()}
 									</button>
 								</div>
@@ -1151,7 +1147,7 @@
 												href="{base}/conversation/{conversation.id}"
 												class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 no-underline"
 											>
-												<IconChat class="size-4 flex-shrink-0 text-ink-faint" />
+												<LucideMessageSquare class="size-4 flex-shrink-0 text-ink-faint" />
 												<span class="min-w-0 flex-1">
 													<span class="block truncate text-sm font-medium"
 														>{conversation.title}</span

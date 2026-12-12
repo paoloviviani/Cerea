@@ -18,8 +18,8 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonDocumentAdd from "~icons/carbon/document-add";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideFilePlus from "~icons/lucide/file-plus";
+	import LucideX from "~icons/lucide/x";
 	import { formatNumber } from "$lib/i18n/format";
 
 	interface Props {
@@ -98,12 +98,12 @@
 		ondragleave={() => (hovering = false)}
 		ondrop={drop}
 		class="flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed p-6 text-sm transition-colors disabled:opacity-50 {hovering
-			? 'border-blue-500 bg-blue-50 dark:bg-blue-950'
-			: 'border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-900'}"
+			? 'border-accent bg-accent-subtle'
+			: 'border-line hover:bg-hover'}"
 	>
-		<CarbonDocumentAdd class="text-gray-400" />
+		<LucideFilePlus class="text-ink-faint" />
 		<span>{m["app.file_drop.prompt"]()}</span>
-		<span class="text-xs text-gray-500 dark:text-gray-400">
+		<span class="text-xs text-ink-faint">
 			{hint ?? m["app.file_drop.accept_hint"]()}
 			{#if maxBytes}· {m["app.file_drop.max_each"]({ size: humanise(maxBytes) })}{/if}
 		</span>
@@ -123,7 +123,7 @@
 	/>
 
 	{#if refused.length > 0}
-		<p class="text-xs text-red-700 dark:text-red-300">
+		<p class="text-xs text-danger">
 			{m["app.file_drop.too_big"]({ files: refused.join(", ") })}
 		</p>
 	{/if}
@@ -132,18 +132,18 @@
 		<ul class="flex flex-col gap-1">
 			{#each files as file, index (file.name + file.size)}
 				<li
-					class="flex items-center justify-between gap-2 rounded border border-gray-200 px-2 py-1 text-xs dark:border-gray-700"
+					class="flex items-center justify-between gap-2 rounded border border-line px-2 py-1 text-xs"
 				>
 					<span class="truncate">{file.name}</span>
 					<span class="flex shrink-0 items-center gap-2">
-						<span class="text-gray-500">{humanise(file.size)}</span>
+						<span class="text-ink-faint">{humanise(file.size)}</span>
 						<button
 							type="button"
 							onclick={() => remove(index)}
 							aria-label={m["app.file_drop.remove"]({ name: file.name })}
-							class="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
+							class="text-ink-faint hover:text-ink"
 						>
-							<CarbonClose />
+							<LucideX />
 						</button>
 					</span>
 				</li>

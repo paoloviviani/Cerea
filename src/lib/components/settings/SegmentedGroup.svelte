@@ -64,7 +64,7 @@
 	aria-label={labelledby ? undefined : label}
 	aria-labelledby={labelledby}
 	aria-describedby={describedby}
-	class="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-gray-700"
+	class="inline-flex rounded-lg bg-sunken p-0.5"
 >
 	{#each options as option, index (option.value)}
 		{@const checked = option.value === value}
@@ -76,10 +76,10 @@
 			tabindex={index === selectedIndex ? 0 : -1}
 			onclick={() => onchange(option.value)}
 			onkeydown={(event) => onKeydown(event, index)}
-			class="rounded-md border px-3 py-1 text-[13px] focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:outline-hidden dark:focus-visible:ring-gray-100
+			class="rounded-md border px-3 py-1 text-sm focus-visible:ring-2 focus-visible:ring-line-strong focus-visible:outline-hidden
 				{checked
-				? 'border-gray-500 bg-white font-medium text-gray-900 shadow-xs dark:border-gray-300 dark:bg-gray-500 dark:text-white forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
-				: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'}"
+				? 'border-line-strong bg-surface font-medium text-ink dark:text-white forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+				: 'border-transparent text-ink-muted hover:text-ink dark:hover:text-white'}"
 		>
 			{option.label}
 		</button>

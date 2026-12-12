@@ -7,6 +7,8 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **Design refresh, part 2 (#597).** Settings, Resources, Tools and Administration, and the pages and dialogs behind them (models, connectors, knowledge, skills, memory, sharing, projects), move onto the refresh's tokens: one page header and tab strip for all four, Lucide icons everywhere (Carbon and Eos icon sets are gone from the app), neutral cards and notices instead of amber and tinted boxes, no dashed empty states, 13px as the smallest text, 36px rows and 44px touch targets on a phone, and a calmer switch, select and dialog look. No settings, routes or behaviour change.
+
 ## v0.82.0 — 2026-12-12
 
 Pins: Cerea `0.82.0` (chat, `cerea-documents`, `galopin`, `galopin-hosted`, `cerea-sandbox`, `cerea-sandbox-python`), Pystino `0.38.0`, opencode `2.4.4`, goose `1.61.1`.

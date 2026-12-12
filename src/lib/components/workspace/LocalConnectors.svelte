@@ -308,7 +308,7 @@ loginctl enable-linger "$USER"`;
 {/snippet}
 
 {#snippet instructions(collapsible: boolean)}
-	<div class="rounded-2xl border border-line bg-surface p-4 sm:p-6" data-testid="local-howto">
+	<div class="rounded-lg border border-line bg-surface p-4 sm:p-6" data-testid="local-howto">
 		<div class="flex items-start gap-3">
 			<div class="{s.STRIP_TILE} shrink-0">
 				<LucidePlug class="size-5 text-accent" />
@@ -431,10 +431,7 @@ loginctl enable-linger "$USER"`;
 {/snippet}
 
 {#snippet browserCard()}
-	<div
-		class="rounded-2xl border border-line bg-surface p-4 sm:p-6"
-		data-testid="local-browser-card"
-	>
+	<div class="rounded-lg border border-line bg-surface p-4 sm:p-6" data-testid="local-browser-card">
 		<h3 class="{s.CARD_TITLE} !whitespace-normal">{m["workspace.local.browser.title"]()}</h3>
 		<p class="{s.SUBTITLE} mt-1 break-words">{m["workspace.local.browser.intro"]()}</p>
 
@@ -525,7 +522,7 @@ loginctl enable-linger "$USER"`;
 	{#if denied}
 		<!-- Not the how-to: a machine enrolled now would be refused, so say why instead. -->
 		<div
-			class="rounded-2xl border border-line bg-surface p-4 text-sm sm:p-6"
+			class="rounded-lg border border-line bg-surface p-4 text-sm sm:p-6"
 			data-testid="local-denied"
 		>
 			{#if denied === "not_configured"}

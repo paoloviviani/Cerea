@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DANGER_SOLID, SECONDARY } from "$lib/components/overlay/styles";
 	/**
 	 * The one confirmation for deleting a project, used by the project page and
 	 * the sidebar. The default deletes everything the project holds, its chats
@@ -47,7 +48,7 @@
 <Modal onclose={close} width="w-[90dvh] md:w-[480px]" labelledBy="delete-project-title">
 	<div class="flex w-full flex-col gap-4 p-6">
 		<div class="flex items-start justify-between gap-3">
-			<h2 id="delete-project-title" class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+			<h2 id="delete-project-title" class="text-md font-semibold text-ink">
 				{m["projects.delete.title"]({ name: project.name })}
 			</h2>
 			<button
@@ -59,7 +60,7 @@
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
 					viewBox="0 0 32 32"
-					class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300 dark:group-hover:text-gray-400"
+					class="size-5 text-ink-muted group-hover:text-ink-faint"
 					><path
 						d="M24 9.41 22.59 8 16 14.59 9.41 8 8 9.41 14.59 16 8 22.59 9.41 24 16 17.41 22.59 24 24 22.59 17.41 16 24 9.41z"
 						fill="currentColor"
@@ -68,7 +69,7 @@
 			</button>
 		</div>
 
-		<div class="text-sm text-gray-600 dark:text-gray-400">
+		<div class="text-sm text-ink-muted">
 			<p class="mb-1 font-medium">{m["projects.delete.deleted_intro"]()}</p>
 			<ul class="list-disc pl-5" data-testid="delete-project-deleted">
 				{#if keepChats}
@@ -93,30 +94,20 @@
 			</ul>
 		</div>
 
-		<label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+		<label class="flex items-center gap-2 text-sm text-ink">
 			<input type="checkbox" bind:checked={keepChats} disabled={busy} />
 			{m["projects.delete.keep_chats"]()}
 		</label>
 
 		{#if failure}
-			<p role="alert" class="text-sm text-red-600 dark:text-red-400">{failure}</p>
+			<p role="alert" class="text-sm text-danger">{failure}</p>
 		{/if}
 
 		<div class="flex items-center justify-end gap-2">
-			<button
-				type="button"
-				disabled={busy}
-				class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm outline-hidden hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
-				onclick={close}
-			>
+			<button type="button" disabled={busy} class={SECONDARY} onclick={close}>
 				{m["projects.delete.cancel"]()}
 			</button>
-			<button
-				type="button"
-				disabled={busy}
-				class="inline-flex items-center rounded-xl border border-red-600 bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:outline-hidden disabled:opacity-60 dark:border-red-500 dark:bg-red-500 dark:hover:bg-red-600"
-				onclick={confirmDelete}
-			>
+			<button type="button" disabled={busy} class={DANGER_SOLID} onclick={confirmDelete}>
 				{busy ? m["projects.delete.busy"]() : m["projects.delete.confirm"]()}
 			</button>
 		</div>

@@ -2,10 +2,10 @@
 	import { m } from "$lib/paraglide/messages";
 	import CopyToClipBoardBtn from "./CopyToClipBoardBtn.svelte";
 	import DOMPurify from "isomorphic-dompurify";
-	import PlayFilledAlt from "~icons/carbon/play-filled-alt";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonDownload from "~icons/carbon/download";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucidePlay from "~icons/lucide/play";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 	import RunOutput from "./chat/RunOutput.svelte";
 	import {
 		parseFileBlockInfo,
@@ -321,7 +321,7 @@
 		<!-- The filename header is the whole difference between a titled and an
 		     untitled fence: same code body, same buttons below. -->
 		<div class="flex items-center gap-2 px-5 pt-3 pb-1">
-			<CarbonDocument class="size-3.5 shrink-0 text-gray-400" />
+			<LucideFileText class="size-3.5 shrink-0 text-gray-400" />
 			<span class="min-w-0 flex-1 truncate font-mono text-xs" title={fileBlock.filename}>
 				{fileBlock.filename}
 			</span>
@@ -333,7 +333,7 @@
 				class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-blue-600 hover:bg-blue-500/10 dark:text-blue-400"
 				aria-label={m["app.code_block.download_named"]({ name: fileBlock.filename })}
 			>
-				<CarbonDownload class="size-3.5" />
+				<LucideDownload class="size-3.5" />
 				{m["app.code_block.download"]()}
 			</button>
 		</div>
@@ -361,9 +361,9 @@
 						: m["app.code_block.preview_html"]()}
 				>
 					{#if loading}
-						<EosIconsLoading class="size-3.5" />
+						<LucideLoaderCircle class="size-3.5 animate-spin" />
 					{:else}
-						<PlayFilledAlt class="size-3.5" />
+						<LucidePlay class="size-3.5" />
 					{/if}
 					{m["app.code_block.preview"]()}
 				</button>
@@ -377,9 +377,9 @@
 					aria-label={m["app.code_block.run_label"]()}
 				>
 					{#if runSpinner}
-						<EosIconsLoading class="size-3.5" />
+						<LucideLoaderCircle class="size-3.5 animate-spin" />
 					{:else}
-						<PlayFilledAlt class="size-3.5" />
+						<LucidePlay class="size-3.5" />
 					{/if}
 					{m["app.code_block.run"]()}
 				</button>

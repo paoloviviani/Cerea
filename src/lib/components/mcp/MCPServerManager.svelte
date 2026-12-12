@@ -4,7 +4,7 @@
 	import ConnectorsSection from "./ConnectorsSection.svelte";
 	import { allMcpServers, refreshMcpServers, healthCheckServer } from "$lib/stores/mcpServers";
 	import { connectors, enabledConnectorsCount } from "$lib/stores/mcpConnectors";
-	import IconRefresh from "~icons/carbon/renew";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import IconMCP from "$lib/components/icons/IconMCP.svelte";
 	import * as s from "$lib/components/overlay/styles";
 
@@ -35,13 +35,13 @@
 
 <!-- The workspace tab's card, where the overlay shell used to be. -->
 <div class={s.EMBEDDED}>
-	<div class="p-6">
+	<div class={s.PANEL}>
 		<!-- Header -->
 		<div class="mb-6">
-			<h2 class="mb-1 text-xl font-semibold text-gray-900 dark:text-gray-200">
+			<h2 class={s.TITLE}>
 				{m["mcp.manager.title"]()}
 			</h2>
-			<p class="text-sm text-gray-600 dark:text-gray-400">
+			<p class="text-sm text-ink-muted">
 				{m["mcp.manager.intro"]({ name: publicConfig.PUBLIC_APP_NAME })}
 			</p>
 		</div>
@@ -49,21 +49,21 @@
 		<!-- Content -->
 		<div
 			class="mb-6 flex justify-between rounded-lg p-4 max-sm:flex-col max-sm:gap-4 sm:items-center {!enabledCount
-				? 'bg-gray-100 dark:bg-white/5'
-				: 'bg-blue-50 dark:bg-blue-900/10'}"
+				? 'bg-sunken'
+				: 'bg-sunken'}"
 		>
 			<div class="flex items-center gap-3">
 				<div
-					class="flex size-10 items-center justify-center rounded-xl bg-blue-500/10"
+					class="flex size-10 items-center justify-center rounded-md border border-line bg-surface"
 					class:grayscale={!enabledCount}
 				>
-					<IconMCP classNames="size-8 text-blue-600 dark:text-blue-500" />
+					<IconMCP classNames="size-8 text-accent" />
 				</div>
 				<div>
-					<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+					<p class="text-sm font-semibold text-ink">
 						{m["mcp.manager.set_up"]({ count: serverCount })}
 					</p>
-					<p class="text-xs text-gray-600 dark:text-gray-400">
+					<p class="text-xs text-ink-muted">
 						{onMachines.length
 							? m["mcp.manager.enabled_machines"]({
 									count: enabledCount,
@@ -79,9 +79,9 @@
 				<button
 					onclick={handleRefresh}
 					disabled={isRefreshing}
-					class="btn gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+					class="btn min-h-9 gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 				>
-					<IconRefresh class="size-4 {isRefreshing ? 'animate-spin' : ''}" />
+					<LucideRefreshCw class="size-4 {isRefreshing ? 'animate-spin' : ''}" />
 					{isRefreshing ? m["mcp.manager.refreshing"]() : m["mcp.manager.refresh"]()}
 				</button>
 			</div>
@@ -96,11 +96,11 @@
 			<ConnectorsSection />
 
 			<!-- Help Text -->
-			<div class="rounded-lg bg-gray-50 p-4 dark:bg-gray-700">
-				<h4 class="mb-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+			<div class="rounded-lg bg-sunken p-4">
+				<h4 class="mb-2 text-sm font-medium text-ink">
 					{m["mcp.manager.tips_heading"]()}
 				</h4>
-				<ul class="space-y-1 text-xs text-gray-600 dark:text-gray-400">
+				<ul class="space-y-1 text-xs text-ink-muted">
 					<li>{m["mcp.manager.tip_trust"]()}</li>
 					<li>{m["mcp.manager.tip_enable"]()}</li>
 					<li>{m["mcp.manager.tip_on_demand"]()}</li>

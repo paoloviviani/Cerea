@@ -3,12 +3,12 @@
 	import type { MCPServer } from "$lib/types/Tool";
 	import { healthCheckServer } from "$lib/stores/mcpServers";
 	import { setConnectorEnabled } from "$lib/stores/mcpConnectors";
-	import IconCheckmark from "~icons/carbon/checkmark-filled";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconPending from "~icons/carbon/pending-filled";
-	import IconRefresh from "~icons/carbon/renew";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import LucideHammer from "~icons/lucide/hammer";
-	import IconSettings from "~icons/carbon/settings";
+	import LucideSettings from "~icons/lucide/settings";
 	import Switch from "$lib/components/Switch.svelte";
 	import * as s from "$lib/components/overlay/styles";
 	import type { PillTone } from "$lib/components/overlay/styles";
@@ -39,26 +39,26 @@
 				return {
 					label: m["mcp.card.status.connected"](),
 					tone: "good" as PillTone,
-					icon: IconCheckmark,
+					icon: LucideCircleCheck,
 				};
 			case "connecting":
 				return {
 					label: m["mcp.card.status.connecting"](),
 					tone: "busy" as PillTone,
-					icon: IconPending,
+					icon: LucideClock,
 				};
 			case "error":
 				return {
 					label: m["mcp.card.status.problem"](),
 					tone: "bad" as PillTone,
-					icon: IconWarning,
+					icon: LucideTriangleAlert,
 				};
 			case "disconnected":
 			default:
 				return {
 					label: m["mcp.card.status.not_checked"](),
 					tone: "neutral" as PillTone,
-					icon: IconPending,
+					icon: LucideClock,
 				};
 		}
 	});
@@ -95,20 +95,20 @@
 	{#if server.status}
 		<span class="{s.PILL} {s.PILL_TONES[statusInfo.tone]}">
 			{#if server.status === "connected"}
-				<IconCheckmark class="size-3" />
+				<LucideCircleCheck class="size-3" />
 			{:else if server.status === "connecting"}
-				<IconPending class="size-3" />
+				<LucideClock class="size-3" />
 			{:else if server.status === "error"}
-				<IconWarning class="size-3" />
+				<LucideTriangleAlert class="size-3" />
 			{:else}
-				<IconPending class="size-3" />
+				<LucideClock class="size-3" />
 			{/if}
 			{statusInfo.label}
 		</span>
 	{/if}
 
 	{#if server.tools && server.tools.length > 0}
-		<span class="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+		<span class="inline-flex items-center gap-1 text-xs text-ink-muted">
 			<LucideHammer class="size-3" />
 			{m["mcp.card.tools_count"]({ count: server.tools.length })}
 		</span>
@@ -132,14 +132,14 @@
 	toggleTitle={locked ? m["mcp.card.locked_title"]() : undefined}
 >
 	{#if switchError}
-		<p class="mb-2 text-xs text-red-700 dark:text-red-300">{switchError}</p>
+		<p class="mb-2 text-xs text-danger">{switchError}</p>
 	{/if}
 
 	<!-- Error Message -->
 	{#if server.errorMessage}
 		<div class="mb-2 flex items-center gap-2">
 			<div
-				class="line-clamp-6 rounded-sm bg-red-50 px-2 py-1 text-xs wrap-break-word text-red-800 dark:bg-red-900/20 dark:text-red-200"
+				class="line-clamp-6 rounded-sm bg-danger-subtle px-2 py-1 text-xs wrap-break-word text-danger"
 			>
 				{server.errorMessage}
 			</div>
@@ -151,9 +151,9 @@
 		<button
 			onclick={handleHealthCheck}
 			disabled={isLoadingHealth}
-			class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+			class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 		>
-			<IconRefresh class="size-3 {isLoadingHealth ? 'animate-spin' : ''}" />
+			<LucideRefreshCw class="size-3 {isLoadingHealth ? 'animate-spin' : ''}" />
 			{m["mcp.card.check"]()}
 		</button>
 
@@ -162,10 +162,10 @@
 				href="https://huggingface.co/settings/mcp"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+				class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover max-sm:min-h-11"
 				aria-label={m["mcp.card.hf_settings_label"]()}
 			>
-				<IconSettings class="size-3" />
+				<LucideSettings class="size-3" />
 				{m["mcp.card.settings"]()}
 			</a>
 		{/if}
@@ -174,15 +174,15 @@
 	<!-- Tools List (Expandable) -->
 	{#if server.tools && server.tools.length > 0}
 		<details class="mt-3">
-			<summary class="cursor-pointer text-xs font-medium text-gray-700 dark:text-gray-300">
+			<summary class="cursor-pointer text-xs font-medium text-ink-muted">
 				{m["mcp.card.available_tools"]({ count: server.tools.length })}
 			</summary>
 			<ul class="mt-2 space-y-1 text-xs wrap-break-word">
 				{#each server.tools as tool}
-					<li class="text-gray-600 dark:text-gray-400">
-						<span class="font-medium text-gray-900 dark:text-gray-100">{tool.name}</span>
+					<li class="text-ink-muted">
+						<span class="font-medium text-ink">{tool.name}</span>
 						{#if tool.description}
-							<span class="text-gray-500 dark:text-gray-500">- {tool.description}</span>
+							<span class="text-ink-faint">- {tool.description}</span>
 						{/if}
 					</li>
 				{/each}

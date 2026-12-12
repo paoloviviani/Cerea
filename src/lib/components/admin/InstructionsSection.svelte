@@ -93,17 +93,15 @@
 
 <section
 	id="instructions"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
+	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5"
 >
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.instructions.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.instructions.description"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.instructions.description"]()}</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -116,9 +114,7 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if !configurable}
-			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 				<Rich
 					parts={m["admin.common.env_only"].parts({ name: "ADMIN_INSTRUCTIONS" })}
 					tags={{ code }}
@@ -136,22 +132,18 @@
 				disabled={!configurable || busy}
 				rows="10"
 				placeholder={m["admin.instructions.placeholder"]()}
-				class="w-full rounded-lg border border-gray-300 bg-transparent p-3 font-mono text-xs dark:border-gray-600"
+				class="w-full rounded-lg border border-line bg-transparent p-3 font-mono text-xs"
 				data-testid="instructions-text"
 			></textarea>
 			<p
-				class="text-right text-xs {over
-					? 'text-red-600 dark:text-red-400'
-					: 'text-gray-500 dark:text-gray-400'}"
+				class="text-right text-xs {over ? 'text-danger' : 'text-ink-faint'}"
 				data-testid="instructions-count"
 			>
 				{m["admin.instructions.count"]({ count: length, max })}
 			</p>
 		</div>
 
-		<label
-			class="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700"
-		>
+		<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm">
 			<input
 				type="checkbox"
 				bind:checked={visible}
@@ -161,26 +153,26 @@
 			/>
 			<span class="flex flex-col gap-0.5">
 				<span class="font-medium">{m["admin.instructions.visible.title"]()}</span>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{m["admin.instructions.visible.description"]()}
 				</span>
 			</span>
 		</label>
 
 		<div class="flex flex-wrap items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<div class="flex items-center gap-2">
 				<button
 					onclick={revert}
 					disabled={busy || !dirty}
-					class="btn rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium disabled:opacity-50 dark:border-gray-600"
+					class="btn min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm font-medium disabled:opacity-50 max-sm:min-h-11"
 				>
 					{m["admin.instructions.revert"]()}
 				</button>
 				<button
 					onclick={save}
 					disabled={!configurable || busy || !dirty || over}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				>
 					{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 				</button>

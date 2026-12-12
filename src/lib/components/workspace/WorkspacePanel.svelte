@@ -42,7 +42,7 @@
 	import LucideBrain from "~icons/lucide/brain";
 	import { CUSTOM_MODELS_ID, ON_YOUR_MACHINES_ID } from "$lib/utils/workspaceTabs";
 	import { scrollWithin } from "$lib/utils/scrollWithin";
-	import SectionSwitcher from "$lib/components/nav/SectionSwitcher.svelte";
+	import PageChrome from "$lib/components/settings/PageChrome.svelte";
 
 	interface Props {
 		data: LayoutData;
@@ -95,6 +95,9 @@
 	const switcherSections = $derived(
 		TABS.map((t) => ({ href: `${base}/resources?tab=${t.key}`, label: t.label(), icon: t.icon }))
 	);
+	const tabsActive = $derived(
+		switcherSections.map((section, i) => ({ ...section, active: TABS[i].key === tab }))
+	);
 	const initialId = $derived(page.url.searchParams.get("id") ?? undefined);
 	// MCP servers are a flat list with no per-item view, so an `id` beside
 	// `?tab=mcp` has nothing to open and is ignored.
@@ -125,71 +128,40 @@
 	the root shell is `fixed h-dvh overflow-hidden` by design, so the page
 	scrolls in its own pane, under the pinned tabs.
 -->
-<div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-6 p-6">
-	<header class="flex flex-col gap-1">
-		<h1 class="text-xl font-semibold">{m["workspace.title"]()}</h1>
-		<SectionSwitcher
-			label={m["workspace.sections_label"]()}
-			sections={switcherSections}
-			current={`${base}/resources?tab=${tab}`}
-		/>
-	</header>
-
-	<nav
-		aria-label={m["workspace.sections_label"]()}
-		class="hidden flex-wrap gap-0.5 border-b border-line sm:gap-1 md:flex"
-	>
-		{#each TABS as t (t.key)}
-			{@const active = tab === t.key}
-			<a
-				href="{base}/resources?tab={t.key}"
-				aria-current={active ? "page" : undefined}
-				class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
-					? 'border-accent text-accent'
-					: 'border-transparent text-ink-muted hover:text-ink'}"
-			>
-				<t.icon class="size-3.5 sm:size-4" />
-				{t.label()}
-			</a>
-		{/each}
-	</nav>
-
-	<!--
-		The page scrolls here, under the pinned tabs, not the window. A tab with
-		no `id` shows the manager's list; with one, the manager opens straight
-		onto that item, which is what the deep links and the programmatic
-		openers rely on.
-	-->
-	<div class="scrollbar-custom min-h-0 flex-1 overflow-y-auto">
-		{#key `${tab}:${initialItemId ?? ""}:${customId ?? ""}`}
-			{#if tab === "models"}
-				<ModelsManager models={data.models} initialId={initialItemId} />
-				<!-- Custom models: the user's own models, a section of this tab. -->
-				<section id={CUSTOM_MODELS_ID} class="mt-8 scroll-mt-2" data-testid="custom-models-section">
-					<CustomModelsManager
-						models={data.models}
-						customModels={data.customModels ?? []}
-						initialId={customId}
-					/>
-				</section>
-			{:else if tab === "mcp"}
-				<MCPServerManager />
-				<!-- Connectors on the user's own machines, offered over the machine link
+<PageChrome
+	title={m["workspace.title"]()}
+	label={m["workspace.sections_label"]()}
+	sections={tabsActive}
+	current={`${base}/resources?tab=${tab}`}
+>
+	{#key `${tab}:${initialItemId ?? ""}:${customId ?? ""}`}
+		{#if tab === "models"}
+			<ModelsManager models={data.models} initialId={initialItemId} />
+			<!-- Custom models: the user's own models, a section of this tab. -->
+			<section id={CUSTOM_MODELS_ID} class="mt-8 scroll-mt-2" data-testid="custom-models-section">
+				<CustomModelsManager
+					models={data.models}
+					customModels={data.customModels ?? []}
+					initialId={customId}
+				/>
+			</section>
+		{:else if tab === "mcp"}
+			<MCPServerManager />
+			<!-- Connectors on the user's own machines, offered over the machine link
 				     (LOCAL_CONNECTORS_ENABLED: off, the endpoints answer 404 and the section is not drawn). -->
-				{#if data.localConnectorsEnabled === true}
-					<section id={ON_YOUR_MACHINES_ID} class="mt-8 scroll-mt-2" data-testid="on-your-machines">
-						<LocalConnectors />
-					</section>
-				{/if}
-			{:else if tab === "agents"}
-				<AgentsSettings />
-			{:else if tab === "kb"}
-				<KnowledgeManager initialId={initialItemId} />
-			{:else if tab === "memory"}
-				<MemoryManager />
-			{:else}
-				<SkillsManager initialId={initialItemId} />
+			{#if data.localConnectorsEnabled === true}
+				<section id={ON_YOUR_MACHINES_ID} class="mt-8 scroll-mt-2" data-testid="on-your-machines">
+					<LocalConnectors />
+				</section>
 			{/if}
-		{/key}
-	</div>
-</div>
+		{:else if tab === "agents"}
+			<AgentsSettings />
+		{:else if tab === "kb"}
+			<KnowledgeManager initialId={initialItemId} />
+		{:else if tab === "memory"}
+			<MemoryManager />
+		{:else}
+			<SkillsManager initialId={initialItemId} />
+		{/if}
+	{/key}
+</PageChrome>

@@ -4,6 +4,7 @@
 	Off by default. A section of the Assistant tab (`/admin/assistant#browser`).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -129,21 +130,16 @@
 
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
 
-<section
-	id="browser"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="browser" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.browser.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			<Rich parts={m["admin.browser.description"].parts({})} tags={{ code }} />
 		</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -156,9 +152,7 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if !configurable}
-			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 				<Rich
 					parts={m["admin.common.env_only"].parts({ name: "CHAT_BROWSER_ENABLED" })}
 					tags={{ code }}
@@ -166,9 +160,7 @@
 			</p>
 		{/if}
 
-		<label
-			class="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700"
-		>
+		<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm">
 			<input
 				type="checkbox"
 				bind:checked={enabled}
@@ -178,7 +170,7 @@
 			/>
 			<span class="flex flex-col gap-0.5">
 				<span class="font-medium">{m["admin.browser.enable.title"]()}</span>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					<Rich
 						parts={m["admin.browser.enable.description"].parts({ browse: "browse" })}
 						tags={{ code }}
@@ -191,7 +183,7 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.browser.model.label"]()}</span>
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={model}
 					disabled={busy || !configurable}
 					data-testid="browser-model"
@@ -202,7 +194,7 @@
 					{/each}
 				</select>
 			</label>
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.browser.model.hint"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.browser.model.hint"]()}</p>
 		</div>
 
 		<div class="flex flex-col gap-2">
@@ -212,7 +204,7 @@
 					<span>{m["admin.browser.budgets.steps"]()}</span>
 					<input
 						type="number"
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						bind:value={maxSteps}
 						min={limits?.maxSteps.min}
 						max={limits?.maxSteps.max}
@@ -224,7 +216,7 @@
 					<span>{m["admin.browser.budgets.tokens"]()}</span>
 					<input
 						type="number"
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						bind:value={maxTokens}
 						min={limits?.maxTokens.min}
 						max={limits?.maxTokens.max}
@@ -236,7 +228,7 @@
 					<span>{m["admin.browser.budgets.seconds"]()}</span>
 					<input
 						type="number"
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						bind:value={maxSeconds}
 						min={limits?.maxSeconds.min}
 						max={limits?.maxSeconds.max}
@@ -245,7 +237,7 @@
 					/>
 				</label>
 			</div>
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.browser.budgets.hint"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.browser.budgets.hint"]()}</p>
 		</div>
 
 		<div class="flex flex-col gap-2">
@@ -253,7 +245,7 @@
 				<span class="font-medium">{m["admin.browser.files.label"]()}</span>
 				<input
 					type="number"
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 					bind:value={maxFileMb}
 					min={limits?.maxFileMb?.min}
 					max={limits?.maxFileMb?.max}
@@ -261,44 +253,40 @@
 					data-testid="browser-max-file-mb"
 				/>
 			</label>
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.browser.files.hint"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.browser.files.hint"]()}</p>
 		</div>
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.browser.sites.allow.label"]()}</span>
 				<textarea
-					class="min-h-24 rounded-lg border border-gray-300 bg-white p-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-900"
+					class="min-h-24 rounded-lg border border-line bg-surface p-2 font-mono text-sm"
 					bind:value={allow}
 					disabled={busy || !configurable}
 					spellcheck="false"
 					data-testid="browser-sites-allow"
 				></textarea>
-				<span class="text-xs text-gray-500 dark:text-gray-400"
-					>{m["admin.browser.sites.allow.hint"]()}</span
-				>
+				<span class="text-xs text-ink-faint">{m["admin.browser.sites.allow.hint"]()}</span>
 			</label>
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.browser.sites.deny.label"]()}</span>
 				<textarea
-					class="min-h-24 rounded-lg border border-gray-300 bg-white p-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-900"
+					class="min-h-24 rounded-lg border border-line bg-surface p-2 font-mono text-sm"
 					bind:value={deny}
 					disabled={busy || !configurable}
 					spellcheck="false"
 					data-testid="browser-sites-deny"
 				></textarea>
-				<span class="text-xs text-gray-500 dark:text-gray-400"
-					>{m["admin.browser.sites.deny.hint"]()}</span
-				>
+				<span class="text-xs text-ink-faint">{m["admin.browser.sites.deny.hint"]()}</span>
 			</label>
 		</div>
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={!configurable || busy || !dirty}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="browser-save"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

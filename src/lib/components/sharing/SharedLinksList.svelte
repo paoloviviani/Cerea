@@ -18,16 +18,14 @@
 
 	let { links, showOwner = false, busyId = null, onrevoke }: Props = $props();
 
-	const th = "px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400";
-	const td = "px-3 py-2 align-top text-sm text-gray-800 dark:text-gray-200";
+	const th = "px-3 py-2 text-left text-xs font-medium text-ink-faint";
+	const td = "px-3 py-2 align-top text-sm text-ink";
 </script>
 
-<div
-	class="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-xs dark:border-gray-700 dark:bg-gray-800"
->
+<div class="overflow-x-auto rounded-lg border border-line bg-surface">
 	<table class="w-full min-w-[640px] border-collapse" data-testid="shared-links-table">
 		<thead>
-			<tr class="border-b border-gray-200 dark:border-gray-700">
+			<tr class="border-b border-line">
 				<th class={th}>{m["share.list.col_artifact"]()}</th>
 				<th class={th}>{m["share.list.col_chat"]()}</th>
 				{#if showOwner}<th class={th}>{m["share.list.col_owner"]()}</th>{/if}
@@ -40,16 +38,10 @@
 		</thead>
 		<tbody>
 			{#each links as link (link.id)}
-				<tr
-					class="border-b border-gray-100 last:border-0 dark:border-gray-700"
-					data-testid="shared-link-row"
-				>
+				<tr class="border-b border-line-quiet last:border-0" data-testid="shared-link-row">
 					<td class={td}>{link.title}</td>
 					<td class={td}>
-						<a
-							class="text-blue-600 hover:underline dark:text-blue-400"
-							href="{base}/conversation/{link.conversationId}"
-						>
+						<a class="text-accent hover:underline" href="{base}/conversation/{link.conversationId}">
 							{link.conversationTitle}
 						</a>
 					</td>
@@ -76,7 +68,7 @@
 						{#if link.status !== "revoked"}
 							<button
 								type="button"
-								class="rounded-lg border border-gray-300 px-2 py-1 text-xs font-medium hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+								class="rounded-lg border border-line px-2 py-1 text-xs font-medium hover:bg-hover disabled:opacity-50"
 								disabled={busyId === link.id}
 								aria-label={m["share.list.revoke_named"]({ title: link.title })}
 								onclick={() => onrevoke(link)}

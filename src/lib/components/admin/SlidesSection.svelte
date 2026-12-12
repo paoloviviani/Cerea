@@ -4,6 +4,7 @@
 	in their front matter. A section of the Assistant tab (`/admin/assistant#slides`).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -106,19 +107,14 @@
 	onMount(load);
 </script>
 
-<section
-	id="slides"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="slides" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.slides.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.slides.description"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.slides.description"]()}</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -134,7 +130,7 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.slides.font"]()}</span>
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={font}
 					disabled={busy || !configurable}
 					data-testid="slides-font"
@@ -149,14 +145,14 @@
 				<span class="text-sm font-medium">{m["admin.slides.accent"]()}</span>
 				<span class="flex items-center gap-2">
 					<input
-						class="w-full rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						maxlength="7"
 						bind:value={accent}
 						disabled={busy || !configurable}
 						data-testid="slides-accent"
 					/>
 					{#if /^#[0-9a-f]{6}$/i.test(accent)}
-						<span class="size-6 flex-none rounded border border-gray-300" style:background={accent}
+						<span class="size-6 flex-none rounded border border-line" style:background={accent}
 						></span>
 					{/if}
 				</span>
@@ -165,14 +161,10 @@
 				<span class="text-sm font-medium">{m["admin.slides.logo"]()}</span>
 				<span class="flex items-center gap-2">
 					{#if logo}
-						<img
-							src={logo}
-							alt=""
-							class="h-8 max-w-24 rounded border border-gray-200 object-contain"
-						/>
+						<img src={logo} alt="" class="h-8 max-w-24 rounded border border-line object-contain" />
 						<button
 							type="button"
-							class="text-xs text-gray-500 underline"
+							class="text-xs text-ink-faint underline"
 							onclick={() => (logo = "")}
 							disabled={busy || !configurable}>{m["admin.slides.logo_remove"]()}</button
 						>
@@ -190,15 +182,15 @@
 			</div>
 		</div>
 		{#if !configurable}
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.slides.env_only"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.slides.env_only"]()}</p>
 		{/if}
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={busy || !dirty || !configurable}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="save-slides"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

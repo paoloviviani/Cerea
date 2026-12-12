@@ -8,6 +8,7 @@
 	anchor id is what the old `/admin/web-search` URL redirects to.
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -84,20 +85,18 @@
 
 <form
 	id="web-search"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
+	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5"
 	onsubmit={save}
 >
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.web_search.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			{m["admin.web_search.description"]()}
 		</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -112,13 +111,13 @@
 		<label class="flex flex-col gap-1">
 			<span class="text-sm font-medium">{m["admin.web_search.backend.label"]()}</span>
 			{#if status.source === "env"}
-				<div class="rounded-lg border border-gray-300 p-2 text-sm dark:border-gray-600">
+				<div class="rounded-lg border border-line p-2 text-sm">
 					{status.backend ?? m["admin.web_search.backend.not_offered"]()} —
 					<span class="text-xs">{m["admin.web_search.backend.from_env"]()}</span>
 				</div>
 			{:else}
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={choice}
 					disabled={status.available_backends.length === 0}
 				>
@@ -128,7 +127,7 @@
 					{/each}
 				</select>
 			{/if}
-			<span class="text-xs text-gray-500 dark:text-gray-400">
+			<span class="text-xs text-ink-faint">
 				{#if status.available_backends.length === 0}
 					{m["admin.web_search.hint.none"]()}
 				{:else if status.source === "env"}
@@ -147,7 +146,7 @@
 		</label>
 
 		{#if notice}
-			<p class="text-sm text-gray-700 dark:text-gray-300">{notice}</p>
+			<p class="text-sm text-ink-muted">{notice}</p>
 		{/if}
 
 		{#if status.source !== "env"}
@@ -155,7 +154,7 @@
 				<button
 					type="submit"
 					disabled={saving || status.available_backends.length === 0}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				>
 					{saving ? m["admin.common.saving"]() : m["admin.common.save"]()}
 				</button>

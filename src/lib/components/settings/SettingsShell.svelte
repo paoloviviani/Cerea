@@ -64,7 +64,7 @@
 						<a
 							href="#{item.id}"
 							onclick={(event) => go(event, item.id)}
-							class="block rounded-md px-2 py-1 no-underline hover:bg-sunken hover:text-ink {item.nested
+							class="block rounded-md px-2 py-1 no-underline hover:bg-hover hover:text-ink {item.nested
 								? 'pl-5 text-xs text-ink-muted'
 								: 'font-medium text-ink-muted'}"
 						>

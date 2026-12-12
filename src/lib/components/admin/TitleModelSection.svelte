@@ -4,6 +4,7 @@
 	A section of the Assistant tab (`/admin/assistant#titles`).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -81,19 +82,14 @@
 	onMount(load);
 </script>
 
-<section
-	id="titles"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="titles" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.titles.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.titles.description"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.titles.description"]()}</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -109,7 +105,7 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.titles.label"]()}</span>
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={model}
 					disabled={busy || !configurable}
 					data-testid="title-model"
@@ -122,23 +118,23 @@
 					{/each}
 				</select>
 			</label>
-			<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="title-model-hint">
+			<p class="text-xs text-ink-faint" data-testid="title-model-hint">
 				{m["admin.titles.hint"]()}
 				{#if taskModel}
 					{m["admin.titles.task_model"]({ model: taskModel })}
 				{/if}
 			</p>
 			{#if !configurable}
-				<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.titles.env_only"]()}</p>
+				<p class="text-xs text-ink-faint">{m["admin.titles.env_only"]()}</p>
 			{/if}
 		</div>
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={busy || !dirty || !configurable}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="save-title-model"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

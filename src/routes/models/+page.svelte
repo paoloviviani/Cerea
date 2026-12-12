@@ -38,9 +38,9 @@
 <div class="scrollbar-custom h-full overflow-y-auto py-12 max-sm:pt-8 md:py-24">
 	<div class="mx-auto flex flex-col px-5 xl:w-240 2xl:w-5xl">
 		<div class="flex items-center">
-			<h1 class="text-xl font-bold sm:text-2xl">{m["models.list.title"]()}</h1>
+			<h1 class="text-lg font-semibold">{m["models.list.title"]()}</h1>
 		</div>
-		<h2 class="text-gray-500">{m["models.list.subtitle"]()}</h2>
+		<h2 class="text-ink-faint">{m["models.list.subtitle"]()}</h2>
 
 		<!-- Filter input -->
 		<input
@@ -48,9 +48,9 @@
 			bind:value={modelFilter}
 			placeholder={m["models.list.search_placeholder"]()}
 			aria-label={m["models.list.search_label"]()}
-			class="mt-4 w-full rounded-3xl border border-gray-300 bg-white px-5 py-2 text-[15px]
-				placeholder:text-ink-faint focus:ring-2 focus:ring-gray-300 focus:outline-hidden
-				dark:border-gray-700 dark:bg-gray-900 dark:focus:ring-gray-700"
+			class="mt-4 w-full rounded-3xl border border-line bg-surface px-5 py-2 text-sm
+				placeholder:text-ink-faint focus:ring-2 focus:ring-line-strong focus:outline-hidden
+"
 		/>
 
 		<div class="mt-6 min-h-[50vh]">
@@ -60,20 +60,20 @@
 					<a
 						href="{base}/models/{model.id}"
 						aria-label={m["models.list.card_label"]({ name: model.displayName })}
-						class="group flex cursor-pointer items-center gap-2 rounded-xl p-3 sm:gap-4 sm:p-4
-							{isActive ? 'bg-gray-50 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}"
+						class="group flex cursor-pointer items-center gap-2 rounded-lg p-3 sm:gap-4 sm:p-4
+							{isActive ? 'bg-sunken' : 'hover:bg-hover'}"
 					>
 						<!-- Avatar -->
 						<div class="flex-shrink-0">
 							{#if model.logoUrl}
 								<img
 									alt={model.displayName}
-									class="size-8 rounded-lg border border-gray-100 bg-gray-50 object-cover sm:size-9 dark:border-gray-700 dark:bg-gray-100"
+									class="size-8 rounded-lg border border-line-quiet bg-sunken object-cover sm:size-9"
 									src={model.logoUrl}
 								/>
 							{:else}
 								<div
-									class="h-10 w-10 rounded-lg border border-gray-100 bg-gray-200 dark:border-gray-700 dark:bg-gray-700"
+									class="h-10 w-10 rounded-lg border border-line-quiet bg-hover"
 									aria-hidden="true"
 								></div>
 							{/if}
@@ -83,7 +83,7 @@
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-2">
 								<h3
-									class="truncate font-medium text-gray-900 max-sm:text-xs dark:text-gray-200"
+									class="truncate font-medium text-ink max-sm:text-xs"
 									class:font-bold={isActive}
 									class:dark:text-white={isActive}
 								>
@@ -95,7 +95,7 @@
 									</span>
 								{/if}
 							</div>
-							<p class="truncate pr-4 text-xs text-gray-500 sm:text-[13px] dark:text-gray-400">
+							<p class="truncate pr-4 text-xs text-ink-faint sm:text-sm">
 								{model.description || "-"}
 							</p>
 						</div>
@@ -105,7 +105,7 @@
 							{#if $settings.toolsOverrides?.[settingsModelId(model)] ?? (model as { supportsTools?: boolean }).supportsTools}
 								<div
 									title={m["models.list.can_use_tools"]()}
-									class="rounded-md bg-gray-100 p-1.5 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+									class="rounded-md bg-sunken p-1.5 text-ink-faint"
 								>
 									<LucideHammer class="size-3 sm:size-3.5" />
 								</div>
@@ -113,7 +113,7 @@
 							{#if $settings.multimodalOverrides?.[settingsModelId(model)] ?? model.multimodal}
 								<div
 									title={m["models.list.can_see_images"]()}
-									class="rounded-md bg-gray-100 p-1.5 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+									class="rounded-md bg-sunken p-1.5 text-ink-faint"
 								>
 									<LucideImage class="size-3 sm:size-3.5" />
 								</div>
@@ -122,7 +122,7 @@
 								type="button"
 								title={m["models.list.settings"]()}
 								aria-label={m["models.list.settings_label"]({ name: model.displayName })}
-								class="rounded-md border border-gray-200 p-1.5 text-gray-500 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700"
+								class="rounded-md border border-line p-1.5 text-ink-faint hover:bg-hover"
 								onclick={(e) => {
 									e.preventDefault();
 									e.stopPropagation();

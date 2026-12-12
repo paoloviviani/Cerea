@@ -61,7 +61,7 @@
 	<div
 		data-testid="save-bar"
 		data-docked="true"
-		class="sticky bottom-0 z-10 -mx-1 flex justify-end border-t border-line bg-surface/95 px-1 py-3 backdrop-blur"
+		class="sticky bottom-0 z-10 -mx-1 flex justify-end border-t border-line bg-surface px-1 py-3"
 	>
 		<button
 			type="submit"
@@ -81,7 +81,7 @@
 			role="group"
 			aria-label={m["settings.save_bar.unsaved"]()}
 			data-testid="save-bar"
-			class="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-line bg-surface py-1.5 pr-1.5 pl-4 text-sm shadow-lg"
+			class="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-line bg-surface py-1.5 pr-1.5 pl-4 text-sm shadow-md"
 		>
 			{#if dirty}
 				{#if !quiet}

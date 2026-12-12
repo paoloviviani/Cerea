@@ -22,8 +22,8 @@
 	import { page } from "$app/state";
 	import type { ProjectView } from "$lib/types/Project";
 	import * as s from "$lib/components/overlay/styles";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconChat from "~icons/carbon/chat";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideMessageSquare from "~icons/lucide/message-square";
 	import LucideFolderOpen from "~icons/lucide/folder-open";
 
 	const knowledgeOn = $derived(
@@ -55,9 +55,9 @@
 
 {#snippet strong(text: string)}<strong>{text}</strong>{/snippet}
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-4 p-4 sm:p-6">
-	<header>
-		<h1 class="text-xl font-semibold text-ink">{m["projects.manager.title"]()}</h1>
+<div class={s.PAGE_FRAME}>
+	<header class="flex flex-col gap-1">
+		<h1 class={s.PAGE_TITLE}>{m["projects.manager.title"]()}</h1>
 		<p class={s.SUBTITLE}>{m["projects.manager.subtitle"]()}</p>
 	</header>
 
@@ -81,7 +81,7 @@
 				</div>
 			</div>
 			<a href="{base}/projects/new" class={s.PRIMARY}>
-				<IconAddLarge class="size-4" />
+				<LucidePlus class="size-4" />
 				{m["projects.manager.new"]()}
 			</a>
 		</div>
@@ -99,7 +99,7 @@
 					<p class={s.EMPTY_TITLE}>{m["projects.manager.empty.title"]()}</p>
 					<p class={s.EMPTY_DETAIL}>{m["projects.manager.empty.detail"]()}</p>
 					<a href="{base}/projects/new" class={s.PRIMARY}>
-						<IconAddLarge class="size-4" />
+						<LucidePlus class="size-4" />
 						{m["projects.manager.empty.create"]()}
 					</a>
 				</div>
@@ -126,7 +126,7 @@
 									</div>
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="{s.PILL} {s.PILL_TONES.busy}">
-											<IconChat class="size-3" />
+											<LucideMessageSquare class="size-3" />
 											{project.conversationCount}
 										</span>
 										{#if knowledgeOn && project.knowledgeBaseIds.length > 0}

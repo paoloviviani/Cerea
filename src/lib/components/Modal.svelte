@@ -4,7 +4,8 @@
 	import { fade, fly } from "svelte/transition";
 	import Portal from "./Portal.svelte";
 	import { browser } from "$app/environment";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
+	import { DIALOG_SCRIM } from "$lib/components/overlay/styles";
 	import { tap } from "$lib/utils/haptics";
 
 	interface Props {
@@ -83,9 +84,9 @@
 			handleBackdropClick(e);
 		}}
 		transition:fade|local={{ easing: cubicOut, duration: 300 }}
-		class="fixed inset-0 z-40 flex justify-center bg-black/80 {sheet
+		class="fixed inset-0 z-40 flex justify-center {DIALOG_SCRIM} {sheet
 			? 'items-end sm:items-center'
-			: 'items-center'} backdrop-blur-xs dark:bg-black/50"
+			: 'items-center'} "
 	>
 		{#if disableFly}
 			<div
@@ -95,16 +96,16 @@
 				bind:this={modalEl}
 				onkeydown={handleKeydown}
 				class={[
-					"relative mx-auto scrollbar-custom max-h-[95dvh] overflow-x-hidden overflow-y-auto bg-white shadow-2xl outline-hidden dark:bg-gray-800 dark:text-gray-200 dark:ring-1 dark:ring-white/15",
+					"relative mx-auto scrollbar-custom max-h-[95dvh] overflow-x-hidden overflow-y-auto border border-line bg-surface shadow-md outline-hidden",
 					sheet
-						? "max-sm:w-full max-sm:max-w-none max-sm:rounded-t-2xl sm:max-w-[90dvw] sm:rounded-2xl"
-						: "max-w-[90dvw] rounded-2xl",
+						? "max-sm:w-full max-sm:max-w-none max-sm:rounded-t-lg sm:max-w-[90dvw] sm:rounded-lg"
+						: "max-w-[90dvw] rounded-lg",
 					width,
 				]}
 			>
 				{#if closeButton}
 					<button class="absolute top-4 right-4 z-50" onclick={() => onclose?.()}>
-						<CarbonClose class="size-6 text-gray-700 dark:text-gray-300" />
+						<LucideX class="size-5 text-ink-muted" />
 					</button>
 				{/if}
 				{@render children?.()}
@@ -118,16 +119,16 @@
 				onkeydown={handleKeydown}
 				in:fly={{ y: 100 }}
 				class={[
-					"relative mx-auto scrollbar-custom max-h-[95dvh] overflow-x-hidden overflow-y-auto bg-white shadow-2xl outline-hidden dark:bg-gray-800 dark:text-gray-200 dark:ring-1 dark:ring-white/15",
+					"relative mx-auto scrollbar-custom max-h-[95dvh] overflow-x-hidden overflow-y-auto border border-line bg-surface shadow-md outline-hidden",
 					sheet
-						? "max-sm:w-full max-sm:max-w-none max-sm:rounded-t-2xl sm:max-w-[90dvw] sm:rounded-2xl"
-						: "max-w-[90dvw] rounded-2xl",
+						? "max-sm:w-full max-sm:max-w-none max-sm:rounded-t-lg sm:max-w-[90dvw] sm:rounded-lg"
+						: "max-w-[90dvw] rounded-lg",
 					width,
 				]}
 			>
 				{#if closeButton}
 					<button class="absolute top-4 right-4 z-50" onclick={() => onclose?.()}>
-						<CarbonClose class="size-6 text-gray-700 dark:text-gray-300" />
+						<LucideX class="size-5 text-ink-muted" />
 					</button>
 				{/if}
 				{@render children?.()}

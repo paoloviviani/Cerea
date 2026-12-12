@@ -8,6 +8,7 @@
 -->
 
 <script lang="ts" module>
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import type { ShareExpiry, ShareLink as Link } from "$lib/utils/shareLinks";
 
 	export type SharedArtifact =
@@ -24,9 +25,9 @@
 		| { kind: "file"; name: string; sha256: string; mime: string; size: number };
 
 	const ghost =
-		"inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm outline-hidden hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600";
+		"inline-flex items-center rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm outline-hidden hover:bg-hover disabled:opacity-50";
 	const primary =
-		"inline-flex items-center rounded-xl border border-gray-900 bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-50 dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white";
+		"inline-flex items-center rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50";
 
 	/** The dropdown's value for a link: the nearest offered period still ahead, or never. */
 	function currentExpiryDays(link: Link): ShareExpiry {
@@ -44,7 +45,7 @@
 	import { formatDate } from "$lib/i18n/format";
 	import Modal from "$lib/components/Modal.svelte";
 	import CopyToClipBoardBtn from "$lib/components/CopyToClipBoardBtn.svelte";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import {
 		createShare,
 		listShares,
@@ -163,7 +164,7 @@
 <Modal onclose={() => onclose?.()} width="w-[92dvw] md:w-[520px]" labelledBy="share-dialog-title">
 	<div class="flex w-full flex-col gap-4 p-6" data-testid="share-dialog">
 		<div class="flex items-start justify-between gap-3">
-			<h2 id="share-dialog-title" class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+			<h2 id="share-dialog-title" class="text-md font-semibold text-ink">
 				{m["share.dialog.title"]()}
 			</h2>
 			<button
@@ -172,18 +173,18 @@
 				onclick={() => onclose?.()}
 				aria-label={m["app.close"]()}
 			>
-				<CarbonClose class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300" />
+				<LucideX class="size-5 text-ink-muted group-hover:text-ink-faint" />
 			</button>
 		</div>
 
 		<!-- The preview: what the link will show, as it stands now. -->
 		<section
-			class="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm dark:border-gray-700 dark:bg-gray-900"
+			class="rounded-lg border border-line bg-sunken p-3 text-sm"
 			aria-label={m["share.dialog.preview"]()}
 			data-testid="share-preview"
 		>
-			<p class="font-medium text-gray-800 dark:text-gray-200">{heading}</p>
-			<p class="text-xs text-gray-500 dark:text-gray-400">
+			<p class="font-medium text-ink">{heading}</p>
+			<p class="text-xs text-ink-faint">
 				{#if artifact.kind === "text"}
 					{m["share.dialog.preview_text"]({
 						type: (KIND_LABELS[artifact.type] ?? KIND_LABELS.code)(),
@@ -195,19 +196,19 @@
 			</p>
 			{#if excerpt}
 				<pre
-					class="mt-2 max-h-24 overflow-hidden text-xs break-words whitespace-pre-wrap text-gray-600 dark:text-gray-400">{excerpt}</pre>
+					class="mt-2 max-h-24 overflow-hidden text-xs break-words whitespace-pre-wrap text-ink-muted">{excerpt}</pre>
 			{/if}
 		</section>
 
 		{#if loading}
-			<p class="text-sm text-gray-500">{m["share.dialog.loading"]()}</p>
+			<p class="text-sm text-ink-faint">{m["share.dialog.loading"]()}</p>
 		{:else}
 			<fieldset class="flex flex-col gap-2" disabled={busy}>
-				<legend class="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+				<legend class="mb-1 text-sm font-medium text-ink-muted">
 					{m["share.dialog.audience"]()}
 				</legend>
 				{#each [{ value: "signed_in", label: m["share.dialog.audience_signed_in"]() }, { value: "anyone", label: m["share.dialog.audience_anyone"]() }] as option (option.value)}
-					<label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+					<label class="flex items-center gap-2 text-sm text-ink">
 						<input
 							type="radio"
 							name="share-audience"
@@ -223,10 +224,10 @@
 				{/each}
 			</fieldset>
 
-			<label class="flex flex-col gap-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+			<label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">
 				{m["share.dialog.expiry"]()}
 				<select
-					class="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+					class={SELECT_NATIVE}
 					disabled={busy}
 					value={String(existing ? currentExpiryDays(existing) : expiry)}
 					onchange={(event) => {
@@ -240,14 +241,14 @@
 					{/each}
 				</select>
 				{#if existing?.expiresAt}
-					<span class="text-xs font-normal text-gray-500">
+					<span class="text-xs font-normal text-ink-faint">
 						{m["share.dialog.expires_on"]({ date: formatDate(existing.expiresAt) })}
 					</span>
 				{/if}
 			</label>
 
 			<p
-				class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+				class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-sm text-warn"
 				data-testid="share-notice"
 			>
 				{shownAudience === "anyone"
@@ -258,7 +259,7 @@
 
 			{#if url}
 				<div class="flex flex-col gap-1">
-					<label for="share-url" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+					<label for="share-url" class="text-sm font-medium text-ink-muted">
 						{m["share.dialog.link"]()}
 					</label>
 					<div class="flex items-center gap-2">
@@ -266,20 +267,20 @@
 							id="share-url"
 							readonly
 							value={url}
-							class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 font-mono text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+							class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 font-mono text-xs text-ink"
 							onfocus={(event) => event.currentTarget.select()}
 						/>
 						<CopyToClipBoardBtn
 							value={url}
-							classNames="btn rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm dark:border-gray-700"
+							classNames="btn rounded-lg border border-line px-2.5 py-1.5 text-sm"
 						>
 							<span data-testid="share-copy">{m["share.dialog.copy"]()}</span>
 						</CopyToClipBoardBtn>
 					</div>
-					<p class="text-xs text-gray-500">{m["share.dialog.link_once"]()}</p>
+					<p class="text-xs text-ink-faint">{m["share.dialog.link_once"]()}</p>
 				</div>
 			{:else if existing}
-				<p class="text-xs text-gray-500">
+				<p class="text-xs text-ink-faint">
 					{m["share.dialog.existing"]({
 						date: formatDate(existing.createdAt),
 						views: existing.views,
@@ -288,10 +289,10 @@
 			{/if}
 
 			{#if failure}
-				<p class="text-sm text-red-600 dark:text-red-400" role="alert">{failure}</p>
+				<p class="text-sm text-danger" role="alert">{failure}</p>
 			{/if}
 			{#if note}
-				<p class="text-sm text-gray-600 dark:text-gray-300" role="status">{note}</p>
+				<p class="text-sm text-ink-muted" role="status">{note}</p>
 			{/if}
 
 			<div class="flex flex-wrap items-center justify-end gap-2">

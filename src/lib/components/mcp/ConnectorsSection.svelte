@@ -25,13 +25,13 @@
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
 	import { onMount } from "svelte";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconCheckmark from "~icons/carbon/checkmark-filled";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconRefresh from "~icons/carbon/renew";
-	import IconLogin from "~icons/carbon/login";
-	import IconEdit from "~icons/carbon/edit";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideLogIn from "~icons/lucide/log-in";
+	import LucidePencil from "~icons/lucide/pencil";
 	import LucidePlug from "~icons/lucide/plug";
 	import LucideLaptop from "~icons/lucide/laptop";
 	import { startLocalSignIn } from "$lib/localConnectorsApi";
@@ -450,22 +450,17 @@
 	}
 </script>
 
-{#snippet hint(text: string)}<span class="font-normal text-gray-500">{text}</span>{/snippet}
+{#snippet hint(text: string)}<span class="font-normal text-ink-faint">{text}</span>{/snippet}
 {#snippet code(text: string)}<code class="font-mono">{text}</code>{/snippet}
 
 <div class="space-y-3">
 	{#if adding}
-		<form
-			class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700"
-			onsubmit={add}
-		>
+		<form class="space-y-2 rounded-lg border border-line p-3" onsubmit={add}>
 			<div class="flex flex-wrap gap-2">
 				<label class="flex flex-1 flex-col gap-1">
-					<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-						>{m["mcp.connectors.name"]()}</span
-					>
+					<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.name"]()}</span>
 					<input
-						class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						placeholder={m["mcp.connectors.name_placeholder"]()}
 						bind:value={name}
 						required
@@ -473,19 +468,15 @@
 						aria-invalid={nameError ? "true" : undefined}
 					/>
 					{#if nameError}
-						<span
-							class="text-xs text-red-600 dark:text-red-400"
-							role="alert"
-							data-testid="name-error">{nameError}</span
+						<span class="text-xs text-danger" role="alert" data-testid="name-error"
+							>{nameError}</span
 						>
 					{/if}
 				</label>
 				<label class="flex flex-2 flex-col gap-1" style="flex-grow:2">
-					<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-						>{m["mcp.connectors.url"]()}</span
-					>
+					<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.url"]()}</span>
 					<input
-						class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						placeholder={"https://mcp.notion.com/mcp"}
 						bind:value={url}
 						required
@@ -494,20 +485,16 @@
 				</label>
 			</div>
 			<label class="flex flex-col gap-1">
-				<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
+				<span class="text-xs font-medium text-ink-muted"
 					>{m["mcp.connectors.how_to_sign_in"]()}</span
 				>
-				<select
-					class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
-					bind:value={authMode}
-					disabled={busy}
-				>
+				<select class={s.SELECT_NATIVE} bind:value={authMode} disabled={busy}>
 					<option value="auto">{m["mcp.connectors.mode.auto"]()}</option>
 					<option value="none">{m["mcp.connectors.mode.none"]()}</option>
 					<option value="token">{m["mcp.connectors.mode.token"]()}</option>
 					<option value="oauth_static">{m["mcp.connectors.mode.oauth_static"]()}</option>
 				</select>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{#if authMode === "auto"}
 						{m["mcp.connectors.mode_hint.auto"]()}
 					{:else if authMode === "oauth_static"}
@@ -523,24 +510,24 @@
 			{#if authMode === "token"}
 				<div class="flex flex-wrap gap-2">
 					<label class="flex flex-2 flex-col gap-1" style="flex-grow:2">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
+						<span class="text-xs font-medium text-ink-muted"
 							>{m["mcp.connectors.access_key"]()}</span
 						>
 						<input
 							type="password"
 							autocomplete="off"
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={token}
 							required
 							disabled={busy}
 						/>
 					</label>
 					<label class="flex flex-1 flex-col gap-1">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300">
+						<span class="text-xs font-medium text-ink-muted">
 							<Rich parts={m["mcp.connectors.header_optional"].parts()} tags={{ hint }} />
 						</span>
 						<input
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							placeholder={"Authorization"}
 							bind:value={tokenHeader}
 							disabled={busy}
@@ -550,48 +537,47 @@
 			{:else if authMode === "oauth_static"}
 				<div class="flex flex-wrap gap-2">
 					<label class="flex flex-1 flex-col gap-1">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-							>{m["mcp.connectors.client_id"]()}</span
+						<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.client_id"]()}</span
 						>
 						<input
 							autocomplete="off"
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={clientId}
 							required
 							disabled={busy}
 						/>
 					</label>
 					<label class="flex flex-1 flex-col gap-1">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300">
+						<span class="text-xs font-medium text-ink-muted">
 							<Rich parts={m["mcp.connectors.client_secret_optional"].parts()} tags={{ hint }} />
 						</span>
 						<input
 							type="password"
 							autocomplete="off"
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:border-line-strong focus:ring-1 focus:ring-accent focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={clientSecret}
 							disabled={busy}
 						/>
 					</label>
 				</div>
 				<ScopesField bind:value={scopesText} disabled={busy} />
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{m["mcp.connectors.redirect_uri_add"]()}
-					<code class="rounded-sm bg-gray-100 px-1 py-0.5 dark:bg-gray-800">{redirectUri}</code>
+					<code class="rounded-sm bg-sunken px-1 py-0.5">{redirectUri}</code>
 				</p>
 			{/if}
 			<div class="flex justify-end gap-2">
 				<button
 					type="button"
 					onclick={() => (adding = false)}
-					class="btn rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+					class="btn min-h-9 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink-muted hover:bg-hover max-sm:min-h-11"
 				>
 					{m["mcp.connectors.cancel"]()}
 				</button>
 				<button
 					type="submit"
 					disabled={busy || !name.trim() || !url.trim()}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				>
 					{busy ? m["mcp.connectors.adding"]() : m["mcp.connectors.add"]()}
 				</button>
@@ -639,34 +625,34 @@
 			{#snippet pills()}
 				{#if connector.connected}
 					<span class="{s.PILL} {s.PILL_TONES.good}">
-						<IconCheckmark class="size-3" />
+						<LucideCircleCheck class="size-3" />
 						{connector.auth === "none"
 							? m["mcp.connectors.ready"]()
 							: m["mcp.connectors.connected"]()}
 					</span>
 				{:else if connector.auth === "user-key" && connector.keyRefused}
 					<span class="{s.PILL} {s.PILL_TONES.bad}" data-testid="key-refused">
-						<IconWarning class="size-3" />
+						<LucideTriangleAlert class="size-3" />
 						{m["mcp.connectors.key_refused"]()}
 					</span>
 				{:else if connector.auth === "user-key"}
 					<span class="{s.PILL} {s.PILL_TONES.neutral}">
-						<IconWarning class="size-3" />
+						<LucideTriangleAlert class="size-3" />
 						{m["mcp.connectors.no_key"]()}
 					</span>
 				{:else}
 					<span class="{s.PILL} {s.PILL_TONES.neutral}">
-						<IconWarning class="size-3" />
+						<LucideTriangleAlert class="size-3" />
 						{m["mcp.connectors.not_signed_in"]()}
 					</span>
 				{/if}
 				{#if connector.nameClash}
 					<span class="{s.PILL} {s.PILL_TONES.bad}" data-testid="name-clash">
-						<IconWarning class="size-3" />
+						<LucideTriangleAlert class="size-3" />
 						{m["mcp.connectors.same_name"]()}
 					</span>
 				{/if}
-				<span class="text-xs text-gray-600 dark:text-gray-400">
+				<span class="text-xs text-ink-muted">
 					{connector.auth === "oauth"
 						? m["mcp.connectors.auth.oauth"]()
 						: connector.auth === "token"
@@ -681,7 +667,7 @@
 						     that refuses to register clients, and why a re-check
 						     will not replace these credentials. -->
 					<span
-						class="text-xs text-gray-500 dark:text-gray-500"
+						class="text-xs text-ink-faint"
 						title={m["mcp.connectors.client_id_title"]({ id: connector.clientId ?? "" })}
 					>
 						{m["mcp.connectors.own_app"]()}
@@ -691,7 +677,7 @@
 
 			{#if connector.lastError}
 				<p
-					class="mb-2 line-clamp-3 rounded-sm bg-red-50 px-2 py-1 text-xs wrap-break-word text-red-800 dark:bg-red-900/20 dark:text-red-200"
+					class="mb-2 line-clamp-3 rounded-sm bg-danger-subtle px-2 py-1 text-xs wrap-break-word text-danger"
 				>
 					{connector.lastError}
 				</p>
@@ -708,9 +694,9 @@
 					<button
 						onclick={() => beginEdit(connector)}
 						disabled={busy}
-						class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 					>
-						<IconEdit class="size-3" />
+						<LucidePencil class="size-3" />
 						{m["mcp.connectors.edit"]()}
 					</button>
 				{/if}
@@ -726,8 +712,8 @@
 						disabled={busy}
 						data-testid="key-open"
 						class={connector.connected
-							? "flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
-							: "flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-[.29rem] text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"}
+							? "flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-[.29rem] text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50"
+							: "flex items-center gap-1.5 rounded-lg bg-accent-solid px-2.5 py-[.29rem] text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50"}
 					>
 						{connector.connected || connector.keyRefused
 							? m["mcp.connectors.replace_key"]()
@@ -737,9 +723,11 @@
 						<button
 							onclick={() => act(connector, "checkKey")}
 							disabled={busy}
-							class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+							class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 						>
-							<IconRefresh class="size-3 {busyConnector === connector.id ? 'animate-spin' : ''}" />
+							<LucideRefreshCw
+								class="size-3 {busyConnector === connector.id ? 'animate-spin' : ''}"
+							/>
 							{busyConnector === connector.id
 								? m["mcp.connectors.checking"]()
 								: m["mcp.connectors.check_key"]()}
@@ -747,7 +735,7 @@
 						<button
 							onclick={() => removeKey(connector)}
 							disabled={busy}
-							class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+							class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 						>
 							{m["mcp.connectors.remove_key"]()}
 						</button>
@@ -759,9 +747,9 @@
 						title={connector.canAuthorize
 							? m["mcp.connectors.sign_in_title"]()
 							: m["mcp.connectors.sign_in_blocked"]()}
-						class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-[.29rem] text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg bg-accent-solid px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 					>
-						<IconLogin class="size-3" />
+						<LucideLogIn class="size-3" />
 						{m["mcp.connectors.sign_in"]()}
 					</button>
 					{#if connector.manageable && !connector.canAuthorize}
@@ -772,7 +760,7 @@
 							onclick={() =>
 								(credentialsFor = credentialsFor === connector.id ? null : connector.id)}
 							disabled={busy}
-							class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+							class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 						>
 							{m["mcp.connectors.add_app_details"]()}
 						</button>
@@ -781,7 +769,7 @@
 					<button
 						onclick={() => act(connector, "disconnect")}
 						disabled={busy}
-						class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 					>
 						{m["mcp.connectors.disconnect"]()}
 					</button>
@@ -793,9 +781,11 @@
 						title={connector.auth === "token"
 							? m["mcp.connectors.check_token_title"]()
 							: m["mcp.connectors.check_title"]()}
-						class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-[.29rem] text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 					>
-						<IconRefresh class="size-3 {busyConnector === connector.id ? 'animate-spin' : ''}" />
+						<LucideRefreshCw
+							class="size-3 {busyConnector === connector.id ? 'animate-spin' : ''}"
+						/>
 						{busyConnector === connector.id
 							? m["mcp.connectors.checking"]()
 							: m["mcp.connectors.check"]()}
@@ -810,9 +800,9 @@
 					<button
 						onclick={() => remove(connector)}
 						disabled={busy}
-						class="flex items-center gap-1.5 rounded-lg border border-red-500/15 bg-red-50 px-2.5 py-[.29rem] text-xs font-medium text-red-600 hover:bg-red-100 disabled:opacity-50 dark:border-red-500/25 dark:bg-red-900/30 dark:text-red-400"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-1 text-xs font-medium text-danger hover:bg-danger-subtle disabled:opacity-50 max-sm:min-h-11"
 					>
-						<IconTrash class="size-3" />
+						<LucideTrash2 class="size-3" />
 						{m["mcp.connectors.remove"]()}
 					</button>
 				{/if}
@@ -821,7 +811,7 @@
 			<ConnectorTools {connector} list />
 
 			{#if connector.auth === "user-key" && connector.keyRefused && keyFor !== connector.id}
-				<p class="mt-2 text-xs text-red-700 dark:text-red-300">
+				<p class="mt-2 text-xs text-danger">
 					{m["mcp.connectors.key_refused_hint"]()}
 				</p>
 			{/if}
@@ -829,19 +819,18 @@
 			{#if keyFor === connector.id}
 				<form
 					data-testid="key-form"
-					class="mt-3 space-y-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700"
+					class="mt-3 space-y-2 rounded-lg border border-line p-2"
 					onsubmit={(event) => saveKey(event, connector)}
 				>
 					{#if connector.keyHelpText}
-						<p class="text-xs text-gray-700 dark:text-gray-300">{connector.keyHelpText}</p>
+						<p class="text-xs text-ink-muted">{connector.keyHelpText}</p>
 					{/if}
 					{#if connector.keyHelpUrl}
 						<a
 							href={connector.keyHelpUrl}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="text-xs text-blue-600 underline dark:text-blue-400"
-							>{m["mcp.connectors.key_help_link"]()}</a
+							class="text-xs text-accent underline">{m["mcp.connectors.key_help_link"]()}</a
 						>
 					{/if}
 					<input
@@ -849,12 +838,12 @@
 						autocomplete="off"
 						aria-label={m["mcp.connectors.key_label"]()}
 						placeholder={m["mcp.connectors.key_label"]()}
-						class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+						class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 						bind:value={keyValue}
 						required
 						disabled={busy}
 					/>
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["mcp.connectors.key_privacy"]()}
 					</p>
 					<div class="flex justify-end gap-2">
@@ -865,14 +854,14 @@
 								keyFor = null;
 							}}
 							disabled={busy}
-							class="btn rounded-lg border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+							class="btn rounded-lg border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-muted hover:bg-hover"
 						>
 							{m["mcp.connectors.cancel"]()}
 						</button>
 						<button
 							type="submit"
 							disabled={busy || !keyValue.trim()}
-							class="btn rounded-lg bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+							class="btn rounded-lg bg-accent-solid px-3 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50"
 						>
 							{busy ? m["mcp.connectors.saving"]() : m["mcp.connectors.save"]()}
 						</button>
@@ -882,13 +871,13 @@
 
 			{#if credentialsFor === connector.id}
 				<form
-					class="mt-3 space-y-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700"
+					class="mt-3 space-y-2 rounded-lg border border-line p-2"
 					onsubmit={(event) => saveCredentials(event, connector)}
 				>
 					<input
 						autocomplete="off"
 						placeholder={m["mcp.connectors.client_id"]()}
-						class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+						class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 						bind:value={rowClientId}
 						required
 						disabled={busy}
@@ -897,20 +886,20 @@
 						type="password"
 						autocomplete="off"
 						placeholder={m["mcp.connectors.client_secret_placeholder"]()}
-						class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+						class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 						bind:value={rowClientSecret}
 						disabled={busy}
 					/>
 					<ScopesField bind:value={rowScopes} disabled={busy} />
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["mcp.connectors.redirect_uri_row"]()}
-						<code class="rounded-sm bg-gray-100 px-1 py-0.5 dark:bg-gray-800">{redirectUri}</code>
+						<code class="rounded-sm bg-sunken px-1 py-0.5">{redirectUri}</code>
 					</p>
 					<div class="flex justify-end">
 						<button
 							type="submit"
 							disabled={busy || !rowClientId.trim()}
-							class="btn rounded-lg bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+							class="btn rounded-lg bg-accent-solid px-3 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50"
 						>
 							{m["mcp.connectors.save"]()}
 						</button>
@@ -919,36 +908,27 @@
 			{/if}
 
 			{#if editing?.id === connector.id}
-				<form
-					class="mt-3 space-y-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700"
-					onsubmit={saveEdit}
-				>
+				<form class="mt-3 space-y-2 rounded-lg border border-line p-2" onsubmit={saveEdit}>
 					<label class="flex flex-col gap-1">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-							>{m["mcp.connectors.name"]()}</span
-						>
+						<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.name"]()}</span>
 						<input
-							class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 							bind:value={editName}
 							required
 							disabled={busy}
 							aria-invalid={nameError ? "true" : undefined}
 						/>
 						{#if nameError}
-							<span
-								class="text-xs text-red-600 dark:text-red-400"
-								role="alert"
-								data-testid="name-error">{nameError}</span
+							<span class="text-xs text-danger" role="alert" data-testid="name-error"
+								>{nameError}</span
 							>
 						{/if}
 					</label>
 					<label class="flex flex-col gap-1">
-						<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-							>{m["mcp.connectors.url"]()}</span
-						>
+						<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.url"]()}</span>
 						<input
 							type="url"
-							class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+							class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 							bind:value={editUrl}
 							required
 							disabled={busy}
@@ -959,11 +939,11 @@
 						     its row tells the person to add a token here. -->
 					{#if connector.auth === "token" || connector.auth === "none"}
 						<label class="flex flex-col gap-1">
-							<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
+							<span class="text-xs font-medium text-ink-muted"
 								>{connector.auth === "token"
 									? m["mcp.connectors.new_access_key"]()
 									: m["mcp.connectors.token"]()}
-								<span class="font-normal text-gray-500"
+								<span class="font-normal text-ink-faint"
 									>{connector.auth === "token"
 										? m["mcp.connectors.leave_blank"]()
 										: m["mcp.connectors.if_access_key"]()}</span
@@ -972,24 +952,22 @@
 							<input
 								type="password"
 								autocomplete="off"
-								class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+								class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 								bind:value={editToken}
 								disabled={busy}
 							/>
 						</label>
 						<label class="flex flex-col gap-1">
-							<span class="text-xs font-medium text-gray-700 dark:text-gray-300"
-								>{m["mcp.connectors.header"]()}</span
-							>
+							<span class="text-xs font-medium text-ink-muted">{m["mcp.connectors.header"]()}</span>
 							<input
 								placeholder={"Authorization"}
-								class="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900"
+								class="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-xs focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden"
 								bind:value={editTokenHeader}
 								disabled={busy || !editToken.trim()}
 							/>
 						</label>
 						{#if connector.auth === "token"}
-							<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+							<label class="flex items-center gap-2 text-xs text-ink-muted">
 								<input
 									type="checkbox"
 									bind:checked={clearEditToken}
@@ -1002,7 +980,7 @@
 					{#if connector.auth === "oauth"}
 						<ScopesField bind:value={editScopes} disabled={busy} />
 					{/if}
-					<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+					<label class="flex items-center gap-2 text-xs text-ink-muted">
 						<input
 							type="checkbox"
 							name="apps-allowed"
@@ -1011,7 +989,7 @@
 						/>
 						{m["mcp.connectors.apps_allowed"]()}
 					</label>
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["mcp.connectors.address_change"]()}
 					</p>
 					<div class="flex justify-end gap-2">
@@ -1019,14 +997,14 @@
 							type="button"
 							onclick={cancelEdit}
 							disabled={busy}
-							class="btn rounded-lg border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+							class="btn rounded-lg border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-muted hover:bg-hover"
 						>
 							{m["mcp.connectors.cancel"]()}
 						</button>
 						<button
 							type="submit"
 							disabled={busy || !editName.trim() || !editUrl.trim()}
-							class="btn rounded-lg bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+							class="btn rounded-lg bg-accent-solid px-3 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50"
 						>
 							{busy ? m["mcp.connectors.saving"]() : m["mcp.connectors.save_changes"]()}
 						</button>
@@ -1057,12 +1035,12 @@
 			{#snippet pills()}
 				{#if local.state === "ready"}
 					<span data-testid="local-pill" class="{s.PILL} {s.PILL_TONES.good}">
-						<IconCheckmark class="size-3" />
+						<LucideCircleCheck class="size-3" />
 						{m["mcp.connectors.pill_on"]()}
 					</span>
 				{:else}
 					<span data-testid="local-pill" class="{s.PILL} {s.PILL_TONES.neutral}">
-						<IconWarning class="size-3" />
+						<LucideTriangleAlert class="size-3" />
 						{local.state === "offline"
 							? m["mcp.detail.state.offline"]()
 							: local.state === "needs-login"
@@ -1072,10 +1050,10 @@
 									: m["mcp.detail.state.invalid"]()}
 					</span>
 				{/if}
-				<span class="text-xs text-gray-600 dark:text-gray-400">{local.transport}</span>
+				<span class="text-xs text-ink-muted">{local.transport}</span>
 				{#if local.allowedTools}
 					<span
-						class="text-xs text-gray-500 dark:text-gray-500"
+						class="text-xs text-ink-faint"
 						title={m["mcp.connectors.allowed_only"]({ tools: local.allowedTools.join(", ") })}
 					>
 						{m["mcp.connectors.tools_allowed"]({ count: local.allowedTools.length })}
@@ -1093,11 +1071,9 @@
 			{/snippet}
 
 			{#if local.state === "needs-login" && local.transport === "http"}
-				<p
-					class="mb-2 rounded-sm bg-gray-50 px-2 py-1 text-xs wrap-break-word text-gray-700 dark:bg-gray-900/40 dark:text-gray-300"
-				>
+				<p class="mb-2 rounded-sm bg-sunken px-2 py-1 text-xs wrap-break-word text-ink-muted">
 					{m["mcp.connectors.needs_sign_in_local"]({ machine: local.machineName })}
-					<span class="text-gray-500 dark:text-gray-400">
+					<span class="text-ink-faint">
 						<Rich
 							parts={m["mcp.connectors.needs_sign_in_help"].parts({
 								command: `galopin connectors login ${local.server}`,
@@ -1108,7 +1084,7 @@
 				</p>
 			{:else if local.state !== "ready" && local.detail}
 				<p
-					class="mb-2 line-clamp-3 rounded-sm bg-gray-50 px-2 py-1 text-xs wrap-break-word text-gray-700 dark:bg-gray-900/40 dark:text-gray-300"
+					class="mb-2 line-clamp-3 rounded-sm bg-sunken px-2 py-1 text-xs wrap-break-word text-ink-muted"
 				>
 					{local.detail}
 				</p>
@@ -1120,9 +1096,9 @@
 						onclick={() => signInLocal(connector)}
 						disabled={busy}
 						title={m["mcp.connectors.sign_in_local_title"]({ machine: local.machineName })}
-						class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-[.29rem] text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+						class="flex min-h-8 items-center gap-1.5 rounded-lg bg-accent-solid px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 					>
-						<IconLogin class="size-3" />
+						<LucideLogIn class="size-3" />
 						{m["mcp.connectors.sign_in"]()}
 					</button>
 				</div>
@@ -1144,32 +1120,30 @@
 		<div>
 			<div class="flex items-start justify-between gap-3">
 				<div>
-					<h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">
+					<h3 class="text-sm font-medium text-ink-muted">
 						{m["mcp.connectors.yours"]({ count: own.length })}
 					</h3>
-					<p class="text-xs text-gray-600 dark:text-gray-400">
+					<p class="text-xs text-ink-muted">
 						{m["mcp.connectors.yours_hint"]()}
 					</p>
 				</div>
 				<button
 					type="button"
 					onclick={() => (adding = !adding)}
-					class="btn flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-blue-600"
+					class="btn flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-solid py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-accent-solid-hover"
 				>
-					<IconAddLarge class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["mcp.connectors.add_short"]()}
 				</button>
 			</div>
 
 			{#if outcome === "connected"}
-				<p
-					class="mt-3 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-800 dark:bg-green-900/20 dark:text-green-300"
-				>
+				<p class="mt-3 rounded-lg bg-ok-subtle px-3 py-2 text-xs text-ok">
 					{m["mcp.connectors.outcome_connected"]()}
 				</p>
 			{:else if outcome === "failed"}
 				<p
-					class="mt-3 rounded-lg border border-red-500/15 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/25 dark:bg-red-900/20 dark:text-red-300"
+					class="mt-3 rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-xs text-danger"
 				>
 					{outcomeMessage(outcomeDetail)}
 				</p>
@@ -1177,7 +1151,7 @@
 
 			{#if failure}
 				<p
-					class="mt-3 rounded-lg border border-red-500/15 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-900/20 dark:text-red-300"
+					class="mt-3 rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-sm text-danger"
 				>
 					{failure}
 				</p>
@@ -1187,29 +1161,27 @@
 				<p
 					role="alert"
 					data-testid="switch-error"
-					class="mt-3 rounded-lg border border-red-500/15 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/25 dark:bg-red-900/20 dark:text-red-300"
+					class="mt-3 rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-xs text-danger"
 				>
 					{switchError}
 				</p>
 			{/if}
 
 			{#if own.length === 0}
-				<div
-					class="mt-3 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 p-6 dark:border-gray-700"
-				>
-					<LucidePlug class="mb-3 size-10 text-gray-400" />
-					<p class="mb-1 text-sm font-medium text-gray-900 dark:text-gray-100">
+				<div class="mt-3 flex flex-col items-center justify-center rounded-lg bg-sunken p-6">
+					<LucidePlug class="mb-3 size-10 text-ink-faint" />
+					<p class="mb-1 text-sm font-medium text-ink">
 						{m["mcp.connectors.none_yet"]()}
 					</p>
-					<p class="mb-3 text-xs text-gray-600 dark:text-gray-400">
+					<p class="mb-3 text-xs text-ink-muted">
 						{m["mcp.connectors.none_hint"]()}
 					</p>
 					<button
 						type="button"
 						onclick={() => (adding = true)}
-						class="btn flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600"
+						class="btn flex items-center gap-1.5 rounded-lg bg-accent-solid px-4 py-2 text-sm font-medium text-white hover:bg-accent-solid-hover"
 					>
-						<IconAddLarge class="size-4" />
+						<LucidePlus class="size-4" />
 						{m["mcp.connectors.add_first"]()}
 					</button>
 				</div>
@@ -1230,10 +1202,10 @@
 			     dialog's delete on a connector regardless of who calls it), and a
 			     `.env` server is edited in `.env`. -->
 			<div data-testid="provided-section">
-				<h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">
+				<h3 class="text-sm font-medium text-ink-muted">
 					{m["mcp.connectors.built_in"]({ count: provided.length })}
 				</h3>
-				<p class="text-xs text-gray-600 dark:text-gray-400">
+				<p class="text-xs text-ink-muted">
 					{m["mcp.connectors.built_in_hint"]()}
 				</p>
 				<div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1249,7 +1221,7 @@
 		{/if}
 
 		{#if page.data.localConnectorsDenied}
-			<p class="text-xs text-gray-600 dark:text-gray-400" data-testid="local-denied-note">
+			<p class="text-xs text-ink-muted" data-testid="local-denied-note">
 				{page.data.localConnectorsDenied === "not_configured"
 					? m["mcp.connectors.local_denied_not_configured"]()
 					: m["mcp.connectors.local_denied_groups"]()}
@@ -1261,11 +1233,11 @@
 			     mcp.json, so nothing here is added or edited. Only the person's own are ever
 			     listed. -->
 			<div data-testid="local-section">
-				<h3 class="flex items-center gap-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
+				<h3 class="flex items-center gap-1.5 text-sm font-medium text-ink-muted">
 					<LucideLaptop class="size-4" />
 					{m["mcp.connectors.on_machines"]({ count: onMachines.length })}
 				</h3>
-				<p class="text-xs text-gray-600 dark:text-gray-400">
+				<p class="text-xs text-ink-muted">
 					<Rich parts={m["mcp.connectors.on_machines_hint"].parts()} tags={{ code }} />
 				</p>
 				<div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">

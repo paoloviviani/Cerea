@@ -35,10 +35,10 @@
 	import LucideArchive from "~icons/lucide/archive";
 	import InfiniteScroll from "$lib/components/InfiniteScroll.svelte";
 	import * as s from "$lib/components/overlay/styles";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconChat from "~icons/carbon/chat";
-	import IconClose from "~icons/carbon/close";
-	import IconSearch from "~icons/carbon/search";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideMessageSquare from "~icons/lucide/message-square";
+	import LucideX from "~icons/lucide/x";
+	import LucideSearch from "~icons/lucide/search";
 	import LucideFolderOpen from "~icons/lucide/folder-open";
 	import MoveMenu from "$lib/components/MoveMenu.svelte";
 	import MoveToProjectModal from "$lib/components/MoveToProjectModal.svelte";
@@ -334,7 +334,7 @@
 
 	<nav
 		aria-label={m["chat.list.tabs_label"]()}
-		class="flex flex-wrap gap-0.5 border-b border-gray-200 sm:gap-1 dark:border-gray-700"
+		class="flex flex-wrap gap-0.5 border-b border-line sm:gap-1"
 	>
 		{#each TABS as t (t.key)}
 			{@const active = tab === t.key}
@@ -342,11 +342,11 @@
 				href={t.key === "chats" ? `${base}/chats` : `${base}/chats?tab=${t.key}`}
 				aria-current={active ? "page" : undefined}
 				class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
-					? 'border-blue-600 text-blue-700 dark:text-blue-400'
-					: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
+					? 'border-accent text-accent'
+					: 'border-transparent text-ink-muted hover:text-ink'}"
 			>
 				{#if t.key === "chats"}
-					<IconChat class="size-3.5 sm:size-4" />
+					<LucideMessageSquare class="size-3.5 sm:size-4" />
 				{:else if t.key === "archived"}
 					<LucideArchive class="size-3.5 sm:size-4" />
 				{:else}
@@ -366,7 +366,7 @@
 			<div class="{s.STRIP} {rows.length > 0 ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 				<div class="flex items-center gap-3">
 					<div class={s.STRIP_TILE} class:grayscale={rows.length === 0}>
-						<IconChat class="size-5 text-accent" />
+						<LucideMessageSquare class="size-5 text-accent" />
 					</div>
 					<div>
 						<p class={s.STRIP_HEADLINE}>
@@ -392,7 +392,7 @@
 					</div>
 				</div>
 				<a href="{base}/" class={s.PRIMARY}>
-					<IconAddLarge class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["chat.list.new_chat"]()}
 				</a>
 			</div>
@@ -404,7 +404,7 @@
 				data-testid="chats-search-bar"
 			>
 				<div class="relative">
-					<IconSearch
+					<LucideSearch
 						class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint"
 					/>
 					<input
@@ -440,7 +440,7 @@
 							aria-label={m["chat.list.clear_search"]()}
 							class="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-faint hover:bg-sunken hover:text-ink"
 						>
-							<IconClose class="size-4" />
+							<LucideX class="size-4" />
 						</button>
 					{/if}
 				</div>
@@ -525,7 +525,7 @@
 				<!-- inside the delay: nothing yet, neither a skeleton nor the empty state -->
 			{:else if !failure}
 				<div class={s.EMPTY} data-testid={searching ? "chats-no-results" : "chats-empty"}>
-					<IconChat class={s.EMPTY_ICON} />
+					<LucideMessageSquare class={s.EMPTY_ICON} />
 					{#if searching}
 						<p class={s.EMPTY_TITLE}>{m["chat.list.no_match"]({ query: query.trim() })}</p>
 						<p class={s.EMPTY_DETAIL}>
@@ -541,7 +541,7 @@
 						<p class={s.EMPTY_TITLE}>{m["chat.list.empty"]()}</p>
 						<p class={s.EMPTY_DETAIL}>{m["chat.list.empty_detail"]()}</p>
 						<a href="{base}/" class={s.PRIMARY}>
-							<IconAddLarge class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["chat.list.start"]()}
 						</a>
 					{/if}

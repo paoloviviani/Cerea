@@ -16,7 +16,7 @@
 	import Modal from "$lib/components/Modal.svelte";
 	import { listLocalServerTools } from "$lib/localConnectorsApi";
 	import type { McpConnectorView } from "$lib/types/McpConnector";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 
 	interface Props {
 		connector: McpConnectorView;
@@ -93,18 +93,18 @@
 	});
 
 	const row = "grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 text-sm";
-	const term = "text-gray-500 dark:text-gray-400";
+	const term = "text-ink-faint";
 </script>
 
 <Modal sheet width="sm:w-[28rem]" labelledBy={titleId} {onclose}>
 	<div class="p-5 pb-6" data-testid="connector-detail">
 		<div class="mb-4 flex items-start justify-between gap-3">
 			<div class="min-w-0">
-				<h2 id={titleId} class="text-lg font-semibold break-words text-gray-900 dark:text-gray-100">
+				<h2 id={titleId} class="text-lg font-semibold break-words text-ink">
 					{title}
 				</h2>
 				{#if local}
-					<p class="text-sm text-gray-500 dark:text-gray-400">
+					<p class="text-sm text-ink-faint">
 						{m["mcp.detail.on_machine"]({ machine: local.machineName })}
 					</p>
 				{/if}
@@ -113,75 +113,69 @@
 				type="button"
 				aria-label={m["app.close"]()}
 				onclick={onclose}
-				class="-m-1 shrink-0 rounded-lg p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+				class="-m-1 shrink-0 rounded-lg p-1 text-ink-faint hover:bg-hover"
 			>
-				<CarbonClose class="size-5" />
+				<LucideX class="size-5" />
 			</button>
 		</div>
 
 		{#if description}
-			<p class="mb-4 text-sm break-words text-gray-700 dark:text-gray-300">{description}</p>
+			<p class="mb-4 text-sm break-words text-ink-muted">{description}</p>
 		{/if}
 
 		<dl class="flex flex-col gap-2">
 			<div class={row}>
 				<dt class={term}>{m["mcp.detail.status"]()}</dt>
-				<dd class="break-words text-gray-900 dark:text-gray-100">
-					{stateLabel}{#if stateDetail}<span class="block text-gray-600 dark:text-gray-400"
-							>{stateDetail}</span
-						>{/if}
+				<dd class="break-words text-ink">
+					{stateLabel}{#if stateDetail}<span class="block text-ink-muted">{stateDetail}</span>{/if}
 				</dd>
 			</div>
 			<div class={row}>
 				<dt class={term}>{m["mcp.detail.connection_type"]()}</dt>
-				<dd class="text-gray-900 dark:text-gray-100">{transport}</dd>
+				<dd class="text-ink">{transport}</dd>
 			</div>
 			{#if !local}
 				<div class={row}>
 					<dt class={term}>{m["mcp.detail.address"]()}</dt>
-					<dd class="break-all text-gray-900 dark:text-gray-100">{connector.url}</dd>
+					<dd class="break-all text-ink">{connector.url}</dd>
 				</div>
 			{/if}
 			{#if local?.allowedTools}
 				<div class={row}>
 					<dt class={term}>{m["mcp.detail.allowed_tools"]()}</dt>
-					<dd class="break-words text-gray-900 dark:text-gray-100">
+					<dd class="break-words text-ink">
 						{local.allowedTools.join(", ")}
 					</dd>
 				</div>
 			{/if}
 		</dl>
 
-		<h3 class="mt-5 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+		<h3 class="mt-5 mb-2 text-sm font-medium text-ink-muted">
 			{m["mcp.detail.tools"]()}
 		</h3>
 		{#if listing.kind === "loading"}
-			<p class="text-sm text-gray-600 dark:text-gray-400">{m["mcp.detail.loading_tools"]()}</p>
+			<p class="text-sm text-ink-muted">{m["mcp.detail.loading_tools"]()}</p>
 		{:else if listing.kind === "error"}
-			<p
-				class="rounded-sm bg-red-50 px-2 py-1 text-sm break-words text-red-800 dark:bg-red-900/20 dark:text-red-200"
-			>
+			<p class="rounded-sm bg-danger-subtle px-2 py-1 text-sm break-words text-danger">
 				{m["mcp.detail.tools_error"]({ reason: listing.reason })}
 			</p>
 		{:else if listing.kind === "tools"}
 			{#if listing.tools.length === 0}
-				<p class="text-sm text-gray-600 dark:text-gray-400">{m["mcp.detail.no_tools"]()}</p>
+				<p class="text-sm text-ink-muted">{m["mcp.detail.no_tools"]()}</p>
 			{:else}
 				<ul class="flex flex-col gap-1.5" aria-label={m["mcp.detail.tools"]()}>
 					{#each listing.tools as tool (tool.name)}
 						<li class="text-sm break-words">
-							<span class="font-mono text-gray-900 dark:text-gray-100">{tool.name}</span>
+							<span class="font-mono text-ink">{tool.name}</span>
 							{#if tool.description}
-								<span class="line-clamp-2 block text-xs text-gray-500 dark:text-gray-400"
-									>{tool.description}</span
-								>
+								<span class="line-clamp-2 block text-xs text-ink-faint">{tool.description}</span>
 							{/if}
 						</li>
 					{/each}
 				</ul>
 			{/if}
 		{:else}
-			<p class="text-sm text-gray-600 dark:text-gray-400">
+			<p class="text-sm text-ink-muted">
 				{local ? m["mcp.detail.tools_when_on"]() : m["mcp.detail.not_checked"]()}
 			</p>
 		{/if}

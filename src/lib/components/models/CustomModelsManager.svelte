@@ -32,11 +32,11 @@
 		type CustomModelView,
 	} from "$lib/types/CustomModel";
 	import LucideSparkles from "~icons/lucide/sparkles";
-	import IconCheckmark from "~icons/carbon/checkmark-filled";
-	import CarbonAdd from "~icons/carbon/add";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
 
 	interface ModelOption {
 		id: string;
@@ -229,7 +229,7 @@
 					</div>
 				</div>
 				<button type="button" class={s.PRIMARY} onclick={() => begin(null)}>
-					<CarbonAdd class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["models.custom.new"]()}
 				</button>
 			</div>
@@ -265,7 +265,7 @@
 						<div class="flex shrink-0 items-center gap-2">
 							{#if globalSaved && !globalDirty}
 								<span class="{s.PILL} {s.PILL_TONES.good}">
-									<IconCheckmark class="size-3" />
+									<LucideCircleCheck class="size-3" />
 									{m["models.custom.global.saved"]()}
 								</span>
 							{/if}
@@ -286,7 +286,7 @@
 								{m["models.custom.empty.detail"]()}
 							</p>
 							<button type="button" class={s.PRIMARY} onclick={() => begin(null)}>
-								<CarbonAdd class="size-4" />
+								<LucidePlus class="size-4" />
 								{m["models.custom.new"]()}
 							</button>
 						</div>
@@ -301,7 +301,7 @@
 											<div class="mb-0.5 flex items-center gap-2">
 												<h4 class={s.CARD_TITLE}>{model.name}</h4>
 												{#if isDefault}
-													<IconCheckmark class="size-4 shrink-0 text-accent" />
+													<LucideCircleCheck class="size-4 shrink-0 text-accent" />
 												{/if}
 											</div>
 											<p class={s.CARD_SUBTITLE}>
@@ -333,7 +333,7 @@
 													disabled={busy}
 													onclick={() => remove(model)}
 												>
-													<CarbonTrashCan class="size-3" />
+													<LucideTrash2 class="size-3" />
 													{m["models.custom.card.delete"]()}
 												</button>
 												<button
@@ -348,7 +348,7 @@
 											<div class="flex flex-wrap gap-1">
 												{#if isDefault}
 													<span class="{s.CARD_ACTION} cursor-default opacity-60">
-														<IconCheckmark class="size-3" />
+														<LucideCircleCheck class="size-3" />
 														{m["models.custom.card.is_default"]()}
 													</span>
 												{:else}
@@ -358,12 +358,12 @@
 														disabled={!available}
 														onclick={() => setDefault(model)}
 													>
-														<IconCheckmark class="size-3" />
+														<LucideCircleCheck class="size-3" />
 														{m["models.custom.card.set_default"]()}
 													</button>
 												{/if}
 												<button type="button" class={s.CARD_ACTION} onclick={() => begin(model)}>
-													<CarbonEdit class="size-3" />
+													<LucidePencil class="size-3" />
 													{m["models.custom.card.edit"]()}
 												</button>
 												<button
@@ -371,7 +371,7 @@
 													class={s.CARD_DESTRUCTIVE}
 													onclick={() => (confirmingId = model.id)}
 												>
-													<CarbonTrashCan class="size-3" />
+													<LucideTrash2 class="size-3" />
 													{m["models.custom.card.delete"]()}
 												</button>
 											</div>
@@ -401,7 +401,7 @@
 			<div class={s.STACK}>
 				<div class="flex">
 					<button type="button" class={s.SECONDARY} onclick={backToList}>
-						<IconArrowLeft class="size-4" />
+						<LucideArrowLeft class="size-4" />
 						{m["models.custom.form.all"]()}
 					</button>
 				</div>

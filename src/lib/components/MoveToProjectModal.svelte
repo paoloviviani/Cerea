@@ -14,9 +14,9 @@
 	import Modal from "$lib/components/Modal.svelte";
 	import { useMoveConversation, type MovableChat } from "$lib/utils/useMoveConversation";
 	import type { ProjectView } from "$lib/types/Project";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonSearch from "~icons/carbon/search";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
+	import LucideSearch from "~icons/lucide/search";
 	import LucideFolder from "~icons/lucide/folder";
 	import LucideFolderMinus from "~icons/lucide/folder-minus";
 
@@ -68,35 +68,32 @@
 	}
 
 	const ROW =
-		"flex h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-gray-700 select-none hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline-hidden disabled:opacity-60 dark:text-gray-200 dark:hover:bg-white/10 dark:focus-visible:bg-white/10";
+		"flex h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-ink-muted select-none hover:bg-hover focus-visible:bg-sunken focus-visible:outline-hidden disabled:opacity-60 dark:hover:bg-white/10 dark:focus-visible:bg-white/10";
 </script>
 
 <Modal {onclose} sheet labelledBy="move-to-project-title" width="w-[90dvw] md:w-[420px]">
 	<div class="flex w-full flex-col gap-4 p-5">
 		<div class="flex items-start justify-between gap-3">
 			<div class="min-w-0">
-				<h2
-					id="move-to-project-title"
-					class="text-lg font-semibold text-gray-800 dark:text-gray-200"
-				>
+				<h2 id="move-to-project-title" class="text-lg font-semibold text-ink">
 					{m["app.move_to_project.title"]()}
 				</h2>
-				<p class="truncate text-sm text-gray-500 dark:text-gray-400">{chat.title}</p>
+				<p class="truncate text-sm text-ink-faint">{chat.title}</p>
 			</div>
 			<button
 				type="button"
-				class="flex size-6 shrink-0 items-center justify-center text-gray-700 hover:text-gray-500 dark:text-gray-300 dark:hover:text-gray-400"
+				class="flex size-6 shrink-0 items-center justify-center text-ink-muted hover:text-ink-faint"
 				onclick={onclose}
 				aria-label={m["app.close"]()}
 			>
-				<CarbonClose class="size-5" />
+				<LucideX class="size-5" />
 			</button>
 		</div>
 
 		{#if projects && projects.length >= SEARCH_FROM}
 			<div class="relative">
-				<CarbonSearch
-					class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400"
+				<LucideSearch
+					class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint"
 				/>
 				<input
 					type="search"
@@ -104,7 +101,7 @@
 					placeholder={m["app.move_to_project.search"]()}
 					aria-label={m["app.move_to_project.search"]()}
 					autocomplete="off"
-					class="h-10 w-full rounded-lg border border-gray-200 bg-white pr-3 pl-9 text-sm text-gray-800 focus:border-gray-400 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+					class="h-10 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm text-ink focus:border-line-strong focus:outline-hidden"
 				/>
 			</div>
 		{/if}
@@ -115,11 +112,11 @@
 			aria-label={m["app.move_to_project.projects"]()}
 		>
 			{#if failed}
-				<p class="px-2 py-3 text-sm text-red-600 dark:text-red-400">
+				<p class="px-2 py-3 text-sm text-danger">
 					{m["app.move_to_project.load_failed"]()}
 				</p>
 			{:else if projects === null}
-				<p class="px-2 py-3 text-sm text-gray-500 dark:text-gray-400">
+				<p class="px-2 py-3 text-sm text-ink-faint">
 					{m["app.move_to_project.loading"]()}
 				</p>
 			{:else}
@@ -141,14 +138,14 @@
 						<LucideFolder class="size-4 shrink-0 opacity-80" />
 						<span class="min-w-0 flex-1 truncate">{project.name}</span>
 						{#if here}
-							<span class="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-								<CarbonCheckmark class="size-3.5" />
+							<span class="flex items-center gap-1 text-xs text-ink-faint">
+								<LucideCheck class="size-3.5" />
 								{m["app.move_to_project.current"]()}
 							</span>
 						{/if}
 					</button>
 				{:else}
-					<p class="px-2 py-3 text-sm text-gray-500 dark:text-gray-400">
+					<p class="px-2 py-3 text-sm text-ink-faint">
 						{projects.length === 0
 							? m["app.move_to_project.no_projects"]()
 							: m["app.move_to_project.no_match"]()}

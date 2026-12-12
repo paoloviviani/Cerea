@@ -50,10 +50,10 @@
 
 {#if status?.required}
 	<div class="mt-6 flex flex-col gap-1.5" data-testid="schedule-access">
-		<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+		<h2 class="text-sm font-medium text-ink">
 			{m["settings.schedule_access.title"]()}
 		</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			{status.active
 				? m["settings.schedule_access.granted"]({ count: status.chatSchedules })
 				: status.granted
@@ -63,24 +63,24 @@
 		{#if status.active}
 			<button
 				type="button"
-				class="self-start rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+				class="min-h-9 self-start rounded-lg border border-line px-3 py-1.5 text-sm text-ink-muted hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 				disabled={busy}
 				onclick={stop}
 				data-testid="schedule-access-stop"
 			>
 				{m["settings.schedule_access.stop"]()}
 			</button>
-			<p class="text-xs text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				{m["settings.schedule_access.stop_hint"]()}
 			</p>
 		{/if}
 		{#if stoppedNote !== null && !status.active}
-			<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="schedule-access-stopped">
+			<p class="text-xs text-ink-faint" data-testid="schedule-access-stopped">
 				{m["settings.schedule_access.stopped"]({ count: stoppedNote })}
 			</p>
 		{/if}
 		{#if failure}
-			<p class="text-xs text-red-600 dark:text-red-400" role="alert">{failure}</p>
+			<p class="text-xs text-danger" role="alert">{failure}</p>
 		{/if}
 	</div>
 {/if}

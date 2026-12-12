@@ -24,12 +24,12 @@
 	import { projectsTreeCache } from "$lib/stores/projectsTreeCache.svelte";
 	import { filterPalette, type PaletteItem, type PaletteKind } from "$lib/utils/commandPalette";
 	import type { ConvSidebar } from "$lib/types/ConvSidebar";
-	import CarbonSearch from "~icons/carbon/search";
-	import CarbonChat from "~icons/carbon/chat";
-	import CarbonFolder from "~icons/carbon/folder";
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonTime from "~icons/carbon/time";
-	import CarbonDocument from "~icons/carbon/document";
+	import LucideSearch from "~icons/lucide/search";
+	import LucideMessageSquare from "~icons/lucide/message-square";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideCode from "~icons/lucide/code";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideFileText from "~icons/lucide/file-text";
 
 	interface Props {
 		conversations: ConvSidebar[];
@@ -274,11 +274,11 @@
 	});
 
 	const ICONS = {
-		page: CarbonDocument,
-		chat: CarbonChat,
-		project: CarbonFolder,
-		agent: CarbonCode,
-		schedule: CarbonTime,
+		page: LucideFileText,
+		chat: LucideMessageSquare,
+		project: LucideFolder,
+		agent: LucideCode,
+		schedule: LucideClock,
 	} as const;
 </script>
 
@@ -286,8 +286,8 @@
 	<Modal width="max-w-xl" labelledBy="palette-title" onclose={() => (open = false)} disableFly>
 		<div class="flex flex-col" data-testid="command-palette">
 			<h2 id="palette-title" class="sr-only">{m["palette.title"]()}</h2>
-			<div class="flex items-center gap-2 border-b border-gray-200 px-3 dark:border-gray-700">
-				<CarbonSearch class="size-4 shrink-0 text-gray-400" />
+			<div class="flex items-center gap-2 border-b border-line px-3">
+				<LucideSearch class="size-4 shrink-0 text-ink-faint" />
 				<input
 					bind:this={input}
 					bind:value={query}
@@ -300,7 +300,7 @@
 					autocomplete="off"
 					spellcheck="false"
 					placeholder={m["palette.placeholder"]()}
-					class="h-12 w-full bg-transparent text-base outline-hidden placeholder:text-gray-400"
+					class="h-12 w-full bg-transparent text-base outline-hidden placeholder:text-ink-faint"
 					style="font-size: 16px"
 					data-testid="palette-input"
 				/>
@@ -314,9 +314,7 @@
 				{#each results as item, index (item.key)}
 					{@const Icon = ICONS[item.kind]}
 					{#if index === 0 || results[index - 1].kind !== item.kind}
-						<p
-							class="px-2 pt-2 pb-1 text-xs font-semibold text-gray-400 first:pt-0.5 dark:text-gray-500"
-						>
+						<p class="px-2 pt-2 pb-1 text-xs font-semibold text-ink-faint first:pt-0.5">
 							{KIND_LABEL[item.kind]()}
 						</p>
 					{/if}
@@ -329,21 +327,20 @@
 						data-kind={item.kind}
 						class="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm {index ===
 						active
-							? 'bg-gray-100 dark:bg-gray-700'
+							? 'bg-sunken'
 							: ''}"
 						onmousemove={() => (active = index)}
 						onclick={() => choose(item)}
 					>
-						<Icon class="size-4 shrink-0 text-gray-400" />
+						<Icon class="size-4 shrink-0 text-ink-faint" />
 						<span class="min-w-0 flex-1 truncate">{item.label}</span>
 						{#if item.detail}
-							<span class="max-w-[40%] shrink-0 truncate text-xs text-gray-400 dark:text-gray-500"
-								>{item.detail}</span
+							<span class="max-w-[40%] shrink-0 truncate text-xs text-ink-faint">{item.detail}</span
 							>
 						{/if}
 					</button>
 				{:else}
-					<p class="px-2 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+					<p class="px-2 py-6 text-center text-sm text-ink-faint">
 						{m["palette.empty"]()}
 					</p>
 				{/each}

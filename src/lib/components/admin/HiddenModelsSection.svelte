@@ -90,17 +90,15 @@
 
 <section
 	id="hidden-models"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
+	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5"
 >
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.hidden_models.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.hidden_models.description"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.hidden_models.description"]()}</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -113,16 +111,16 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if rows.length === 0}
-			<p class="text-sm text-gray-500">{m["admin.hidden_models.empty"]()}</p>
+			<p class="text-sm text-ink-faint">{m["admin.hidden_models.empty"]()}</p>
 		{:else}
-			<ul class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800">
+			<ul class="flex flex-col divide-y divide-line-quiet">
 				{#each rows as row (row.id)}
 					{@const locked = row.is_default || row.env_unlisted}
 					<li class="flex items-center justify-between gap-3 py-2">
 						<label class="flex flex-1 items-center justify-between gap-3 text-sm">
 							<span class="flex flex-col">
 								<span class="font-medium">{row.name}</span>
-								<span class="text-xs text-gray-500 dark:text-gray-400">
+								<span class="text-xs text-ink-faint">
 									{row.id}{row.reasoning
 										? ` · ${m["admin.titles.reasoning"]()}`
 										: ""}{row.is_default
@@ -145,17 +143,17 @@
 				{/each}
 			</ul>
 		{/if}
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.hidden_models.hint"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.hidden_models.hint"]()}</p>
 		{#if !configurable}
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.hidden_models.env_only"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.hidden_models.env_only"]()}</p>
 		{/if}
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={busy || !dirty || !configurable}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="save-hidden-models"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

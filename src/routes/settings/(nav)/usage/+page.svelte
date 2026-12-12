@@ -10,6 +10,7 @@
 	Application tab's own billing-org fetch below).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -23,7 +24,7 @@
 	import type { UsageReport, UsageSection } from "$lib/types/UsageReport";
 	import { summariseQuota, type QuotaSummary } from "$lib/utils/quotaSummary";
 	import { formatCurrency, formatNumber } from "$lib/i18n/format";
-	import CarbonArrowUpRight from "~icons/carbon/arrow-up-right";
+	import LucideArrowUpRight from "~icons/lucide/arrow-up-right";
 
 	const client = useAPIClient();
 	const settings = useSettingsStore();
@@ -112,7 +113,7 @@
 		itself is already absent from `settings/+layout.svelte`'s `sections`.
 	-->
 	<div
-		class="rounded-xl border border-gray-200 bg-white px-3 py-6 text-center text-sm text-gray-500 shadow-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+		class="rounded-lg border border-line bg-surface px-3 py-6 text-center text-sm text-ink-faint"
 	>
 		{m["settings.usage.unavailable"]()}
 	</div>
@@ -125,32 +126,25 @@
 		{:else if loading}
 			<!-- inside the delay: nothing yet -->
 		{:else if loadError}
-			<div
-				class="rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm text-gray-500 shadow-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-			>
+			<div class="rounded-lg border border-line bg-surface px-3 py-3 text-sm text-ink-faint">
 				{loadError}
 			</div>
 		{:else if sections.length === 0}
-			<p class="text-sm text-gray-500 dark:text-gray-400">{m["settings.usage.none"]()}</p>
+			<p class="text-sm text-ink-faint">{m["settings.usage.none"]()}</p>
 		{:else}
 			{#if summary}
-				<div
-					data-testid="usage-summary"
-					class="rounded-xl border border-gray-200 bg-white px-3 py-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-				>
-					<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+				<div data-testid="usage-summary" class="rounded-lg border border-line bg-surface px-3 py-3">
+					<h2 class="text-sm font-medium text-ink">
 						{m["settings.usage.summary_title"]()}
 					</h2>
 					{#if summary.kind === "limit"}
-						<p class="mt-1 text-lg font-semibold text-gray-900 dark:text-gray-100">
+						<p class="mt-1 text-lg font-semibold text-ink">
 							{m["settings.usage.summary_of"]({
 								used: money(summary.used, summary.entry.unit),
 								limit: money(summary.limit, summary.entry.unit),
 							})}
 							{#if summary.entry.period}
-								<span class="text-[13px] font-normal text-gray-500 dark:text-gray-400"
-									>{summary.entry.period}</span
-								>
+								<span class="text-sm font-normal text-ink-faint">{summary.entry.period}</span>
 							{/if}
 						</p>
 						<div
@@ -159,30 +153,28 @@
 							aria-valuemin={0}
 							aria-valuemax={summary.limit}
 							aria-valuenow={summary.used}
-							class="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700"
+							class="mt-2 h-2 w-full overflow-hidden rounded-full bg-sunken"
 						>
 							<div
 								class="h-full rounded-full {summary.percent >= 100
-									? 'bg-red-500'
+									? 'bg-danger'
 									: summary.near
-										? 'bg-amber-500'
-										: 'bg-blue-600'}"
+										? 'bg-warn'
+										: 'bg-accent-solid'}"
 								style="width: {summary.percent}%"
 							></div>
 						</div>
 					{:else}
-						<p class="mt-1 text-lg font-semibold text-gray-900 dark:text-gray-100">
+						<p class="mt-1 text-lg font-semibold text-ink">
 							{m["nav.user_menu.quota_spent"]({ used: money(summary.used, summary.entry.unit) })}
 						</p>
 					{/if}
 				</div>
 			{/if}
 			{#each sections as section (section.title)}
-				<div
-					class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-				>
+				<div class="rounded-lg border border-line bg-surface px-3">
 					<div class="flex items-center justify-between py-3">
-						<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<h2 class="text-sm font-medium text-ink">
 							{section.title}
 						</h2>
 						{#if section.link}
@@ -190,21 +182,21 @@
 								href={section.link.href}
 								target="_blank"
 								rel="noreferrer"
-								class="flex items-center gap-1 text-[12px] text-blue-600 hover:underline dark:text-blue-400"
+								class="flex items-center gap-1 text-xs text-accent hover:underline"
 							>
 								{section.link.label}
-								<CarbonArrowUpRight class="text-xs" />
+								<LucideArrowUpRight class="text-xs" />
 							</a>
 						{/if}
 					</div>
 					{#if section.error}
-						<p class="pb-3 text-[12px] text-amber-600 dark:text-amber-400">{section.error}</p>
+						<p class="pb-3 text-xs text-warn">{section.error}</p>
 					{:else if section.entries.length === 0}
-						<p class="pb-3 text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="pb-3 text-xs text-ink-faint">
 							{m["settings.usage.nothing"]()}
 						</p>
 					{:else}
-						<div class="divide-y divide-gray-200 dark:divide-gray-700">
+						<div class="divide-y divide-line">
 							{#each section.entries as entry (entry.label)}
 								<UsageBar {entry} />
 							{/each}
@@ -218,24 +210,22 @@
 		     one billable group, so a deployment that does not answer shows
 		     nothing rather than an empty control. -->
 		{#if page.data.user && billingOrgs.length > 0}
-			<div
-				class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-			>
-				<div class="flex items-start justify-between py-3">
+			<div class="rounded-lg border border-line bg-surface px-3">
+				<div class="flex items-start justify-between gap-3 py-3 max-sm:flex-col">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.usage.billing_group.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.usage.billing_group.description"]()}
 						</p>
 					</div>
 					<div class="flex items-center">
 						{#if billingOrgsError}
-							<span class="text-xs text-red-500">{billingOrgsError}</span>
+							<span class="text-xs text-danger">{billingOrgsError}</span>
 						{:else}
 							<select
-								class="rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+								class={SELECT_NATIVE}
 								value={getBillingOrganization()}
 								onchange={(e) => chooseBillingOrganization(e.currentTarget.value)}
 							>

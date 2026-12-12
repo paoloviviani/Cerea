@@ -143,7 +143,7 @@ describe("ModelPicker", () => {
 		expect(rowNamed("Soot")).not.toBeNull();
 	});
 
-	it("shows the dashed empty state for a miss, and clearing restores the list", async () => {
+	it("shows the quiet empty state for a miss, and clearing restores the list", async () => {
 		const onclose = vi.fn();
 		setPage({});
 		mount(onclose);
@@ -152,9 +152,10 @@ describe("ModelPicker", () => {
 
 		await type("zzz");
 		await vi.waitFor(() =>
-			expect(document.body.querySelector('[class*="border-dashed"]')).not.toBeNull()
+			expect(document.body.textContent).toContain("No model matches that search.")
 		);
-		expect(document.body.textContent).toContain("No model matches that search.");
+		// The empty state is a quiet sunken block, never a dashed box.
+		expect(document.body.querySelector('[class*="border-dashed"]')).toBeNull();
 		expect(rowNamed("Llama 4 Maverick")).toBeNull();
 
 		const clear = [...document.body.querySelectorAll("button")].find((button) =>

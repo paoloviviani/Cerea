@@ -20,6 +20,7 @@
 	*this* deployment.
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { onMount } from "svelte";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
@@ -259,14 +260,12 @@
 <!-- No title of its own and no inset of its own: the tab strip above already says
      "Knowledge", and the other admin tabs start straight at their first card. -->
 <div class="flex flex-col gap-6">
-	<p class="text-sm text-gray-500 dark:text-gray-400">
+	<p class="text-sm text-ink-faint">
 		{m["admin.knowledge.description"]()}
 	</p>
 
 	{#if loadError}
-		<div
-			class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<div class="rounded-lg border border-danger/25 bg-danger-subtle p-4 text-sm text-danger">
 			{loadError}
 		</div>
 	{:else if sk.visible}
@@ -277,20 +276,15 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if status.detail}
-			<div
-				class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<div class="rounded-lg border border-warn/20 bg-warn-subtle p-4 text-sm text-warn">
 				{status.detail}
 			</div>
 		{/if}
 
-		<form
-			class="flex flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
-			onsubmit={save}
-		>
+		<form class="flex flex-col gap-5 rounded-lg border border-line p-5" onsubmit={save}>
 			<div class="flex flex-col gap-1">
 				<h2 class="font-medium">{m["admin.knowledge.pipeline.title"]()}</h2>
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{#if Math.round(status.propagation_seconds) <= 0}
 						{status.source === "console"
 							? m["admin.knowledge.pipeline.decided_here_now"]()
@@ -310,7 +304,7 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.knowledge.embedding.label"]()}</span>
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={embedding}
 					disabled={status.available_embedding_models.length === 0}
 				>
@@ -318,7 +312,7 @@
 						<option value={name}>{name}</option>
 					{/each}
 				</select>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{#if status.available_embedding_models.length === 0}
 						{m["admin.knowledge.embedding.none"]()}
 					{:else}
@@ -334,29 +328,25 @@
 						<input
 							type="text"
 							data-testid="query-prefix"
-							class="rounded-lg border border-gray-300 bg-white p-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={queryPrefix}
 							autocomplete="off"
 						/>
-						{#if queryProblem}<span class="text-xs text-red-700 dark:text-red-300"
-								>{queryProblem}</span
-							>{/if}
+						{#if queryProblem}<span class="text-xs text-danger">{queryProblem}</span>{/if}
 					</label>
 					<label class="flex flex-col gap-1">
 						<span class="text-xs font-medium">{m["admin.knowledge.prefix.passage"]()}</span>
 						<input
 							type="text"
 							data-testid="passage-prefix"
-							class="rounded-lg border border-gray-300 bg-white p-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={passagePrefix}
 							autocomplete="off"
 						/>
-						{#if passageProblem}<span class="text-xs text-red-700 dark:text-red-300"
-								>{passageProblem}</span
-							>{/if}
+						{#if passageProblem}<span class="text-xs text-danger">{passageProblem}</span>{/if}
 					</label>
 				</div>
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{m["admin.knowledge.prefix.help"]()}
 					<button
 						type="button"
@@ -371,15 +361,13 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.knowledge.extractor.label"]()}</span>
 				{#if status.extractor_source === "env"}
-					<div
-						class="rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
-					>
+					<div class="rounded-lg border border-line bg-sunken p-2 text-sm text-ink-muted">
 						{status.extractor_model} —
 						<span class="text-xs">{m["admin.knowledge.extractor.from_env"]()}</span>
 					</div>
 				{:else}
 					<select
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class={SELECT_NATIVE}
 						bind:value={extractor}
 						disabled={status.available_extractor_models.length === 0}
 					>
@@ -392,7 +380,7 @@
 						{/each}
 					</select>
 				{/if}
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{#if status.available_extractor_models.length === 0}
 						{m["admin.knowledge.extractor.none"]()}
 					{:else if status.extractor_source === "env"}
@@ -413,7 +401,7 @@
 						type="number"
 						min="80"
 						max="20000"
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						bind:value={chunkChars}
 					/>
 				</label>
@@ -423,27 +411,27 @@
 						type="number"
 						min="0"
 						max="5000"
-						class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						bind:value={chunkOverlap}
 					/>
 				</label>
 			</div>
-			<p class="-mt-3 text-xs text-gray-500 dark:text-gray-400">
+			<p class="-mt-3 text-xs text-ink-faint">
 				{m["admin.knowledge.chunk.hint"]()}
 			</p>
 
 			{#if saveError}
-				<p class="text-sm text-red-700 dark:text-red-300">{saveError}</p>
+				<p class="text-sm text-danger">{saveError}</p>
 			{/if}
 			{#if notice}
-				<p class="text-sm text-gray-700 dark:text-gray-300">{notice}</p>
+				<p class="text-sm text-ink-muted">{notice}</p>
 			{/if}
 
 			<div class="flex justify-end">
 				<button
 					type="submit"
 					disabled={saving}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				>
 					{saving ? m["admin.common.saving"]() : m["admin.common.save"]()}
 				</button>
@@ -453,7 +441,7 @@
 		{#snippet baseTable(rows: BaseSummary[])}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
-					<thead class="text-left text-xs text-gray-500 uppercase dark:text-gray-400">
+					<thead class="text-left text-xs text-ink-faint uppercase">
 						<tr>
 							<th class="py-2 pr-3">{m["admin.knowledge.bases.col.base"]()}</th>
 							<th class="py-2 pr-3">{m["admin.knowledge.bases.col.owner"]()}</th>
@@ -465,31 +453,30 @@
 					</thead>
 					<tbody>
 						{#each rows as row (row.id)}
-							<tr class="border-t border-gray-100 dark:border-gray-800">
+							<tr class="border-t border-line-quiet">
 								<td class="py-2 pr-3">
 									<div>{row.name}</div>
 									{#if row.memory_of}
-										<div class="text-xs text-gray-500" data-testid="memory-base-project">
+										<div class="text-xs text-ink-faint" data-testid="memory-base-project">
 											{m["admin.knowledge.bases.memory.project"]({
 												name: row.memory_of.project_name,
 											})}
 										</div>
 									{/if}
 									{#if row.description}
-										<div class="text-xs text-gray-500">{row.description}</div>
+										<div class="text-xs text-ink-faint">{row.description}</div>
 									{/if}
 								</td>
 								<td class="py-2 pr-3">
 									<div>{row.owner_email ?? m["admin.knowledge.erased"]()}</div>
 									{#if row.group_name}
-										<div class="text-xs text-gray-500">{row.group_name}</div>
+										<div class="text-xs text-ink-faint">{row.group_name}</div>
 									{/if}
 								</td>
 								<td class="py-2 pr-3 whitespace-nowrap">
 									{row.embedding_model ?? m["admin.knowledge.bases.not_indexed"]()}
 									{#if row.stale}
-										<span
-											class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+										<span class="ml-1 rounded-sm bg-warn-subtle px-1.5 py-0.5 text-xs text-warn"
 											>{row.prefix_stale
 												? m["admin.knowledge.bases.older_prefix"]()
 												: m["admin.knowledge.bases.older_model"]()}</span
@@ -499,8 +486,7 @@
 								<td class="py-2 pr-3 text-right whitespace-nowrap">
 									{row.document_count}
 									{#if row.failed_count > 0}
-										<span
-											class="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-900 dark:bg-red-900 dark:text-red-100"
+										<span class="ml-1 rounded bg-danger-subtle px-1.5 py-0.5 text-xs text-danger"
 											>{m["admin.knowledge.bases.failed"]({ count: row.failed_count })}</span
 										>
 									{/if}
@@ -511,7 +497,7 @@
 										type="button"
 										onclick={() => reindex(row)}
 										disabled={reindexing !== null || !status?.ready}
-										class="rounded-full border border-gray-300 px-3 py-1 text-xs disabled:opacity-50 dark:border-gray-600"
+										class="rounded-full border border-line px-3 py-1 text-xs disabled:opacity-50"
 									>
 										{reindexing === row.id
 											? m["admin.knowledge.bases.reindexing"]()
@@ -525,10 +511,10 @@
 			</div>
 		{/snippet}
 
-		<section class="flex flex-col gap-3 rounded-lg border border-gray-200 p-5 dark:border-gray-700">
+		<section class="flex flex-col gap-3 rounded-lg border border-line p-5">
 			<div class="flex flex-col gap-1">
 				<h2 class="font-medium">{m["admin.knowledge.bases.title"]()}</h2>
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{#if status.stale_base_count > 0}
 						{m["admin.knowledge.bases.stale"]({
 							stale: status.stale_base_count,
@@ -541,7 +527,7 @@
 			</div>
 
 			{#if status.bases.length === 0}
-				<p class="text-sm text-gray-500">
+				<p class="text-sm text-ink-faint">
 					{m["admin.knowledge.bases.none"]()}
 				</p>
 			{:else}
@@ -551,7 +537,7 @@
 				{#if memoryBases.length > 0}
 					<div class="flex flex-col gap-1 pt-2" data-testid="memory-bases">
 						<h3 class="text-sm font-medium">{m["admin.knowledge.bases.memory.title"]()}</h3>
-						<p class="text-xs text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["admin.knowledge.bases.memory.description"]()}
 						</p>
 					</div>
@@ -561,19 +547,17 @@
 		</section>
 
 		{#if status.history.length > 0}
-			<section
-				class="flex flex-col gap-3 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
-			>
+			<section class="flex flex-col gap-3 rounded-lg border border-line p-5">
 				<div class="flex flex-col gap-1">
 					<h2 class="font-medium">{m["admin.knowledge.history.title"]()}</h2>
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["admin.knowledge.history.description"]()}
 					</p>
 				</div>
 				<ul class="flex flex-col gap-2 text-sm">
 					{#each status.history as entry (entry.id)}
-						<li class="border-t border-gray-100 pt-2 dark:border-gray-800">
-							<div class="text-xs text-gray-500">
+						<li class="border-t border-line-quiet pt-2">
+							<div class="text-xs text-ink-faint">
 								{formatDateTime(entry.created_at)} · {entry.changed_by ??
 									m["admin.knowledge.erased"]()}
 							</div>
@@ -582,7 +566,7 @@
 									m["admin.knowledge.history.no_reader"]()}
 							</div>
 							{#if entry.reason}
-								<div class="text-xs text-gray-500">{entry.reason}</div>
+								<div class="text-xs text-ink-faint">{entry.reason}</div>
 							{/if}
 						</li>
 					{/each}

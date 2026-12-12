@@ -3,7 +3,7 @@
 	import Modal from "./Modal.svelte";
 	import ExternalLinkModal from "./ExternalLinkModal.svelte";
 	import { onMount, onDestroy } from "svelte";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import {
 		buildArtifactSrcdoc,
 		capturePreviewError,
@@ -98,17 +98,17 @@
 
 		<!-- Close button with visible container -->
 		<button
-			class="fixed top-4 right-6 z-50 btn flex h-7 items-center gap-1 rounded-lg border border-gray-500/60 bg-gray-800 px-2 text-xs text-white shadow-xs backdrop-blur-sm transition-none hover:border-gray-500 hover:bg-gray-700 active:shadow-inner"
+			class="fixed top-4 right-6 z-50 btn flex h-7 items-center gap-1 rounded-lg border border-line bg-raised px-2 text-xs text-ink transition-none hover:bg-hover active:shadow-inner"
 			title={m["app.html_preview.close_title"]()}
 			onclick={() => onclose?.()}
 		>
-			<CarbonClose class="size-3.5" />
+			<LucideX class="size-3.5" />
 			{m["app.html_preview.close"]()}
 		</button>
 
 		{#if errors.length > 0 && onsend}
 			<button
-				class="fixed right-4 bottom-4 z-50 btn flex items-center gap-2 rounded-full border-2 border-red-500/60 bg-red-800/90 px-4 py-1.5 text-sm text-white shadow-lg"
+				class="fixed right-4 bottom-4 z-50 btn flex items-center gap-2 rounded-full border-2 border-danger/25 bg-danger-subtle px-4 py-1.5 text-sm text-white shadow-md"
 				title={m["app.html_preview.fix_title"]()}
 				onclick={() => {
 					// Close only once the message is actually on its way, so the

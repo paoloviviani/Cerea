@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DANGER_SOLID, SECONDARY } from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
 	import { onMount } from "svelte";
@@ -34,7 +35,7 @@
 	<Modal onclose={close} width="w-[90dvh] md:w-[480px]">
 		<div class="flex w-full flex-col gap-5 p-6">
 			<div class="flex items-start justify-between">
-				<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+				<h2 class="text-md font-semibold text-ink">
 					{m["delete_all_conversations.title"]()}
 				</h2>
 				<button
@@ -46,7 +47,7 @@
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						viewBox="0 0 32 32"
-						class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300 dark:group-hover:text-gray-400"
+						class="size-5 text-ink-muted group-hover:text-ink-faint"
 						><path
 							d="M24 9.41 22.59 8 16 14.59 9.41 8 8 9.41 14.59 16 8 22.59 9.41 24 16 17.41 22.59 24 24 22.59 17.41 16 24 9.41z"
 							fill="currentColor"
@@ -55,22 +56,18 @@
 				</button>
 			</div>
 
-			<p class="text-sm text-gray-600 dark:text-gray-400">
+			<p class="text-sm text-ink-muted">
 				{m["delete_all_conversations.body"]()}
 			</p>
 
 			<div class="flex items-center justify-end gap-2">
-				<button
-					type="button"
-					class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm outline-hidden hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
-					onclick={close}
-				>
+				<button type="button" class={SECONDARY} onclick={close}>
 					{m["delete_all_conversations.cancel"]()}
 				</button>
 				<button
 					bind:this={deleteButtonEl}
 					type="button"
-					class="inline-flex items-center rounded-xl border border-red-600 bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:outline-hidden dark:border-red-500 dark:bg-red-500 dark:hover:bg-red-600 dark:focus:ring-red-400 dark:focus:ring-offset-gray-800"
+					class={DANGER_SOLID}
 					onclick={confirmDelete}
 				>
 					{m["delete_all_conversations.confirm"]()}

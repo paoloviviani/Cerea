@@ -1,5 +1,5 @@
 <script lang="ts">
-	import CarbonCheckmark from "~icons/carbon/checkmark";
+	import LucideCheck from "~icons/lucide/check";
 
 	interface Option {
 		value: string;
@@ -73,15 +73,15 @@
 			tabindex={index === selectedIndex ? 0 : -1}
 			onclick={() => onchange(option.value)}
 			onkeydown={(event) => onKeydown(event, index)}
-			class="grid size-7 place-items-center rounded-full border border-black/10 text-white transition-shadow focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-hidden dark:border-white/20 dark:focus-visible:ring-gray-100 dark:focus-visible:ring-offset-gray-800
+			class="grid size-7 place-items-center rounded-full border border-black/10 text-white transition-shadow focus-visible:ring-2 focus-visible:ring-line-strong focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-hidden dark:border-white/20
 				{checked
-				? 'ring-2 ring-gray-900 ring-offset-2 ring-offset-white dark:ring-gray-100 dark:ring-offset-gray-800'
-				: 'hover:ring-2 hover:ring-gray-300 hover:ring-offset-2 hover:ring-offset-white dark:hover:ring-gray-600 dark:hover:ring-offset-gray-800'}"
+				? 'ring-2 ring-line-strong ring-offset-2 ring-offset-white'
+				: 'hover:ring-2 hover:ring-line-strong hover:ring-offset-2 hover:ring-offset-white'}"
 			style:background-color={option.colour}
 		>
 			{#if checked}
 				<!-- The mark, so the choice does not rest on the ring alone. -->
-				<CarbonCheckmark class="size-4 drop-shadow-sm" aria-hidden="true" />
+				<LucideCheck class="size-4 drop-shadow-sm" aria-hidden="true" />
 			{/if}
 		</button>
 	{/each}
