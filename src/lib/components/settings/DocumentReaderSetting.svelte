@@ -72,10 +72,10 @@
 
 {#if loaded && (models.length > 0 || defaultReader)}
 	<div class="py-3" data-testid="document-reader-setting">
-		<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+		<div class="text-sm font-medium text-ink">
 			{m["settings.application.reader.title"]()}
 		</div>
-		<p class="mb-2 text-[12px] text-gray-500 dark:text-gray-400">
+		<p class="mb-2 text-xs text-ink-faint">
 			{m["settings.application.reader.description"]()}
 		</p>
 		<div class="max-w-sm">
@@ -89,7 +89,7 @@
 			/>
 		</div>
 		{#if failure}
-			<p class="mt-1 text-[12px] text-red-600 dark:text-red-400" role="alert">{failure}</p>
+			<p class="mt-1 text-xs text-danger" role="alert">{failure}</p>
 		{/if}
 	</div>
 {/if}

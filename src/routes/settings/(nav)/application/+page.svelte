@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
+	import Select from "$lib/components/Select.svelte";
 	import { APP_VERSION } from "$lib/utils/appVersion";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 
 	import { useSettingsStore } from "$lib/stores/settings";
 	import { m } from "$lib/paraglide/messages";
@@ -251,17 +253,14 @@
 {#snippet taskModelRow()}
 	<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
 		<div>
-			<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+			<div class="text-sm font-medium text-ink">
 				{m["settings.application.task_model.title"]()}
 			</div>
-			<p class="text-[12px] text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				{m["settings.application.task_model.description"]()}
 			</p>
 		</div>
-		<select
-			disabled
-			class="max-w-full cursor-not-allowed self-start rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 sm:self-auto dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
-		>
+		<select disabled class={[SELECT_NATIVE, "w-full"]}>
 			<option>{taskModelId}</option>
 		</select>
 	</div>
@@ -276,45 +275,43 @@
 	<div class="flex h-full flex-col gap-4 max-sm:pt-0" class:hidden={paneHidden}>
 		<section
 			aria-labelledby="appearance-heading"
-			class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
+			class="rounded-lg border border-line bg-surface px-3"
 		>
-			<h2
-				id="appearance-heading"
-				class="pt-3 text-[13px] font-semibold text-gray-800 dark:text-gray-200"
-			>
+			<h2 id="appearance-heading" class="pt-3 text-sm font-medium text-ink">
 				{m["settings.application.appearance.heading"]()}
 			</h2>
-			<div class="divide-y divide-gray-200 dark:divide-gray-700">
-				<div class="flex items-start justify-between py-3">
+			<div class="divide-y divide-line">
+				<div class="flex items-start justify-between gap-3 py-3 max-sm:flex-col">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.theme.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.theme.description"]()}
 						</p>
 					</div>
-					<select
-						class="rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+					<Select
+						class="sm:w-44"
+						label={m["settings.application.theme.title"]()}
 						value={themePref}
-						onchange={(e) => {
-							const v = e.currentTarget.value as ThemePreference;
-							setTheme(v);
-							themePref = v;
+						options={[
+							{ value: "system", label: m["settings.application.theme.option.system"]() },
+							{ value: "light", label: m["settings.application.theme.option.light"]() },
+							{ value: "dark", label: m["settings.application.theme.option.dark"]() },
+						]}
+						onchange={(v) => {
+							setTheme(v as ThemePreference);
+							themePref = v as ThemePreference;
 						}}
-					>
-						<option value="system">{m["settings.application.theme.option.system"]()}</option>
-						<option value="light">{m["settings.application.theme.option.light"]()}</option>
-						<option value="dark">{m["settings.application.theme.option.dark"]()}</option>
-					</select>
+					/>
 				</div>
 
 				<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.accent.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.accent.description"]()}
 						</p>
 					</div>
@@ -332,10 +329,10 @@
 
 				<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.neutral.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.neutral.description"]()}
 						</p>
 					</div>
@@ -353,13 +350,10 @@
 
 				<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<div
-							id="sidebar-title"
-							class="text-[13px] font-medium text-gray-800 dark:text-gray-200"
-						>
+						<div id="sidebar-title" class="text-sm font-medium text-ink">
 							{m["settings.application.sidebar.title"]()}
 						</div>
-						<p id="sidebar-desc" class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p id="sidebar-desc" class="text-xs text-ink-faint">
 							{m["settings.application.sidebar.description"]()}
 						</p>
 					</div>
@@ -375,17 +369,14 @@
 
 				<div class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<div
-							id="background-title"
-							class="text-[13px] font-medium text-gray-800 dark:text-gray-200"
-						>
+						<div id="background-title" class="text-sm font-medium text-ink">
 							{m["settings.application.background.title"]()}
 						</div>
-						<p id="background-desc" class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p id="background-desc" class="text-xs text-ink-faint">
 							{m["settings.application.background.description"]()}
 						</p>
 						{#if patternOff.current}
-							<p class="text-[12px] text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{m["settings.application.background.hint"]()}
 							</p>
 						{/if}
@@ -400,22 +391,19 @@
 					/>
 				</div>
 
-				<div class="flex items-start justify-between gap-3 py-3">
+				<div class="flex items-start justify-between gap-3 py-3 max-sm:flex-col">
 					<div>
-						<label
-							for="language-select"
-							class="text-[13px] font-medium text-gray-800 dark:text-gray-200"
-						>
+						<label for="language-select" class="text-sm font-medium text-ink">
 							{m["settings.application.language.title"]()}
 						</label>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.language.description"]()}
 						</p>
 					</div>
 					<select
 						id="language-select"
 						name="locale"
-						class="rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+						class={SELECT_NATIVE}
 						value={languageChoice}
 						onchange={(e) => chooseLanguage(e.currentTarget.value)}
 					>
@@ -439,35 +427,35 @@
 				}))}
 		/>
 
-		<div
-			class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-		>
-			<div class="divide-y divide-gray-200 dark:divide-gray-700">
-				<div class="flex items-start justify-between py-3">
+		<div class="rounded-lg border border-line bg-surface px-3">
+			<div class="divide-y divide-line">
+				<div class="flex items-start justify-between gap-3 py-3 max-sm:flex-col">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.streaming.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.streaming.description"]()}
 						</p>
 					</div>
-					<select
-						class="rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+					<Select
+						class="sm:w-44"
+						label={m["settings.application.streaming.title"]()}
 						value={getStreamingMode()}
-						onchange={(e) => setStreamingMode(e.currentTarget.value as StreamingMode)}
-					>
-						<option value="smooth">{m["settings.application.streaming.option.smooth"]()}</option>
-						<option value="raw">{m["settings.application.streaming.option.raw"]()}</option>
-					</select>
+						options={[
+							{ value: "smooth", label: m["settings.application.streaming.option.smooth"]() },
+							{ value: "raw", label: m["settings.application.streaming.option.raw"]() },
+						]}
+						onchange={(v) => setStreamingMode(v as StreamingMode)}
+					/>
 				</div>
 
-				<div class="flex items-start justify-between py-3">
+				<div class="flex items-start justify-between gap-3 py-3">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.paste.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.paste.description"]()}
 						</p>
 					</div>
@@ -475,12 +463,12 @@
 				</div>
 
 				{#if supportsHaptics()}
-					<div class="flex items-start justify-between py-3">
+					<div class="flex items-start justify-between gap-3 py-3">
 						<div>
-							<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+							<div class="text-sm font-medium text-ink">
 								{m["settings.application.haptics.title"]()}
 							</div>
-							<p class="text-[12px] text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{m["settings.application.haptics.description"]()}
 							</p>
 						</div>
@@ -488,12 +476,12 @@
 					</div>
 				{/if}
 
-				<div class="flex items-start justify-between py-3">
+				<div class="flex items-start justify-between gap-3 py-3">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.redaction_values.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.redaction_values.description"]()}
 						</p>
 					</div>
@@ -505,16 +493,16 @@
 
 				<DocumentReaderSetting onsettled={() => (readerSettled = true)} />
 
-				<div class="flex items-start justify-between py-3">
+				<div class="flex items-start justify-between gap-3 py-3">
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.web_search.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.web_search.description"]()}
 						</p>
 						{#if webSearchUnavailable}
-							<p class="text-[12px] text-amber-700 dark:text-amber-400">{webSearchUnavailable}</p>
+							<p class="text-xs text-warn">{webSearchUnavailable}</p>
 						{/if}
 					</div>
 					<Switch
@@ -529,34 +517,35 @@
 					class="flex scroll-mt-4 flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between"
 				>
 					<div>
-						<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+						<div class="text-sm font-medium text-ink">
 							{m["settings.application.tool_approvals.title"]()}
 						</div>
-						<p class="text-[12px] text-gray-500 dark:text-gray-400">
+						<p class="text-xs text-ink-faint">
 							{m["settings.application.tool_approvals.description"]()}
 						</p>
 					</div>
-					<select
-						class="max-w-full self-start rounded-md border border-gray-300 bg-white px-1 py-1 text-xs text-gray-800 sm:self-auto dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+					<Select
+						class="sm:w-64"
+						label={m["settings.application.tool_approvals.title"]()}
 						value={getToolApprovalPolicy()}
-						onchange={(e) => setToolApprovalPolicy(e.currentTarget.value)}
-					>
-						<option value="manual"
-							>{m["settings.application.tool_approvals.option.manual"]()}</option
-						>
-						<option value="always-allow"
-							>{m["settings.application.tool_approvals.option.always_allow"]()}</option
-						>
-					</select>
+						options={[
+							{ value: "manual", label: m["settings.application.tool_approvals.option.manual"]() },
+							{
+								value: "always-allow",
+								label: m["settings.application.tool_approvals.option.always_allow"](),
+							},
+						]}
+						onchange={(v) => setToolApprovalPolicy(v)}
+					/>
 				</div>
 
 				{#if page.data.pyodidePyPiInstallAllowed && !page.data.modelCodeOnServer}
-					<div class="flex items-start justify-between py-3">
+					<div class="flex items-start justify-between gap-3 py-3">
 						<div>
-							<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+							<div class="text-sm font-medium text-ink">
 								{m["settings.application.pypi.title"]()}
 							</div>
-							<p class="text-[12px] text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{m["settings.application.pypi.description_allowed"]()}
 							</p>
 						</div>
@@ -581,14 +570,12 @@
 		     the first thing on a settings page should be a setting. -->
 		<details
 			data-testid="about-server"
-			class="rounded-xl border border-gray-200 bg-white px-3 py-2 text-[13px] shadow-xs dark:border-gray-700 dark:bg-gray-800"
+			class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 		>
-			<summary
-				class="cursor-pointer text-[13px] font-medium text-gray-800 select-none dark:text-gray-200"
-			>
+			<summary class="cursor-pointer text-sm font-medium text-ink select-none">
 				{m["settings.application.about"]()}
 			</summary>
-			<div class="mt-2 flex flex-col gap-2 text-[12px] text-gray-600 dark:text-gray-400">
+			<div class="mt-2 flex flex-col gap-2 text-xs text-ink-muted">
 				<p data-testid="app-version">
 					<a
 						href={`${CEREA_REPO}/releases/tag/v${APP_VERSION}`}
@@ -605,15 +592,13 @@
 				{#if OPENAI_BASE_URL !== null}
 					<p>
 						<span class="font-medium">{m["settings.application.api_base_url"]()}</span>
-						<code class="ml-1 font-mono text-[12px] break-all text-gray-800 dark:text-gray-100"
-							>{OPENAI_BASE_URL}</code
-						>
+						<code class="ml-1 font-mono text-xs break-all text-ink">{OPENAI_BASE_URL}</code>
 					</p>
 				{/if}
 				{#if page.data.isAdmin}
 					<p>
 						<span
-							class="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+							class="inline-block rounded-md bg-sunken px-2 py-0.5 text-xs font-medium text-ink-muted"
 						>
 							{m["settings.application.admin_mode"]()}
 						</span>
@@ -622,15 +607,15 @@
 			</div>
 		</details>
 
-		<div class="mt-6 flex flex-col gap-2 self-start text-[13px]">
+		<div class="mt-6 flex flex-col gap-2 self-start text-sm">
 			<button
 				onclick={(e) => {
 					e.preventDefault();
 					deleteAllOpen = true;
 				}}
 				type="button"
-				class="flex items-center underline decoration-red-200 underline-offset-2 hover:decoration-red-500 dark:decoration-red-900 dark:hover:decoration-red-700"
-				><CarbonTrashCan class="mr-2 inline text-sm text-red-500" />{m[
+				class="flex items-center underline decoration-red-200 underline-offset-2 hover:decoration-red-500"
+				><LucideTrash2 class="mr-2 inline text-sm text-danger" />{m[
 					"settings.application.delete_all.button"
 				]()}</button
 			>

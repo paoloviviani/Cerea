@@ -53,14 +53,14 @@
 </script>
 
 <div class="py-2">
-	<div class="flex items-baseline justify-between gap-2 text-[13px]">
-		<span class="font-medium text-gray-800 dark:text-gray-200">
+	<div class="flex items-baseline justify-between gap-2 text-sm">
+		<span class="font-medium text-ink">
 			{entry.label}
 			{#if entry.scope}
 				<span class="ml-1.5 {s.PILL} {s.PILL_TONES.neutral}">{entry.scope}</span>
 			{/if}
 		</span>
-		<span class="shrink-0 text-[12px] text-gray-500 dark:text-gray-400">
+		<span class="shrink-0 text-xs text-ink-faint">
 			{#if entry.limit !== undefined}
 				{#if entry.unknown}
 					{m["settings.usage_bar.unknown"]()}
@@ -68,14 +68,12 @@
 					{ratio(entry.used ?? 0, entry.limit)}
 				{/if}
 			{:else if entry.noFigures}
-				<span class="text-gray-400 dark:text-gray-500"
-					>{m["settings.usage_bar.figures_hidden"]()}</span
-				>
+				<span class="text-ink-faint">{m["settings.usage_bar.figures_hidden"]()}</span>
 			{:else}
 				{amount(entry.used ?? 0)}
 			{/if}
 			{#if entry.period}
-				<span class="text-gray-400 dark:text-gray-500">· {entry.period}</span>
+				<span class="text-ink-faint">· {entry.period}</span>
 			{/if}
 		</span>
 	</div>
@@ -93,11 +91,13 @@
 						limit: format(entry.limit),
 						unit: entry.unit,
 					})}
-			class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700"
+			class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sunken"
 		>
 			{#if !entry.unknown}
 				<div
-					class="h-full rounded-full transition-[width] {nearLimit ? 'bg-red-500' : 'bg-blue-600'}"
+					class="h-full rounded-full transition-[width] {nearLimit
+						? 'bg-danger'
+						: 'bg-accent-solid'}"
 					style="width: {percent}%"
 				></div>
 			{/if}

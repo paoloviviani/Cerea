@@ -29,9 +29,9 @@
 	import { MEMORY_MAX_FACTS, MEMORY_TEXT_MAX_CHARS, type MemoryView } from "$lib/types/Memory";
 	import { fitMemoriesToBudget } from "$lib/utils/memoryBudget";
 	import LucideBrain from "~icons/lucide/brain";
-	import CarbonAdd from "~icons/carbon/add";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 
 	const settings = useSettingsStore();
 
@@ -235,7 +235,7 @@
 						draft = "";
 					}}
 				>
-					<CarbonAdd class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["memory.manager.add"]()}
 				</button>
 			</div>
@@ -291,7 +291,7 @@
 					{m["memory.manager.empty.detail"]()}
 				</p>
 				<button type="button" class={s.PRIMARY} onclick={() => (adding = true)}>
-					<CarbonAdd class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["memory.manager.add"]()}
 				</button>
 			</div>
@@ -358,7 +358,7 @@
 									</div>
 									<div class="flex flex-wrap gap-2 sm:shrink-0">
 										<button type="button" class={s.CARD_ACTION} onclick={() => beginEdit(memory)}>
-											<CarbonEdit class="size-3.5" />
+											<LucidePencil class="size-3.5" />
 											{m["memory.manager.edit"]()}
 										</button>
 										<button
@@ -367,7 +367,7 @@
 											disabled={busy}
 											onclick={() => remove(memory)}
 										>
-											<CarbonTrashCan class="size-3.5" />
+											<LucideTrash2 class="size-3.5" />
 											{m["memory.manager.delete"]()}
 										</button>
 									</div>

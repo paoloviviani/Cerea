@@ -5,6 +5,7 @@
 	table; below it each entry is a stacked row, so the command and the outcome stay in view.
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -113,8 +114,6 @@
 		for (const x of machines) if (!known.some((k) => k.id === x.id)) known = [...known, x];
 	});
 
-	const SELECT =
-		"rounded-md border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800";
 	const OUTCOMES: ReviewOutcome[] = ["allowed", "escalated", "error", "read-only"];
 	const outcomeLabel = (o: ReviewOutcome) =>
 		({
@@ -130,7 +129,7 @@
 		<h2 id="auto-log-title" class="text-lg font-semibold" data-scope={scope}>
 			{m["admin.auto.log.title"]()}
 		</h2>
-		<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+		<p class="mt-1 text-sm text-ink-muted">
 			{scope === "own" ? m["admin.auto.log.intro_own"]() : m["admin.auto.log.intro"]()}
 		</p>
 	</div>
@@ -138,7 +137,7 @@
 		<select
 			bind:value={machine}
 			onchange={reload}
-			class={SELECT}
+			class={SELECT_NATIVE}
 			aria-label={m["admin.auto.log.machine"]()}
 		>
 			<option value="">{m["admin.auto.log.all_machines"]()}</option>
@@ -147,7 +146,7 @@
 		<select
 			bind:value={outcome}
 			onchange={reload}
-			class={SELECT}
+			class={SELECT_NATIVE}
 			aria-label={m["admin.auto.log.outcome"]()}
 		>
 			<option value="">{m["admin.auto.log.all_outcomes"]()}</option>
@@ -156,7 +155,7 @@
 		<select
 			bind:value={cls}
 			onchange={reload}
-			class={SELECT}
+			class={SELECT_NATIVE}
 			aria-label={m["admin.auto.log.class"]()}
 		>
 			<option value="">{m["admin.auto.log.all_classes"]()}</option>
@@ -169,15 +168,15 @@
 			role="alert"
 			data-testid="auto-log-reauth"
 		>
-			<p class="text-gray-700 dark:text-gray-300">{m["admin.auto.log.reauth"]()}</p>
+			<p class="text-ink-muted">{m["admin.auto.log.reauth"]()}</p>
 			<a
 				href={reauthHref}
 				data-sveltekit-reload
-				class="rounded-md bg-gray-900 px-3 py-1.5 text-white dark:bg-gray-100 dark:text-gray-900"
+				class="rounded-lg bg-accent-solid px-3 py-1.5 text-white"
 				>{m["admin.auto.log.reauth_button"]()}</a
 			>
 		</div>
-	{:else if failure}<p class="text-sm text-red-600" role="alert">{failure}</p>{/if}
+	{:else if failure}<p class="text-sm text-danger" role="alert">{failure}</p>{/if}
 	{#if sk.visible}
 		<SkeletonBusy label={m["admin.common.loading"]()}>
 			<SkeletonFormRow count={3} />
@@ -185,20 +184,20 @@
 	{:else if loading}
 		<!-- inside the delay: nothing yet -->
 	{:else if entries.length === 0}
-		<p class="text-sm text-gray-600 dark:text-gray-400" data-testid="auto-log-empty">
+		<p class="text-sm text-ink-muted" data-testid="auto-log-empty">
 			{m["admin.auto.log.empty"]()}
 		</p>
 	{:else}
 		<ul class="flex flex-col sm:hidden" data-testid="auto-log-cards">
 			{#each entries as e (e.id)}
 				<li
-					class="flex flex-col gap-0.5 border-t border-gray-200 py-2 text-sm dark:border-gray-700"
+					class="flex flex-col gap-0.5 border-t border-line py-2 text-sm"
 					data-testid="auto-log-card"
 				>
-					<div class="flex flex-wrap gap-x-1 text-xs text-gray-500">
+					<div class="flex flex-wrap gap-x-1 text-xs text-ink-faint">
 						<span>{formatDateTime(e.time, FULL_DATE_TIME)}</span>
 						<span aria-hidden="true">·</span>
-						<span class="text-gray-700 dark:text-gray-300">{e.machine}</span>
+						<span class="text-ink-muted">{e.machine}</span>
 						<span aria-hidden="true">·</span>
 						<span>{className(e.class)}</span>
 					</div>
@@ -210,7 +209,7 @@
 						<span aria-hidden="true">·</span>
 						<span>{e.probability === null ? "—" : `${Math.round(e.probability * 100)}%`}</span>
 						<span aria-hidden="true">·</span>
-						<span class="text-gray-500"
+						<span class="text-ink-faint"
 							>{m["admin.auto.log.col.applied"]()}: {e.applied
 								? m["admin.auto.log.yes"]()
 								: m["admin.auto.log.no"]()}</span
@@ -221,7 +220,7 @@
 		</ul>
 		<div class="hidden overflow-x-auto sm:block">
 			<table class="w-full min-w-[52rem] text-left text-sm">
-				<thead class="text-xs text-gray-500">
+				<thead class="text-xs text-ink-faint">
 					<tr>
 						<th class="py-1 pr-3 font-medium whitespace-nowrap">{m["admin.auto.log.col.time"]()}</th
 						>
@@ -244,10 +243,7 @@
 				</thead>
 				<tbody>
 					{#each entries as e (e.id)}
-						<tr
-							class="border-t border-gray-200 align-top dark:border-gray-700"
-							data-testid="auto-log-row"
-						>
+						<tr class="border-t border-line align-top" data-testid="auto-log-row">
 							<td class="py-1.5 pr-3 whitespace-nowrap">{formatDateTime(e.time, FULL_DATE_TIME)}</td
 							>
 							<td class="py-1.5 pr-3 whitespace-nowrap">{e.machine}</td>
@@ -271,7 +267,7 @@
 			<button
 				type="button"
 				onclick={more}
-				class="self-start rounded-md border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600"
+				class="min-h-9 self-start rounded-md border border-line px-3 py-1.5 text-sm max-sm:min-h-11"
 				data-testid="auto-log-more">{m["admin.auto.log.more"]()}</button
 			>
 		{/if}

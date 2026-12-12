@@ -74,17 +74,14 @@
 	role="presentation"
 	class="rounded-lg border transition-colors {onopen
 		? 'cursor-pointer'
-		: ''} border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800"
+		: ''} border-line bg-surface"
 	data-testid={testid}
 	onclick={onCardClick}
 >
 	<div class="px-4 py-3.5">
 		<div class="mb-2 grid grid-cols-1 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-3">
 			<div class="min-w-0 sm:col-start-1 sm:row-start-1">
-				<h4
-					data-testid="card-name"
-					class="line-clamp-2 font-semibold break-words text-gray-900 dark:text-gray-100"
-				>
+				<h4 data-testid="card-name" class="line-clamp-2 font-semibold break-words text-ink">
 					{#if iconSrc}
 						<img src={iconSrc} alt="" class="mr-2 inline size-4 rounded-sm align-[-2px]" />
 					{/if}
@@ -102,7 +99,7 @@
 					{/if}
 				</h4>
 				{#if machine}
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["mcp.card.on_machine"]({ machine })}
 					</p>
 				{/if}
@@ -110,7 +107,7 @@
 					<p
 						data-testid="card-description"
 						title={description}
-						class="truncate text-sm text-gray-600 dark:text-gray-400"
+						class="truncate text-sm text-ink-muted"
 					>
 						{description}
 					</p>
@@ -130,9 +127,9 @@
 					data-no-open
 					data-testid="card-footer"
 					title={toggleTitle}
-					class="flex items-center justify-between gap-2 border-t border-gray-200/70 pt-2 sm:col-start-2 sm:row-start-1 sm:justify-end sm:border-0 sm:pt-0.5 dark:border-gray-700/70"
+					class="flex items-center justify-between gap-2 border-t border-line/70 pt-2 sm:col-start-2 sm:row-start-1 sm:justify-end sm:border-0 sm:pt-0.5"
 				>
-					<span class="text-xs text-gray-600 dark:text-gray-400">
+					<span class="text-xs text-ink-muted">
 						<span class="sm:hidden">{toggleLabelShort}</span>
 						<span class="max-sm:hidden">{toggleLabel}</span>
 					</span>
@@ -142,7 +139,7 @@
 				<div
 					data-testid="card-locked"
 					title={toggleTitle}
-					class="flex items-center gap-1.5 border-t border-gray-200/70 pt-2 text-xs text-gray-600 sm:col-start-2 sm:row-start-1 sm:justify-end sm:border-0 sm:pt-0.5 dark:border-gray-700/70 dark:text-gray-400"
+					class="flex items-center gap-1.5 border-t border-line/70 pt-2 text-xs text-ink-muted sm:col-start-2 sm:row-start-1 sm:justify-end sm:border-0 sm:pt-0.5"
 				>
 					<LucideLock class="size-3" aria-hidden="true" />
 					{fixedLabel}

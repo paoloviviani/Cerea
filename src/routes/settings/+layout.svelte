@@ -11,13 +11,13 @@
 	import { base } from "$app/paths";
 	import { useSettingsStore } from "$lib/stores/settings";
 	import { m } from "$lib/paraglide/messages";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonCheckmarkOutline from "~icons/carbon/checkmark-outline";
-	import CarbonSettings from "~icons/carbon/settings";
-	import CarbonMeter from "~icons/carbon/meter";
-	import CarbonNotification from "~icons/carbon/notification";
-	import CarbonLink from "~icons/carbon/link";
-	import SectionSwitcher from "$lib/components/nav/SectionSwitcher.svelte";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideSettings from "~icons/lucide/settings";
+	import LucideGauge from "~icons/lucide/gauge";
+	import LucideBell from "~icons/lucide/bell";
+	import LucideLink from "~icons/lucide/link";
+	import PageChrome from "$lib/components/settings/PageChrome.svelte";
 
 	interface Props {
 		children?: import("svelte").Snippet;
@@ -34,7 +34,7 @@
 		{
 			href: "/settings/application",
 			label: m["settings.tabs.application"](),
-			icon: CarbonSettings,
+			icon: LucideSettings,
 		},
 		// Push needs a person to notify: no tab for an anonymous session.
 		...(page.data.user
@@ -42,7 +42,7 @@
 					{
 						href: "/settings/notifications",
 						label: m["settings.tabs.notifications"](),
-						icon: CarbonNotification,
+						icon: LucideBell,
 					},
 				]
 			: []),
@@ -52,7 +52,7 @@
 					{
 						href: "/settings/shared-links",
 						label: m["settings.tabs.shared_links"](),
-						icon: CarbonLink,
+						icon: LucideLink,
 					},
 				]
 			: []),
@@ -62,7 +62,7 @@
 					{
 						href: "/settings/review-log",
 						label: m["settings.tabs.review_log"](),
-						icon: CarbonCheckmarkOutline,
+						icon: LucideCircleCheck,
 					},
 				]
 			: []),
@@ -70,7 +70,7 @@
 		// server-side from CHAT_USAGE_ENABLED and OPENAI_BASE_URL): a
 		// deployment without Pystino has no usage provider to show here.
 		...(page.data.usageEnabled
-			? [{ href: "/settings/usage", label: m["settings.tabs.usage"](), icon: CarbonMeter }]
+			? [{ href: "/settings/usage", label: m["settings.tabs.usage"](), icon: LucideGauge }]
 			: []),
 	]);
 
@@ -79,6 +79,7 @@
 	const currentSection = $derived(
 		switcherSections.find((s) => current.startsWith(s.href))?.href ?? ""
 	);
+	const tabs = $derived(switcherSections.map((s) => ({ ...s, active: s.href === currentSection })));
 </script>
 
 <!--
@@ -91,52 +92,20 @@
 	inflating the 1fr row back out to its content: without it the row (and
 	so the clipping) returns, whatever h-full says.
 -->
-<div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-6 p-6">
-	<header class="flex flex-col gap-1">
-		<h1 class="text-xl font-semibold">{m["settings.title"]()}</h1>
-		<SectionSwitcher
-			label={m["settings.sections_label"]()}
-			sections={switcherSections}
-			current={currentSection}
-		/>
-	</header>
-
-	<nav
-		aria-label={m["settings.sections_label"]()}
-		class="hidden flex-wrap gap-0.5 border-b border-gray-200 sm:gap-1 md:flex dark:border-gray-700"
-	>
-		{#each sections as section (section.href)}
-			{@const active = current.startsWith(`${base}${section.href}`)}
-			<a
-				href="{base}{section.href}"
-				class="flex items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-3 sm:py-2 sm:text-sm {active
-					? 'border-blue-600 text-blue-700 dark:text-blue-400'
-					: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
-			>
-				<section.icon class="size-3.5 sm:size-4" />
-				{section.label}
-			</a>
-		{/each}
-	</nav>
-
-	<!--
-		The page scrolls here, under the pinned tabs, not the window. It also
-		gives every page a block-level parent again: as a direct flex item, a
-		centered `mx-auto max-w-4xl` frame is sized fit-content, whose
-		min-content floor is the width of the widest unbreakable row — and
-		overflow-hidden would eat the difference. In a plain block the same
-		classes are the ordinary "fill, cap at 4xl, centre" idiom.
-	-->
-	<div class="scrollbar-custom min-h-0 flex-1 overflow-y-auto">
-		{@render children?.()}
-	</div>
-</div>
+<PageChrome
+	title={m["settings.title"]()}
+	label={m["settings.sections_label"]()}
+	sections={tabs}
+	current={currentSection}
+>
+	{@render children?.()}
+</PageChrome>
 
 {#if $settings.recentlySaved}
 	<div
-		class="fixed right-4 bottom-4 m-2 flex items-center gap-1.5 rounded-full border bg-black px-3 py-1 text-white dark:border-white/10 dark:bg-gray-700 dark:text-gray-100"
+		class="fixed right-4 bottom-4 m-2 flex items-center gap-1.5 rounded-lg border border-line bg-raised px-3 py-2 text-sm text-ink shadow-md"
 	>
-		<CarbonCheckmark class="text-white" />
+		<LucideCheck class="size-4 text-ok" />
 		{m["settings.saved"]()}
 	</div>
 {/if}

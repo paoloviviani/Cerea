@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SECONDARY } from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
 	import { onMount } from "svelte";
@@ -53,14 +54,14 @@
 			}}
 		>
 			<div class="flex items-start justify-between">
-				<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+				<h2 class="text-md font-semibold text-ink">
 					{m["app.rename_chat.title"]()}
 				</h2>
 				<button type="button" class="group" onclick={close} aria-label={m["app.close"]()}>
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						viewBox="0 0 32 32"
-						class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300 dark:group-hover:text-gray-400"
+						class="size-5 text-ink-muted group-hover:text-ink-faint"
 						><path
 							d="M24 9.41 22.59 8 16 14.59 9.41 8 8 9.41 14.59 16 8 22.59 9.41 24 16 17.41 22.59 24 24 22.59 17.41 16 24 9.41z"
 							fill="currentColor"
@@ -70,8 +71,7 @@
 			</div>
 
 			<div class="flex flex-col gap-2">
-				<label for="conv-title" class="text-sm text-gray-600 dark:text-gray-400"
-					>{m["app.rename_chat.field"]()}</label
+				<label for="conv-title" class="text-sm text-ink-muted">{m["app.rename_chat.field"]()}</label
 				>
 				<input
 					autocomplete="off"
@@ -79,22 +79,18 @@
 					bind:this={inputEl}
 					value={newTitle}
 					oninput={(e) => (newTitle = (e.currentTarget as HTMLInputElement).value)}
-					class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-[15px] text-gray-800 outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-gray-700"
+					class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-[15px] text-ink outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-line-strong"
 					placeholder={m["app.rename_chat.placeholder"]()}
 				/>
 			</div>
 
 			<div class="flex items-center justify-end gap-2">
-				<button
-					type="button"
-					class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
-					onclick={close}
-				>
+				<button type="button" class={SECONDARY} onclick={close}>
 					{m["app.cancel"]()}
 				</button>
 				<button
 					type="submit"
-					class="inline-flex items-center rounded-xl border border-gray-900 bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+					class="inline-flex min-h-9 items-center rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11"
 					disabled={!newTitle?.trim()}
 				>
 					{m["app.save"]()}

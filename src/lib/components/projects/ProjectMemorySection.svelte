@@ -33,9 +33,9 @@
 	import type { ProjectMemoryView } from "$lib/types/ProjectMemory";
 	import { fitMemoriesToBudget } from "$lib/utils/memoryBudget";
 	import LucideBrain from "~icons/lucide/brain";
-	import CarbonAdd from "~icons/carbon/add";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 
 	interface Props {
 		projectId: string;
@@ -161,7 +161,7 @@
 				draft = "";
 			}}
 		>
-			<CarbonAdd class="size-4" />
+			<LucidePlus class="size-4" />
 			{m["projects.notes.add"]()}
 		</button>
 	</div>
@@ -289,7 +289,7 @@
 												editDraft = note.text;
 											}}
 										>
-											<CarbonEdit class="size-3.5" />
+											<LucidePencil class="size-3.5" />
 											{m["projects.notes.edit"]()}
 										</button>
 										<button
@@ -298,7 +298,7 @@
 											disabled={busy}
 											onclick={() => remove(note)}
 										>
-											<CarbonTrashCan class="size-3.5" />
+											<LucideTrash2 class="size-3.5" />
 											{m["projects.notes.delete"]()}
 										</button>
 									</div>

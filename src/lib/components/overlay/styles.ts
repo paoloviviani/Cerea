@@ -42,7 +42,7 @@ export const OVERLAY_NARROW = "w-[600px]";
  */
 export const OVERLAY_PICKER = "w-[420px]";
 
-export const PANEL = "p-6";
+export const PANEL = "py-4 sm:p-6";
 
 /**
  * The manager as a workspace tab. Models, MCP servers and knowledge moved from
@@ -50,11 +50,12 @@ export const PANEL = "p-6";
  * close button) is gone, and what used to sit inside it is carried by this
  * card instead — the page draws the scroll, the card draws the surface.
  */
-export const EMBEDDED = "rounded-2xl border border-line bg-surface";
+export const EMBEDDED =
+	"rounded-lg border border-line bg-surface max-sm:border-0 max-sm:bg-transparent";
 
 /** Title and subtitle block at the top of every overlay. */
 export const HEADER = "mb-6";
-export const TITLE = "mb-1 text-xl font-semibold text-ink";
+export const TITLE = "mb-1 text-md font-semibold text-ink";
 export const SUBTITLE = "text-sm text-ink-muted";
 
 /** The tinted strip under the header: a count, a state, and the actions. */
@@ -77,25 +78,32 @@ export const STRIP_DETAIL = "text-xs text-ink-muted";
  * blue in both themes.
  */
 export const PRIMARY =
-	"btn flex items-center gap-1.5 rounded-lg bg-accent-solid py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50";
+	"btn flex min-h-9 items-center gap-1.5 rounded-lg bg-accent-solid py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-accent-solid-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
 /** A dialog's action row, stuck to the bottom of the scrolling sheet so Done / Close stays on screen. */
 export const SHEET_FOOTER =
-	"sticky bottom-0 z-10 -mx-4 -mb-4 mt-4 flex justify-end gap-2 border-t border-line bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 dark:bg-gray-800";
+	"sticky bottom-0 z-10 -mx-4 -mb-4 mt-4 flex justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6";
 export const SECONDARY =
-	"btn gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-sunken disabled:opacity-50";
+	"btn min-h-9 gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
+/**
+ * The one solid destructive button (delete project, delete all chats). The palette has no
+ * pinned solid-danger token (the text step lifts in the dark theme, like accent), so the fill is
+ * the one place a raw red lives; white text holds 4.5:1 on red-600 in both themes.
+ */
+export const DANGER_SOLID =
+	"btn inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
 /** The smaller pair, for actions inside a card. */
 export const CARD_ACTION =
-	"flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-[.29rem] text-xs font-medium text-ink hover:bg-sunken disabled:opacity-50";
+	"flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
 /**
  * Destructive actions borrow the danger text tone rather than a red fill, so
  * the hover can deepen the border — a second background step would need a
  * token the palette does not have.
  */
 export const CARD_DESTRUCTIVE =
-	"flex items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-[.29rem] text-xs font-medium text-danger hover:border-danger/50 disabled:opacity-50";
+	"flex min-h-8 items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-1 text-xs font-medium text-danger hover:border-danger/50 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:min-h-11";
 
 /** A section of cards, with its count in the heading. */
-export const SECTION_TITLE = "mb-3 text-sm font-medium text-ink-muted";
+export const SECTION_TITLE = "mb-3 text-sm font-medium text-ink";
 export const GRID = "grid grid-cols-1 gap-3 md:grid-cols-2";
 export const STACK = "space-y-5";
 
@@ -107,11 +115,11 @@ export const STACK = "space-y-5";
  */
 export function card(active: boolean): string {
 	return active
-		? "rounded-lg border transition-colors border-accent/20 bg-accent-subtle"
+		? "rounded-lg border transition-colors border-line-strong bg-sunken"
 		: "rounded-lg border transition-colors border-line bg-surface";
 }
 export const CARD_BODY = "px-4 py-3.5";
-export const CARD_TITLE = "truncate font-semibold text-ink";
+export const CARD_TITLE = "truncate font-medium text-ink";
 export const CARD_SUBTITLE = "truncate text-sm text-ink-muted";
 
 /**
@@ -131,8 +139,9 @@ export const PILL_TONES = {
 } as const;
 export type PillTone = keyof typeof PILL_TONES;
 
+/** Never dashed: an empty list is a quiet sunken block that says what to do next. */
 export const EMPTY =
-	"flex flex-col items-center justify-center rounded-lg border border-dashed border-line-strong p-8";
+	"flex flex-col items-center justify-center rounded-lg bg-sunken p-8 text-center";
 export const EMPTY_ICON = "mb-3 size-12 text-ink-faint";
 export const EMPTY_TITLE = "mb-1 text-sm font-medium text-ink";
 export const EMPTY_DETAIL = "mb-4 text-xs text-ink-muted";
@@ -145,13 +154,16 @@ export const TIPS_LIST = "space-y-1 text-xs text-ink-muted";
 /** Form controls, in the same idiom as the add-server form. */
 export const LABEL = "mb-1.5 block text-sm font-medium text-ink";
 export const INPUT =
-	"w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden disabled:opacity-60";
+	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-line-strong focus-visible:shadow-focus focus:outline-hidden disabled:opacity-60 max-sm:min-h-11";
 export const HINT = "mt-1 text-xs text-ink-faint";
 export const SEARCH =
-	"w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-ink-faint focus:border-accent focus:ring-1 focus:ring-accent focus:outline-hidden";
+	"min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-ink-faint focus:border-line-strong focus-visible:shadow-focus focus:outline-hidden max-sm:min-h-11";
 export const ERROR =
 	"rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-sm text-danger";
-export const NOTICE = "rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted";
+export const NOTICE = "rounded-lg bg-hover px-3 py-2 text-xs text-ink-muted";
+/** The one notice that does need the user (a warning, a setting that is off): the `warn` tones, no rail. */
+export const NOTICE_WARN =
+	"rounded-lg border border-warn/20 bg-warn-subtle px-3 py-2 text-xs text-warn";
 
 /**
  * Menus and popovers (Bits UI `DropdownMenu`, `Select`, `Popover`), one look: a card on `md`
@@ -172,3 +184,66 @@ export const SEGMENTS = "inline-flex rounded-lg bg-hover p-1";
 export const SEGMENT =
 	"flex items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-ink-muted transition-colors hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden";
 export const SEGMENT_ON = "bg-surface text-ink shadow-sm dark:bg-raised";
+
+/**
+ * Page chrome for Settings, Resources, Tools and Admin: one header, one tab strip, one section
+ * rhythm, so the four read as the same product. The page title is `text-lg` semibold (never the
+ * old 29px `text-xl`); the tabs are an underline strip on desktop (the section switcher takes over
+ * on a phone); a section is a calm card with a sentence-case title and one muted line.
+ */
+export const PAGE_FRAME =
+	"mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-6";
+export const PAGE_TITLE = "text-lg font-semibold text-ink";
+export const PAGE_SUBTITLE = "text-sm text-ink-muted";
+export const PAGE_BODY = "scrollbar-custom min-h-0 flex-1 overflow-y-auto";
+/** Section card: 16px padding, 12px between its rows. */
+export const SECTION_CARD = "rounded-lg border border-line bg-surface p-4";
+export const SECTION_HEADING = "text-sm font-medium text-ink";
+export const SECTION_LEDE = "mt-0.5 text-xs text-ink-muted";
+/** A row inside a section card: label and hint on the left, the control on the right; stacks on a phone. */
+export const ROW =
+	"flex min-h-11 items-center justify-between gap-3 py-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-2 sm:min-h-9";
+
+/**
+ * Tabs (Bits UI `Tabs`, or a row of links that behave as tabs): an underline strip, accent only on
+ * the selected tab. 40px tall, 44px on a phone.
+ */
+export const TABS_LIST = "flex flex-wrap gap-1 border-b border-line";
+export const TAB =
+	"-mb-px flex min-h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden max-sm:min-h-11";
+export const TAB_ON = "border-accent text-accent";
+export const TAB_OFF = "border-transparent text-ink-muted hover:text-ink";
+
+/** A select (Bits UI `Select`): the trigger reads as an input, the popup is a menu. */
+export const SELECT_TRIGGER =
+	"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-left text-sm text-ink focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-60 data-placeholder:text-ink-faint max-sm:min-h-11";
+export const SELECT_CONTENT = `${MENU_CONTENT} max-h-72 min-w-(--bits-select-anchor-width) overflow-y-auto`;
+export const SELECT_ITEM = `${MENU_ITEM} justify-between data-selected:font-medium`;
+
+/**
+ * A native `<select>` in the same dress as an input. Native on purpose: a phone opens its own
+ * picker, tests and assistive tech drive it as a `select`, and nothing is re-implemented. The
+ * Bits UI `Select` recipe above is for a popup that needs content a native one cannot hold.
+ */
+export const SELECT_NATIVE =
+	"min-h-9 max-w-full appearance-none rounded-lg border border-line bg-surface bg-[url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27%23808080%27%20stroke-width=%271.75%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m6%209%206%206%206-6%27/%3E%3C/svg%3E)] bg-position-[right_0.75rem_center] bg-no-repeat py-1.5 pr-9 pl-3 text-sm text-ink focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 max-sm:min-h-11 max-sm:w-full";
+
+/** A switch (Bits UI `Switch`): 36x20 track, neutral off, accent on, white thumb. */
+export const SWITCH_ROOT =
+	"inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-line-strong transition-colors focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent-solid";
+export const SWITCH_THUMB =
+	"pointer-events-none block size-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-4";
+
+/** Dialogs (Bits UI `Dialog` / `AlertDialog`): a scrim, a 12px card on `md` elevation, a sheet on a phone. */
+export const DIALOG_SCRIM = "bg-black/40";
+/** The dialog surface itself, shared by `Modal` and the Bits UI content below. */
+export const DIALOG_SURFACE = "border border-line bg-surface text-ink shadow-md outline-hidden";
+export const DIALOG_OVERLAY = `fixed inset-0 z-50 ${DIALOG_SCRIM}`;
+export const DIALOG_CONTENT = `fixed z-50 flex max-h-[90dvh] flex-col gap-4 overflow-y-auto ${DIALOG_SURFACE} p-4 max-sm:inset-x-0 max-sm:bottom-0 max-sm:rounded-t-lg sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:p-6`;
+export const DIALOG_TITLE = "text-md font-semibold text-ink";
+export const DIALOG_DESCRIPTION = "text-sm text-ink-muted";
+export const DIALOG_FOOTER = "flex justify-end gap-2 max-sm:flex-col-reverse";
+
+/** A tooltip (Bits UI `Tooltip`): small, `raised`, never a coloured box. */
+export const TOOLTIP_CONTENT =
+	"z-50 max-w-64 rounded-md border border-line bg-raised px-2 py-1 text-xs text-ink shadow-md";

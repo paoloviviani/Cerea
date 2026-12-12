@@ -42,10 +42,10 @@
 	import { visibleInterval } from "$lib/utils/visibleInterval";
 	import ProjectPastChatsIndex from "./ProjectPastChatsIndex.svelte";
 	import LucideFileText from "~icons/lucide/file-text";
-	import CarbonAdd from "~icons/carbon/add";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
-	import CarbonWarning from "~icons/carbon/warning-alt";
-	import CarbonPin from "~icons/carbon/pin";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucidePin from "~icons/lucide/pin";
 
 	interface Props {
 		projectId: string;
@@ -224,7 +224,7 @@
 			{m["projects.documents.title"]({ count: documents.length })}
 		</h3>
 		<button type="button" class={s.SECONDARY} disabled={busy} onclick={() => input?.click()}>
-			<CarbonAdd class="size-4" />
+			<LucidePlus class="size-4" />
 			{busy ? m["projects.documents.adding"]() : m["projects.documents.add"]()}
 		</button>
 		<!-- Files only, any number: no `webkitdirectory`, on purpose. -->
@@ -270,13 +270,13 @@
 			aria-valuenow={used}
 		>
 			<div
-				class="h-full rounded-full {warn ? 'bg-amber-500' : 'bg-accent-solid'}"
+				class="h-full rounded-full {warn ? 'bg-warn' : 'bg-accent-solid'}"
 				style="width: {percent}%"
 			></div>
 		</div>
 		{#if warn}
-			<p class="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-				<CarbonWarning class="mt-0.5 size-3.5 shrink-0" />
+			<p class="mt-1.5 flex items-start gap-1.5 text-xs text-warn">
+				<LucideTriangleAlert class="mt-0.5 size-3.5 shrink-0" />
 				{m["projects.documents.warn"]()}
 			</p>
 		{/if}
@@ -314,7 +314,7 @@
 					{m["projects.documents.empty.detail"]()}
 				</p>
 				<button type="button" class={s.PRIMARY} disabled={busy} onclick={() => input?.click()}>
-					<CarbonAdd class="size-4" />
+					<LucidePlus class="size-4" />
 					{m["projects.documents.add"]()}
 				</button>
 			</div>
@@ -334,7 +334,7 @@
 											title={m["projects.documents.pinned"]()}
 											data-testid="project-file-pinned"
 										>
-											<CarbonPin class="mr-0.5 inline size-3" />
+											<LucidePin class="mr-0.5 inline size-3" />
 											{m["projects.documents.pinned"]()}
 										</span>
 									{/if}
@@ -403,7 +403,7 @@
 											: m["projects.documents.pin_label"]({ name: doc.name })}
 										onclick={() => pin(doc, !doc.pinned)}
 									>
-										<CarbonPin class="size-3" />
+										<LucidePin class="size-3" />
 										{doc.pinned ? m["projects.documents.unpin"]() : m["projects.documents.pin"]()}
 									</button>
 									<button
@@ -412,7 +412,7 @@
 										aria-label={m["projects.documents.remove_label"]({ name: doc.name })}
 										onclick={() => remove(doc)}
 									>
-										<CarbonTrashCan class="size-3" />
+										<LucideTrash2 class="size-3" />
 										{m["projects.documents.remove"]()}
 									</button>
 								</div>

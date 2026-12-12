@@ -25,15 +25,15 @@
 {#if list}
 	{#if connector.tools && count > 0}
 		<details class="mt-3" data-testid="tools-list">
-			<summary class="cursor-pointer text-xs font-medium text-gray-700 dark:text-gray-300">
+			<summary class="cursor-pointer text-xs font-medium text-ink-muted">
 				{m["mcp.card.available_tools"]({ count })}
 			</summary>
 			<ul class="mt-2 space-y-1 text-xs wrap-break-word">
 				{#each connector.tools as tool (tool.name)}
-					<li class="text-gray-600 dark:text-gray-400">
-						<span class="font-medium text-gray-900 dark:text-gray-100">{tool.name}</span>
+					<li class="text-ink-muted">
+						<span class="font-medium text-ink">{tool.name}</span>
 						{#if tool.description}
-							<span class="line-clamp-2 text-gray-500">- {tool.description}</span>
+							<span class="line-clamp-2 text-ink-faint">- {tool.description}</span>
 						{/if}
 					</li>
 				{/each}
@@ -44,8 +44,8 @@
 	<span
 		data-testid="tools-status"
 		class="inline-flex items-center gap-1 text-xs {connector.lastError && count === 0
-			? 'text-red-700 dark:text-red-300'
-			: 'text-gray-600 dark:text-gray-400'}"
+			? 'text-danger'
+			: 'text-ink-muted'}"
 	>
 		<LucideHammer class="size-3" />
 		{#if count > 0}

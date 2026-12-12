@@ -8,7 +8,7 @@
 	<NotificationSettings />
 {:else}
 	<div
-		class="rounded-xl border border-gray-200 bg-white px-3 py-6 text-center text-sm text-gray-500 shadow-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+		class="rounded-lg border border-line bg-surface px-3 py-6 text-center text-sm text-ink-faint"
 	>
 		{m["settings.notifications.sign_in"]()}
 	</div>

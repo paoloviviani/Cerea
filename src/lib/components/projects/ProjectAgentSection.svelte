@@ -34,10 +34,10 @@
 	import type { CodeWorkspace } from "$lib/types/CodeAgent";
 	import type { PermissionStep } from "$lib/types/machineProtocol";
 	import type { ProjectAgentProfile, ProjectAgentProfileInput } from "$lib/types/AgentSession";
-	import IconShieldX from "~icons/carbon/security";
-	import IconShieldQuestion from "~icons/carbon/help";
-	import IconShieldAuto from "~icons/carbon/checkmark-outline";
-	import IconShieldOff from "~icons/carbon/warning-alt";
+	import LucideShield from "~icons/lucide/shield";
+	import LucideCircleHelp from "~icons/lucide/circle-help";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 
 	interface Props {
 		projectId: string;
@@ -89,31 +89,31 @@
 		mode: PermissionStep;
 		label: () => string;
 		title: () => string;
-		icon: typeof IconShieldX;
+		icon: typeof LucideShield;
 	}> = [
 		{
 			mode: "deny",
 			label: m["code.permission_mode.plan"],
 			title: m["code.composer.plan_title"],
-			icon: IconShieldX,
+			icon: LucideShield,
 		},
 		{
 			mode: "ask",
 			label: m["code.permission_mode.ask"],
 			title: m["code.composer.ask_title"],
-			icon: IconShieldQuestion,
+			icon: LucideCircleHelp,
 		},
 		{
 			mode: "auto",
 			label: m["code.permission_mode.auto"],
 			title: m["code.composer.auto_title"],
-			icon: IconShieldAuto,
+			icon: LucideCircleCheck,
 		},
 		{
 			mode: "allow",
 			label: m["code.permission_mode.allow"],
 			title: m["code.composer.allow_title"],
-			icon: IconShieldOff,
+			icon: LucideTriangleAlert,
 		},
 	];
 

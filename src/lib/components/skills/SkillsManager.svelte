@@ -26,13 +26,13 @@
 	import { base } from "$app/paths";
 	import { m } from "$lib/paraglide/messages";
 	import Rich from "$lib/i18n/Rich.svelte";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconView from "~icons/carbon/view";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
-	import IconDocument from "~icons/carbon/document";
-	import IconUpload from "~icons/carbon/upload";
-	import IconFolder from "~icons/carbon/folder";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideEye from "~icons/lucide/eye";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideUpload from "~icons/lucide/upload";
+	import LucideFolder from "~icons/lucide/folder";
 	import * as s from "$lib/components/overlay/styles";
 
 	interface UserSkill {
@@ -416,12 +416,12 @@
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
 
 <div class={s.EMBEDDED}>
-	<div class="p-6">
+	<div class={s.PANEL}>
 		<div class="mb-6">
-			<h2 class="mb-1 text-xl font-semibold text-gray-900 dark:text-gray-200">
+			<h2 class={s.TITLE}>
 				{admin ? m["skills.manager.title_admin"]() : m["skills.manager.title"]()}
 			</h2>
-			<p class="text-sm text-gray-600 dark:text-gray-400">
+			<p class="text-sm text-ink-muted">
 				{#if admin}
 					{m["skills.manager.subtitle_admin"]()}
 				{:else}
@@ -438,32 +438,32 @@
 			{#if admin}
 				<div
 					class="mb-6 flex justify-between rounded-lg p-4 max-sm:flex-col max-sm:gap-4 sm:items-center {adminSkills.length
-						? 'bg-blue-50 dark:bg-blue-900/10'
-						: 'bg-gray-100 dark:bg-white/5'}"
+						? 'bg-sunken'
+						: 'bg-sunken'}"
 				>
 					<div class="flex items-center gap-3">
 						<div
-							class="flex size-10 items-center justify-center rounded-xl bg-blue-500/10"
+							class="flex size-10 items-center justify-center rounded-md border border-line bg-surface"
 							class:grayscale={!adminSkills.length}
 						>
-							<IconDocument class="size-8 text-blue-600 dark:text-blue-500" />
+							<LucideFileText class="size-8 text-accent" />
 						</div>
 						<div>
-							<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+							<p class="text-sm font-semibold text-ink">
 								{m["skills.manager.admin.count"]({ count: adminSkills.length })}
 							</p>
-							<p class="text-xs text-gray-600 dark:text-gray-400">
+							<p class="text-xs text-ink-muted">
 								{m["skills.manager.admin.enabled"]({ count: deploymentEnabledCount })}
 							</p>
 						</div>
 					</div>
 					<div class="flex flex-wrap gap-2">
 						<button onclick={openImport} class={s.SECONDARY}>
-							<IconUpload class="size-4" />
+							<LucideUpload class="size-4" />
 							{m["skills.manager.import_zip"]()}
 						</button>
 						<button onclick={openCreate} class={s.PRIMARY}>
-							<IconAddLarge class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["skills.manager.new_builtin"]()}
 						</button>
 					</div>
@@ -478,13 +478,13 @@
 						<!-- inside the delay: nothing yet -->
 					{:else if adminSkills.length === 0}
 						<div class={s.EMPTY}>
-							<IconDocument class={s.EMPTY_ICON} />
+							<LucideFileText class={s.EMPTY_ICON} />
 							<p class={s.EMPTY_TITLE}>{m["skills.manager.admin.empty_title"]()}</p>
 							<p class={s.EMPTY_DETAIL}>
 								{m["skills.manager.empty.detail"]()}
 							</p>
 							<button onclick={openCreate} class={s.PRIMARY}>
-								<IconAddLarge class="size-4" />
+								<LucidePlus class="size-4" />
 								{m["skills.manager.new_builtin"]()}
 							</button>
 						</div>
@@ -498,10 +498,8 @@
 												<p class={s.CARD_TITLE}>{skill.name}</p>
 												<p class={s.CARD_SUBTITLE}>{skill.description}</p>
 												{#if skill.files.length > 0}
-													<p
-														class="mt-0.5 flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
-													>
-														<IconFolder class="size-3.5" />
+													<p class="mt-0.5 flex items-center gap-1 text-xs text-ink-faint">
+														<LucideFolder class="size-3.5" />
 														{m["skills.manager.bundled_files"]({ count: skill.files.length })}
 													</p>
 												{/if}
@@ -532,7 +530,7 @@
 										{/if}
 										<div class="mt-3 flex flex-wrap gap-1.5">
 											<button onclick={() => void openDetail(skill.id)} class={s.CARD_ACTION}>
-												<IconView class="size-3.5" />
+												<LucideEye class="size-3.5" />
 												{m["skills.manager.view"]()}
 											</button>
 											{#if skill.builtin?.changed}
@@ -552,7 +550,7 @@
 												onclick={() => void confirmDelete(skill, true)}
 												class={s.CARD_DESTRUCTIVE}
 											>
-												<IconTrash class="size-3.5" />
+												<LucideTrash2 class="size-3.5" />
 												{m["skills.manager.delete"]()}
 											</button>
 										</div>
@@ -576,21 +574,21 @@
 				<div
 					class="mb-6 flex justify-between rounded-lg p-4 max-sm:flex-col max-sm:gap-4 sm:items-center {enabledCount ||
 					adminSkills.length
-						? 'bg-blue-50 dark:bg-blue-900/10'
-						: 'bg-gray-100 dark:bg-white/5'}"
+						? 'bg-sunken'
+						: 'bg-sunken'}"
 				>
 					<div class="flex items-center gap-3">
 						<div
-							class="flex size-10 items-center justify-center rounded-xl bg-blue-500/10"
+							class="flex size-10 items-center justify-center rounded-md border border-line bg-surface"
 							class:grayscale={!enabledCount && !adminSkills.length}
 						>
-							<IconDocument class="size-8 text-blue-600 dark:text-blue-500" />
+							<LucideFileText class="size-8 text-accent" />
 						</div>
 						<div>
-							<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+							<p class="text-sm font-semibold text-ink">
 								{m["skills.manager.user.count"]({ count: userSkills.length })}
 							</p>
-							<p class="text-xs text-gray-600 dark:text-gray-400">
+							<p class="text-xs text-ink-muted">
 								{m["skills.manager.user.enabled"]({
 									enabled: enabledCount,
 									builtin: adminSkills.length,
@@ -600,11 +598,11 @@
 					</div>
 					<div class="flex gap-2">
 						<button onclick={openImport} class={s.SECONDARY}>
-							<IconUpload class="size-4" />
+							<LucideUpload class="size-4" />
 							{m["skills.manager.import_zip"]()}
 						</button>
 						<button onclick={openCreate} class={s.PRIMARY}>
-							<IconAddLarge class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["skills.manager.new_skill"]()}
 						</button>
 					</div>
@@ -620,13 +618,13 @@
 					{:else}
 						{#if userSkills.length === 0}
 							<div class={s.EMPTY}>
-								<IconDocument class={s.EMPTY_ICON} />
+								<LucideFileText class={s.EMPTY_ICON} />
 								<p class={s.EMPTY_TITLE}>{m["skills.manager.empty.title"]()}</p>
 								<p class={s.EMPTY_DETAIL}>
 									{m["skills.manager.empty.detail"]()}
 								</p>
 								<button onclick={openCreate} class={s.PRIMARY}>
-									<IconAddLarge class="size-4" />
+									<LucidePlus class="size-4" />
 									{m["skills.manager.new_skill"]()}
 								</button>
 							</div>
@@ -644,10 +642,8 @@
 														<p class={s.CARD_TITLE}>{skill.name}</p>
 														<p class={s.CARD_SUBTITLE}>{skill.description}</p>
 														{#if skill.files.length > 0}
-															<p
-																class="mt-0.5 flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
-															>
-																<IconFolder class="size-3.5" />
+															<p class="mt-0.5 flex items-center gap-1 text-xs text-ink-faint">
+																<LucideFolder class="size-3.5" />
 																{m["skills.manager.bundled_files"]({ count: skill.files.length })}
 															</p>
 														{/if}
@@ -658,7 +654,7 @@
 												</div>
 												<div class="mt-3 flex flex-wrap gap-1.5">
 													<button onclick={() => void openDetail(skill.id)} class={s.CARD_ACTION}>
-														<IconView class="size-3.5" />
+														<LucideEye class="size-3.5" />
 														{m["skills.manager.view"]()}
 													</button>
 													<button onclick={() => void toggle(skill)} class={s.CARD_ACTION}>
@@ -673,7 +669,7 @@
 														onclick={() => void confirmDelete(skill)}
 														class={s.CARD_DESTRUCTIVE}
 													>
-														<IconTrash class="size-3.5" />
+														<LucideTrash2 class="size-3.5" />
 														{deleteArmed === skill.id
 															? m["skills.manager.confirm_delete"]()
 															: m["skills.manager.delete"]()}
@@ -706,7 +702,7 @@
 												</div>
 												<div class="mt-3 flex flex-wrap gap-1.5">
 													<button onclick={() => void openAdmin(skill.id)} class={s.CARD_ACTION}>
-														<IconView class="size-3.5" />
+														<LucideEye class="size-3.5" />
 														{m["skills.manager.view"]()}
 													</button>
 												</div>
@@ -733,11 +729,11 @@
 		{:else if view === "create" || view === "edit"}
 			<div class="mb-4">
 				<button onclick={back} class={s.CARD_ACTION}>
-					<IconArrowLeft class="size-3.5" />
+					<LucideArrowLeft class="size-3.5" />
 					{m["skills.manager.back"]()}
 				</button>
 			</div>
-			<h3 class="mb-1 text-base font-semibold text-gray-900 dark:text-gray-100">
+			<h3 class="mb-1 text-base font-semibold text-ink">
 				{view === "create"
 					? admin
 						? m["skills.manager.new_builtin"]()
@@ -746,7 +742,7 @@
 							name: editing?.name ?? m["skills.manager.edit_fallback"](),
 						})}
 			</h3>
-			<p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
+			<p class="mb-4 text-sm text-ink-muted">
 				<Rich
 					parts={m["skills.manager.form.description"].parts({
 						name: "name",
@@ -775,7 +771,7 @@
 						disabled={formBusy || !formContent.trim()}
 						class={s.PRIMARY}
 					>
-						<IconAddLarge class="size-4" />
+						<LucidePlus class="size-4" />
 						{formBusy
 							? m["skills.manager.form.creating"]()
 							: admin
@@ -796,14 +792,14 @@
 		{:else if view === "import"}
 			<div class="mb-4">
 				<button onclick={back} class={s.CARD_ACTION}>
-					<IconArrowLeft class="size-3.5" />
+					<LucideArrowLeft class="size-3.5" />
 					{m["skills.manager.back"]()}
 				</button>
 			</div>
-			<h3 class="mb-1 text-base font-semibold text-gray-900 dark:text-gray-100">
+			<h3 class="mb-1 text-base font-semibold text-ink">
 				{admin ? m["skills.manager.import.title_admin"]() : m["skills.manager.import.title"]()}
 			</h3>
-			<p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
+			<p class="mb-4 text-sm text-ink-muted">
 				<Rich
 					parts={m["skills.manager.import.description"].parts({
 						skill: "SKILL.md",
@@ -826,7 +822,7 @@
 				onchange={(event) => {
 					importFile = event.currentTarget.files?.[0] ?? null;
 				}}
-				class="{s.INPUT} file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium dark:file:bg-gray-700 dark:file:text-gray-200"
+				class="{s.INPUT} file:mr-3 file:rounded-lg file:border-0 file:bg-sunken file:px-3 file:py-1.5 file:text-sm file:font-medium"
 			/>
 			<div class="mt-4 flex gap-2">
 				<button
@@ -834,7 +830,7 @@
 					disabled={importBusy || !importFile}
 					class={s.PRIMARY}
 				>
-					<IconUpload class="size-4" />
+					<LucideUpload class="size-4" />
 					{importBusy
 						? m["skills.manager.import.importing"]()
 						: admin
@@ -846,30 +842,30 @@
 		{:else}
 			<div class="mb-4">
 				<button onclick={back} class={s.CARD_ACTION}>
-					<IconArrowLeft class="size-3.5" />
+					<LucideArrowLeft class="size-3.5" />
 					{m["skills.manager.back"]()}
 				</button>
 			</div>
 			{#if detailLoading}
-				<p class="text-sm text-gray-500 dark:text-gray-400">
+				<p class="text-sm text-ink-faint">
 					{m["skills.manager.detail.loading"]()}
 				</p>
 			{:else}
 				<div class="mb-2 flex items-center gap-2">
-					<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{detailName}</h3>
+					<h3 class="text-base font-semibold text-ink">{detailName}</h3>
 					{#if detailReadOnly}
 						<span class="{s.PILL} {s.PILL_TONES.neutral}"
 							>{m["skills.manager.detail.read_only"]()}</span
 						>
 					{/if}
 				</div>
-				<p class="mb-4 text-sm text-gray-600 dark:text-gray-400">{detailDescription}</p>
+				<p class="mb-4 text-sm text-ink-muted">{detailDescription}</p>
 				<pre
-					class="scrollbar-custom max-h-[32rem] overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-4 font-mono text-xs whitespace-pre-wrap text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">{detailContent}</pre>
+					class="scrollbar-custom max-h-[32rem] overflow-auto rounded-lg border border-line bg-sunken p-4 font-mono text-xs whitespace-pre-wrap text-ink">{detailContent}</pre>
 
 				{#if detailFiles.length > 0}
 					<div class="mt-4">
-						<h4 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+						<h4 class="mb-2 text-sm font-medium text-ink-muted">
 							{m["skills.manager.detail.files"]({ count: detailFiles.length })}
 						</h4>
 						{#if fileError}
@@ -877,35 +873,33 @@
 						{/if}
 						<div class="space-y-1.5">
 							{#each detailFiles as path (path)}
-								<div class="rounded-lg border border-gray-200 dark:border-gray-700">
+								<div class="rounded-lg border border-line">
 									<div class="flex items-center justify-between gap-2 px-3 py-2">
-										<span class="truncate font-mono text-xs text-gray-700 dark:text-gray-300"
-											>{path}</span
-										>
+										<span class="truncate font-mono text-xs text-ink-muted">{path}</span>
 										<div class="flex shrink-0 gap-1.5">
 											<button onclick={() => void viewFile(path)} class={s.CARD_ACTION}>
-												<IconView class="size-3.5" />
+												<LucideEye class="size-3.5" />
 												{openFilePath === path
 													? m["skills.manager.detail.hide"]()
 													: m["skills.manager.view"]()}
 											</button>
 											{#if !detailReadOnly}
 												<button onclick={() => void removeFile(path)} class={s.CARD_DESTRUCTIVE}>
-													<IconTrash class="size-3.5" />
+													<LucideTrash2 class="size-3.5" />
 													{m["skills.manager.detail.remove"]()}
 												</button>
 											{/if}
 										</div>
 									</div>
 									{#if openFilePath === path}
-										<div class="border-t border-gray-200 px-3 py-2 dark:border-gray-700">
+										<div class="border-t border-line px-3 py-2">
 											{#if openFileLoading}
-												<p class="text-xs text-gray-500 dark:text-gray-400">
+												<p class="text-xs text-ink-faint">
 													{m["skills.manager.detail.file_loading"]()}
 												</p>
 											{:else}
 												<pre
-													class="scrollbar-custom max-h-64 overflow-auto text-xs whitespace-pre-wrap text-gray-800 dark:text-gray-200">{openFileContent}</pre>
+													class="scrollbar-custom max-h-64 overflow-auto text-xs whitespace-pre-wrap text-ink">{openFileContent}</pre>
 											{/if}
 										</div>
 									{/if}

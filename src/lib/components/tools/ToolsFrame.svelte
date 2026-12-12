@@ -13,7 +13,7 @@
 	import { page } from "$app/state";
 	import { base } from "$app/paths";
 	import { m } from "$lib/paraglide/messages";
-	import SectionSwitcher from "$lib/components/nav/SectionSwitcher.svelte";
+	import PageChrome from "$lib/components/settings/PageChrome.svelte";
 	import {
 		availableToolsSections,
 		type ToolsFlags,
@@ -47,39 +47,18 @@
 			icon: META[key].icon,
 		}))
 	);
+	const tabs = $derived(
+		switcherSections.map((section, i) => ({ ...section, active: sections[i] === current }))
+	);
 </script>
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col">
-	<header class="flex flex-col gap-1 px-3 pt-4 pb-3 sm:px-6 sm:pt-6">
-		<h1 class="text-xl font-semibold">{m["tools.title"]()}</h1>
-		<SectionSwitcher
-			label={m["tools.sections_label"]()}
-			sections={switcherSections}
-			current={`${base}/tools/${current}`}
-		/>
-		<nav
-			aria-label={m["tools.sections_label"]()}
-			class="mt-2 hidden flex-wrap gap-0.5 border-b border-line sm:gap-1 md:flex"
-			data-testid="tools-tabs"
-		>
-			{#each sections as key (key)}
-				{@const Icon = META[key].icon}
-				{@const active = current === key}
-				<a
-					href="{base}/tools/{key}"
-					aria-current={active ? "page" : undefined}
-					class="flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 text-sm font-medium transition-colors {active
-						? 'border-accent text-accent'
-						: 'border-transparent text-ink-muted hover:text-ink'}"
-				>
-					<Icon class="size-4" />
-					{META[key].label()}
-				</a>
-			{/each}
-		</nav>
-	</header>
-
-	<div class="flex min-h-0 flex-1 flex-col">
-		{@render children()}
-	</div>
-</div>
+<PageChrome
+	title={m["tools.title"]()}
+	label={m["tools.sections_label"]()}
+	sections={tabs}
+	current={`${base}/tools/${current}`}
+	scroll={false}
+	testid="tools-tabs"
+>
+	{@render children()}
+</PageChrome>

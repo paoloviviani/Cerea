@@ -69,14 +69,14 @@
 	}
 
 	const BTN =
-		"btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50";
+		"btn rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50";
 </script>
 
 <div class="flex flex-col gap-8" data-testid="agent-review">
 	<section id="auto-approval" aria-labelledby="auto-title" class="flex flex-col gap-4">
 		<div>
 			<h2 id="auto-title" class="text-lg font-semibold">{m["admin.auto.title"]()}</h2>
-			<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{m["admin.auto.intro"]()}</p>
+			<p class="mt-1 text-sm text-ink-muted">{m["admin.auto.intro"]()}</p>
 			<a
 				href="{base}/admin/agents/review-log"
 				class="mt-1 inline-block text-sm underline"
@@ -91,11 +91,11 @@
 		{:else if loading}
 			<!-- inside the delay: nothing yet -->
 		{:else if loadFailure}
-			<p class="text-sm text-red-600" role="alert">{loadFailure}</p>
+			<p class="text-sm text-danger" role="alert">{loadFailure}</p>
 		{:else}
 			{#if killSwitchOn}
 				<p
-					class="rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800"
+					class="rounded-md border border-line bg-sunken px-3 py-2 text-sm"
 					data-testid="auto-killswitch"
 				>
 					{m["admin.auto.killswitch"]()}
@@ -106,9 +106,7 @@
 				<input type="checkbox" bind:checked={enabled} class="mt-0.5" data-testid="auto-enabled" />
 				<span>
 					<span class="font-medium">{m["admin.auto.enabled"]()}</span>
-					<span class="block text-gray-600 dark:text-gray-400"
-						>{m["admin.auto.enabled_detail"]()}</span
-					>
+					<span class="block text-ink-muted">{m["admin.auto.enabled_detail"]()}</span>
 				</span>
 			</label>
 
@@ -124,8 +122,8 @@
 						{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 					</button>
 				</div>
-				{#if failure}<p class="text-sm text-red-600" role="alert">{failure}</p>{/if}
-				{#if note}<p class="text-sm text-green-700 dark:text-green-400" role="status">
+				{#if failure}<p class="text-sm text-danger" role="alert">{failure}</p>{/if}
+				{#if note}<p class="text-sm text-ok" role="status">
 						{note}
 					</p>{/if}
 			</div>

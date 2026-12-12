@@ -31,8 +31,6 @@
 	},
 	"devDependencies": {
 		"@faker-js/faker": "^8.4.1",
-		"@iconify-json/carbon": "^1.1.16",
-		"@iconify-json/eos-icons": "^1.1.6",
 		"@iconify-json/lucide": "^1.2.77",
 		"@inlang/paraglide-js": "2.29.0",
 		"@inlang/plugin-message-format": "4.5.0",

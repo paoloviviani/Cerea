@@ -133,11 +133,11 @@
 
 	// Colour and a word, never colour alone.
 	const dot: Record<Health, string> = {
-		ok: "bg-green-500",
-		degraded: "bg-amber-500",
-		down: "bg-red-500",
-		off: "bg-gray-400",
-		unknown: "bg-gray-400 ring-2 ring-gray-300 dark:ring-gray-600",
+		ok: "bg-ok",
+		degraded: "bg-warn",
+		down: "bg-danger",
+		off: "bg-line-strong",
+		unknown: "bg-line-strong ring-2 ring-line-strong",
 	};
 
 	async function load(refresh: boolean) {
@@ -197,23 +197,21 @@
 </script>
 
 <div class="flex flex-col gap-6">
-	<section
-		class="flex flex-col gap-4 rounded-lg border border-gray-200 p-4 sm:p-5 dark:border-gray-700"
-	>
+	<section class="flex flex-col gap-4 rounded-lg border border-line p-4 sm:p-5">
 		<div class="flex flex-wrap items-start justify-between gap-3">
 			<div class="flex min-w-0 flex-col gap-1">
 				<h2 class="font-medium">{m["admin.services.title"]()}</h2>
-				<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.services.intro"]()}</p>
+				<p class="text-xs text-ink-faint">{m["admin.services.intro"]()}</p>
 			</div>
 			<div class="flex items-center gap-3">
 				{#if report}
-					<span class="text-xs text-gray-500 dark:text-gray-400" data-testid="services-checked">
+					<span class="text-xs text-ink-faint" data-testid="services-checked">
 						{m["admin.services.checked_at"]({ time: checkedAt(report.checkedAt) })}
 					</span>
 				{/if}
 				<button
 					type="button"
-					class="btn rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800"
+					class="btn min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 					disabled={loading}
 					onclick={() => load(true)}
 				>
@@ -225,7 +223,7 @@
 		{#if failure}
 			<p
 				role="alert"
-				class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+				class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger"
 			>
 				{m["admin.services.load_failed"]()}
 			</p>
@@ -234,7 +232,7 @@
 		{#if report}
 			<ul
 				aria-label={m["admin.services.list_label"]()}
-				class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+				class="flex flex-col divide-y divide-line-quiet"
 			>
 				{#each report.rows as row (row.id)}
 					<li
@@ -246,11 +244,9 @@
 							<span class="size-2.5 shrink-0 rounded-full {dot[row.health]}" aria-hidden="true"
 							></span>
 							<span class="text-sm font-medium">{names[row.id]()}</span>
-							<span class="text-xs text-gray-500 dark:text-gray-400"
-								>{healthLabel[row.health]()}</span
-							>
+							<span class="text-xs text-ink-faint">{healthLabel[row.health]()}</span>
 						</div>
-						<p class="min-w-0 text-sm break-words text-gray-600 dark:text-gray-300">
+						<p class="min-w-0 text-sm break-words text-ink-muted">
 							{notes[row.note](row.param ?? "")}
 						</p>
 					</li>
@@ -263,19 +259,17 @@
 		{/if}
 	</section>
 
-	<section
-		class="flex flex-col gap-3 rounded-lg border border-gray-200 p-4 sm:p-5 dark:border-gray-700"
-	>
+	<section class="flex flex-col gap-3 rounded-lg border border-line p-4 sm:p-5">
 		<div class="flex flex-wrap items-start justify-between gap-3">
 			<div class="flex min-w-0 flex-col gap-1">
 				<h2 class="font-medium">{m["admin.services.updates.title"]()}</h2>
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{m["admin.services.updates.intro"]()}
 				</p>
 			</div>
 			<button
 				type="button"
-				class="btn rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800"
+				class="btn min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 				disabled={checking}
 				onclick={checkUpdates}
 			>
@@ -284,7 +278,7 @@
 		</div>
 
 		{#if updateFailure}
-			<p role="alert" class="text-sm text-red-700 dark:text-red-400">
+			<p role="alert" class="text-sm text-danger">
 				{m["admin.services.updates.failed"]()}
 			</p>
 		{/if}
@@ -299,7 +293,7 @@
 								href={entry.update.url}
 								target="_blank"
 								rel="noopener noreferrer"
-								class="ml-1 text-blue-700 underline dark:text-blue-400"
+								class="ml-1 text-accent underline"
 							>
 								{m["admin.services.updates.release"]()}
 							</a>

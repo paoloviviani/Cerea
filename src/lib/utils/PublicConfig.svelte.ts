@@ -5,6 +5,9 @@ import { base } from "$app/paths";
 import type { Transporter } from "@sveltejs/kit";
 import { getContext } from "svelte";
 
+/** The name used when `PUBLIC_APP_NAME` is not configured. */
+export const DEFAULT_APP_NAME = "Cerea";
+
 type PublicConfigKey = keyof typeof publicEnv;
 
 class PublicConfigManager {
@@ -23,6 +26,9 @@ class PublicConfigManager {
 	}
 
 	get(key: PublicConfigKey) {
+		// A deployment that never set a name still has one: every sentence that says the app's name
+		// ("Connect Cerea to other apps") reads it, and "undefined" is not an answer.
+		if (key === "PUBLIC_APP_NAME") return this.#configStore[key] || DEFAULT_APP_NAME;
 		return this.#configStore[key];
 	}
 

@@ -344,7 +344,7 @@ When building new features, consider:
 1. **Settings persistence**: Add new fields to `src/lib/types/Settings.ts`, update API endpoint at `src/routes/api/v2/user/settings/+server.ts`
 2. **Rich dropdowns**: Use `bits-ui` (Select, DropdownMenu) instead of native elements when you need icons/images in options
 3. **Scrollbars**: Use `scrollbar-custom` class for styled scrollbars
-4. **Icons**: Custom icons in `$lib/components/icons/`, use Carbon (`~icons/carbon/*`) or Lucide (`~icons/lucide/*`) for standard icons
+4. **Icons**: Custom icons in `$lib/components/icons/`, use Lucide (`~icons/lucide/*`) for standard icons (Carbon and Eos are gone)
 
 ## Subsystems
 

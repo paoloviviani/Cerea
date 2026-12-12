@@ -194,9 +194,7 @@
 
 <div class="flex w-full flex-col gap-4" data-testid="notification-settings">
 	{#if loadError}
-		<p
-			class="rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm text-gray-500 shadow-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-		>
+		<p class="rounded-lg border border-line bg-surface px-3 py-3 text-sm text-ink-faint">
 			{loadError}
 		</p>
 	{:else if sk.visible}
@@ -207,13 +205,13 @@
 		<!-- inside the delay: nothing yet -->
 	{:else if !view.configured}
 		<div
-			class="rounded-xl border border-gray-200 bg-white px-3 py-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
+			class="rounded-lg border border-line bg-surface px-3 py-3"
 			data-testid="push-not-configured"
 		>
-			<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+			<h2 class="text-sm font-medium text-ink">
 				{m["settings.notifications.not_set_up.title"]()}
 			</h2>
-			<p class="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
+			<p class="mt-1 text-xs text-ink-faint">
 				<Rich
 					parts={m["settings.notifications.not_set_up.description"].parts({})}
 					tags={{ configure: code, compose: code }}
@@ -221,15 +219,13 @@
 			</p>
 		</div>
 	{:else}
-		<div
-			class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-		>
+		<div class="rounded-lg border border-line bg-surface px-3">
 			<div class="flex items-start justify-between gap-3 py-3">
 				<div>
-					<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+					<h2 class="text-sm font-medium text-ink">
 						{m["settings.notifications.this_device.title"]()}
 					</h2>
-					<p class="text-[12px] text-gray-500 dark:text-gray-400" data-testid="device-status">
+					<p class="text-xs text-ink-faint" data-testid="device-status">
 						{#if !support.ok}
 							{support.message}
 						{:else if thisDevice}
@@ -242,14 +238,14 @@
 				{#if support.ok && !thisDevice}
 					<button
 						type="button"
-						class="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+						class="min-h-9 shrink-0 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 						disabled={busy}
 						onclick={enable}>{m["settings.notifications.turn_on"]()}</button
 					>
 				{:else if thisDevice}
 					<button
 						type="button"
-						class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-[13px] hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+						class="min-h-9 shrink-0 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 						disabled={busy}
 						onclick={() => thisDevice && removeDevice(thisDevice)}
 						>{m["settings.notifications.turn_off"]()}</button
@@ -258,23 +254,21 @@
 			</div>
 		</div>
 
-		<div
-			class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-		>
-			<h2 class="pt-3 text-[13px] font-medium text-gray-800 dark:text-gray-200">
+		<div class="rounded-lg border border-line bg-surface px-3">
+			<h2 class="pt-3 text-sm font-medium text-ink">
 				{m["settings.notifications.tell_me_when.title"]()}
 			</h2>
-			<p class="text-[12px] text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				{m["settings.notifications.tell_me_when.description"]()}
 			</p>
-			<div class="divide-y divide-gray-200 dark:divide-gray-700">
+			<div class="divide-y divide-line">
 				{#each PUSH_EVENTS as event (event)}
 					<div class="flex items-start justify-between gap-3 py-3">
 						<div>
-							<div class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+							<div class="text-sm font-medium text-ink">
 								{EVENT_LABELS[event].label()}
 							</div>
-							<p class="text-[12px] text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{EVENT_LABELS[event].description()}
 							</p>
 						</div>
@@ -287,30 +281,28 @@
 			</div>
 		</div>
 
-		<div
-			class="rounded-xl border border-gray-200 bg-white px-3 shadow-xs dark:border-gray-700 dark:bg-gray-800"
-		>
+		<div class="rounded-lg border border-line bg-surface px-3">
 			<div class="flex items-center justify-between gap-3 py-3">
-				<h2 class="text-[13px] font-medium text-gray-800 dark:text-gray-200">
+				<h2 class="text-sm font-medium text-ink">
 					{m["settings.notifications.devices.title"]()}
 				</h2>
 				<button
 					type="button"
-					class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-[13px] hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+					class="min-h-9 shrink-0 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
 					disabled={busy || view.devices.length === 0}
 					onclick={sendTest}>{m["settings.notifications.devices.send_test"]()}</button
 				>
 			</div>
 			{#if view.devices.length === 0}
-				<p class="pb-3 text-[12px] text-gray-500 dark:text-gray-400">
+				<p class="pb-3 text-xs text-ink-faint">
 					{m["settings.notifications.devices.none"]()}
 				</p>
 			{:else}
-				<ul class="divide-y divide-gray-200 dark:divide-gray-700">
+				<ul class="divide-y divide-line">
 					{#each view.devices as device (device.id)}
 						<li class="flex items-center justify-between gap-3 py-3" data-testid="push-device">
 							<div class="min-w-0">
-								<div class="truncate text-[13px] font-medium text-gray-800 dark:text-gray-200">
+								<div class="truncate text-sm font-medium text-ink">
 									{device.label}
 									{#if device.fingerprint === thisFingerprint}
 										<span class="ml-1 {s.PILL} {s.PILL_TONES.busy}"
@@ -318,7 +310,7 @@
 										>
 									{/if}
 								</div>
-								<p class="text-[12px] text-gray-500 dark:text-gray-400">
+								<p class="text-xs text-ink-faint">
 									{m["settings.notifications.devices.added"]({
 										added: when(device.createdAt),
 										notified: when(device.lastPushAt),
@@ -327,7 +319,7 @@
 							</div>
 							<button
 								type="button"
-								class="shrink-0 text-[13px] text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+								class="shrink-0 text-sm text-danger hover:underline disabled:opacity-50"
 								disabled={busy}
 								onclick={() => removeDevice(device)}
 								>{m["settings.notifications.devices.remove"]()}</button
@@ -340,12 +332,7 @@
 	{/if}
 
 	{#if notice}
-		<p
-			role="status"
-			class="text-[13px] {notice.kind === 'error'
-				? 'text-red-600 dark:text-red-400'
-				: 'text-gray-600 dark:text-gray-300'}"
-		>
+		<p role="status" class="text-sm {notice.kind === 'error' ? 'text-danger' : 'text-ink-muted'}">
 			{notice.text}
 		</p>
 	{/if}

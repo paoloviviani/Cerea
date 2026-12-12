@@ -63,16 +63,11 @@
 	}
 </script>
 
-<section
-	id="starters"
-	class="flex flex-col gap-4 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="starters" class="flex flex-col gap-4 rounded-lg border border-line p-5">
 	<h2 class="font-medium">{m["admin.starters.title"]()}</h2>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -94,12 +89,12 @@
 			{m["admin.starters.label"]()}
 		</label>
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				type="button"
 				onclick={save}
 				disabled={busy || !dirty || !configurable}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="save-starters"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

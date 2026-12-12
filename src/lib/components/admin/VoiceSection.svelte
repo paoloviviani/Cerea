@@ -6,6 +6,7 @@
 	A section of the Assistant tab (`/admin/assistant#voice`).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -163,21 +164,16 @@
 
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
 
-<section
-	id="voice"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="voice" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.voice.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			{m["admin.voice.description"]()}
 		</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -190,9 +186,7 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if !configurable}
-			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 				<Rich
 					parts={m["admin.common.env_only"].parts({ name: "CHAT_DICTATION" })}
 					tags={{ code }}
@@ -206,8 +200,8 @@
 				<label
 					class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm {mode ===
 					option.value
-						? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
-						: 'border-gray-200 dark:border-gray-700'}"
+						? 'border-line-strong bg-sunken'
+						: 'border-line'}"
 				>
 					<input
 						type="radio"
@@ -218,7 +212,7 @@
 					/>
 					<span class="flex flex-col gap-0.5">
 						<span class="font-medium">{option.title()}</span>
-						<span class="text-xs text-gray-500 dark:text-gray-400">{option.detail()}</span>
+						<span class="text-xs text-ink-faint">{option.detail()}</span>
 					</span>
 				</label>
 			{/each}
@@ -226,7 +220,7 @@
 
 		{#if legacy}
 			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+				class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-xs text-warn"
 				data-testid="voice-legacy"
 			>
 				{m["admin.voice.model_state.legacy"]()}
@@ -234,21 +228,21 @@
 		{/if}
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={!configurable || busy || !dirty}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 			</button>
 		</div>
 
-		<div class="flex flex-col gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
+		<div class="flex flex-col gap-2 border-t border-line pt-4">
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.voice.transcription.label"]()}</span>
 				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class={SELECT_NATIVE}
 					bind:value={model}
 					disabled={modelBusy}
 					data-testid="transcription-model"
@@ -259,7 +253,7 @@
 					{/each}
 				</select>
 			</label>
-			<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="voice-model-state">
+			<p class="text-xs text-ink-faint" data-testid="voice-model-state">
 				{#if available.length === 0 && !resolvedModel}
 					{m["admin.voice.transcription.none"]()}
 				{:else}
@@ -270,7 +264,7 @@
 				{/if}
 			</p>
 			{#if accountAvailable !== null}
-				<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="voice-account-state">
+				<p class="text-xs text-ink-faint" data-testid="voice-account-state">
 					{#if accountAvailable}
 						{m["admin.voice.transcription.account_yes"]()}
 					{:else}
@@ -278,18 +272,18 @@
 					{/if}
 				</p>
 			{/if}
-			<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="voice-grant-hint">
+			<p class="text-xs text-ink-faint" data-testid="voice-grant-hint">
 				{m["admin.voice.transcription.grant_hint"]()}
 			</p>
 			{#if modelFailure}
-				<p class="text-xs text-red-700 dark:text-red-300">{modelFailure}</p>
+				<p class="text-xs text-danger">{modelFailure}</p>
 			{/if}
 			<div class="flex items-center justify-between gap-3">
-				<p class="text-xs text-gray-500 dark:text-gray-400">{modelNote ?? ""}</p>
+				<p class="text-xs text-ink-faint">{modelNote ?? ""}</p>
 				<button
 					onclick={saveModel}
 					disabled={modelBusy || !modelDirty}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 					data-testid="save-transcription-model"
 				>
 					{modelBusy ? m["admin.common.saving"]() : m["admin.common.save"]()}

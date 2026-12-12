@@ -59,7 +59,7 @@ describe("MoveMenu delete", () => {
 		const del = [...document.body.querySelectorAll('[role="menuitem"]')].find(
 			(el) => el.textContent?.trim() === "Delete"
 		) as HTMLElement;
-		expect(del.className).toContain("text-red-500");
+		expect(del.className).toContain("text-danger");
 		del.click();
 		await vi.waitFor(() => expect(ondelete).toHaveBeenCalledTimes(1));
 		expect(onmove).not.toHaveBeenCalled();

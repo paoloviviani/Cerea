@@ -23,10 +23,10 @@
 	import { base } from "$app/paths";
 	import { m } from "$lib/paraglide/messages";
 	import Rich from "$lib/i18n/Rich.svelte";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconEdit from "~icons/carbon/edit";
-	import IconRefresh from "~icons/carbon/renew";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import ConnectorTools from "$lib/components/mcp/ConnectorTools.svelte";
 	import { credentialLikeParams } from "$lib/utils/connectorUrl";
 	import type { ConnectorMode, McpConnectorView } from "$lib/types/McpConnector";
@@ -492,7 +492,7 @@
 	<p
 		role="alert"
 		data-testid="url-secret-warning"
-		class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+		class="rounded-lg border border-warn/20 bg-warn-subtle p-2 text-xs text-warn"
 	>
 		{m["admin.connectors.form.url_secret_warning"]({ names: names.join(", ") })}
 	</p>
@@ -513,13 +513,13 @@
 	onapps: (on: boolean) => void
 )}
 	{@const current = mode ?? "on"}
-	<div class="mt-3 flex flex-col gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+	<div class="mt-3 flex flex-col gap-2 border-t border-line pt-3">
 		<div class="flex flex-wrap items-center gap-2">
 			<span class="text-xs font-medium">{m["admin.connectors.mode.label"]()}</span>
 			<div
 				role="radiogroup"
 				aria-label={label}
-				class="inline-flex overflow-clip rounded-lg border border-gray-200 dark:border-gray-600"
+				class="inline-flex overflow-clip rounded-lg border border-line"
 			>
 				{#each MODES as option (option)}
 					<!--
@@ -531,8 +531,8 @@
 					<label
 						class="relative cursor-pointer px-2.5 py-1 text-xs font-medium has-[:focus-visible]:outline-2 {current ===
 						option
-							? 'bg-blue-600 text-white'
-							: 'bg-white text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300'}"
+							? 'bg-accent-solid text-white'
+							: 'bg-surface text-ink-muted hover:bg-hover'}"
 					>
 						<input
 							type="radio"
@@ -547,7 +547,7 @@
 				{/each}
 			</div>
 		</div>
-		<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="mode-hint">
+		<p class="text-xs text-ink-faint" data-testid="mode-hint">
 			{modeHint(current)}
 		</p>
 		{#if current !== "off"}
@@ -560,7 +560,7 @@
 				/>
 				<span class="text-xs font-medium">{m["admin.connectors.mode.always_loaded"]()}</span>
 			</div>
-			<p id={`loaded-hint-${id}`} class="text-xs text-gray-500 dark:text-gray-400">
+			<p id={`loaded-hint-${id}`} class="text-xs text-ink-faint">
 				{m["admin.connectors.mode.always_loaded_hint"]()}
 			</p>
 			<div class="flex items-center gap-2">
@@ -572,35 +572,33 @@
 				/>
 				<span class="text-xs font-medium">{m["admin.connectors.mode.apps_allowed"]()}</span>
 			</div>
-			<p id={`apps-hint-${id}`} class="text-xs text-gray-500 dark:text-gray-400">
+			<p id={`apps-hint-${id}`} class="text-xs text-ink-faint">
 				{m["admin.connectors.mode.apps_allowed_hint"]()}
 			</p>
 		{/if}
 	</div>
 {/snippet}
 
-<section class="flex flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700">
+<section class="flex flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex items-start justify-between gap-3">
 		<div class="flex flex-col gap-1">
 			<h2 class="font-medium">{m["admin.connectors.title"]()}</h2>
-			<p class="text-xs text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				{m["admin.connectors.description"]()}
 			</p>
 		</div>
 		<button
 			type="button"
 			onclick={() => (adding = !adding)}
-			class="btn flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-blue-600"
+			class="btn flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-solid py-1.5 pr-3 pl-2 text-sm font-medium text-white hover:bg-accent-solid-hover"
 		>
-			<IconAddLarge class="size-4" />
+			<LucidePlus class="size-4" />
 			{m["admin.connectors.add"]()}
 		</button>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -611,7 +609,7 @@
 			<select
 				name="apps-mode"
 				aria-describedby="apps-mode-hint"
-				class="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-900"
+				class={s.SELECT_NATIVE}
 				value={appsMode}
 				disabled={!appsConfigurable}
 				onchange={(event) => saveAppsMode(event.currentTarget.value as AppsMode)}
@@ -621,22 +619,19 @@
 				{/each}
 			</select>
 		</label>
-		<p id="apps-mode-hint" class="text-xs text-gray-500 dark:text-gray-400">
+		<p id="apps-mode-hint" class="text-xs text-ink-faint">
 			{m["admin.connectors.apps.hint"]()}
 			{#if !appsConfigurable}{m["admin.connectors.apps.env_only"]()}{/if}
 		</p>
 	</div>
 
 	{#if adding}
-		<form
-			class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700"
-			onsubmit={add}
-		>
+		<form class="space-y-2 rounded-lg border border-line p-3" onsubmit={add}>
 			<div class="flex flex-wrap gap-2">
 				<label class="flex flex-1 flex-col gap-1">
 					<span class="text-xs font-medium">{m["admin.connectors.form.name"]()}</span>
 					<input
-						class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						placeholder={m["admin.connectors.form.name_placeholder"]()}
 						bind:value={name}
 						required
@@ -644,17 +639,15 @@
 						aria-invalid={nameError ? "true" : undefined}
 					/>
 					{#if nameError}
-						<span
-							class="text-xs text-red-600 dark:text-red-400"
-							role="alert"
-							data-testid="name-error">{nameError}</span
+						<span class="text-xs text-danger" role="alert" data-testid="name-error"
+							>{nameError}</span
 						>
 					{/if}
 				</label>
 				<label class="flex flex-col gap-1" style="flex:2">
 					<span class="text-xs font-medium">{m["admin.connectors.form.url"]()}</span>
 					<input
-						class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+						class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 						placeholder={EXAMPLE_URL}
 						bind:value={url}
 						required
@@ -669,28 +662,24 @@
 			<label class="flex flex-col gap-1">
 				<span class="text-xs font-medium"
 					>{m["admin.connectors.form.description"]()}
-					<span class="font-normal text-gray-500">{m["admin.connectors.form.optional"]()}</span
+					<span class="font-normal text-ink-faint">{m["admin.connectors.form.optional"]()}</span
 					></span
 				>
 				<input
-					class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+					class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 					placeholder={m["admin.connectors.form.description_placeholder"]()}
 					maxlength="300"
 					bind:value={description}
 					disabled={busy}
 				/>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{m["admin.connectors.form.description_hint"]()}
 				</span>
 			</label>
 
 			<label class="flex flex-col gap-1">
 				<span class="text-xs font-medium">{m["admin.connectors.form.auth"]()}</span>
-				<select
-					class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
-					bind:value={authMode}
-					disabled={busy}
-				>
+				<select class={s.SELECT_NATIVE} bind:value={authMode} disabled={busy}>
 					<option value="auto">{m["admin.connectors.form.auth_auto"]()}</option>
 					<option value="none">{m["admin.connectors.form.auth_none"]()}</option>
 					<option value="token">{m["admin.connectors.form.auth_token"]()}</option>
@@ -705,7 +694,7 @@
 						<input
 							type="password"
 							autocomplete="off"
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							bind:value={token}
 							required
 							disabled={busy}
@@ -714,20 +703,18 @@
 					<label class="flex flex-1 flex-col gap-1">
 						<span class="text-xs font-medium"
 							>{m["admin.connectors.form.header"]()}
-							<span class="font-normal text-gray-500">{m["admin.connectors.form.optional"]()}</span
+							<span class="font-normal text-ink-faint">{m["admin.connectors.form.optional"]()}</span
 							></span
 						>
 						<input
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							placeholder={EXAMPLE_HEADER}
 							bind:value={tokenHeader}
 							disabled={busy}
 						/>
 					</label>
 				</div>
-				<p
-					class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-				>
+				<p class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-xs text-warn">
 					<Rich parts={m["admin.connectors.form.shared_warning"].parts({})} tags={{ strong }} />
 				</p>
 			{:else if authMode === "user_key"}
@@ -735,27 +722,27 @@
 					<label class="flex flex-col gap-1">
 						<span class="text-xs font-medium"
 							>{m["admin.connectors.form.header"]()}
-							<span class="font-normal text-gray-500">{m["admin.connectors.form.optional"]()}</span
+							<span class="font-normal text-ink-faint">{m["admin.connectors.form.optional"]()}</span
 							></span
 						>
 						<input
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							placeholder={EXAMPLE_HEADER}
 							bind:value={tokenHeader}
 							disabled={busy}
 						/>
-						<span class="text-xs text-gray-500 dark:text-gray-400">
+						<span class="text-xs text-ink-faint">
 							{m["admin.connectors.form.user_key_header_hint"]()}
 						</span>
 					</label>
 					<label class="flex flex-col gap-1">
 						<span class="text-xs font-medium"
 							>{m["admin.connectors.form.key_help"]()}
-							<span class="font-normal text-gray-500">{m["admin.connectors.form.optional"]()}</span
+							<span class="font-normal text-ink-faint">{m["admin.connectors.form.optional"]()}</span
 							></span
 						>
 						<input
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							placeholder={m["admin.connectors.form.key_help_placeholder"]()}
 							maxlength="500"
 							bind:value={keyHelpText}
@@ -765,29 +752,29 @@
 					<label class="flex flex-col gap-1">
 						<span class="text-xs font-medium"
 							>{m["admin.connectors.form.key_help_url"]()}
-							<span class="font-normal text-gray-500">{m["admin.connectors.form.optional"]()}</span
+							<span class="font-normal text-ink-faint">{m["admin.connectors.form.optional"]()}</span
 							></span
 						>
 						<input
 							type="url"
-							class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+							class="min-h-9 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 							placeholder={m["admin.connectors.form.key_help_url_placeholder"]()}
 							bind:value={keyHelpUrl}
 							disabled={busy}
 						/>
 					</label>
-					<p class="text-xs text-gray-500 dark:text-gray-400">
+					<p class="text-xs text-ink-faint">
 						{m["admin.connectors.form.user_key_note"]()}
 					</p>
 				</div>
 			{:else}
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{m["admin.connectors.form.individual"]()}
 				</p>
 			{/if}
 
 			{#if authMode !== "user_key"}
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{m["admin.connectors.form.add_hint"]()}
 				</p>
 			{/if}
@@ -796,14 +783,14 @@
 				<button
 					type="button"
 					onclick={() => (adding = false)}
-					class="btn rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800"
+					class="btn min-h-9 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm max-sm:min-h-11"
 				>
 					{m["admin.connectors.form.cancel"]()}
 				</button>
 				<button
 					type="submit"
 					disabled={busy || !name.trim() || !url.trim()}
-					class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+					class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 max-sm:min-h-11"
 				>
 					{busy ? m["admin.connectors.form.adding"]() : m["admin.connectors.form.submit"]()}
 				</button>
@@ -813,7 +800,7 @@
 
 	{#if envServers.length > 0}
 		<div class="flex flex-col gap-2" data-testid="env-servers">
-			<p class="text-xs text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				<Rich
 					parts={m["admin.connectors.env.description"].parts({
 						file: ".env",
@@ -824,27 +811,24 @@
 			</p>
 			<ul class="flex flex-col gap-2">
 				{#each envServers as server (server.id)}
-					<li
-						data-testid="env-server"
-						class="rounded-lg border border-gray-200 p-3 dark:border-gray-700"
-					>
+					<li data-testid="env-server" class="rounded-lg border border-line p-3">
 						<div
 							class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-stretch"
 						>
 							<div class="min-w-0">
 								<p class="truncate text-sm font-medium">{server.name}</p>
-								<p class="truncate text-xs text-gray-500 dark:text-gray-400" title={server.url}>
+								<p class="truncate text-xs text-ink-faint" title={server.url}>
 									{server.url}
 								</p>
 								{#if server.errorMessage}
-									<p class="mt-1 text-xs text-red-600 dark:text-red-400">{server.errorMessage}</p>
+									<p class="mt-1 text-xs text-danger">{server.errorMessage}</p>
 								{/if}
 							</div>
 							<div class="flex shrink-0 flex-wrap items-center gap-2">
 								<span class="{s.PILL} {s.PILL_TONES.neutral}">
 									{m["admin.connectors.env.badge"]()}
 								</span>
-								<span class="text-xs text-gray-500">
+								<span class="text-xs text-ink-faint">
 									{server.status === "connected"
 										? server.tools
 											? m["admin.connectors.env.status.reachable_tools"]({
@@ -861,7 +845,7 @@
 									type="button"
 									onclick={() => check(server)}
 									disabled={server.status === "connecting"}
-									class="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+									class="min-h-8 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted disabled:opacity-50 max-sm:min-h-11"
 								>
 									{m["admin.connectors.env.check"]()}
 								</button>
@@ -890,39 +874,36 @@
 	{:else if loading}
 		<!-- inside the delay: nothing yet -->
 	{:else if shared.length === 0 && envServers.length === 0}
-		<p class="text-sm text-gray-600 dark:text-gray-400">
+		<p class="text-sm text-ink-muted">
 			{m["admin.connectors.none"]()}
 		</p>
 	{:else if shared.length > 0}
 		<ul class="flex flex-col gap-2">
 			{#each shared as connector (connector.id)}
-				<li
-					data-testid="shared-connector"
-					class="rounded-lg border border-gray-200 p-3 dark:border-gray-700"
-				>
+				<li data-testid="shared-connector" class="rounded-lg border border-line p-3">
 					<div class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
 						<div class="min-w-0">
 							<p class="truncate text-sm font-medium">{connector.name}</p>
-							<p class="truncate text-xs text-gray-500 dark:text-gray-400" title={connector.url}>
+							<p class="truncate text-xs text-ink-faint" title={connector.url}>
 								{connector.url}
 							</p>
 							{#if connector.description}
-								<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+								<p class="mt-1 text-xs text-ink-muted">
 									{connector.description}
 								</p>
 							{/if}
 							{#if connector.auth === "user-key" && connector.keyCount !== undefined}
 								<!-- A count only: who has a key, and the keys, are never shown. -->
-								<p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-testid="key-count">
+								<p class="mt-1 text-xs text-ink-faint" data-testid="key-count">
 									{m["admin.connectors.keys.count"]({ count: connector.keyCount })}
 								</p>
 							{/if}
 							{#if connector.lastError}
-								<p class="mt-1 text-xs text-red-600 dark:text-red-400">{connector.lastError}</p>
+								<p class="mt-1 text-xs text-danger">{connector.lastError}</p>
 							{/if}
 						</div>
 						<div class="flex shrink-0 flex-wrap items-center gap-2">
-							<span class="text-xs text-gray-500">
+							<span class="text-xs text-ink-faint">
 								{connector.auth === "oauth"
 									? m["admin.connectors.auth.oauth"]()
 									: connector.auth === "token"
@@ -938,9 +919,9 @@
 									type="button"
 									onclick={() => beginEdit(connector)}
 									disabled={busy}
-									class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+									class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted disabled:opacity-50 max-sm:min-h-11"
 								>
-									<IconEdit class="size-3" />
+									<LucidePencil class="size-3" />
 									{m["admin.connectors.edit"]()}
 								</button>
 								{#if connector.auth === "oauth"}
@@ -950,7 +931,7 @@
 										onclick={() => recheck(connector, "reprobe")}
 										disabled={busy || checking !== null}
 										title={m["admin.connectors.recheck_title"]()}
-										class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+										class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted disabled:opacity-50 max-sm:min-h-11"
 									>
 										{m["admin.connectors.recheck"]()}
 									</button>
@@ -960,7 +941,7 @@
 											onclick={() =>
 												(detailsFor = detailsFor === connector.id ? null : connector.id)}
 											disabled={busy}
-											class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+											class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted disabled:opacity-50 max-sm:min-h-11"
 										>
 											{m["mcp.connectors.add_app_details"]()}
 										</button>
@@ -971,9 +952,11 @@
 									onclick={() => recheck(connector)}
 									disabled={busy || checking !== null}
 									title={m["admin.connectors.check_title"]()}
-									class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+									class="flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-muted disabled:opacity-50 max-sm:min-h-11"
 								>
-									<IconRefresh class="size-3 {checking === connector.id ? 'animate-spin' : ''}" />
+									<LucideRefreshCw
+										class="size-3 {checking === connector.id ? 'animate-spin' : ''}"
+									/>
 									{checking === connector.id
 										? m["admin.connectors.checking"]()
 										: m["admin.connectors.check"]()}
@@ -982,9 +965,9 @@
 							<button
 								onclick={() => remove(connector)}
 								disabled={busy}
-								class="flex items-center gap-1.5 rounded-lg border border-red-500/15 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 disabled:opacity-50 dark:border-red-500/25 dark:bg-red-900/30 dark:text-red-400"
+								class="flex min-h-8 items-center gap-1.5 rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-1 text-xs font-medium text-danger disabled:opacity-50 max-sm:min-h-11 dark:border-red-500/25"
 							>
-								<IconTrash class="size-3" />
+								<LucideTrash2 class="size-3" />
 								{m["admin.connectors.remove"]()}
 							</button>
 						</div>
@@ -999,7 +982,7 @@
 								autocomplete="off"
 								placeholder={m["admin.connectors.test_key_placeholder"]()}
 								title={m["admin.connectors.test_key_title"]()}
-								class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+								class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 								bind:value={testKeys[connector.id]}
 								disabled={busy || checking !== null}
 							/>
@@ -1008,14 +991,14 @@
 					{#if detailsFor === connector.id}
 						<form
 							data-testid="app-details"
-							class="mt-3 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700"
+							class="mt-3 space-y-2 rounded-lg border border-line p-3"
 							onsubmit={(event) => saveDetails(event, connector)}
 						>
 							<input
 								autocomplete="off"
 								aria-label={m["mcp.connectors.client_id"]()}
 								placeholder={m["mcp.connectors.client_id"]()}
-								class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+								class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 								bind:value={rowClientId}
 								required
 								disabled={busy}
@@ -1025,22 +1008,20 @@
 								autocomplete="off"
 								aria-label={m["mcp.connectors.client_secret_placeholder"]()}
 								placeholder={m["mcp.connectors.client_secret_placeholder"]()}
-								class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+								class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 								bind:value={rowClientSecret}
 								disabled={busy}
 							/>
 							<ScopesField bind:value={rowScopes} disabled={busy} />
-							<p class="text-xs text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{m["mcp.connectors.redirect_uri_row"]()}
-								<code class="rounded-sm bg-gray-100 px-1 py-0.5 break-all dark:bg-gray-800"
-									>{redirectUri}</code
-								>
+								<code class="rounded-sm bg-sunken px-1 py-0.5 break-all">{redirectUri}</code>
 							</p>
 							<div class="flex justify-end">
 								<button
 									type="submit"
 									disabled={busy || !rowClientId.trim()}
-									class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+									class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 max-sm:min-h-11"
 								>
 									{m["mcp.connectors.save"]()}
 								</button>
@@ -1050,23 +1031,21 @@
 					{#if editing?.id === connector.id}
 						<form
 							data-testid="edit-connector"
-							class="mt-3 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700"
+							class="mt-3 space-y-2 rounded-lg border border-line p-3"
 							onsubmit={saveEdit}
 						>
 							<label class="flex flex-col gap-1">
 								<span class="text-xs font-medium">{m["admin.connectors.form.name"]()}</span>
 								<input
-									class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+									class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 									bind:value={editName}
 									required
 									disabled={busy}
 									aria-invalid={nameError ? "true" : undefined}
 								/>
 								{#if nameError}
-									<span
-										class="text-xs text-red-600 dark:text-red-400"
-										role="alert"
-										data-testid="name-error">{nameError}</span
+									<span class="text-xs text-danger" role="alert" data-testid="name-error"
+										>{nameError}</span
 									>
 								{/if}
 							</label>
@@ -1074,7 +1053,7 @@
 								<span class="text-xs font-medium">{m["admin.connectors.form.url"]()}</span>
 								<input
 									type="url"
-									class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+									class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 									bind:value={editUrl}
 									required
 									disabled={busy}
@@ -1086,18 +1065,18 @@
 							<label class="flex flex-col gap-1">
 								<span class="text-xs font-medium"
 									>{m["admin.connectors.form.description"]()}
-									<span class="font-normal text-gray-500"
+									<span class="font-normal text-ink-faint"
 										>{m["admin.connectors.form.optional"]()}</span
 									></span
 								>
 								<input
-									class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+									class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 									placeholder={m["admin.connectors.form.description_placeholder"]()}
 									maxlength="300"
 									bind:value={editDescription}
 									disabled={busy}
 								/>
-								<span class="text-xs text-gray-500 dark:text-gray-400">
+								<span class="text-xs text-ink-faint">
 									{m["admin.connectors.form.description_hint"]()}
 								</span>
 							</label>
@@ -1106,19 +1085,19 @@
 									<label class="flex flex-col gap-1">
 										<span class="text-xs font-medium">{m["admin.connectors.form.header"]()}</span>
 										<input
-											class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+											class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 											placeholder={EXAMPLE_HEADER}
 											bind:value={editTokenHeader}
 											disabled={busy}
 										/>
-										<span class="text-xs text-gray-500 dark:text-gray-400">
+										<span class="text-xs text-ink-faint">
 											{m["admin.connectors.form.user_key_header_hint"]()}
 										</span>
 									</label>
 									<label class="flex flex-col gap-1">
 										<span class="text-xs font-medium">{m["admin.connectors.form.key_help"]()}</span>
 										<input
-											class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+											class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 											maxlength="500"
 											bind:value={editKeyHelpText}
 											disabled={busy}
@@ -1130,7 +1109,7 @@
 										>
 										<input
 											type="url"
-											class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+											class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 											bind:value={editKeyHelpUrl}
 											disabled={busy}
 										/>
@@ -1142,7 +1121,7 @@
 									<label class="flex min-w-48 flex-2 flex-col gap-1" style="flex-grow:2">
 										<span class="text-xs font-medium"
 											>{m["admin.connectors.form.new_token"]()}
-											<span class="font-normal text-gray-500"
+											<span class="font-normal text-ink-faint"
 												>{connector.auth === "token"
 													? m["admin.connectors.form.leave_blank"]()
 													: m["admin.connectors.form.optional"]()}</span
@@ -1151,7 +1130,7 @@
 										<input
 											type="password"
 											autocomplete="off"
-											class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+											class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 											bind:value={editToken}
 											disabled={busy}
 										/>
@@ -1159,7 +1138,7 @@
 									<label class="flex min-w-32 flex-1 flex-col gap-1">
 										<span class="text-xs font-medium">{m["admin.connectors.form.header"]()}</span>
 										<input
-											class="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+											class="min-h-9 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus max-sm:min-h-11"
 											placeholder={EXAMPLE_HEADER}
 											bind:value={editTokenHeader}
 											disabled={busy || !editToken.trim()}
@@ -1180,7 +1159,7 @@
 							{#if connector.auth === "oauth"}
 								<ScopesField bind:value={editScopes} disabled={busy} />
 							{/if}
-							<p class="text-xs text-gray-500 dark:text-gray-400">
+							<p class="text-xs text-ink-faint">
 								{m["admin.connectors.form.edit_hint"]()}
 							</p>
 							<div class="flex justify-end gap-2">
@@ -1188,14 +1167,14 @@
 									type="button"
 									onclick={cancelEdit}
 									disabled={busy}
-									class="btn rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800"
+									class="btn min-h-9 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm max-sm:min-h-11"
 								>
 									{m["admin.connectors.form.cancel"]()}
 								</button>
 								<button
 									type="submit"
 									disabled={busy || !editName.trim() || !editUrl.trim()}
-									class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+									class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 max-sm:min-h-11"
 								>
 									{busy ? m["admin.connectors.form.saving"]() : m["admin.connectors.form.save"]()}
 								</button>

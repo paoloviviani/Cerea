@@ -33,20 +33,20 @@
 		type KnowledgeStatus,
 		type VectorStore,
 	} from "$lib/gateway";
-	import IconAddLarge from "~icons/carbon/add-large";
-	import IconRefresh from "~icons/carbon/renew";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import RowMenu from "$lib/components/nav/RowMenu.svelte";
 	import EmbeddingModelPicker from "./EmbeddingModelPicker.svelte";
 	import DocumentReaderPicker from "./DocumentReaderPicker.svelte";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconCheckmark from "~icons/carbon/checkmark-filled";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconPending from "~icons/carbon/pending-filled";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
-	import IconShare from "~icons/carbon/share";
-	import IconDocument from "~icons/carbon/document";
-	import IconView from "~icons/carbon/view";
-	import IconDownload from "~icons/carbon/download";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideCircleCheck from "~icons/lucide/circle-check";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
+	import LucideShare2 from "~icons/lucide/share-2";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideEye from "~icons/lucide/eye";
+	import LucideDownload from "~icons/lucide/download";
 	import LucideLibrary from "~icons/lucide/library";
 	import * as s from "$lib/components/overlay/styles";
 
@@ -709,7 +709,7 @@
 			<div class="{s.STRIP} {indexed > 0 ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 				<div class="flex items-center gap-3">
 					<div class={s.STRIP_TILE} class:grayscale={indexed === 0}>
-						<LucideLibrary class="size-5 text-blue-600 dark:text-blue-500" />
+						<LucideLibrary class="size-5 text-accent" />
 					</div>
 					<div>
 						<p class={s.STRIP_HEADLINE}>
@@ -730,7 +730,7 @@
 						}}
 						class={s.PRIMARY}
 					>
-						<IconAddLarge class="size-4" />
+						<LucidePlus class="size-4" />
 						{m["knowledge.manager.new"]()}
 					</button>
 				</div>
@@ -763,7 +763,7 @@
 							}}
 							class={s.PRIMARY}
 						>
-							<IconAddLarge class="size-4" />
+							<LucidePlus class="size-4" />
 							{m["knowledge.manager.empty.create"]()}
 						</button>
 					</div>
@@ -783,7 +783,7 @@
 									<div class={s.CARD_BODY}>
 										<div class="mb-3 min-w-0">
 											<div class="mb-0.5 flex items-center gap-2">
-												<IconDocument class="size-4 flex-shrink-0 text-gray-400" />
+												<LucideFileText class="size-4 flex-shrink-0 text-ink-faint" />
 												<h3 class={s.CARD_TITLE}>{store.name}</h3>
 											</div>
 											<p class={s.CARD_SUBTITLE}>
@@ -794,13 +794,13 @@
 										<div class="flex flex-wrap items-center gap-2">
 											<span class="{s.PILL} {s.PILL_TONES[state.tone]}">
 												{#if state.tone === "good"}
-													<IconCheckmark class="size-3" />
+													<LucideCircleCheck class="size-3" />
 												{:else if state.tone === "busy"}
-													<IconPending class="size-3" />
+													<LucideClock class="size-3" />
 												{:else if state.tone === "bad"}
-													<IconWarning class="size-3" />
+													<LucideTriangleAlert class="size-3" />
 												{:else}
-													<IconPending class="size-3" />
+													<LucideClock class="size-3" />
 												{/if}
 												{state.label}
 											</span>
@@ -867,7 +867,7 @@
 				<div>
 					<label for="kb-description" class={s.LABEL}>
 						{m["knowledge.manager.form.description"]()}
-						<span class="font-normal text-gray-500">{m["knowledge.manager.form.optional"]()}</span>
+						<span class="font-normal text-ink-faint">{m["knowledge.manager.form.optional"]()}</span>
 					</label>
 					<input
 						id="kb-description"
@@ -911,7 +911,7 @@
 				<div>
 					<label for="kb-note" class={s.LABEL}>
 						{m["knowledge.manager.form.note"]()}
-						<span class="font-normal text-gray-500">{m["knowledge.manager.form.optional"]()}</span>
+						<span class="font-normal text-ink-faint">{m["knowledge.manager.form.optional"]()}</span>
 					</label>
 					<textarea
 						id="kb-note"
@@ -931,7 +931,7 @@
 						{m["knowledge.manager.form.cancel"]()}
 					</button>
 					<button type="submit" disabled={busy || !name.trim()} class={s.PRIMARY}>
-						<IconAddLarge class="size-4" />
+						<LucidePlus class="size-4" />
 						{busy ? m["knowledge.manager.form.working"]() : m["knowledge.manager.form.create"]()}
 					</button>
 				</div>
@@ -950,7 +950,7 @@
 				<div class="{s.STRIP} {current.file_counts.completed > 0 ? s.STRIP_ACTIVE : s.STRIP_IDLE}">
 					<div class="flex items-center gap-3">
 						<div class={s.STRIP_TILE} class:grayscale={current.file_counts.completed === 0}>
-							<LucideLibrary class="size-5 text-blue-600 dark:text-blue-500" />
+							<LucideLibrary class="size-5 text-accent" />
 						</div>
 						<div>
 							<p class={s.STRIP_HEADLINE}>
@@ -971,12 +971,12 @@
 					</div>
 					<div class="flex gap-2">
 						<button onclick={backToList} class={s.SECONDARY}>
-							<IconArrowLeft class="size-4" />
+							<LucideArrowLeft class="size-4" />
 							{m["knowledge.manager.detail.all"]()}
 						</button>
 						{#if current.owned && reindexNeeded}
 							<button onclick={() => reindex()} disabled={busy} class={s.SECONDARY}>
-								<IconRefresh class="size-4" />
+								<LucideRefreshCw class="size-4" />
 								{m["knowledge.manager.detail.reindex"]()}
 							</button>
 						{/if}
@@ -987,7 +987,7 @@
 							     often than that. The confirm says what "everything
 							     in it" means, wherever the button sits. -->
 							<button onclick={destroy} disabled={busy} class={s.CARD_DESTRUCTIVE}>
-								<IconTrash class="size-3" />
+								<LucideTrash2 class="size-3" />
 								{m["knowledge.manager.detail.delete"]()}
 							</button>
 						{/if}
@@ -1002,9 +1002,9 @@
 											close();
 											void reindex();
 										}}
-										class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+										class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-ink-muted hover:bg-hover disabled:opacity-50"
 									>
-										<IconRefresh class="size-3.5" />
+										<LucideRefreshCw class="size-3.5" />
 										{m["knowledge.manager.detail.reindex"]()}
 									</button>
 								{/snippet}
@@ -1060,7 +1060,7 @@
 						{#if pending.length > 0}
 							<div class="mt-2 flex justify-end">
 								<button onclick={addFiles} disabled={busy} class={s.PRIMARY}>
-									<IconAddLarge class="size-4" />
+									<LucidePlus class="size-4" />
 									{m["knowledge.manager.add.files"]({ count: pending.length })}
 								</button>
 							</div>
@@ -1087,7 +1087,7 @@
 					</h3>
 					{#if documents.length === 0}
 						<div class={s.EMPTY}>
-							<IconDocument class={s.EMPTY_ICON} />
+							<LucideFileText class={s.EMPTY_ICON} />
 							<p class={s.EMPTY_TITLE}>{m["knowledge.manager.docs.empty.title"]()}</p>
 							<p class={s.EMPTY_DETAIL}>
 								{m["knowledge.manager.docs.empty.detail"]()}
@@ -1110,24 +1110,21 @@
 											<div class="mt-1 flex flex-wrap items-center gap-2">
 												<span class="{s.PILL} {s.PILL_TONES[state.tone]}">
 													{#if state.tone === "good"}
-														<IconCheckmark class="size-3" />
+														<LucideCircleCheck class="size-3" />
 													{:else if state.tone === "bad"}
-														<IconWarning class="size-3" />
+														<LucideTriangleAlert class="size-3" />
 													{:else}
-														<IconPending class="size-3" />
+														<LucideClock class="size-3" />
 													{/if}
 													{state.label}
 												</span>
 												{#if document.error}
-													<span class="text-xs text-red-600 dark:text-red-400">
+													<span class="text-xs text-danger">
 														{document.error}
 													</span>
 												{/if}
 												{#if document.reader_fallback && document.reader_model}
-													<span
-														class="text-xs text-amber-700 dark:text-amber-400"
-														data-testid="reader-fallback"
-													>
+													<span class="text-xs text-warn" data-testid="reader-fallback">
 														{m["knowledge.reader.fallback"]({ name: document.reader_model })}
 													</span>
 												{:else if document.reader_model && document.status !== "failed"}
@@ -1149,7 +1146,7 @@
 														m["knowledge.manager.document"](),
 												})}
 											>
-												<IconView class="size-3" />
+												<LucideEye class="size-3" />
 												{m["knowledge.manager.docs.open"]()}
 											</button>
 											{#if document.file_id}
@@ -1163,7 +1160,7 @@
 															m["knowledge.manager.document"](),
 													})}
 												>
-													<IconDownload class="size-3" />
+													<LucideDownload class="size-3" />
 													{m["knowledge.manager.docs.download"]()}
 												</button>
 											{/if}
@@ -1179,7 +1176,7 @@
 															m["knowledge.manager.document"](),
 													})}
 												>
-													<IconRefresh class="size-3" />
+													<LucideRefreshCw class="size-3" />
 													{m["knowledge.manager.docs.retry"]()}
 												</button>
 											{/if}
@@ -1195,7 +1192,7 @@
 															m["knowledge.manager.document"](),
 													})}
 												>
-													<IconRefresh class="size-3" />
+													<LucideRefreshCw class="size-3" />
 													{m["knowledge.reader.reread"]()}
 												</button>
 											{/if}
@@ -1205,7 +1202,7 @@
 													disabled={busy}
 													class={s.CARD_DESTRUCTIVE}
 												>
-													<IconTrash class="size-3" />
+													<LucideTrash2 class="size-3" />
 													{m["knowledge.manager.docs.remove"]()}
 												</button>
 											{/if}
@@ -1269,7 +1266,7 @@
 							</div>
 						</div>
 						<pre
-							class="mx-4 mb-4 scrollbar-custom max-h-96 overflow-auto rounded-lg bg-gray-50 p-3 text-xs break-words whitespace-pre-wrap text-gray-800 dark:bg-gray-900 dark:text-gray-200">{preview.text.slice(
+							class="mx-4 mb-4 scrollbar-custom max-h-96 overflow-auto rounded-lg bg-sunken p-3 text-xs break-words whitespace-pre-wrap text-ink">{preview.text.slice(
 								0,
 								PREVIEW_CHARS
 							)}{preview.text.length > PREVIEW_CHARS
@@ -1319,7 +1316,7 @@
 								{/if}
 							</div>
 							<button type="submit" disabled={busy || !shareWith.trim()} class={s.PRIMARY}>
-								<IconShare class="size-4" />
+								<LucideShare2 class="size-4" />
 								{m["knowledge.manager.share.button"]()}
 							</button>
 						</form>

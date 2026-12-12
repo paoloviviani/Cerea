@@ -4,6 +4,7 @@
 	Assistant tab (`/admin/assistant#images`).
 -->
 <script lang="ts">
+	import { SELECT_NATIVE } from "$lib/components/overlay/styles";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonFormRow from "$lib/components/skeleton/SkeletonFormRow.svelte";
@@ -99,19 +100,14 @@
 	onMount(load);
 </script>
 
-<section
-	id="images"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="images" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.images.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.images.description"]()}</p>
+		<p class="text-xs text-ink-faint">{m["admin.images.description"]()}</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -126,19 +122,14 @@
 		<div class="flex flex-col gap-2">
 			<label class="flex flex-col gap-1">
 				<span class="text-sm font-medium">{m["admin.images.label"]()}</span>
-				<select
-					class="rounded-lg border border-gray-300 bg-white p-2 text-sm dark:border-gray-600 dark:bg-gray-900"
-					bind:value={model}
-					disabled={busy}
-					data-testid="image-model"
-				>
+				<select class={SELECT_NATIVE} bind:value={model} disabled={busy} data-testid="image-model">
 					<option value="">{m["admin.images.default"]()}</option>
 					{#each available as name (name)}
 						<option value={name}>{name}</option>
 					{/each}
 				</select>
 			</label>
-			<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="images-model-state">
+			<p class="text-xs text-ink-faint" data-testid="images-model-state">
 				{#if available.length === 0 && !resolvedModel}
 					{m["admin.images.none"]()}
 				{:else}
@@ -149,7 +140,7 @@
 				{/if}
 			</p>
 			{#if accountAvailable !== null}
-				<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="images-account-state">
+				<p class="text-xs text-ink-faint" data-testid="images-account-state">
 					{#if accountAvailable}
 						{m["admin.images.account_yes"]()}
 					{:else}
@@ -157,12 +148,10 @@
 					{/if}
 				</p>
 			{/if}
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.images.grant_hint"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.images.grant_hint"]()}</p>
 		</div>
 
-		<label
-			class="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700"
-		>
+		<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm">
 			<input
 				type="checkbox"
 				class="mt-1"
@@ -172,18 +161,18 @@
 			/>
 			<span class="flex flex-col gap-0.5">
 				<span class="font-medium">{m["admin.images.ask_first.label"]()}</span>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					{m["admin.images.ask_first.detail"]()}
 				</span>
 			</span>
 		</label>
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={busy || !dirty}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 				data-testid="save-images"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}

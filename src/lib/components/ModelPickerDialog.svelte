@@ -11,8 +11,8 @@
 	import Modal from "$lib/components/Modal.svelte";
 	import * as s from "$lib/components/overlay/styles";
 	import type { PickerModel } from "$lib/utils/modelEffortPicker";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonSearch from "~icons/carbon/search";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideSearch from "~icons/lucide/search";
 
 	interface Props {
 		models: PickerModel[];
@@ -75,8 +75,8 @@
 		</div>
 
 		<div class="relative mb-3">
-			<CarbonSearch
-				class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400"
+			<LucideSearch
+				class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint"
 			/>
 			<input
 				bind:this={searchEl}
@@ -96,22 +96,16 @@
 					onclick={() => choose(model)}
 					disabled={busy !== null}
 					class="{s.card(active)} flex w-full items-center gap-2.5 px-3 py-2 text-left
-							hover:border-blue-600/40 disabled:opacity-60"
+							hover:border-accent/40 disabled:opacity-60"
 					aria-current={active ? "true" : undefined}
 				>
 					{#if model.logoUrl}
-						<img
-							src={model.logoUrl}
-							alt=""
-							class="size-5 flex-none rounded-sm border bg-white dark:border-gray-700"
-						/>
+						<img src={model.logoUrl} alt="" class="size-5 flex-none rounded-sm border bg-surface" />
 					{/if}
 					<span class="min-w-0 flex-1">
 						<span class="{s.CARD_TITLE} block">
 							{model.name}{#if model.baseName}
-								<span class="font-normal text-gray-500 dark:text-gray-400">
-									· {model.baseName}</span
-								>
+								<span class="font-normal text-ink-faint"> · {model.baseName}</span>
 								<span class="ml-1 {s.PILL} {s.PILL_TONES.busy}"
 									>{m["app.model_picker.custom_badge"]()}</span
 								>{/if}
@@ -122,23 +116,23 @@
 									>{m["app.model_picker.byok_badge"]()}</span
 								>{/if}
 						</span>
-						<span class="block truncate text-xs text-gray-500 dark:text-gray-400"
+						<span class="block truncate text-xs text-ink-faint"
 							>{model.baseName
 								? (model.description ?? m["app.model_picker.custom_model"]())
 								: model.id}</span
 						>
 					</span>
 					{#if busy === model.id}
-						<span class="loading-dots shrink-0 text-xs text-gray-500"
+						<span class="loading-dots shrink-0 text-xs text-ink-faint"
 							>{m["app.model_picker.switching"]()}</span
 						>
 					{:else if active}
-						<CarbonCheckmark class="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+						<LucideCheck class="size-4 shrink-0 text-accent" />
 					{/if}
 				</button>
 			{:else}
 				<div class={s.EMPTY}>
-					<CarbonSearch class={s.EMPTY_ICON} />
+					<LucideSearch class={s.EMPTY_ICON} />
 					<p class={s.EMPTY_TITLE}>{m["app.model_picker.no_match"]()}</p>
 					<p class={s.EMPTY_DETAIL}>{m["app.model_picker.no_match_detail"]()}</p>
 					<button type="button" class={s.SECONDARY} onclick={() => (query = "")}>

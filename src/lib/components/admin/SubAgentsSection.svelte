@@ -74,13 +74,10 @@
 
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
 
-<section
-	id="sub-agents"
-	class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700"
->
+<section id="sub-agents" class="flex scroll-mt-4 flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.delegation.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			<Rich
 				parts={m["admin.delegation.description"].parts({ preset: "research" })}
 				tags={{ code }}
@@ -89,9 +86,7 @@
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -104,9 +99,7 @@
 		<!-- inside the delay: nothing yet -->
 	{:else}
 		{#if !configurable}
-			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 				<Rich
 					parts={m["admin.common.env_only"].parts({ name: "CHAT_DELEGATION" })}
 					tags={{ code }}
@@ -114,9 +107,7 @@
 			</p>
 		{/if}
 
-		<label
-			class="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700"
-		>
+		<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm">
 			<input
 				type="checkbox"
 				bind:checked={enabled}
@@ -126,7 +117,7 @@
 			/>
 			<span class="flex flex-col gap-0.5">
 				<span class="font-medium">{m["admin.delegation.allow.title"]()}</span>
-				<span class="text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-xs text-ink-faint">
 					<Rich
 						parts={m["admin.delegation.allow.description"].parts({
 							delegate: "delegate",
@@ -139,11 +130,11 @@
 		</label>
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">{note ?? ""}</p>
+			<p class="text-xs text-ink-faint">{note ?? ""}</p>
 			<button
 				onclick={save}
 				disabled={!configurable || busy || !dirty}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 			</button>

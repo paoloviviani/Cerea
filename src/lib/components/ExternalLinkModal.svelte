@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { SECONDARY } from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
 
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonArrowUpRight from "~icons/carbon/arrow-up-right";
+	import LucideX from "~icons/lucide/x";
+	import LucideArrowUpRight from "~icons/lucide/arrow-up-right";
 
 	interface Props {
 		/** Must already be validated by the caller (parseExternalUrl): http(s) only, no userinfo */
@@ -33,7 +34,7 @@
 <Modal onclose={close} width="w-[90dvh] md:w-[480px]">
 	<div class="flex w-full flex-col gap-5 p-6">
 		<div class="flex items-start justify-between">
-			<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+			<h2 class="text-md font-semibold text-ink">
 				{m["app.external_link.title"]()}
 			</h2>
 			<button
@@ -42,40 +43,35 @@
 				onclick={close}
 				aria-label={m["app.close"]()}
 			>
-				<CarbonClose
-					class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300 dark:group-hover:text-gray-400"
-				/>
+				<LucideX class="size-5 text-ink-muted group-hover:text-ink-faint" />
 			</button>
 		</div>
 
-		<p class="text-sm text-gray-600 dark:text-gray-400">
+		<p class="text-sm text-ink-muted">
 			{m["app.external_link.body"]()}
 		</p>
 
 		<!-- Built from URL components (host has no userinfo ambiguity) so the
 		     rendered string is byte-identical to the URL that window.open gets -->
 		<p
-			class="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 font-mono text-xs break-all text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400"
+			class="rounded-lg border border-line bg-sunken px-3.5 py-2.5 font-mono text-xs break-all text-ink-faint"
 		>
-			{url.protocol}//<span class="font-semibold text-gray-800 dark:text-gray-200">{url.host}</span
-			>{url.pathname + url.search + url.hash}
+			{url.protocol}//<span class="font-semibold text-ink">{url.host}</span>{url.pathname +
+				url.search +
+				url.hash}
 		</p>
 
 		<div class="flex items-center justify-end gap-2">
-			<button
-				type="button"
-				class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm outline-hidden hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
-				onclick={close}
-			>
+			<button type="button" class={SECONDARY} onclick={close}>
 				{m["app.cancel"]()}
 			</button>
 			<button
 				type="button"
-				class="inline-flex items-center gap-1.5 rounded-xl border border-gray-900 bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-hidden dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white dark:focus:ring-offset-gray-800"
+				class="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover focus:ring-2 focus:ring-line-strong focus:ring-offset-2 focus:outline-hidden max-sm:min-h-11"
 				onclick={confirmOpen}
 			>
 				{m["app.external_link.open"]()}
-				<CarbonArrowUpRight class="size-3.5" />
+				<LucideArrowUpRight class="size-3.5" />
 			</button>
 		</div>
 	</div>

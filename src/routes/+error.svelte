@@ -4,14 +4,12 @@
 	import { base } from "$app/paths";
 </script>
 
-<div
-	class="flex items-center justify-center bg-linear-to-t from-gray-200 text-gray-800 dark:from-gray-700 dark:text-gray-300"
->
+<div class="flex items-center justify-center text-ink">
 	<div
-		class="align-center -mt-24 flex flex-col justify-center rounded-xl border bg-white px-8 pt-4 pb-2 text-center dark:border-gray-700 dark:bg-gray-800"
+		class="align-center -mt-24 flex flex-col justify-center rounded-xl border bg-surface px-8 pt-4 pb-2 text-center"
 	>
 		<h1 class="mb-2 text-5xl font-semibold">{page.status}</h1>
-		<div class="-mx-8 my-2 h-px bg-gray-200 dark:bg-gray-700"></div>
+		<div class="-mx-8 my-2 h-px bg-hover"></div>
 		{#if page.status === 404}
 			<h2 class="max-w-sm text-lg">{m["error.not_found.title"]()}</h2>
 			<p class="mt-1 max-w-sm text-sm">{m["error.not_found.text"]()}</p>
@@ -24,7 +22,7 @@
 			<h2 class="max-w-sm text-lg">{page.error?.message}</h2>
 		{/if}
 		{#if page.error?.errorId}
-			<div class="-mx-8 my-2 h-px bg-gray-200 dark:bg-gray-700"></div>
+			<div class="-mx-8 my-2 h-px bg-hover"></div>
 			<pre class="max-w-sm text-left font-mono text-xs whitespace-pre-wrap">{page.error
 					.errorId}</pre>
 		{/if}

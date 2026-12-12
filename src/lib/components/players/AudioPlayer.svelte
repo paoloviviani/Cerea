@@ -1,6 +1,6 @@
 <script lang="ts">
-	import CarbonPause from "~icons/carbon/pause";
-	import CarbonPlay from "~icons/carbon/play";
+	import LucidePause from "~icons/lucide/pause";
+	import LucidePlay from "~icons/lucide/play";
 	interface Props {
 		src: string;
 		name: string;
@@ -53,9 +53,9 @@
 		onclick={() => (paused = !paused)}
 	>
 		{#if paused}
-			<CarbonPlay class="mx-auto my-auto text-gray-600 dark:text-gray-300" />
+			<LucidePlay class="mx-auto my-auto text-gray-600 dark:text-gray-300" />
 		{:else}
-			<CarbonPause class="mx-auto my-auto text-gray-600 dark:text-gray-300" />
+			<LucidePause class="mx-auto my-auto text-gray-600 dark:text-gray-300" />
 		{/if}
 	</button>
 	<div class="overflow-hidden">

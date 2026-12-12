@@ -37,8 +37,8 @@ use them; existing menus move over when a screen is touched.
 
 One set: Lucide (ISC) through Iconify (`~icons/lucide/*`, package `@iconify-json/lucide`, already a
 dependency). Carbon (Apache-2.0) glyphs are filled and a different weight; they are replaced where a
-component is touched (composer, sidebar, new-chat screen, menus done in this pass; roughly 400 imports
-elsewhere remain and move over with their screens). Sizes: `size-4` in rows and menus, `size-3.5` in dense
+component is touched. Part 2 (#597) moved the last Carbon and Eos imports in settings, resources, tools, admin and the
+dialogs; no Carbon or Eos import remains under `src/` and both icon packages left `package.json`. Sizes: `size-4` in rows and menus, `size-3.5` in dense
 chips, never `text-sm` as a size.
 
 ## Pystino follow-up
@@ -51,8 +51,9 @@ tokens yet, so the copy changes no console pixels except the two retuned shadows
 `src/lib/components/rawGreys.spec.ts` fails on any `gray-N`/`slate-N`/`zinc-N`/`neutral-N` utility in a
 component that is not listed in `rawGreys.allowlist.json`, and on any listed one whose count went up.
 The list only shrinks: when you migrate a file, lower its number (the test tells you) or delete the line.
-The Agents panel (`components/code/`) and the chat were migrated in the refresh; settings, admin and the
-dialogs are on the list.
+The Agents panel (`components/code/`) and the chat were migrated in the refresh; part 2 migrated settings, resources,
+tools, admin, sharing, projects and the dialogs. What stays on the list is the chat's own cards and the Agents panel
+odds and ends (`chat/`, `code/`), toasts, the audio player and the loading dots.
 
 ## Segmented controls and notices
 
@@ -60,3 +61,23 @@ dialogs are on the list.
 permission mode: a `bg-hover` track, the selected segment `bg-surface shadow-sm`; blue is never the
 selection), `NOTICE` (neutral notice, the only recipe for "read this"), `NEEDS_YOU` (a left rail in `warn`
 for the one thing that needs the user: approval cards, the inbox). Status dots use `bg-ok/warn/danger`.
+
+## Part 2 recipes (settings, resources, tools, admin; #597)
+
+All in `overlay/styles.ts`, next to `MENU_*`:
+
+| Recipe                                                                                                                      | Use                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PAGE_FRAME`, `PAGE_TITLE`, `PAGE_BODY` and `settings/PageChrome.svelte`                                                    | The frame of Settings, Resources, Tools and Administration: one `text-lg` title, the phone section switcher, one tab strip, the scroll pane. A page never draws its own. |
+| `TABS_LIST`, `TAB`, `TAB_ON`, `TAB_OFF`                                                                                     | Underline tabs (40px, 44px on a phone); accent only on the selected one. For Bits UI `Tabs` or links that behave as tabs.                                                |
+| `SECTION_CARD`, `SECTION_HEADING`, `SECTION_LEDE`, `ROW`                                                                    | A calm card with a sentence-case title, one muted line, and rows (label and hint left, control right; stacks on a phone).                                                |
+| `SELECT_TRIGGER`, `SELECT_CONTENT`, `SELECT_ITEM`                                                                           | Bits UI `Select`: a trigger that reads as an input, a popup that is a menu.                                                                                              |
+| `SELECT_NATIVE`                                                                                                             | A native `<select>` dressed as an input. The pages keep native selects (a phone opens its own picker, tests and assistive tech drive them as `select`).                  |
+| `SWITCH_ROOT`, `SWITCH_THUMB`                                                                                               | Bits UI `Switch`; `components/Switch.svelte` is built on them.                                                                                                           |
+| `DIALOG_SCRIM`, `DIALOG_SURFACE`, `DIALOG_OVERLAY`, `DIALOG_CONTENT`, `DIALOG_TITLE`, `DIALOG_DESCRIPTION`, `DIALOG_FOOTER` | Dialogs: a 40% scrim (no blur), a 12px card on `md` elevation, a bottom sheet on a phone. `Modal.svelte` uses the scrim and surface.                                     |
+| `TOOLTIP_CONTENT`                                                                                                           | Bits UI `Tooltip`.                                                                                                                                                       |
+| `NOTICE`, `NOTICE_WARN`                                                                                                     | A neutral notice, and the one that needs the user (warn tones, no rail, no amber fill).                                                                                  |
+| `DANGER_SOLID`                                                                                                              | The one solid destructive button (the only raw red).                                                                                                                     |
+
+`PRIMARY`, `SECONDARY`, `CARD_ACTION`, `INPUT` and `SEARCH` are 36px tall and 44px on a phone, with the focus ring from
+`--focus-ring`; `EMPTY` is a sunken block, never dashed; `card(true)` is a stronger neutral line, not an accent wash.

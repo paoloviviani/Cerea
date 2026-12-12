@@ -41,26 +41,24 @@
 
 <section class="flex flex-col gap-4">
 	<div>
-		<h2 class="text-lg font-semibold text-gray-800 dark:text-gray-200">
+		<h2 class="text-md font-semibold text-ink">
 			{m["share.list.title"]()}
 		</h2>
-		<p class="text-sm text-gray-600 dark:text-gray-400">{m["share.list.intro"]()}</p>
+		<p class="text-sm text-ink-muted">{m["share.list.intro"]()}</p>
 	</div>
 	{#if !enabled}
-		<p
-			class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-		>
+		<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 			{m["share.list.off"]()}
 		</p>
 	{/if}
 	{#if failure}
-		<p class="text-sm text-red-600 dark:text-red-400" role="alert">{m["share.list.error"]()}</p>
+		<p class="text-sm text-danger" role="alert">{m["share.list.error"]()}</p>
 	{/if}
 	{#if loading}
-		<p class="text-sm text-gray-500">{m["share.list.loading"]()}</p>
+		<p class="text-sm text-ink-faint">{m["share.list.loading"]()}</p>
 	{:else if links.length === 0}
 		<p
-			class="rounded-xl border border-gray-200 bg-white px-3 py-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+			class="rounded-lg border border-line bg-surface px-3 py-6 text-center text-sm text-ink-faint"
 		>
 			{m["share.list.empty"]()}
 		</p>

@@ -194,18 +194,16 @@
 
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
 
-<section class="flex flex-col gap-5 rounded-lg border border-gray-200 p-5 dark:border-gray-700">
+<section class="flex flex-col gap-5 rounded-lg border border-line p-5">
 	<div class="flex flex-col gap-1">
 		<h2 class="font-medium">{m["admin.storage.title"]()}</h2>
-		<p class="text-xs text-gray-500 dark:text-gray-400">
+		<p class="text-xs text-ink-faint">
 			{m["admin.storage.description"]()}
 		</p>
 	</div>
 
 	{#if failure}
-		<p
-			class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-		>
+		<p class="rounded-lg border border-danger/25 bg-danger-subtle p-3 text-sm text-danger">
 			{failure}
 		</p>
 	{/if}
@@ -218,9 +216,7 @@
 		<!-- inside the delay: nothing yet -->
 	{:else if summary}
 		{#if !summary.configurable}
-			<p
-				class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-			>
+			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
 				<Rich
 					parts={m["admin.common.env_only"].parts({ name: "CHAT_FILE_RETENTION_DAYS" })}
 					tags={{ code }}
@@ -244,7 +240,7 @@
 					step="1"
 					bind:value={days}
 					disabled={forever || !summary.configurable || busy}
-					class="w-24 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
+					class="min-h-9 w-24 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus disabled:opacity-50 max-sm:min-h-11"
 					aria-label={m["admin.storage.days_label"]()}
 				/>
 				<span>{m["admin.storage.days_unit"]()}</span>
@@ -254,13 +250,13 @@
 				<span>{m["admin.storage.never_expire"]()}</span>
 			</label>
 			{#if !valid}
-				<p class="text-xs text-red-700 dark:text-red-400">
+				<p class="text-xs text-danger">
 					{m["admin.storage.invalid"]({ max: summary.maxDays })}
 				</p>
 			{/if}
 			{#if shortening && preview}
 				<p
-					class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+					class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-sm text-warn"
 					data-testid="storage-expiring"
 				>
 					{preview.files === 0
@@ -275,21 +271,21 @@
 		</div>
 
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-gray-500 dark:text-gray-400">
+			<p class="text-xs text-ink-faint">
 				{#if note}{note}{:else}{m["admin.storage.default_days"]({ days: summary.defaultDays })}{/if}
 			</p>
 			<button
 				onclick={save}
 				disabled={!summary.configurable || busy || !dirty}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 			>
 				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 			</button>
 		</div>
 
-		<div class="flex flex-col gap-3 border-t border-gray-200 pt-5 dark:border-gray-700">
+		<div class="flex flex-col gap-3 border-t border-line pt-5">
 			<h3 class="text-sm font-medium">{m["admin.storage.versions.title"]()}</h3>
-			<p class="text-xs text-gray-500 dark:text-gray-400">{m["admin.storage.versions.help"]()}</p>
+			<p class="text-xs text-ink-faint">{m["admin.storage.versions.help"]()}</p>
 			<label class="flex items-center gap-2 text-sm">
 				<span>{m["admin.storage.versions.label"]()}</span>
 				<input
@@ -299,18 +295,18 @@
 					oninput={() => (versionsTouched = true)}
 					disabled={versionsBusy}
 					placeholder={m["admin.storage.versions.unlimited"]()}
-					class="w-28 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
+					class="min-h-9 w-28 rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-line-strong focus:outline-hidden focus-visible:shadow-focus disabled:opacity-50 max-sm:min-h-11"
 					aria-label={m["admin.storage.versions.label"]()}
 					data-testid="max-versions-input"
 				/>
 			</label>
 			{#if !versionsValid}
-				<p class="text-xs text-red-700 dark:text-red-400">
+				<p class="text-xs text-danger">
 					{m["admin.storage.versions.invalid"]({ max: summary.maxArtifactVersionsLimit })}
 				</p>
 			{/if}
 			<div class="flex items-center justify-between gap-3">
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{#if versionsNote}{versionsNote}{:else}{m["admin.storage.versions.env"]({
 							value:
 								summary.maxArtifactVersionsEnv > 0
@@ -332,7 +328,7 @@
 						onclick={() => saveVersions(versionsWanted)}
 						disabled={versionsBusy || !versionsDirty}
 						data-testid="max-versions-save"
-						class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+						class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
 					>
 						{versionsBusy ? m["admin.common.saving"]() : m["admin.common.save"]()}
 					</button>
@@ -342,6 +338,6 @@
 	{/if}
 </section>
 
-<div class="mt-6 rounded-lg border border-gray-200 p-5 dark:border-gray-700">
+<div class="mt-6 rounded-lg border border-line p-5">
 	<SharedLinksAdmin />
 </div>
