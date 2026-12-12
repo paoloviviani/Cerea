@@ -12,12 +12,12 @@
  * Office side of it). Native by default; an Office file only for a named, explicit need.
  */
 export const DOCUMENT_ROUTING_RULE =
-	"Which body a document takes: native by default. A document to read, share or iterate on is an artifact: " +
-	"markdown for prose, table for plain data, a Markdown slides deck to show. " +
+	"Which body a document takes: native by default. A document to read, share or iterate on is an artifact here: " +
+	'a "markdown" artifact for prose, a "table" artifact for plain tabular data, a Markdown "slides" artifact for a deck to show. ' +
 	"Make an Office file (doc_create) only when the user names Word, Excel or PowerPoint or a file extension (.docx, .xlsx, .pptx), " +
 	"uploads a file to change, gives or asks for a template, needs tracked changes for someone else, needs formulas or a workbook " +
-	"(several sheets, charts), or wants a deck to edit in PowerPoint. " +
-	"An HTML (reveal.js) deck only on an explicit request for something interactive, animated or like a web page. " +
+	"(formulas, formatting, several sheets, charts), or wants a deck to edit in PowerPoint. " +
+	"An HTML (reveal.js) deck only when the user explicitly asks for something interactive, animated or like a web page. " +
 	"Never ask which; once, in a few words, say they can ask for the other.";
 
 export const ARTIFACTS_SYSTEM_PROMPT = `## Artifacts
@@ -158,10 +158,11 @@ export const ARTIFACT_TOOL_POINTER =
  * update/rewrite, never by writing tags.
  */
 export const ARTIFACT_TOOL_GUIDANCE =
-	`Make an artifact for substantial, self-contained content the user is likely to edit, iterate on or reuse, over ~15 lines. Keep short snippets, explanations, lists and answers that depend on the conversation in your normal reply. ` +
-	`Types: "html" (a self-contained page with inline CSS/JS; scripts only from cdn.tailwindcss.com, unpkg.com and cdn.jsdelivr.net), "react" (a single React function component with export default; hooks without imports, Tailwind classes, no other libraries), "svg" (an SVG image with an <svg> root), "mermaid" (a Mermaid diagram), "code" (any language; set language="..."; Python cells auto-run in the browser (Pyodide), other languages are only highlighted), "markdown" (the native document; supports $inline$ and $$display$$ LaTeX like chat messages), "table" (tabular data as CSV with a header row; the user can sort, filter, edit and export it to Excel), "slides" (Markdown, slides separated by a line of --- and "Note:" for notes, is the default; HTML <section> slides with your own CSS and notes in <aside class="notes"> only when the user explicitly asks for something interactive, animated or like a web page; load the slides skill, if listed, first). ` +
+	`When to make an artifact: substantial, self-contained content (apps, pages, components, documents, diagrams, longer code) the user is likely to edit, iterate on, or reuse — over ~15 lines. Do NOT use it for short snippets, explanations, lists, or answers that depend on the conversation context; keep those in your normal reply. ` +
+	`Types: "html" (a complete self-contained page with inline CSS/JS; script sources from cdn.tailwindcss.com, unpkg.com and cdn.jsdelivr.net are allowed, any other host is blocked), "react" (a single React function component with export default; hooks without imports, Tailwind classes, no other libraries), "svg" (an SVG image with an <svg> root), "mermaid" (a Mermaid diagram), "code" (any language; set language="..."; Python cells auto-run in the user's browser via Pyodide, other languages are highlighted only), "markdown" (a formatted document, the native document; supports $inline$ and $$display$$ LaTeX like chat messages), "table" (tabular data as CSV with a header row; the user can sort, filter, edit and export it to Excel), "slides" (a slide deck: Markdown with slides separated by a line of --- and "Note:" for notes is the default; HTML <section> slides with your own CSS and notes in <aside class="notes"> only when the user explicitly asks for something interactive, animated or like a web page; load the slides skill, if available, before writing one). ` +
 	`${DOCUMENT_ROUTING_RULE} ` +
-	`Sandbox: html/react previews run in a sandboxed iframe: localStorage, sessionStorage and cookies throw, so keep state in memory. Allowed: pointer lock (from a click), fullscreen, device motion sensors (ask from a tap), gamepad, clipboard writes, autoplay. Blocked, never build on them: popups, file downloads, camera, microphone, geolocation, alert/confirm/prompt (silent no-ops; render status in the page). ` +
-	`Deliver first: tell the user briefly what you built or changed; never follow an artifact call with ask_user_question in the same step. ` +
-	`Earlier artifact operations appear in the history as one-line notes; the current version of the artifacts in use is in <current_artifacts> after the last message. ` +
-	`To change an artifact use update and touch only what needs to change (a slide, a section); rewrite only for a fresh version or when most of the content changes. All your changes to an artifact in one reply make one version; the next reply starts a new one. read (identifier, optional version) returns an artifact's content: use it instead of reconstructing from memory.`;
+	`Sandbox: live previews (html/react) run in a sandboxed iframe with no same-origin access — localStorage, sessionStorage and cookies are unavailable and throw; keep state in in-memory JS variables. Allowed: pointer lock (request in a click handler), fullscreen, device motion/orientation sensors (request permission from a tap where defined), gamepad input, clipboard writes, media autoplay. Blocked — never build features depending on them: popups (window.open returns null), file downloads, camera, microphone, geolocation, alert/confirm/prompt (silent no-ops; render status with in-page UI). ` +
+	`Deliver first: briefly tell the user what you built or changed in plain text, and never follow an artifact call with ask_user_question in the same step — deliver, and let the user reply in chat. ` +
+	`Earlier artifact operations appear in the history as one-line notes without content; the current version of the artifacts in use is in <current_artifacts> after the last message. ` +
+	`To change an artifact use update and touch only what needs to change (a slide, a section; old_str must occur exactly once in the latest version, copied verbatim); use rewrite only when the user asks for a fresh version or most of the content changes, never to make a small edit. All your changes to an artifact in one reply are one version; the next reply starts a new one. ` +
+	`To see an artifact or an earlier version, call read (identifier, optional version) instead of reconstructing it from memory. Never write artifact tags yourself.`;

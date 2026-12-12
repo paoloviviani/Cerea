@@ -51,6 +51,11 @@ const BUDGET = {
  * operations) may use up to 3,000; every other tool is a sentence or two and a few lines of arguments.
  */
 const CONTRACT_TOOLS = new Set(["artifact", "doc_edit", "execute_code"]);
+// The artifact tool carries the document routing rule and the artifact guidance word for word as in
+// 0.81.0: a shorter wording (#592) made a small model (Qwen4 35B-A3B, routing eval 2026-12-12) stop to ask
+// the user instead of making the document, 61% against 70% over 120 runs; restoring it gave 70% back.
+// Shorten that text only with the routing eval run before and after (scripts/routing-eval.ts).
+const ARTIFACT_DESCRIPTION_MAX = 3_900;
 const TOOL_DESCRIPTION_MAX = { contract: 3_000, ordinary: 1_200 };
 
 /** The words in a run that must not be said twice across the system prompt and the tool descriptions. */
@@ -182,7 +187,12 @@ describe("prompt size budget", () => {
 		for (const definition of definitions) {
 			const { name, description = "" } = definition.function;
 			const contract = CONTRACT_TOOLS.has(name);
-			const max = contract ? TOOL_DESCRIPTION_MAX.contract : TOOL_DESCRIPTION_MAX.ordinary;
+			const max =
+				name === "artifact"
+					? ARTIFACT_DESCRIPTION_MAX
+					: contract
+						? TOOL_DESCRIPTION_MAX.contract
+						: TOOL_DESCRIPTION_MAX.ordinary;
 			expect(
 				description.length,
 				`The description of the tool "${name}" is ${description.length} characters; a ${
