@@ -115,7 +115,7 @@ const LADDER = {
 };
 // The "Contrast" sidebar: a surface clearly apart from the page in each tone (light:
 // a step darker than the page, dark: lighter than it), with its own edge.
-const SIDEBAR_CONTRAST = { light: 0.935, lightEdge: 0.87, dark: 0.245, darkEdge: 0.32 };
+const SIDEBAR_CONTRAST = { light: 0.955, lightEdge: 0.9, dark: 0.245, darkEdge: 0.32 };
 const DARK_LADDER = { page: 0.165, sidebar: 0.2, card: 0.235, composer: 0.27, border: 0.285 };
 // Hairlines are quiet: default borders sit one small step off the ground (the ladder's 200
 // is for hover fills), and the quiet step is barely there. `strong` stays for focus edges.

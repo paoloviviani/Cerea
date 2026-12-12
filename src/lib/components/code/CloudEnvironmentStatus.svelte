@@ -42,9 +42,7 @@
 </script>
 
 <div
-	class="mb-1 ml-7 pr-1 text-[11px] {env.state === 'failed'
-		? 'text-red-700 dark:text-red-300'
-		: 'text-gray-500 dark:text-gray-400'}"
+	class="mb-1 ml-7 pr-1 text-xs {env.state === 'failed' ? 'text-danger' : 'text-ink-faint'}"
 	data-testid="cloud-status"
 	data-state={env.state}
 >

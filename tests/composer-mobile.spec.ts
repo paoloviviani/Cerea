@@ -449,15 +449,18 @@ test.describe("chat composer at 1280×800", () => {
 		await expect(page.getByRole("button", { name: "Web search" })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "Asks first" })).toHaveCount(0);
 
-		// New chat on a desktop: composer at the bottom, logo beside the greeting.
+		// New chat on a desktop: the composer is lifted into the greeting's group (still in the
+		// lower half), and the logo sits above the greeting, centred on it.
 		const composerBox = await box(page.getByPlaceholder("Ask anything"));
-		expect(composerBox.y + composerBox.height).toBeGreaterThan(800 * 0.75);
+		expect(composerBox.y + composerBox.height).toBeGreaterThan(800 * 0.6);
 		const titleBox = await box(page.getByTestId("intro-title"));
 		const logoBox = await box(
 			page.getByTestId("intro-title").locator("xpath=preceding-sibling::*[1]")
 		);
-		expect(overlapsVertically(logoBox, titleBox)).toBe(true);
-		expect(logoBox.x + logoBox.width).toBeLessThanOrEqual(titleBox.x + 1);
+		expect(logoBox.y + logoBox.height).toBeLessThanOrEqual(titleBox.y + 1);
+		expect(
+			Math.abs(logoBox.x + logoBox.width / 2 - (titleBox.x + titleBox.width / 2))
+		).toBeLessThan(4);
 		expect(titleBox.y + titleBox.height).toBeLessThan(composerBox.y);
 
 		await page.screenshot({ path: "test-results/mobile-composer-chat-desktop.png" });

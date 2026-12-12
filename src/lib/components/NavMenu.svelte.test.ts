@@ -103,11 +103,11 @@ describe("NavMenu's foot", () => {
 			new URL("http://localhost/tools/schedules")
 		);
 		const active = host.querySelector('[data-testid="tools-link"]');
-		expect(active?.className).toContain("font-semibold");
-		expect(active?.className).not.toContain("hover:bg-gray-100");
+		expect(active?.className).toContain("bg-selected");
+		expect(active?.className).not.toContain("hover:bg-hover");
 		host.innerHTML = "";
 		mount({ username: "ada" }, false, {}, new URL("http://localhost/tools/transcription"));
-		expect(host.querySelector('[data-testid="tools-link"]')?.className).toContain("font-semibold");
+		expect(host.querySelector('[data-testid="tools-link"]')?.className).toContain("bg-selected");
 	});
 
 	it("draws the attention badge on the Schedules row only when a run needs attention", async () => {
@@ -442,7 +442,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		for (const width of [390, 1200]) {
 			await browserPage.viewport(width, 800);
 			const newChat = host.querySelector('[data-testid="new-chat"]') as HTMLElement;
-			const want = width < 640 ? 36 : 32;
+			const want = width < 640 ? 44 : 36;
 			expect(sw().getBoundingClientRect().height).toBe(want);
 			expect(newChat.getBoundingClientRect().height).toBe(want);
 		}
@@ -453,7 +453,7 @@ describe("NavMenu's agents list and the /code sign-in", () => {
 		for (const width of [390, 1200]) {
 			await browserPage.viewport(width, 800);
 			const newSession = host.querySelector('[data-testid="new-agent-session"]') as HTMLElement;
-			const want = width < 640 ? 36 : 32;
+			const want = width < 640 ? 44 : 36;
 			expect(sw().getBoundingClientRect().height).toBe(want);
 			expect(newSession.getBoundingClientRect().height).toBe(want);
 		}

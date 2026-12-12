@@ -35,22 +35,22 @@
 	import RowMenu, { MENU_ITEM, MENU_ITEM_DANGER } from "./RowMenu.svelte";
 	import { longPress } from "$lib/utils/longPress";
 	import { formatCompactAge } from "$lib/utils/relativeTime";
-	import IconAdd from "~icons/carbon/add";
-	import IconLaptop from "~icons/carbon/laptop";
-	import IconFolder from "~icons/carbon/folder";
-	import IconBranch from "~icons/carbon/branch";
-	import IconFork from "~icons/carbon/fork";
-	import IconRenew from "~icons/carbon/renew";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconEdit from "~icons/carbon/edit";
-	import IconUsers from "~icons/carbon/user-multiple";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconCheck from "~icons/carbon/checkmark";
-	import IconHelp from "~icons/carbon/help-filled";
-	import IconClose from "~icons/carbon/close";
-	import IconChevronRight from "~icons/carbon/chevron-right";
-	import IconTime from "~icons/carbon/time";
-	import IconPermissions from "~icons/carbon/security";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideLaptop from "~icons/lucide/laptop";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideGitBranch from "~icons/lucide/git-branch";
+	import LucideGitFork from "~icons/lucide/git-fork";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucideUsers from "~icons/lucide/users";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideCircleHelp from "~icons/lucide/circle-help";
+	import LucideX from "~icons/lucide/x";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideShield from "~icons/lucide/shield";
 	import {
 		bindCodeCacheOwner,
 		codeTreeCache,
@@ -88,7 +88,7 @@
 	import DeviceRunMode from "./DeviceRunMode.svelte";
 	import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
 	import { knownRunMode } from "$lib/galopinRunMode";
-	import IconInfo from "~icons/carbon/information";
+	import LucideInfo from "~icons/lucide/info";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
 	import CloudNotices from "./CloudNotices.svelte";
@@ -103,12 +103,11 @@
 		stopCloud,
 		useCloudPoll,
 	} from "$lib/stores/cloudEnvironments.svelte";
-	import IconPlay from "~icons/carbon/play-filled-alt";
-	import IconStop from "~icons/carbon/stop-filled-alt";
+	import LucidePlay from "~icons/lucide/play";
+	import LucideSquare from "~icons/lucide/square";
 	import PermissionsDialog from "./PermissionsDialog.svelte";
 	import { stepOf } from "$lib/types/machineProtocol";
 	import MachineProfilesDialog from "./MachineProfilesDialog.svelte";
-	import IconSecurity from "~icons/carbon/security";
 	import { error as errorToast } from "$lib/stores/errors";
 	import WorkspaceDialog from "./WorkspaceDialog.svelte";
 	import WorkspaceRenameDialog from "./WorkspaceRenameDialog.svelte";
@@ -547,29 +546,27 @@
 		// `device`: a machine row, a touch taller and always bold — it is the
 		// group's heading now that the gutter under it is gone.
 		const emphasis = device
-			? "h-8 text-[0.95rem] font-semibold"
-			: `h-7 text-sm${holdsSelection ? " font-medium" : ""}`;
+			? "h-9 text-sm font-medium max-sm:h-11"
+			: `h-9 text-sm max-sm:h-11${holdsSelection ? " font-medium" : ""}`;
 		const wash = active
-			? "bg-gray-100 font-semibold text-gray-900 dark:bg-gray-700 dark:text-white"
+			? "bg-selected font-medium text-ink"
 			: holdsSelection
-				? "bg-gray-50 text-gray-700 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-				: "text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700";
+				? "bg-sunken text-ink-muted hover:bg-hover"
+				: "text-ink-muted hover:bg-hover";
 		return `flex ${emphasis} flex-1 items-center gap-1.5 rounded-lg px-2 text-left ${wash}`;
 	}
 </script>
 
 <div class="flex flex-col gap-px">
 	<div class="flex items-center justify-between px-2 pt-1">
-		<span class="text-xs font-semibold text-gray-400 dark:text-gray-500"
-			>{m["code.nav.devices"]()}</span
-		>
+		<span class="text-xs font-semibold text-ink-faint">{m["code.nav.devices"]()}</span>
 		<div class="flex flex-wrap items-center justify-end gap-x-0.5">
 			<button
-				class="flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+				class="flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-ink-faint hover:bg-hover"
 				title={m["code.nav.pair_title"]()}
 				onclick={() => (pairingOpen = true)}
 			>
-				<IconAdd class="size-3.5" />
+				<LucidePlus class="size-3.5" />
 				{m["code.nav.pair"]()}
 			</button>
 			<CloudCreateButton />
@@ -584,11 +581,9 @@
 	{/if}
 
 	{#if actionFailure}
-		<div
-			class="mx-2 mb-1 rounded-lg bg-red-50 p-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300"
-		>
+		<div class="mx-2 mb-1 rounded-lg bg-danger-subtle p-2 text-xs text-danger">
 			<p class="flex items-center gap-1.5 font-medium">
-				<IconWarning class="size-3.5" />
+				<LucideTriangleAlert class="size-3.5" />
 				{actionFailure}
 			</p>
 		</div>
@@ -600,16 +595,16 @@
 	{:else if codeDeviceList.loading}
 		<!-- inside the delay: nothing yet -->
 	{:else if codeDeviceList.devices.length === 0}
-		<div class="px-2 py-3 text-sm text-gray-500 dark:text-gray-400">
+		<div class="px-2 py-3 text-sm text-ink-faint">
 			<p class="flex items-center gap-1.5">
-				<IconLaptop class="size-4 shrink-0" />
+				<LucideLaptop class="size-4 shrink-0" />
 				{m["code.nav.no_devices"]()}
 			</p>
 			<button
-				class="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2 text-sm font-medium text-white hover:bg-blue-700"
+				class="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-accent-solid px-2 text-sm font-medium text-white hover:bg-accent-solid-hover"
 				onclick={() => (pairingOpen = true)}
 			>
-				<IconAdd class="size-4" />
+				<LucidePlus class="size-4" />
 				{m["code.nav.pair_device"]()}
 			</button>
 			<CloudCreateButton variant="empty" />
@@ -618,16 +613,16 @@
 		{#if hasSubagents}
 			<button
 				type="button"
-				class="mb-1 flex h-6 items-center gap-1.5 px-2 text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+				class="mb-1 flex h-6 items-center gap-1.5 px-2 text-xs text-ink-faint hover:text-ink"
 				aria-pressed={showSubagents}
 				onclick={toggleSubagents}
 			>
 				<span
 					class="flex size-3 items-center justify-center rounded-sm border {showSubagents
-						? 'border-blue-600 bg-blue-600 text-white'
-						: 'border-gray-400'}"
+						? 'border-accent bg-accent-solid text-white'
+						: 'border-line'}"
 				>
-					{#if showSubagents}<IconCheck class="size-2.5" />{/if}
+					{#if showSubagents}<LucideCheck class="size-2.5" />{/if}
 				</span>
 				{m["code.nav.show_subagents"]()}
 			</button>
@@ -673,14 +668,10 @@
 			{@const offlineAge = formatCompactAge(device.lastSeenAt)}
 			{@const cloudBusy = cloudEnv ? cloud.busy[cloudEnv.id] : undefined}
 			<div>
-				<!-- The machine band: the machine's header (row, status line, notices) on a
-				     full-width ground one step off the pane's, so a machine reads as a heading
-				     and its workspaces and sessions, on the pane's own ground, as its contents.
-				     `-mx-2` takes the band to the sidebar's edges (the column pads 0.5rem). -->
-				<div
-					class="-mx-2 border-y border-line-quiet bg-band px-2 py-1 dark:bg-band-dark"
-					data-testid="device-band"
-				>
+				<!-- The machine group: the machine's header (row, status line, notices) is a heading
+				     row, and its workspaces and sessions are its contents. No band or ground of its
+				     own: spacing and weight do the grouping. -->
+				<div class="mt-3 first:mt-0" data-testid="device-band">
 					<!-- `nav-row`: the hover/focus scope of this row's `＋` and `⋯`
 				     (see the style block); `group` stays for callers that find
 				     the row by it. An offline machine is dimmed. -->
@@ -692,14 +683,14 @@
 						{#if device.status === "paired"}
 							<button
 								type="button"
-								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover"
 								aria-expanded={deviceExpanded}
 								aria-label={deviceExpanded
 									? m["code.nav.collapse"]({ name: device.name })
 									: m["code.nav.expand"]({ name: device.name })}
 								onclick={() => toggleDeviceCollapsed(device.id)}
 							>
-								<IconChevronRight
+								<LucideChevronRight
 									class="size-3 shrink-0 transition-transform {deviceExpanded ? 'rotate-90' : ''}"
 								/>
 							</button>
@@ -738,17 +729,17 @@
 									data-status={dotState}
 									class="size-2 shrink-0 rounded-full {dotState === 'expired' ||
 									dotState === 'failed'
-										? 'bg-red-500'
+										? 'bg-danger'
 										: dotState === 'starting'
-											? 'animate-pulse bg-amber-500'
+											? 'animate-pulse bg-warn'
 											: dotState === 'online'
-												? 'bg-green-500'
-												: 'border border-gray-400 dark:border-gray-500'}"
+												? 'bg-ok'
+												: 'border border-line'}"
 								></span>
 								<span class="min-w-0 flex-1 truncate">{device.name}</span>
 								{#if offline}
 									<span
-										class="shrink-0 text-[11px] font-normal text-gray-500 dark:text-gray-400"
+										class="shrink-0 text-xs font-normal text-ink-faint"
 										data-testid="offline-since"
 										>{offlineAge
 											? m["code.nav.offline_since"]({ age: offlineAge })
@@ -771,21 +762,21 @@
 							</span>
 							<button
 								type="button"
-								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-ok hover:bg-ok-subtle"
 								title={m["code.nav.confirm_title"]()}
 								aria-label={m["code.nav.confirm_title"]()}
 								onclick={() => void handleConfirm(device.id)}
 							>
-								<IconCheck class="size-3.5" />
+								<LucideCheck class="size-3.5" />
 							</button>
 							<button
 								type="button"
-								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
+								class="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-danger"
 								title={m["code.nav.reject_title"]()}
 								aria-label={m["code.nav.reject_title"]()}
 								onclick={() => (confirmRequest = { kind: "device", device })}
 							>
-								<IconClose class="size-3.5" />
+								<LucideX class="size-3.5" />
 							</button>
 						{:else if isDead}
 							<!-- A revoked-by-the-gateway row is a tombstone (never
@@ -804,16 +795,13 @@
 									class={MENU_ITEM_DANGER}
 									onSelect={() => (confirmRequest = { kind: "device", device })}
 								>
-									<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+									<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.remove"]()}
 								</DropdownMenu.Item>
 							</RowMenu>
 						{:else}
 							{#if device.cloudEnvironmentId}
-								<span
-									class="{s.PILL} bg-raised text-ink-muted dark:bg-white/15"
-									data-testid="cloud-badge"
-								>
+								<span class="{s.PILL} bg-raised text-ink-muted" data-testid="cloud-badge">
 									{m["code.cloud.badge"]()}
 								</span>
 							{/if}
@@ -829,7 +817,7 @@
 							     yet, rather than fetching its subtree just to fill
 							     a badge nobody asked to see (1b's lazy loading). -->
 								<span
-									class="{s.PILL} bg-raised text-ink-muted dark:bg-white/15"
+									class="{s.PILL} bg-raised text-ink-muted"
 									data-testid="device-collapsed-count"
 								>
 									{m["code.nav.workspace_count"]({ count: deviceCounts[device.id] })}
@@ -838,13 +826,13 @@
 							<!-- A shortcut on a pointer that hovers (also in the menu,
 						     which is all a touch screen shows). -->
 							<button
-								class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
+								class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-accent"
 								title={m["code.nav.add_workspace_title"]()}
 								aria-label={m["code.nav.add_workspace_title"]()}
 								disabled={!online}
 								onclick={() => (workspaceDialogFor = device.id)}
 							>
-								<IconAdd class="size-3.5" />
+								<LucidePlus class="size-3.5" />
 							</button>
 							<!-- Every action of the machine, the removal last. The row
 						     itself is a link to the machine's page. -->
@@ -858,11 +846,11 @@
 									disabled={!online}
 									onSelect={() => (workspaceDialogFor = device.id)}
 								>
-									<IconAdd class="size-4 opacity-90 dark:opacity-80" />
+									<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.add_workspace"]()}
 								</DropdownMenu.Item>
 								<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (profilesFor = device)}>
-									<IconUsers class="size-4 opacity-90 dark:opacity-80" />
+									<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.profiles"]()}
 								</DropdownMenu.Item>
 								{#if !cloudEnv && knownRunMode(device.agentRunMode)}
@@ -871,7 +859,7 @@
 										data-testid="run-mode-details"
 										onSelect={() => (runModeFor = device)}
 									>
-										<IconInfo class="size-4 opacity-90 dark:opacity-80" />
+										<LucideInfo class="size-4 opacity-90 dark:opacity-80" />
 										{m["code.nav.run_mode_details"]()}
 									</DropdownMenu.Item>
 								{/if}
@@ -883,11 +871,11 @@
 									data-testid="never-review"
 									onCheckedChange={(value) => void toggleNeverReview(device.id, value)}
 								>
-									<IconSecurity class="size-4 opacity-90 dark:opacity-80" />
+									<LucideShield class="size-4 opacity-90 dark:opacity-80" />
 									<span class="min-w-0 flex-1">{m["code.auto.device.never_review"]()}</span>
-									{#if device.neverReview}<IconCheck class="size-4" />{/if}
+									{#if device.neverReview}<LucideCheck class="size-4" />{/if}
 								</DropdownMenu.CheckboxItem>
-								<DropdownMenu.Separator class="my-1 h-px bg-gray-200 dark:bg-gray-700" />
+								<DropdownMenu.Separator class="my-1 h-px bg-sunken" />
 								{#if cloudEnv}
 									<!-- A cloud environment: its own lifecycle. Delete replaces Remove (it
 								     removes the machine and the environment together). -->
@@ -898,7 +886,7 @@
 											data-testid="cloud-menu-start"
 											onSelect={() => void startCloud(cloudEnv.id)}
 										>
-											<IconPlay class="size-4 opacity-90 dark:opacity-80" />
+											<LucidePlay class="size-4 fill-current opacity-90 dark:opacity-80" />
 											{m["code.cloud.start"]()}
 										</DropdownMenu.Item>
 									{:else}
@@ -909,7 +897,7 @@
 											data-testid="cloud-menu-stop"
 											onSelect={() => void stopCloud(cloudEnv.id)}
 										>
-											<IconStop class="size-4 opacity-90 dark:opacity-80" />
+											<LucideSquare class="size-4 fill-current opacity-90 dark:opacity-80" />
 											{m["code.cloud.stop"]()}
 										</DropdownMenu.Item>
 									{/if}
@@ -918,7 +906,7 @@
 										data-testid="cloud-menu-rename"
 										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "rename" })}
 									>
-										<IconEdit class="size-4 opacity-90 dark:opacity-80" />
+										<LucidePencil class="size-4 opacity-90 dark:opacity-80" />
 										{m["code.cloud.rename"]()}
 									</DropdownMenu.Item>
 									<DropdownMenu.Item
@@ -928,7 +916,7 @@
 										data-testid="cloud-menu-delete"
 										onSelect={() => (cloudPanel = { id: cloudEnv.id, kind: "delete" })}
 									>
-										<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 										{m["code.cloud.delete"]()}
 									</DropdownMenu.Item>
 								{:else}
@@ -936,7 +924,7 @@
 										class={MENU_ITEM_DANGER}
 										onSelect={() => (confirmRequest = { kind: "device", device })}
 									>
-										<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+										<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 										{m["code.nav.remove"]()}
 									</DropdownMenu.Item>
 								{/if}
@@ -954,18 +942,16 @@
 						{/if}
 					{/if}
 					{#if device.reenroll}
-						<div
-							class="mb-1.5 ml-7 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
-						>
+						<div class="mb-1.5 ml-7 rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted">
 							<p class="mb-1.5 flex items-center gap-1.5 font-medium">
-								<IconWarning class="size-3.5 shrink-0" />
+								<LucideTriangleAlert class="size-3.5 shrink-0" />
 								{device.reenroll === "revoked"
 									? m["code.nav.reenroll_revoked"]()
 									: m["code.nav.reenroll_idp"]()}
 							</p>
 							<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
 								<pre
-									class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{reenrollCommand}</pre>
+									class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-pre text-ink">{reenrollCommand}</pre>
 								<CopyToClipBoardBtn
 									classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
 									value={reenrollCommand}
@@ -994,21 +980,21 @@
 						     an unreachable machine is never even asked for its
 						     tree (see `loadableDevices` above), so there is
 						     nothing here to wait on. -->
-							<p class="py-0.5 pl-2 text-xs text-gray-400 dark:text-gray-500">
+							<p class="py-0.5 pl-2 text-xs text-ink-faint">
 								{m["code.nav.offline_dot"]()}
 							</p>
 						{:else if tree && tree.workspaces.length === 0}
 							<button
-								class="flex items-center gap-1.5 py-0.5 pl-2 text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+								class="flex items-center gap-1.5 py-0.5 pl-2 text-xs text-ink-faint hover:text-ink"
 								onclick={() => (workspaceDialogFor = device.id)}
 							>
-								<IconAdd class="size-3" />
+								<LucidePlus class="size-3" />
 								{m["code.nav.add_workspace"]()}
 							</button>
 						{:else}
 							{#if tree?.off}
 								<!-- The last read failed: the rows below are the last good ones. -->
-								<p class="py-0.5 pl-2 text-xs text-gray-400 dark:text-gray-500">
+								<p class="py-0.5 pl-2 text-xs text-ink-faint">
 									{m["code.nav.offline_dot"]()}
 								</p>
 							{/if}
@@ -1025,14 +1011,14 @@
 									>
 										<button
 											type="button"
-											class="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700"
+											class="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover"
 											aria-expanded={wsExpanded}
 											aria-label={wsExpanded
 												? m["code.nav.collapse"]({ name: wsLabel })
 												: m["code.nav.expand"]({ name: wsLabel })}
 											onclick={() => toggleWorkspaceCollapsed(device.id, ws.id)}
 										>
-											<IconChevronRight
+											<LucideChevronRight
 												class="size-3 shrink-0 transition-transform {wsExpanded ? 'rotate-90' : ''}"
 											/>
 										</button>
@@ -1049,7 +1035,7 @@
 												? ""
 												: undefined}
 										>
-											<IconFolder class="size-3 shrink-0" />
+											<LucideFolder class="size-3 shrink-0" />
 											<span class="min-w-0 flex-1 truncate">{wsLabel}</span>
 											{#if ws.branch}
 												<!-- Worktree workspaces sit beside their source repo in
@@ -1057,10 +1043,10 @@
 											     branch badge is what marks the relationship, kept
 											     simple rather than building a second tree level. -->
 												<span
-													class="flex shrink-0 items-center gap-0.5 text-[10px] text-gray-400"
+													class="flex shrink-0 items-center gap-0.5 text-xs text-ink-faint"
 													title={m["code.nav.worktree_on"]({ branch: ws.branch })}
 												>
-													<IconBranch class="size-2.5" />
+													<LucideGitBranch class="size-2.5" />
 													{ws.branch}
 												</span>
 											{/if}
@@ -1074,12 +1060,12 @@
 											{/if}
 										</a>
 										<button
-											class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-700"
+											class="nav-reveal nav-plus flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover hover:text-accent"
 											title={m["code.nav.start_session_title"]()}
 											aria-label={m["code.nav.start_session_title"]()}
 											onclick={() => (agentDialogFor = ws)}
 										>
-											<IconAdd class="size-3.5" />
+											<LucidePlus class="size-3.5" />
 										</button>
 										<RowMenu
 											open={menuOpen(wsMenu)}
@@ -1088,21 +1074,21 @@
 										>
 											<DropdownMenu.Group>
 												<DropdownMenu.GroupHeading
-													class="px-2 pt-1 pb-1.5 text-xs break-all text-gray-500 select-text dark:text-gray-400"
+													class="px-2 pt-1 pb-1.5 text-xs break-all text-ink-faint select-text"
 													data-testid="workspace-path"
 												>
 													{ws.path || ws.name}
 												</DropdownMenu.GroupHeading>
 											</DropdownMenu.Group>
 											<DropdownMenu.Item class={MENU_ITEM} onSelect={() => (agentDialogFor = ws)}>
-												<IconAdd class="size-4 opacity-90 dark:opacity-80" />
+												<LucidePlus class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.new_session"]()}
 											</DropdownMenu.Item>
 											<DropdownMenu.Item
 												class={MENU_ITEM}
 												onSelect={() => (renameFor = { device, workspace: ws })}
 											>
-												<IconEdit class="size-4 opacity-90 dark:opacity-80" />
+												<LucidePencil class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.rename"]()}
 											</DropdownMenu.Item>
 											{#if ws.isGitRepo}
@@ -1113,7 +1099,7 @@
 													class={MENU_ITEM}
 													onSelect={() => (worktreeFor = { device, workspace: ws })}
 												>
-													<IconBranch class="size-4 opacity-90 dark:opacity-80" />
+													<LucideGitBranch class="size-4 opacity-90 dark:opacity-80" />
 													{m["code.nav.new_worktree"]()}
 												</DropdownMenu.Item>
 											{/if}
@@ -1122,7 +1108,7 @@
 												onSelect={() =>
 													(confirmRequest = { kind: "workspace", device, workspace: ws })}
 											>
-												<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+												<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 												{m["code.nav.archive"]()}
 											</DropdownMenu.Item>
 										</RowMenu>
@@ -1165,15 +1151,15 @@
 														>{agentDisplayTitle(agent.title, ws, m["code.nav.new_session"]())}</span
 													>
 													{#if isScheduledTitle(agent.title)}
-														<IconTime
-															class="size-3 shrink-0 text-gray-400"
+														<LucideClock
+															class="size-3 shrink-0 text-ink-faint"
 															title={m["code.nav.scheduled_title"]()}
 															data-testid="scheduled-badge"
 														/>
 													{/if}
 													{#if cancelledSub}
 														<span
-															class="shrink-0 rounded-sm bg-gray-100 px-1 text-[10px] font-medium text-gray-500 dark:bg-gray-700 dark:text-gray-300"
+															class="shrink-0 rounded-sm bg-sunken px-1 text-xs font-medium text-ink-faint"
 															title={m["code.nav.cancelled_title"]()}
 															data-testid="subagent-cancelled">{m["code.nav.cancelled"]()}</span
 														>
@@ -1182,39 +1168,39 @@
 														     question is open on it (or on a subagent
 														     under it). Amber, and named for a screen reader. -->
 														<span
-															class="flex shrink-0 items-center text-amber-500 dark:text-amber-400"
+															class="flex shrink-0 items-center text-warn"
 															title={ownWaiting
 																? m["code.nav.waiting_title"]()
 																: m["code.nav.sub_waiting_title"]()}
 															data-testid="waiting-approval"
 															data-state="needs-you"
 														>
-															<IconHelp class={iconSize} aria-hidden="true" />
+															<LucideCircleHelp class={iconSize} aria-hidden="true" />
 															<span class="sr-only">{m["code.nav.needs_you"]()}</span>
 														</span>
 													{:else if agent.state === "running"}
 														<span
-															class="flex shrink-0 items-center text-blue-600 dark:text-blue-400"
+															class="flex shrink-0 items-center text-accent"
 															title={m["code.nav.state_running"]()}
 															data-state="running"
 														>
-															<IconRenew class="{iconSize} animate-spin" aria-hidden="true" />
+															<LucideRefreshCw class="{iconSize} animate-spin" aria-hidden="true" />
 															<span class="sr-only">{m["code.nav.state_running"]()}</span>
 														</span>
 													{:else if agent.state === "error"}
 														<span
-															class="flex shrink-0 items-center text-red-600 dark:text-red-400"
+															class="flex shrink-0 items-center text-danger"
 															title={m["code.nav.state_error"]()}
 															data-state="error"
 														>
-															<IconWarning class={iconSize} aria-hidden="true" />
+															<LucideTriangleAlert class={iconSize} aria-hidden="true" />
 															<span class="sr-only">{m["code.nav.state_error"]()}</span>
 														</span>
 													{/if}
 													<!-- Idle is the common case and draws nothing. -->
 													{#if age}
 														<time
-															class="shrink-0 text-[11px] font-normal text-gray-400 tabular-nums dark:text-gray-500"
+															class="shrink-0 text-xs font-normal text-ink-faint tabular-nums"
 															datetime={agent.updatedAt}
 															data-testid="session-age">{age}</time
 														>
@@ -1233,7 +1219,7 @@
 																	`${base}/tools/schedules?kind=agent&new=1&device=${device.id}&ws=${agent.workspaceId}&agent=${agent.id}`
 																)}
 														>
-															<IconTime class="size-4 opacity-90 dark:opacity-80" />
+															<LucideClock class="size-4 opacity-90 dark:opacity-80" />
 															{m["code.nav.schedule_this"]()}
 														</DropdownMenu.Item>
 													{/if}
@@ -1247,7 +1233,7 @@
 															class={MENU_ITEM}
 															onSelect={() => (permissionsFor = { device, agent })}
 														>
-															<IconPermissions class="size-4 opacity-90 dark:opacity-80" />
+															<LucideShield class="size-4 opacity-90 dark:opacity-80" />
 															{m["code.nav.permissions"]()}
 														</DropdownMenu.Item>
 													{/if}
@@ -1255,14 +1241,14 @@
 														class={MENU_ITEM}
 														onSelect={() => (renameAgentFor = { device, agent })}
 													>
-														<IconEdit class="size-4 opacity-90 dark:opacity-80" />
+														<LucidePencil class="size-4 opacity-90 dark:opacity-80" />
 														{m["code.nav.rename"]()}
 													</DropdownMenu.Item>
 													<DropdownMenu.Item
 														class={MENU_ITEM}
 														onSelect={() => (confirmRequest = { kind: "agent", device, agent })}
 													>
-														<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+														<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 														{m["code.nav.archive"]()}
 													</DropdownMenu.Item>
 													<DropdownMenu.Item
@@ -1270,16 +1256,13 @@
 														onSelect={() =>
 															(confirmRequest = { kind: "agent-delete", device, agent })}
 													>
-														<IconTrash class="size-4 opacity-90 dark:opacity-80" />
+														<LucideTrash2 class="size-4 opacity-90 dark:opacity-80" />
 														{m["code.nav.delete"]()}
 													</DropdownMenu.Item>
 												</RowMenu>
 											</div>
 										{/snippet}
-										<div
-											class="ml-3 border-l border-gray-200 pl-2 dark:border-gray-700"
-											data-testid="workspace-rail"
-										>
+										<div class="ml-3 border-l border-line pl-2" data-testid="workspace-rail">
 											{#each nestSessions(agentsOf(tree, ws.id)) as node (node.agent.id)}
 												{@const agent = node.agent}
 												{@const sub = subagentRow(
@@ -1310,10 +1293,10 @@
 														{#if !spawned.gone && spawned.workspaceId}
 															<a
 																href="{base}/code?device={device.id}&ws={spawned.workspaceId}&agent={spawned.sessionId}"
-																class="flex min-w-0 items-center gap-1 pl-2 text-[11px] text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+																class="flex min-w-0 items-center gap-1 pl-2 text-xs text-ink-faint hover:text-ink"
 																data-testid="spawned-from"
 															>
-																<IconFork class="size-3 shrink-0" />
+																<LucideGitFork class="size-3 shrink-0" />
 																<span class="truncate"
 																	>{spawned.elsewhere
 																		? m["code.nav.spawned_by_elsewhere"]({
@@ -1325,10 +1308,10 @@
 															</a>
 														{:else}
 															<p
-																class="flex min-w-0 items-center gap-1 pl-2 text-[11px] text-gray-400 italic dark:text-gray-500"
+																class="flex min-w-0 items-center gap-1 pl-2 text-xs text-ink-faint italic"
 																data-testid="spawned-from"
 															>
-																<IconFork class="size-3 shrink-0" />
+																<LucideGitFork class="size-3 shrink-0" />
 																<span class="truncate"
 																	>{m["code.nav.spawned_by_gone"]({ title: spawned.title })}</span
 																>
@@ -1339,7 +1322,7 @@
 														{#if sub.parentWorkspaceId}
 															<a
 																href="{base}/code?device={device.id}&ws={sub.parentWorkspaceId}&agent={sub.parentId}"
-																class="block truncate pl-2 text-[11px] text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+																class="block truncate pl-2 text-xs text-ink-faint hover:text-ink"
 																data-testid="subagent-from"
 																>{sub.elsewhere
 																	? m["code.nav.from_elsewhere"]({
@@ -1350,7 +1333,7 @@
 															>
 														{:else}
 															<p
-																class="truncate pl-2 text-[11px] text-gray-400 dark:text-gray-500"
+																class="truncate pl-2 text-xs text-ink-faint"
 																data-testid="subagent-from"
 															>
 																{m["code.nav.from_unlisted"]()}
@@ -1359,7 +1342,7 @@
 													{/if}
 													{#if node.children.length > 0}
 														<div
-															class="ml-2 border-l border-gray-200 pl-1.5 dark:border-gray-700"
+															class="ml-2 border-l border-line pl-1.5"
 															role="group"
 															aria-label={m["code.nav.children_of"]({ title: agent.title })}
 															data-testid="session-children"
@@ -1370,7 +1353,7 @@
 															{#if hiddenChildren > 0}
 																<button
 																	type="button"
-																	class="flex h-6 items-center rounded-md px-2 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+																	class="flex h-6 items-center rounded-md px-2 text-xs text-ink-faint hover:bg-hover hover:text-ink"
 																	data-testid="children-more"
 																	aria-expanded="false"
 																	onclick={() => toggleChildren(childKey)}
@@ -1380,7 +1363,7 @@
 															{:else if childrenOpen && node.children.length > CHILDREN_SHOWN}
 																<button
 																	type="button"
-																	class="flex h-6 items-center rounded-md px-2 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+																	class="flex h-6 items-center rounded-md px-2 text-xs text-ink-faint hover:bg-hover hover:text-ink"
 																	data-testid="children-more"
 																	aria-expanded="true"
 																	onclick={() => toggleChildren(childKey)}
@@ -1393,7 +1376,7 @@
 												</div>
 											{/each}
 											{#if wsActive && agentsOf(tree, ws.id).length === 0}
-												<p class="py-0.5 pl-2 text-xs text-gray-400 dark:text-gray-500">
+												<p class="py-0.5 pl-2 text-xs text-ink-faint">
 													{m["code.nav.no_agents"]()}
 												</p>
 											{/if}

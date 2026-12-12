@@ -63,8 +63,8 @@
 		publishPending,
 		type SessionRef,
 	} from "$lib/stores/codeNeedsYou.svelte";
-	import IconChevronDown from "~icons/carbon/chevron-down";
-	import IconLaunch from "~icons/carbon/launch";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
+	import LucideExternalLink from "~icons/lucide/external-link";
 	import ToolApprovalCard from "$lib/components/chat/ToolApprovalCard.svelte";
 	import AskQuestion from "$lib/components/chat/AskQuestion.svelte";
 	import ElicitationForm from "$lib/components/chat/ElicitationForm.svelte";
@@ -520,8 +520,8 @@
 	<section
 		aria-label={m["code.inbox.label"]()}
 		data-testid={pinned ? "needs-you-pinned" : "needs-you-inbox"}
-		class="pointer-events-auto relative z-10 shrink-0 bg-amber-50 dark:bg-amber-950 {pinned
-			? 'mb-3 rounded-xl border border-amber-200 dark:border-amber-900/50'
+		class="pointer-events-auto relative z-10 shrink-0 border-b border-line bg-surface {pinned
+			? 'mb-3 rounded-xl border border-warn/30'
 			: 'border-b border-line'}"
 	>
 		<div class="mx-auto w-full {pinned ? 'px-3' : 'max-w-4xl px-4'} py-1.5">
@@ -531,7 +531,7 @@
 				aria-expanded={!collapsed}
 				onclick={toggleCollapsed}
 			>
-				<span class="size-2.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true"></span>
+				<span class="size-2.5 shrink-0 rounded-full bg-warn" aria-hidden="true"></span>
 				<span class="text-sm font-semibold text-ink"
 					>{openAgentId && !pinned
 						? m["code.inbox.count_elsewhere"]({ count })
@@ -542,7 +542,7 @@
 						{m["code.inbox.hint"]()}
 					</span>
 				{/if}
-				<IconChevronDown
+				<LucideChevronDown
 					class="ml-auto size-4 shrink-0 text-ink-muted transition-transform {collapsed
 						? '-rotate-90'
 						: ''}"
@@ -556,7 +556,7 @@
 				>
 					{#each listed as item (item.key)}
 						<li
-							class="rounded-xl border border-amber-200 bg-white p-3 shadow-sm dark:border-amber-900/50 dark:bg-gray-900"
+							class="rounded-lg border border-line bg-surface p-3 sm:p-4"
 							data-testid="needs-you-item"
 						>
 							<div class="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -574,11 +574,11 @@
 									{item.kind === "permission" ? item.request.tool : m["code.inbox.question"]()}
 								</span>
 								<a
-									class="ml-auto inline-flex min-h-11 items-center gap-1 py-2 pl-2 font-medium text-blue-600 hover:underline sm:min-h-0 sm:py-0 dark:text-blue-400"
+									class="ml-auto inline-flex min-h-11 items-center gap-1 py-2 pl-2 font-medium text-accent hover:underline sm:min-h-0 sm:py-0"
 									href={inboxAgentHref(item.deviceId, item.workspaceId, item.sessionId)}
 								>
 									{m["code.inbox.open_agent"]()}
-									<IconLaunch class="size-3.5" />
+									<LucideExternalLink class="size-3.5" />
 								</a>
 							</div>
 							{#if item.kind === "permission"}
@@ -621,7 +621,7 @@
 					{/each}
 					{#each browseListed as item (item.elicitationId)}
 						<li
-							class="rounded-xl border border-amber-200 bg-white p-3 shadow-sm dark:border-amber-900/50 dark:bg-gray-900"
+							class="rounded-lg border border-line bg-surface p-3 sm:p-4"
 							data-testid="needs-you-browse-item"
 						>
 							<div class="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -632,11 +632,11 @@
 									{m["code.inbox.browse_tag"]()}
 								</span>
 								<a
-									class="ml-auto inline-flex min-h-11 items-center gap-1 py-2 pl-2 font-medium text-blue-600 hover:underline sm:min-h-0 sm:py-0 dark:text-blue-400"
+									class="ml-auto inline-flex min-h-11 items-center gap-1 py-2 pl-2 font-medium text-accent hover:underline sm:min-h-0 sm:py-0"
 									href="{base}/conversation/{item.conversationId}"
 								>
 									{m["code.inbox.open_chat"]()}
-									<IconLaunch class="size-3.5" />
+									<LucideExternalLink class="size-3.5" />
 								</a>
 							</div>
 							{#if item.request.browse}

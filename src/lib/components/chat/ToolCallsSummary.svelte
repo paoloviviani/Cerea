@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import type { MessageToolUpdate } from "$lib/types/MessageUpdate";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import OpenReasoningResults from "./OpenReasoningResults.svelte";
 	import ToolUpdate from "./ToolUpdate.svelte";
 	import ToolAppView from "./ToolAppView.svelte";
@@ -35,15 +35,15 @@
 	>
 		<span
 			class="shrink-0 text-sm font-medium transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'text-gray-600 dark:text-gray-300'
-				: 'text-gray-500 dark:text-gray-400'}"
+				? 'text-ink-muted'
+				: 'text-ink-faint'}"
 		>
 			{label}
 		</span>
-		<CarbonChevronRight
+		<LucideChevronRight
 			class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'rotate-90 text-gray-600 dark:text-gray-300'
-				: 'text-gray-400'}"
+				? 'rotate-90 text-ink-muted'
+				: 'text-ink-faint'}"
 		/>
 	</button>
 

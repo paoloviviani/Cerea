@@ -7,10 +7,10 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { untrack } from "svelte";
-	import IconAdd from "~icons/carbon/add";
-	import IconClose from "~icons/carbon/close";
-	import IconRenew from "~icons/carbon/renew";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideX from "~icons/lucide/x";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import CodeTerminal from "./CodeTerminal.svelte";
 	import { base } from "$app/paths";
 	import {
@@ -170,14 +170,12 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="code-terminals">
-	<div
-		class="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-200 px-1.5 dark:border-gray-700"
-	>
+	<div class="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-1.5">
 		{#each terminals as t (t.id)}
 			<div
 				class="group flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs {activeId === t.id
-					? 'bg-gray-100 dark:bg-gray-800'
-					: 'hover:bg-gray-50 dark:hover:bg-gray-800/60'}"
+					? 'bg-sunken'
+					: 'hover:bg-hover'}"
 			>
 				{#if renaming === t.id}
 					<input
@@ -200,7 +198,7 @@
 						{t.title}
 					</button>
 					{#if exited.has(t.id)}
-						<span class="text-gray-400">{m["code.terminals.exited_tag"]()}</span>
+						<span class="text-ink-faint">{m["code.terminals.exited_tag"]()}</span>
 					{/if}
 				{/if}
 				<button
@@ -209,35 +207,35 @@
 					class="opacity-0 group-hover:opacity-100"
 					onclick={() => close(t.id)}
 				>
-					<IconClose class="size-3" />
+					<LucideX class="size-3" />
 				</button>
 			</div>
 		{/each}
 		<button
 			type="button"
-			class="ml-auto flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+			class="ml-auto flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-ink-faint hover:bg-hover"
 			disabled={pendingOpen}
 			onclick={requestNew}
 		>
-			<IconAdd class="size-3.5" />
+			<LucidePlus class="size-3.5" />
 			{m["code.terminals.new"]()}
 		</button>
 		<button
 			type="button"
-			class="flex size-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+			class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-hover"
 			title={m["code.terminals.refresh"]()}
 			aria-label={m["code.terminals.refresh_label"]()}
 			onclick={refresh}
 		>
-			<IconRenew class="size-3.5 {loading ? 'animate-spin' : ''}" />
+			<LucideRefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
 		</button>
 	</div>
 
 	{#if failure}
 		<p
-			class="flex items-center gap-1.5 border-b border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+			class="flex items-center gap-1.5 border-b border-danger/30 bg-danger-subtle px-3 py-1 text-xs text-danger"
 		>
-			<IconWarning class="size-3.5" />
+			<LucideTriangleAlert class="size-3.5" />
 			{failure}
 		</p>
 	{/if}
@@ -245,11 +243,11 @@
 	<div class="min-h-0 flex-1">
 		{#if active}
 			{#if exited.has(active.id)}
-				<div class="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-500">
+				<div class="flex h-full flex-col items-center justify-center gap-3 text-sm text-ink-faint">
 					<p>{m["code.terminals.exited"]({ code: exited.get(active.id) ?? 0 })}</p>
 					<button
 						type="button"
-						class="rounded-md border border-gray-200 px-3 py-1 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700"
+						class="rounded-md border border-line px-3 py-1 hover:bg-hover"
 						onclick={() => active && restart(active)}
 					>
 						{m["code.terminals.restart"]()}
@@ -266,7 +264,7 @@
 				{/key}
 			{/if}
 		{:else if !loading}
-			<div class="flex h-full items-center justify-center text-sm text-gray-400">
+			<div class="flex h-full items-center justify-center text-sm text-ink-faint">
 				{m["code.terminals.empty"]()}
 			</div>
 		{/if}

@@ -99,7 +99,7 @@
 		<h2 id="local-agents-title" class="text-lg font-semibold">
 			{m["workspace.agents.local.title"]()}
 		</h2>
-		<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+		<p class="mt-1 text-sm text-ink-muted">
 			{m["workspace.agents.local.intro"]()}
 		</p>
 	</div>
@@ -110,9 +110,9 @@
 	{:else if loading}
 		<!-- inside the delay: nothing yet -->
 	{:else if loadFailure}
-		<p class="text-sm text-red-600" role="alert">{loadFailure}</p>
+		<p class="text-sm text-danger" role="alert">{loadFailure}</p>
 	{:else if options.length === 0 && computers.every((c) => c.options.length === 0)}
-		<p class="text-sm text-gray-600 dark:text-gray-400" data-testid="local-agents-none">
+		<p class="text-sm text-ink-muted" data-testid="local-agents-none">
 			{m["workspace.agents.local.none"]()}
 		</p>
 	{:else}
@@ -133,10 +133,10 @@
 							<span>
 								<span class="font-medium">{option.name}</span>
 								{#if option.detail}
-									<span class="text-gray-500">({option.detail})</span>
+									<span class="text-ink-faint">({option.detail})</span>
 								{/if}
 								{#if option.unavailable}
-									<span class="text-gray-500">
+									<span class="text-ink-faint">
 										· {option.unavailable === "needs sign-in"
 											? m["workspace.agents.local.needs_sign_in"]()
 											: option.unavailable === "same name"
@@ -145,7 +145,7 @@
 									>
 								{/if}
 								{#if option.summary}
-									<span class="block text-gray-600 dark:text-gray-400">{option.summary}</span>
+									<span class="block text-ink-muted">{option.summary}</span>
 								{/if}
 							</span>
 						</label>
@@ -162,7 +162,7 @@
 				{@render rows(computer.options)}
 			</div>
 		{/each}
-		<label class="flex items-start gap-2 border-t pt-3 text-sm dark:border-gray-700">
+		<label class="flex items-start gap-2 border-t pt-3 text-sm">
 			<input
 				type="checkbox"
 				class="mt-0.5"
@@ -173,11 +173,11 @@
 			/>
 			<span>
 				<span class="font-medium">{m["workspace.agents.local.apps_too"]()}</span>
-				<span class="block text-gray-600 dark:text-gray-400">
+				<span class="block text-ink-muted">
 					{m["workspace.agents.local.apps_too_hint"]()}
 				</span>
 			</span>
 		</label>
 	{/if}
-	{#if failure}<p class="text-sm text-red-600" role="alert">{failure}</p>{/if}
+	{#if failure}<p class="text-sm text-danger" role="alert">{failure}</p>{/if}
 </section>

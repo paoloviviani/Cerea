@@ -152,3 +152,23 @@ export const SEARCH =
 export const ERROR =
 	"rounded-lg border border-danger/25 bg-danger-subtle px-3 py-2 text-sm text-danger";
 export const NOTICE = "rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted";
+
+/**
+ * Menus and popovers (Bits UI `DropdownMenu`, `Select`, `Popover`), one look: a card on `md`
+ * elevation, a hairline border, items that highlight with the neutral hover fill. The same
+ * classes shadcn-svelte ships for its dropdown, expressed through the tokens, so a menu looks
+ * the same wherever it opens. Bits UI supplies the behaviour (focus, typeahead, keyboard,
+ * dismissal); these only dress it.
+ */
+export const MENU_CONTENT = "z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
+export const MENU_ITEM =
+	"flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-ink select-none focus-visible:outline-hidden data-highlighted:bg-hover data-disabled:cursor-default data-disabled:text-ink-faint sm:min-h-8";
+export const MENU_SUBTRIGGER = `${MENU_ITEM} data-[state=open]:bg-hover`;
+/** A one-line description under a menu item's label. */
+export const MENU_HINT = "text-xs text-ink-muted";
+
+/** A segmented control (the sidebar tabs, the agent panels, the permission mode). */
+export const SEGMENTS = "inline-flex rounded-lg bg-hover p-1";
+export const SEGMENT =
+	"flex items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-ink-muted transition-colors hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden";
+export const SEGMENT_ON = "bg-surface text-ink shadow-sm dark:bg-raised";

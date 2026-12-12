@@ -29,8 +29,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import type { Snippet } from "svelte";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonAdd from "~icons/carbon/add";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucidePlus from "~icons/lucide/plus";
 
 	interface Props {
 		label: string;
@@ -98,7 +98,7 @@
 
 <div class="flex flex-col">
 	<div
-		class="group flex h-8 items-center gap-1 rounded-lg pr-1 text-ink-faint hover:bg-gray-100 hover:text-ink-muted max-sm:h-10 dark:hover:bg-gray-700"
+		class="group flex h-9 items-center gap-1 rounded-lg pr-1 text-ink-faint hover:bg-hover hover:text-ink-muted max-sm:h-10"
 		style="padding-left: {0.25 + depth * 0.75}rem"
 		class:ring-2={dropOver}
 		class:ring-accent={dropOver}
@@ -126,13 +126,13 @@
 				aria-expanded={open}
 				aria-label={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
 				title={open ? m["nav.tree.collapse"]({ label }) : m["nav.tree.expand"]({ label })}
-				class="-mx-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-gray-200 dark:hover:bg-gray-600"
+				class="-mx-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-selected"
 			>
-				<CarbonChevronRight class="size-3 transition-transform {open ? 'rotate-90' : ''}" />
+				<LucideChevronRight class="size-3 transition-transform {open ? 'rotate-90' : ''}" />
 			</button>
 			<a {href} class="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-0.5">
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium">{label}</span>
 			</a>
 		{:else}
 			<button
@@ -142,14 +142,14 @@
 				class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
 			>
 				{#if !isLeaf}
-					<CarbonChevronRight
+					<LucideChevronRight
 						class="size-3 shrink-0 transition-transform {open ? 'rotate-90' : ''}"
 					/>
 				{:else}
 					<span class="size-3 shrink-0"></span>
 				{/if}
 				{#if icon}{@render icon()}{/if}
-				<span class="min-w-0 truncate">{label}</span>
+				<span class="min-w-0 truncate text-xs font-medium">{label}</span>
 			</button>
 		{/if}
 
@@ -159,7 +159,7 @@
 			     has no hover, so there it is always drawn (muted). -->
 			<span
 				data-testid="tree-badge"
-				class="shrink-0 rounded-md bg-gray-500/5 px-1.5 py-0.5 text-xs text-ink-faint transition-opacity dark:bg-gray-500/20 {badgeNew
+				class="shrink-0 rounded-md bg-gray-500/5 px-1.5 py-0.5 text-xs text-ink-faint transition-opacity {badgeNew
 					? ''
 					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'}"
 			>
@@ -175,9 +175,9 @@
 				onclick={onadd}
 				title={addTitle ?? m["nav.tree.new"]({ label: label.toLowerCase() })}
 				aria-label={addTitle ?? m["nav.tree.new"]({ label: label.toLowerCase() })}
-				class="flex size-5 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-gray-600 dark:hover:text-gray-200"
+				class="flex size-5 shrink-0 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-hover hover:text-ink"
 			>
-				<CarbonAdd class="size-3.5" />
+				<LucidePlus class="size-3.5" />
 			</button>
 		{/if}
 	</div>

@@ -102,7 +102,9 @@ describe("SidePane desktop frame", () => {
 		const handle = screen.getByRole("separator").element();
 		handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
 		await tick();
-		expect(screen.getByTestId("side-pane-grip").element().className).toContain("bg-blue-500/60");
+		expect(screen.getByTestId("side-pane-grip").element().className).toContain(
+			"bg-accent-solid/60"
+		);
 		handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
 	});
 });

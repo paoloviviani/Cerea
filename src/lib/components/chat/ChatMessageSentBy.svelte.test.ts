@@ -95,11 +95,10 @@ describe("a user message another session wrote", () => {
 		const bubble = view.baseElement
 			.querySelector('[data-message-type="user"]')
 			?.querySelector("p.whitespace-break-spaces");
-		expect(bubble?.className).toContain("text-gray-800");
-		expect(bubble?.className).toContain("dark:text-gray-100");
+		expect(bubble?.className).toContain("text-ink");
 		expect(bubble?.className).not.toContain("text-gray-500");
 		// Right-aligned in the tinted bubble, so a fast scroll tells it from a reply.
-		expect(bubble?.parentElement?.className).toContain("bg-gray-100 dark:bg-raised");
+		expect(bubble?.parentElement?.className).toContain("bg-sunken dark:bg-raised");
 		expect(bubble?.parentElement?.parentElement?.className).toContain("items-end");
 	});
 });

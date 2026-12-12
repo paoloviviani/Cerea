@@ -73,11 +73,11 @@
 					if (computers.length === 1) void openOn(computers[0]);
 				}}
 			>
-				<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+				<h2 class="text-xl font-semibold text-ink">
 					{m["chat.browser_open.title"]()}
 				</h2>
 				<div class="flex flex-col gap-2">
-					<label class="text-sm text-gray-600 dark:text-gray-400" for="open-browser-address"
+					<label class="text-sm text-ink-muted" for="open-browser-address"
 						>{m["chat.browser_open.address"]()}</label
 					>
 					<input
@@ -90,19 +90,19 @@
 						autocomplete="off"
 						spellcheck="false"
 						placeholder={"example.com"}
-						class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-gray-700"
+						class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-gray-200"
 					/>
 				</div>
 
 				{#if computers.length > 1}
-					<p class="text-sm text-gray-600 dark:text-gray-400">{m["chat.browser_open.choose"]()}</p>
+					<p class="text-sm text-ink-muted">{m["chat.browser_open.choose"]()}</p>
 				{/if}
 				<ul class="flex flex-col gap-2" data-testid="open-browser-computers">
 					{#each computers as computer (computer.id)}
 						<li>
 							<button
 								type="button"
-								class="flex min-h-11 w-full items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 py-2 text-left text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+								class="flex min-h-11 w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-left text-sm font-medium text-ink shadow-sm hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
 								disabled={opening !== null}
 								data-testid="open-browser-computer"
 								onclick={() => void openOn(computer)}
@@ -118,7 +118,7 @@
 								</span>
 								{#if computer.default && computers.length > 1}
 									<span
-										class="shrink-0 rounded-full bg-blue-600/10 px-2 py-0.5 text-xs text-blue-600 dark:bg-blue-600/20 dark:text-blue-400"
+										class="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-xs text-accent"
 										>{m["chat.browser_open.default_tag"]()}</span
 									>
 								{/if}
@@ -128,15 +128,15 @@
 				</ul>
 
 				{#if errorMsg}
-					<p class="text-sm text-red-600 dark:text-red-400" role="alert">{errorMsg}</p>
+					<p class="text-sm text-danger" role="alert">{errorMsg}</p>
 				{/if}
-				<p class="text-xs text-gray-500 dark:text-gray-400">
+				<p class="text-xs text-ink-faint">
 					{conversationId ? m["chat.browser_open.hint_chat"]() : m["chat.browser_open.hint_tab"]()}
 				</p>
 				<div class="flex items-center justify-end">
 					<button
 						type="button"
-						class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+						class="inline-flex items-center rounded-xl border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:bg-hover"
 						onclick={close}
 					>
 						{m["app.cancel"]()}

@@ -18,7 +18,7 @@
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
 	import IconNew from "$lib/components/icons/IconNew.svelte";
-	import CarbonSidePanelOpen from "~icons/carbon/side-panel-open";
+	import LucidePanelLeft from "~icons/lucide/panel-left";
 	import { NAV_EDGE_SWIPE_ZONE_PX } from "$lib/constants/gestures";
 	import IconBurger from "$lib/components/icons/IconBurger.svelte";
 	import { Spring } from "svelte/motion";
@@ -279,7 +279,7 @@
 				aria-label={m["app.mobile_nav.open_files"]()}
 				title={m["app.mobile_nav.files_title"]()}
 			>
-				<CarbonSidePanelOpen />
+				<LucidePanelLeft />
 			</button>
 		{/if}
 		<a

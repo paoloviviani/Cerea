@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonStopFilledAlt from "~icons/carbon/stop-filled-alt";
+	import LucideSquare from "~icons/lucide/square";
 
 	interface Props {
 		classNames?: string;
@@ -23,7 +23,7 @@
 	<span class={showText ? "text-xs font-medium max-md:sr-only md:order-2 md:ml-1.5" : "sr-only"}
 		>{showText ? m["app.stop_short"]() : m["app.stop_generating"]()}</span
 	>
-	<CarbonStopFilledAlt class="size-3.5 text-gray-500" />
+	<LucideSquare class="size-3.5 fill-current text-gray-500" />
 </button>
 
 <style>

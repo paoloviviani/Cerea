@@ -12,7 +12,7 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconCode from "~icons/carbon/code";
+	import LucideCodeXml from "~icons/lucide/code-xml";
 	import { codeReauth } from "$lib/stores/codeReauth.svelte";
 	import * as s from "$lib/components/overlay/styles";
 
@@ -29,10 +29,10 @@
 >
 	<div
 		class={compact
-			? "m-auto flex w-full flex-col items-center rounded-lg border-2 border-dashed border-line-strong px-4 py-5 text-center"
-			: "m-auto flex w-full max-w-sm flex-col items-center rounded-lg border-2 border-dashed border-line-strong px-8 py-10 text-center sm:px-14 sm:py-14"}
+			? "m-auto flex w-full flex-col items-center rounded-lg border border-line px-4 py-5 text-center"
+			: "m-auto flex w-full max-w-sm flex-col items-center rounded-lg border border-line px-8 py-10 text-center sm:px-14 sm:py-14"}
 	>
-		<IconCode class="mb-3 size-7 text-ink-faint" />
+		<LucideCodeXml class="mb-3 size-7 text-ink-faint" />
 		{#if codeReauth.signedOut}
 			<p class="mb-1 text-xs font-medium text-ink">{m["code.reauth.title"]()}</p>
 			<p class="mb-4 text-xs text-ink-muted">{m["code.reauth.signed_out"]()}</p>

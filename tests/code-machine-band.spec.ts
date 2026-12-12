@@ -1,7 +1,7 @@
 /**
  * The Agents list's machine bands, hermetically (the /code endpoints are stubbed at the network
  * layer, as in code-kebab-layout.spec.ts): every machine kind — the cloud environment, a service
- * machine, a plain one, a pending one — draws its header in a full-width band, the list never
+ * machine, a plain one, a pending one — draws its header as a heading (no band), the list never
  * scrolls sideways at a phone's 390px, and a service machine carries its short label.
  *
  * Set E2E_BAND_SHOTS=<dir> to also write the full-viewport screenshots the owner reviews.
@@ -129,7 +129,7 @@ for (const size of SIZES) {
 			// a phone is a touch device: `.nav-reveal` hides ⋯ on a hovering pointer, shows it on touch
 			...(size.width < 500 ? { hasTouch: true, isMobile: true } : {}),
 		});
-		test(`machine bands hold at ${size.name}: banded, labelled, no sideways scroll`, async ({
+		test(`machine headings hold at ${size.name}: grouped, labelled, no sideways scroll`, async ({
 			page,
 		}) => {
 			await page.setViewportSize({ width: size.width, height: size.height });
@@ -144,24 +144,10 @@ for (const size of SIZES) {
 				.getByTestId("device-row")
 				.boundingBox();
 			if (!first || !rowBox) throw new Error("no boxes");
-			// the band runs wider than its row: edge to edge, past the column's padding
-			expect(first.width).toBeGreaterThan(rowBox.width);
-			// the band is a different ground from the pane
+			// a machine is a heading with its own ground-less group: no band, no full-bleed wash
+			expect(first.width).toBeGreaterThanOrEqual(rowBox.width);
 			const bg = await bands.first().evaluate((el) => getComputedStyle(el).backgroundColor);
-			const pane = await page
-				.getByTestId("device-rail")
-				.first()
-				.evaluate((el) => {
-					let n: Element | null = el;
-					while (n) {
-						const c = getComputedStyle(n).backgroundColor;
-						if (c !== "rgba(0, 0, 0, 0)") return c;
-						n = n.parentElement;
-					}
-					return "rgba(0, 0, 0, 0)";
-				});
-			expect(bg).not.toBe("rgba(0, 0, 0, 0)");
-			expect(bg).not.toBe(pane);
+			expect(bg).toBe("rgba(0, 0, 0, 0)");
 
 			// the service machine says so, in its band; the plain one does not
 			const nas = bands.filter({ hasText: "ubuntu-nas" });

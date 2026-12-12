@@ -12,8 +12,8 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount } from "svelte";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconCode from "~icons/carbon/code";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideTerminal from "~icons/lucide/terminal";
 	import * as s from "$lib/components/overlay/styles";
 	import type { CodeCommand } from "$lib/types/CodeAgent";
@@ -54,11 +54,11 @@
 <Modal width="max-w-md" closeButton labelledBy="command-confirm-title" {onclose}>
 	<div class="p-6">
 		<div class="mb-6 flex items-center gap-3">
-			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10">
+			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-subtle">
 				{#if command.shell}
-					<LucideTerminal class="size-5 text-blue-600 dark:text-blue-400" />
+					<LucideTerminal class="size-5 text-accent" />
 				{:else}
-					<IconCode class="size-5 text-blue-600 dark:text-blue-400" />
+					<LucideCodeXml class="size-5 text-accent" />
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
@@ -74,15 +74,13 @@
 		</div>
 
 		<div class="flex flex-col gap-3">
-			<p class="text-sm text-gray-700 dark:text-gray-300">
+			<p class="text-sm text-ink-muted">
 				{m["code.command_confirm.warning"]()}
 			</p>
 
 			{#if command.shellSnippets?.length}
 				<div>
-					<div
-						class="mb-1 flex items-center gap-1.5 text-xs font-medium text-gray-500 dark:text-gray-400"
-					>
+					<div class="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-faint">
 						<LucideTerminal class="size-3.5" />
 						{m["code.command_confirm.shell"]()}
 					</div>
@@ -90,7 +88,7 @@
 						{#each command.shellSnippets as snippet (snippet)}
 							<li>
 								<code
-									class="block rounded-lg bg-gray-100 px-2.5 py-1.5 font-mono text-xs break-all text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+									class="block rounded-lg bg-sunken px-2.5 py-1.5 font-mono text-xs break-all text-ink"
 								>
 									{snippet}
 								</code>
@@ -102,18 +100,14 @@
 
 			{#if command.fileRefs?.length}
 				<div>
-					<div
-						class="mb-1 flex items-center gap-1.5 text-xs font-medium text-gray-500 dark:text-gray-400"
-					>
-						<IconWarning class="size-3.5" />
+					<div class="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-faint">
+						<LucideTriangleAlert class="size-3.5" />
 						{m["code.command_confirm.files"]()}
 					</div>
 					<ul class="flex flex-col gap-1">
 						{#each command.fileRefs as ref (ref)}
 							<li>
-								<code
-									class="block rounded-lg bg-gray-100 px-2.5 py-1.5 font-mono text-xs text-gray-800 dark:bg-gray-800 dark:text-gray-200"
-								>
+								<code class="block rounded-lg bg-sunken px-2.5 py-1.5 font-mono text-xs text-ink">
 									@{ref}
 								</code>
 							</li>
@@ -133,7 +127,7 @@
 			</button>
 			<button
 				bind:this={confirmButtonEl}
-				class="btn rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
+				class="btn rounded-lg bg-accent-solid px-3 py-1.5 text-sm text-white hover:bg-accent-solid-hover"
 				type="button"
 				disabled={busy}
 				onclick={() => void confirm()}

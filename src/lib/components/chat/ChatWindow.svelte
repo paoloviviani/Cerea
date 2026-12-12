@@ -3,7 +3,7 @@
 	import { modelLabel, settingsModelId } from "$lib/utils/customModelEntries";
 	import type { Message } from "$lib/types/Message";
 	import { onDestroy, tick, untrack } from "svelte";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
 
 	import ArtifactPanel from "./ArtifactPanel.svelte";
 	import PreviewPane from "./PreviewPane.svelte";
@@ -27,7 +27,7 @@
 
 	import ChatInput from "./ChatInput.svelte";
 	import AskQuestion from "./AskQuestion.svelte";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import { firstQuestionFor } from "$lib/stores/pendingQuestion";
 	import { shouldShowPendingPlaceholder } from "$lib/utils/pendingPlaceholder";
 	import VoiceRecorder from "./VoiceRecorder.svelte";
@@ -65,7 +65,7 @@
 	import ModelSwitch from "./ModelSwitch.svelte";
 	import ModelPicker from "./ModelPicker.svelte";
 	import { exportConversation as exportConversationStore } from "$lib/stores/exportConversation";
-	import CarbonSidePanelOpen from "~icons/carbon/side-panel-open";
+	import LucidePanelRight from "~icons/lucide/panel-right";
 	import {
 		downloadMarkdown,
 		exportConversationToMarkdown,
@@ -449,10 +449,12 @@
 			) ?? -1) !== -1
 	);
 
-	// The starter pills sit above the composer of an empty chat (an administrator's switch,
-	// off by default) and go once the conversation starts.
+	const narrowViewport = new MediaQuery("(max-width: 639px)");
+	// The starter chips sit above the composer of an empty chat on a desktop (an administrator's
+	// switch, off by default; never on a phone) and go once the conversation starts.
 	const showStarters = $derived(
 		(page.data as { starterSuggestionsEnabled?: boolean }).starterSuggestionsEnabled === true &&
+			!narrowViewport.current &&
 			messages.length === 0 &&
 			!pending &&
 			!loading &&
@@ -727,7 +729,7 @@
 	// and up they render inline instead, right after the toolbar row's pill
 	// group, since that pin only ever lined up with the row by coincidence
 	// (brief item 2 — see the composer markup below for the long version).
-	const narrowViewport = new MediaQuery("(max-width: 639px)");
+
 	// Composer content queued from outside (e.g. an annotated artifact
 	// screenshot plus its notes), consumed and cleared on arrival: files use
 	// the same accept rules as paste, text appends to the editable draft
@@ -834,12 +836,12 @@
 					{#if canExport}
 						<button
 							type="button"
-							class="flex size-8 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white/90 text-sm font-medium text-gray-700 shadow-xs hover:bg-white/60 hover:text-gray-500 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-700"
+							class="flex size-9 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 							onclick={() => sidePane.toggleLibrary()}
 							aria-label={m["app.mobile_nav.open_files"]()}
 							title={m["app.mobile_nav.files_title"]()}
 						>
-							<CarbonSidePanelOpen />
+							<LucidePanelRight class="size-5" />
 						</button>
 					{/if}
 				</div>
@@ -862,7 +864,7 @@
 					class="pointer-events-none z-10 h-8 shrink-0 md:h-14 {crumb ? '' : 'max-md:hidden'}"
 				>
 					<div
-						class="mx-auto flex h-full max-w-3xl items-center gap-2 px-3 sm:px-5 md:pt-4 md:pr-16 xl:max-w-4xl"
+						class="mx-auto flex h-full max-w-[48rem] items-center gap-2 px-3 sm:px-5 md:pt-4 md:pr-16"
 					>
 						{#if crumb}
 							<a
@@ -871,14 +873,14 @@
 								aria-label={m["chat.project.back_label"]({ name: projectName ?? "" })}
 								class="pointer-events-auto flex w-fit max-w-[40%] shrink-0 items-center gap-1 text-xs text-ink-muted no-underline hover:text-ink"
 							>
-								<IconArrowLeft class="size-3 shrink-0" />
+								<LucideArrowLeft class="size-3 shrink-0" />
 								<span class="truncate">{projectName}</span>
 							</a>
 						{/if}
 						{#if shownTitle}
 							<span
 								data-testid="chat-header-title"
-								class="pointer-events-auto min-w-0 truncate text-sm font-medium text-ink max-md:hidden"
+								class="pointer-events-auto min-w-0 truncate text-sm font-medium text-ink-muted max-md:hidden"
 							>
 								{#if crumb}<span class="mr-2 text-ink-faint">·</span>{/if}{conversationTitle}
 							</span>
@@ -923,7 +925,7 @@
 					<div
 						role="status"
 						data-testid="model-retired"
-						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300"
+						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-sunken px-3 py-2 text-sm text-ink-muted"
 					>
 						<span class="min-w-0 flex-1"
 							>{m["chat.window.model_retired"]({ model: modelLabel(currentModel) })}</span
@@ -940,11 +942,11 @@
 						</button>
 						<button
 							type="button"
-							class="btn shrink-0 rounded-lg px-2 py-1 text-sm text-gray-500"
+							class="btn shrink-0 rounded-lg px-2 py-1 text-sm text-ink-faint"
 							aria-label={m["chat.window.model_retired_dismiss"]()}
 							onclick={dismissRetired}
 						>
-							<CarbonClose />
+							<LucideX />
 						</button>
 					</div>
 				{/if}
@@ -952,7 +954,7 @@
 					<div
 						role="alert"
 						data-testid="model-gone"
-						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+						class="mb-3 flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-danger/30 bg-danger-subtle px-3 py-2 text-sm text-danger"
 					>
 						<span class="min-w-0 flex-1">{modelGoneMessage}</span>
 						<button
@@ -975,7 +977,7 @@
 						handleSubmit();
 					}}
 					class={{
-						"relative flex w-full max-w-4xl flex-1 flex-col rounded-xl border bg-surface shadow-sm focus-within:border-accent/40 dark:border-gray-700 dark:bg-raised": true,
+						"relative flex w-full max-w-4xl flex-1 flex-col rounded-card border border-line bg-surface shadow-sm transition-shadow focus-within:border-line-strong focus-within:shadow-md dark:bg-raised": true,
 						"opacity-30": isReadOnly,
 						"max-sm:mb-4": focused && isVirtualKeyboard(),
 					}}
@@ -1017,7 +1019,7 @@
 								/>
 							{/if}
 							<div
-								class="flex w-full flex-1 rounded-xl border-none bg-transparent"
+								class="flex w-full flex-1 rounded-card border-none bg-transparent"
 								class:paste-glow={pastedLongContent}
 							>
 								{#if lastIsError}
@@ -1057,13 +1059,13 @@
 														if (requireAuthUser()) return;
 														pickerOpen = true;
 													}}
-													triggerClass="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 rounded-full px-2 text-xs font-medium text-ink-muted transition-colors hover:bg-gray-100 hover:text-ink max-sm:h-8 max-sm:text-sm dark:hover:bg-white/10"
+													triggerClass="inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 												>
 													{#if currentModel.logoUrl}
 														<img
 															src={currentModel.logoUrl}
 															alt=""
-															class="size-3 flex-none rounded-sm border bg-white dark:border-gray-700"
+															class="size-3 flex-none rounded-sm border bg-surface"
 														/>
 													{/if}
 													<span class="truncate">{modelLabel(currentModel)}</span>
@@ -1113,7 +1115,7 @@
 							showBorder={true}
 							classNames="{pinned
 								? 'absolute right-2 bottom-2 size-8'
-								: 'size-7'} self-end rounded-full border bg-white text-black shadow-sm transition-none dark:border-transparent dark:bg-gray-600 dark:text-white"
+								: 'size-8'} self-end rounded-full border border-line bg-surface transition-colors hover:bg-hover"
 						/>
 					{:else}
 						{#if transcriptionEnabled}
@@ -1121,7 +1123,7 @@
 								type="button"
 								class="{pinned
 									? 'absolute right-10 bottom-2 mr-1.5 size-8'
-									: 'size-7'} btn self-end rounded-full border bg-white/50 text-gray-500 transition-none hover:bg-gray-50 hover:text-gray-700 dark:border-transparent dark:bg-gray-600/50 dark:text-gray-300 dark:hover:bg-gray-500 dark:hover:text-white"
+									: 'size-8'} btn self-end rounded-full text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
 								disabled={isReadOnly}
 								onclick={() => {
 									isRecording = true;
@@ -1134,10 +1136,10 @@
 						<button
 							class="{pinned
 								? 'absolute right-2 bottom-2 size-8'
-								: 'size-7'} btn self-end rounded-full border bg-white text-black shadow transition-none enabled:hover:bg-white enabled:hover:shadow-inner dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:enabled:bg-black {!draft ||
+								: 'size-8'} btn self-end rounded-full transition-colors focus-visible:shadow-focus {!draft ||
 							isReadOnly
-								? ''
-								: 'bg-accent-solid! text-white! focus:ring-offset-2 focus:ring-offset-surface enabled:hover:bg-accent-solid-hover!'}"
+								? 'bg-sunken text-ink-faint'
+								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
 							disabled={!draft || isReadOnly}
 							type="submit"
 							aria-label={m["chat.window.send"]()}

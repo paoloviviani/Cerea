@@ -11,8 +11,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconCode from "~icons/carbon/code";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { createWorkspace } from "$lib/codeApi";
 	import type { CodeWorkspace } from "$lib/types/CodeAgent";
 	import * as s from "$lib/components/overlay/styles";
@@ -57,7 +57,7 @@
 	<div class="p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class={s.STRIP_TILE}>
-				<IconCode class="size-5 text-blue-600" />
+				<LucideCodeXml class="size-5 text-accent" />
 			</div>
 			<div>
 				<h2 id="worktree-title" class={s.TITLE}>{m["code.worktree.title"]()}</h2>
@@ -68,7 +68,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.worktree.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>

@@ -13,14 +13,14 @@
  * `--colour-sidebar` turns the rows' own fade-to-page gradients into the same
  * solid ground, and the nav itself paints it, with an edge.
  */
-:root:root[data-sidebar="contrast"] {
+:root:root:not([data-sidebar="flat"]) {
 	--colour-sidebar: var(--colour-sidebar-contrast);
 }
 /* With a pattern behind, the sidebar is a clean solid ground (flat keeps the tone's own colour). */
 :root[data-background] nav.app-sidebar {
 	background: var(--colour-sidebar);
 }
-:root[data-sidebar="contrast"] nav.app-sidebar {
+:root:not([data-sidebar="flat"]) nav.app-sidebar {
 	background: var(--colour-sidebar-contrast);
 	box-shadow: inset -1px 0 0 var(--colour-sidebar-contrast-edge);
 }
@@ -215,7 +215,7 @@
 }
 
 /* On the light contrast sidebar a hovered or selected row reads darker than the ground. */
-:root:not(.dark)[data-sidebar="contrast"] nav.app-sidebar {
+:root:not(.dark):not([data-sidebar="flat"]) nav.app-sidebar {
 	--color-gray-100: color-mix(in srgb, var(--colour-sidebar-contrast) 93%, black);
 }
 

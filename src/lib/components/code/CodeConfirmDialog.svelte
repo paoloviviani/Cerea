@@ -11,8 +11,8 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount } from "svelte";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconTrash from "~icons/carbon/trash-can";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import * as s from "$lib/components/overlay/styles";
 
 	interface Props {
@@ -78,7 +78,7 @@
 			<!-- The tile shape is the strip tile's; the wash is the danger tone,
 				because the question is not an accent-coloured one. -->
 			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-danger/15">
-				<IconTrash class="size-5 text-danger" />
+				<LucideTrash2 class="size-5 text-danger" />
 			</div>
 			<div>
 				<h2 id="code-confirm-title" class={s.TITLE}>{title}</h2>
@@ -89,7 +89,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.confirm.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>

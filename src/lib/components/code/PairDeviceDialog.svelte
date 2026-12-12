@@ -22,10 +22,10 @@
 	import Rich from "$lib/i18n/Rich.svelte";
 	import Modal from "$lib/components/Modal.svelte";
 	import CopyToClipBoardBtn from "$lib/components/CopyToClipBoardBtn.svelte";
-	import IconLaptop from "~icons/carbon/laptop";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconCheck from "~icons/carbon/checkmark";
-	import IconClose from "~icons/carbon/close";
+	import LucideLaptop from "~icons/lucide/laptop";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
 	import { confirmDevice, revokeDevice, type CodeDeviceView } from "$lib/codeApi";
 	import {
 		codeDeviceList,
@@ -190,7 +190,7 @@
 	<div class="p-4 sm:p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class="{s.STRIP_TILE} shrink-0">
-				<IconLaptop class="size-5 text-blue-600" />
+				<LucideLaptop class="size-5 text-accent" />
 			</div>
 			<div class="min-w-0 pr-8">
 				<h2 id="pair-device-title" class={s.TITLE}>{m["code.pair.title"]()}</h2>
@@ -203,7 +203,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{failure}
 				</p>
 			</div>
@@ -261,7 +261,7 @@
 					<span class="font-medium text-ink">{m["code.pair.docker_name_label"]()}</span>
 					<input
 						type="text"
-						class="w-full rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-blue-600 focus:outline-hidden sm:w-64"
+						class="w-full rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-hidden sm:w-64"
 						data-testid="pair-docker-name"
 						autocomplete="off"
 						spellcheck="false"
@@ -299,9 +299,8 @@
 				<ul class="mt-2 flex flex-col gap-1 pl-2">
 					{#each downloads as download (download.name)}
 						<li>
-							<a
-								class="text-blue-600 hover:underline dark:text-blue-400"
-								href="{base}/galopin/{download.name}">{download.label}</a
+							<a class="text-accent hover:underline" href="{base}/galopin/{download.name}"
+								>{download.label}</a
 							>
 							<span class="font-mono">({download.name})</span>
 						</li>
@@ -340,15 +339,15 @@
 			<ul class="mt-2 flex flex-col gap-2">
 				{#each pending as device (device.id)}
 					<li class="flex items-center gap-2 rounded-lg border border-line bg-surface p-2">
-						<IconLaptop class="size-4 shrink-0 text-ink-muted" />
+						<LucideLaptop class="size-4 shrink-0 text-ink-muted" />
 						<span class="min-w-0 flex-1 truncate text-sm text-ink">{device.name}</span>
 						<button
 							type="button"
-							class="flex h-7 items-center gap-1 rounded-lg bg-blue-600 px-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+							class="flex h-7 items-center gap-1 rounded-lg bg-accent-solid px-2 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-60"
 							disabled={busy === device.id}
 							onclick={() => void confirm(device)}
 						>
-							<IconCheck class="size-3.5" />
+							<LucideCheck class="size-3.5" />
 							{m["code.pair.confirm"]()}
 						</button>
 						<button
@@ -357,7 +356,7 @@
 							disabled={busy === device.id}
 							onclick={() => void reject(device)}
 						>
-							<IconClose class="size-3.5" />
+							<LucideX class="size-3.5" />
 							{m["code.pair.reject"]()}
 						</button>
 					</li>

@@ -15,10 +15,10 @@
 	import { flagCodeReauth } from "$lib/stores/codeReauth.svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { tick } from "svelte";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconRenew from "~icons/carbon/renew";
-	import IconCopy from "~icons/carbon/copy";
-	import IconClose from "~icons/carbon/close";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideCopy from "~icons/lucide/copy";
+	import LucideX from "~icons/lucide/x";
 	import { bufferToText, TERMINAL_TEXT_MAX_LINES } from "$lib/utils/terminalText";
 	import ScrollToBottomBtn from "$lib/components/ScrollToBottomBtn.svelte";
 	import { subscribeToTheme } from "$lib/switchTheme";
@@ -1050,17 +1050,17 @@
 >
 	{#if connectionState === "offline" || connectionState === "reconnecting"}
 		<div
-			class="flex items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300"
+			class="flex items-center gap-1.5 border-b border-warn/30 bg-warn-subtle px-3 py-1 text-xs text-warn"
 		>
-			<IconRenew class="size-3.5 animate-spin" />
+			<LucideRefreshCw class="size-3.5 animate-spin" />
 			{m["code.terminal.reconnecting"]()}
 		</div>
 	{/if}
 	{#if failure}
 		<div
-			class="flex items-center gap-1.5 border-b border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+			class="flex items-center gap-1.5 border-b border-danger/30 bg-danger-subtle px-3 py-1 text-xs text-danger"
 		>
-			<IconWarning class="size-3.5" />
+			<LucideTriangleAlert class="size-3.5" />
 			{failure}
 		</div>
 	{/if}
@@ -1069,7 +1069,7 @@
 		     horizontal ones stay the page's. -->
 		<div
 			bind:this={host}
-			class="h-full touch-pan-x overscroll-contain bg-white p-1 dark:bg-gray-900 {narrowViewport.current
+			class="h-full touch-pan-x overscroll-contain bg-surface p-1 {narrowViewport.current
 				? 'select-none [-webkit-touch-callout:none]'
 				: ''}"
 		></div>
@@ -1114,14 +1114,14 @@
 					role="toolbar"
 					aria-label={m["code.terminal.selection_menu"]()}
 					data-testid="terminal-selection-menu"
-					class="pointer-events-auto absolute flex -translate-x-1/2 items-center gap-1 rounded-lg border border-gray-200 bg-white p-1 text-xs shadow-lg dark:border-gray-600 dark:bg-gray-800"
+					class="pointer-events-auto absolute flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-surface p-1 text-xs shadow-lg"
 					style:left="{selUi.menuX}px"
 					style:top="{selUi.menuY}px"
 				>
 					<button
 						type="button"
 						data-testid="terminal-selection-copy"
-						class="btn h-8 rounded-md bg-blue-600 px-3 text-xs font-medium text-white dark:bg-blue-500"
+						class="btn h-8 rounded-md bg-accent-solid px-3 text-xs font-medium text-white"
 						onpointerdown={(e) => e.preventDefault()}
 						onclick={() => void copyFromMenu()}
 					>
@@ -1130,7 +1130,7 @@
 					<button
 						type="button"
 						data-testid="terminal-selection-all"
-						class="btn h-8 rounded-md px-3 text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+						class="btn h-8 rounded-md px-3 text-xs text-ink-muted hover:bg-hover"
 						onpointerdown={(e) => e.preventDefault()}
 						onclick={selectAllFromMenu}
 					>
@@ -1144,16 +1144,14 @@
 				role="dialog"
 				aria-label={m["code.terminal.copy_title"]()}
 				data-testid="terminal-copy-overlay"
-				class="absolute inset-0 z-20 flex flex-col bg-white dark:bg-gray-900"
+				class="absolute inset-0 z-20 flex flex-col bg-surface"
 			>
-				<div
-					class="shrink-0 border-b border-gray-200 bg-gray-50 p-1.5 dark:border-gray-700 dark:bg-gray-800"
-				>
+				<div class="shrink-0 border-b border-line bg-sunken p-1.5">
 					<div class="flex items-center gap-1.5">
 						<button
 							type="button"
 							data-testid="terminal-copy-all"
-							class="btn h-8 rounded-md bg-blue-600 px-2.5 text-xs font-medium text-white dark:bg-blue-500"
+							class="btn h-8 rounded-md bg-accent-solid px-2.5 text-xs font-medium text-white"
 							onclick={() => void copyAndNote(copyText)}
 						>
 							{m["code.terminal.copy_all"]()}
@@ -1161,7 +1159,7 @@
 						<button
 							type="button"
 							data-testid="terminal-copy-visible"
-							class="btn h-8 rounded-md border px-2.5 text-xs dark:border-gray-600"
+							class="btn h-8 rounded-md border px-2.5 text-xs"
 							onclick={() => void copyAndNote(visibleScreenText())}
 						>
 							{m["code.terminal.copy_visible"]()}
@@ -1170,13 +1168,13 @@
 							type="button"
 							data-testid="terminal-copy-close"
 							aria-label={m["code.terminal.copy_close"]()}
-							class="ml-auto btn flex size-8 shrink-0 items-center justify-center rounded-md border dark:border-gray-600"
+							class="ml-auto btn flex size-8 shrink-0 items-center justify-center rounded-md border"
 							onclick={closeCopyView}
 						>
-							<IconClose class="size-4" />
+							<LucideX class="size-4" />
 						</button>
 					</div>
-					<span role="status" class="mt-1.5 block text-xs text-gray-600 dark:text-gray-300">
+					<span role="status" class="mt-1.5 block text-xs text-ink-muted">
 						{#if copyNote === "copied"}{m[
 								"code.terminal.copied"
 							]()}{:else if copyNote === "failed"}{m["code.terminal.copy_failed"]()}{:else}{m[
@@ -1188,23 +1186,23 @@
 				<pre
 					bind:this={copyPre}
 					data-testid="terminal-copy-text"
-					class="m-0 min-h-0 flex-1 overflow-auto p-2 font-mono text-xs break-words whitespace-pre-wrap text-gray-900 select-text dark:text-gray-100">{copyText}</pre>
+					class="m-0 min-h-0 flex-1 overflow-auto p-2 font-mono text-xs break-words whitespace-pre-wrap text-ink select-text">{copyText}</pre>
 			</div>
 		{/if}
 	</div>
 	{#if !narrowViewport.current}
 		<!-- Nothing floats over the output: selection lives in this slim bar. -->
 		<div
-			class="flex h-8 shrink-0 items-center gap-1.5 border-t border-gray-200 bg-gray-50 px-1.5 text-xs dark:border-gray-700 dark:bg-gray-800"
+			class="flex h-8 shrink-0 items-center gap-1.5 border-t border-line bg-sunken px-1.5 text-xs"
 		>
 			<button
 				type="button"
 				data-testid="terminal-select-text"
 				aria-label={m["code.terminal.select_text"]()}
-				class="btn flex h-6 items-center gap-1 rounded-md border bg-white px-2 text-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:hover:bg-gray-600"
+				class="btn flex h-6 items-center gap-1 rounded-md border bg-surface px-2 text-xs hover:bg-hover"
 				onclick={openCopyView}
 			>
-				<IconCopy class="size-3.5" />
+				<LucideCopy class="size-3.5" />
 				{m["code.terminal.select_text"]()}
 			</button>
 			{#if hasSelection}
@@ -1212,15 +1210,15 @@
 					type="button"
 					data-testid="terminal-copy-selection"
 					aria-label={m["code.terminal.copy_selection"]()}
-					class="btn flex h-6 items-center gap-1 rounded-md border bg-white px-2 text-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:hover:bg-gray-600"
+					class="btn flex h-6 items-center gap-1 rounded-md border bg-surface px-2 text-xs hover:bg-hover"
 					onpointerdown={(e) => e.preventDefault()}
 					onclick={copySelection}
 				>
-					<IconCopy class="size-3.5" />
+					<LucideCopy class="size-3.5" />
 					{m["code.terminal.copy_selection"]()}
 				</button>
 			{/if}
-			<span class="ml-auto min-w-0 truncate text-gray-500 dark:text-gray-400">
+			<span class="ml-auto min-w-0 truncate text-ink-faint">
 				{macSelectHint ? m["code.terminal.select_hint_mac"]() : m["code.terminal.select_hint"]()}
 			</span>
 		</div>
@@ -1229,7 +1227,7 @@
 		<div
 			role="toolbar"
 			aria-label={m["code.terminal.keys_label"]()}
-			class="grid shrink-0 grid-cols-9 gap-1 border-t border-gray-200 bg-gray-50 p-1.5 dark:border-gray-700 dark:bg-gray-800"
+			class="grid shrink-0 grid-cols-9 gap-1 border-t border-line bg-sunken p-1.5"
 		>
 			{#snippet key(
 				label: string,
@@ -1247,11 +1245,10 @@
 					data-testid={extra.testid}
 					disabled={extra.disabled}
 					class="flex h-8 min-w-0 items-center justify-center rounded-md text-xs disabled:opacity-40 {filled
-						? 'bg-blue-600 font-medium text-white dark:bg-blue-500'
+						? 'bg-accent-solid font-medium text-white'
 						: pressed
-							? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-200'
-							: 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700'} {span ===
-					3
+							? 'bg-accent-subtle text-accent'
+							: 'text-ink-muted hover:bg-hover'} {span === 3
 						? 'col-span-3'
 						: span === 2
 							? 'col-span-2'

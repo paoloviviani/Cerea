@@ -11,9 +11,9 @@
 	const ITEM =
 		"flex h-9 items-center gap-2 rounded-md px-2 text-sm select-none focus-visible:outline-hidden sm:h-8";
 	/** An ordinary action. */
-	export const MENU_ITEM = `${ITEM} text-gray-700 data-highlighted:bg-gray-100 dark:text-gray-200 dark:data-highlighted:bg-white/10`;
+	export const MENU_ITEM = `${ITEM} text-ink-muted data-highlighted:bg-gray-100 dark:data-highlighted:bg-white/10`;
 	/** A destructive one: last in its menu, in red. */
-	export const MENU_ITEM_DANGER = `${ITEM} text-red-600 data-highlighted:bg-red-50 dark:text-red-400 dark:data-highlighted:bg-red-500/10`;
+	export const MENU_ITEM_DANGER = `${ITEM} text-danger data-highlighted:bg-red-50 dark:data-highlighted:bg-red-500/10`;
 </script>
 
 <script lang="ts">
@@ -33,7 +33,7 @@
 
 <DropdownMenu.Root {open} {onOpenChange}>
 	<DropdownMenu.Trigger
-		class="nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 data-[state=open]:bg-gray-100 dark:hover:bg-gray-700 dark:data-[state=open]:bg-gray-700"
+		class="nav-kebab nav-reveal ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-faint hover:bg-hover data-[state=open]:bg-sunken dark:data-[state=open]:bg-gray-700"
 		title={label}
 		aria-label={label}
 	>
@@ -41,7 +41,7 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal>
 		<DropdownMenu.Content
-			class="z-50 max-w-72 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+			class="z-50 max-w-72 rounded-lg border border-line bg-raised p-1 text-ink shadow-md"
 			side="bottom"
 			align="end"
 			sideOffset={6}

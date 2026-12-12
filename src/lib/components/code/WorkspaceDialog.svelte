@@ -11,8 +11,8 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconFolder from "~icons/carbon/folder";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { createWorkspace, suggestWorkspaceDirectories } from "$lib/codeApi";
 	import type { CodeDirectory, CodeWorkspace } from "$lib/types/CodeAgent";
 	import * as s from "$lib/components/overlay/styles";
@@ -95,7 +95,7 @@
 	<div class="p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class={s.STRIP_TILE}>
-				<IconFolder class="size-5 text-blue-600" />
+				<LucideFolder class="size-5 text-accent" />
 			</div>
 			<div>
 				<h2 id="workspace-title" class={s.TITLE}>{m["code.workspace_dialog.title"]()}</h2>
@@ -106,7 +106,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.workspace_dialog.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>
@@ -148,22 +148,22 @@
 						id="workspace-path-listbox"
 						role="listbox"
 						aria-label={m["code.workspace_dialog.matching"]()}
-						class="absolute z-20 mt-1 scrollbar-custom max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900"
+						class="absolute z-20 mt-1 scrollbar-custom max-h-48 w-full overflow-y-auto rounded-lg border border-line bg-surface py-1 text-sm shadow-lg"
 					>
 						{#each suggestions as dir (dir.path)}
 							<button
 								type="button"
 								role="option"
 								aria-selected="false"
-								class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-gray-800 hover:bg-gray-50 focus:outline-hidden dark:text-gray-200 dark:hover:bg-gray-800/60"
+								class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-ink hover:bg-hover focus:outline-hidden"
 								onpointerdown={(e) => e.preventDefault()}
 								onclick={() => selectSuggestion(dir)}
 							>
-								<IconFolder class="size-3.5 shrink-0 text-gray-400" />
+								<LucideFolder class="size-3.5 shrink-0 text-ink-faint" />
 								<span class="min-w-0 flex-1 truncate">{dir.path}</span>
 								{#if dir.isGitRepo}
 									<!-- i18n: literal (the git command) -->
-									<span class="shrink-0 text-[10px] text-gray-400">git</span>
+									<span class="shrink-0 text-xs text-ink-faint">git</span>
 								{/if}
 							</button>
 						{/each}

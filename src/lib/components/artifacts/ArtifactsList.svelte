@@ -30,16 +30,16 @@
 	import RowMenu from "$lib/components/nav/RowMenu.svelte";
 	import DeleteOlderVersionsModal from "$lib/components/chat/DeleteOlderVersionsModal.svelte";
 	import { deleteOlderVersions } from "$lib/utils/artifactVersions";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonImage from "~icons/carbon/image";
-	import CarbonLogoReact from "~icons/carbon/logo-react";
-	import CarbonTable from "~icons/carbon/table";
-	import IconClose from "~icons/carbon/close";
-	import IconSearch from "~icons/carbon/search";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideImage from "~icons/lucide/image";
+	import LucideAtom from "~icons/lucide/atom";
+	import LucideTable from "~icons/lucide/table";
+	import LucideX from "~icons/lucide/x";
+	import LucideSearch from "~icons/lucide/search";
 	import LucideAppWindow from "~icons/lucide/app-window";
 	import LucideShapes from "~icons/lucide/shapes";
 	import LucideWorkflow from "~icons/lucide/workflow";
@@ -208,31 +208,31 @@
 				case "html":
 					return LucideAppWindow;
 				case "react":
-					return CarbonLogoReact;
+					return LucideAtom;
 				case "mermaid":
 					return LucideWorkflow;
 				case "slides":
 					return LucidePresentation;
 				case "table":
-					return CarbonTable;
+					return LucideTable;
 				case "svg":
-					return CarbonImage;
+					return LucideImage;
 				case "code":
-					return CarbonCode;
+					return LucideCodeXml;
 				default:
-					return CarbonDocument;
+					return LucideFileText;
 			}
 		}
 		switch (fileKindOf(row.name, row.type)) {
 			case "spreadsheet":
-				return CarbonTable;
+				return LucideTable;
 			case "image":
-				return CarbonImage;
+				return LucideImage;
 			case "code":
 			case "data":
-				return CarbonCode;
+				return LucideCodeXml;
 			default:
-				return CarbonDocument;
+				return LucideFileText;
 		}
 	}
 </script>
@@ -268,7 +268,7 @@
 	</div>
 
 	<div class="relative">
-		<IconSearch
+		<LucideSearch
 			class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint"
 		/>
 		<input
@@ -301,7 +301,7 @@
 				aria-label={m["chat.list.clear_search"]()}
 				class="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-faint hover:bg-sunken hover:text-ink"
 			>
-				<IconClose class="size-4" />
+				<LucideX class="size-4" />
 			</button>
 		{/if}
 	</div>
@@ -366,7 +366,7 @@
 						title={m["artifacts.list.download"]({ name: row.name })}
 						class="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-sunken hover:text-ink"
 					>
-						<CarbonDownload class="size-4" />
+						<LucideDownload class="size-4" />
 					</a>
 					{#if row.versionCount > 1}
 						<RowMenu label={row.name}>
@@ -379,9 +379,9 @@
 										close();
 										pruning = row;
 									}}
-									class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm whitespace-nowrap text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+									class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm whitespace-nowrap text-ink-muted hover:bg-hover"
 								>
-									<CarbonTrashCan class="size-3.5" />
+									<LucideTrash2 class="size-3.5" />
 									{m["chat.panel.delete_older"]()}
 								</button>
 							{/snippet}

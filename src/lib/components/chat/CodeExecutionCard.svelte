@@ -2,11 +2,11 @@
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
 	import { base } from "$app/paths";
-	import EosIconsLoading from "~icons/eos-icons/loading";
-	import CarbonChip from "~icons/carbon/chip";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
+	import LucideCpu from "~icons/lucide/cpu";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
 	import BlockWrapper from "./BlockWrapper.svelte";
 	import RunOutput from "./RunOutput.svelte";
 	import RunFiles from "./RunFiles.svelte";
@@ -397,7 +397,7 @@
 
 <BlockWrapper>
 	<div
-		class="my-3 min-w-[min(26rem,calc(100cqw-3rem))] rounded-[14px] border border-gray-300/60 bg-gray-500/[0.06] dark:border-gray-600/50"
+		class="my-3 min-w-[min(26rem,calc(100cqw-3rem))] rounded-[14px] border border-line bg-gray-500/[0.06]"
 		data-testid="code-execution-card"
 	>
 		<button
@@ -405,9 +405,9 @@
 			onclick={() => (isOpen = !isOpen)}
 			aria-expanded={isOpen}
 			aria-label={isOpen ? m["chat.code_card.collapse"]() : m["chat.code_card.expand"]()}
-			class="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm text-gray-700 select-none focus:outline-hidden dark:text-gray-300"
+			class="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm text-ink-muted select-none focus:outline-hidden"
 		>
-			<CarbonChip class="text-gray-400" />
+			<LucideCpu class="text-ink-faint" />
 			<span class="font-medium">
 				{isRunning
 					? startingPython
@@ -415,38 +415,38 @@
 						: m["chat.code_card.running"]()
 					: m["chat.code_card.ran"]()}
 			</span>
-			<span class="ml-auto flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+			<span class="ml-auto flex items-center gap-1.5 text-xs text-ink-faint">
 				{#if isRunning}
-					<EosIconsLoading class="text-gray-400" />
+					<LucideLoaderCircle class="animate-spin text-ink-faint" />
 				{:else if failed}
-					<CarbonClose class="text-red-500 dark:text-red-400" />
-					<span class="text-red-600 dark:text-red-400">{m["chat.code_card.failed"]()}</span>
+					<LucideX class="text-danger" />
+					<span class="text-danger">{m["chat.code_card.failed"]()}</span>
 				{:else if displayState}
-					<CarbonCheckmark class="text-green-600 dark:text-green-500" />
+					<LucideCheck class="text-ok" />
 					{#if duration}<span>{duration}</span>{/if}
 				{/if}
 			</span>
-			<CarbonChevronRight
-				class="size-3.5 flex-none text-gray-400 transition-transform duration-200 {isOpen
+			<LucideChevronRight
+				class="size-3.5 flex-none text-ink-faint transition-transform duration-200 {isOpen
 					? 'rotate-90'
 					: ''}"
 			/>
 		</button>
 		{#if missed}
-			<p class="px-4 pb-3 text-xs text-gray-500 dark:text-gray-400" data-testid="code-card-hint">
+			<p class="px-4 pb-3 text-xs text-ink-faint" data-testid="code-card-hint">
 				{m["chat.code_card.missed"]()}
 			</p>
 		{:else if resumedNote}
-			<p class="px-4 pb-3 text-xs text-gray-500 dark:text-gray-400" data-testid="code-card-hint">
+			<p class="px-4 pb-3 text-xs text-ink-faint" data-testid="code-card-hint">
 				{m["chat.code_card.resumed"]()}
 			</p>
 		{:else if isRunning && showKeepOpen}
-			<p class="px-4 pb-3 text-xs text-gray-500 dark:text-gray-400" data-testid="code-card-hint">
+			<p class="px-4 pb-3 text-xs text-ink-faint" data-testid="code-card-hint">
 				{m["chat.code_card.keep_open"]()}
 			</p>
 		{/if}
 		{#if isOpen}
-			<div class="space-y-2 border-t border-gray-300/50 px-4 py-3 dark:border-gray-600/40">
+			<div class="space-y-2 border-t border-line px-4 py-3">
 				<pre
 					class="scrollbar-custom max-h-60 overflow-auto rounded-lg bg-gray-500/10 p-2 font-mono text-xs whitespace-pre-wrap"
 					data-testid="run-code">{request.code}</pre>

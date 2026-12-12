@@ -20,8 +20,8 @@
 	import { goto } from "$app/navigation";
 	import { base } from "$app/paths";
 	import { browser } from "$app/environment";
-	import IconCode from "~icons/carbon/code";
-	import IconLaptop from "~icons/carbon/laptop";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideLaptop from "~icons/lucide/laptop";
 	import AgentView from "./AgentView.svelte";
 	import WorkspaceScreen from "./WorkspaceScreen.svelte";
 	import NeedsYouInbox from "./NeedsYouInbox.svelte";
@@ -112,7 +112,7 @@
 	{/if}
 	{#if !enabled}
 		<div class="pointer-events-auto {s.EMPTY}">
-			<IconCode class={s.EMPTY_ICON} />
+			<LucideCodeXml class={s.EMPTY_ICON} />
 			<p class={s.EMPTY_TITLE}>{m["code.panel.disabled_title"]()}</p>
 			<p class={s.EMPTY_DETAIL}>{m["code.panel.disabled_detail"]()}</p>
 		</div>
@@ -162,22 +162,20 @@
 				<div
 					class="pointer-events-auto scrollbar-custom flex min-h-0 flex-1 overflow-y-auto p-8 sm:p-24"
 				>
-					<div
-						class="m-auto flex w-full max-w-xs flex-col items-center rounded-lg border-2 border-dashed border-line-strong px-8 py-10 text-center sm:px-14 sm:py-14"
-					>
-						<IconLaptop class="mb-3 size-7 text-ink-faint" />
-						<p class="mb-1 text-xs font-medium text-ink">
+					<div class="m-auto flex w-full max-w-xs flex-col items-center px-4 py-10 text-center">
+						<LucideLaptop class="mb-4 size-8 text-ink-faint" />
+						<p class="mb-1 text-sm font-medium text-ink">
 							{codeDeviceList.devices.length === 0
 								? m["code.panel.no_devices"]()
 								: m["code.panel.no_agent"]()}
 						</p>
-						<p class="mb-4 text-xs text-ink-muted">
+						<p class="mb-5 text-sm text-ink-muted">
 							{codeDeviceList.devices.length === 0
 								? m["code.panel.pair_prompt"]()
 								: m["code.panel.pick_session"]()}
 						</p>
 						<button onclick={openAgentsPanel} class={s.PRIMARY}>
-							<IconCode class="size-4" />
+							<LucideCodeXml class="size-4" />
 							{m["code.panel.open_agents"]()}
 						</button>
 					</div>

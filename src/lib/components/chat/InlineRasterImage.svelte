@@ -45,9 +45,9 @@
 </script>
 
 {#if busy}
-	<p class="text-xs text-gray-400">{m["chat.inline_image.loading"]()}</p>
+	<p class="text-xs text-ink-faint">{m["chat.inline_image.loading"]()}</p>
 {:else if failure}
-	<p class="text-xs text-amber-600 dark:text-amber-400">{failure}</p>
+	<p class="text-xs text-warn">{failure}</p>
 {:else if url}
 	<img
 		src={url}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import CarbonWarning from "~icons/carbon/warning-alt";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		/** Why the turn failed, as the machine's error event framed it
@@ -56,7 +56,7 @@
 	data-testid="turn-failed-reason"
 	class="mt-2 flex w-fit max-w-full items-start gap-1.5 overflow-hidden rounded-lg border border-danger/25 bg-danger-subtle px-2.5 py-1.5 text-xs text-danger"
 >
-	<CarbonWarning class="mt-px size-3.5 shrink-0" />
+	<LucideTriangleAlert class="mt-px size-3.5 shrink-0" />
 	<span class="relative min-w-0">
 		<span class="block {open && expandable !== false ? 'break-words' : 'truncate'}" title={reason}
 			>{reason}</span
@@ -78,7 +78,7 @@
 			data-testid="turn-failed-toggle"
 			class="mt-px shrink-0 cursor-pointer rounded-sm p-0.5 text-danger/70 transition-colors hover:text-danger focus:outline-hidden"
 		>
-			<CarbonChevronRight
+			<LucideChevronRight
 				class="size-3 transition-transform duration-200 {open ? 'rotate-90' : ''}"
 			/>
 		</button>

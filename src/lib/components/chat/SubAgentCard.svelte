@@ -15,10 +15,10 @@
 	import type { MessageSubAgentUpdate, MessageToolUpdate } from "$lib/types/MessageUpdate";
 	import { isMessageToolErrorUpdate, isMessageToolResultUpdate } from "$lib/utils/messageUpdates";
 	import { ToolResultStatus } from "$lib/types/Tool";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonWarning from "~icons/carbon/warning";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideBot from "~icons/lucide/bot";
 	import LucideSearch from "~icons/lucide/search";
 	import MarkdownRenderer from "./MarkdownRenderer.svelte";
@@ -81,7 +81,7 @@
 </script>
 
 <div
-	class="my-1.5 flex w-full max-w-full min-w-0 min-w-[17rem] flex-col rounded-lg border border-gray-200 bg-white/60 sm:min-w-[28rem] dark:border-gray-700 dark:bg-gray-900/30"
+	class="my-1.5 flex w-full max-w-full min-w-0 min-w-[17rem] flex-col rounded-lg border border-line bg-surface sm:min-w-[28rem]"
 	data-testid="subagent-card"
 	data-status={phase}
 >
@@ -95,42 +95,41 @@
 			: m["chat.subagent.expand"]({ title: update.title })}
 	>
 		{#if update.preset === "research"}
-			<LucideSearch class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+			<LucideSearch class="size-3.5 shrink-0 text-ink-faint" />
 		{:else}
-			<LucideBot class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+			<LucideBot class="size-3.5 shrink-0 text-ink-faint" />
 		{/if}
-		<span
-			class="min-w-0 truncate text-sm font-medium text-gray-700 dark:text-gray-200"
-			data-testid="subagent-title">{update.title}</span
+		<span class="min-w-0 truncate text-sm font-medium text-ink-muted" data-testid="subagent-title"
+			>{update.title}</span
 		>
 		<span
-			class="hidden shrink-0 rounded-sm bg-gray-100 px-1 py-px font-mono text-xs text-gray-500 sm:inline dark:bg-gray-800 dark:text-gray-400"
+			class="hidden shrink-0 rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint sm:inline"
 			data-testid="subagent-model">{update.model}</span
 		>
 		<span class="ml-auto flex shrink-0 items-center gap-1 text-xs" data-testid="subagent-status">
 			{#if phase === "working"}
-				<span class="router-shimmer text-gray-500 dark:text-gray-400">{label}</span>
+				<span class="router-shimmer text-ink-faint">{label}</span>
 			{:else if phase === "done"}
-				<CarbonCheckmark class="size-3.5 text-green-600 dark:text-green-500" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideCheck class="size-3.5 text-ok" />
+				<span class="text-ink-faint">{label}</span>
 			{:else if phase === "failed"}
-				<CarbonWarning class="size-3.5 text-amber-500 dark:text-amber-400" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideTriangleAlert class="size-3.5 text-warn" />
+				<span class="text-ink-faint">{label}</span>
 			{:else}
-				<CarbonClose class="size-3.5 text-gray-400 dark:text-gray-500" />
-				<span class="text-gray-500 dark:text-gray-400">{label}</span>
+				<LucideX class="size-3.5 text-ink-faint" />
+				<span class="text-ink-faint">{label}</span>
 			{/if}
 		</span>
-		<CarbonChevronRight
+		<LucideChevronRight
 			class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {isOpen
-				? 'rotate-90 text-gray-600 dark:text-gray-300'
-				: 'text-gray-400'}"
+				? 'rotate-90 text-ink-muted'
+				: 'text-ink-faint'}"
 		/>
 	</button>
 
 	{#if phase === "working" && update.activity}
 		<div class="px-2.5 pb-2">
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400" data-testid="subagent-activity">
+			<p class="truncate text-xs text-ink-faint" data-testid="subagent-activity">
 				{update.activity}
 			</p>
 		</div>
@@ -140,8 +139,8 @@
 		<div class="px-2.5 pb-2">
 			<p
 				class="line-clamp-2 text-xs break-words {failure !== undefined && answer === undefined
-					? 'text-amber-700 dark:text-amber-300'
-					: 'text-gray-500 dark:text-gray-400'}"
+					? 'text-warn'
+					: 'text-ink-faint'}"
 				data-testid="subagent-preview"
 			>
 				{preview}
@@ -150,10 +149,8 @@
 	{/if}
 
 	{#if isOpen}
-		<div class="flex flex-col gap-2 border-t border-gray-200 px-2.5 py-2 dark:border-gray-700">
-			<span class="font-mono text-xs text-gray-500 sm:hidden dark:text-gray-400"
-				>{update.model}</span
-			>
+		<div class="flex flex-col gap-2 border-t border-line px-2.5 py-2">
+			<span class="font-mono text-xs text-ink-faint sm:hidden">{update.model}</span>
 			{#if answer !== undefined && answer.length > 0}
 				<div
 					class="prose prose-sm max-w-none text-sm dark:prose-invert prose-pre:bg-gray-800 dark:prose-pre:bg-gray-900"
@@ -163,22 +160,22 @@
 				</div>
 			{:else if failure !== undefined}
 				<pre
-					class="rounded-lg bg-amber-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
+					class="rounded-lg bg-warn-subtle p-2 font-mono text-xs break-words whitespace-pre-wrap text-warn"
 					data-testid="subagent-failure">{failure}</pre>
 			{:else if phase === "working"}
-				<p class="text-xs text-gray-500 dark:text-gray-400">{m["chat.subagent.no_answer"]()}</p>
+				<p class="text-xs text-ink-faint">{m["chat.subagent.no_answer"]()}</p>
 			{/if}
 
 			{#if stepCount > 0}
 				<div class="flex flex-col gap-1">
 					<button
 						type="button"
-						class="flex w-fit cursor-pointer items-center gap-1 text-xs text-gray-500 select-none hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+						class="flex w-fit cursor-pointer items-center gap-1 text-xs text-ink-faint select-none hover:text-ink"
 						onclick={() => (stepsOpen = !stepsOpen)}
 						aria-expanded={stepsOpen}
 						data-testid="subagent-steps-toggle"
 					>
-						<CarbonChevronRight
+						<LucideChevronRight
 							class="size-3 transition-transform duration-200 {stepsOpen ? 'rotate-90' : ''}"
 						/>
 						{m["chat.subagent.steps"]({ count: stepCount })}
@@ -187,29 +184,25 @@
 						<ol class="flex list-none flex-col gap-0.5" data-testid="subagent-steps">
 							{#each update.steps as step, i (i)}
 								<li
-									class="flex min-w-0 items-start gap-1.5 text-xs text-gray-600 dark:text-gray-300"
+									class="flex min-w-0 items-start gap-1.5 text-xs text-ink-muted"
 									data-outcome={step.outcome}
 								>
 									<span class="mt-px w-3 shrink-0 text-center" aria-hidden="true">
 										{#if step.outcome === "ok"}
-											<CarbonCheckmark class="size-3 text-green-600 dark:text-green-500" />
+											<LucideCheck class="size-3 text-ok" />
 										{:else if step.outcome === "running"}
-											<span class="text-gray-400">…</span>
+											<span class="text-ink-faint">…</span>
 										{:else if step.outcome === "refused"}
-											<CarbonClose class="size-3 text-amber-500 dark:text-amber-400" />
+											<LucideX class="size-3 text-warn" />
 										{:else}
-											<CarbonWarning class="size-3 text-amber-500 dark:text-amber-400" />
+											<LucideTriangleAlert class="size-3 text-warn" />
 										{/if}
 									</span>
 									<span class="min-w-0 break-words">{step.label}</span>
 									{#if step.outcome === "refused"}
-										<span class="shrink-0 text-gray-400 dark:text-gray-500"
-											>{m["chat.subagent.refused"]()}</span
-										>
+										<span class="shrink-0 text-ink-faint">{m["chat.subagent.refused"]()}</span>
 									{:else if step.outcome === "error"}
-										<span class="shrink-0 text-gray-400 dark:text-gray-500"
-											>{m["chat.subagent.step_failed"]()}</span
-										>
+										<span class="shrink-0 text-ink-faint">{m["chat.subagent.step_failed"]()}</span>
 									{/if}
 								</li>
 							{/each}

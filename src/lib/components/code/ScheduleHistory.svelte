@@ -8,8 +8,8 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount } from "svelte";
 	import { base } from "$app/paths";
-	import IconTime from "~icons/carbon/time";
-	import IconArrowLeft from "~icons/carbon/arrow-left";
+	import LucideClock from "~icons/lucide/clock";
+	import LucideArrowLeft from "~icons/lucide/arrow-left";
 	import { listScheduleRuns, type ScheduleRunView, type ScheduleView } from "$lib/codeApi";
 	import { formatWhenLong, RUN_STATUS_TONE } from "$lib/utils/scheduleFormat";
 	import { recurrenceLabel, runStatusLabel } from "./scheduleLabels";
@@ -63,7 +63,7 @@
 				class="mb-4 flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink"
 				onclick={onback}
 			>
-				<IconArrowLeft class="size-3.5" />
+				<LucideArrowLeft class="size-3.5" />
 				{m["code.schedule_history.all_schedules"]()}
 			</button>
 			<div class={s.HEADER}>
@@ -83,7 +83,7 @@
 				<p class="text-sm text-ink-muted">{m["code.schedule_history.loading"]()}</p>
 			{:else if runs.length === 0}
 				<div class={s.EMPTY}>
-					<IconTime class={s.EMPTY_ICON} />
+					<LucideClock class={s.EMPTY_ICON} />
 					<p class={s.EMPTY_TITLE}>{m["code.schedule_history.empty_title"]()}</p>
 					<p class={s.EMPTY_DETAIL}>{m["code.schedule_history.empty_detail"]()}</p>
 				</div>

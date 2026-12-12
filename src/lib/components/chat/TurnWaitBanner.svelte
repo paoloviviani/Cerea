@@ -2,8 +2,8 @@
 	import { visibleInterval } from "$lib/utils/visibleInterval";
 	import { m } from "$lib/paraglide/messages";
 	import Rich from "$lib/i18n/Rich.svelte";
-	import CarbonTime from "~icons/carbon/time";
-	import CarbonContinue from "~icons/carbon/continue";
+	import LucideClock from "~icons/lucide/clock";
+	import LucidePlay from "~icons/lucide/play";
 	import { base } from "$app/paths";
 	import { serverCorrectedNow } from "$lib/utils/clockSkew.svelte";
 
@@ -79,10 +79,10 @@
 <div
 	role="status"
 	data-exclude-from-copy
-	class="mt-2 flex w-fit items-stretch overflow-hidden rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+	class="mt-2 flex w-fit items-stretch overflow-hidden rounded-lg border border-line bg-sunken text-xs text-ink-faint"
 >
 	<div class="flex items-center gap-1.5 px-2.5 py-1.5">
-		<CarbonTime class="text-[0.8rem] {overdue ? '' : 'animate-pulse'}" />
+		<LucideClock class="text-[0.8rem] {overdue ? '' : 'animate-pulse'}" />
 		{#if overdue}
 			<span>{reason ? m["chat.wait.late_for"]({ reason }) : m["chat.wait.late"]()}</span>
 		{:else if waking}
@@ -99,7 +99,7 @@
 			</span>
 		{/if}
 		{#if wakeError}
-			<span class="text-red-500 dark:text-red-400">{wakeError}</span>
+			<span class="text-danger">{wakeError}</span>
 		{/if}
 	</div>
 	{#if showWakeButton}
@@ -108,9 +108,9 @@
 			onclick={wakeNow}
 			aria-label={m["chat.wait.check_now"]()}
 			title={m["chat.wait.check_now_title"]()}
-			class="flex cursor-pointer items-center justify-center border-l border-gray-200 px-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:border-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+			class="flex cursor-pointer items-center justify-center border-l border-line px-2 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
 		>
-			<CarbonContinue class="text-[0.7rem]" />
+			<LucidePlay class="text-xs" />
 		</button>
 	{/if}
 </div>

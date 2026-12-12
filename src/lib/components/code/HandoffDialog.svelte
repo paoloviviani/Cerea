@@ -13,8 +13,8 @@
 	import { m } from "$lib/paraglide/messages";
 	import { onMount, untrack } from "svelte";
 	import Modal from "$lib/components/Modal.svelte";
-	import IconFork from "~icons/carbon/fork";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideGitFork from "~icons/lucide/git-fork";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import {
 		handoffAgent,
 		listProviderModels,
@@ -170,7 +170,7 @@
 	<div class="p-4 sm:p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class="{s.STRIP_TILE} shrink-0">
-				<IconFork class="size-5 text-blue-600" />
+				<LucideGitFork class="size-5 text-accent" />
 			</div>
 			<div class="min-w-0 pr-8">
 				<h2 id="handoff-title" class={s.TITLE}>{m["code.handoff.title"]()}</h2>
@@ -181,7 +181,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.handoff.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>
@@ -189,7 +189,7 @@
 		{:else if listsFailure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{listsFailure}
 				</p>
 			</div>
@@ -281,7 +281,7 @@
 
 			<!-- sticky footer: see AgentDialog.svelte's note on why. -->
 			<div
-				class="sticky bottom-0 -mx-4 mt-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 dark:border-white/10 dark:bg-gray-800"
+				class="sticky bottom-0 -mx-4 mt-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6"
 			>
 				<button type="button" onclick={onclose} class={s.SECONDARY} disabled={busy}>
 					{m["code.common.cancel"]()}

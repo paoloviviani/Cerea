@@ -329,7 +329,7 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		expect(keys).toHaveLength(2);
 		expect(keys[0].textContent).toContain("✓");
 		expect(keys[1].textContent).toContain("✗");
-		expect(keys[1].className).toContain("text-red-600");
+		expect(keys[1].className).toContain("text-danger");
 		const examples = document.querySelectorAll(
 			'[data-testid="agents-test-examples"] [data-example]'
 		);
@@ -339,7 +339,7 @@ describe("Resources -> Agents (the user's own auto-approval, ADR 0109)", () => {
 		expect(examples[1].textContent).toContain("Your policy decided: allowed");
 		for (const e of examples) {
 			expect(e.textContent).not.toMatch(/[✓✗]/);
-			expect(e.className).not.toContain("text-red-600");
+			expect(e.className).not.toContain("text-danger");
 		}
 		await expect.element(page.getByTestId("agents-save")).toBeEnabled();
 	});

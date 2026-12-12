@@ -15,12 +15,11 @@
 
 	import CopyToClipBoardBtn from "../CopyToClipBoardBtn.svelte";
 	import TurnInfo from "./TurnInfo.svelte";
-	import CarbonRotate360 from "~icons/carbon/rotate-360";
-	// import CarbonDownload from "~icons/carbon/download";
+	import LucideRotateCw from "~icons/lucide/rotate-cw";
 
-	import CarbonPen from "~icons/carbon/pen";
-	import CarbonCopy from "~icons/carbon/copy";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
+	import LucidePen from "~icons/lucide/pen";
+	import LucideCopy from "~icons/lucide/copy";
+	import LucideCheck from "~icons/lucide/check";
 	import UploadedFile from "./UploadedFile.svelte";
 	import ImageGroup from "./ImageGroup.svelte";
 
@@ -1043,7 +1042,7 @@
 	// em-scaled child (code, pre, lists, tables, KaTeX) — in line with the rest
 	// of the UI. Single source for both the streaming and final render branches.
 	const proseClasses =
-		"prose max-w-none text-smd dark:prose-invert prose-headings:font-semibold prose-h1:text-lg prose-h2:text-base prose-h3:text-base prose-pre:bg-gray-800 prose-img:my-0 prose-img:cursor-pointer prose-img:rounded-lg dark:prose-pre:bg-gray-900";
+		"prose max-w-none text-smd dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-h1:text-[1.25rem] prose-h2:text-[1.125rem] prose-h3:text-[1.0625rem] prose-pre:bg-gray-800 prose-img:my-0 prose-img:cursor-pointer prose-img:rounded-lg dark:prose-pre:bg-gray-900";
 
 	let editMode = $derived(editMsdgId === message.id);
 	$effect(() => {
@@ -1094,10 +1093,10 @@
 		     instead — alone while nothing has arrived yet, then inline where the
 		     three dots used to be. -->
 		<div
-			class="relative flex min-w-[60px] flex-col gap-2 wrap-break-word text-gray-600 dark:text-gray-300 prose-pre:my-2 {awaitingFirstContent ||
+			class="relative flex min-w-[60px] flex-col gap-3 wrap-break-word text-ink prose-pre:my-2 {awaitingFirstContent ||
 			errorOnly
 				? 'answer-card answer-card-bare py-2.5'
-				: 'answer-card rounded-2xl border border-line bg-linear-to-br from-page px-3 py-2.5 sm:px-4 sm:py-3 dark:from-surface dark:to-surface/60'}"
+				: 'answer-card py-1'}"
 		>
 			{#if message.files?.length}
 				<ImageGroup class="flex h-fit flex-wrap gap-x-5 gap-y-2">
@@ -1374,7 +1373,7 @@
 				{/if}
 				{#if toolDraft && !silent}
 					<!-- A call whose arguments are still streaming in: a long write never looks hung. -->
-					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="off">
+					<p class="mt-1 text-xs text-ink-faint" role="status" aria-live="off">
 						{m["chat.tool_writing"]({
 							name: toolDraft.name,
 							kb: (toolDraft.bytes / 1024).toFixed(1),
@@ -1420,31 +1419,25 @@
 			<div
 				class="absolute -bottom-3.5 {message.routerMetadata && messageInfoWidth > messageWidth
 					? 'left-1 pl-1 @2xl:pl-7'
-					: 'right-1'} flex max-w-[100cqw] items-center gap-0.5"
+					: 'left-0'} flex max-w-[100cqw] items-center gap-0.5 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
 				bind:offsetWidth={messageInfoWidth}
 			>
 				{#if message.routerMetadata && (message.routerMetadata.route || message.routerMetadata.model || message.routerMetadata.provider) && (!isLast || !loading)}
 					<div
-						class="mr-2 flex items-center gap-1.5 truncate text-xxs whitespace-nowrap text-ink-faint @xl:text-xs"
+						class="mr-2 flex items-center gap-1.5 truncate text-xs whitespace-nowrap text-ink-faint @xl:text-xs"
 					>
 						{#if message.routerMetadata.route && message.routerMetadata.model}
-							<span
-								class="truncate rounded-sm bg-gray-100 px-1 font-mono @xl:py-px dark:bg-gray-800"
-							>
+							<span class="truncate rounded-sm bg-sunken px-1 font-mono @xl:py-px">
 								{message.routerMetadata.route}
 							</span>
-							<span class="text-gray-500">{m["chat.message.with"]()}</span>
-							<span
-								class="truncate rounded-sm bg-gray-100 px-1.5 font-mono @xl:py-px dark:bg-gray-800"
-							>
+							<span class="text-ink-faint">{m["chat.message.with"]()}</span>
+							<span class="truncate rounded-sm bg-sunken px-1.5 font-mono @xl:py-px">
 								{message.routerMetadata.model.split("/").pop()}
 							</span>
 						{/if}
 						{#if message.routerMetadata.provider}
-							<span class="text-gray-500 @max-xl:hidden">{m["chat.message.via"]()}</span>
-							<span
-								class="truncate rounded-sm bg-gray-100 px-1 font-mono @max-xl:hidden @xl:py-px dark:bg-gray-800"
-							>
+							<span class="text-ink-faint @max-xl:hidden">{m["chat.message.via"]()}</span>
+							<span class="truncate rounded-sm bg-sunken px-1 font-mono @max-xl:hidden @xl:py-px">
 								{message.routerMetadata.provider}
 							</span>
 						{/if}
@@ -1469,7 +1462,7 @@
 								onretry?.({ id: message.id });
 							}}
 						>
-							<CarbonRotate360 class="size-3.5" />
+							<LucideRotateCw class="size-3.5" />
 						</button>
 					{/if}
 					<!-- Not on the coding-agent panel's replay (it passes `messageActions`):
@@ -1557,9 +1550,7 @@
 										<span class="min-w-0 truncate">{message.sentBy.title}</span>
 									{/if}
 								</p>
-								<p
-									class="text-wrap wrap-break-word whitespace-break-spaces text-gray-600 dark:text-gray-300"
-								>
+								<p class="text-wrap wrap-break-word whitespace-break-spaces text-ink-muted">
 									{(message.sentBy.computerId ? peerTextOf(message.content) : null) ??
 										message.content.trim()}
 								</p>
@@ -1579,13 +1570,13 @@
 						<div class="w-full px-5 py-3.5">
 							<div class="flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1">
 								<code
-									class="w-fit rounded-md bg-gray-100 px-1.5 py-0.5 font-mono text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+									class="w-fit rounded-md bg-sunken px-1.5 py-0.5 font-mono text-sm text-ink-muted"
 								>
 									/{message.command.name}
 								</code>
 								{#if message.command.arguments}
 									<span
-										class="min-w-0 text-sm text-wrap wrap-break-word whitespace-break-spaces text-gray-800 dark:text-gray-100"
+										class="min-w-0 text-sm text-wrap wrap-break-word whitespace-break-spaces text-ink"
 									>
 										{message.command.arguments}
 									</span>
@@ -1596,7 +1587,7 @@
 									{m["chat.message.expanded_command"]()}
 								</summary>
 								<p
-									class="mt-1 text-sm text-wrap wrap-break-word whitespace-break-spaces text-gray-500 dark:text-gray-400"
+									class="mt-1 text-sm text-wrap wrap-break-word whitespace-break-spaces text-ink-faint"
 								>
 									{message.content.trim()}
 								</p>
@@ -1605,7 +1596,7 @@
 					{:else}
 						<CollapsibleUserText
 							text={message.content.trim()}
-							class="disabled appearance-none px-3.5 py-2.5 text-wrap wrap-break-word whitespace-break-spaces text-gray-800 sm:px-4 dark:text-gray-100"
+							class="disabled appearance-none px-5 py-3 text-wrap wrap-break-word whitespace-break-spaces text-ink"
 						/>
 					{/if}
 				{:else}
@@ -1619,7 +1610,7 @@
 						}}
 					>
 						<textarea
-							class="w-full rounded-xl bg-gray-100 px-5 py-3.5 wrap-break-word whitespace-break-spaces text-gray-700 *:h-max focus:outline-hidden dark:bg-gray-800 dark:text-gray-200"
+							class="w-full rounded-xl bg-sunken px-5 py-3.5 wrap-break-word whitespace-break-spaces text-ink-muted *:h-max focus:outline-hidden"
 							rows="5"
 							bind:this={editContentEl}
 							value={message.content.trim()}
@@ -1631,8 +1622,8 @@
 								type="submit"
 								class="btn rounded-lg px-3 py-1.5 text-sm
                                 {loading
-									? 'bg-gray-200 text-gray-400 dark:bg-gray-800 dark:text-gray-600'
-									: 'bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-800 focus:ring-0 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-200'}
+									? 'bg-sunken text-ink-faint'
+									: 'bg-sunken text-ink-muted hover:bg-hover hover:text-ink focus:ring-0'}
 								"
 								disabled={loading}
 							>
@@ -1664,7 +1655,7 @@
 				{#if (alternatives.length > 1 && editMsdgId === null) || !editMode}
 					{#if onretry && !loading}
 						<button
-							class="hidden h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-gray-400 group-hover:flex hover:flex hover:bg-gray-100 hover:text-gray-500 lg:-right-2 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-300 {isTapped
+							class="hidden h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-faint group-hover:flex hover:flex hover:bg-hover hover:text-ink lg:-right-2 {isTapped
 								? '[@media(hover:none)]:flex'
 								: ''}"
 							title={m["chat.message.edit"]()}
@@ -1674,16 +1665,14 @@
 								editMsdgId = message.id;
 							}}
 						>
-							<CarbonPen />
+							<LucidePen />
 							{m["chat.message.edit"]()}
 						</button>
 					{/if}
 					<button
-						class="hidden h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs group-hover:flex hover:flex hover:bg-gray-100 lg:-right-2 dark:hover:bg-gray-800 {isTapped
+						class="hidden h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs group-hover:flex hover:flex hover:bg-hover lg:-right-2 {isTapped
 							? '[@media(hover:none)]:flex'
-							: ''} {isUserMsgCopied
-							? 'text-green-500 dark:text-green-400'
-							: 'text-ink-faint hover:text-ink-muted'}"
+							: ''} {isUserMsgCopied ? 'text-ok' : 'text-ink-faint hover:text-ink-muted'}"
 						title={m["app.copy.title"]()}
 						type="button"
 						onclick={async () => {
@@ -1713,10 +1702,10 @@
 						}}
 					>
 						{#if isUserMsgCopied}
-							<CarbonCheckmark class="scale-[0.85]" />
+							<LucideCheck class="scale-[0.85]" />
 							{m["chat.message.copied"]()}
 						{:else}
-							<CarbonCopy class="scale-[0.85]" />
+							<LucideCopy class="scale-[0.85]" />
 							{m["chat.message.copy"]()}
 						{/if}
 					</button>

@@ -81,16 +81,16 @@
 		id="slash-command-listbox"
 		role="listbox"
 		aria-label={m["chat.slash.label"]()}
-		class="pointer-events-auto scrollbar-custom max-h-64 w-72 max-w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 text-xs shadow-lg dark:border-gray-700 dark:bg-gray-900"
+		class="pointer-events-auto scrollbar-custom max-h-64 w-72 max-w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-surface py-1 text-xs shadow-lg"
 	>
 		{#if results.length === 0}
-			<p class="px-2.5 py-1.5 text-gray-400 dark:text-gray-500">{m["chat.slash.none"]()}</p>
+			<p class="px-2.5 py-1.5 text-ink-faint">{m["chat.slash.none"]()}</p>
 		{:else}
 			{#each groups as entry (entry.group)}
 				<div role="group" aria-label={labels[entry.group]}>
 					<div
 						data-command-header={entry.group}
-						class="px-2.5 pt-2 pb-1 text-xxs font-medium tracking-wide text-gray-400 uppercase dark:text-gray-500"
+						class="px-2.5 pt-2 pb-1 text-xs font-medium tracking-wide text-ink-faint uppercase"
 					>
 						{labels[entry.group]}
 					</div>
@@ -106,10 +106,10 @@
 							class={[
 								"flex w-full items-center gap-2 px-2.5 py-1 text-left focus:outline-hidden",
 								option.result.shadowed
-									? "cursor-not-allowed text-gray-400 dark:text-gray-500"
+									? "cursor-not-allowed text-ink-faint"
 									: option.index === activeIndex
-										? "bg-gray-100 dark:bg-gray-800"
-										: "hover:bg-gray-50 dark:hover:bg-gray-800/60",
+										? "bg-sunken"
+										: "hover:bg-hover",
 							]}
 							onpointerdown={(event) => event.preventDefault()}
 							onmouseenter={() => onactivechange(option.index)}
@@ -123,21 +123,18 @@
 								<!-- The machine's own word (backend.commands' shell
 								     fact): the snippets themselves live in the
 								     confirmation sheet, not here. -->
-								<LucideTerminal
-									class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-									aria-hidden="true"
-								/>
+								<LucideTerminal class="size-3.5 shrink-0 text-warn" aria-hidden="true" />
 								<span class="sr-only">{m["chat.slash.runs_shell"]()}</span>
 							{/if}
-							<span class="font-mono text-gray-800 dark:text-gray-200">
+							<span class="font-mono text-ink">
 								/{option.result.name}
 							</span>
 							{#if option.result.shadowed}
-								<span class="min-w-0 flex-1 truncate text-right text-gray-400 dark:text-gray-500">
+								<span class="min-w-0 flex-1 truncate text-right text-ink-faint">
 									{m["chat.slash.shadowed"]()}
 								</span>
 							{:else}
-								<span class="min-w-0 flex-1 truncate text-right text-gray-500 dark:text-gray-400">
+								<span class="min-w-0 flex-1 truncate text-right text-ink-faint">
 									{option.result.description}
 								</span>
 							{/if}

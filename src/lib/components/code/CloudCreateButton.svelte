@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconCloud from "~icons/carbon/cloud";
+	import LucideCloud from "~icons/lucide/cloud";
 	import { cloud, createCloud } from "$lib/stores/cloudEnvironments.svelte";
 
 	interface Props {
@@ -30,14 +30,14 @@
 		type="button"
 		data-testid="cloud-create"
 		class={variant === "header"
-			? "flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-400 dark:hover:bg-gray-700"
+			? "flex h-6 items-center gap-1 rounded-lg px-1.5 text-xs text-ink-faint hover:bg-hover disabled:opacity-50 disabled:hover:bg-transparent"
 			: "mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-sm font-medium text-ink hover:bg-sunken disabled:opacity-50 disabled:hover:bg-surface"}
 		{title}
 		aria-label={m["code.cloud.create"]()}
 		{disabled}
 		onclick={() => void createCloud()}
 	>
-		<IconCloud class={variant === "header" ? "size-3.5" : "size-4"} />
+		<LucideCloud class={variant === "header" ? "size-3.5" : "size-4"} />
 		{creating
 			? m["code.cloud.creating"]()
 			: variant === "header"

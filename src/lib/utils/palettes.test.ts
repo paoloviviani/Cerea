@@ -104,12 +104,13 @@ describe("sidebar and background", () => {
 		expect(paletteAttributes({ accent: "teal", neutral: "neutral" })).toBe(
 			'data-accent="teal" data-neutral="neutral"'
 		);
-		expect(paletteAttributes({ sidebar: "flat", background: "none" })).toBe("");
-		expect(paletteAttributes({ sidebar: "contrast" })).toBe('data-sidebar="contrast"');
-		expect(paletteAttributes({ accent: "rose", sidebar: "contrast", background: "bold" })).toBe(
-			'data-accent="rose" data-sidebar="contrast" data-background="bold"'
+		// Contrast is the default now, so it is the flat choice that is written down.
+		expect(paletteAttributes({ sidebar: "contrast", background: "none" })).toBe("");
+		expect(paletteAttributes({ sidebar: "flat" })).toBe('data-sidebar="flat"');
+		expect(paletteAttributes({ accent: "rose", sidebar: "flat", background: "bold" })).toBe(
+			'data-accent="rose" data-sidebar="flat" data-background="bold"'
 		);
-		expect(paletteAttributes({ sidebar: 'contrast" onload="x', background: "plaid" })).toBe("");
+		expect(paletteAttributes({ sidebar: 'flat" onload="x', background: "plaid" })).toBe("");
 	});
 
 	it("applies and removes them live", () => {
@@ -118,12 +119,12 @@ describe("sidebar and background", () => {
 			setAttribute: (k: string, v: string) => void attrs.set(k, v),
 			removeAttribute: (k: string) => void attrs.delete(k),
 		} as unknown as HTMLElement;
-		applyPalette(el, { sidebar: "contrast", background: "glow" });
+		applyPalette(el, { sidebar: "flat", background: "glow" });
 		expect([...attrs]).toEqual([
-			["data-sidebar", "contrast"],
+			["data-sidebar", "flat"],
 			["data-background", "glow"],
 		]);
-		applyPalette(el, { sidebar: "flat", background: "bogus" });
+		applyPalette(el, { sidebar: "contrast", background: "bogus" });
 		expect(attrs.size).toBe(0);
 	});
 	it("reads the old test-build name mesh as glow", () => {

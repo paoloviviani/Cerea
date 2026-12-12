@@ -94,7 +94,7 @@
 			<p class="font-medium text-ink">{m["code.nav.upgrade_failed"]()}</p>
 			<p class="mt-1">
 				{m["code.nav.upgrade_failed_log"]()}
-				<code class="font-mono text-[.65rem] text-ink">{UPGRADE_LOG_HINT}</code>
+				<code class="font-mono text-xs text-ink">{UPGRADE_LOG_HINT}</code>
 			</p>
 		{/if}
 	</div>
@@ -103,7 +103,7 @@
 {#if outdated && !running}
 	<div
 		class="mb-1.5 ml-7 rounded-lg border p-2 text-xs text-ink-muted {required
-			? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+			? 'border-warn/30 bg-warn-subtle'
 			: 'border-line bg-sunken'}"
 		data-testid="device-upgrade"
 		data-severity={required ? "required" : "available"}
@@ -151,7 +151,7 @@
 			{#if how === "docker"}
 				<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
 					<pre
-						class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{dockerPull}</pre>
+						class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-pre text-ink">{dockerPull}</pre>
 					<CopyToClipBoardBtn
 						classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
 						value={dockerPull}
@@ -160,7 +160,7 @@
 			{:else if how !== "mac_app" && how !== "desktop_app"}
 				<div class="flex items-center gap-2 rounded-md border border-line bg-surface p-2">
 					<pre
-						class="min-w-0 flex-1 overflow-x-auto font-mono text-[.65rem] whitespace-pre text-ink">{upgradeCommand}</pre>
+						class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-pre text-ink">{upgradeCommand}</pre>
 					<CopyToClipBoardBtn
 						classNames="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:bg-sunken"
 						value={upgradeCommand}

@@ -133,14 +133,14 @@
 				}}
 			>
 				<div class="flex items-start justify-between">
-					<h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
+					<h2 class="text-xl font-semibold text-ink">
 						{m["chat.url_fetch.title"]()}
 					</h2>
 					<button type="button" class="group" onclick={close} aria-label={m["app.close"]()}>
 						<svg
 							xmlns="http://www.w3.org/2000/svg"
 							viewBox="0 0 32 32"
-							class="size-5 text-gray-700 group-hover:text-gray-500 dark:text-gray-300 dark:group-hover:text-gray-400"
+							class="size-5 text-ink-muted group-hover:text-ink"
 						>
 							<path
 								d="M24 9.41 22.59 8 16 14.59 9.41 8 8 9.41 14.59 16 8 22.59 9.41 24 16 17.41 22.59 24 24 22.59 17.41 16 24 9.41z"
@@ -151,7 +151,7 @@
 				</div>
 
 				<div class="flex flex-col gap-2">
-					<label class="text-sm text-gray-600 dark:text-gray-400" for="fetch-url-input"
+					<label class="text-sm text-ink-muted" for="fetch-url-input"
 						>{m["chat.url_fetch.field"]()}</label
 					>
 					<input
@@ -160,7 +160,7 @@
 						bind:value={urlValue}
 						type="url"
 						placeholder={"https://example.com/file.txt"}
-						class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-gray-700"
+						class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-hidden placeholder:text-ink-faint focus:ring-2 focus:ring-gray-200"
 						aria-invalid={errorMsg ? "true" : "false"}
 						onkeydown={(e) => {
 							if (e.key === "Enter") {
@@ -172,23 +172,23 @@
 				</div>
 
 				{#if errorMsg}
-					<p class="-mt-1 text-sm text-red-600 dark:text-red-400">{errorMsg}</p>
+					<p class="-mt-1 text-sm text-danger">{errorMsg}</p>
 				{/if}
-				<p class="-mt-2 text-xs text-gray-500 dark:text-gray-400">
+				<p class="-mt-2 text-xs text-ink-faint">
 					{m["chat.url_fetch.hint"]()}
 				</p>
 
 				<div class="flex items-center justify-end gap-2">
 					<button
 						type="button"
-						class="inline-flex items-center rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+						class="inline-flex items-center rounded-xl border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink shadow-sm hover:bg-hover"
 						onclick={close}
 					>
 						{m["app.cancel"]()}
 					</button>
 					<button
 						type="submit"
-						class="inline-flex items-center rounded-xl border border-gray-900 bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+						class="inline-flex items-center rounded-xl border border-line bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
 						disabled={loading || urlValue.trim() === ""}
 					>
 						{#if loading}{m["chat.url_fetch.fetching"]()}{:else}{m["chat.url_fetch.add"]()}{/if}

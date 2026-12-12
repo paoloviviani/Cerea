@@ -89,7 +89,7 @@
 <div bind:this={containerRef} class="flex h-12 w-full items-center justify-start gap-[2px]">
 	{#each timeline as height, i (i)}
 		<div
-			class="w-0.5 shrink-0 rounded-full bg-gray-400 dark:bg-white/60"
+			class="w-0.5 shrink-0 rounded-full bg-gray-400"
 			style="height: {Math.max(minHeight, Math.round(height))}px;"
 		></div>
 	{/each}

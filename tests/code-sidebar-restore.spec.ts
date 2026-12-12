@@ -85,8 +85,8 @@ test("@smoke loading an agent session URL directly opens the sidebar on Agents",
 	// same-named button once the chat list is showing.
 	const agentsPill = page.getByTestId("sidebar-view-agents").first();
 	const chatsPill = page.getByTestId("sidebar-view-chats").first();
-	await expect(agentsPill).toHaveClass(/bg-white/);
-	await expect(chatsPill).not.toHaveClass(/bg-white/);
+	await expect(agentsPill).toHaveClass(/bg-surface/);
+	await expect(chatsPill).not.toHaveClass(/bg-surface/);
 
 	// ...and the paired device's tree is what actually renders in the list,
 	// not the chat list.
@@ -108,8 +108,8 @@ test("the person can still switch to Chats after an agent reload", async ({
 	await expect(page.getByText("a restored chat row")).toBeVisible();
 	const agentsPill = page.getByTestId("sidebar-view-agents").first();
 	const chatsPill = page.getByTestId("sidebar-view-chats").first();
-	await expect(chatsPill).toHaveClass(/bg-white/);
-	await expect(agentsPill).not.toHaveClass(/bg-white/);
+	await expect(chatsPill).toHaveClass(/bg-surface/);
+	await expect(agentsPill).not.toHaveClass(/bg-surface/);
 });
 
 test("loading a chat route opens the sidebar on Chats, unaffected by the /code default", async ({
@@ -122,5 +122,5 @@ test("loading a chat route opens the sidebar on Chats, unaffected by the /code d
 
 	await expect(page.getByText("an ordinary chat row")).toBeVisible();
 	const chatsPill = page.getByTestId("sidebar-view-chats").first();
-	await expect(chatsPill).toHaveClass(/bg-white/);
+	await expect(chatsPill).toHaveClass(/bg-surface/);
 });

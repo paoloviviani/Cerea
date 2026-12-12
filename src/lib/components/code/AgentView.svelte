@@ -142,13 +142,13 @@
 	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import { codeNav } from "$lib/stores/codeNav.svelte";
 	import { codeEnrollment } from "$lib/stores/codeEnrollment.svelte";
-	import IconCode from "~icons/carbon/code";
-	import IconRenew from "~icons/carbon/renew";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import { delayedLoading } from "$lib/utils/delayedLoading.svelte";
 	import SkeletonBusy from "$lib/components/skeleton/SkeletonBusy.svelte";
 	import SkeletonMessage from "$lib/components/skeleton/SkeletonMessage.svelte";
-	import IconFork from "~icons/carbon/fork";
-	import IconReview from "~icons/carbon/task-view";
+	import LucideGitFork from "~icons/lucide/git-fork";
+	import LucideListChecks from "~icons/lucide/list-checks";
 	import * as s from "$lib/components/overlay/styles";
 
 	/** The chat's file-artifact registry has nothing here: files the agent showed are
@@ -1537,24 +1537,24 @@
 {#snippet messageActions(message: Message)}
 	{#if reviewableIds.has(message.id)}
 		<button
-			class="btn flex items-center gap-1 rounded-xs p-1 text-xs text-gray-400 hover:text-gray-500 focus:ring-0 dark:text-gray-400 dark:hover:text-gray-300"
+			class="btn flex items-center gap-1 rounded-md p-1 text-xs text-ink-faint hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 			title={m["code.view.review_changes_title"]()}
 			type="button"
 			data-testid="review-changes"
 			onclick={() => openReview(message)}
 		>
-			<IconReview />
+			<LucideListChecks />
 			{m["code.view.review_changes"]()}
 		</button>
 	{/if}
 	<button
-		class="btn rounded-xs p-1 text-xs text-gray-400 hover:text-gray-500 focus:ring-0 dark:text-gray-400 dark:hover:text-gray-300"
+		class="btn rounded-md p-1 text-xs text-ink-faint hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden"
 		title={m["code.view.fork"]()}
 		aria-label={m["code.view.fork"]()}
 		type="button"
 		onclick={() => (handoffFor = message)}
 	>
-		<IconFork />
+		<LucideGitFork />
 	</button>
 {/snippet}
 
@@ -1581,8 +1581,7 @@
 					''}&agent={agent.parentId}"
 				data-testid="subagent-of"
 			>
-				<span
-					class="shrink-0 rounded-sm bg-gray-100 px-1 text-[10px] font-medium uppercase dark:bg-gray-700"
+				<span class="shrink-0 rounded-sm bg-sunken px-1 text-xs font-medium uppercase"
 					>{m["code.view.sub_badge"]()}</span
 				>
 				<span class="truncate"
@@ -1619,7 +1618,7 @@
 			<!-- A title-based link, not a fetched one (spec's "keep it simple") —
 			     see the `handedOffFromTitle` derivation above. -->
 			<span class="flex items-center gap-1 truncate pl-6 text-xs text-ink-muted">
-				<IconFork class="size-3 shrink-0" />
+				<LucideGitFork class="size-3 shrink-0" />
 				{m["code.view.forked_from"]({ title: handedOffFromTitle })}
 			</span>
 		{/if}
@@ -1633,7 +1632,7 @@
 				data-testid="background-running"
 			>
 				<span
-					class="size-2 shrink-0 animate-pulse rounded-full bg-blue-500"
+					class="size-2 shrink-0 animate-pulse rounded-full bg-accent-solid"
 					aria-label={m["code.view.running_label"]()}
 				></span>
 				<span class="truncate">
@@ -1661,7 +1660,7 @@
 		     for), the transcript sat on "Ready when you are" as if nothing had
 		     ever run, and only a send attempt surfaced anything was wrong. -->
 		<div
-			class="pointer-events-auto mx-4 mb-2 flex items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+			class="pointer-events-auto mx-4 mb-2 flex items-center gap-1.5 rounded-lg bg-sunken px-3 py-2 text-xs text-ink-faint"
 		>
 			{m["code.view.offline"]()}
 		</div>
@@ -1673,7 +1672,7 @@
 		     keeps them forever): subagents started from here have their first
 		     turn refused. New sessions are clean. -->
 		<div
-			class="pointer-events-auto mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+			class="pointer-events-auto mx-4 mb-2 rounded-lg border border-warn/30 bg-warn-subtle px-3 py-2 text-xs text-warn"
 			data-testid="stale-deny"
 		>
 			{m["code.view.stale_deny"]()}
@@ -1683,7 +1682,7 @@
 		<!-- A deny the machine's ceiling no longer imposes is stuck in this
 		     session's stored rules: an earlier machine policy. -->
 		<div
-			class="pointer-events-auto mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+			class="pointer-events-auto mx-4 mb-2 rounded-lg border border-warn/30 bg-warn-subtle px-3 py-2 text-xs text-warn"
 			data-testid="stale-policy"
 		>
 			{m["code.view.stale_policy"]()}
@@ -1769,7 +1768,7 @@
 			{/snippet}
 			{#snippet introduction()}
 				<div class="flex h-full flex-col items-center justify-center gap-2 pb-24 text-center">
-					<IconCode class="size-10 text-ink-faint" />
+					<LucideCodeXml class="size-10 text-ink-faint" />
 					<p class="text-sm font-medium text-ink">{m["code.view.ready"]()}</p>
 					<p class="max-w-xs text-xs text-ink-muted">
 						{m["code.view.ready_detail"]()}
@@ -1836,13 +1835,13 @@
 				{#snippet actions()}
 					<button
 						type="button"
-						class="btn rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+						class="btn rounded-lg p-1.5 text-ink-faint hover:bg-hover hover:text-ink"
 						onclick={() => (diffRefreshKey += 1)}
 						disabled={diffLoading}
 						aria-label={m["code.view.refresh_label"]()}
 						title={m["code.view.refresh_title"]()}
 					>
-						<IconRenew class="size-4 {diffLoading ? 'animate-spin' : ''}" />
+						<LucideRefreshCw class="size-4 {diffLoading ? 'animate-spin' : ''}" />
 					</button>
 				{/snippet}
 				<AgentDiff

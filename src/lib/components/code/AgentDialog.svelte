@@ -50,8 +50,8 @@
 	import { onMount } from "svelte";
 	import Modal from "$lib/components/Modal.svelte";
 	import { engineLabel } from "$lib/utils/engineLabel";
-	import IconCode from "~icons/carbon/code";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideCodeXml from "~icons/lucide/code-xml";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { createAgent, listProviders, setPermissionMode } from "$lib/codeApi";
 	import { stepToWire } from "$lib/types/machineProtocol";
 	import type { CodeAgentSession, CodeWorkspace } from "$lib/types/CodeAgent";
@@ -135,7 +135,7 @@
 	<div class="p-4 sm:p-6">
 		<div class="mb-6 flex items-center gap-3">
 			<div class="{s.STRIP_TILE} shrink-0">
-				<IconCode class="size-5 text-blue-600" />
+				<LucideCodeXml class="size-5 text-accent" />
 			</div>
 			<!-- min-w-0 lets the column shrink below the path's min-content —
 			     without it the flex row stays as wide as the unbreakable path
@@ -152,7 +152,7 @@
 		{#if failure}
 			<div class="{s.ERROR} mb-4">
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.agent_dialog.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>
@@ -249,7 +249,7 @@
 			     footer's background reaches the shell's edges instead of
 			     leaving its padding as a gap below the buttons. -->
 			<div
-				class="sticky bottom-0 -mx-4 mt-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 dark:border-white/10 dark:bg-gray-800"
+				class="sticky bottom-0 -mx-4 mt-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6"
 			>
 				<button type="button" onclick={onclose} class={s.SECONDARY} disabled={busy}>
 					{m["code.common.cancel"]()}

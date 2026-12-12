@@ -7,10 +7,9 @@
 		isAudioAttachmentMime,
 		maxAttachmentBytesFor,
 	} from "$lib/constants/mime";
-	import CarbonImage from "~icons/carbon/image";
+	import LucideImage from "~icons/lucide/image";
 
 	interface Props {
-		// import EosIconsLoading from "~icons/eos-icons/loading";
 		files: File[];
 		mimeTypes?: string[];
 		onDrag?: boolean;
@@ -94,9 +93,9 @@
 		e.preventDefault();
 	}}
 	class="relative flex h-28 w-full max-w-4xl flex-col items-center justify-center gap-1 rounded-xl border-2 border-dotted {onDragInner
-		? 'border-blue-200 bg-blue-600/10! text-blue-600 *:pointer-events-none dark:border-blue-600 dark:bg-blue-600/20 dark:text-blue-600'
-		: 'bg-gray-100 text-gray-500 dark:border-gray-500 dark:bg-gray-700 dark:text-gray-400'}"
+		? 'border-accent bg-accent-subtle! text-accent *:pointer-events-none'
+		: 'bg-sunken text-ink-faint'}"
 >
-	<CarbonImage class="text-xl" />
+	<LucideImage class="text-xl" />
 	<p>{label}</p>
 </div>

@@ -23,12 +23,12 @@
 	import { onMount, untrack } from "svelte";
 	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import CodeMergeView from "./CodeMergeView.svelte";
-	import IconDocument from "~icons/carbon/document";
-	import IconRenew from "~icons/carbon/renew";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconLocked from "~icons/carbon/locked";
-	import IconChevronLeft from "~icons/carbon/chevron-left";
-	import IconCheckmark from "~icons/carbon/checkmark";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideLock from "~icons/lucide/lock";
+	import LucideChevronLeft from "~icons/lucide/chevron-left";
+	import LucideCheck from "~icons/lucide/check";
 	import {
 		CodeApiError,
 		FileConflictError,
@@ -490,13 +490,13 @@
 	<div class="scrollbar-custom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
 		{#if loading && !changes}
 			<div class={s.EMPTY}>
-				<IconRenew class="{s.EMPTY_ICON} animate-spin" />
+				<LucideRefreshCw class="{s.EMPTY_ICON} animate-spin" />
 				<p class={s.EMPTY_TITLE}>{m["code.diff.loading"]()}</p>
 			</div>
 		{:else if failure}
 			<div class={s.ERROR}>
 				<p class="flex items-center gap-1.5 font-medium">
-					<IconWarning class="size-4" />
+					<LucideTriangleAlert class="size-4" />
 					{m["code.diff.failed"]()}
 				</p>
 				<p class="mt-1">{failure}</p>
@@ -521,7 +521,7 @@
 				{/if}
 				{#if saveBlocked}
 					<p class="flex items-start gap-1.5 text-xs text-ink-muted" data-testid="review-write-off">
-						<IconLocked class="mt-0.5 size-3.5 shrink-0" />
+						<LucideLock class="mt-0.5 size-3.5 shrink-0" />
 						{SAVE_BLOCKED[saveBlocked]()}
 					</p>
 				{:else}
@@ -531,7 +531,7 @@
 
 			{#if changes.files.length === 0}
 				<div class={s.EMPTY}>
-					<IconDocument class={s.EMPTY_ICON} />
+					<LucideFileText class={s.EMPTY_ICON} />
 					<p class={s.EMPTY_TITLE}>{m["code.diff.empty_title"]()}</p>
 					<p class={s.EMPTY_DETAIL}>{m["code.diff.empty_detail"]()}</p>
 				</div>
@@ -557,7 +557,7 @@
 								<!-- Narrow: the path has a line of its own (long ones wrap, the directory
 								     dimmed, the file name never cut); the status, counts and badge follow. -->
 								<span class="flex min-w-0 items-center gap-2 max-sm:basis-full sm:flex-1">
-									<IconDocument class="size-4 shrink-0 text-ink-muted" />
+									<LucideFileText class="size-4 shrink-0 text-ink-muted" />
 									<span
 										class="min-w-0 text-ink max-sm:break-all sm:truncate"
 										data-testid="review-file-name"
@@ -573,11 +573,11 @@
 										>{STATUS_LABEL[file.status]()}</span
 									>
 								{/if}
-								<span class="shrink-0 text-green-700 dark:text-green-400">+{stats.added}</span>
-								<span class="shrink-0 text-red-700 dark:text-red-400">−{stats.removed}</span>
+								<span class="shrink-0 text-ok">+{stats.added}</span>
+								<span class="shrink-0 text-danger">−{stats.removed}</span>
 								{#if state}
 									<span
-										class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-[10px] text-ink-muted"
+										class="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-xs text-ink-muted"
 										data-testid="review-file-state">{STATE_LABEL[state]()}</span
 									>
 								{/if}
@@ -601,7 +601,7 @@
 		     screen and its own Back (the header arrow, the phone's) returns to the
 		     list, so the sheet's Back button is only for wider screens. -->
 		<div
-			class="absolute inset-0 z-10 flex min-h-0 flex-col bg-white dark:bg-gray-900"
+			class="absolute inset-0 z-10 flex min-h-0 flex-col bg-surface"
 			data-testid="review-file-view"
 			data-path={file.path}
 		>
@@ -612,23 +612,19 @@
 					onclick={() => (openPath = null)}
 					data-testid="review-back"
 				>
-					<IconChevronLeft class="size-4" />
+					<LucideChevronLeft class="size-4" />
 					{m["code.review.back"]()}
 				</button>
 				<span class="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={file.path}
 					>{file.path}</span
 				>
-				<span class="shrink-0 font-mono text-xs text-green-700 dark:text-green-400"
-					>+{stats.added}</span
-				>
-				<span class="shrink-0 font-mono text-xs text-red-700 dark:text-red-400"
-					>−{stats.removed}</span
-				>
+				<span class="shrink-0 font-mono text-xs text-ok">+{stats.added}</span>
+				<span class="shrink-0 font-mono text-xs text-danger">−{stats.removed}</span>
 			</div>
 			<div class="flex flex-none flex-wrap items-center gap-2 border-b border-line px-3 py-2">
 				{#if state}
 					<span
-						class="rounded-full bg-sunken px-2 py-0.5 text-[10px] text-ink-muted"
+						class="rounded-full bg-sunken px-2 py-0.5 text-xs text-ink-muted"
 						data-testid="review-open-state"
 					>
 						{STATE_LABEL[state]()}
@@ -662,7 +658,7 @@
 					onclick={() => keepFile(file)}
 					data-testid="review-keep-file"
 				>
-					<IconCheckmark class="mr-0.5 inline size-3.5" />{m["code.review.keep"]()}
+					<LucideCheck class="mr-0.5 inline size-3.5" />{m["code.review.keep"]()}
 				</button>
 				{#if canWrite && canRevertFile(file)}
 					<button

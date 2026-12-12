@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Message } from "$lib/types/Message";
-	import CarbonChevronLeft from "~icons/carbon/chevron-left";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronLeft from "~icons/lucide/chevron-left";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		message: Message;
@@ -28,24 +28,24 @@
 	class="font-white group/navbranch z-0 flex h-6 w-fit items-center justify-center gap-1 text-sm whitespace-nowrap select-none {classNames}"
 >
 	<button
-		class="inline text-lg font-thin text-gray-400 hover:text-gray-800 disabled:pointer-events-none disabled:opacity-25 dark:text-gray-500 dark:hover:text-gray-200"
+		class="inline text-lg font-thin text-ink-faint hover:text-ink disabled:pointer-events-none disabled:opacity-25"
 		onclick={() => onshowAlternateMsg?.({ id: alternatives[Math.max(0, currentIdx - 1)] })}
 		disabled={currentIdx === 0 || loading}
 	>
-		<CarbonChevronLeft class="text-sm" />
+		<LucideChevronLeft class="text-sm" />
 	</button>
-	<span class=" text-gray-400 dark:text-gray-500">
+	<span class=" text-ink-faint">
 		{currentIdx + 1} / {alternatives.length}
 	</span>
 	<button
-		class="inline text-lg font-thin text-gray-400 hover:text-gray-800 disabled:pointer-events-none disabled:opacity-25 dark:text-gray-500 dark:hover:text-gray-200"
+		class="inline text-lg font-thin text-ink-faint hover:text-ink disabled:pointer-events-none disabled:opacity-25"
 		onclick={() =>
 			onshowAlternateMsg?.({
 				id: alternatives[Math.min(alternatives.length - 1, currentIdx + 1)],
 			})}
 		disabled={currentIdx === alternatives.length - 1 || loading}
 	>
-		<CarbonChevronRight class="text-sm" />
+		<LucideChevronRight class="text-sm" />
 	</button>
 	<!-- {#if !loading && message.children}
 		<button
@@ -68,7 +68,7 @@
 			}}
 		>
 			<div
-				class="flex items-center justify-center text-xs text-gray-400 hover:text-gray-800 dark:text-gray-500 dark:hover:text-gray-200"
+				class="flex items-center justify-center text-xs text-ink-faint hover:text-ink"
 			>
 				<CarbonTrashCan />
 			</div>

@@ -109,12 +109,12 @@ describe("NavConversationItem sizes", () => {
 	it("steps the title down one size and tightens the row on a phone", async () => {
 		const row = await rowAt(390);
 		expect(getComputedStyle(row).fontSize).toBe("16px");
-		expect(row.getBoundingClientRect().height).toBe(36);
+		expect(row.getBoundingClientRect().height).toBe(40);
 	});
 
 	it("leaves the desktop size and row height alone", async () => {
 		const row = await rowAt(1200);
 		expect(getComputedStyle(row).fontSize).toBe("15px");
-		expect(row.getBoundingClientRect().height).toBe(32);
+		expect(row.getBoundingClientRect().height).toBe(36);
 	});
 });

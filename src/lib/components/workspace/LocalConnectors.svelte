@@ -35,11 +35,11 @@
 	import { openBrowser, setBrowserDefault } from "$lib/browserApi";
 	import { useNotificationsStore } from "$lib/stores/notifications.svelte";
 	import type { LocalMachineView, LocalServerView } from "$lib/types/LocalConnectors";
-	import IconLaptop from "~icons/carbon/laptop";
-	import IconWarning from "~icons/carbon/warning-filled";
-	import IconCheck from "~icons/carbon/checkmark";
-	import IconClose from "~icons/carbon/close";
-	import IconTrash from "~icons/carbon/trash-can";
+	import LucideLaptop from "~icons/lucide/laptop";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
+	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucidePlug from "~icons/lucide/plug";
 
 	/** The page that explains all of this, for the "more" link. */
@@ -508,7 +508,7 @@ loginctl enable-linger "$USER"`;
 	{#if failure}
 		<div class={s.ERROR}>
 			<p class="flex items-center gap-1.5 font-medium">
-				<IconWarning class="size-4" />
+				<LucideTriangleAlert class="size-4" />
 				{failure}
 			</p>
 		</div>
@@ -561,7 +561,7 @@ loginctl enable-linger "$USER"`;
 							class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3"
 							data-testid="local-pending-machine"
 						>
-							<IconLaptop class="size-4 shrink-0 text-ink-muted" />
+							<LucideLaptop class="size-4 shrink-0 text-ink-muted" />
 							<span class="min-w-0 flex-1 truncate text-sm font-medium text-ink"
 								>{machine.name}</span
 							>
@@ -572,7 +572,7 @@ loginctl enable-linger "$USER"`;
 								disabled={busy === machine.id}
 								onclick={() => void approve(machine)}
 							>
-								<IconCheck class="size-3.5" />
+								<LucideCheck class="size-3.5" />
 								{m["workspace.local.approve"]()}
 							</button>
 							<button
@@ -581,7 +581,7 @@ loginctl enable-linger "$USER"`;
 								disabled={busy === machine.id}
 								onclick={() => void remove(machine, "reject")}
 							>
-								<IconClose class="size-3.5" />
+								<LucideX class="size-3.5" />
 								{m["workspace.local.reject"]()}
 							</button>
 						</li>
@@ -718,7 +718,7 @@ loginctl enable-linger "$USER"`;
 										disabled={busy === machine.id}
 										onclick={() => void remove(machine, "revoke")}
 									>
-										<IconTrash class="size-3" />
+										<LucideTrash2 class="size-3" />
 										{m["workspace.local.revoke"]()}
 									</button>
 								{:else}

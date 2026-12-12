@@ -453,7 +453,7 @@
 		<!-- @container: descendants (e.g. the per-message router-metadata row) adapt
 		     to the actual column width, which shrinks when the artifact panel is open -->
 		<div
-			class="app-fs-lift @container mx-auto flex h-full max-w-3xl flex-col gap-6 px-3 pt-6 sm:gap-8 sm:px-5 xl:max-w-4xl xl:pt-10"
+			class="app-fs-lift @container mx-auto flex h-full max-w-[48rem] flex-col gap-8 px-3 pt-6 sm:gap-10 sm:px-5 xl:pt-10"
 		>
 			{@render head?.()}
 			{#if historyPending}
@@ -469,7 +469,7 @@
 				     the start, so filling it moves nothing. -->
 				<div
 					bind:this={messagesEl}
-					class="flex h-max flex-col gap-8"
+					class="flex h-max flex-col gap-10"
 					style:padding-bottom="{chatScroll.bottomClearancePx}px"
 				>
 					<!-- Turn groups are identified by slot (position, shifted when a page
@@ -481,7 +481,7 @@
 					     reason. -->
 					{#each turns as turn, turnIdx (turn.slot)}
 						<div
-							class="flex flex-col gap-8"
+							class="flex flex-col gap-10"
 							style:min-height={turnIdx === chatScroll.anchoredTurnIndex
 								? `${chatScroll.anchorMinHeightPx}px`
 								: null}
@@ -557,7 +557,7 @@
 				     bottom as it does in a chat with messages. min-h-0 + the
 				     scroller's overflow keep it reachable on a short screen. -->
 				<div
-					class="flex min-h-0 flex-1 flex-col justify-center pb-[var(--composer-h,0px)]"
+					class="flex min-h-0 flex-1 flex-col justify-center pb-[var(--composer-h,0px)] md:pb-[max(var(--composer-h,0px),calc(var(--composer-h,0px)+18dvh-7rem))]"
 					data-testid="intro-slot"
 				>
 					{@render introduction?.()}
@@ -585,7 +585,14 @@
 	     the scroller's scrollbar-gutter on classic-scrollbar platforms. -->
 	<div
 		bind:clientHeight={composerHeight}
-		class="composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-0 mx-auto flex w-full max-w-3xl flex-col items-center justify-center bg-linear-to-t from-page via-page to-page/0 px-[calc(0.875rem+var(--scrollbar-gutter,0px))] pt-2 *:pointer-events-auto max-sm:pt-0 max-sm:pb-2 sm:px-[calc(1.25rem+var(--scrollbar-gutter,0px))] md:pb-4 xl:max-w-4xl"
+		class={[
+			"composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-0 mx-auto flex w-full max-w-[48rem] flex-col items-center justify-center bg-linear-to-t from-page via-page to-page/0 px-[calc(0.875rem+var(--scrollbar-gutter,0px))] pt-2 *:pointer-events-auto max-sm:pt-0 max-sm:pb-2 sm:px-[calc(1.25rem+var(--scrollbar-gutter,0px))] md:pb-4",
+			// The first screen of a chat: the composer is the anchor, lifted off the floor so the
+			// greeting, the starters and the box read as one group (from `md` up; on a phone the
+			// composer stays at the bottom, where the keyboard and the thumb are). The page fade
+			// behind it is for scrolling text and has nothing to cover here.
+			introCentered && "md:bottom-[18dvh] md:bg-none",
+		]}
 	>
 		{@render composer()}
 	</div>

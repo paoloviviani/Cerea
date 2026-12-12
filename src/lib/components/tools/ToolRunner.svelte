@@ -36,9 +36,9 @@
 	import { downloadTextAsFile, formatFileSize } from "$lib/utils/fileBlock";
 	import * as s from "$lib/components/overlay/styles";
 	import CopyToClipBoardBtn from "$lib/components/CopyToClipBoardBtn.svelte";
-	import CarbonUpload from "~icons/carbon/upload";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonCopy from "~icons/carbon/copy";
+	import LucideUpload from "~icons/lucide/upload";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideCopy from "~icons/lucide/copy";
 
 	interface Props {
 		/** The API route, below `/api/v2/tools/`. */
@@ -214,7 +214,7 @@
 				onclick={() => input?.click()}
 				data-testid="{id}-choose"
 			>
-				<CarbonUpload class="size-4" />
+				<LucideUpload class="size-4" />
 				{file || activeRun ? m["tools.runner.change"]() : m["tools.runner.choose"]()}
 			</button>
 			<span
@@ -277,7 +277,7 @@
 			<div class="flex flex-wrap gap-2">
 				<CopyToClipBoardBtn value={result.text} classNames={s.CARD_ACTION}>
 					<span class="flex items-center gap-1.5" data-testid="{id}-copy">
-						<CarbonCopy class="size-3.5" />
+						<LucideCopy class="size-3.5" />
 						{m["tools.runner.copy"]()}
 					</span>
 				</CopyToClipBoardBtn>
@@ -289,7 +289,7 @@
 						onclick={() =>
 							downloadTextAsFile(downloadName(result?.filename ?? "", d.ext), result?.text ?? "")}
 					>
-						<CarbonDownload class="size-3.5" />
+						<LucideDownload class="size-3.5" />
 						{m["tools.runner.download"]({ format: d.ext })}
 					</button>
 				{/each}

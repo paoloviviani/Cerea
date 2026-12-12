@@ -4,8 +4,8 @@
 	import { UrlDependency } from "$lib/types/UrlDependency";
 	import { safeInvalidate } from "$lib/utils/safeInvalidate";
 	import { paneHistory } from "$lib/utils/paneHistory.svelte";
-	import CarbonDocumentExport from "~icons/carbon/document-export";
-	import CarbonChevronDown from "~icons/carbon/chevron-down";
+	import LucideFileOutput from "~icons/lucide/file-output";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
 
 	/**
 	 * "Export" of a document in the pane (native documents, C273): download it as Word or PDF, or
@@ -102,7 +102,7 @@
 		}
 	}
 	const item =
-		"btn w-full justify-start rounded-md px-3 py-2 text-left text-sm hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-700";
+		"btn w-full justify-start rounded-md px-3 py-2 text-left text-sm hover:bg-hover disabled:opacity-50";
 </script>
 
 <svelte:window onclick={onwindowclick} onkeydown={onwindowkeydown} />
@@ -110,7 +110,7 @@
 <div bind:this={root} class="relative flex flex-none items-center" data-testid="export-menu">
 	<button
 		type="button"
-		class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+		class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink disabled:opacity-40"
 		title={m["chat.panel.export.menu_title"]()}
 		aria-label={m["chat.panel.export.menu_title"]()}
 		aria-haspopup="menu"
@@ -119,14 +119,14 @@
 		disabled={busy}
 		onclick={() => (open = !open)}
 	>
-		<CarbonDocumentExport />
+		<LucideFileOutput />
 		<span class="font-medium max-md:hidden">{m["chat.panel.export.menu"]()}</span>
-		<CarbonChevronDown class="text-[0.6rem]" />
+		<LucideChevronDown class="text-xs" />
 	</button>
 	{#if open}
 		<div
 			role="menu"
-			class="absolute top-full right-0 z-30 mt-1 w-60 rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+			class="absolute top-full right-0 z-30 mt-1 w-60 rounded-lg border border-line bg-surface p-1 shadow-lg"
 		>
 			<button
 				type="button"
@@ -165,8 +165,8 @@
 		<span
 			class="absolute top-full right-0 z-30 mt-1 w-56 rounded-md px-2 py-1 text-xs shadow-md {note.kind ===
 			'error'
-				? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
-				: 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'}"
+				? 'bg-danger-subtle text-danger'
+				: 'bg-gray-900 text-white'}"
 			role={note.kind === "error" ? "alert" : "status"}
 			data-testid="export-note"
 		>

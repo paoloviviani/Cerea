@@ -16,10 +16,10 @@
 	import InlineRasterImage from "./InlineRasterImage.svelte";
 	import MiddleTruncate from "./MiddleTruncate.svelte";
 
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonLaunch from "~icons/carbon/launch";
-	import CarbonRenew from "~icons/carbon/renew";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 
 	/**
 	 * One produced file: the single card every file gets, live and after a
@@ -199,28 +199,25 @@
 	const showsImage = $derived(autoExpand && isInlineRasterImage(baseName) && !gone && !deleted);
 
 	const ACTION =
-		"flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 @[520px]:px-2 text-xs text-blue-600 hover:bg-blue-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-blue-400 dark:hover:bg-blue-500/10";
+		"flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 @[520px]:px-2 text-xs text-accent hover:bg-accent-subtle disabled:cursor-not-allowed disabled:opacity-60";
 </script>
 
 <li
 	class="@container list-none {variant === 'row'
 		? 'py-3 first:pt-1 last:pb-1 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-gray-300/50 dark:[&:not(:first-child)]:border-gray-600/40'
-		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-xl border bg-gray-500/[0.06] px-3 py-3 ${isActive ? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30' : 'border-gray-300/60 dark:border-gray-600/50'}`}"
+		: `my-1 w-full max-w-md min-w-[min(26rem,calc(100cqw-3rem))] rounded-lg border bg-surface px-3.5 py-3 dark:bg-raised ${isActive ? 'border-accent ring-1 ring-blue-300 ' : 'border-line'}`}"
 	data-exclude-from-copy
 	data-testid="file-artifact-card"
 >
 	<div class="flex items-center gap-2.5 @[520px]:gap-3">
 		<div
-			class="flex size-9 flex-none items-center justify-center rounded-lg bg-gray-500/10 text-gray-500 @max-[380px]:hidden dark:text-gray-300"
+			class="flex size-10 flex-none items-center justify-center rounded-md bg-sunken text-ink-muted @max-[380px]:hidden"
 		>
-			<CarbonDocument class="text-base" />
+			<LucideFileText class="size-5" />
 		</div>
 		<div class="min-w-[8ch] flex-1">
-			<MiddleTruncate
-				text={baseName}
-				class="text-sm font-medium text-gray-800 dark:text-gray-200"
-			/>
-			<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+			<MiddleTruncate text={baseName} class="text-sm font-medium text-ink" />
+			<p class="truncate text-xs text-ink-faint">
 				{meta}
 			</p>
 		</div>
@@ -243,7 +240,7 @@
 					title={m["chat.file_card.open_label"]({ name: baseName })}
 					onclick={openInPanel}
 				>
-					<CarbonLaunch class="size-4 @[520px]:size-3.5" />
+					<LucideExternalLink class="size-4 @[520px]:size-3.5" />
 					<span class="hidden @[520px]:inline">{m["chat.file_card.open"]()}</span>
 				</button>
 			{/if}
@@ -256,23 +253,23 @@
 					disabled={downloading}
 					onclick={downloadFile}
 				>
-					<CarbonDownload class="size-4 @[520px]:size-3.5" />
+					<LucideDownload class="size-4 @[520px]:size-3.5" />
 					<span class="hidden @[520px]:inline">{m["chat.file_card.download"]()}</span>
 				</button>
 			{/if}
 		</div>
 	</div>
 	{#if deleted}
-		<p class="mt-1.5 text-xs text-amber-600 dark:text-amber-400" data-testid="file-deleted">
+		<p class="mt-1.5 text-xs text-warn" data-testid="file-deleted">
 			{m["chat.artifact.card.deleted"]()}
 		</p>
 	{:else if unavailable}
-		<p class="mt-1.5 text-xs text-amber-600 dark:text-amber-400" data-testid="file-unavailable">
+		<p class="mt-1.5 text-xs text-warn" data-testid="file-unavailable">
 			{unavailable}
 		</p>
 	{:else if notSaved}
 		<p
-			class="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-amber-600 dark:text-amber-400"
+			class="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-warn"
 			data-testid="file-not-saved"
 		>
 			{#if gone}
@@ -286,7 +283,7 @@
 						disabled={retrying}
 						onclick={retry}
 					>
-						<CarbonRenew class="size-3" />
+						<LucideRefreshCw class="size-3" />
 						{retrying ? m["chat.file_card.saving"]() : m["chat.file_card.retry"]()}
 					</button>
 				{/if}
@@ -300,10 +297,7 @@
 		</div>
 	{/if}
 	{#if prompt}
-		<div
-			class="space-y-0.5 pt-2 text-xs text-gray-500 dark:text-gray-400"
-			data-testid="image-prompt"
-		>
+		<div class="space-y-0.5 pt-2 text-xs text-ink-faint" data-testid="image-prompt">
 			<p>{m["chat.file_card.image_prompt"]({ prompt })}</p>
 			{#if revisedPrompt && revisedPrompt !== prompt}
 				<p data-testid="image-revised-prompt">
@@ -313,6 +307,6 @@
 		</div>
 	{/if}
 	{#if downloadError}
-		<p class="pt-1 text-xs text-amber-600 dark:text-amber-400">{downloadError}</p>
+		<p class="pt-1 text-xs text-warn">{downloadError}</p>
 	{/if}
 </li>

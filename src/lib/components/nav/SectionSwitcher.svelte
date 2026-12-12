@@ -60,18 +60,18 @@
 		aria-label={m["nav.section_switcher.label"]({ label, section: active.label })}
 		onclick={() => (open = true)}
 		data-testid="section-switcher"
-		class="flex w-fit max-w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 md:hidden dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
+		class="flex w-fit max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-ink hover:bg-hover md:hidden"
 	>
-		<active.icon class="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+		<active.icon class="size-4 shrink-0 text-accent" />
 		<span class="truncate">{active.label}</span>
-		<LucideChevronDown class="size-4 shrink-0 text-gray-500" />
+		<LucideChevronDown class="size-4 shrink-0 text-ink-faint" />
 	</button>
 {/if}
 
 {#if open}
 	<Modal sheet width="sm:w-96" labelledBy={titleId} onclose={() => (open = false)}>
 		<div class="p-4 pb-6 sm:p-5">
-			<h2 id={titleId} class="mb-2 px-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+			<h2 id={titleId} class="mb-2 px-2 text-sm font-semibold text-ink-faint">
 				{label}
 			</h2>
 			<ul bind:this={listEl} class="flex flex-col gap-0.5">
@@ -83,8 +83,8 @@
 							aria-current={isCurrent ? "page" : undefined}
 							onclick={() => (open = false)}
 							class="flex items-center gap-3 rounded-lg px-3 py-3 text-base {isCurrent
-								? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-300'
-								: 'text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700'}"
+								? 'bg-accent-subtle font-medium text-accent'
+								: 'text-ink hover:bg-hover'}"
 						>
 							<section.icon class="size-5 shrink-0" />
 							<span class="min-w-0 flex-1">{section.label}</span>

@@ -80,12 +80,12 @@
 	import { requireAuthUser } from "$lib/utils/auth";
 	import { chatDrag } from "$lib/stores/chatDrag.svelte";
 	import { useMoveConversation } from "$lib/utils/useMoveConversation";
-	import CarbonChat from "~icons/carbon/chat";
-	import CarbonCode from "~icons/carbon/code";
-	import CarbonRecent from "~icons/carbon/recently-viewed";
+	import LucideMessageSquare from "~icons/lucide/message-square";
+	import LucideCode from "~icons/lucide/code-xml";
+	import LucideHistory from "~icons/lucide/history";
 	import RecentList from "./nav/RecentList.svelte";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonSettings from "~icons/carbon/settings";
+	import LucideSquarePen from "~icons/lucide/square-pen";
+	import LucideSettings from "~icons/lucide/settings";
 	import CodeNavTree from "./code/CodeNavTree.svelte";
 	import CodeReauthCard from "./code/CodeReauthCard.svelte";
 	import { codeNav } from "$lib/stores/codeNav.svelte";
@@ -96,12 +96,12 @@
 
 	/** The bottom block's rows, which are all the same shape. */
 	const ROW =
-		"flex h-8 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-ink-muted hover:bg-gray-100 max-sm:h-10 dark:hover:bg-gray-700";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 	const ROW_ACTIVE =
-		"flex h-8 flex-none items-center gap-1.5 rounded-lg px-2 text-left bg-gray-100 font-semibold text-gray-900 max-sm:h-10 dark:bg-gray-700 dark:text-white";
+		"flex h-9 flex-none items-center gap-2.5 rounded-lg px-2.5 text-left bg-selected font-medium text-ink focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-10";
 
 	const NEW_BUTTON =
-		"flex h-8 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 text-sm font-medium text-gray-800 shadow-xs hover:bg-gray-50 max-sm:h-9 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700";
+		"flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden max-sm:h-11";
 
 	const publicConfig = usePublicConfig();
 	const client = useAPIClient();
@@ -279,12 +279,12 @@
 	let newAgentOpen = $state(false);
 </script>
 
-<div class="sticky top-0 flex flex-none touch-none flex-col gap-2 px-1.5 pt-3.5 pb-2 max-sm:pt-0">
+<div class="sticky top-0 flex flex-none touch-none flex-col gap-3 px-2.5 pt-4 pb-3 max-sm:pt-0">
 	<!-- The logo and the panel switch share one row: the mark links home and
 	     carries the product's name as its accessible name. -->
 	<div class="flex items-center gap-2" data-testid="sidebar-head">
 		<a
-			class="flex flex-none items-center rounded-xl pl-2.5 select-none"
+			class="flex flex-none items-center rounded-lg pl-2.5 select-none focus-visible:shadow-focus focus-visible:outline-hidden"
 			href="{publicConfig.PUBLIC_ORIGIN}{base}/"
 			aria-label={publicConfig.PUBLIC_APP_NAME}
 			title={publicConfig.PUBLIC_APP_NAME}
@@ -298,43 +298,43 @@
 		     NavMenu child to the nav's column (`--nav-width`), so horizontal insets
 		     must be padding inside that box. -->
 		<div
-			class="@container flex h-8 min-w-0 flex-1 rounded-lg bg-gray-100 p-0.5 max-sm:h-9 dark:bg-gray-800"
+			class="@container flex h-9 min-w-0 flex-1 rounded-lg bg-hover p-1 max-sm:h-11"
 			data-testid="sidebar-switch"
 		>
 			<button
 				data-testid="sidebar-view-chats"
-				class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors {effectiveView ===
+				class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 				'chats'
-					? 'bg-white text-gray-900 shadow-xs dark:bg-gray-600/60 dark:text-white'
+					? 'bg-surface text-ink shadow-sm dark:bg-raised'
 					: 'text-ink-muted hover:text-ink'}"
 				aria-label={m["app.nav.chats"]()}
 				aria-pressed={effectiveView === "chats"}
 				title={m["app.nav.chats"]()}
 				onclick={() => (codeNav.view = "chats")}
 			>
-				<CarbonChat class="size-3.5 shrink-0" />
+				<LucideMessageSquare class="size-4 shrink-0" />
 				<span class="hidden @[9rem]:inline">{m["app.nav.chats"]()}</span>
 			</button>
 			<button
 				data-testid="sidebar-view-recent"
-				class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors {effectiveView ===
+				class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 				'recent'
-					? 'bg-white text-gray-900 shadow-xs dark:bg-gray-600/60 dark:text-white'
+					? 'bg-surface text-ink shadow-sm dark:bg-raised'
 					: 'text-ink-muted hover:text-ink'}"
 				aria-label={m["app.nav.recent"]()}
 				aria-pressed={effectiveView === "recent"}
 				title={m["app.nav.recent"]()}
 				onclick={() => (codeNav.view = "recent")}
 			>
-				<CarbonRecent class="size-3.5 shrink-0" />
+				<LucideHistory class="size-4 shrink-0" />
 				<span class="hidden @[9rem]:inline">{m["app.nav.recent"]()}</span>
 			</button>
 			{#if codeAgentsEnabled}
 				<button
 					data-testid="sidebar-view-agents"
-					class="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors {effectiveView ===
+					class="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden {effectiveView ===
 					'agents'
-						? 'bg-white text-gray-900 shadow-xs dark:bg-gray-600/60 dark:text-white'
+						? 'bg-surface text-ink shadow-sm dark:bg-raised'
 						: 'text-ink-muted hover:text-ink'}"
 					aria-label={needsYouCount > 0
 						? m["app.nav.agents_needs_you"]({ count: needsYouCount })
@@ -343,13 +343,13 @@
 					title={m["app.nav.agents"]()}
 					onclick={() => (codeNav.view = "agents")}
 				>
-					<CarbonCode class="size-3.5 shrink-0" />
+					<LucideCode class="size-4 shrink-0" />
 					<span class="hidden @[9rem]:inline">{m["app.nav.agents"]()}</span>
 					{#if needsYouCount > 0}
 						<span
 							data-testid="sidebar-agents-badge"
 							aria-hidden="true"
-							class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xxs leading-4 font-semibold text-white"
+							class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
 							>{needsYouCount}</span
 						>
 					{/if}
@@ -367,7 +367,7 @@
 			onclick={() => (newAgentOpen = true)}
 			class={NEW_BUTTON}
 		>
-			<CarbonEdit class="size-3.5" />
+			<LucideSquarePen class="size-4" />
 			{m["app.nav.new_agent_session"]()}
 		</button>
 	{:else}
@@ -378,14 +378,14 @@
 			data-testid="new-chat"
 			title={m["app.nav.new_chat_shortcut"]()}
 		>
-			<CarbonEdit class="size-3.5" />
+			<LucideSquarePen class="size-4" />
 			{m["app.nav.new_chat"]()}
 		</a>
 	{/if}
 </div>
 
 <div
-	class="scrollbar-custom flex touch-pan-y flex-col gap-px overflow-y-auto rounded-r-xl border border-l-0 border-gray-100 from-sidebar px-2 pt-2 pb-3 text-sm max-sm:bg-linear-to-t md:bg-linear-to-l dark:border-transparent"
+	class="scrollbar-custom flex touch-pan-y flex-col gap-0.5 overflow-y-auto px-3 pt-1 pb-3 text-sm"
 >
 	{#if codeAgentsEnabled && effectiveView === "agents"}
 		<!-- While the sign-in is stale the tree draws no machines and no counts;
@@ -422,7 +422,7 @@
 			ondropchat={dropOut}
 		>
 			{#snippet icon()}
-				<CarbonChat class="size-3.5 shrink-0" />
+				<LucideMessageSquare class="size-4 shrink-0" />
 			{/snippet}
 			{#each listRows as row (row.key)}
 				{#if row.conv}
@@ -435,7 +435,7 @@
 						/>
 					</div>
 				{:else}
-					<h4 class="mt-2 mb-1 pl-6 text-xs text-ink-faint first:mt-0.5">
+					<h4 class="mt-4 mb-1 pl-7 text-xs font-medium text-ink-faint first:mt-1">
 						{titles[row.group]}
 					</h4>
 				{/if}
@@ -450,9 +450,7 @@
 	{/if}
 </div>
 
-<div
-	class="flex touch-none flex-col gap-px rounded-r-xl border border-l-0 border-gray-100 p-2 text-base sm:text-sm md:mt-3 md:bg-linear-to-l md:from-sidebar dark:border-transparent"
->
+<div class="flex touch-none flex-col gap-0.5 border-t border-line p-3 text-base sm:text-sm">
 	<!-- Rows, not branches: each is one address and contains nothing to expand.
 	     Tools holds Schedules (one page for chats and agents) beside Document extraction and
 	     Transcription; Resources is the tabbed page
@@ -472,7 +470,7 @@
 				<span
 					data-testid="schedules-attention"
 					aria-hidden="true"
-					class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xxs leading-4 font-semibold text-white"
+					class="min-w-4 rounded-full bg-amber-500 px-1 text-center text-xs leading-4 font-semibold text-white"
 					>{scheduleAttention.count}</span
 				>
 			{/if}
@@ -488,13 +486,13 @@
 	</a>
 
 	{#if signedIn}
-		<div class="mt-1 border-t border-gray-200/60 pt-1 dark:border-gray-700/60">
+		<div class="mt-1 pt-1">
 			<NavFooter {user} {gatewayIsAdmin} />
 		</div>
 	{:else}
 		<!-- No account, so no user menu: Settings stays one click away as a row. -->
 		<a href="{base}/settings/application" class="{ROW} no-underline">
-			<CarbonSettings class="size-4 shrink-0" />
+			<LucideSettings class="size-4 shrink-0" />
 			{m["app.nav.settings"]()}
 		</a>
 	{/if}

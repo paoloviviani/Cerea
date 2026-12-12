@@ -4,9 +4,9 @@
 	import { getArtifactsContext } from "$lib/utils/artifactsContext";
 	import type { ArtifactEdit } from "$lib/types/Message";
 
-	import CarbonDocument from "~icons/carbon/document";
-	import CarbonTable from "~icons/carbon/table";
-	import CarbonWarning from "~icons/carbon/warning";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideTable from "~icons/lucide/table";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 
 	/**
 	 * The user's own hand edit of a document or a table, on the user's side of the chat at the
@@ -48,24 +48,20 @@
 			<div
 				data-exclude-from-copy
 				data-testid="artifact-edit-card-deleted"
-				class="my-1 flex w-full max-w-md items-center gap-3 rounded-xl border border-gray-200 bg-white py-3 pr-4 pl-3.5 opacity-80 shadow-xs dark:border-gray-700 dark:bg-gray-800/80"
+				class="my-1 flex w-full max-w-md items-center gap-3 rounded-xl border border-line bg-surface py-3 pr-4 pl-3.5 opacity-80 shadow-xs"
 			>
 				<div
-					class="flex size-9 flex-none items-center justify-center rounded-lg bg-gray-100 text-gray-500 dark:bg-gray-700/70 dark:text-gray-300"
+					class="flex size-9 flex-none items-center justify-center rounded-lg bg-sunken text-ink-faint"
 				>
-					<CarbonWarning class="text-base text-amber-500" />
+					<LucideTriangleAlert class="text-base text-warn" />
 				</div>
 				<div class="min-w-0 flex-1">
-					<p class="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{title}</p>
-					<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+					<p class="truncate text-sm font-medium text-ink">{title}</p>
+					<p class="truncate text-xs text-ink-faint">
 						{m["chat.artifact.card.deleted"]()}
 					</p>
 				</div>
-				<button
-					type="button"
-					class="flex-none text-xs text-blue-600 underline dark:text-blue-400"
-					onclick={open}
-				>
+				<button type="button" class="flex-none text-xs text-accent underline" onclick={open}>
 					{m["chat.artifact.card.open_current"]()}
 				</button>
 			</div>
@@ -75,9 +71,7 @@
 				data-exclude-from-copy
 				data-testid="artifact-edit-card"
 				class="my-1 flex w-full max-w-md cursor-pointer items-center gap-3 rounded-xl border bg-white py-3 pr-6 pl-3.5 text-left shadow-xs
-				{isActive
-					? 'border-blue-300 ring-1 ring-blue-300 dark:border-blue-500/30 dark:ring-blue-500/30'
-					: 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'} dark:bg-gray-800/80"
+				{isActive ? 'border-accent ring-1 ring-blue-300' : 'border-line hover:border-line'} "
 				onclick={(e) => {
 					e.stopPropagation();
 					open();
@@ -85,17 +79,17 @@
 				aria-label={m["chat.artifact.card.you_edited_open"]({ title, version: version.version })}
 			>
 				<div
-					class="flex size-9 flex-none items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300"
+					class="flex size-9 flex-none items-center justify-center rounded-lg bg-accent-subtle text-accent"
 				>
 					{#if version.type === "table"}
-						<CarbonTable class="text-base" />
+						<LucideTable class="text-base" />
 					{:else}
-						<CarbonDocument class="text-base" />
+						<LucideFileText class="text-base" />
 					{/if}
 				</div>
 				<div class="min-w-0 flex-1">
-					<p class="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{title}</p>
-					<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+					<p class="truncate text-sm font-medium text-ink">{title}</p>
+					<p class="truncate text-xs text-ink-faint">
 						{m["chat.artifact.card.you_edited"]({ version: version.version })}
 					</p>
 				</div>

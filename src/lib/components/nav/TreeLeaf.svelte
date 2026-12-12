@@ -25,10 +25,8 @@
 
 	const shell = $derived(
 		[
-			"group flex h-8 items-center gap-1.5 rounded-lg pr-1 text-sm max-sm:h-9",
-			active
-				? "bg-accent-subtle font-medium text-accent"
-				: "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700",
+			"group flex h-9 items-center gap-2 rounded-lg pr-1 text-sm max-sm:h-10",
+			active ? "bg-selected font-medium text-ink" : "text-ink-muted hover:bg-hover hover:text-ink",
 		].join(" ")
 	);
 	const pad = $derived(`padding-left: ${0.25 + depth * 0.75 + 0.75}rem`);

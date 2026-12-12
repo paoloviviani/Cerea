@@ -35,6 +35,6 @@
 	class="flex items-center gap-1.5 truncate pl-6 text-xs text-ink-muted"
 	data-testid="retry-notice"
 >
-	<span class="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" aria-hidden="true"></span>
+	<span class="size-2 shrink-0 animate-pulse rounded-full bg-warn" aria-hidden="true"></span>
 	<span class="truncate">{text}</span>
 </span>

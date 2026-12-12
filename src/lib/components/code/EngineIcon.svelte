@@ -4,7 +4,7 @@
 	name is always next to it), so it is hidden from assistive technology.
 -->
 <script lang="ts">
-	import IconTerminal from "~icons/carbon/terminal";
+	import LucideTerminal from "~icons/lucide/terminal";
 	import type { EngineKey } from "$lib/utils/engineLabel";
 
 	interface Props {
@@ -29,5 +29,5 @@
 		<rect x="6" y="6" width="3" height="3" />
 	</svg>
 {:else}
-	<IconTerminal class={className} aria-hidden="true" data-testid="engine-icon" />
+	<LucideTerminal class={className} aria-hidden="true" data-testid="engine-icon" />
 {/if}

@@ -6,7 +6,7 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import { base } from "$app/paths";
-	import IconBot from "~icons/carbon/bot";
+	import LucideBot from "~icons/lucide/bot";
 	import type { ScheduleView } from "$lib/codeApi";
 
 	interface Props {
@@ -34,7 +34,7 @@
 		class="flex min-w-0 items-start gap-1.5 text-xs text-ink-muted {className}"
 		data-testid="schedule-created-by"
 	>
-		<IconBot class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+		<LucideBot class="mt-px size-3.5 shrink-0" aria-hidden="true" />
 		<span class="min-w-0 break-words">
 			{createdBy.kind === "chat"
 				? m["code.schedule_created_by.chat"]()

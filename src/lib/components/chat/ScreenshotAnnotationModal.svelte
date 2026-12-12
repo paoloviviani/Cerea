@@ -9,7 +9,7 @@
 	import LucideUndo2 from "~icons/lucide/undo-2";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 	import LucideX from "~icons/lucide/x";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	type Tool = "comment" | "arrow" | "pen" | "rect";
 	interface Point {
@@ -616,13 +616,12 @@
 
 	const toolBtnBase =
 		"btn rounded-md px-2 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40";
-	const toolBtnActive = "bg-white text-gray-800 shadow-xs dark:bg-gray-600 dark:text-gray-100";
-	const toolBtnInactive =
-		"text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200";
+	const toolBtnActive = "bg-surface text-ink shadow-xs";
+	const toolBtnInactive = "text-ink-faint hover:text-ink";
 	// overflow-y-hidden by default; autogrow flips it to auto only when the note
 	// is clamped at max-height, so no scrollbar gutter shows for short notes
 	const noteInput =
-		"scrollbar-custom max-h-32 min-w-0 flex-1 resize-none overflow-y-hidden rounded-md border border-gray-200 bg-white px-2 py-1 text-sm leading-snug text-gray-800 outline-hidden placeholder:text-ink-faint focus:border-blue-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:focus:border-blue-500";
+		"scrollbar-custom max-h-32 min-w-0 flex-1 resize-none overflow-y-hidden rounded-md border border-line bg-surface px-2 py-1 text-sm leading-snug text-ink outline-hidden placeholder:text-ink-faint focus:border-accent";
 </script>
 
 <svelte:window onkeydown={onKeydown} onresize={() => (resizeNonce += 1)} />
@@ -638,11 +637,11 @@
 >
 	<div class="flex flex-col gap-2.5 p-2.5 sm:gap-3 sm:p-4">
 		<div class="flex flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-2">
-			<h2 class="mr-auto text-sm font-semibold text-gray-800 dark:text-gray-200">
+			<h2 class="mr-auto text-sm font-semibold text-ink">
 				{m["chat.annotate.title"]()}
 			</h2>
 
-			<div class="flex items-center rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
+			<div class="flex items-center rounded-lg bg-sunken p-0.5">
 				{#each TOOLS as toolOption (toolOption.id)}
 					<button
 						type="button"
@@ -667,7 +666,7 @@
 					<button
 						type="button"
 						class="size-4.5 rounded-full transition-transform hover:scale-110 {color === colorOption
-							? 'ring-2 ring-gray-500 ring-offset-2 dark:ring-gray-300 dark:ring-offset-gray-800'
+							? 'ring-2 ring-gray-500 ring-offset-2 dark:ring-offset-gray-800'
 							: ''}"
 						style="background-color: {colorOption}"
 						title={m["chat.annotate.colour"]()}
@@ -677,10 +676,10 @@
 				{/each}
 			</div>
 
-			<div class="flex items-center gap-0.5 text-gray-500 dark:text-gray-400">
+			<div class="flex items-center gap-0.5 text-ink-faint">
 				<button
 					type="button"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					title={m["chat.annotate.undo"]()}
 					disabled={annotations.length === 0}
 					onclick={undo}
@@ -689,7 +688,7 @@
 				</button>
 				<button
 					type="button"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					title={m["chat.annotate.clear"]()}
 					disabled={annotations.length === 0 && comments.length === 0}
 					onclick={clearAll}
@@ -703,12 +702,12 @@
 		     the container padding) so every horizontal pixel goes to the screenshot -->
 		<div
 			bind:this={containerEl}
-			class="relative flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 max-sm:-mx-2.5 max-sm:rounded-none max-sm:border-x-0 dark:border-gray-700 dark:bg-gray-950"
+			class="relative flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-line bg-sunken max-sm:-mx-2.5 max-sm:rounded-none max-sm:border-x-0"
 		>
 			{#if loadFailed}
-				<p class="p-8 text-sm text-gray-500">{m["chat.annotate.load_failed"]()}</p>
+				<p class="p-8 text-sm text-ink-faint">{m["chat.annotate.load_failed"]()}</p>
 			{:else if !image}
-				<EosIconsLoading class="text-2xl text-gray-400" />
+				<LucideLoaderCircle class="animate-spin text-2xl text-ink-faint" />
 			{:else}
 				<canvas
 					bind:this={canvasEl}
@@ -729,11 +728,11 @@
 				{@const ownIndex = editingIndex}
 				<div
 					bind:this={popoverEl}
-					class="absolute z-10 flex items-start gap-1.5 rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+					class="absolute z-10 flex items-start gap-1.5 rounded-lg border border-line bg-surface p-1.5 shadow-lg"
 					style={popoverStyle}
 				>
 					<span
-						class="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-blue-500 text-xs font-semibold text-white"
+						class="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-accent-solid text-xs font-semibold text-white"
 					>
 						{editingIndex + 1}
 					</span>
@@ -752,7 +751,7 @@
 					{/key}
 					<button
 						type="button"
-						class="btn flex-none rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+						class="btn flex-none rounded-md p-1 text-ink-faint hover:bg-hover hover:text-ink"
 						title={m["chat.annotate.delete_note"]()}
 						onpointerdown={(e) => e.preventDefault()}
 						onclick={() => {
@@ -770,7 +769,7 @@
 				{#each comments as comment, i (comment.id)}
 					<li class="flex items-start gap-2">
 						<span
-							class="mt-1 flex size-5 flex-none items-center justify-center rounded-full bg-blue-500 text-xs font-semibold text-white"
+							class="mt-1 flex size-5 flex-none items-center justify-center rounded-full bg-accent-solid text-xs font-semibold text-white"
 						>
 							{i + 1}
 						</span>
@@ -788,7 +787,7 @@
 						></textarea>
 						<button
 							type="button"
-							class="btn flex-none rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+							class="btn flex-none rounded-md p-1 text-ink-faint hover:bg-hover hover:text-ink"
 							title={m["chat.annotate.delete_note"]()}
 							onpointerdown={(e) => e.preventDefault()}
 							onclick={() => deleteComment(i)}
@@ -803,14 +802,14 @@
 		<div class="flex items-center justify-end gap-2">
 			<button
 				type="button"
-				class="btn rounded-xl px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+				class="btn rounded-xl px-3 py-1.5 text-sm text-ink-muted hover:bg-hover"
 				onclick={() => onclose()}
 			>
 				{m["app.cancel"]()}
 			</button>
 			<button
 				type="button"
-				class="inline-flex items-center gap-1.5 rounded-xl border border-gray-900 bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-hidden disabled:opacity-60 dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white dark:focus:ring-offset-gray-800"
+				class="inline-flex items-center gap-1.5 rounded-xl border border-line bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-black focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 focus:outline-hidden disabled:opacity-60 dark:focus:ring-offset-gray-800"
 				disabled={!image}
 				onclick={confirm}
 			>

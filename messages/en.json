@@ -1683,7 +1683,7 @@
 	"chat.inline_image.loading": "Loading preview…",
 	"chat.inline_image.unavailable": "the preview is unavailable; the download still works",
 	"admin.starters.title": "Starter suggestions",
-	"admin.starters.label": "Starter suggestions on new chats",
+	"admin.starters.label": "Show starter suggestions on the new chat screen",
 	"admin.starters.saved": "Saved.",
 	"chat.intro.gloss.how_is_it": "How's it going?",
 	"chat.intro.gloss.all_good": "All good",

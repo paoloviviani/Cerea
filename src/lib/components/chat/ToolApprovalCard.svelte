@@ -6,9 +6,9 @@
 	import { getContext, untrack } from "svelte";
 	import type { ElicitationAction, ElicitationRequestPayload } from "$lib/types/McpElicitation";
 	import type { MessageElicitationResolvedUpdate } from "$lib/types/MessageUpdate";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonClose from "~icons/carbon/close";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideX from "~icons/lucide/x";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 	import BlockWrapper from "./BlockWrapper.svelte";
 	import { sendElicitationAnswer } from "$lib/utils/sendElicitationAnswer";
 	import {
@@ -389,15 +389,15 @@
 		summary?.tags.some((tag: RiskTag) => CONFIRM_ALWAYS_TAGS.has(tag)) ?? false
 	);
 	const TAG_TONES: Record<RiskTag, string> = {
-		readonly: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
-		changes: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-		runs: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-		connector: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-		agents: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-		deletes: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-		network: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-		secrets: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-		outside: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
+		readonly: "bg-ok-subtle text-ok",
+		changes: "bg-warn-subtle text-warn",
+		runs: "bg-warn-subtle text-warn",
+		connector: "bg-warn-subtle text-warn",
+		agents: "bg-warn-subtle text-warn",
+		deletes: "bg-danger-subtle text-danger",
+		network: "bg-danger-subtle text-danger",
+		secrets: "bg-danger-subtle text-danger",
+		outside: "bg-danger-subtle text-danger",
 	};
 
 	function chooseAlways() {
@@ -420,10 +420,7 @@
 </script>
 
 {#snippet code(text: string)}
-	<code
-		class="rounded-sm bg-gray-100 px-1 py-px font-mono text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-		>{text}</code
-	>
+	<code class="rounded-sm bg-sunken px-1 py-px font-mono text-ink-muted">{text}</code>
 {/snippet}
 
 {#if !toolApproval}
@@ -433,11 +430,7 @@
 	     only a quiet line. It becomes the card if the reviewer escalates or gives up, and the
 	     "Auto-allowed" line if it allows. -->
 	<BlockWrapper>
-		<p
-			class="text-sm text-gray-500 select-none dark:text-gray-400"
-			data-testid="review-pending"
-			aria-live="polite"
-		>
+		<p class="text-sm text-ink-faint select-none" data-testid="review-pending" aria-live="polite">
 			{relay ? m["chat.approval.relay.checking"]() : m["chat.approval.reviewing"]()}
 		</p>
 	</BlockWrapper>
@@ -454,43 +447,41 @@
 					<!-- The title is what gives way on a narrow screen; the outcome
 					     after it, the tool and the chevron stay on screen. -->
 					<span
-						class="min-w-0 truncate text-sm font-medium text-gray-500 transition-colors group-hover/header:text-gray-600 dark:text-gray-400 dark:group-hover/header:text-gray-300"
+						class="min-w-0 truncate text-sm font-medium text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 						title={subagentLabel}>{subagentLabel}</span
 					>
 				{/if}
 				<span
-					class="shrink-0 text-sm font-medium text-gray-500 transition-colors group-hover/header:text-gray-600 dark:text-gray-400 dark:group-hover/header:text-gray-300"
+					class="shrink-0 text-sm font-medium text-ink-faint transition-colors group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300"
 				>
 					{#if subagentLabel}·
 					{/if}{settledLabel}
 				</span>
 				<code
-					class="min-w-0 shrink truncate rounded-sm bg-gray-100 px-1 py-px font-mono text-xs text-gray-700 opacity-90 dark:bg-gray-800 dark:text-gray-300"
+					class="min-w-0 shrink truncate rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-muted opacity-90"
 					>{browse ? browse.sentence : toolApproval.tool}</code
 				>
-				<CarbonChevronRight
+				<LucideChevronRight
 					class="size-3.5 shrink-0 transition-all duration-200 group-hover/header:text-gray-600 dark:group-hover/header:text-gray-300 {showArgs
-						? 'rotate-90 text-gray-600 dark:text-gray-300'
-						: 'text-gray-400'}"
+						? 'rotate-90 text-ink-muted'
+						: 'text-ink-faint'}"
 				/>
 			</button>
 		</div>
 
 		{#if showArgs}
-			<div class="mt-2 mb-4 space-y-1 text-gray-500 dark:text-gray-400">
-				<div class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+			<div class="mt-2 mb-4 space-y-1 text-ink-faint">
+				<div class="text-xs font-semibold text-ink-faint uppercase">
 					{m["chat.approval.arguments"]()}
 				</div>
 				<pre
-					class="overflow-x-auto rounded-lg bg-gray-100 p-2 font-mono text-xs whitespace-pre-wrap text-gray-700 dark:bg-gray-800/70 dark:text-gray-300">{argsJson}</pre>
+					class="overflow-x-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{argsJson}</pre>
 			</div>
 		{/if}
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div
-			class="rounded-xl border border-gray-200 bg-gray-50/60 p-4 dark:border-gray-700 dark:bg-gray-800/40"
-		>
+		<div class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5">
 			{#if relay}
 				<p class="mb-1.5">
 					<span class="{s.PILL} {s.PILL_TONES.warn}" data-testid="relay-badge"
@@ -499,9 +490,7 @@
 				</p>
 			{/if}
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-				<span
-					class="min-w-0 text-sm font-medium break-words text-gray-800 dark:text-gray-100"
-					data-testid="approval-title"
+				<span class="min-w-0 text-sm font-medium break-words text-ink" data-testid="approval-title"
 					>{#if subagentLabel}{subagentLabel} ·
 					{/if}{browse
 						? browse.sentence
@@ -516,12 +505,21 @@
 									: m["chat.approval.schedule.title"]()}</span
 				>
 				{#if !summary && !browse && !relay}
-					<span class="text-xs text-gray-500 dark:text-gray-400">
+					<span class="text-xs text-ink-faint">
 						<Rich
 							parts={m["chat.approval.wants_to_call"].parts({ tool: toolApproval.tool })}
 							tags={{ code }}
 						/>
 					</span>
+				{/if}
+				{#if summary && summary.tags.length > 0}
+					<ul class="flex flex-wrap gap-1.5" data-testid="risk-tags">
+						{#each summary.tags as tag (tag)}
+							<li class="rounded-full px-2 py-0.5 text-xs font-medium {TAG_TONES[tag]}">
+								{RISK_LABELS[tag]()}
+							</li>
+						{/each}
+					</ul>
 				{/if}
 				{#if firstTurnChip}
 					<span
@@ -532,21 +530,8 @@
 				{/if}
 			</div>
 
-			{#if summary && summary.tags.length > 0}
-				<ul class="mt-2 flex flex-wrap gap-1.5" data-testid="risk-tags">
-					{#each summary.tags as tag (tag)}
-						<li class="rounded-full px-2 py-0.5 text-xs font-medium {TAG_TONES[tag]}">
-							{RISK_LABELS[tag]()}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-
 			{#if request.secretValue}
-				<p
-					class="mt-2 text-sm font-medium text-red-700 dark:text-red-300"
-					data-testid="secret-value-note"
-				>
+				<p class="mt-2 text-sm font-medium text-danger" data-testid="secret-value-note">
 					{m["chat.approval.secret_value"]({
 						key: request.secretValue.key,
 						file: request.secretValue.file,
@@ -555,14 +540,14 @@
 			{/if}
 
 			{#if request.reviewNote}
-				<p class="mt-2 text-sm text-gray-500 dark:text-gray-400" data-testid="review-note">
+				<p class="mt-2 text-sm text-ink-faint" data-testid="review-note">
 					{request.reviewNote}
 				</p>
 			{/if}
 
 			{#if expiresAt !== undefined}
 				<p
-					class="mt-2 text-xs text-gray-500 tabular-nums dark:text-gray-400"
+					class="mt-2 text-xs text-ink-faint tabular-nums"
 					data-testid="approval-timer"
 					title={m["chat.approval.wait_title"]()}
 				>
@@ -573,27 +558,23 @@
 			{#if browse}
 				<div class="mt-3 space-y-2 text-sm" data-testid="browse-approval">
 					<div class="flex flex-wrap gap-x-2">
-						<span class="text-xs font-medium text-gray-500 dark:text-gray-400"
+						<span class="text-xs font-medium text-ink-faint"
 							>{m["chat.approval.browse.site"]()}</span
 						>
-						<span class="min-w-0 break-all text-gray-800 dark:text-gray-100">{browse.site}</span>
+						<span class="min-w-0 break-all text-ink">{browse.site}</span>
 					</div>
 					{#if browse.url}
 						<div class="flex flex-wrap gap-x-2">
-							<span class="text-xs font-medium text-gray-500 dark:text-gray-400"
+							<span class="text-xs font-medium text-ink-faint"
 								>{m["chat.approval.browse.page"]()}</span
 							>
-							<span
-								class="min-w-0 break-all text-gray-800 dark:text-gray-100"
-								data-testid="browse-approval-url">{browse.url}</span
+							<span class="min-w-0 break-all text-ink" data-testid="browse-approval-url"
+								>{browse.url}</span
 							>
 						</div>
 					{/if}
 					{#if browseReason}
-						<p
-							class="text-xs text-gray-500 dark:text-gray-400"
-							data-testid="browse-approval-reason"
-						>
+						<p class="text-xs text-ink-faint" data-testid="browse-approval-reason">
 							<span class="font-medium">{m["chat.approval.browse.why"]()}:</span>
 							{browseReason}
 						</p>
@@ -602,7 +583,7 @@
 						<img
 							src={`data:${browse.screenshot.mime};base64,${browse.screenshot.base64}`}
 							alt={m["chat.approval.browse.screenshot"]()}
-							class="max-h-40 max-w-full rounded-lg border border-gray-200 object-contain dark:border-gray-700"
+							class="max-h-40 max-w-full rounded-lg border border-line object-contain"
 							data-testid="browse-approval-screenshot"
 						/>
 					{/if}
@@ -612,10 +593,10 @@
 					{#if relayFacts}
 						<dl class="space-y-2">
 							<div class="flex flex-wrap gap-x-2">
-								<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+								<dt class="text-xs font-medium text-ink-faint">
 									{m["chat.approval.fact.from"]()}
 								</dt>
-								<dd class="min-w-0 text-gray-800 dark:text-gray-100" data-testid="relay-from">
+								<dd class="min-w-0 text-ink" data-testid="relay-from">
 									{m["chat.approval.relay.where"]({
 										session: relayFacts.caller.session,
 										workspace: relayFacts.caller.workspace,
@@ -624,10 +605,10 @@
 								</dd>
 							</div>
 							<div class="flex flex-wrap gap-x-2">
-								<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+								<dt class="text-xs font-medium text-ink-faint">
 									{m["chat.approval.fact.to"]()}
 								</dt>
-								<dd class="min-w-0 text-gray-800 dark:text-gray-100" data-testid="relay-to">
+								<dd class="min-w-0 text-ink" data-testid="relay-to">
 									{#if relayFacts.target.session}
 										{m["chat.approval.relay.where"]({
 											session: relayFacts.target.session,
@@ -644,10 +625,10 @@
 							</div>
 							{#if relayFacts.target.session}
 								<div class="flex flex-wrap gap-x-2">
-									<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.relay.state"]()}
 									</dt>
-									<dd class="min-w-0 text-gray-800 dark:text-gray-100" data-testid="relay-state">
+									<dd class="min-w-0 text-ink" data-testid="relay-state">
 										{m["chat.approval.relay.state_value"]({
 											word: relayWord(relayFacts.target.word),
 											mode: relayFacts.target.agentMode ?? "",
@@ -658,49 +639,46 @@
 							{/if}
 							{#if relayFacts.op === "read" && relayFacts.last !== undefined}
 								<div class="flex flex-wrap gap-x-2">
-									<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.fact.reads"]()}
 									</dt>
-									<dd class="min-w-0 text-gray-800 dark:text-gray-100">
+									<dd class="min-w-0 text-ink">
 										{m["chat.approval.fact.reads_value"]({ count: relayFacts.last })}
 									</dd>
 								</div>
 							{/if}
 							{#if relayFacts.op === "spawn"}
 								<div class="flex flex-wrap gap-x-2">
-									<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.fact.title"]()}
 									</dt>
-									<dd class="min-w-0 text-gray-800 dark:text-gray-100">{relayFacts.title}</dd>
+									<dd class="min-w-0 text-ink">{relayFacts.title}</dd>
 								</div>
 								<div class="flex flex-wrap gap-x-2">
-									<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+									<dt class="text-xs font-medium text-ink-faint">
 										{m["chat.approval.fact.mode"]()}
 									</dt>
-									<dd class="min-w-0 text-gray-800 dark:text-gray-100">{relayFacts.mode}</dd>
+									<dd class="min-w-0 text-ink">{relayFacts.mode}</dd>
 								</div>
-								<p
-									class="text-xs text-gray-600 dark:text-gray-300"
-									data-testid="relay-starts-on-ask"
-								>
+								<p class="text-xs text-ink-muted" data-testid="relay-starts-on-ask">
 									{m["chat.approval.relay.starts_on_ask"]()}
 								</p>
 							{/if}
 							{#if relayBody !== undefined}
 								<div>
-									<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+									<dt class="text-xs font-medium text-ink-faint">
 										{relayFacts.op === "spawn"
 											? m["chat.approval.fact.prompt"]()
 											: m["chat.approval.fact.message"]()}
 									</dt>
-									<dd class="min-w-0 text-gray-800 dark:text-gray-100">
+									<dd class="min-w-0 text-ink">
 										<pre
-											class="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-100 p-2 font-sans text-sm whitespace-pre-wrap text-gray-700 dark:bg-gray-800/70 dark:text-gray-200"
+											class="mt-1 max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-sans text-sm whitespace-pre-wrap text-ink-muted"
 											data-testid="relay-body">{relayBodyShown}</pre>
 										{#if relayFacts.op !== "spawn" && relayBody.length > RELAY_PREVIEW}
 											<button
 												type="button"
-												class="mt-1 min-h-8 text-xs font-medium text-gray-500 underline hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+												class="mt-1 min-h-8 text-xs font-medium text-ink-faint underline hover:text-ink"
 												data-testid="relay-show-all"
 												onclick={() => (showAllText = !showAllText)}
 											>
@@ -713,23 +691,23 @@
 								</div>
 							{/if}
 							<div class="flex flex-wrap gap-x-2">
-								<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">
+								<dt class="text-xs font-medium text-ink-faint">
 									{m["chat.approval.fact.hop"]()}
 								</dt>
-								<dd class="min-w-0 text-gray-800 dark:text-gray-100">
+								<dd class="min-w-0 text-ink">
 									{m["chat.approval.fact.hop_of"]({ hop: relayFacts.hop })}
 								</dd>
 							</div>
 						</dl>
-						<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="relay-no-always">
+						<p class="text-xs text-ink-faint" data-testid="relay-no-always">
 							{m["chat.approval.relay.no_always"]()}
 						</p>
 					{:else}
-						<p class="text-gray-800 dark:text-gray-100" data-testid="relay-unapprovable">
+						<p class="text-ink" data-testid="relay-unapprovable">
 							{m["chat.approval.relay.unapprovable"]()}
 						</p>
 						{#if relay.reason}
-							<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="relay-reason">
+							<p class="text-xs text-ink-faint" data-testid="relay-reason">
 								{relay.reason}
 							</p>
 						{/if}
@@ -742,11 +720,11 @@
 				>
 					{#each shownFacts as fact (fact.label)}
 						<div class={fact.long ? "" : "flex flex-wrap gap-x-2"}>
-							<dt class="text-xs font-medium text-gray-500 dark:text-gray-400">{fact.label}</dt>
-							<dd class="min-w-0 text-gray-800 dark:text-gray-100">
+							<dt class="text-xs font-medium text-ink-faint">{fact.label}</dt>
+							<dd class="min-w-0 text-ink">
 								{#if fact.long}
 									<pre
-										class="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-100 p-2 font-sans text-sm whitespace-pre-wrap text-gray-700 dark:bg-gray-800/70 dark:text-gray-200">{fact.value}</pre>
+										class="mt-1 max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-sans text-sm whitespace-pre-wrap text-ink-muted">{fact.value}</pre>
 								{:else}
 									{fact.value}
 								{/if}
@@ -757,25 +735,25 @@
 			{:else}
 				<button
 					type="button"
-					class="mt-3 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+					class="mt-3 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-ink-faint hover:text-ink"
 					aria-expanded={showDetails}
 					onclick={() => (showDetails = !showDetails)}
 				>
-					<CarbonChevronRight
+					<LucideChevronRight
 						class="size-3.5 transition-transform {showDetails ? 'rotate-90' : ''}"
 					/>
 					{showDetails ? m["chat.approval.details_hide"]() : m["chat.approval.details_show"]()}
 				</button>
 				{#if showDetails}
 					<div class="mt-1 space-y-1" data-testid="approval-details">
-						<div class="text-xs text-gray-500 dark:text-gray-400">
+						<div class="text-xs text-ink-faint">
 							<Rich
 								parts={m["chat.approval.wants_to_call"].parts({ tool: toolApproval.tool })}
 								tags={{ code }}
 							/>
 						</div>
 						<pre
-							class="max-h-48 overflow-auto rounded-lg bg-gray-100 p-2 font-mono text-xs whitespace-pre-wrap text-gray-600 dark:bg-gray-800/70 dark:text-gray-300">{summary?.detail &&
+							class="max-h-48 overflow-auto rounded-lg bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-ink-muted">{summary?.detail &&
 							toolApproval.tool.toLowerCase() === "bash"
 								? summary.detail
 								: argsJson}</pre>
@@ -784,12 +762,12 @@
 			{/if}
 
 			{#if error}
-				<p class="mt-3 text-xs text-red-600 dark:text-red-400">{error}</p>
+				<p class="mt-3 text-xs text-danger">{error}</p>
 			{/if}
 
 			{#if confirmingAlways}
 				<div
-					class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100"
+					class="mt-4 rounded-lg border border-warn/30 bg-warn-subtle p-3 text-sm text-warn"
 					role="alert"
 				>
 					<p>{m["chat.approval.always_confirm"]()}</p>
@@ -798,43 +776,28 @@
 							type="button"
 							onclick={chooseAlways}
 							disabled={submitting !== null}
-							class="min-h-9 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900"
+							class="min-h-9 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-hover disabled:opacity-50"
 							>{m["chat.approval.always_confirm_yes"]()}</button
 						>
 						<button
 							type="button"
 							onclick={() => (confirmingAlways = false)}
-							class="min-h-9 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+							class="min-h-9 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-muted hover:bg-hover"
 							>{m["chat.approval.always_confirm_no"]()}</button
 						>
 					</div>
 				</div>
 			{:else}
-				<div class="mt-4 flex flex-wrap items-center gap-2">
-					{#if !relay || relayFacts}
-						<button
-							type="button"
-							onclick={() => send("accept", onanswer ? undefined : "once")}
-							disabled={submitting !== null}
-							class="min-h-9 rounded-lg bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white"
-						>
-							<CarbonCheckmark class="mr-1 inline size-3.5 align-text-bottom" />
-							{proposesSchedule
-								? m["chat.approval.schedule.create"]()
-								: browse
-									? browse.challenge
-										? m["chat.approval.browse.continue"]()
-										: m["chat.approval.browse.allow"]()
-									: approveLabel}
-						</button>
-					{/if}
+				<!-- Deny on the left, the allow actions on the right, the primary last. On a phone the
+				     buttons stack full width: Allow once, Always allow, then Deny. -->
+				<div class="mt-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
 					<button
 						type="button"
 						onclick={() => send("decline")}
 						disabled={submitting !== null}
-						class="min-h-9 rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/20"
+						class="min-h-11 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger-subtle focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-3 sm:mr-auto sm:min-h-9"
 					>
-						<CarbonClose class="mr-1 inline size-3.5 align-text-bottom" />
+						<LucideX class="mr-1 inline size-3.5 align-text-bottom" />
 						{browse?.challenge
 							? m["chat.approval.browse.stop"]()
 							: relay
@@ -847,7 +810,7 @@
 							onclick={() => send("accept", "site")}
 							disabled={submitting !== null}
 							data-testid="browse-approval-site"
-							class="min-h-9 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-2 sm:min-h-9"
 							>{m["chat.approval.browse.allow_site"]()}</button
 						>
 					{/if}
@@ -856,9 +819,26 @@
 							type="button"
 							onclick={chooseAlways}
 							disabled={submitting !== null}
-							class="min-h-9 px-1 text-sm text-gray-600 underline decoration-gray-300 underline-offset-2 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:text-white"
+							class="min-h-11 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-hover focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-2 sm:min-h-9"
 						>
 							{onanswer ? alwaysLabel : m["chat.approval.allow_conversation"]()}
+						</button>
+					{/if}
+					{#if !relay || relayFacts}
+						<button
+							type="button"
+							onclick={() => send("accept", onanswer ? undefined : "once")}
+							disabled={submitting !== null}
+							class="min-h-11 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-ink-inverse transition-opacity hover:opacity-85 focus-visible:shadow-focus focus-visible:outline-hidden disabled:opacity-50 max-sm:order-1 sm:min-h-9"
+						>
+							<LucideCheck class="mr-1 inline size-3.5 align-text-bottom" />
+							{proposesSchedule
+								? m["chat.approval.schedule.create"]()
+								: browse
+									? browse.challenge
+										? m["chat.approval.browse.continue"]()
+										: m["chat.approval.browse.allow"]()
+									: approveLabel}
 						</button>
 					{/if}
 				</div>

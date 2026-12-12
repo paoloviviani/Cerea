@@ -24,7 +24,7 @@
 	import type { MessageMemoryUpdate } from "$lib/types/MessageUpdate";
 	import LucideBrain from "~icons/lucide/brain";
 	import LucideFileText from "~icons/lucide/file-text";
-	import CarbonUndo from "~icons/carbon/undo";
+	import LucideUndo2 from "~icons/lucide/undo-2";
 
 	interface Props {
 		update: MessageMemoryUpdate;
@@ -102,43 +102,39 @@
 <div class="flex max-w-full min-w-0 flex-col items-start gap-0.5">
 	<div class="flex max-w-full min-w-0 items-center gap-1.5 text-sm">
 		{#if isFile}
-			<LucideFileText class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+			<LucideFileText class="size-3.5 shrink-0 text-ink-faint" />
 		{:else}
-			<LucideBrain class="size-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+			<LucideBrain class="size-3.5 shrink-0 text-ink-faint" />
 		{/if}
-		<span class="shrink-0 font-medium text-gray-600 dark:text-gray-300">{label}</span>
+		<span class="shrink-0 font-medium text-ink-muted">{label}</span>
 		<span
-			class="min-w-0 truncate text-gray-500 dark:text-gray-400 {undone
-				? 'line-through opacity-60'
-				: ''}"
+			class="min-w-0 truncate text-ink-faint {undone ? 'line-through opacity-60' : ''}"
 			title={update.text}
 		>
 			{update.text}
 		</span>
 		{#if isFile && filesLink && !undone}
-			<a
-				href={filesLink}
-				class="shrink-0 text-xs text-gray-400 underline hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200"
+			<a href={filesLink} class="shrink-0 text-xs text-ink-faint underline hover:text-ink"
 				>{m["chat.memory.open_files"]()}</a
 			>
 		{/if}
 		{#if undone}
-			<span class="shrink-0 text-xs text-gray-400 dark:text-gray-500"
+			<span class="shrink-0 text-xs text-ink-faint"
 				>{isFile ? m["chat.memory.removed"]() : m["chat.memory.undone"]()}</span
 			>
 		{:else if canUndo}
 			<button
 				type="button"
-				class="flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-px text-xs text-gray-400 hover:text-gray-700 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-200"
+				class="flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-px text-xs text-ink-faint hover:text-ink disabled:opacity-50"
 				onclick={undo}
 				disabled={working}
 			>
-				<CarbonUndo class="size-3" />
+				<LucideUndo2 class="size-3" />
 				{isFile ? m["chat.memory.remove_file"]() : m["chat.memory.undo"]()}
 			</button>
 		{/if}
 	</div>
 	{#if failure}
-		<p class="text-xs text-red-600 dark:text-red-400">{failure}</p>
+		<p class="text-xs text-danger">{failure}</p>
 	{/if}
 </div>

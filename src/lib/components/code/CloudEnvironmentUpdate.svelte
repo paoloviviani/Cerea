@@ -35,14 +35,14 @@
 
 {#if outdated && restartHelps && env.state === "ready" && env.note === null}
 	<div
-		class="mb-1.5 ml-7 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+		class="mb-1.5 ml-7 rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted"
 		data-testid="cloud-update"
 	>
 		<p class="font-medium">{m["code.cloud.update_available"]()}</p>
 		<p class="mt-0.5">{m["code.cloud.update_detail"]()}</p>
 		<button
 			type="button"
-			class="mt-2 h-7 rounded-lg bg-blue-600 px-2.5 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+			class="mt-2 h-7 rounded-lg bg-accent-solid px-2.5 font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50"
 			disabled={busy}
 			onclick={() => void restartCloud(env.id)}
 		>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as s from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
-	import CarbonClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 	import { getMountsStore } from "$lib/utils/execution/mounts.svelte";
 
 	/**
@@ -16,7 +16,7 @@
 
 {#if mounts?.files.length || mounts?.skipped.length}
 	<div class="flex flex-wrap items-center gap-1.5 px-5 pb-1.5 text-xs">
-		<span class="text-xxs font-semibold text-gray-400 uppercase dark:text-gray-500">
+		<span class="text-xs font-semibold text-ink-faint uppercase">
 			{m["chat.mounted.heading"]()}
 		</span>
 		{#each mounts.files as file (file.path)}
@@ -24,11 +24,11 @@
 				{file.path}
 				<button
 					type="button"
-					class="btn rounded-full p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+					class="btn rounded-full p-0.5 text-ink-faint hover:text-ink"
 					title={m["chat.mounted.stop"]({ path: file.path })}
 					onclick={() => void mounts?.remove(file.path)}
 				>
-					<CarbonClose class="text-xxs" />
+					<LucideX class="text-xs" />
 				</button>
 			</span>
 		{/each}

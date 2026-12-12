@@ -53,10 +53,10 @@
 	import { useSettingsStore } from "$lib/stores/settings";
 	import StopGeneratingBtn from "$lib/components/StopGeneratingBtn.svelte";
 	import IconArrowUp from "~icons/lucide/arrow-up";
-	import IconChevronDown from "~icons/carbon/chevron-down";
-	import IconCheck from "~icons/carbon/checkmark";
-	import { composerPillClass, PILL_PRESSED, PILL_REST } from "$lib/components/composerPill";
-	import IconWarning from "~icons/carbon/warning-filled";
+	import LucideChevronDown from "~icons/lucide/chevron-down";
+	import LucideCheck from "~icons/lucide/check";
+	import { composerPillClass } from "$lib/components/composerPill";
+	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import { isVirtualKeyboard } from "$lib/utils/isVirtualKeyboard";
 	import {
 		setAgentMode,
@@ -928,10 +928,8 @@
 	// rather than wraps.
 	const segmentClass = (selected: boolean) =>
 		[
-			"flex h-full flex-none items-center gap-1 rounded-full border border-transparent px-2.5 text-xs font-medium transition-colors disabled:cursor-default max-sm:h-8 max-sm:px-2",
-			selected
-				? PILL_PRESSED
-				: "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200",
+			"flex h-full flex-none items-center gap-1 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-hidden disabled:cursor-default max-sm:px-2",
+			selected ? "bg-surface text-ink shadow-sm dark:bg-raised" : "text-ink-muted hover:text-ink",
 		].join(" ");
 	const chevronClass = "size-3 opacity-70";
 	/** The models-failure reason, shown on demand under its button. Capped so a
@@ -943,12 +941,11 @@
 			? `${modelsFailure.slice(0, MODELS_REASON_MAX - 1)}…`
 			: modelsFailure
 	);
-	const menuContentClass =
-		"z-50 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100";
+	const menuContentClass = "z-50 rounded-lg border border-line bg-raised p-1 text-ink shadow-md";
 	const menuItemClass =
-		"flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10";
+		"flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-ink-muted select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:data-highlighted:bg-white/10";
 	const menuNoteClass =
-		"flex h-9 items-center rounded-md px-2 text-sm text-gray-500 select-none sm:h-8 dark:text-gray-400";
+		"flex h-9 items-center rounded-md px-2 text-sm text-ink-faint select-none sm:h-8";
 </script>
 
 <!-- Window-level drag wiring, exactly as `ChatWindow`'s: the enter/leave
@@ -974,7 +971,7 @@
 		void submit();
 	}}
 	class={{
-		"relative flex w-full max-w-4xl flex-1 flex-col rounded-xl border bg-surface shadow-sm focus-within:border-accent/40 dark:border-gray-700": true,
+		"relative flex w-full max-w-4xl flex-1 flex-col rounded-card border border-line bg-surface shadow-sm transition-shadow focus-within:border-line-strong focus-within:shadow-md dark:bg-raised": true,
 		"max-sm:mb-4": focused && isVirtualKeyboard(),
 	}}
 	style:--composer-actions-width={narrowViewport.current ? "44px" : "120px"}
@@ -1019,7 +1016,7 @@
 				label={m["code.composer.drop_label"]()}
 			/>
 		{:else}
-			<div class="flex w-full flex-1 rounded-xl border-none bg-transparent">
+			<div class="flex w-full flex-1 rounded-card border-none bg-transparent">
 				<ChatInput
 					placeholder={m["code.composer.placeholder"]()}
 					bind:value={draft}
@@ -1052,7 +1049,7 @@
 									title={m["code.composer.mode_title"]()}
 								>
 									<span class="max-sm:max-w-20 max-sm:truncate">{modeLabel}</span>
-									<IconChevronDown class={chevronClass} />
+									<LucideChevronDown class={chevronClass} />
 								</DropdownMenu.Trigger>
 								<DropdownMenu.Portal>
 									<DropdownMenu.Content
@@ -1082,7 +1079,7 @@
 													class={menuItemClass}
 													onSelect={() => void applyMode(mode.id)}
 												>
-													<IconCheck
+													<LucideCheck
 														class="size-3.5 shrink-0 {mode.id === (agent?.modeId ?? null)
 															? 'opacity-100'
 															: 'opacity-0'}"
@@ -1112,7 +1109,7 @@
 								title={isSubagent
 									? m["code.composer.permission_subagent"]()
 									: m["code.composer.permission_title"]()}
-								class="flex h-7 flex-none items-center rounded-full border p-0.5 max-sm:h-8 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 {PILL_REST}"
+								class="flex h-7 flex-none items-center rounded-lg bg-hover p-0.5 max-sm:h-8"
 							>
 								{#each PERMISSION_SEGMENTS as segment (segment.mode)}
 									<button
@@ -1154,7 +1151,7 @@
 										<IconShield class="size-3.5" />
 										{#if permissionExceptions > 0}
 											<span
-												class="absolute -top-1.5 -right-1.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-gray-200 px-0.5 text-[9px] font-semibold text-gray-700 sm:hidden dark:bg-gray-600 dark:text-gray-200"
+												class="absolute -top-1.5 -right-1.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-sunken px-0.5 text-xs font-semibold text-ink-muted sm:hidden"
 												>{permissionExceptions}</span
 											>
 										{/if}
@@ -1169,24 +1166,20 @@
 						{/if}
 
 						{#if applyFailure}
-							<span
-								class="flex min-w-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
-							>
-								<IconWarning class="size-3 shrink-0" />
+							<span class="flex min-w-0 items-center gap-1 text-xs text-warn">
+								<LucideTriangleAlert class="size-3 shrink-0" />
 								<span class="min-w-0 truncate" title={applyFailure}>{applyFailure}</span>
 							</span>
 						{/if}
 
 						{#if offline}
-							<span
-								class="flex min-w-0 items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
-							>
-								<IconWarning class="size-3 shrink-0" />
+							<span class="flex min-w-0 items-center gap-1 text-xs text-ink-faint">
+								<LucideTriangleAlert class="size-3 shrink-0" />
 								<span class="min-w-0 truncate">{m["code.composer.offline"]()}</span>
 							</span>
 						{:else if enrollmentExpired}
-							<span class="flex min-w-0 items-center gap-1 text-xs text-red-600 dark:text-red-400">
-								<IconWarning class="size-3 shrink-0" />
+							<span class="flex min-w-0 items-center gap-1 text-xs text-danger">
+								<LucideTriangleAlert class="size-3 shrink-0" />
 								<span class="min-w-0 truncate">
 									{m["code.composer.enrollment_expired"]()}
 								</span>
@@ -1262,7 +1255,7 @@
      Outside ChatInput's scrollable toolbar row, so on mobile nothing
      masks any of it. -->
 <div
-	class="relative mt-1.5 flex h-5 items-center gap-1.5 self-stretch px-0.5 text-xs whitespace-nowrap text-gray-400/90 max-md:mb-2"
+	class="relative mt-1.5 flex h-5 items-center gap-1.5 self-stretch px-0.5 text-xs whitespace-nowrap text-ink-faint max-md:mb-2"
 >
 	<!-- The model/effort pill: the chat composer's own `ModelEffortPicker`,
 	     rendered exactly as chat renders it below its composer — the
@@ -1275,7 +1268,7 @@
 		     text is a button that opens the reason beside it; the title stays. -->
 		<button
 			type="button"
-			class="cursor-pointer text-xs whitespace-nowrap text-gray-400/90 opacity-60 hover:opacity-100"
+			class="cursor-pointer text-xs whitespace-nowrap text-ink-faint opacity-60 hover:opacity-100"
 			title={modelsFailure}
 			aria-expanded={modelsReasonOpen}
 			onclick={() => (modelsReasonOpen = !modelsReasonOpen)}
@@ -1285,20 +1278,20 @@
 		{#if modelsReasonOpen}
 			<div
 				role="note"
-				class="absolute top-full left-0 z-50 mt-1 flex max-w-[min(24rem,calc(100vw-2rem))] flex-col items-start gap-1.5 rounded-xl border border-gray-200 bg-white/95 p-2.5 text-xs whitespace-normal text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+				class="absolute top-full left-0 z-50 mt-1 flex max-w-[min(24rem,calc(100vw-2rem))] flex-col items-start gap-1.5 rounded-lg border border-line bg-raised p-2.5 text-xs whitespace-normal text-ink shadow-md"
 			>
 				<p class="w-full min-w-0 break-words select-text">{modelsFailureText}</p>
 				<CopyToClipBoardBtn
 					value={modelsFailureText ?? ""}
 					showTooltip={false}
-					classNames="cursor-pointer rounded-md px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+					classNames="cursor-pointer rounded-md px-1.5 py-0.5 text-ink-faint hover:bg-hover"
 				>
 					{m["code.composer.models_failed_copy"]()}
 				</CopyToClipBoardBtn>
 			</div>
 		{/if}
 	{:else if models !== null && !models.length}
-		<span class="text-xs whitespace-nowrap text-gray-400/90 opacity-60">
+		<span class="text-xs whitespace-nowrap text-ink-faint opacity-60">
 			{m["code.composer.no_models"]()}
 		</span>
 	{:else}
@@ -1401,7 +1394,7 @@
 		type="button"
 		class="{pinned
 			? 'absolute right-12 bottom-2 size-8'
-			: 'size-7'} btn self-end rounded-full border bg-white/50 text-gray-500 transition-none hover:bg-gray-50 hover:text-gray-700 dark:border-transparent dark:bg-gray-600/50 dark:text-gray-300 dark:hover:bg-gray-500 dark:hover:text-white"
+			: 'size-8'} btn self-end rounded-full text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-focus"
 		onclick={() => (isRecording = true)}
 		aria-label={m["chat.window.record"]()}
 	>
@@ -1430,19 +1423,17 @@
 				showText
 				classNames="{pinned
 					? 'h-8 min-w-8'
-					: 'h-7 min-w-7'} self-end rounded-full border md:px-2.5 bg-white text-black shadow-sm transition-none dark:border-transparent dark:bg-gray-600 dark:text-white"
+					: 'h-8 min-w-8'} self-end rounded-full border border-line bg-surface transition-colors hover:bg-hover md:px-2.5"
 			/>
 		{/if}
 		{#if !running || steerSupported}
 			<span class="flex items-end">
 				<button
-					class="{pinned
-						? 'size-8'
-						: 'size-7'} btn self-end border bg-white text-black shadow transition-none enabled:hover:bg-white enabled:hover:shadow-inner dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:enabled:bg-black {running
+					class="btn size-8 self-end transition-colors focus-visible:shadow-focus {running
 						? 'rounded-l-full rounded-r-none'
 						: 'rounded-full'} {!draft
-						? ''
-						: 'bg-accent-solid! text-white! focus:ring-offset-2 focus:ring-offset-surface enabled:hover:bg-accent-solid-hover!'}"
+						? 'bg-sunken text-ink-faint'
+						: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
 					disabled={!draft.trim() || busy || enrollmentExpired || offline}
 					type="submit"
 					aria-label={m["code.composer.send"]()}
@@ -1454,15 +1445,13 @@
 				{#if running}
 					<DropdownMenu.Root>
 						<DropdownMenu.Trigger
-							class="btn {pinned
-								? 'h-8'
-								: 'h-7'} w-5 flex-none self-end rounded-l-none rounded-r-full border border-l-0 bg-white px-0 text-black shadow transition-none enabled:hover:bg-white enabled:hover:shadow-inner dark:border-transparent dark:bg-gray-600 dark:text-white dark:hover:enabled:bg-black {!draft
-								? ''
-								: 'bg-accent-solid! text-white! focus:ring-offset-2 focus:ring-offset-surface enabled:hover:bg-accent-solid-hover!'}"
+							class="btn h-8 w-5 flex-none self-end rounded-l-none rounded-r-full px-0 transition-colors focus-visible:shadow-focus {!draft
+								? 'bg-sunken text-ink-faint'
+								: 'bg-accent-solid text-white enabled:hover:bg-accent-solid-hover'}"
 							disabled={!draft.trim() || busy || enrollmentExpired || offline}
 							aria-label={m["code.composer.more_send"]()}
 						>
-							<IconChevronDown class="size-3" />
+							<LucideChevronDown class="size-3" />
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Portal>
 							<DropdownMenu.Content

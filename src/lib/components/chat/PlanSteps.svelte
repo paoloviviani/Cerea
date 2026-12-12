@@ -6,10 +6,10 @@
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
 	import type { PlanStep, PlanStepStatus } from "$lib/types/Plan";
-	import CarbonCheckmark from "~icons/carbon/checkmark";
-	import CarbonInProgress from "~icons/carbon/in-progress";
-	import CarbonRadioButton from "~icons/carbon/radio-button";
-	import CarbonSubtract from "~icons/carbon/subtract";
+	import LucideCheck from "~icons/lucide/check";
+	import LucideLoader from "~icons/lucide/loader";
+	import LucideCircle from "~icons/lucide/circle";
+	import LucideMinus from "~icons/lucide/minus";
 
 	interface Props {
 		steps: PlanStep[];
@@ -18,10 +18,10 @@
 	let { steps }: Props = $props();
 
 	const stepTextClasses: Record<PlanStepStatus, string> = {
-		pending: "text-gray-600 dark:text-gray-300",
-		in_progress: "font-medium text-gray-700 dark:text-gray-200",
-		completed: "text-gray-400 dark:text-gray-500",
-		skipped: "text-gray-400 line-through dark:text-gray-500",
+		pending: "text-ink-muted",
+		in_progress: "font-medium text-ink-muted",
+		completed: "text-ink-faint",
+		skipped: "text-ink-faint line-through",
 	};
 </script>
 
@@ -33,19 +33,19 @@
 		>
 			<span class="mt-1 shrink-0" aria-hidden="true">
 				{#if step.status === "completed"}
-					<CarbonCheckmark class="size-3.5 text-green-600 dark:text-green-500" />
+					<LucideCheck class="size-3.5 text-ok" />
 				{:else if step.status === "in_progress"}
-					<CarbonInProgress class="size-3.5 text-accent" />
+					<LucideLoader class="size-3.5 text-accent" />
 				{:else if step.status === "skipped"}
-					<CarbonSubtract class="size-3.5 text-gray-300 dark:text-gray-600" />
+					<LucideMinus class="size-3.5 text-ink-faint" />
 				{:else}
-					<CarbonRadioButton class="size-3.5 text-gray-300 dark:text-gray-600" />
+					<LucideCircle class="size-3.5 text-ink-faint" />
 				{/if}
 			</span>
 			<span class="min-w-0 break-words">{step.step}</span>
 			{#if step.priority === "high"}
 				<span
-					class="mt-0.5 shrink-0 rounded-sm bg-red-100 px-1 text-xxs font-medium text-red-700 uppercase dark:bg-red-900/40 dark:text-red-300"
+					class="mt-0.5 shrink-0 rounded-sm bg-danger-subtle px-1 text-xs font-medium text-danger uppercase"
 					data-testid="priority-high">{m["chat.plan.priority_high"]()}</span
 				>
 			{/if}

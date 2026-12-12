@@ -59,7 +59,7 @@
 		/>
 		<nav
 			aria-label={m["tools.sections_label"]()}
-			class="mt-2 hidden flex-wrap gap-0.5 border-b border-gray-200 sm:gap-1 md:flex dark:border-gray-700"
+			class="mt-2 hidden flex-wrap gap-0.5 border-b border-line sm:gap-1 md:flex"
 			data-testid="tools-tabs"
 		>
 			{#each sections as key (key)}
@@ -69,8 +69,8 @@
 					href="{base}/tools/{key}"
 					aria-current={active ? "page" : undefined}
 					class="flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 text-sm font-medium transition-colors {active
-						? 'border-blue-600 text-blue-700 dark:text-blue-400'
-						: 'border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
+						? 'border-accent text-accent'
+						: 'border-transparent text-ink-muted hover:text-ink'}"
 				>
 					<Icon class="size-4" />
 					{META[key].label()}

@@ -22,7 +22,7 @@
 	import { readLastAgentTarget, writeLastAgentTarget } from "$lib/utils/lastAgentTarget";
 	import type { CodeWorkspace } from "$lib/types/CodeAgent";
 	import * as s from "$lib/components/overlay/styles";
-	import IconFolder from "~icons/carbon/folder";
+	import LucideFolder from "~icons/lucide/folder";
 
 	interface Props {
 		onclose: () => void;
@@ -108,7 +108,7 @@
 		<div class="p-6">
 			<div class="mb-6 flex items-center gap-3">
 				<div class={s.STRIP_TILE}>
-					<IconFolder class="size-5 text-blue-600" />
+					<LucideFolder class="size-5 text-accent" />
 				</div>
 				<div>
 					<h2 id="new-agent-title" class={s.TITLE}>{m["code.new_session.title"]()}</h2>
@@ -153,7 +153,7 @@
 			{/if}
 			<button
 				type="button"
-				class="mt-2 text-xs text-blue-600 hover:underline dark:text-blue-400"
+				class="mt-2 text-xs text-accent hover:underline"
 				disabled={device?.online === false}
 				onclick={() => (step = "folder")}
 			>

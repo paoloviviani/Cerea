@@ -145,21 +145,21 @@ describe("CodeNavTree collapse", () => {
 		await expect.element(screen.getByText("Agent a1")).toBeVisible();
 		const link = () => screen.getByRole("link", { name: "Box d1" }).element();
 		// Expanded with an agent open: the agent carries the tint, not the device.
-		expect(link().className).not.toContain("bg-gray-100 font-semibold");
+		expect(link().className).not.toContain("bg-sunken font-semibold");
 
 		await screen.getByRole("button", { name: "Collapse alpha" }).click();
 		const wsRow = screen.getByText("alpha").element().closest("a.flex");
 		// Holds the selection, is not the selection: a lighter wash, not the
 		// selected row's tint.
 		expect(wsRow?.className).not.toContain("font-semibold");
-		expect(wsRow?.className).toContain("bg-gray-50");
+		expect(wsRow?.className).toContain("bg-sunken");
 		expect(wsRow?.hasAttribute("data-holds-selection")).toBe(true);
 
 		await screen.getByRole("button", { name: "Collapse Box d1" }).click();
 		// A machine row is always bold — the fold shows in the lighter wash
 		// and the marker, not a lighter weight.
-		expect(link().className).toContain("font-semibold");
-		expect(link().className).toContain("bg-gray-50");
+		expect(link().className).toContain("font-medium");
+		expect(link().className).toContain("bg-sunken");
 		expect(link().hasAttribute("data-holds-selection")).toBe(true);
 	});
 
@@ -168,7 +168,7 @@ describe("CodeNavTree collapse", () => {
 		const screen = mount();
 		await expect.element(screen.getByText("alpha")).toBeVisible();
 		const wsRow = screen.getByText("alpha").element().closest("a.flex");
-		expect(wsRow?.className).toContain("bg-gray-100 font-semibold");
+		expect(wsRow?.className).toContain("bg-selected font-medium");
 		expect(wsRow?.hasAttribute("data-holds-selection")).toBe(false);
 	});
 });
@@ -329,7 +329,7 @@ describe("CodeNavTree nesting", () => {
 		const froms = [...screen.baseElement.querySelectorAll('[data-testid="spawned-from"]')];
 		expect(froms.map(text)).toEqual(["spawned by Old planner (gone)"]);
 		expect(froms[0]?.tagName).toBe("P");
-		expect(froms[0]?.className).toContain("text-gray-400");
+		expect(froms[0]?.className).toContain("text-ink-faint");
 		expect(screen.baseElement.querySelectorAll('[data-testid="session-children"]')).toHaveLength(0);
 		reset();
 	});
@@ -410,9 +410,9 @@ describe("CodeNavTree machine rows", () => {
 		await expect.element(screen.getByText("Box d1")).toBeVisible();
 		const dots = [...screen.baseElement.querySelectorAll('[data-testid="device-status"]')];
 		expect(dots.map((d) => d.getAttribute("data-status"))).toEqual(["online", "offline"]);
-		expect(dots[0]?.className).toContain("bg-green-500");
+		expect(dots[0]?.className).toContain("bg-ok");
 		expect(dots[1]?.className).toContain("border");
-		expect(dots[1]?.className).not.toContain("bg-green");
+		expect(dots[1]?.className).not.toContain("bg-ok");
 		expect(dots.map((d) => d.getAttribute("aria-label"))).toEqual(["Connected", "Not connected"]);
 		expect(screen.getByText("online", { exact: true }).elements()).toHaveLength(0);
 		expect(screen.getByText("offline", { exact: true }).elements()).toHaveLength(1);
@@ -470,8 +470,8 @@ describe("CodeNavTree machine rows", () => {
 			"Profiles",
 			"Remove",
 		]);
-		expect(items[2]?.className).toContain("text-red-600");
-		expect(items[0]?.className).not.toContain("text-red-600");
+		expect(items[2]?.className).toContain("text-danger");
+		expect(items[0]?.className).not.toContain("text-danger");
 
 		// Still confirms before anything is removed.
 		await screen.getByRole("menuitem", { name: "Remove" }).click();
@@ -495,15 +495,15 @@ describe("CodeNavTree machine rows", () => {
 			.toHaveAttribute("data-disabled");
 	});
 
-	it("draws each machine's header in a full-width band; its workspaces stay outside it", async () => {
+	it("groups each machine's header as a heading, without a band; its workspaces stay outside it", async () => {
 		go("");
 		const screen = mount([device("d1"), device("d2", { status: "pending" })]);
 		await expect.element(screen.getByText("Box d1")).toBeVisible();
 		const bands = [...screen.baseElement.querySelectorAll('[data-testid="device-band"]')];
 		expect(bands).toHaveLength(2);
 		for (const band of bands) {
-			expect(band.className).toContain("-mx-2");
-			expect(band.className).toContain("bg-band");
+			expect(band.className).not.toContain("bg-band");
+			expect(band.className).not.toContain("-mx-2");
 			expect(band.querySelector('[data-testid="device-row"]')).not.toBeNull();
 		}
 		await expect.element(screen.getByText("alpha")).toBeVisible();
@@ -529,7 +529,7 @@ describe("CodeNavTree machine rows", () => {
 		expect(band?.contains(labels[0] as Node)).toBe(true);
 		expect(labels[0]?.textContent).toContain("service");
 		expect(labels[0]?.textContent).toContain("Runs as a service");
-		expect(labels[1]?.className).toContain("amber");
+		expect(labels[1]?.className).toContain("warn");
 		// the disclosure is gone
 		expect(screen.baseElement.querySelector("details")).toBeNull();
 		await expect.element(screen.getByText("galopin service uninstall")).not.toBeInTheDocument();
@@ -624,7 +624,7 @@ describe("CodeNavTree session state", () => {
 		expect(state("a1")?.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
 		expect(state("a1")?.textContent?.trim()).toBe("Running");
 		expect(state("a2")?.getAttribute("data-state")).toBe("needs-you");
-		expect(state("a2")?.className).toContain("text-amber");
+		expect(state("a2")?.className).toContain("text-warn");
 		expect(state("a2")?.textContent?.trim()).toBe("Needs you");
 		expect(state("a2")?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
 		expect(state("a3")?.getAttribute("data-state")).toBe("error");

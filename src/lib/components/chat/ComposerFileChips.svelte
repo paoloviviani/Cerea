@@ -19,7 +19,7 @@
 	import file2base64 from "$lib/utils/file2base64";
 	import { isAudioAttachmentMime } from "$lib/constants/mime";
 	import UploadedFile from "./UploadedFile.svelte";
-	import IconClose from "~icons/carbon/close";
+	import LucideX from "~icons/lucide/x";
 
 	interface Props {
 		files: File[];
@@ -68,15 +68,15 @@
 						<img
 							src={`data:${src.mime};base64,${src.value}`}
 							alt={src.name}
-							class="size-14 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+							class="size-14 rounded-lg border border-line object-cover"
 						/>
 						<button
 							type="button"
 							aria-label={m["chat.composer_chips.remove"]({ name: src.name })}
-							class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm hover:text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-white"
+							class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border border-line bg-surface text-ink-muted shadow-sm hover:text-ink"
 							onclick={() => drop(index)}
 						>
-							<IconClose class="size-3" />
+							<LucideX class="size-3" />
 						</button>
 					</div>
 				{:else}

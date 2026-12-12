@@ -3,8 +3,8 @@
 	import { onDestroy, onMount } from "svelte";
 	import { dataUrlBytes, openPdf, type PdfDocument } from "$lib/utils/pdfRender";
 	import { triggerBrowserDownload } from "$lib/utils/fileBytes";
-	import CarbonDownload from "~icons/carbon/download";
-	import CarbonLaunch from "~icons/carbon/launch";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideExternalLink from "~icons/lucide/external-link";
 
 	/**
 	 * A PDF drawn in the page with pdf.js, the same on a desktop and a phone:
@@ -63,7 +63,7 @@
 			canvas.height = Math.floor(viewport.height);
 			canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
 			canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
-			canvas.className = "mx-auto mb-3 max-w-full bg-white shadow-sm";
+			canvas.className = "mx-auto mb-3 max-w-full bg-surface shadow-sm";
 			canvas.setAttribute("role", "img");
 			canvas.setAttribute(
 				"aria-label",
@@ -150,9 +150,9 @@
 	}
 </script>
 
-<div class="flex h-full min-h-0 flex-col bg-gray-50 dark:bg-gray-900" data-testid="pdf-viewer">
+<div class="flex h-full min-h-0 flex-col bg-sunken" data-testid="pdf-viewer">
 	<div
-		class="flex flex-none items-center gap-2 border-b border-gray-200/70 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700/70 dark:text-gray-400"
+		class="flex flex-none items-center gap-2 border-b border-line px-3 py-1.5 text-xs text-ink-faint"
 	>
 		<span class="min-w-0 flex-1 truncate">
 			{#if status === "loading"}{m["chat.pdf.loading"]()}{:else if status === "ready"}{pageCount >
@@ -162,31 +162,31 @@
 		</span>
 		<button
 			type="button"
-			class="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-gray-500/10"
+			class="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover"
 			onclick={openInNewTab}
 			aria-label={m["chat.pdf.open_label"]({ title })}
 			title={m["chat.pdf.open_title"]()}
 		>
-			<CarbonLaunch class="size-3.5" />
+			<LucideExternalLink class="size-3.5" />
 			<span>{m["chat.pdf.new_tab"]()}</span>
 		</button>
 		{#if showDownload}
 			<button
 				type="button"
-				class="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-gray-500/10"
+				class="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover"
 				onclick={download}
 				aria-label={m["chat.pdf.download_label"]({ title })}
 				title={m["chat.pdf.download_as"]()}
 				data-testid="pdf-download"
 			>
-				<CarbonDownload class="size-3.5" />
+				<LucideDownload class="size-3.5" />
 				<span>{m["chat.pdf.download"]()}</span>
 			</button>
 		{/if}
 	</div>
 	{#if status === "error"}
 		<div class="flex flex-1 items-center justify-center px-6 py-8">
-			<p class="max-w-sm text-center text-sm text-amber-600 dark:text-amber-400">{failure}</p>
+			<p class="max-w-sm text-center text-sm text-warn">{failure}</p>
 		</div>
 	{:else}
 		<div bind:this={host} class="scrollbar-custom min-h-0 flex-1 overflow-y-auto p-3"></div>

@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconCloud from "~icons/carbon/cloud";
+	import LucideCloud from "~icons/lucide/cloud";
 	import { cloud, startCloud, stopCloud } from "$lib/stores/cloudEnvironments.svelte";
 	import type { EnvironmentView } from "$lib/types/CloudEnvironment";
 	import { cloudStep } from "$lib/utils/cloudEnvironmentSteps";
@@ -35,7 +35,7 @@
 	aria-label={m["code.cloud.card_label"]({ name })}
 >
 	<p class="flex items-center gap-1.5 text-sm font-semibold text-ink">
-		<IconCloud class="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+		<LucideCloud class="size-4 shrink-0 text-ink-faint" />
 		<span class="min-w-0 flex-1 truncate">{name}</span>
 	</p>
 	<div class="mt-1.5">
@@ -61,7 +61,7 @@
 			</button>
 			<button
 				type="button"
-				class="{BTN} text-red-600 dark:text-red-400"
+				class="{BTN} text-danger"
 				disabled={!!busy}
 				onclick={() => (panel = "delete")}
 			>
@@ -82,7 +82,7 @@
 			</button>
 			<button
 				type="button"
-				class="{BTN} text-red-600 dark:text-red-400"
+				class="{BTN} text-danger"
 				disabled={!!busy || env.creating}
 				title={env.creating ? m["code.cloud.busy_reason"]() : undefined}
 				onclick={() => (panel = "delete")}

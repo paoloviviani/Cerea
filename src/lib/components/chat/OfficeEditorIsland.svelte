@@ -428,7 +428,7 @@
 
 {#snippet layoutChoice()}
 	<div
-		class="ml-auto flex items-center rounded-lg border border-gray-300 p-0.5 dark:border-gray-600"
+		class="ml-auto flex items-center rounded-lg border border-line p-0.5"
 		role="group"
 		aria-label={m["chat.file_view.editor_layout"]()}
 	>
@@ -436,8 +436,8 @@
 			<button
 				type="button"
 				class="btn rounded-md px-2 py-0.5 {prefs.layout === option
-					? 'bg-gray-200 font-semibold dark:bg-gray-700'
-					: 'text-gray-600 dark:text-gray-300'}"
+					? 'bg-sunken font-semibold'
+					: 'text-ink-muted'}"
 				aria-pressed={prefs.layout === option}
 				onclick={() => setLayout(option)}
 				data-testid="office-editor-layout-{option}"
@@ -456,7 +456,7 @@
 >
 	{#if editable && !onPhone}
 		<div
-			class="flex flex-none items-center gap-2 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-700"
+			class="flex flex-none items-center gap-2 border-b border-line px-3 py-1.5 text-xs"
 			data-testid="office-editor-bar"
 		>
 			{#if textView}
@@ -465,7 +465,7 @@
 			{:else if editing}
 				<button
 					type="button"
-					class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+					class="btn rounded-lg border border-line bg-surface px-2.5 py-1 font-medium text-ink hover:bg-hover"
 					onclick={startReading}
 					data-testid="office-editor-read"
 				>
@@ -475,7 +475,7 @@
 					<input
 						type="text"
 						maxlength="120"
-						class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-1 dark:border-gray-600 dark:bg-gray-800"
+						class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1"
 						placeholder={m["chat.file_view.editor_version_name"]()}
 						bind:value={versionName}
 						onkeydown={(event) => {
@@ -486,7 +486,7 @@
 					/>
 					<button
 						type="button"
-						class="btn rounded-lg border border-blue-600 bg-blue-600 px-2.5 py-1 font-semibold text-white"
+						class="btn rounded-lg border border-accent bg-accent-solid px-2.5 py-1 font-semibold text-white"
 						onclick={() => void saveVersion()}
 						data-testid="office-editor-version-confirm"
 					>
@@ -498,21 +498,21 @@
 				{:else}
 					<button
 						type="button"
-						class="btn rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+						class="btn rounded-lg border border-line bg-surface px-2.5 py-1 font-medium text-ink hover:bg-hover"
 						onclick={() => (naming = true)}
 						data-testid="office-editor-save-version"
 					>
 						{m["chat.file_view.editor_save_version"]()}
 					</button>
 					{#if versionNote}
-						<span role="status" class="text-gray-600 dark:text-gray-300">{versionNote}</span>
+						<span role="status" class="text-ink-muted">{versionNote}</span>
 					{/if}
 				{/if}
 				{@render layoutChoice()}
 			{:else}
 				<button
 					type="button"
-					class="btn rounded-lg border border-blue-600 bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+					class="btn rounded-lg border border-accent bg-accent-solid px-3 py-1 font-semibold text-white hover:bg-accent-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
 					onclick={startEditing}
 					disabled={assistantWorking}
 					data-testid="office-editor-edit"
@@ -525,18 +525,18 @@
 	{/if}
 	{#if assistantWorking}
 		<div
-			class="flex flex-none items-center gap-2 border-b border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200"
+			class="flex flex-none items-center gap-2 border-b border-accent bg-accent-subtle px-3 py-1.5 text-xs text-accent"
 			role="status"
 			data-testid="office-editor-assistant-working"
 		>
-			<span class="size-2 flex-none animate-pulse rounded-full bg-blue-600" aria-hidden="true"
+			<span class="size-2 flex-none animate-pulse rounded-full bg-accent-solid" aria-hidden="true"
 			></span>
 			{m["chat.file_view.editor_assistant_working"]()}
 		</div>
 	{/if}
 	{#if typingKept}
 		<div
-			class="flex flex-none items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+			class="flex flex-none items-center justify-between gap-2 border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
 			role="status"
 			data-testid="office-editor-typing-kept"
 		>
@@ -548,7 +548,7 @@
 	{/if}
 	{#if changedMeanwhile}
 		<div
-			class="flex-none border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
 			role="status"
 			data-testid="office-editor-changed"
 		>
@@ -556,7 +556,7 @@
 		</div>
 	{:else if keptBoth && phase === "ready"}
 		<div
-			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
 			role="status"
 			data-testid="office-editor-kept-both"
 		>
@@ -564,7 +564,7 @@
 		</div>
 	{:else if signedOut}
 		<div
-			class="flex-none border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+			class="flex-none border-b border-warn/30 bg-warn-subtle px-3 py-1.5 text-xs text-warn"
 			role="status"
 			data-testid="office-editor-signed-out"
 		>
@@ -572,7 +572,7 @@
 		</div>
 	{:else if !editable && phase === "ready"}
 		<div
-			class="flex-none border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+			class="flex-none border-b border-line bg-sunken px-3 py-1.5 text-xs text-ink-muted"
 			role="status"
 			data-testid="office-editor-read-only"
 		>
@@ -581,7 +581,7 @@
 	{/if}
 	<div class="relative min-h-0 flex-1">
 		{#if phase === "loading"}
-			<div class="absolute inset-0 z-10 flex flex-col gap-3 bg-white p-6 dark:bg-gray-900">
+			<div class="absolute inset-0 z-10 flex flex-col gap-3 bg-surface p-6">
 				<Skeleton variant="block" height="2rem" />
 				<Skeleton variant="line" width="60%" />
 				<Skeleton variant="line" />

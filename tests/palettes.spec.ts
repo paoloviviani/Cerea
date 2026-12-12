@@ -198,19 +198,23 @@ test.describe("Appearance", () => {
 		await expect(page.locator("html")).toHaveAttribute("data-accent", "violet");
 	});
 
-	test("Sidebar and Background: instant, saved, in the server-rendered <html>, and gone on the defaults", async ({
+	test("Sidebar and Background: instant, saved, in the server-rendered <html>, and gone on the defaults (Contrast is the default)", async ({
 		page,
 	}) => {
 		await page.goto(SETTINGS);
 		const html = page.locator("html");
 		await expect(html).not.toHaveAttribute("data-sidebar", /.*/);
 		await expect(html).not.toHaveAttribute("data-background", /.*/);
-		await expect(page.getByRole("radio", { name: "Flat" })).toHaveAttribute("aria-checked", "true");
+		// Contrast is the default now, so it is Flat that is written into <html>.
+		await expect(page.getByRole("radio", { name: "Contrast" })).toHaveAttribute(
+			"aria-checked",
+			"true"
+		);
 		await expect(page.getByRole("radio", { name: "None" })).toHaveAttribute("aria-checked", "true");
 
 		let save = saved(page);
-		await page.getByRole("radio", { name: "Contrast" }).click();
-		await expect(html).toHaveAttribute("data-sidebar", "contrast");
+		await page.getByRole("radio", { name: "Flat" }).click();
+		await expect(html).toHaveAttribute("data-sidebar", "flat");
 		await save;
 		save = saved(page);
 		await page.getByRole("radio", { name: "Glow" }).click();
@@ -219,28 +223,27 @@ test.describe("Appearance", () => {
 
 		// The document the server sends, before any script runs: no flash.
 		const served = await (await page.request.get(SETTINGS)).text();
-		expect(served).toMatch(/<html[^>]*data-sidebar="contrast"/);
+		expect(served).toMatch(/<html[^>]*data-sidebar="flat"/);
 		expect(served).toMatch(/<html[^>]*data-background="glow"/);
 		await page.reload();
-		await expect(html).toHaveAttribute("data-sidebar", "contrast");
+		await expect(html).toHaveAttribute("data-sidebar", "flat");
 		await expect(html).toHaveAttribute("data-background", "glow");
-		await expect(page.getByRole("radio", { name: "Contrast" })).toHaveAttribute(
-			"aria-checked",
-			"true"
-		);
+		await expect(page.getByRole("radio", { name: "Flat" })).toHaveAttribute("aria-checked", "true");
 
-		// The pattern paints the body; the sidebar is a solid surface.
+		// Back to the default sidebar: the attribute goes, the pattern stays and paints the body,
+		// and the sidebar is the Contrast surface, solid.
+		save = saved(page);
+		await page.getByRole("radio", { name: "Contrast" }).click();
+		await save;
+		await expect(html).not.toHaveAttribute("data-sidebar", /.*/);
 		await page.goto(`${E2E_APP_BASE}/`);
 		await expect(page.locator("body")).not.toHaveCSS("background-image", "none");
 		await expect(page.locator("nav.app-sidebar:visible")).toHaveCSS(
 			"background-color",
-			"rgb(235, 233, 230)"
+			"rgb(241, 240, 237)"
 		);
 
 		await page.goto(SETTINGS);
-		save = saved(page);
-		await page.getByRole("radio", { name: "Flat" }).click();
-		await save;
 		save = saved(page);
 		await page.getByRole("radio", { name: "None" }).click();
 		await save;

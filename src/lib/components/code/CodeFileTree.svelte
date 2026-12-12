@@ -8,13 +8,13 @@
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/i18n/format";
 	import Self from "./CodeFileTree.svelte";
-	import IconFolder from "~icons/carbon/folder";
-	import IconFolderOpen from "~icons/carbon/folder-open";
-	import IconDocument from "~icons/carbon/document";
-	import IconLink from "~icons/carbon/link";
-	import IconLocked from "~icons/carbon/locked";
-	import IconDownload from "~icons/carbon/download";
-	import IconZip from "~icons/carbon/zip";
+	import LucideFolder from "~icons/lucide/folder";
+	import LucideFolderOpen from "~icons/lucide/folder-open";
+	import LucideFileText from "~icons/lucide/file-text";
+	import LucideLink from "~icons/lucide/link";
+	import LucideLock from "~icons/lucide/lock";
+	import LucideDownload from "~icons/lucide/download";
+	import LucideFileArchive from "~icons/lucide/file-archive";
 	import { listWorkspaceFiles, workspaceFileDownloadUrl, workspaceFileZipUrl } from "$lib/codeApi";
 	import type { FileEntry } from "$lib/types/machineProtocol";
 	import type { GitBadge } from "$lib/utils/codeFiles";
@@ -87,12 +87,12 @@
 	});
 
 	const badgeClass: Record<GitBadge, string> = {
-		M: "text-amber-600 dark:text-amber-400",
-		A: "text-green-600 dark:text-green-400",
-		D: "text-red-600 dark:text-red-400",
-		R: "text-blue-600 dark:text-blue-400",
-		U: "text-red-700 dark:text-red-300",
-		"?": "text-green-700 dark:text-green-500",
+		M: "text-warn",
+		A: "text-ok",
+		D: "text-danger",
+		R: "text-accent",
+		U: "text-danger",
+		"?": "text-ok",
 	};
 
 	function toggle(entry: FileEntry) {
@@ -102,11 +102,11 @@
 </script>
 
 {#if failure}
-	<p class="py-1 text-xs text-red-600 dark:text-red-400" style="padding-left: {depth * 12 + 8}px">
+	<p class="py-1 text-xs text-danger" style="padding-left: {depth * 12 + 8}px">
 		{failure}
 	</p>
 {:else if entries === null}
-	<p class="py-1 text-xs text-gray-400" style="padding-left: {depth * 12 + 8}px">
+	<p class="py-1 text-xs text-ink-faint" style="padding-left: {depth * 12 + 8}px">
 		{m["code.file_tree.loading"]()}
 	</p>
 {:else}
@@ -126,14 +126,14 @@
 				<div class="group relative">
 					<button
 						type="button"
-						class="flex h-6 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs hover:bg-gray-100 dark:hover:bg-gray-700/60 {((downloadable &&
+						class="flex h-6 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs hover:bg-hover {((downloadable &&
 							entry.type === 'file') ||
 							(folderDownloadable && isDir)) &&
 						!entry.redacted
 							? 'pr-7'
-							: ''} {selected === entry.path
-							? 'bg-gray-100 dark:bg-gray-700/60'
-							: ''} {entry.ignored ? 'opacity-50' : ''}"
+							: ''} {selected === entry.path ? 'bg-sunken' : ''} {entry.ignored
+							? 'opacity-50'
+							: ''}"
 						style="padding-left: {depth * 12 + 8}px"
 						title={entry.redacted
 							? m["code.file_tree.redacted"]()
@@ -143,26 +143,24 @@
 						onclick={() => (isDir ? toggle(entry) : onselect(entry))}
 					>
 						{#if isDir}
-							{#if open}<IconFolderOpen class="size-3.5 shrink-0 text-gray-500" />{:else}<IconFolder
-									class="size-3.5 shrink-0 text-gray-500"
-								/>{/if}
+							{#if open}<LucideFolderOpen
+									class="size-3.5 shrink-0 text-ink-faint"
+								/>{:else}<LucideFolder class="size-3.5 shrink-0 text-ink-faint" />{/if}
 						{:else if entry.type === "symlink"}
-							<IconLink class="size-3.5 shrink-0 text-gray-500" />
+							<LucideLink class="size-3.5 shrink-0 text-ink-faint" />
 						{:else}
-							<IconDocument class="size-3.5 shrink-0 text-gray-400" />
+							<LucideFileText class="size-3.5 shrink-0 text-ink-faint" />
 						{/if}
-						<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200"
-							>{entry.name}</span
-						>
+						<span class="min-w-0 flex-1 truncate text-ink">{entry.name}</span>
 						{#if entry.redacted}
-							<IconLocked
-								class="size-3 shrink-0 text-gray-500"
+							<LucideLock
+								class="size-3 shrink-0 text-ink-faint"
 								aria-label={m["code.file_tree.redacted"]()}
 							/>
 						{/if}
 						{#if badge}
 							<span
-								class="shrink-0 font-mono text-[10px] font-semibold {badgeClass[badge]}"
+								class="shrink-0 font-mono text-xs font-semibold {badgeClass[badge]}"
 								data-testid="git-badge">{badge === "?" ? "U" : badge === "U" ? "!" : badge}</span
 							>
 						{/if}
@@ -171,24 +169,24 @@
 						<a
 							href={workspaceFileZipUrl(deviceId, workspaceId, entry.path)}
 							download
-							class="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-gray-500 hover:bg-gray-200 hover:text-gray-800 focus:opacity-100 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-gray-600"
+							class="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-ink-faint hover:bg-hover hover:text-ink focus:opacity-100 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 							title={m["code.files.zip_title"]({ folder: entry.name })}
 							aria-label={m["code.files.zip_title"]({ folder: entry.name })}
 							data-testid="folder-zip-row"
 						>
-							<IconZip class="size-3.5" />
+							<LucideFileArchive class="size-3.5" />
 						</a>
 					{/if}
 					{#if downloadable && entry.type === "file" && !entry.redacted}
 						<a
 							href={workspaceFileDownloadUrl(deviceId, workspaceId, entry.path)}
 							download={entry.name}
-							class="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-gray-500 hover:bg-gray-200 hover:text-gray-800 focus:opacity-100 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-gray-600"
+							class="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-ink-faint hover:bg-hover hover:text-ink focus:opacity-100 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 							title={m["code.files.download_title"]({ name: entry.name })}
 							aria-label={m["code.files.download_title"]({ name: entry.name })}
 							data-testid="file-download"
 						>
-							<IconDownload class="size-3.5" />
+							<LucideDownload class="size-3.5" />
 						</a>
 					{/if}
 				</div>
@@ -211,12 +209,12 @@
 				{/if}
 			</li>
 		{:else}
-			<li class="py-1 text-xs text-gray-400" style="padding-left: {depth * 12 + 8}px">
+			<li class="py-1 text-xs text-ink-faint" style="padding-left: {depth * 12 + 8}px">
 				{m["code.file_tree.empty"]()}
 			</li>
 		{/each}
 		{#if truncated}
-			<li class="py-1 text-xs text-gray-400" style="padding-left: {depth * 12 + 8}px">
+			<li class="py-1 text-xs text-ink-faint" style="padding-left: {depth * 12 + 8}px">
 				{m["code.file_tree.truncated"]({ limit: formatNumber(5000) })}
 			</li>
 		{/if}

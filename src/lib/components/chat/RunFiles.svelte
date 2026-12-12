@@ -22,7 +22,7 @@
 
 {#if live.length > 0}
 	<ul
-		class="border-t border-gray-300/50 px-4 py-2 dark:border-gray-600/40"
+		class="border-t border-line px-4 py-2"
 		aria-label={m["chat.run_files.label"]()}
 		data-testid="run-files"
 	>
@@ -32,7 +32,7 @@
 	</ul>
 {:else if persisted.length > 0}
 	<ul
-		class="border-t border-gray-300/50 px-4 py-2 dark:border-gray-600/40"
+		class="border-t border-line px-4 py-2"
 		aria-label={m["chat.run_files.label"]()}
 		data-testid="run-files"
 	>

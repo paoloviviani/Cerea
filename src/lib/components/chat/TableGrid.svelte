@@ -12,13 +12,13 @@
 	import { base } from "$app/paths";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
 
-	import CarbonArrowUp from "~icons/carbon/arrow-up";
-	import CarbonArrowDown from "~icons/carbon/arrow-down";
-	import CarbonEdit from "~icons/carbon/edit";
-	import CarbonAdd from "~icons/carbon/add";
-	import CarbonTrashCan from "~icons/carbon/trash-can";
-	import CarbonDocumentExport from "~icons/carbon/document-export";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideArrowUp from "~icons/lucide/arrow-up";
+	import LucideArrowDown from "~icons/lucide/arrow-down";
+	import LucidePencil from "~icons/lucide/pencil";
+	import LucidePlus from "~icons/lucide/plus";
+	import LucideTrash2 from "~icons/lucide/trash-2";
+	import LucideFileOutput from "~icons/lucide/file-output";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	/**
 	 * The `table` artifact's preview: CSV with a header row gridded into a
@@ -296,12 +296,12 @@
 
 {#if !table}
 	<div class="px-6 py-5">
-		<p class="mb-2 text-xs text-amber-600 dark:text-amber-400">
+		<p class="mb-2 text-xs text-warn">
 			{m["chat.table.plain_text"]()}
 		</p>
 		<!-- eslint-disable svelte/no-at-html-tags -->
 		<pre
-			class="scrollbar-custom max-h-full overflow-auto rounded-lg border border-gray-200/70 bg-gray-50 p-3 font-mono text-xs break-words whitespace-pre-wrap text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">{@html escapeHTML(
+			class="scrollbar-custom max-h-full overflow-auto rounded-lg border border-line bg-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-ink">{@html escapeHTML(
 				content
 			)}</pre>
 	</div>
@@ -316,41 +316,29 @@
 						bind:value={query}
 						placeholder={m["chat.table.filter_placeholder"]()}
 						aria-label={m["chat.table.filter"]()}
-						class="w-full rounded-md border border-gray-200/80 bg-white px-2.5 py-1.5 text-xs text-gray-800 placeholder:text-ink-faint focus:border-blue-400 focus:outline-none dark:border-gray-700/80 dark:bg-gray-900 dark:text-gray-200"
+						class="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
 					/>
 				</label>
-				<span class="flex-none text-xs text-gray-500 tabular-nums dark:text-gray-400">
+				<span class="flex-none text-xs text-ink-faint tabular-nums">
 					{countLabel}
 				</span>
 			{:else}
-				<span class="min-w-40 flex-1 text-xs text-gray-500 dark:text-gray-400">
+				<span class="min-w-40 flex-1 text-xs text-ink-faint">
 					{m["chat.table.editing_hint"]()}
 				</span>
 			{/if}
 			{#if lockedNote}
-				<span
-					class="flex-none text-xs text-amber-600 dark:text-amber-400"
-					role="status"
-					data-testid="table-locked-note"
-				>
+				<span class="flex-none text-xs text-warn" role="status" data-testid="table-locked-note">
 					{m["chat.table.locked_note"]()}
 				</span>
 			{/if}
 			{#if saveFailed}
-				<span
-					class="flex-none text-xs text-red-600 dark:text-red-400"
-					role="alert"
-					data-testid="table-save-failed"
-				>
+				<span class="flex-none text-xs text-danger" role="alert" data-testid="table-save-failed">
 					{m["chat.table.save_failed"]()}
 				</span>
 			{/if}
 			{#if xlsxFailed}
-				<span
-					class="flex-none text-xs text-red-600 dark:text-red-400"
-					role="alert"
-					data-testid="table-export-failed"
-				>
+				<span class="flex-none text-xs text-danger" role="alert" data-testid="table-export-failed">
 					{m["chat.table.export_failed"]()}
 				</span>
 			{/if}
@@ -358,7 +346,7 @@
 				{#if editing}
 					<button
 						type="button"
-						class="btn rounded-md px-2 py-1 text-xs font-medium hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+						class="btn rounded-md px-2 py-1 text-xs font-medium hover:bg-hover disabled:opacity-40"
 						data-testid="table-edit-cancel"
 						disabled={saving}
 						onclick={cancelEdit}
@@ -367,7 +355,7 @@
 					</button>
 					<button
 						type="button"
-						class="btn rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-40"
+						class="btn rounded-md bg-accent-solid px-2 py-1 text-xs font-medium text-white hover:bg-accent-solid-hover disabled:opacity-40"
 						data-testid="table-edit-done"
 						disabled={saving}
 						onclick={() => void finishEdit()}
@@ -377,26 +365,27 @@
 				{:else if onsave}
 					<button
 						type="button"
-						class="btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+						class="btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-hover disabled:opacity-40"
 						data-testid="table-edit"
 						title={m["chat.table.edit"]()}
 						disabled={editDisabled || locked}
 						onclick={startEdit}
 					>
-						<CarbonEdit />
+						<LucidePencil />
 						<span class="max-md:hidden">{m["chat.table.edit"]()}</span>
 					</button>
 				{/if}
 				{#if xlsxAvailable}
 					<button
 						type="button"
-						class="btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+						class="btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-hover disabled:opacity-40"
 						data-testid="table-export-excel"
 						title={m["chat.table.export_excel_title"]()}
 						disabled={xlsxBusy || saving}
 						onclick={exportExcel}
 					>
-						{#if xlsxBusy}<EosIconsLoading />{:else}<CarbonDocumentExport />{/if}
+						{#if xlsxBusy}<LucideLoaderCircle class="animate-spin" />{:else}<LucideFileOutput
+							/>{/if}
 						<span class="max-md:hidden">{m["chat.table.export_excel"]()}</span>
 					</button>
 				{/if}
@@ -427,15 +416,13 @@
 					<thead class="sticky top-0 z-10">
 						<tr>
 							{#if editing}
-								<th
-									class="w-8 border border-gray-200 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
-								>
+								<th class="w-8 border border-line bg-sunken">
 									<span class="sr-only">{m["chat.table.delete_row"]()}</span>
 								</th>
 								{#each draftHeader as _head, col (col)}
 									<th
 										scope="col"
-										class="border border-gray-200 bg-gray-100 p-0 text-left font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+										class="border border-line bg-sunken p-0 text-left font-semibold text-ink-muted"
 									>
 										<textarea
 											rows="1"
@@ -454,14 +441,14 @@
 												? "ascending"
 												: "descending"
 											: "none"}
-										class="border border-gray-200 bg-gray-100 p-0 text-left font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 {col ===
+										class="border border-line bg-sunken p-0 text-left font-semibold text-ink-muted {col ===
 										0
 											? 'sticky left-0 z-10'
 											: ''}"
 									>
 										<button
 											type="button"
-											class="btn flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left hover:bg-gray-200/70 dark:hover:bg-gray-700/70"
+											class="btn flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left hover:bg-hover"
 											title={sortCol === col
 												? sortDir === 1
 													? m["chat.table.sorted_asc"]()
@@ -476,9 +463,9 @@
 											>
 											{#if sortCol === col}
 												{#if sortDir === 1}
-													<CarbonArrowUp class="flex-none text-xxs" />
+													<LucideArrowUp class="flex-none text-xs" />
 												{:else}
-													<CarbonArrowDown class="flex-none text-xxs" />
+													<LucideArrowDown class="flex-none text-xs" />
 												{/if}
 											{/if}
 										</button>
@@ -494,24 +481,20 @@
 									data-row-id={row.id}
 									class="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40"
 								>
-									<td
-										class="w-8 border border-gray-200 p-0 text-center align-top dark:border-gray-700/70"
-									>
+									<td class="w-8 border border-line p-0 text-center align-top">
 										<button
 											type="button"
-											class="btn size-7 text-gray-500 hover:text-red-600 dark:text-gray-400"
+											class="btn size-7 text-ink-faint hover:text-danger"
 											title={m["chat.table.delete_row"]()}
 											aria-label={m["chat.table.delete_row"]()}
 											data-testid="table-delete-row"
 											onclick={() => deleteRow(row.id)}
 										>
-											<CarbonTrashCan />
+											<LucideTrash2 />
 										</button>
 									</td>
 									{#each row.cells as _cell, col (col)}
-										<td
-											class="max-w-64 min-w-24 border border-gray-200 p-0 align-top dark:border-gray-700/70"
-										>
+										<td class="max-w-64 min-w-24 border border-line p-0 align-top">
 											<textarea
 												rows="1"
 												data-col={col}
@@ -529,7 +512,7 @@
 								<tr>
 									<td
 										colspan={draftHeader.length + 1}
-										class="border border-gray-200 px-2 py-6 text-center text-gray-400 dark:border-gray-700/70"
+										class="border border-line px-2 py-6 text-center text-ink-faint"
 									>
 										{m["chat.table.no_rows"]()}
 									</td>
@@ -542,9 +525,9 @@
 								>
 									{#each row as cell, col (col)}
 										<td
-											class="max-w-64 min-w-24 border border-gray-200 px-2 py-1 align-top break-words text-gray-800 dark:border-gray-700/70 dark:text-gray-200 {col ===
+											class="max-w-64 min-w-24 border border-line px-2 py-1 align-top break-words text-ink {col ===
 											0
-												? 'sticky left-0 bg-gray-50 font-medium dark:bg-gray-900'
+												? 'sticky left-0 bg-sunken font-medium'
 												: ''}"
 											title={cell}
 										>
@@ -556,7 +539,7 @@
 								<tr>
 									<td
 										colspan={table.header.length}
-										class="border border-gray-200 px-2 py-6 text-center text-gray-400 dark:border-gray-700/70"
+										class="border border-line px-2 py-6 text-center text-ink-faint"
 									>
 										{query.trim() ? m["chat.table.no_match"]() : m["chat.table.no_rows"]()}
 									</td>
@@ -568,11 +551,11 @@
 				{#if editing}
 					<button
 						type="button"
-						class="mt-2 btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800"
+						class="mt-2 btn gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-hover"
 						data-testid="table-add-row"
 						onclick={addRow}
 					>
-						<CarbonAdd />
+						<LucidePlus />
 						{m["chat.table.add_row"]()}
 					</button>
 				{/if}

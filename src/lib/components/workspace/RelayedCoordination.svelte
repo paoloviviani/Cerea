@@ -41,9 +41,9 @@
 		/>
 		<div class="text-sm">
 			<p class="font-medium">{m["workspace.agents.relay.label"]()}</p>
-			<p class="mt-1 text-gray-600 dark:text-gray-400">{m["workspace.agents.relay.detail"]()}</p>
+			<p class="mt-1 text-ink-muted">{m["workspace.agents.relay.detail"]()}</p>
 			{#if !availableHere}
-				<p class="mt-1 text-gray-600 dark:text-gray-400" data-testid="relay-off-here">
+				<p class="mt-1 text-ink-muted" data-testid="relay-off-here">
 					{m["workspace.agents.relay.off_here"]()}
 				</p>
 			{/if}

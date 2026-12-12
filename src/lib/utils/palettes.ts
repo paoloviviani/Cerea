@@ -11,7 +11,7 @@
 export const ACCENTS = ["blue", "violet", "teal", "green", "rose", "orange"] as const;
 export const NEUTRALS = ["warm", "neutral", "cool"] as const;
 
-/** The sidebar's surface: flat (today's look) or a distinct, tone-following one. */
+/** The sidebar's surface: a distinct, tone-following one (the default), or flat on the page ground. */
 export const SIDEBARS = ["flat", "contrast"] as const;
 /** The decoration behind the main area, drawn from the accent. */
 export const BACKGROUNDS = ["none", "glow", "bold"] as const;
@@ -23,7 +23,7 @@ export type Background = (typeof BACKGROUNDS)[number];
 
 export const DEFAULT_ACCENT: Accent = "blue";
 export const DEFAULT_NEUTRAL: Neutral = "warm";
-export const DEFAULT_SIDEBAR: Sidebar = "flat";
+export const DEFAULT_SIDEBAR: Sidebar = "contrast";
 export const DEFAULT_BACKGROUND: Background = "none";
 
 /**

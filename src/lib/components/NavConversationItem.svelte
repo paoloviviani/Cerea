@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MENU_CONTENT, MENU_ITEM } from "$lib/components/overlay/styles";
 	import { m } from "$lib/paraglide/messages";
 	import { base } from "$app/paths";
 	import { page } from "$app/state";
@@ -6,13 +7,13 @@
 	import { tick } from "svelte";
 	import { DropdownMenu } from "bits-ui";
 
-	import CarbonTrashCan from "~icons/carbon/trash-can";
-	import CarbonEdit from "~icons/carbon/edit";
+	import LucideTrash from "~icons/lucide/trash-2";
+	import LucidePencil from "~icons/lucide/pencil";
 	import LucideEllipsis from "~icons/lucide/ellipsis";
 	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 	import LucideFolderInput from "~icons/lucide/folder-input";
 	import LucideArchive from "~icons/lucide/archive";
-	import CarbonTime from "~icons/carbon/time";
+	import LucideClock from "~icons/lucide/clock";
 	import type { ConvSidebar } from "$lib/types/ConvSidebar";
 
 	import EditConversationModal from "$lib/components/EditConversationModal.svelte";
@@ -112,10 +113,10 @@
 		event.dataTransfer.effectAllowed = "move";
 	}}
 	ondragend={() => (chatDrag.current = null)}
-	class="group flex h-8 flex-none items-center gap-1.5 rounded-lg pr-1.5 pl-2 text-smd max-sm:h-9 sm:text-sm
+	class="group flex h-9 flex-none items-center gap-2 rounded-lg pr-1.5 pl-2.5 text-smd max-sm:h-10 sm:text-sm
 		{conv.id === page.params.id
-		? 'bg-accent-subtle font-medium text-accent'
-		: 'text-ink-muted hover:bg-gray-100 dark:hover:bg-gray-700'}"
+		? 'bg-selected font-medium text-ink'
+		: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 >
 	{#if activeGenerations.has(conv.id)}
 		<span
@@ -179,15 +180,15 @@
 				}}
 			>
 				<DropdownMenu.Trigger
-					class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-200 hover:text-gray-600 data-[state=open]:bg-gray-200 data-[state=open]:text-gray-600 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100 dark:hover:bg-gray-600 dark:hover:text-gray-200 dark:data-[state=open]:bg-gray-600 dark:data-[state=open]:text-gray-200"
+					class="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-faint hover:bg-selected hover:text-ink focus-visible:shadow-focus focus-visible:outline-hidden data-[state=open]:bg-selected data-[state=open]:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100"
 					aria-label={m["app.nav_item.actions"]()}
 					title={m["app.nav_item.more_options"]()}
 				>
-					<LucideEllipsis class="text-sm" />
+					<LucideEllipsis class="size-4" />
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Portal>
 					<DropdownMenu.Content
-						class="z-50 min-w-36 rounded-xl border border-gray-200 bg-white/95 p-1 text-gray-800 shadow-lg backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/95 dark:text-gray-100"
+						class={`${MENU_CONTENT} min-w-40`}
 						side="bottom"
 						align="end"
 						sideOffset={4}
@@ -200,67 +201,67 @@
 						interactOutsideBehavior="defer-otherwise-close"
 					>
 						<DropdownMenu.Item
-							class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+							class={MENU_ITEM}
 							onSelect={() => {
 								if (!target) captureTarget();
 								renameOpen = true;
 							}}
 						>
-							<CarbonEdit class="size-4 opacity-90 dark:opacity-80" />
+							<LucidePencil class="size-4" />
 							{m["app.nav_item.rename"]()}
 						</DropdownMenu.Item>
 						{#if onregenerateTitle && !(target?.titleByUser ?? conv.titleByUser)}
 							<!-- Not offered on a title the user typed: that one is theirs, and the
 							     server refuses it too. -->
 							<DropdownMenu.Item
-								class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+								class={MENU_ITEM}
 								onSelect={() => onregenerateTitle(target?.id ?? conv.id.toString())}
 								data-testid="conv-regenerate-title"
 							>
-								<LucideRefreshCw class="size-4 opacity-90 dark:opacity-80" />
+								<LucideRefreshCw class="size-4" />
 								{m["app.nav_item.regenerate_title"]()}
 							</DropdownMenu.Item>
 						{/if}
 						{#if page.data.chatSchedulesEnabled === true}
 							<DropdownMenu.Item
-								class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+								class={MENU_ITEM}
 								onSelect={() =>
 									void goto(`${base}/tools/schedules?new=1&conversation=${target?.id ?? conv.id}`)}
 								data-testid="conv-schedule"
 							>
-								<CarbonTime class="size-4 opacity-90 dark:opacity-80" />
+								<LucideClock class="size-4" />
 								{m["app.nav_item.schedule"]()}
 							</DropdownMenu.Item>
 						{/if}
 						<DropdownMenu.Item
-							class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+							class={MENU_ITEM}
 							onSelect={() => {
 								if (!target) captureTarget();
 								moveOpen = true;
 							}}
 						>
-							<LucideFolderInput class="size-4 opacity-90 dark:opacity-80" />
+							<LucideFolderInput class="size-4" />
 							{m["app.nav_item.move"]()}
 						</DropdownMenu.Item>
 						<DropdownMenu.Item
-							class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-gray-700 select-none focus-visible:outline-hidden data-highlighted:bg-gray-100 sm:h-8 dark:text-gray-200 dark:data-highlighted:bg-white/10"
+							class={MENU_ITEM}
 							onSelect={() => {
 								if (!target) captureTarget();
 								if (target) void archiver.archive(target.id);
 							}}
 							data-testid="conv-archive"
 						>
-							<LucideArchive class="size-4 opacity-90 dark:opacity-80" />
+							<LucideArchive class="size-4" />
 							{m["chat.archive.archive"]()}
 						</DropdownMenu.Item>
 						<DropdownMenu.Item
-							class="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-red-500 select-none focus-visible:outline-hidden data-highlighted:bg-red-50 data-highlighted:text-red-600 sm:h-8 dark:text-red-400 dark:data-highlighted:bg-red-500/10 dark:data-highlighted:text-red-400"
+							class="{MENU_ITEM} text-danger data-highlighted:bg-danger-subtle"
 							onSelect={() => {
 								if (!target) captureTarget();
 								deleteOpen = true;
 							}}
 						>
-							<CarbonTrashCan class="size-4 opacity-90 dark:opacity-80" />
+							<LucideTrash class="size-4" />
 							{m["app.nav_item.delete"]()}
 						</DropdownMenu.Item>
 					</DropdownMenu.Content>

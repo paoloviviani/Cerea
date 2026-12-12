@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import { m } from "$lib/paraglide/messages";
-	import IconCheck from "~icons/carbon/checkmark";
+	import LucideCheck from "~icons/lucide/check";
 	import { CLOUD_STEPS, type CloudStep } from "$lib/utils/cloudEnvironmentSteps";
 
 	interface Props {
@@ -25,7 +25,7 @@
 </script>
 
 <ol
-	class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]"
+	class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
 	aria-label={m["code.cloud.progress_label"]({ name })}
 	data-testid="cloud-progress"
 	data-step={step}
@@ -35,22 +35,22 @@
 		{@const current = i === at && step !== "ready"}
 		<li
 			class="flex items-center gap-1 {done
-				? 'text-green-700 dark:text-green-400'
+				? 'text-ok'
 				: current
 					? 'font-medium text-ink'
-					: 'text-gray-400 dark:text-gray-500'}"
+					: 'text-ink-faint'}"
 			aria-current={current ? "step" : undefined}
 			data-step-name={s}
 			data-state={done ? "done" : current ? "current" : "todo"}
 		>
 			<span
 				class="flex size-3.5 shrink-0 items-center justify-center rounded-full border {done
-					? 'border-green-600 bg-green-600 text-white dark:border-green-500 dark:bg-green-500'
+					? 'border-ok/30 bg-ok text-white'
 					: current
-						? 'animate-pulse border-blue-600 bg-blue-600 dark:border-blue-400 dark:bg-blue-400'
-						: 'border-gray-300 dark:border-gray-600'}"
+						? 'animate-pulse border-accent bg-accent-solid'
+						: 'border-line'}"
 			>
-				{#if done}<IconCheck class="size-2.5" />{/if}
+				{#if done}<LucideCheck class="size-2.5" />{/if}
 			</span>
 			{label(s)}
 		</li>

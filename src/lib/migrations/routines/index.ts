@@ -10,6 +10,10 @@ import { MIGRATION_BACKFILL_LAST_ACTIVITY, backfillLastActivity } from "./backfi
 import { MIGRATION_CLEAN_STORED_TITLES, cleanStoredTitles } from "./cleanStoredTitles";
 import { MIGRATION_BASE_SHARES_VIEWER_ONLY, baseSharesViewerOnly } from "./baseSharesViewerOnly";
 import { MIGRATION_PROJECT_FILES_INTO_SPACE, projectFilesIntoSpace } from "./projectFilesIntoSpace";
+import {
+	MIGRATION_SIDEBAR_CONTRAST_DEFAULT,
+	sidebarContrastDefault,
+} from "./sidebarContrastDefault";
 
 export interface Migration {
 	_id: ObjectId;
@@ -62,6 +66,15 @@ export const migrations: Migration[] = [
 		name: "Move project context documents into the project space as pinned files (ADR 0137)",
 		up: async () => {
 			await projectFilesIntoSpace();
+			return true;
+		},
+		runForFreshInstall: "never",
+	},
+	{
+		_id: MIGRATION_SIDEBAR_CONTRAST_DEFAULT,
+		name: "Move settings stored with the old Flat sidebar default to the new Contrast default",
+		up: async (client) => {
+			await sidebarContrastDefault(client.getCollections());
 			return true;
 		},
 		runForFreshInstall: "never",

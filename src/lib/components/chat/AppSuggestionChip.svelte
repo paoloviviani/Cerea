@@ -17,7 +17,7 @@
 
 <div
 	data-testid="app-suggestion"
-	class="mb-2 flex w-full items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-100"
+	class="mb-2 flex w-full items-start gap-2 rounded-xl border border-accent bg-accent-subtle px-3 py-2 text-xs text-accent"
 >
 	<div class="min-w-0 flex-1">
 		<p class="font-medium">{m["chat.mcp_app.suggests"]({ server: from })}</p>

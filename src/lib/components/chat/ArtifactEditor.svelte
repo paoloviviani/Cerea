@@ -5,7 +5,7 @@
 	import type { ArtifactEdit } from "$lib/types/Message";
 	import type { ImageProblem, MarkdownEditor } from "$lib/utils/markdownEditor";
 	import { fileUrl, parseFileRef } from "$lib/utils/documentFiles";
-	import EosIconsLoading from "~icons/eos-icons/loading";
+	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	/**
 	 * The Markdown editor in the artifact pane (native documents, C273): Milkdown Crepe in place, a
@@ -312,45 +312,40 @@
 	data-state={locked ? "locked" : status}
 >
 	{#if reopening || locked || askDiscard || message}
-		<div
-			class="flex flex-none items-center gap-2 border-b border-gray-100 px-3 py-1.5 dark:border-gray-800"
-		>
+		<div class="flex flex-none items-center gap-2 border-b border-line px-3 py-1.5">
 			{#if reopening}
-				<p class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300" role="status">
+				<p class="min-w-0 flex-1 text-xs text-ink-muted" role="status">
 					{m["chat.panel.edit.updating"]()}
 				</p>
 			{:else if locked}
 				<p
-					class="min-w-0 flex-1 text-xs text-gray-600 dark:text-gray-300"
+					class="min-w-0 flex-1 text-xs text-ink-muted"
 					data-testid="artifact-editor-locked"
 					role="status"
 				>
 					{m["chat.panel.edit.locked"]()}
 				</p>
 			{:else if askDiscard}
-				<p class="min-w-0 flex-1 text-xs text-gray-700 dark:text-gray-200">
+				<p class="min-w-0 flex-1 text-xs text-ink-muted">
 					{m["chat.panel.edit.discard"]()}
 				</p>
 				<button
 					type="button"
-					class="btn rounded-md px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+					class="btn rounded-md px-2 py-1 text-xs hover:bg-hover"
 					onclick={() => (askDiscard = false)}
 				>
 					{m["chat.panel.edit.keep_editing"]()}
 				</button>
 				<button
 					type="button"
-					class="btn rounded-md px-2 py-1 text-xs text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-800"
+					class="btn rounded-md px-2 py-1 text-xs text-danger hover:bg-hover"
 					data-testid="artifact-editor-discard"
 					onclick={() => void finish()}
 				>
 					{m["chat.panel.edit.discard_yes"]()}
 				</button>
 			{:else}
-				<p
-					class="min-w-0 flex-1 text-xs leading-tight text-gray-500 dark:text-gray-400"
-					role="status"
-				>
+				<p class="min-w-0 flex-1 text-xs leading-tight text-ink-faint" role="status">
 					{message}
 				</p>
 			{/if}
@@ -358,8 +353,8 @@
 	{/if}
 	<div class="cerea-md-scroll relative min-h-0 flex-1 overflow-y-auto">
 		{#if status === "loading"}
-			<div class="absolute inset-0 flex items-center justify-center text-gray-400">
-				<EosIconsLoading class="text-xl" />
+			<div class="absolute inset-0 flex items-center justify-center text-ink-faint">
+				<LucideLoaderCircle class="animate-spin text-xl" />
 			</div>
 		{/if}
 		<div bind:this={host} class="h-full"></div>

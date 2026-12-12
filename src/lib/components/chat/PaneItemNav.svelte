@@ -3,8 +3,8 @@
 	import { sidePane } from "$lib/stores/sidePane.svelte";
 	import { findPaneItemIndex, type PaneItem } from "$lib/utils/paneItems";
 
-	import CarbonChevronLeft from "~icons/carbon/chevron-left";
-	import CarbonChevronRight from "~icons/carbon/chevron-right";
+	import LucideChevronLeft from "~icons/lucide/chevron-left";
+	import LucideChevronRight from "~icons/lucide/chevron-right";
 
 	interface Props {
 		/** Everything this conversation can show in the pane, in order. */
@@ -47,31 +47,31 @@
 </script>
 
 {#if items.length > 1}
-	<div class="flex flex-none items-center gap-0.5 text-gray-400 dark:text-gray-500">
+	<div class="flex flex-none items-center gap-0.5 text-ink-faint">
 		<button
 			type="button"
-			class="btn rounded-sm p-0.5 hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+			class="btn rounded-sm p-0.5 hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 			disabled={index <= 0}
 			title={prevLabel
 				? m["chat.pane_nav.previous_named"]({ label: prevLabel })
 				: m["chat.pane_nav.previous"]()}
 			onclick={() => goto(index - 1)}
 		>
-			<CarbonChevronLeft class="text-xs" />
+			<LucideChevronLeft class="text-xs" />
 		</button>
-		<span class="font-mono text-xxs tabular-nums">
+		<span class="font-mono text-xs tabular-nums">
 			{index < 0 ? "–" : index + 1}/{items.length}
 		</span>
 		<button
 			type="button"
-			class="btn rounded-sm p-0.5 hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+			class="btn rounded-sm p-0.5 hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 			disabled={index < 0 || index >= items.length - 1}
 			title={nextLabel
 				? m["chat.pane_nav.next_named"]({ label: nextLabel })
 				: m["chat.pane_nav.next"]()}
 			onclick={() => goto(index + 1)}
 		>
-			<CarbonChevronRight class="text-xs" />
+			<LucideChevronRight class="text-xs" />
 		</button>
 	</div>
 {/if}

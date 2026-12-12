@@ -8,9 +8,9 @@
 	import { TRACKIO_FRAME_SANDBOX } from "$lib/utils/trackio";
 	import PaneItemNav from "./PaneItemNav.svelte";
 
-	import CarbonChartLine from "~icons/carbon/chart-line";
-	import CarbonLaunch from "~icons/carbon/launch";
-	import CarbonRenew from "~icons/carbon/renew";
+	import LucideChartLine from "~icons/lucide/chart-line";
+	import LucideExternalLink from "~icons/lucide/external-link";
+	import LucideRefreshCw from "~icons/lucide/refresh-cw";
 
 	/**
 	 * Live Trackio dashboard for a training run, framed in the side pane.
@@ -99,17 +99,17 @@
 	<SidePane label={m["chat.trackio.title"]()} title={m["chat.trackio.title"]()}>
 		{#snippet actions()}
 			<PaneItemNav {items} />
-			<span class="min-w-0 truncate font-mono text-xs text-gray-400 dark:text-gray-500">
+			<span class="min-w-0 truncate font-mono text-xs text-ink-faint">
 				{dashboard.label}
 			</span>
-			<div class="flex flex-none items-center gap-0.5 text-gray-500 dark:text-gray-400">
+			<div class="flex flex-none items-center gap-0.5 text-ink-faint">
 				<button
 					type="button"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={m["chat.trackio.reload"]()}
 					onclick={() => (reloadNonce += 1)}
 				>
-					<CarbonRenew />
+					<LucideRefreshCw />
 				</button>
 				<!-- The URL is allowlisted to *.hf.space at extraction, so this opens
 				     directly instead of going through the external-link confirm the
@@ -118,15 +118,15 @@
 					href={dashboard.url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="btn rounded-md p-1.5 text-xs hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+					class="btn rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={m["chat.trackio.open"]()}
 				>
-					<CarbonLaunch />
+					<LucideExternalLink />
 				</a>
 			</div>
 		{/snippet}
 		{#snippet children(resizing)}
-			<div class="relative min-h-0 flex-1 bg-white dark:bg-gray-900">
+			<div class="relative min-h-0 flex-1 bg-surface">
 				<!-- Sits BEHIND the frame rather than being toggled on a load event.
 				     Trackio serves a bare `<div id="app">` shell, so `load` fires well
 				     before anything is painted, and a Space that is still building
@@ -143,19 +143,19 @@
 				>
 					<span
 						class="trackio-pulse flex size-11 items-center justify-center rounded-xl
-						bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500"
+						bg-sunken text-ink-faint"
 					>
-						<CarbonChartLine class="text-xl" />
+						<LucideChartLine class="text-xl" />
 					</span>
 					<div class="flex flex-col gap-1">
-						<p class="text-sm font-medium text-gray-600 dark:text-gray-300">
+						<p class="text-sm font-medium text-ink-muted">
 							{m["chat.trackio.starting"]()}
 						</p>
-						<p class="max-w-xs text-xs text-gray-400 dark:text-gray-500">
+						<p class="max-w-xs text-xs text-ink-faint">
 							{m["chat.trackio.starting_hint"]()}
 						</p>
 					</div>
-					<span class="font-mono text-xxs text-gray-300 dark:text-gray-600">{dashboard.label}</span>
+					<span class="font-mono text-xs text-ink-faint">{dashboard.label}</span>
 				</div>
 				{#key `${frameUrl}:${reloadNonce}`}
 					<iframe
