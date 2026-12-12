@@ -110,7 +110,7 @@ test("the model's tools carry the one routing rule: native by default, Office on
 	// the document tool is the Office side of it
 	expect(body).toContain("a document to read here is an artifact");
 	// and a Markdown deck is the deck
-	expect(body).toContain("Markdown, slides separated by a line of ---");
+	expect(body).toContain("Markdown with slides separated by a line of ---");
 });
 
 test("a Markdown deck downloads as an editable PowerPoint file; an HTML deck has no such button", async ({
