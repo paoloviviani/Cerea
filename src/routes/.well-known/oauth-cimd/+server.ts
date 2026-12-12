@@ -20,7 +20,7 @@ export const GET = ({ url }) => {
 	return new Response(
 		JSON.stringify({
 			client_id: new URL(url, config.PUBLIC_ORIGIN || url.origin).toString(),
-			client_name: config.PUBLIC_APP_NAME,
+			client_name: config.PUBLIC_APP_NAME || "Cerea",
 			client_uri: `${config.PUBLIC_ORIGIN || url.origin}${base}`,
 			redirect_uris: [
 				new URL(`${base}/login/callback`, config.PUBLIC_ORIGIN || url.origin).toString(),
