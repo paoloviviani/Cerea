@@ -52,6 +52,8 @@ let tokenResponse: () => Promise<Record<string, unknown>>;
 let userinfoSub: string;
 let discoveredIssuer: string;
 let authMethods: string[] | undefined;
+/** Set: the provider compares the Basic credentials as they come, without URL-decoding them (GitLab). */
+let undecodedCredentials: string | undefined;
 
 function json(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -74,11 +76,28 @@ async function fakeIdp(input: string | URL | Request, init?: RequestInit): Promi
 			token_endpoint: `${ISSUER}/token`,
 			jwks_uri: `${ISSUER}/jwks`,
 			userinfo_endpoint: `${ISSUER}/userinfo`,
+			revocation_endpoint: `${ISSUER}/revoke`,
 			id_token_signing_alg_values_supported: ["RS256"],
 			...(authMethods ? { token_endpoint_auth_methods_supported: authMethods } : {}),
 		});
 	}
+	if (undecodedCredentials && (url === `${ISSUER}/token` || url === `${ISSUER}/revoke`)) {
+		const sent = Buffer.from(
+			(headers.get("authorization") ?? "").replace(/^Basic /, ""),
+			"base64"
+		).toString();
+		if (sent !== undecodedCredentials) {
+			return new Response(JSON.stringify({ error: "invalid_client" }), {
+				status: 401,
+				headers: {
+					"content-type": "application/json",
+					"www-authenticate": 'Bearer realm="Doorkeeper", error="invalid_client"',
+				},
+			});
+		}
+	}
 	if (url === `${ISSUER}/token`) return json(await tokenResponse());
+	if (url === `${ISSUER}/revoke`) return json({});
 	if (url === `${ISSUER}/jwks`) return json({ keys: [jwk] });
 	if (url === `${ISSUER}/userinfo`) return json({ sub: userinfoSub, email: "u@example.test" });
 	return json({ error: "not_found" }, 404);
@@ -116,6 +135,7 @@ beforeEach(() => {
 	userinfoSub = "user-1";
 	discoveredIssuer = ISSUER;
 	authMethods = undefined;
+	undecodedCredentials = undefined;
 	tokenResponse = okResponse();
 	vi.stubGlobal("fetch", vi.fn(fakeIdp));
 });
@@ -142,11 +162,10 @@ describe("authorization code exchange", () => {
 		expect(request.body.get("code")).toBe("code-1");
 		expect(request.body.get("code_verifier")).toBe("verifier-1");
 		expect(request.body.get("redirect_uri")).toBe(REDIRECT);
-		// RFC 6749 2.3.1: both parts form-urlencoded, then base64: `-_.!~*'()` are escaped too.
+		// Encoded as openid-client 5 did: `-_.!~*'()` stay as they are (see `encodeCredential`).
 		expect(request.headers.get("authorization")).toBe(
-			`Basic ${Buffer.from("app%2D1%2E0:p%40ss+word%2A").toString("base64")}`
+			`Basic ${Buffer.from("app-1.0:p%40ss+word*").toString("base64")}`
 		);
-		expect(request.headers.get("authorization")).toBe("Basic YXBwJTJEMSUyRTA6cCU0MHNzK3dvcmQlMkE=");
 	});
 
 	it("refuses an ID token from another issuer", async () => {
@@ -272,13 +291,42 @@ describe("discovery and the issuer's trailing slash", () => {
 	});
 });
 
+describe("a provider that does not URL-decode the Basic credentials (GitLab)", () => {
+	const SECRET = "gloas-a_b.c~d";
+
+	beforeEach(() => {
+		undecodedCredentials = `${CLIENT_ID}:${SECRET}`;
+	});
+
+	it("signs in", async () => {
+		const { getOIDCUserData } = await load({ OPENID_CLIENT_SECRET: SECRET });
+		const { userData } = await getOIDCUserData(settings, "c", "v", undefined, url);
+		expect(userData.sub).toBe("user-1");
+	});
+
+	it("refreshes", async () => {
+		const { refreshOAuthToken } = await load({ OPENID_CLIENT_SECRET: SECRET });
+		expect((await refreshOAuthToken(settings, "rt-1", url))?.access_token).toBe("at-1");
+	});
+
+	it("revokes", async () => {
+		const { revokeOAuthToken } = await load({ OPENID_CLIENT_SECRET: SECRET });
+		expect(await revokeOAuthToken(settings, "rt-1", "refresh_token", url)).toBe(true);
+	});
+
+	it("still reports a wrong secret", async () => {
+		const { getOIDCUserData } = await load({ OPENID_CLIENT_SECRET: "wrong" });
+		await expect(getOIDCUserData(settings, "c", "v", undefined, url)).rejects.toThrow();
+	});
+});
+
 describe("client authentication without a secret", () => {
 	it("Basic sends the client id and an empty password", async () => {
 		const { getOIDCUserData } = await load({ OPENID_CLIENT_SECRET: "" });
 		await getOIDCUserData(settings, "c", "v", undefined, url);
 		const [request] = tokenRequests();
 		expect(request.headers.get("authorization")).toBe(
-			`Basic ${Buffer.from("app%2D1%2E0:").toString("base64")}`
+			`Basic ${Buffer.from("app-1.0:").toString("base64")}`
 		);
 	});
 
