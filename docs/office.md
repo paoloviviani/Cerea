@@ -308,7 +308,7 @@ The side pane shows the file you open.
   Excel and other formats have no preview. The download is always there.
 
 Every PDF, one you attached or received and one converted for a preview, opens
-in the same viewer, on a desktop and a phone. It never changes the file.
+in the same viewer, on a desktop and a phone. Reading a file never changes it.
 
 - **Pages.** Every page is there, drawn as you scroll to it. The box in the
   toolbar shows the page you are on: type a number to go to it.
@@ -325,11 +325,48 @@ in the same viewer, on a desktop and a phone. It never changes the file.
 - **Links.** A link inside the PDF jumps to its place. A web or email link
   shows you the full address and asks before it opens. Other kinds of link, and
   any script in the file, do nothing.
-- **Forms and notes.** Filled fields and notes are shown; you cannot type in the
-  fields here. To fill a form, ask the assistant (see above).
+- **Forms and notes.** Filled fields and notes are shown. To type in the fields
+  or add notes, press **Edit** (below), or ask the assistant (see above).
 - **Passwords.** A protected PDF asks for its password.
 
 "New tab" and "Download" stay in the header.
+
+## Editing a PDF yourself
+
+Open a PDF the assistant made in your chat and press **Edit**. The tools:
+
+- **Highlight** selected text, or drag over an area, in one of five colours.
+- **Text** written on the page, in a few colours and sizes.
+- **Draw** freehand, choosing colour and thickness.
+- **Image** from your device, with a description for screen readers.
+- **Comment** on selected text or on an item you added.
+- **Signature**: type it, draw it or use a picture. This puts a picture on the
+  page. It is not a digital signature, and Cerea does not keep it: it is gone
+  when you close the panel.
+- **Form fields** can be typed in directly on the page.
+- **Undo, redo and delete** for what you added.
+
+**Save** makes a new version of the file and shows it; the earlier versions stay
+in the list, and nothing is overwritten. If the assistant made a newer version
+while you were editing, yours is kept on screen and saving adds it as one more
+version. Until you save, "Download" and "New tab" give the saved file, without
+your changes. Closing the panel, switching file or version, leaving the chat or
+closing the tab asks before unsaved changes are dropped. **Stop editing** does the
+same and returns to reading.
+
+**Edit** is offered only for the newest version of a PDF in your own chat. It is
+not offered for:
+
+- **Digitally signed PDFs**, because editing would break the signature.
+- **Encrypted PDFs**, including ones that open without a password but restrict
+  what may be done with them.
+- **Older versions**, shared or read-only chats, and the PDF shown as a preview
+  of a Word, Excel or PowerPoint file.
+- **Files you attached** to a message. Ask the assistant to make a copy of it,
+  then edit the copy.
+
+Editing adds to the page. It does not change or remove the text already there,
+and it is not a way to redact: covering something leaves it in the file.
 
 ## The assistant looking at a file
 

@@ -3,10 +3,11 @@
 `src/lib/components/chat/PdfViewer.svelte` is the toolbar, `src/lib/utils/pdfViewer.ts`
 sets up pdf.js's own viewer components (`PDFViewer`, `EventBus`, `PDFLinkService`,
 `PDFFindController` from `pdfjs-dist/legacy/web/pdf_viewer.mjs`), and
-`src/lib/utils/pdfRender.ts` loads the library and opens a document. The viewer never
+`src/lib/utils/pdfRender.ts` loads the library and opens a document. Reading never
 changes a file: no scripting (no sandbox, no `PDFScriptingManager`), XFA off, the
 annotation editor `DISABLE`d, and `AnnotationMode.ENABLE`, which draws form fields as
-pictures of their values. `ENABLE_FORMS` or `ENABLE_STORAGE` make real inputs.
+pictures of their values. Only after **Edit** is the document opened again with the
+editor and `ENABLE_FORMS` (see Editing below).
 
 ## Traps
 
@@ -62,8 +63,10 @@ pictures of their values. `ENABLE_FORMS` or `ENABLE_STORAGE` make real inputs.
   have `/Open true` popups on pages drawn out of view, and Escape typed in the search
   field or the contents is theirs.
 - **Strings.** pdf.js's own translator speaks English only. `localizer` in
-  `pdfViewer.ts` stands in for it and fills the few `data-l10n-id`s a viewer reaches
-  (page name, note icon, note date). The editor has many more.
+  `pdfViewer.ts` stands in for it and fills the `data-l10n-id`s a viewer and the editor
+  reach. The editor adds elements and changes their ids later, so a `MutationObserver`
+  translates them too. A new pdf.js release may add ids: an untranslated control shows
+  no label.
 - **Destroying** is `handle.destroy()` (listeners and pages), then the loading task
   (`openPdf`'s `signal` or `destroy`). Both happen on every change of document.
 - **Data files.** `scripts/sync_pdfjs.mjs` (predev and prebuild) copies `cmaps/`,
@@ -74,12 +77,41 @@ pictures of their values. `ENABLE_FORMS` or `ENABLE_STORAGE` make real inputs.
   CJK text with no embedded font is unreadable. The app sends no `script-src` policy; if
   it ever does, the worker needs `'wasm-unsafe-eval'`.
 
-## Adding editing (highlights, notes, drawing, signature, forms, saving)
+## Editing
 
-- The handle exposes `doc`; `annotationEditorMode` and `annotationMode` are set in
-  `createPdfViewer`. The editor also needs `annotationEditorUIManager` events on the
-  `eventBus`, its toolbar strings, the editor images, and for signatures and alt text the
-  dialog managers, which `pdf_viewer.mjs` expects the application to provide.
-- Saving is `doc.saveDocument()` (with `ENABLE_STORAGE` for form values). It returns new
-  bytes: write them as a new version of the file, never over it.
+`src/lib/utils/pdfEditor.ts` sets up pdf.js's `AnnotationEditorUIManager`,
+`pdfSave.ts` decides which files may be edited and posts the result,
+`pdf/PdfEditBar.svelte` and the three `pdf/Pdf*Dialog.svelte` are the interface, and
+`pdfDraft.svelte.ts` holds the version being edited. `FileArtifactView` passes `edit`
+only for the newest stored version of a `.pdf` of the user's own chat; signed (listed by
+`getSignatures()`, or a `/ByteRange` in the bytes) and encrypted files (also with only
+an owner password) stay read only. Save is `doc.saveDocument()`, posted to
+`/conversation/<id>/pdf-edit`, which writes a new version, never over the old one.
+
+Traps of the editor:
+
+- **Listeners on window and document.** pdf.js takes keys, copy, cut, paste, drag and
+  drop wherever they happen and cancels them. `guardPdfEditorListeners` patches the
+  manager's prototype (the listeners are bound in the constructor) so that each passes
+  `cereaAllows`, which lets through only what concerns the viewer. A new release may
+  bind more of them: check, and try typing, copy and undo in the message box.
+- **The pdfjs clipboard.** A paste may carry `application/pdfjs` JSON whose image has a
+  `bitmapUrl`, which pdf.js fetches, with the user's cookies. `unsafeEditorClipboard`
+  refuses anything but a `data:image/` address. Text pasted or dropped into a text box
+  is plain text only, and a drop there is refused.
+- **Leaving a text box.** The toolbar's buttons do not take the focus (selected text must
+  survive). With a box still being typed in, pdf.js focuses it again while finishing it
+  and switches back to the text tool, so `setTool` moves the focus to the pane first.
+- **Dirty state** is the hash of `annotationStorage.serializable`, plus a flag for a box
+  or a drawing not yet committed. `saveDocument` does not reset it: `markSaved` does.
+- **Dialogs and popups.** pdf.js expects the application to supply `signatureManager`,
+  `commentManager` and `altTextManager`; with a `commentManager` given it draws no
+  comment popups of its own. A dialog's close handler may run after it is gone.
+- **Its own buttons** inside a page inherit the note's font through the app's reset, which
+  pushes their icons out: the styles in `PdfViewer.svelte` set it. The comment button's
+  icon variable is not defined by pdf.js's stylesheet, so the component sets it.
+- **The held version.** A newer version arriving, or the registry rebuilding, must not
+  reload a document with unsaved changes: the panel keeps the edited version, and
+  `FileArtifactView`'s fetch depends only on primitive values of the version.
+- **Signatures** are never stored: `signatureManager` reports nothing saved.
 - `getDocument` gets a copy of the caller's bytes; keep it that way.

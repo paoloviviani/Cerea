@@ -921,7 +921,10 @@
 </div>
 
 {#if commentDialog}
-	<PdfCommentDialog initial={commentDialog.initial} onclose={(value) => commentDialog?.done(value)} />
+	<PdfCommentDialog
+		initial={commentDialog.initial}
+		onclose={(value) => commentDialog?.done(value)}
+	/>
 {/if}
 {#if signatureDialog}
 	<PdfSignatureDialog onclose={(value) => signatureDialog?.done(value)} />
