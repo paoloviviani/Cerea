@@ -22,7 +22,8 @@ const STABLE_MS = 60_000;
  * @property {(state: LinkState, detail?: string) => void} onState
  * @property {(frame: any) => void} onBrowserFrame
  * @property {() => void} onDown the connection is gone: every session ends
- * @property {(reason: string) => void} onRevoked
+ * @property {(reason: string, removed?: boolean) => void} onRevoked `removed`: Cerea refused
+ *   this machine (4403), not only the sign-in
  * @property {any} [WebSocket]
  * @property {() => number} [random]
  * @property {typeof setTimeout} [setTimeout]
@@ -274,7 +275,8 @@ export class Link {
 			case 4403:
 				this.#giveUp("removed", reason);
 				this.deps.onRevoked(
-					"Cerea removed this browser or does not know your account. Sign in to Cerea, then sign in here again."
+					"Cerea removed this browser or does not know your account. Sign in to Cerea, then sign in here again.",
+					true
 				);
 				return;
 			case 4404:

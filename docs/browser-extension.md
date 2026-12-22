@@ -34,8 +34,10 @@ appears in Cerea under **Resources**, **Connectors**, by its name, for example *
 There is nothing to approve.
 
 It starts switched off. Turn on **Use in my chats** on its card. The assistant then knows it as
-**Browser · on** followed by its name. If you sign out and sign in again, the browser appears as a
-new entry: turn that one on, and **Remove** the old one.
+**Browser · on** followed by its name. If you sign out and sign in again to the same Cerea with the
+same account, it is the same entry, still switched on. After you **Remove** it, signing in again adds
+a new one, switched off. Some identity providers give no way to recognise you at the next sign-in:
+with those the browser appears as a new entry each time, and you can **Remove** the old one.
 
 To chat in the side panel, you also need to be signed in to Cerea in this browser. The panel offers to
 open Cerea in a tab when you are not.
@@ -51,9 +53,9 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
   tab of the group.
 - While the assistant is using the browser, the browser shows a bar saying that it is being debugged.
   The bar goes away after ten minutes without use.
-- **Cancel** on that bar stops what the assistant is doing in the browser at that moment. It does not
-  keep the assistant out: the next time it uses the browser, the bar comes back. For that, take the
-  tabs out of the group, turn the browser off in **Resources**, or sign out.
+- **Cancel** on that bar stops browser control. The assistant is told that you stopped it, and the
+  extension stays out of your tabs until you choose **Resume** in the side panel. Signing out and in
+  again, or closing the browser, also ends the stop.
 
 ## What it can and cannot do
 

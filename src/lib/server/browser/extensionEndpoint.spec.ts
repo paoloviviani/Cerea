@@ -417,6 +417,22 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(fake.methods).toEqual([]);
 	}, 60_000);
 
+	it("answers a refused open with the extension's words as the tool error, once", async () => {
+		const words = "The user stopped browser control from the browser's debugging bar.";
+		const { fake, deviceId } = await paired({ stopped: words });
+		const client = await getClient(serverFor(deviceId));
+		const result = await client.callTool({
+			name: "browser_tabs",
+			arguments: { action: "list" },
+		});
+		expect(result.isError).toBe(true);
+		expect(result.content).toEqual([{ type: "text", text: words }]);
+		await vi.waitFor(() => expect(host.browserProcessCount()).toBe(0));
+		// One open: nothing in Cerea tries again by itself.
+		expect(fake.frames.filter((f) => f.type === "browser" && f.open).length).toBe(1);
+		expect(fake.methods).toEqual([]);
+	}, 60_000);
+
 	it("gives one user at most three processes", async () => {
 		const ids = [1, 2, 3, 4].map((n) => `3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b8${n}`);
 		const devices: string[] = [];

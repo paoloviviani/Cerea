@@ -727,7 +727,10 @@ without a frame.
 | both      | `{"type":"browser","sessionId":"…","closed":{"reason":"idle"\|"exited"\|"replaced"\|"unsupported"\|"error","detail":string\|null}}` |
 
 A browser has one open session: a second `open` replaces the first (`replaced`). An `open` with a
-protocol version the extension does not speak is answered `closed`, `unsupported`. A message is at
+protocol version the extension does not speak is answered `closed`, `unsupported`. After the user
+cancels the browser's debugging bar, every `open` is answered `closed`, `error`, until they resume in
+the side panel. The `detail` of an extension's `closed` is the tool error of each call then in
+flight. A message is at
 most 32 MiB. Frames for an unknown session are dropped.
 
 **Limits on each side.** The extension reaches only the tabs of its "Cerea" tab group, checked on

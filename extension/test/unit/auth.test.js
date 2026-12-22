@@ -155,3 +155,75 @@ test("signing out forgets the tokens, revokes, and wins over a refresh in flight
 		{ token: "r1", token_type_hint: "refresh_token", client_id: "c" },
 	]);
 });
+
+const jwt = (sub) => `h.${Buffer.from(JSON.stringify({ sub }), "utf8").toString("base64url")}.s`;
+
+/** One device-flow sign-in on `auth`'s scripted provider. */
+async function signIn(auth, answers, accessToken, { base = "https://c.example", issuer = ISSUER }) {
+	answers.push(code.clone(), granted(1, { access_token: accessToken }));
+	await auth.startDeviceFlow({ issuer, clientId: "c", discovery, base });
+	const credential = await auth.pollDeviceFlow();
+	await auth.signOut();
+	return credential.machineId;
+}
+
+test("a machine id is kept for the same user, Cerea and issuer, and for nothing else", async () => {
+	const answers = [];
+	const { auth, api } = setup(answers);
+	const sign = (token, where = {}) => {
+		answers.length = 0;
+		return signIn(auth, answers, token, where);
+	};
+	const first = await sign(jwt("ada é"));
+	assert.equal(await sign(jwt("ada é")), first);
+	const others = [
+		await sign(jwt("bob")),
+		await sign(jwt("ada é"), { base: "https://other.example" }),
+		await sign(jwt("ada é"), { issuer: "https://id2.example.org" }),
+		await sign("opaque-token"),
+		await sign("opaque-token"),
+		await sign(jwt(7)),
+	];
+	assert.equal(new Set([first, ...others]).size, others.length + 1);
+	assert.equal(await sign(jwt("ada é")), first, "another user in between changes nothing");
+	const stored = JSON.stringify([...api.storage.local.data]);
+	assert.ok(!stored.includes(jwt("ada é")) && !stored.includes("r1"), "no token kept");
+});
+
+test("a refused machine id is forgotten; a reused one is replaced within the sign-in", async () => {
+	const answers = [];
+	const { auth } = setup(answers);
+	const where = { base: "https://c.example" };
+	const first = await signIn(auth, answers, jwt("ada"), where);
+
+	// Signed in again with the old id, which Cerea then refuses.
+	answers.length = 0;
+	answers.push(code.clone(), granted(1, { access_token: jwt("ada") }));
+	await auth.startDeviceFlow({ issuer: ISSUER, clientId: "c", discovery, ...where });
+	assert.equal((await auth.pollDeviceFlow()).machineId, first);
+	assert.equal(await auth.replaceRefusedMachine(), true);
+	const second = (await auth.credential()).machineId;
+	assert.notEqual(second, first);
+	// The new one refused as well: signed out by the caller, and not offered again.
+	assert.equal(await auth.replaceRefusedMachine(), false);
+	await auth.signOut();
+	answers.length = 0;
+	const third = await signIn(auth, answers, jwt("ada"), where);
+	assert.ok(third !== first && third !== second);
+});
+
+test("a reused id that Cerea accepted is not replaced when it is removed later", async () => {
+	const answers = [];
+	const { auth } = setup(answers);
+	const where = { base: "https://c.example" };
+	await signIn(auth, answers, jwt("ada"), where);
+	answers.length = 0;
+	answers.push(code.clone(), granted(1, { access_token: jwt("ada") }), granted(2));
+	await auth.startDeviceFlow({ issuer: ISSUER, clientId: "c", discovery, ...where });
+	const { machineId, reusedMachine } = await auth.pollDeviceFlow();
+	assert.equal(reusedMachine, true);
+	await auth.acceptedMachine();
+	await auth.refresh();
+	assert.equal((await auth.credential()).machineId, machineId, "a refresh keeps the id");
+	assert.equal(await auth.replaceRefusedMachine(), false);
+});

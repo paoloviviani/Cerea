@@ -334,6 +334,8 @@ class BrowserProcess {
 	onFrame(frame: BrowserFrame): void {
 		if (this.stopped || frame.sessionId !== this.sessionId || !this.opened) return;
 		if (frame.closed) {
+			// The calls in flight hear why, in the extension's words, not "connection closed".
+			if (frame.closed.detail) this.failToolCalls(frame.closed.detail);
 			const unsupported = frame.closed.reason === "unsupported";
 			this.stop(
 				unsupported ? "unsupported" : "exited",
@@ -368,6 +370,23 @@ class BrowserProcess {
 	}
 
 	// -- the MCP side --------------------------------------------------------------------------
+
+	private failToolCalls(text: string): void {
+		const channel = this.channel;
+		if (!channel) return;
+		for (const [own, pending] of this.pending) {
+			if (pending.channelId !== channel.id || pending.method !== "tools/call") continue;
+			this.pending.delete(own);
+			channel.sink({
+				kind: "message",
+				message: {
+					jsonrpc: "2.0",
+					id: pending.clientId,
+					result: { content: [{ type: "text", text }], isError: true },
+				},
+			});
+		}
+	}
 
 	/** A new channel; the one before it ends. Each client initializes the server for itself. */
 	open(sink: (channelId: string, event: ChannelEvent) => void): string {

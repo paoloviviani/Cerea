@@ -421,7 +421,7 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 		assert.ok(!JSON.stringify(cerea.state.received).includes("HTTPONLYSECRET"), "cookie leaked");
 	});
 
-	await t.test("the debugging bar's Cancel ends the session", async () => {
+	await t.test("the debugging bar's Cancel stops the browser until Resume", async () => {
 		await ok("browser_navigate", { url: `${site.a}/` });
 		const session = cerea.state.pipe.sessionId;
 		const scripted = await sw(async () => {
@@ -439,14 +439,32 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 		);
 		assert.equal(closed.reason, "error");
 		assert.match(closed.detail, /debugging bar/);
-		const reattached = await sw(async () =>
-			(await chrome.debugger.getTargets()).filter((x) => x.attached).map((x) => x.url)
-		);
-		t.diagnostic(`attached targets after cancel (the test's own included): ${reattached}`);
+		/** Tabs the extension itself holds: a rule is kept for exactly the attached ones. */
+		const rules = () => sw(() => chrome.declarativeNetRequest.getSessionRules());
+		await until(async () => (await rules()).length === 0, "nothing attached");
+		await panel.getByText("You stopped browser control.").waitFor();
+		await shoot(panel, "08-stopped");
+
 		// Cerea ends its Playwright MCP process on a closed frame and starts another for the next
-		// call. Keeping this one would leave that call racing the old connection's close.
+		// call. That one is refused, and nothing is attached.
 		await mcp.close();
 		mcp = await startMcp(cli, cerea.announceUrl);
+		const readies = cerea.state.readies.length;
+		const refused = await mcp.call("browser_navigate", { url: `${site.a}/second` });
+		assert.ok(refused.isError, refused.output);
+		const again = cerea.state.closed.at(-1);
+		assert.notEqual(again.sessionId, session);
+		assert.equal(again.reason, "error");
+		assert.match(again.detail, /user stopped browser control.*Cerea side panel/);
+		assert.equal(cerea.state.readies.length, readies);
+		assert.deepEqual(await rules(), []);
+
+		await panel.click("#resume");
+		await panel.locator("#stopped-bar").waitFor({ state: "hidden" });
+		await mcp.close();
+		mcp = await startMcp(cli, cerea.announceUrl);
+		await ok("browser_navigate", { url: `${site.a}/second` });
+		assert.match(await snapshot(), /Second page/);
 	});
 
 	await t.test("a stopped service worker comes back and works again", async () => {

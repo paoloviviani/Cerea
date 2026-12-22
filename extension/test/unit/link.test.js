@@ -67,7 +67,7 @@ async function setup({ tokens = ["t1", "t2", "t3", "t4", "t5"] } = {}) {
 		onState: (state, detail) => log.states.push([state, detail]),
 		onBrowserFrame: (frame) => log.frames.push(frame),
 		onDown: () => log.down++,
-		onRevoked: (reason) => log.revoked.push(reason),
+		onRevoked: (reason, removed) => log.revoked.push({ reason, removed }),
 		WebSocket: Socket,
 		random: () => 0.5,
 		setTimeout: time.setTimeout,
@@ -173,6 +173,7 @@ test("4403 is a sign-out, 4404 is told and retried, 4409 and 4000 stop", async (
 	await close(made.sockets[0], 4403, "revoked");
 	await made.time.advance(120_000);
 	assert.equal(made.log.revoked.length, 1);
+	assert.equal(made.log.revoked[0].removed, true);
 	assert.equal(made.sockets.length, 1);
 
 	made = await setup();

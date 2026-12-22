@@ -202,7 +202,7 @@ test.describe("the browser extension with the built app", () => {
 		site = null;
 	});
 
-	test("sign in, drive the tab group from the panel's chat with approvals, sign out, remove", async ({
+	test("sign in, drive the tab group from the panel's chat with approvals, sign out and in, remove", async ({
 		db,
 		mockOpenAI,
 		request,
@@ -403,7 +403,32 @@ test.describe("the browser extension with the built app", () => {
 		await expect(own.getByRole("heading")).toHaveText("Private notes");
 		for (const url of (await groups())[0].urls) expect(url).not.toContain("/private");
 
-		// 6. Signing out takes the browser offline; removing it in Cerea signs the extension out.
+		// 6. Signing out and in again is the same browser in Cerea, its switch still on.
+		const signOut = async () => {
+			await panel.bringToFront();
+			await panel.click("#menu-button");
+			await panel.click("#sign-out");
+			await expect(panel.locator("#view-signin")).toBeVisible();
+		};
+		const signIn = async () => {
+			await panel.bringToFront();
+			const tab = context.waitForEvent("page");
+			await panel.click("#sign-in");
+			const page = await tab;
+			await page.getByRole("button", { name: "Approve" }).click();
+			await expect(panel.locator("#status")).toHaveText("Connected", { timeout: 30_000 });
+			await page.close();
+		};
+		await signOut();
+		await signIn();
+		await resources.bringToFront();
+		await resources.reload();
+		await expect(machine).toHaveCount(1);
+		await expect(machine).toContainText("Connected");
+		await expect(use).toHaveAttribute("aria-checked", "true");
+
+		// 7. Signing out takes the browser offline; removing it in Cerea signs the extension out.
+		await panel.bringToFront();
 		await panel.click("#menu-button");
 		await panel.click("#sign-out");
 		await expect(panel.locator("#view-signin")).toBeVisible();
@@ -414,13 +439,8 @@ test.describe("the browser extension with the built app", () => {
 		await machine.getByTestId("local-machine-revoke").click();
 		await expect(machine).toHaveCount(0);
 
-		await panel.bringToFront();
-		const againTab = context.waitForEvent("page");
-		await panel.click("#sign-in");
-		const again = await againTab;
-		await again.getByRole("button", { name: "Approve" }).click();
-		await expect(panel.locator("#status")).toHaveText("Connected", { timeout: 30_000 });
-		await again.close();
+		// The removed browser's id is refused; the same sign-in carries on with a new one.
+		await signIn();
 		await resources.bringToFront();
 		await resources.reload();
 		await expect(machine).toHaveCount(1);

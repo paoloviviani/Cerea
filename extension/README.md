@@ -31,6 +31,10 @@ The version in `manifest.json` is the version of the root `package.json`. At a r
 
 - Only tabs in the Cerea group are attached, never one on the origin of Cerea or of the identity
   provider: those pages cannot be driven at all.
+- **Cancel** on the debugging bar stops the extension until **Resume** in the side panel, a new
+  sign-in or a browser restart. Meanwhile every `browser` `open` is answered with `closed`.
+- The machine id is kept for the same user (the access token's `sub`) at the same Cerea and issuer.
+  An opaque access token gets a new id at every sign-in.
 - A file input opens no file chooser, and files cannot be set on it.
 - Cookie headers are removed from the network events sent to Cerea.
 - Dragging (`browser_drag`) times out on a page that holds a frame of another site. The browser

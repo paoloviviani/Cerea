@@ -17,6 +17,8 @@ export interface FakeExtensionOptions {
 	machineName?: string;
 	/** Answer `open` with `closed`, `unsupported`. */
 	unsupported?: boolean;
+	/** Answer `open` with `closed`, `error` and this detail: the user stopped browser control. */
+	stopped?: string;
 }
 
 export class FakeExtension {
@@ -129,7 +131,9 @@ export class FakeExtension {
 				sessionId,
 				...(this.options.unsupported
 					? { closed: { reason: "unsupported", detail: "update the Cerea extension" } }
-					: { ready: true }),
+					: this.options.stopped
+						? { closed: { reason: "error", detail: this.options.stopped } }
+						: { ready: true }),
 			});
 		} else if (typeof frame.message === "string") {
 			this.answer(sessionId, JSON.parse(frame.message));

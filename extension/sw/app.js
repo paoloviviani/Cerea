@@ -14,8 +14,10 @@ import { SUPPORTED_PROTOCOL_VERSION, Session } from "./session.js";
 
 const CONFIG_KEY = "cerea";
 const ALARM = "cerea-wake";
-export const CANCELLED_DETAIL =
-	"The user stopped browser control from the browser's debugging bar.";
+const STOPPED_KEY = "stopped";
+/** The assistant's tool error. The server's approval gate matches "user stopped browser control". */
+export const STOPPED_DETAIL =
+	"The user stopped browser control from the browser's debugging bar. Do not try again. Tell the user they can resume it with Resume in the Cerea side panel.";
 
 /**
  * @typedef {object} Config what the Cerea address answered
@@ -45,6 +47,8 @@ export class App {
 		this.link = null;
 		/** @type {{ id: string, session: Session } | null} */
 		this.current = null;
+		/** The user pressed Cancel on the debugging bar: nothing is attached until Resume. */
+		this.stopped = false;
 		/** @type {{ state: string, detail?: string }} */
 		this.linkState = { state: "off" };
 		/** @type {string | null} why the panel cannot go on */
@@ -113,6 +117,8 @@ export class App {
 	async #load() {
 		const api = this.api;
 		await api.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
+		// Only ever sets: a Cancel that arrived while this was read must not be undone.
+		if ((await api.storage.session.get(STOPPED_KEY))[STOPPED_KEY]) this.stopped = true;
 		await this.#detachLeftovers();
 		await guardTabs(api, undefined, []).catch(logFailure);
 		this.config = /** @type {Config | null} */ (
@@ -184,11 +190,12 @@ export class App {
 			describe: () => this.#describe(),
 			onState: (state, detail) => {
 				this.linkState = { state, detail: detail ?? this.#keptDetail(state) };
+				if (state === "online") void this.auth.acceptedMachine().catch(logFailure);
 				this.broadcast();
 			},
 			onBrowserFrame: (frame) => void this.#onFrame(frame),
 			onDown: () => void this.#endSession(),
-			onRevoked: (reason) => void this.#signedOut(reason),
+			onRevoked: (reason, removed) => void this.#onRevoked(reason, removed).catch(logFailure),
 		});
 	}
 
@@ -243,6 +250,10 @@ export class App {
 			this.#sendClosed(id, "unsupported", "Update the Cerea extension to use this browser.");
 			return;
 		}
+		if (this.stopped) {
+			this.#sendClosed(id, "error", STOPPED_DETAIL);
+			return;
+		}
 		const old = this.current;
 		const session = new Session({
 			api: this.api,
@@ -295,13 +306,25 @@ export class App {
 	/** @param {chrome.debugger.Debuggee} source @param {string} reason */
 	#onDetach(source, reason) {
 		const current = this.current;
-		if (!current || source.tabId === undefined) return;
 		if (reason === "canceled_by_user") {
-			this.#sendClosed(current.id, "error", CANCELLED_DETAIL);
-			void this.#endSession();
-		} else {
+			// Raised once per attached tab; also with no session, after a service worker restart.
+			void this.#setStopped(true).catch(logFailure);
+			if (current) {
+				this.#sendClosed(current.id, "error", STOPPED_DETAIL);
+				void this.#endSession();
+			}
+		} else if (current && source.tabId !== undefined) {
 			void current.session.release(source.tabId);
 		}
+	}
+
+	/** In memory at once, so an `open` that arrives during the write is refused. */
+	async #setStopped(/** @type {boolean} */ stopped) {
+		this.stopped = stopped;
+		const session = this.api.storage.session;
+		const written = stopped ? session.set({ [STOPPED_KEY]: true }) : session.remove(STOPPED_KEY);
+		this.broadcast();
+		await written;
 	}
 
 	// -- tabs -------------------------------------------------------------------
@@ -406,6 +429,9 @@ export class App {
 			case "showGroup":
 				await this.group.show();
 				break;
+			case "resume":
+				await this.#setStopped(false);
+				break;
 			case "reconnect":
 				this.linkState = { state: "off" };
 				this.link?.stop();
@@ -490,6 +516,7 @@ export class App {
 				issuer: config.issuer,
 				clientId: config.clientId,
 				discovery,
+				base: config.base,
 			});
 			await this.#updateForbidden();
 			await this.openOutside(pending.verificationUri, windowId);
@@ -504,6 +531,7 @@ export class App {
 	async #waitForSignIn() {
 		try {
 			await this.auth.pollDeviceFlow();
+			await this.#setStopped(false);
 			await this.#updateForbidden();
 			this.linkState = { state: "off" };
 			this.link = null;
@@ -524,6 +552,24 @@ export class App {
 		this.linkState = { state: "off" };
 		await this.#updateForbidden();
 		this.broadcast();
+	}
+
+	/**
+	 * @param {string} reason
+	 * @param {boolean} [removed] Cerea refused this machine id (4403), not the sign-in
+	 */
+	async #onRevoked(reason, removed) {
+		if (removed) {
+			// A new sign-in that reused the id of a browser removed meanwhile carries on with a new
+			// one; a removal of a connected browser signs it out.
+			if (await this.auth.replaceRefusedMachine()) {
+				this.link = null;
+				this.linkState = { state: "off" };
+				await this.tick();
+				return;
+			}
+		}
+		await this.#signedOut(reason);
 	}
 
 	/** @param {string} reason */
@@ -569,6 +615,7 @@ export class App {
 			notice: this.notice,
 			link: this.linkState,
 			cereaSession: this.cereaSession,
+			stopped: this.stopped,
 			groupElsewhere: windowId !== undefined && groupWindow !== null && groupWindow !== windowId,
 		};
 	}

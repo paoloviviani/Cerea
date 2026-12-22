@@ -758,11 +758,13 @@ function blankStart(state: PlaywrightState): string {
 }
 
 /**
- * The desktop bridge answers every command with this while the user has the browser to themselves
- * (`TAKEN_OVER_MESSAGE`, desktop/src/main/control.ts). A fact read that gets it did not fail on the
- * page: nothing about the element is unknown, the browser is simply not Cerea's right now.
+ * The desktop bridge answers every command with the first of these while the user has the browser
+ * to themselves (`TAKEN_OVER_MESSAGE`, desktop/src/main/control.ts); the browser extension says the
+ * second after Cancel on the debugging bar (`STOPPED_DETAIL`, extension/sw/app.js). A fact read
+ * that gets one did not fail on the page: nothing about the element is unknown, the browser is
+ * simply not Cerea's right now.
  */
-const TAKEN_OVER = /user has taken over the browser/i;
+const TAKEN_OVER = /user (has taken over the browser|stopped browser control)/i;
 
 /** The gate's own read ran into a take-over: the call is answered with the bridge's words, unasked. */
 class TakenOverError extends Error {}

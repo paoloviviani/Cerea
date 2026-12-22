@@ -8,6 +8,8 @@ import { isSecureUrl } from "../shared/url.js";
 
 const KEY = "auth";
 const PENDING = "device";
+/** Machine ids kept across sign-outs, by who and where they were made for. No token. */
+const MACHINES = "machines";
 const WANTED_SCOPES = "openid profile email groups offline_access";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 /** Refresh at this share of the token's lifetime (PROTOCOL.md §3). */
@@ -37,11 +39,14 @@ export class AuthError extends Error {
  * @property {string} refreshToken
  * @property {number} issuedAt ms
  * @property {number} expiresAt ms
- * @property {string} machineId a new one for every sign-in
+ * @property {string} machineId kept for the same user at the same Cerea
+ * @property {string} [machineKey] what the id is kept under
+ * @property {boolean} [reusedMachine] an earlier sign-in's id that Cerea has not yet accepted
  *
  * @typedef {object} Pending a device flow waiting for the user
  * @property {string} issuer
  * @property {string} clientId
+ * @property {string} [base] the Cerea being signed in to
  * @property {string} tokenEndpoint
  * @property {string} [revocationEndpoint]
  * @property {string} deviceCode
@@ -56,6 +61,26 @@ export function requestScopes(scopes, supported) {
 	const wanted = scopes.split(" ");
 	if (!supported?.length) return scopes;
 	return wanted.filter((s) => s === "openid" || supported.includes(s)).join(" ");
+}
+
+/**
+ * The `sub` of a JWT access token, unverified: it only picks which kept machine id to offer.
+ * Null for an opaque token.
+ *
+ * @param {string} token
+ * @returns {string | null}
+ */
+export function tokenSubject(token) {
+	const parts = token.split(".");
+	if (parts.length !== 3) return null;
+	try {
+		const bytes = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+		const json = new TextDecoder().decode(Uint8Array.from(bytes, (c) => c.charCodeAt(0)));
+		const sub = JSON.parse(json)?.sub;
+		return typeof sub === "string" && sub ? sub : null;
+	} catch {
+		return null;
+	}
 }
 
 export class Auth {
@@ -122,10 +147,10 @@ export class Auth {
 	/**
 	 * Asks the provider for a code to show the user.
 	 *
-	 * @param {{ issuer: string, clientId: string, discovery: Discovery }} options
+	 * @param {{ issuer: string, clientId: string, discovery: Discovery, base?: string }} options
 	 * @returns {Promise<Pending>}
 	 */
-	async startDeviceFlow({ issuer, clientId, discovery }) {
+	async startDeviceFlow({ issuer, clientId, discovery, base }) {
 		const endpoint = discovery.device_authorization_endpoint;
 		if (!endpoint) {
 			throw new AuthError(
@@ -148,6 +173,7 @@ export class Auth {
 		const pending = {
 			issuer,
 			clientId,
+			base,
 			tokenEndpoint: discovery.token_endpoint,
 			revocationEndpoint: discovery.revocation_endpoint,
 			deviceCode: body.device_code,
@@ -201,7 +227,10 @@ export class Auth {
 						"The sign-in service did not let this browser stay signed in. Ask your administrator."
 					);
 				}
-				const credential = this.#credential(pending, body, crypto.randomUUID());
+				const credential = {
+					...this.#credential(pending, body, ""),
+					...(await this.#machineFor(pending, body.access_token)),
+				};
 				this.generation++;
 				await this.api.storage.local.set({ [KEY]: credential });
 				await this.api.storage.session.remove(PENDING);
@@ -231,6 +260,53 @@ export class Auth {
 					throw new AuthError("failed", "Sign-in failed. Try again.");
 			}
 		}
+	}
+
+	/** @returns {Promise<Record<string, string>>} */
+	async #machines() {
+		return /** @type {any} */ ((await this.api.storage.local.get(MACHINES))[MACHINES] ?? {});
+	}
+
+	/** @param {Pending} pending @param {string} accessToken */
+	async #machineFor(pending, accessToken) {
+		const sub = tokenSubject(accessToken);
+		if (!sub || !pending.base) return { machineId: crypto.randomUUID() };
+		const machineKey = JSON.stringify([pending.base, pending.issuer, sub]);
+		const machines = await this.#machines();
+		const known = machines[machineKey];
+		if (known) return { machineId: known, machineKey, reusedMachine: true };
+		const machineId = crypto.randomUUID();
+		await this.api.storage.local.set({ [MACHINES]: { ...machines, [machineKey]: machineId } });
+		return { machineId, machineKey };
+	}
+
+	/** Cerea let this machine id connect. */
+	async acceptedMachine() {
+		const credential = await this.credential();
+		if (!credential?.reusedMachine) return;
+		delete credential.reusedMachine;
+		await this.api.storage.local.set({ [KEY]: credential });
+	}
+
+	/**
+	 * Cerea refused this machine id: it is forgotten, since a revoked id cannot be used again.
+	 * True when it was an earlier sign-in's id, not yet accepted in this one: the sign-in then
+	 * carries on with a new id.
+	 */
+	async replaceRefusedMachine() {
+		const credential = await this.credential();
+		if (!credential?.machineKey) return false;
+		const machines = await this.#machines();
+		const { machineKey, reusedMachine } = credential;
+		delete machines[machineKey];
+		if (reusedMachine) machines[machineKey] = crypto.randomUUID();
+		await this.api.storage.local.set({ [MACHINES]: machines });
+		if (!reusedMachine) return false;
+		delete credential.reusedMachine;
+		await this.api.storage.local.set({
+			[KEY]: { ...credential, machineId: machines[machineKey] },
+		});
+		return true;
 	}
 
 	async cancelDeviceFlow() {
@@ -289,11 +365,17 @@ export class Auth {
 		});
 		if (generation !== this.generation) throw new AuthError("signed_out", "Signed out.");
 		if (status === 200 && body.access_token) {
-			const next = this.#credential(
-				credential,
-				{ ...body, refresh_token: body.refresh_token || credential.refreshToken },
-				credential.machineId
-			);
+			// Read again: the machine id may have been replaced while the provider answered.
+			const held = (await this.credential()) ?? credential;
+			const next = {
+				...this.#credential(
+					credential,
+					{ ...body, refresh_token: body.refresh_token || credential.refreshToken },
+					held.machineId
+				),
+				...(held.machineKey ? { machineKey: held.machineKey } : {}),
+				...(held.reusedMachine ? { reusedMachine: true } : {}),
+			};
 			await this.api.storage.local.set({ [KEY]: next });
 			return next;
 		}

@@ -84,6 +84,7 @@ function render(/** @type {any} */ next) {
 	$("sign-out").hidden = !ready;
 	setText($("version"), `Version ${next.version}`);
 	$("group-bar").hidden = !next.groupElsewhere;
+	$("stopped-bar").hidden = !(ready && next.stopped);
 
 	const detail = ready ? (next.link.detail ?? "") : "";
 	$("link-bar").hidden = !detail;
@@ -183,6 +184,7 @@ for (const [id, type] of [
 	["cancel-sign-in", "cancelSignIn"],
 	["show-group", "showGroup"],
 	["reconnect", "reconnect"],
+	["resume", "resume"],
 ]) {
 	$(id).addEventListener("click", () => {
 		closeMenu();
