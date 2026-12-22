@@ -128,6 +128,11 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 	await t.test("step 2: the device flow, approved in a tab outside the group", async () => {
 		const approval = await newPageAfter(() => panel.click("#sign-in"));
 		await panel.getByText("WDJB-MJHT").waitFor();
+		// True whether the sign-in page asks for the code, shows it or says nothing of it.
+		assert.match(
+			(await panel.locator("#signin-wait").textContent()) ?? "",
+			/asks for a code,\s+enter this one\.\s+If it shows a code,\s+check that they match/
+		);
 		await shoot(panel, "04-waiting");
 		assert.equal(oidc.state.lastClientId, "opencode-enrollment");
 		assert.equal(oidc.state.lastScope, "openid profile email offline_access");

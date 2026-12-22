@@ -34,6 +34,13 @@ test("the manifest asks for nothing more than it needs", () => {
 	assert.doesNotMatch(manifest.content_security_policy.extension_pages, /unsafe/);
 });
 
+test("the sign-in step is true whether the sign-in page shows a code or not", () => {
+	const wait = read("../../panel.html").split('id="signin-wait"')[1].split("</div>")[0];
+	const said = wait.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+	assert.match(said, /If the page asks for a code, enter this one\./);
+	assert.match(said, /If it shows a code, check that they match\./);
+});
+
 test("every file the manifest and the pages name is there", () => {
 	const named = [
 		manifest.background.service_worker,

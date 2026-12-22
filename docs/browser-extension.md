@@ -34,9 +34,11 @@ release and choose **Reload** on the extensions page.
 ## Sign in
 
 Click the Cerea button in the toolbar. A side panel opens. Type the address of your Cerea, allow the
-extension to reach it when the browser asks, and sign in in the tab that opens. The browser then
+extension to reach it when the browser asks, and sign in in the tab that opens. The sign-in page may ask
+you to approve this browser. The panel shows a code: if the page asks for one, enter it, and if the
+page shows one, check that they match. The browser then
 appears in Cerea under **Resources**, **Connectors**, by its name, for example **Chrome on Windows**.
-There is nothing to approve.
+There is nothing to approve in Cerea.
 
 It starts switched off. Turn on **Use in my chats** on its card. The assistant then knows it as
 **Browser · on** followed by its name. If you sign out and sign in again to the same Cerea with the
