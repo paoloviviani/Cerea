@@ -2645,7 +2645,7 @@
 	"admin.code_mode.saved": "Salvato. Vale dal prossimo messaggio che chiunque invii.",
 	"admin.code_mode.title": "Modalità codice",
 	"admin.browser.title": "Uso del browser",
-	"admin.browser.description": "Permette all'assistente di svolgere un compito in un vero browser su uno dei computer dell'utente, con le sue credenziali. Chiede conferma all'utente prima di qualsiasi azione che comporti un impegno: pagare, inviare, eliminare, pubblicare, scaricare o lasciare il sito. Serve un computer con il browser configurato (con {#code}galopin browser setup{/code}; l'app desktop lo fa da sola).",
+	"admin.browser.description": "Permette all'assistente di svolgere un compito in un vero browser su uno dei computer dell'utente, con le sue credenziali. Chiede conferma all'utente prima di qualsiasi azione che comporti un impegno: pagare, inviare, eliminare, pubblicare, scaricare o lasciare il sito. Serve un computer con il browser configurato (con {#code}galopin browser setup{/code}; l'app desktop lo fa da sola). Al posto di un computer così, un utente può collegare il proprio Chrome o Edge con l'estensione del browser di Cerea, se i connettori locali sono attivi.",
 	"admin.browser.enable.title": "Consenti l'uso del browser",
 	"admin.browser.enable.description": "Disattivato per impostazione predefinita. Se attivo, agli utenti viene mostrato come configurare un browser sul proprio computer e il controllo di stato lo tiene d'occhio.",
 	"admin.browser.files.label": "File più grande (MB)",

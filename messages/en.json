@@ -2614,7 +2614,7 @@
 	"admin.code_mode.saved": "Saved. It applies to the next message anyone sends.",
 	"admin.code_mode.title": "Code mode",
 	"admin.browser.title": "Browser use",
-	"admin.browser.description": "Lets the assistant do a task in a real browser on one of a user's own machines, signed in as they are. It asks the user before anything that commits: paying, sending, deleting, publishing, downloading or leaving the site. It needs a machine that has the browser set up (with {#code}galopin browser setup{/code}; the desktop app does it by itself).",
+	"admin.browser.description": "Lets the assistant do a task in a real browser on one of a user's own machines, signed in as they are. It asks the user before anything that commits: paying, sending, deleting, publishing, downloading or leaving the site. It needs a machine that has the browser set up (with {#code}galopin browser setup{/code}; the desktop app does it by itself). Instead of such a machine, a user can connect their own Chrome or Edge with the Cerea browser extension, if local connectors are on.",
 	"admin.browser.enable.title": "Allow browser use",
 	"admin.browser.enable.description": "Off by default. When on, users are shown how to set up a browser on their computer, and the health check watches it.",
 	"admin.browser.files.label": "Largest file (MB)",
