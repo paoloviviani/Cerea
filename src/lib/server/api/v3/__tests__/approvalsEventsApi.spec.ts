@@ -24,6 +24,8 @@ const { eventSchemas } = await import("#lib/api/v3/events.ts");
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
 const { newGrantGeneration } = await import("#lib/server/schedules/grants.ts");
+const { submitElicitationAnswer, isServerResumed } = await import("#lib/server/mcp/elicitation.ts");
+const { backfillApprovalResumes } = await import("#lib/server/generation/roundJoin.ts");
 
 type Person = import("#lib/server/api/__tests__/testHelpers.ts").TestUser;
 
@@ -272,6 +274,78 @@ describe("approvals", () => {
 	});
 });
 
+describe("an answer through the API", () => {
+	const question = {
+		source: "assistant",
+		fields: [{ kind: "string", name: "q", required: true }],
+	};
+	const askRow = { pending: { kind: "ask", messageId: "a", toolCallId: "c", toolUuid: "u" } };
+	const blue = { action: "accept", content: { q: "blue" } };
+	const queued = () => collections.parkedCalls.countDocuments({});
+
+	it.each([
+		["a question", question, askRow, blue],
+		["a tool approval", toolAsk, pendingTool(), { action: "accept", content: { scope: "once" } }],
+	])("is queued again when %s's answer is repeated", async (_, request, extra, body) => {
+		const { owner } = await twoUsers();
+		const { id, approvalId } = await waiting(owner, request, extra);
+		const params = { id, approvalId };
+		expect((await call(answer.POST, owner, { params, body })).status).toBe(200);
+		// The process stopped between storing the answer and queueing the reply.
+		await collections.parkedCalls.deleteMany({});
+		const again = await call(answer.POST, owner, { params, body });
+		expect([again.status, again.body]).toEqual([200, { messageId: "a" }]);
+		expect(await queued()).toBe(1);
+		const other = await call(answer.POST, owner, { params, body: { action: "decline" } });
+		expect(other.body.code).toBe("already_answered");
+
+		// Once applied, a repeat queues nothing.
+		await collections.parkedCalls.deleteMany({});
+		await collections.mcpElicitations.updateOne(
+			{ elicitationId: approvalId },
+			{ $set: { consumedAt: new Date() } }
+		);
+		expect((await call(answer.POST, owner, { params, body })).status).toBe(200);
+		expect(await queued()).toBe(0);
+	});
+
+	it("is queued at startup if it never was, and a web answer of a question is not", async () => {
+		const { owner } = await twoUsers();
+		const mine = await waiting(owner, question, askRow);
+		const web = await waiting(owner, question, askRow);
+		const app = await appToken(owner);
+		await call(answer.POST, app, {
+			params: { id: mine.id, approvalId: mine.approvalId },
+			body: blue,
+		});
+		await submitElicitationAnswer({
+			elicitationId: web.approvalId,
+			conversationId: web._id,
+			action: "accept",
+			content: { q: "red" },
+		});
+		await collections.parkedCalls.deleteMany({});
+		await backfillApprovalResumes();
+		const rows = await collections.parkedCalls.find({}).toArray();
+		expect(rows.map((row) => row.parkedCallId)).toEqual([mine.approvalId]);
+		expect(rows[0].sessionId).toMatch(/^app:/);
+		expect(await isServerResumed(mine._id, mine.approvalId)).toBe(true);
+		expect(await isServerResumed(web._id, web.approvalId)).toBe(false);
+	});
+
+	it("is refused for a question of a reply that has ended, and nothing is written", async () => {
+		const { owner } = await twoUsers();
+		const { _id, id, approvalId } = await waiting(owner, question, askRow);
+		await turn(owner, _id, "failed");
+		expect((await call(approvals.GET, owner)).body.items).toEqual([]);
+		const res = await call(answer.POST, owner, { params: { id, approvalId }, body: blue });
+		expect([res.status, res.body.code]).toEqual([409, "no_longer_waiting"]);
+		expect(await collections.mcpElicitations.findOne({ elicitationId: approvalId })).toMatchObject({
+			status: "pending",
+		});
+	});
+});
+
 const open = (locals: App.Locals, timings = {}) => {
 	const stop = new AbortController();
 	const res = eventStream(
@@ -367,6 +441,104 @@ describe("events", () => {
 		});
 		stream.stop();
 	}, 20_000);
+
+	it("sends the end of a reply or task whose clock is behind", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		const taskId = new ObjectId();
+		await turn(owner, _id, "running");
+		await collections.backgroundTasks.insertOne({
+			_id: taskId,
+			userId: owner.user._id,
+			conversationId: _id,
+			state: "running",
+			updatedAt: new Date(),
+		} as never);
+		const stream = open(owner.locals);
+		await expectEvent(stream, "snapshot");
+		const behind = new Date(Date.now() - 60_000);
+		await collections.turnStates.updateOne(
+			{ conversationId: _id },
+			{ $set: { status: "done", updatedAt: behind } }
+		);
+		await collections.backgroundTasks.updateOne(
+			{ _id: taskId },
+			{ $set: { state: "done", updatedAt: behind } }
+		);
+		expect(await expectEvent(stream, "reply")).toMatchObject({ state: "done" });
+		expect(await expectEvent(stream, "task")).toMatchObject({ state: "done" });
+		stream.stop();
+	}, 20_000);
+
+	it("reads once for all the streams of one user", async () => {
+		const { owner, stranger } = await twoUsers();
+		await conversationOf(owner);
+		const first = open(owner.locals, { minGapMs: 200 });
+		await expectEvent(first, "snapshot");
+		const lists = vi.spyOn(collections.conversations, "find");
+		const turns = vi.spyOn(collections.turnStates, "find");
+		const others = Array.from({ length: 5 }, () => open(owner.locals, { minGapMs: 200 }));
+		for (const stream of others) await expectEvent(stream, "snapshot");
+		// At most one look for all five, and no look at the list.
+		expect(turns.mock.calls.length).toBeLessThanOrEqual(2);
+		expect(lists).not.toHaveBeenCalled();
+
+		const theirs = open(stranger.locals);
+		await expectEvent(theirs, "snapshot");
+		lists.mockClear();
+		const { ringChats } = await import("#lib/server/bus/channels.ts");
+		await collections.conversations.updateOne({}, { $set: { title: "New" } });
+		ringChats(owner.locals);
+		for (const stream of [first, ...others]) await expectEvent(stream, "conversation");
+		expect(lists).toHaveBeenCalledTimes(1);
+		lists.mockRestore();
+		turns.mockRestore();
+		for (const stream of [first, ...others, theirs]) stream.stop();
+	}, 20_000);
+
+	it("reads the conversation list from the index alone", async () => {
+		const { owner } = await twoUsers();
+		await conversationOf(owner);
+		await conversationOf(owner, { archivedAt: new Date() });
+		await vi.waitFor(async () => {
+			const names = (await collections.conversations.indexes()).map((index) => index.name);
+			expect(names).toContain("userId_1_sessionId_1_archivedAt_1_title_1__id_1");
+		});
+		const find = vi.spyOn(collections.conversations, "find");
+		const stream = open(owner.locals);
+		await expectEvent(stream, "snapshot");
+		const [filter, options] = find.mock.calls[0] as unknown as [object, object];
+		find.mockRestore();
+		stream.stop();
+		const plan = await collections.conversations.find(filter, options).explain("executionStats");
+		expect(plan.executionStats).toMatchObject({ nReturned: 2, totalDocsExamined: 0 });
+	}, 20_000);
+
+	it("rings when a project's chats are deleted with it", async () => {
+		const { owner } = await twoUsers();
+		const projectId = new ObjectId();
+		await collections.projects.insertOne({
+			_id: projectId,
+			userId: owner.user._id,
+			name: "p",
+			shares: [],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await conversationOf(owner, { projectId });
+		const { getBus } = await import("#lib/server/bus/index.ts");
+		const { chatsChannel } = await import("#lib/server/bus/channels.ts");
+		const rung = vi.fn();
+		const off = getBus().subscribe(chatsChannel({ userId: owner.user._id }), rung);
+		const project = await import("../../../../../routes/api/v2/projects/[id]/+server.ts");
+		await project.DELETE({
+			locals: owner.locals,
+			params: { id: projectId.toString() },
+			url: new URL("http://localhost/x"),
+		} as never);
+		off();
+		expect(rung).toHaveBeenCalled();
+	});
 
 	it("tells of a conversation made or deleted through the API at once", async () => {
 		const { owner } = await twoUsers();

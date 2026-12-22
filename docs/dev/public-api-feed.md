@@ -29,7 +29,15 @@ and tool approvals of a reply that has ended.
 | `invalid_request`   | the content does not fit the fields                    |
 
 A reply that stopped to wait (a question, a connector's durable call) is carried on by the server
-once an app has answered; the app only watches the events.
+once an app has answered; the app only watches the events. Sending the same answer again answers 200
+and queues the reply again, so a client whose first try was cut off just repeats it. The answer is
+marked on its row (`serverResume`), which is also how a restart finds one that was never queued.
+
+The server carries a reply on with the user's web token while it lasts, else with the background
+grant (`rebuildIdentity` in `generation/parkedSweeper.ts`). Without a grant the reply fails and asks
+the user to sign in again; while the identity provider does not answer, the resume waits, about ten
+minutes at most. A reply an app answered is judged, for agent tools and schedules, by that app
+sign-in's time of sign-in.
 
 ## Events
 
@@ -50,13 +58,19 @@ kinds and states you do not know. The server closes the stream after 10 minutes.
 
 ### How it stays right
 
-Every source in `server/api/v3/events.ts` reads its own records and compares them with what the
-stream already sent ([event-bus.md](event-bus.md)). Doorbells (`liveChannelsFor`, and
-`chats:{owner}` for the conversation list) only make it look sooner, at most once a second. Without
-them, and across server processes when Valkey is down, the safety poll `pollInterval("liveFeed")`
-finds the same changes: every 10 seconds, or every 2 when the bus is down. The conversation list is
-read whole, so without a doorbell or an ended reply it is read every 60 seconds (15 with the bus
-down).
+All streams of one user in one process share one reader (`UserFeed` in `server/api/v3/events.ts`):
+it reads the records, compares them with what it last saw ([event-bus.md](event-bus.md)) and hands
+the differences to every stream. A new stream waits for a read and starts with a snapshot of it.
+Doorbells (`liveChannelsFor`, and `chats:{owner}` for the conversation list) only make the reader
+look sooner, at most once a second. Without them, and across server processes when Valkey is down,
+the safety poll `pollInterval("liveFeed")` finds the same changes: every 10 seconds, or every 2 when
+the bus is down. A reply or task that was active and is no longer in the answer is read by its id,
+because its end can carry an older `updatedAt` than the last look.
+
+The conversation list is all of a user's conversations, so it is read only on its doorbell, after a
+reply ended, and otherwise every 60 seconds (15 with the bus down). The index
+`{ userId, sessionId, archivedAt, title, _id }` covers the read: keep its projection to `_id`,
+`title` and `archivedAt`, or every document is fetched again.
 
 A new kind of thing, agent sessions next, is one more source: a field of the snapshot and an event
 kind, added without changing the others.
