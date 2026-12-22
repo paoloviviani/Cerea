@@ -1,3 +1,4 @@
+import { userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -76,7 +77,7 @@ export async function pauseSubAgent({
 		conversationId: ctx.conversationId,
 		messageId: ctx.messageId,
 		...(ctx.generationId ? { generationId: ctx.generationId } : {}),
-		...(ctx.userId ? { userId: ctx.userId } : {}),
+		...(ctx.userId ? { userId: await writeOwnerKey(ctx.userId) } : {}),
 		...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
 		toolUuid: ctx.uuid,
 		toolCallId: ctx.toolCallId,
@@ -259,13 +260,14 @@ export async function* resumeAnsweredSubAgents(input: {
 					push(cardUpdate(run, "failed"));
 					return;
 				}
+				const accountId = run.userId ? await userIdOfOwner(run.userId) : null;
 				const outcome = await tool.resumeRun(run, {
 					uuid: run.toolUuid,
 					toolCallId: run.toolCallId,
 					conversationId: input.conversationId,
 					messageId: input.messageId,
 					...(input.generationId ? { generationId: input.generationId } : {}),
-					...(run.userId ? { userId: run.userId } : {}),
+					...(accountId ? { userId: accountId } : {}),
 					...(run.sessionId ? { sessionId: run.sessionId } : {}),
 					elicitationSink: sink,
 					abortSignal: input.abortSignal,

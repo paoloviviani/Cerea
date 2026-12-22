@@ -33,6 +33,7 @@ import {
 	wantsEagerPreview,
 } from "#lib/server/office/previewStore.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /**
  * Server-side, per-user persistence for `execute_code` deliverables (ADR
@@ -376,7 +377,7 @@ async function storeDeliverableOnce(
 			await collections.codeExecutionOutputs.insertOne({
 				_id: new ObjectId(),
 				conversationId,
-				...(userId ? { userId } : {}),
+				...(userId ? { userId: await writeOwnerKey(userId) } : {}),
 				sha256,
 				name,
 				mime,

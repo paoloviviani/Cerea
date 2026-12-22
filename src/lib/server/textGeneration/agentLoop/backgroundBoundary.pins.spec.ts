@@ -335,23 +335,24 @@ describe("the runner around runNestedAgent", () => {
 
 	pin("a sub-agent moved to the background", async () => {
 		loop(() => ({ resultText: "ok" }));
-		h.log(
-			"moved",
-			await moveToBackground({
-				ctx: {
-					uuid: "card",
-					toolCallId: "call",
-					userId: USER_ID,
-					conversationId: CONVERSATION_ID,
-				},
-				deps: deps(),
-				models: [],
-				title: "Sky",
-				task: "find it",
-				allowed: new Set(["web_search"]),
-				thread: thread.slice(0, 2),
-			})
-		);
+		const moved = await moveToBackground({
+			ctx: {
+				uuid: "card",
+				toolCallId: "call",
+				userId: USER_ID,
+				conversationId: CONVERSATION_ID,
+			},
+			deps: deps(),
+			models: [],
+			title: "Sky",
+			task: "find it",
+			allowed: new Set(["web_search"]),
+			thread: thread.slice(0, 2),
+		});
+		// The run goes on beside this call, in no promised order with its return. Log the
+		// answer once the run is done, so that it is always the last entry.
+		await settle();
+		h.log("moved", moved);
 	});
 });
 

@@ -13,6 +13,7 @@ import type { User } from "#lib/types/User.ts";
 
 import { collections } from "#lib/server/database.ts";
 import {
+	hasOwnerKey,
 	ownerFilterValue,
 	ownerKeysFor,
 	ownerMatch,
@@ -161,6 +162,15 @@ function firstCallIds(v: FileVersion): FileVersion {
 	return callIds.length ? { ...v, callIds } : v;
 }
 
+/**
+ * The next `updatedAt` of a row: now, and always later than the one read. A write is made
+ * conditional on the `updatedAt` it read, so two writes in the same millisecond must not leave the
+ * same value behind, or the second would pass the check over the first's change.
+ */
+export function nextUpdatedAt(read: Date): Date {
+	return new Date(Math.max(Date.now(), read.getTime() + 1));
+}
+
 function isDuplicateKey(err: unknown): boolean {
 	return (err as { code?: number })?.code === 11000;
 }
@@ -184,6 +194,9 @@ async function findPreferringWriteKey(
 	} as never);
 }
 
+/** Tries of `registerVersion` before it gives up: more than the writers of one path at one moment. */
+const REGISTER_ATTEMPTS = 25;
+
 /**
  * Add a version to the file at (owner, scope, path), creating the entry on first use. A version
  * whose digest equals the latest one is not added again (the same bytes shown twice are one
@@ -199,7 +212,7 @@ export async function registerVersion(
 	// person key.
 	const owner = await writeOwnerKey(input.userId);
 	const rest = { scopeKey: key, path: input.path };
-	for (let attempt = 0; attempt < 3; attempt++) {
+	for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt++) {
 		const existing = await findPreferringWriteKey(input.userId, rest);
 		if (!existing) {
 			const now = new Date();
@@ -226,13 +239,14 @@ export async function registerVersion(
 		if (latest && contentKey(latest) === contentKey(input.version)) {
 			// The same bytes shown again are no new version, but the show is remembered on it, so
 			// a card for that call finds its copy.
-			const now = new Date();
+			const now = nextUpdatedAt(existing.updatedAt);
 			const callIds = mergeCallIds(latest, input.version);
 			const index = existing.versions.length - 1;
 			let touched: RegisteredFile | null;
 			try {
 				touched = await collections.fileRegistry.findOneAndUpdate(
-					{ _id: existing._id, updatedAt: existing.updatedAt },
+					// The owner too: a merge or the re-key may have moved the row since it was read.
+					{ _id: existing._id, updatedAt: existing.updatedAt, userId: existing.userId },
 					{
 						$set: {
 							updatedAt: now,
@@ -265,12 +279,12 @@ export async function registerVersion(
 		let updated: RegisteredFile | null;
 		try {
 			updated = await collections.fileRegistry.findOneAndUpdate(
-				{ _id: existing._id, updatedAt: existing.updatedAt },
+				{ _id: existing._id, updatedAt: existing.updatedAt, userId: existing.userId },
 				{
 					$set: {
 						versions,
 						provenance: input.provenance,
-						updatedAt: new Date(),
+						updatedAt: nextUpdatedAt(existing.updatedAt),
 						// A row found under the old key is re-keyed by being written.
 						userId: owner,
 					},
@@ -339,9 +353,14 @@ export async function deleteFile(userId: OwnerKey, fileId: ObjectId): Promise<bo
 		userId: await ownerFilterValue(userId),
 	});
 	if (!row) return false;
+	await releaseRow(userId, row);
+	return true;
+}
+
+/** What a deleted entry leaves behind: its links and its blob references. */
+async function releaseRow(userId: OwnerKey, row: RegisteredFile): Promise<void> {
 	await deleteAgentShares(userId, [row._id]);
 	await releaseDigests(userId, row.versions.flatMap(versionDigests));
-	return true;
 }
 
 /** Delete versions of a file by digest ("delete older versions"); the entry goes with its last version. */
@@ -350,30 +369,49 @@ export async function deleteVersions(
 	fileId: ObjectId,
 	sha256s: string[]
 ): Promise<boolean> {
-	const row = await getFile(userId, fileId);
-	if (!row) return false;
 	const drop = new Set(sha256s);
-	const kept = row.versions.filter((v) => !drop.has(v.sha256));
-	if (kept.length === 0) return deleteFile(userId, fileId);
-	const where = { _id: fileId, userId: await ownerFilterValue(userId) };
-	try {
-		await collections.fileRegistry.updateOne(where, {
-			$set: { versions: kept, updatedAt: new Date(), userId: await writeOwnerKey(userId) },
-		});
-	} catch (err) {
-		if (!isDuplicateKey(err)) throw err;
-		// A row under the person key already holds this path: leave this one under its old key (the
-		// re-key's collision rule folds it) and write the versions only.
-		await collections.fileRegistry.updateOne(where, {
-			$set: { versions: kept, updatedAt: new Date() },
-		});
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const row = await getFile(userId, fileId);
+		if (!row) return false;
+		const kept = row.versions.filter((v) => !drop.has(v.sha256));
+		if (kept.length === 0) {
+			// Only the entry as read: a version registered meanwhile must not go with it.
+			const deleted = await collections.fileRegistry.findOneAndDelete({
+				_id: fileId,
+				userId: await ownerFilterValue(userId),
+				updatedAt: row.updatedAt,
+			});
+			if (!deleted) continue;
+			await releaseRow(userId, deleted);
+			return true;
+		}
+		// Conditional on what was read: a version registered meanwhile must not be written away.
+		const where = {
+			_id: fileId,
+			userId: await ownerFilterValue(userId),
+			updatedAt: row.updatedAt,
+		};
+		const set = { versions: kept, updatedAt: nextUpdatedAt(row.updatedAt) };
+		let matched: number;
+		try {
+			({ matchedCount: matched } = await collections.fileRegistry.updateOne(where, {
+				$set: { ...set, userId: await writeOwnerKey(userId) },
+			}));
+		} catch (err) {
+			if (!isDuplicateKey(err)) throw err;
+			// A row under the person key already holds this path: leave this one under its old key
+			// (the re-key's collision rule folds it) and write the versions only.
+			({ matchedCount: matched } = await collections.fileRegistry.updateOne(where, { $set: set }));
+		}
+		if (matched === 0) continue;
+		await deleteAgentShares(userId, [fileId], [...drop]);
+		await releaseDigests(
+			userId,
+			row.versions.filter((v) => drop.has(v.sha256)).flatMap(versionDigests)
+		);
+		return true;
 	}
-	await deleteAgentShares(userId, [fileId], [...drop]);
-	await releaseDigests(
-		userId,
-		row.versions.filter((v) => drop.has(v.sha256)).flatMap(versionDigests)
-	);
-	return true;
+	throw new Error("Could not delete the file versions: too much contention");
 }
 
 /** Erasure (ahead of the blob cleanup, which it then performs): the owner's rows, then their blobs. */
@@ -395,46 +433,90 @@ export async function eraseFileRegistry(userId: OwnerKey): Promise<number> {
  * one the target holds is folded into it: the stray's versions the target lacks (by digest) are
  * added in date order, the stray's row is dropped. Blobs follow (`mergeContentBlobs`).
  */
-export async function mergeFileRegistry(stray: OwnerKey, target: OwnerKey): Promise<number> {
+export async function mergeFileRegistry(
+	stray: OwnerKey,
+	target: OwnerKey,
+	/** Hooks between a read and the write that depends on it; specs write from them. */
+	options: { beforeFoldWrite?: () => unknown; beforeFoldDelete?: () => unknown } = {}
+): Promise<number> {
+	// Every key either account's rows may carry (ADR 0161); one each while the re-key is off.
+	const write = await writeOwnerKey(target);
+	const targetKeys = await ownerKeysFor(target);
+	const strayKeys = (await ownerKeysFor(stray)).filter((k) => !hasOwnerKey(targetKeys, k));
 	// Blobs first: a row is never moved to an owner whose blob it names is still the stray's. A
 	// crash in between leaves rows naming blobs the target now holds, which the next run finishes.
-	await mergeContentBlobs(collections.blobStore, stray, target);
-	const rows = await collections.fileRegistry.find({ userId: stray }).toArray();
+	// A blob names its owner as a string, so an id and its hex are one owner there.
+	for (const from of new Set(strayKeys.map(String))) {
+		if (from !== String(write)) await mergeContentBlobs(collections.blobStore, from, write);
+	}
+	const rows = await collections.fileRegistry.find({ userId: ownerMatch(strayKeys) }).toArray();
+	const dropShares = async (owners: OwnerKey[], ids: ObjectId[], shas?: string[]) => {
+		for (const owner of owners) await deleteAgentShares(owner, ids, shas);
+	};
 	let moved = 0;
-	for (const row of rows) {
-		const mine = await collections.fileRegistry.findOne({
-			userId: target,
-			scopeKey: row.scopeKey,
-			path: row.path,
-		});
-		if (!mine) {
-			await collections.fileRegistry.updateOne({ _id: row._id }, { $set: { userId: target } });
+	for (const scanned of rows) {
+		for (;;) {
+			// Read again on every attempt: a version may have been registered on either row.
+			const row = await collections.fileRegistry.findOne({
+				_id: scanned._id,
+				userId: ownerMatch(strayKeys),
+			});
+			if (!row) break;
+			const at = { scopeKey: row.scopeKey, path: row.path };
+			const mine =
+				(await collections.fileRegistry.findOne({ userId: write, ...at })) ??
+				(await collections.fileRegistry.findOne({ userId: ownerMatch(targetKeys), ...at }));
+			if (!mine) {
+				try {
+					// `updatedAt` moves with it, so a write made from the row as read is refused.
+					await collections.fileRegistry.updateOne(
+						{ _id: row._id },
+						{ $set: { userId: write, updatedAt: nextUpdatedAt(row.updatedAt) } }
+					);
+				} catch (err) {
+					// A first registration took the path since: fold into it.
+					if (isDuplicateKey(err)) continue;
+					throw err;
+				}
+				moved += 1;
+				break;
+			}
+			const have = new Set(mine.versions.map(contentKey));
+			const merged = [
+				...mine.versions,
+				...row.versions.filter((v) => !have.has(contentKey(v))),
+			].sort((a, b) => a.at.getTime() - b.at.getTime());
+			const versions = merged.slice(-MAX_VERSIONS_PER_FILE);
+			await options.beforeFoldWrite?.();
+			const written = await collections.fileRegistry.updateOne(
+				{ _id: mine._id, updatedAt: mine.updatedAt },
+				{ $set: { versions, updatedAt: nextUpdatedAt(mine.updatedAt) } }
+			);
+			if (written.matchedCount === 0) continue;
+			// The target's own versions the trim dropped take their links with them (a link points at
+			// a version that must exist), unless another kept version has the same main file.
+			const kept = new Set(versions.map((v) => v.sha256));
+			await dropShares(
+				targetKeys,
+				[mine._id],
+				merged
+					.slice(0, merged.length - versions.length)
+					.flatMap((v) => (kept.has(v.sha256) ? [] : [v.sha256]))
+			);
+			await options.beforeFoldDelete?.();
+			// Only the row as folded: a version added to it since is folded on the next round.
+			const deleted = await collections.fileRegistry.deleteOne({
+				_id: row._id,
+				updatedAt: row.updatedAt,
+			});
+			if (deleted.deletedCount === 0) continue;
+			// The folded entry's links point at a row that is gone: they stop working (their versions
+			// the target already holds would need a new link of their own).
+			// (Whichever of the two owns the link by now: the merge moves them in its own order.)
+			await dropShares([...strayKeys, ...targetKeys], [row._id]);
 			moved += 1;
-			continue;
+			break;
 		}
-		const have = new Set(mine.versions.map(contentKey));
-		const merged = [...mine.versions, ...row.versions.filter((v) => !have.has(contentKey(v)))].sort(
-			(a, b) => a.at.getTime() - b.at.getTime()
-		);
-		const versions = merged.slice(-MAX_VERSIONS_PER_FILE);
-		await collections.fileRegistry.updateOne({ _id: mine._id }, { $set: { versions } });
-		// The target's own versions the trim dropped take their links with them (a link points at a
-		// version that must exist), unless another kept version has the same main file.
-		const kept = new Set(versions.map((v) => v.sha256));
-		await deleteAgentShares(
-			target,
-			[mine._id],
-			merged
-				.slice(0, merged.length - versions.length)
-				.flatMap((v) => (kept.has(v.sha256) ? [] : [v.sha256]))
-		);
-		await collections.fileRegistry.deleteOne({ _id: row._id });
-		// The folded entry's links point at a row that is gone: they stop working (their versions
-		// the target already holds would need a new link of their own).
-		// (Whichever of the two owns the link by now: the merge moves them in its own order.)
-		await deleteAgentShares(stray, [row._id]);
-		await deleteAgentShares(target, [row._id]);
-		moved += 1;
 	}
 	return moved;
 }
@@ -462,9 +544,13 @@ export async function sweepTransfer(now = new Date()): Promise<{
 	const halfMoved = new Set<string>();
 	for await (const u of collections.users
 		.find({ personKeyPending: true })
-		.project<Pick<User, "_id" | "gatewayUserId">>({ gatewayUserId: 1 })) {
+		.project<Pick<User, "_id" | "gatewayUserId" | "personKeyFormer">>({
+			gatewayUserId: 1,
+			personKeyFormer: 1,
+		})) {
 		halfMoved.add(u._id.toHexString());
 		if (u.gatewayUserId) halfMoved.add(u.gatewayUserId);
+		for (const id of u.personKeyFormer ?? []) halfMoved.add(id);
 	}
 	for await (const blob of store.iterate(CAS_BUCKET, {
 		"metadata.cas.sha256": { $exists: true },

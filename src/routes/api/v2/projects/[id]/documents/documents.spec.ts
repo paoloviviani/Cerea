@@ -36,6 +36,7 @@ import { buildPinnedFilesBlock } from "#lib/server/projectFiles.ts";
 import { removeBlobs } from "#lib/server/blobs/testing.ts";
 import { DELETE, PATCH } from "./[docId]/+server";
 import { GET, POST } from "./+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 beforeAll(async () => {
 	await ready;
@@ -174,7 +175,7 @@ describe("adding a file", () => {
 			_id: new ObjectId(project?.memoryBaseId),
 		});
 		// Owned by the project's owner, whoever added the file, and not shared.
-		expect(space?.ownerId.equals(owner._id)).toBe(true);
+		expect(space?.ownerId).toStrictEqual(await writeOwnerKey(owner._id));
 		expect(space?.shares).toEqual([]);
 
 		const row = await collections.knowledgeDocuments.findOne({
@@ -182,10 +183,12 @@ describe("adding a file", () => {
 		});
 		expect(row?.storeId.toString()).toBe(project?.memoryBaseId);
 		expect(row?.projectFile).toMatchObject({ origin: "upload", pinned: false, bytes: 22 });
-		expect(row?.projectFile?.addedByUserId.toString()).not.toBe(owner._id.toString());
+		expect(row?.projectFile?.addedByUserId.toString()).not.toBe(
+			String(await writeOwnerKey(owner._id))
+		);
 		// The original is kept, owned by the project's owner (the identity a re-read runs as).
 		const blob = await collections.blobStore.stat("files", row?.fileId as ObjectId);
-		expect(blob?.metadata?.owner).toBe(owner._id.toString());
+		expect(blob?.metadata?.owner).toBe(String(await writeOwnerKey(owner._id)));
 		// Reading and embedding go on behind the answer, billed to the member who added it.
 		expect(startMock).toHaveBeenCalledTimes(1);
 		expect(startMock.mock.calls[0][1]).toBe("token-member@example.org");
@@ -307,12 +310,12 @@ describe("adding a file", () => {
 	});
 
 	it("refuses a member who is not granted the embedding model the owner chose for the index", async () => {
-		const { owner, ownerLocals, memberLocals, projectId } = await setup();
+		const { ownerLocals, memberLocals, projectId } = await setup();
 		await add(projectId, ownerLocals, "a.txt", "mine");
 		const project = await collections.projects.findOne({ _id: projectId });
 		await collections.vectorStores.updateOne(
 			{ _id: new ObjectId(project?.memoryBaseId) },
-			{ $set: { embeddingChosen: true, embeddingModel: "owner-only-embed", ownerId: owner._id } }
+			{ $set: { embeddingChosen: true, embeddingModel: "owner-only-embed" } }
 		);
 		const embeddingModelsFor = vi
 			.spyOn(await import("#lib/server/knowledge/service.ts"), "embeddingModelsFor")

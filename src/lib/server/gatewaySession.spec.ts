@@ -9,6 +9,7 @@ import {
 	recentEndedGatewayOutcomeForUser,
 	settleGatewayFolds,
 } from "./gatewaySession";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 function fakeFetch(status: number, body: unknown = {}) {
 	let calls = 0;
@@ -264,102 +265,110 @@ describe("gatewaySessionCheck (ADR 0093 §4.4)", () => {
 		forgetGatewaySession(sessionId);
 	});
 
-	it("folds a merged identity in the background and stamps lastMergeSyncAt", async () => {
-		const { sessionId, userId, gatewayUserId } = await makeSession("gw-5");
-		const strayGatewayUserId = `${RUN}-gw-5-old`;
-		const strayId = new ObjectId();
-		await collections.users.insertOne({
-			_id: strayId,
-			createdAt: new Date(),
-			updatedAt: new Date(),
-			name: "stray",
-			hfUserId: new ObjectId().toString(),
-			gatewayUserId: strayGatewayUserId,
-		} as never);
-		insertedUserIds.push(strayId);
-		const conv = new ObjectId();
-		await collections.conversations.insertOne({
-			_id: conv,
-			userId: strayId,
-			title: "t",
-			messages: [],
-			model: "m",
-			createdAt: new Date(),
-			updatedAt: new Date(),
-		} as never);
-		insertedConversationIds.push(conv);
+	// Merges are paused while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"folds a merged identity in the background and stamps lastMergeSyncAt",
+		async () => {
+			const { sessionId, userId, gatewayUserId } = await makeSession("gw-5");
+			const strayGatewayUserId = `${RUN}-gw-5-old`;
+			const strayId = new ObjectId();
+			await collections.users.insertOne({
+				_id: strayId,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+				name: "stray",
+				hfUserId: new ObjectId().toString(),
+				gatewayUserId: strayGatewayUserId,
+			} as never);
+			insertedUserIds.push(strayId);
+			const conv = new ObjectId();
+			await collections.conversations.insertOne({
+				_id: conv,
+				userId: strayId,
+				title: "t",
+				messages: [],
+				model: "m",
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			} as never);
+			insertedConversationIds.push(conv);
 
-		const path = new Map<string, unknown>();
-		path.set("/me", {
-			id: gatewayUserId,
-			is_admin: false,
-			groups: [],
-			merged_at: "2026-01-01T00:00:00Z",
-		});
-		path.set("/me/identities", {
-			id: gatewayUserId,
-			identities: [],
-			merged_from: [strayGatewayUserId],
-		});
-		const fetchImpl = (async (input: RequestInfo | URL) => {
-			const url = new URL(typeof input === "string" ? input : input.toString());
-			const p = url.pathname.replace(/^.*\/v1/, "");
-			return new Response(JSON.stringify(path.get(p) ?? {}), { status: 200 });
-		}) as typeof fetch;
+			const path = new Map<string, unknown>();
+			path.set("/me", {
+				id: gatewayUserId,
+				is_admin: false,
+				groups: [],
+				merged_at: "2026-01-01T00:00:00Z",
+			});
+			path.set("/me/identities", {
+				id: gatewayUserId,
+				identities: [],
+				merged_from: [strayGatewayUserId],
+			});
+			const fetchImpl = (async (input: RequestInfo | URL) => {
+				const url = new URL(typeof input === "string" ? input : input.toString());
+				const p = url.pathname.replace(/^.*\/v1/, "");
+				return new Response(JSON.stringify(path.get(p) ?? {}), { status: 200 });
+			}) as typeof fetch;
 
-		const answer = await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
-		expect(answer).toEqual({ kind: "valid", isAdmin: false, groups: [], capabilities: "absent" });
+			const answer = await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
+			expect(answer).toEqual({ kind: "valid", isAdmin: false, groups: [], capabilities: "absent" });
 
-		// The fold is launched in the background; wait for it to finish.
-		await settleGatewayFolds();
+			// The fold is launched in the background; wait for it to finish.
+			await settleGatewayFolds();
 
-		expect(await collections.users.findOne({ _id: strayId })).toBeNull();
-		const movedConv = await collections.conversations.findOne({ _id: conv });
-		expect(movedConv?.userId).toStrictEqual(userId);
-		const target = await collections.users.findOne({ _id: userId });
-		expect(target?.lastMergeSyncAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+			expect(await collections.users.findOne({ _id: strayId })).toBeNull();
+			const movedConv = await collections.conversations.findOne({ _id: conv });
+			expect(movedConv?.userId).toStrictEqual(await writeOwnerKey(userId));
+			const target = await collections.users.findOne({ _id: userId });
+			expect(target?.lastMergeSyncAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
 
-		forgetGatewaySession(sessionId);
-	});
+			forgetGatewaySession(sessionId);
+		}
+	);
 
-	it("runs one fold at a time per user: a second check joins the one in flight", async () => {
-		const { sessionId, gatewayUserId } = await makeSession("gw-5b");
-		let identityFetches = 0;
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => (release = resolve));
-		const fetchImpl = (async (input: RequestInfo | URL) => {
-			const url = new URL(typeof input === "string" ? input : input.toString());
-			const p = url.pathname.replace(/^.*\/v1/, "");
-			if (p === "/me/identities") {
-				identityFetches++;
-				await gate;
+	// Merges are paused while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"runs one fold at a time per user: a second check joins the one in flight",
+		async () => {
+			const { sessionId, gatewayUserId } = await makeSession("gw-5b");
+			let identityFetches = 0;
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			const fetchImpl = (async (input: RequestInfo | URL) => {
+				const url = new URL(typeof input === "string" ? input : input.toString());
+				const p = url.pathname.replace(/^.*\/v1/, "");
+				if (p === "/me/identities") {
+					identityFetches++;
+					await gate;
+					return new Response(
+						JSON.stringify({ id: gatewayUserId, identities: [], merged_from: [] }),
+						{ status: 200 }
+					);
+				}
 				return new Response(
-					JSON.stringify({ id: gatewayUserId, identities: [], merged_from: [] }),
+					JSON.stringify({
+						id: gatewayUserId,
+						is_admin: false,
+						groups: [],
+						merged_at: "2026-02-01T00:00:00Z",
+					}),
 					{ status: 200 }
 				);
-			}
-			return new Response(
-				JSON.stringify({
-					id: gatewayUserId,
-					is_admin: false,
-					groups: [],
-					merged_at: "2026-02-01T00:00:00Z",
-				}),
-				{ status: 200 }
-			);
-		}) as typeof fetch;
+			}) as typeof fetch;
 
-		await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
-		// Drop the cache so the second check really asks again, while the
-		// first fold is parked on the gate and lastMergeSyncAt is still unset.
-		forgetGatewaySession(sessionId);
-		await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
-		release();
-		await settleGatewayFolds();
+			await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
+			// Drop the cache so the second check really asks again, while the
+			// first fold is parked on the gate and lastMergeSyncAt is still unset.
+			forgetGatewaySession(sessionId);
+			await gatewaySessionCheck(sessionId, "tok", { ...base, fetchImpl });
+			release();
+			await settleGatewayFolds();
 
-		expect(identityFetches).toBe(1);
-		forgetGatewaySession(sessionId);
-	});
+			expect(identityFetches).toBe(1);
+			forgetGatewaySession(sessionId);
+		}
+	);
 
 	it("fails open when the gateway is unreachable, within the five-minute grace", async () => {
 		const { sessionId, gatewayUserId } = await makeSession("gw-6");

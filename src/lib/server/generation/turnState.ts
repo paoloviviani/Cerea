@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -69,7 +70,7 @@ export async function turnRunning(
 				$set: {
 					status: "running" satisfies TurnStatus,
 					producerId: key.producerId,
-					...(key.userId ? { userId: key.userId } : {}),
+					...(key.userId ? { userId: await writeOwnerKey(key.userId) } : {}),
 					...(key.sessionId ? { sessionId: key.sessionId } : {}),
 					updatedAt: now,
 				},
@@ -98,7 +99,7 @@ export async function turnWaiting(
 					producerId: key.producerId,
 					waitUntil: park.until,
 					waitReason: park.reason,
-					...(key.userId ? { userId: key.userId } : {}),
+					...(key.userId ? { userId: await writeOwnerKey(key.userId) } : {}),
 					...(key.sessionId ? { sessionId: key.sessionId } : {}),
 					updatedAt: now,
 				},
@@ -122,7 +123,7 @@ export async function turnAwaitingInput(key: TurnKey): Promise<MessageTurnStateU
 				$set: {
 					status: "awaiting_input" satisfies TurnStatus,
 					producerId: key.producerId,
-					...(key.userId ? { userId: key.userId } : {}),
+					...(key.userId ? { userId: await writeOwnerKey(key.userId) } : {}),
 					...(key.sessionId ? { sessionId: key.sessionId } : {}),
 					updatedAt: now,
 				},

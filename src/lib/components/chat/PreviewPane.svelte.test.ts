@@ -91,11 +91,14 @@ describe("PreviewPane", () => {
 			sidePane.openPreview({ kind: "pdf", title: "report.pdf", content: minimalPdfDataUrl(2) });
 			const screen = await render(PreviewPane, {});
 			await vi.waitFor(
-				() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(2),
+				() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(2),
 				{ timeout: 30_000 }
 			);
 			expect(screen.baseElement.querySelector("iframe")).toBeNull();
-			expect(screen.baseElement.textContent).toContain("2 pages");
+			expect(screen.baseElement.querySelectorAll('[data-testid="pdf-page"]')).toHaveLength(2);
+			expect(screen.baseElement.querySelector('[data-testid="pdf-page-total"]')?.textContent).toBe(
+				"/ 2"
+			);
 			// The canvas holds real pixels: the page was drawn, not just allocated.
 			const canvas = screen.baseElement.querySelector("canvas") as HTMLCanvasElement;
 			const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -116,7 +119,7 @@ describe("PreviewPane", () => {
 			sidePane.openPreview({ kind: "pdf", title: "report.pdf", content: minimalPdfDataUrl(1) });
 			const screen = await render(PreviewPane, {});
 			await vi.waitFor(
-				() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(1),
+				() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 				{ timeout: 30_000 }
 			);
 			// Not the old dead end.

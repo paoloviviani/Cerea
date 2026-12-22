@@ -1,6 +1,6 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
-import type { User } from "./User";
 
 /**
  * The live document of an editable Office file (ADR 0135): its working copy. Versions are
@@ -14,7 +14,7 @@ import type { User } from "./User";
 export interface LiveDocument {
 	_id: ObjectId;
 	conversationId: Conversation["_id"];
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	name: string;
 	/** Content hash of the working copy. */
 	workingSha: string;

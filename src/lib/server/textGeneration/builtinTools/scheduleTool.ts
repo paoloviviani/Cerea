@@ -172,7 +172,7 @@ export async function createScheduleFromApproval(input: {
 	// The same gates as the schedules API: the switch, and a sign-in within the 7-day window.
 	if (!schedulesEnabled()) return { error: "Scheduled actions are switched off here." };
 	const session = await collections.sessions
-		.find({ userId: input.userId })
+		.find({ userId: await ownerFilterValue(input.userId) })
 		.sort({ updatedAt: -1 })
 		.next();
 	if (!authTimeFresh(session?.authTime)) {
@@ -198,7 +198,7 @@ export async function createScheduleFromApproval(input: {
 		conversationPolicy
 	);
 	const active = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		enabled: true,
 		"createdBy.kind": "chat",
 		"createdBy.conversationId": input.conversationId.toString(),
@@ -209,7 +209,7 @@ export async function createScheduleFromApproval(input: {
 		};
 	}
 	const lately = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		"createdBy.kind": "chat",
 		createdAt: { $gte: new Date(Date.now() - 3600_000) },
 	});

@@ -1,3 +1,5 @@
+import type { ObjectId } from "mongodb";
+import { userIdOfOwner, withUsableFormerIds } from "#lib/server/identity/personKey.ts";
 import {
 	Configuration,
 	ClientSecretBasic,
@@ -236,7 +238,7 @@ export function refreshSessionCookie(cookies: Cookies, sessionId: string) {
  * Loaded lazily: the grant module itself calls back into this one for the IdP's refresh and revoke.
  */
 async function refreshSessionViaGrant(
-	userId: Session["userId"],
+	userId: ObjectId,
 	current: NonNullable<Session["oauth"]>
 ): Promise<Session["oauth"] | "refused" | undefined> {
 	if (!userId) return undefined;
@@ -285,15 +287,18 @@ export async function findUser(
 		return { user: null, invalidateSession: true };
 	}
 
+	// The row may carry the person key (ADR 0161); the request acts as the Cerea user.
+	const userId = session.userId ? await userIdOfOwner(session.userId) : null;
+
 	// A person with a background grant (every login writes one when the IdP issues a refresh
 	// token) is refreshed through it, never with a copy of the session's own: IdPs rotate refresh
 	// tokens, so sessions and scheduled runs must share one serialised, rotating token.
 	if (
 		session.oauth?.token &&
-		session.userId &&
+		userId &&
 		differenceInMinutes(session.oauth.token.expiresAt, new Date()) < 5
 	) {
-		const viaGrant = await refreshSessionViaGrant(session.userId, session.oauth);
+		const viaGrant = await refreshSessionViaGrant(userId, session.oauth);
 		if (viaGrant === "refused") return { user: null, invalidateSession: true };
 		if (viaGrant) {
 			await collections.sessions.updateOne(
@@ -315,7 +320,14 @@ export async function findUser(
 			const lockKey = `${Semaphores.OAUTH_TOKEN_REFRESH}:${sessionId}`;
 
 			// Acquire lock for token refresh
-			const lockId = await acquireLock(lockKey);
+			// A database error is not "another refresh holds it": with a token that is still good the
+			// request goes on with it, else the error stands (it must not sign the user out).
+			const expiresAt = session.oauth.token.expiresAt;
+			const lockId = await acquireLock(lockKey).catch((err) => {
+				if (new Date() > expiresAt) throw err;
+				logger.warn({ err }, "Could not take the token refresh lock");
+				return false as const;
+			});
 			if (lockId) {
 				try {
 					// Attempt to refresh the token
@@ -381,12 +393,18 @@ export async function findUser(
 	}
 
 	return {
-		user: await collections.users.findOne({ _id: session.userId }),
+		user: userId ? await loadUser(userId) : null,
 		invalidateSession: false,
 		oauth: session.oauth,
 		authTime: session.authTime,
 	};
 }
+/** The request's user, without any former person key another account lays claim to (ADR 0161). */
+async function loadUser(userId: ObjectId) {
+	const user = await collections.users.findOne({ _id: userId });
+	return user && (await withUsableFormerIds(user));
+}
+
 export const authCondition = (locals: App.Locals) => {
 	if (!locals.user && !locals.sessionId) {
 		throw new Error("User or sessionId is required");

@@ -1,9 +1,9 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Conversation } from "./Conversation";
 import type { MessageSubAgentUpdate } from "./MessageUpdate";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 /** One tool call a sub-agent made, as the loop hands it to the executor. */
 export interface PausedCall {
@@ -65,7 +65,7 @@ export interface SubAgentRun extends Timestamps {
 	/** The assistant message the parent turn writes into. */
 	messageId: string;
 	generationId?: string;
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	sessionId?: string;
 	/** The parent's `delegate` or `research` call this run answers. */
 	toolUuid: string;

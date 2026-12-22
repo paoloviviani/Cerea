@@ -12,6 +12,7 @@ import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { customModelView, listCustomModels, ownerFilter } from "#lib/server/customModels.ts";
 import { assertBaseModel, customModelFields, isDuplicateKey } from "#lib/server/customModelApi.ts";
 import { CUSTOM_MODEL_MAX_PER_OWNER, type CustomModel } from "#lib/types/CustomModel.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	requireAuth(locals);
@@ -42,7 +43,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const now = new Date();
 	const row: CustomModel = {
 		_id: new ObjectId(),
-		...(locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId }),
+		...(locals.user
+			? { userId: await writeOwnerKey(locals.user._id) }
+			: { sessionId: locals.sessionId }),
 		name,
 		nameKey,
 		baseModelId,

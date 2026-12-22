@@ -26,6 +26,7 @@ import {
 } from "#lib/types/machineProtocol.ts";
 import { CONNECTORS_ONLY_REFUSAL, isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** A device of this user's, by its hex id. A malformed id or somebody else's row is `null`. */
 export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<CodeDevice | null> {
@@ -35,7 +36,7 @@ export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<C
 	} catch {
 		return null;
 	}
-	return collections.codeDevices.findOne({ _id, userId });
+	return collections.codeDevices.findOne({ _id, userId: await ownerFilterValue(userId) });
 }
 
 /**

@@ -18,6 +18,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { parseLocalServerUrl } from "#lib/server/mcp/localUrl.ts";
 import { mongoLeaseStore, type Lease, type LeaseStore } from "./lease";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface BrowserLeaseScope {
 	/**
@@ -47,7 +48,7 @@ export interface LeaseScopeOptions {
 async function deviceName(deviceId: string, userId: string): Promise<string | undefined> {
 	try {
 		const row = await collections.codeDevices.findOne(
-			{ _id: new ObjectId(deviceId), userId: new ObjectId(userId) },
+			{ _id: new ObjectId(deviceId), userId: await ownerFilterValue(new ObjectId(userId)) },
 			{ projection: { name: 1 } }
 		);
 		return row?.name;

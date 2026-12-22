@@ -9,6 +9,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
+import { deviceOwnerKeys, hasOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { CallError } from "#lib/server/code/machineCallError.ts";
 import {
 	callConnector,
@@ -146,9 +147,12 @@ export async function runCallerFor(token: string, runId: string): Promise<Connec
 	const row: CodeRunToken | null = await findRunToken(token, runId);
 	if (!row) return null;
 	const { device } = await agentDevice(row.deviceId);
-	if (!device || String(device.userId) !== String(row.userId)) return null;
+	// The machine and the token may be stored under different keys of one person (ADR 0161).
+	if (!device || !hasOwnerKey(await deviceOwnerKeys(device.userId), row.userId)) return null;
+	const userId = await userIdOfOwner(row.userId);
+	if (!userId) return null;
 	return {
-		userId: row.userId,
+		userId,
 		deviceId: row.deviceId,
 		sessionId: row.sessionId,
 		rootSessionId: row.rootSessionId,

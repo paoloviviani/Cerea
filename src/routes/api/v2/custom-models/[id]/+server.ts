@@ -98,7 +98,7 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 		await collections.conversations.updateMany({ ...ownerCondition(locals), model: id } as never, {
 			$set: { model: fallback },
 		});
-		await collections.settings.updateOne({ ...owner, activeModel: id } as never, {
+		await collections.settings.updateMany({ ...owner, activeModel: id } as never, {
 			$set: { activeModel: fallback },
 		});
 	}

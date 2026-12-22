@@ -54,7 +54,7 @@ export interface WakeTask {
  */
 export interface ChatWake extends Timestamps {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	conversationId: ObjectId;
 	sessions: WakeSession[];
 	/** Background tasks that ended, joined into the same wake as sessions. Absent on rows made before tasks. */

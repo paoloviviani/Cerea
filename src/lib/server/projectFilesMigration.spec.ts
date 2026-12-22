@@ -129,7 +129,7 @@ describe("migrating a project's context documents", () => {
 		const space = await spaceOf(p);
 		expect(space).toBeTruthy();
 		const owner = await collections.vectorStores.findOne({ _id: new ObjectId(space) });
-		expect(owner?.ownerId.equals(p.userId)).toBe(true);
+		expect(owner?.ownerId).toStrictEqual(p.userId);
 		const rows = await collections.knowledgeDocuments
 			.find({ storeId: new ObjectId(space) })
 			.sort({ createdAt: 1 })

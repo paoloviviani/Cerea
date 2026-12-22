@@ -23,6 +23,7 @@ import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** Updates that mean the user has already been shown something for this turn. */
 function isVisibleWork(update: MessageUpdate): boolean {
@@ -210,7 +211,7 @@ async function* textGenerationWithoutTitle(
 		if (memoryUserId) {
 			const { memoryEnabled } = await import("#lib/server/memoryEnabled.ts");
 			if (memoryEnabled()) {
-				const settings = await collections.settings.findOne({ userId: memoryUserId as never });
+				const settings = await findSettings({ userId: memoryUserId });
 				if (settings?.memoryEnabled === true) {
 					const { memoryContext } = await import("#lib/server/memory/service.ts");
 					const block = await memoryContext(memoryUserId);

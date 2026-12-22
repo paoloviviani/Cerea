@@ -34,6 +34,7 @@ import {
 	runAgentSessionTool,
 } from "./agentSessionTools";
 import { EXTERNAL_BUILTIN_TOOLS, UNTRUSTED_DESCRIPTION_SUFFIX } from "../untrusted";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({
 	codeAgents: true,
@@ -534,7 +535,7 @@ describe("agent_start", () => {
 			mode: "ask",
 			outcome: "ok",
 		});
-		expect(rows[0].userId.equals(person.user._id)).toBe(true);
+		expect(String(rows[0].userId)).toBe(String(await writeOwnerKey(person.user._id)));
 		expect(rows[0].deviceId?.toString()).toBe(deviceId);
 		expect(JSON.stringify(rows[0])).not.toContain("secret plan");
 	});

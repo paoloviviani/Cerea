@@ -113,6 +113,12 @@ PDF previews are drawn in the page by pdf.js (the pdfjs-dist package, version
 6.3.289, Apache-2.0, Copyright Mozilla Foundation), unmodified, bundled into the
 build with its worker served from the same origin; nothing is loaded from a CDN.
   source: https://github.com/mozilla/pdf.js
+The data files it reads are served from static/pdfjs/ (copied from the package
+at build time, unmodified, each licence text beside its files): the JBIG2 and
+OpenJPEG decoders (BSD, from PDFium and the OpenJPEG project, with Mozilla's
+Apache-2.0 and BSD wrappers), qcms (MIT), Adobe's character maps (BSD-3-Clause),
+the Foxit substitute fonts (BSD, PDFium) and a CC0 ICC profile. Its Liberation
+Sans is replaced by the SIL OFL 2.1.5 release described below.
 
 MPL-2.0 npm packages, unmodified: pyodide, satori, @resvg/resvg-js, @resvg/resvg-wasm (via pptx-glimpse), web-push (builds the Web Push request; its dependencies are MIT, ISC, BSD-3-Clause and Apache-2.0).
 

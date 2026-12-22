@@ -37,7 +37,14 @@
  * `Project.memoryBaseId`, which is what makes acting as the base's owner safe.
  */
 
-import { hasOwnerKey, ownerFilterValue, ownerKeysFor } from "#lib/server/identity/personKey.ts";
+import {
+	hasOwnerKey,
+	isKeyOfUser,
+	ownerFilterValue,
+	ownerKeysFor,
+	userIdOfOwner,
+} from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { sharingEmailFor } from "#lib/server/identity/sharingEmail.ts";
 import { ObjectId } from "mongodb";
 import { error } from "@sveltejs/kit";
@@ -53,6 +60,7 @@ import {
 import { rejectMemoryBases, withoutMemoryBases } from "#lib/server/knowledge/memoryBases.ts";
 import {
 	callerFrom,
+	ownerCaller,
 	reachableStores,
 	searchBase,
 	type Caller,
@@ -128,7 +136,10 @@ export async function listProjects(
 	userId: User["_id"],
 	principals: ViewerPrincipals
 ): Promise<Project[]> {
-	const clauses: Record<string, unknown>[] = [{ userId }, ...sharedClause(principals)];
+	const clauses: Record<string, unknown>[] = [
+		{ userId: await ownerFilterValue(userId) },
+		...sharedClause(principals),
+	];
 	return collections.projects.find({ $or: clauses }).sort({ updatedAt: -1 }).limit(200).toArray();
 }
 
@@ -152,7 +163,7 @@ export async function projectAccess(
 	if (!ObjectId.isValid(id)) return null;
 	const project = await collections.projects.findOne({ _id: new ObjectId(id) });
 	if (!project) return null;
-	if (project.userId.equals(userId)) return { project, owned: true };
+	if (hasOwnerKey(await ownerKeysFor(userId), project.userId)) return { project, owned: true };
 	const shared = project.shares.some((share) =>
 		share.kind === "user"
 			? principals.email !== undefined && share.email === principals.email
@@ -195,7 +206,7 @@ export async function projectForMember(
 	try {
 		const project = await collections.projects.findOne({ _id: projectId });
 		if (!project) return undefined;
-		if (project.userId.equals(user._id)) return project;
+		if (isKeyOfUser(project.userId, user)) return project;
 		const principals = await viewerPrincipals(user, locals?.token);
 		const access = await projectAccess(projectId.toString(), user._id, principals);
 		return access?.project;
@@ -244,7 +255,7 @@ export async function projectForFiles(
 	return projectForMember(projectId, locals);
 }
 
-export async function projectView(access: ProjectAccess, viewerId: ObjectId): Promise<ProjectView> {
+export async function projectView(access: ProjectAccess, viewerId: OwnerKey): Promise<ProjectView> {
 	const { project, owned } = access;
 	// Chats are listed per author: the viewer's own are counted, the rest only
 	// as a number (never titles or ids).
@@ -632,9 +643,7 @@ async function retrieve(options: {
 }
 
 /** A caller that is `ownerId` and nothing more: the memory base's own owner. */
-export function asOwner(ownerId: ObjectId): Caller {
-	return { userId: ownerId, email: null, groups: [], isAdmin: false };
-}
+export const asOwner = (ownerId: OwnerKey): Promise<Caller> => ownerCaller(ownerId);
 
 /**
  * The identity a project's memory base is read and written as: the project's
@@ -651,7 +660,8 @@ export async function memoryCaller(baseId: string, project: Project): Promise<Ca
 		{ _id: new ObjectId(baseId) },
 		{ projection: { ownerId: 1 } }
 	);
-	return base?.ownerId.equals(project.userId) ? asOwner(project.userId) : undefined;
+	const owner = await ownerKeysFor(project.userId);
+	return hasOwnerKey(owner, base?.ownerId) ? asOwner(project.userId) : undefined;
 }
 
 /**
@@ -764,8 +774,10 @@ export async function createMemoryBase(
 	choice?: { embeddingModel?: string | null; token?: string }
 ): Promise<string | undefined> {
 	const { createStore } = await import("#lib/server/knowledge/service.ts");
+	// An owner no user answers to would leave the base owned by the random id `ownerCaller` makes up.
+	if (!(await userIdOfOwner(project.userId))) return undefined;
 	const created = await createStore(
-		asOwner(project.userId),
+		await asOwner(project.userId),
 		{
 			name: `${project.name} — project files`,
 			description: SPACE_DESCRIPTION,
@@ -872,12 +884,14 @@ async function storedEmbedder(
 	const stored = project.pastChatsEmbeddingModel;
 	if (!stored) return {};
 	let checkToken = turn.token;
-	let asOwnerAccess = turn.userId.equals(project.userId);
+	let asOwnerAccess = hasOwnerKey(await ownerKeysFor(turn.userId), project.userId);
 	if (!asOwnerAccess) {
 		try {
 			const grants = await import("#lib/server/schedules/grants.ts");
-			if (await grants.hasGrant(project.userId)) {
-				checkToken = (await grants.accessTokenFor(project.userId, { forSchedule: true })).value;
+			// Grants are kept by the Cerea user id.
+			const ownerId = await userIdOfOwner(project.userId);
+			if (ownerId && (await grants.hasGrant(ownerId))) {
+				checkToken = (await grants.accessTokenFor(ownerId, { forSchedule: true })).value;
 				asOwnerAccess = true;
 			}
 		} catch (err) {

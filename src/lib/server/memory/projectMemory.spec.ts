@@ -25,6 +25,7 @@ import {
 	rememberForProject,
 	updateProjectMemory,
 } from "./service";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const mocks = vi.hoisted(() => ({ memoryEnabled: vi.fn(() => true) }));
 vi.mock("#lib/server/memoryEnabled.ts", () => ({ memoryEnabled: mocks.memoryEnabled }));
@@ -96,7 +97,7 @@ describe("rememberForProject", () => {
 		expect(created).toBe(true);
 		expect(memory.text).toBe("Deploys go through the release branch.");
 		expect(memory.projectId).toStrictEqual(projectId);
-		expect(memory.authorUserId).toStrictEqual(owner);
+		expect(memory.authorUserId).toStrictEqual(await writeOwnerKey(owner));
 	});
 
 	it("deduplicates across authors: a colleague re-adding a note moves its date, not its author", async () => {
@@ -104,7 +105,7 @@ describe("rememberForProject", () => {
 		const again = await note("  staging resets   monday  ", colleague);
 		expect(again.created).toBe(false);
 		expect(again.memory._id).toStrictEqual(first.memory._id);
-		expect(again.memory.authorUserId).toStrictEqual(owner);
+		expect(again.memory.authorUserId).toStrictEqual(await writeOwnerKey(owner));
 		expect(await collections.projectMemories.countDocuments({ projectId })).toBe(1);
 	});
 
@@ -148,7 +149,7 @@ describe("update, delete and forget", () => {
 		const { memory } = await note("Old wording.", owner);
 		const updated = await updateProjectMemory(projectId, memory._id, "New wording.");
 		expect(updated.text).toBe("New wording.");
-		expect(updated.authorUserId).toStrictEqual(owner);
+		expect(updated.authorUserId).toStrictEqual(await writeOwnerKey(owner));
 	});
 
 	it("treats a note id from another project as not existing", async () => {

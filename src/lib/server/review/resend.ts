@@ -10,6 +10,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { autoClassesFor } from "#lib/server/agentReview.ts";
 import { autoClassesForMachine, isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface ResendDeps {
 	devices: (userId: ObjectId) => Promise<string[]>;
@@ -21,7 +22,7 @@ const realDeps: ResendDeps = {
 	devices: async (userId) =>
 		(
 			await collections.codeDevices
-				.find({ userId, status: "paired", ...AGENT_DEVICE_FILTER })
+				.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 				.toArray()
 		).map((d) => String(d._id)),
 	online: isMachineOnline,

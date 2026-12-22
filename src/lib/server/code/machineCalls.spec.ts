@@ -24,6 +24,7 @@ import {
 	releaseDeviceScheduleClaim,
 } from "./deviceScheduleSlots";
 import { MAX_ACTIVE_AGENT_SCHEDULES, MAX_CALLS_PER_HOUR } from "./machineCalls";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({ schedules: true }));
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
@@ -425,7 +426,10 @@ describe("schedule.create", () => {
 		);
 		// However the refusals went, the cap counter still matches the rows.
 		const rows = await collections.schedules.countDocuments({ userId: person.user._id });
-		expect((await collections.scheduleCounts.findOne({ _id: person.user._id }))?.count).toBe(rows);
+		const counted = await collections.scheduleCounts.findOne({
+			_id: await writeOwnerKey(person.user._id),
+		});
+		expect(counted?.count).toBe(rows);
 	});
 
 	it("never lets two creates racing for the last slot both through", async () => {

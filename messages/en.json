@@ -1115,6 +1115,7 @@
 	"app.expand_navigation.expand": "Expand sidebar",
 	"app.expand_navigation.toggle_label": "Show or hide the sidebar",
 	"app.external_link.body": "This link goes to another website and opens in a new tab. Only continue if you trust it.",
+	"app.external_link.mail_body": "This link starts an email in your mail app. Only continue if you trust it.",
 	"app.external_link.open": "Open link",
 	"app.external_link.title": "Open external link?",
 	"app.file_drop.accept_hint": "PDF, Word, Excel, PowerPoint, OpenDocument, e-books and text files (Markdown, CSV, JSON)",
@@ -2040,35 +2041,32 @@
 	"chat.pdf.download": "PDF",
 	"chat.pdf.download_as": "Download as PDF",
 	"chat.pdf.download_label": "Download {title} as PDF",
-	"chat.pdf.error": "this PDF could not be shown; download it to read it",
-	"chat.pdf.error_reason": "this PDF could not be shown ({reason}); download it to read it",
+	"chat.pdf.error": "This PDF could not be shown. Download it to read it.",
 	"chat.pdf.loading": "Loading the PDF…",
 	"chat.pdf.new_tab": "New tab",
-	"chat.pdf.nothing": "there is nothing to show",
+	"chat.pdf.nothing": "There is nothing to show.",
 	"chat.pdf.open_label": "Open {title} in a new tab",
 	"chat.pdf.open_title": "Open in a new tab",
 	"chat.pdf.page_label": "{title}, page {page} of {total}",
-	"chat.pdf.pages": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} page",
-				"countPlural=other": "{count} pages"
-			}
-		}
-	],
-	"chat.pdf.pages_partial": [
-		{
-			"declarations": ["input count", "input shown", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} page (first {shown} shown)",
-				"countPlural=other": "{count} pages (first {shown} shown)"
-			}
-		}
-	],
-	"chat.pdf.render_failed": "render failed",
+	"chat.pdf.toolbar": "PDF tools for {title}",
+	"chat.pdf.contents": "Contents",
+	"chat.pdf.search": "Search in the PDF",
+	"chat.pdf.search_next": "Next match",
+	"chat.pdf.search_previous": "Previous match",
+	"chat.pdf.search_close": "Close search",
+	"chat.pdf.matches": "{current} of {total}",
+	"chat.pdf.no_matches": "No matches",
+	"chat.pdf.searching": "Searching…",
+	"chat.pdf.page_number": "Page number",
+	"chat.pdf.page_total": "/ {total}",
+	"chat.pdf.zoom_in": "Zoom in",
+	"chat.pdf.zoom_out": "Zoom out",
+	"chat.pdf.fit_width": "Fit to width",
+	"chat.pdf.note": "Note",
+	"chat.pdf.password_title": "This PDF is protected by a password.",
+	"chat.pdf.password_label": "Password",
+	"chat.pdf.password_wrong": "That password did not open the file. Try again.",
+	"chat.pdf.password_open": "Open",
 	"chat.plan.collapse": "Collapse plan",
 	"chat.plan.expand": "Expand plan",
 	"chat.plan.priority_high": "high",

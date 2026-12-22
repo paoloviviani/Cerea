@@ -14,6 +14,14 @@ import { randomUUID } from "node:crypto";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import {
+	ownerFilterValue,
+	ownerKeysFor,
+	ownerMatch,
+	ownerToStore,
+	personKeyMigrationEnabled,
+} from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { PromptOrigin } from "#lib/types/CodeMessageOrigin.ts";
 
 export type { PromptOrigin };
@@ -38,6 +46,40 @@ export function mintMessageId(): string {
 	return randomUUID();
 }
 
+/** The newest record last (ADR 0161: while rows sit under two keys, one message id may have two). */
+const byAge = <T extends { at?: Date }>(rows: T[]): T[] =>
+	rows.sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
+
+/** One record's write. */
+type OriginUpdate = { $set: Record<string, unknown>; $unset: Record<string, ""> };
+
+/**
+ * The record of one prompt with the re-key on (ADR 0161): the row under the person key when there
+ * is one, else the row under any of the owner's keys, which takes the person key by being written.
+ */
+async function writeRekeyed(
+	{ userId, ...where }: { userId: OwnerKey; deviceId: string; sessionId: string },
+	clientMessageId: string,
+	{ $set, $unset }: OriginUpdate
+): Promise<void> {
+	const keys = await ownerKeysFor(userId);
+	const owner = await ownerToStore(userId);
+	const mine = { userId: owner, ...where, clientMessageId };
+	const origins = collections.codeMessageOrigins;
+	if ((await origins.updateOne(mine, { $set, $unset })).matchedCount > 0) return;
+	try {
+		await origins.updateOne(
+			{ userId: ownerMatch(keys), ...where, clientMessageId },
+			{ $set: { ...$set, userId: owner }, $unset },
+			{ upsert: true }
+		);
+	} catch (err) {
+		if ((err as { code?: number })?.code !== 11000) throw err;
+		// A row under the person key appeared meanwhile: that one takes the record.
+		await origins.updateOne(mine, { $set, $unset });
+	}
+}
+
 /** How long a send waits for its record: a slow database must not hold up the user's prompt. */
 export const RECORD_WAIT_MS = 1000;
 
@@ -47,7 +89,7 @@ export const RECORD_WAIT_MS = 1000;
  * and never stops or delays the send for long. The write goes on after a timeout.
  */
 export async function recordPromptOrigin(
-	where: { userId: ObjectId; deviceId: string; sessionId: string },
+	where: { userId: OwnerKey; deviceId: string; sessionId: string },
 	clientMessageId: string,
 	source: PromptSource,
 	waitMs: number = RECORD_WAIT_MS
@@ -63,13 +105,15 @@ export async function recordPromptOrigin(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		// A re-sent id replaces what was there; `$unset` is never empty here.
-		const write = Promise.resolve(
-			collections.codeMessageOrigins.updateOne(
-				{ ...where, clientMessageId },
-				{ $set: set, $unset: unset },
-				{ upsert: true }
-			)
-		);
+		const write: Promise<unknown> = personKeyMigrationEnabled()
+			? writeRekeyed(where, clientMessageId, { $set: set, $unset: unset })
+			: Promise.resolve(
+					collections.codeMessageOrigins.updateOne(
+						{ ...where, clientMessageId },
+						{ $set: set, $unset: unset },
+						{ upsert: true }
+					)
+				);
 		const timedOut = new Promise<"timeout">((resolve) => {
 			timer = setTimeout(() => resolve("timeout"), Math.max(0, waitMs));
 		});
@@ -90,7 +134,7 @@ export async function recordPromptOrigin(
 
 /** The recorded origins among `ids`, by id. */
 export async function originsOf(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string,
 	ids: string[]
@@ -98,9 +142,14 @@ export async function originsOf(
 	const out = new Map<string, RecordedOrigin>();
 	if (ids.length === 0) return out;
 	const rows = await collections.codeMessageOrigins
-		.find({ userId, deviceId, sessionId, clientMessageId: { $in: ids } })
+		.find({
+			userId: await ownerFilterValue(userId),
+			deviceId,
+			sessionId,
+			clientMessageId: { $in: ids },
+		})
 		.toArray();
-	for (const r of rows) {
+	for (const r of byAge(rows)) {
 		out.set(r.clientMessageId, {
 			origin: r.origin,
 			...(r.writer ? { writer: r.writer } : {}),
@@ -113,15 +162,23 @@ export async function originsOf(
 
 /** The newest chat that sent this session a prompt, from the origin records, with its message. */
 export async function lastChatOf(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string
 ): Promise<{ conversationId: ObjectId; chatMessageId?: string } | null> {
-	const row = await collections.codeMessageOrigins
-		.find({ userId, deviceId, sessionId, origin: "chat", conversationId: { $exists: true } })
-		.sort({ at: -1 })
-		.limit(1)
-		.next();
+	// The newest record of each message first, then the filter: where two keys hold one message
+	// (ADR 0161), an older "chat" record must not outlive the newer one that says otherwise.
+	const [row] = await collections.codeMessageOrigins
+		.aggregate<{ conversationId?: ObjectId; chatMessageId?: string }>([
+			{ $match: { userId: await ownerFilterValue(userId), deviceId, sessionId } },
+			{ $sort: { at: -1 } },
+			{ $group: { _id: "$clientMessageId", newest: { $first: "$$ROOT" } } },
+			{ $replaceRoot: { newRoot: "$newest" } },
+			{ $match: { origin: "chat", conversationId: { $exists: true } } },
+			{ $sort: { at: -1 } },
+			{ $limit: 1 },
+		])
+		.toArray();
 	if (!row?.conversationId) return null;
 	return {
 		conversationId: row.conversationId,
@@ -135,26 +192,30 @@ export async function lastChatOf(
  * effort, like `recordPromptOrigin`; a record already there is kept.
  */
 export async function copySessionOrigins(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	fromSessionId: string,
 	toSessionId: string
 ): Promise<number> {
 	try {
-		const rows = await collections.codeMessageOrigins
-			.find({ userId, deviceId, sessionId: fromSessionId })
+		const keys = await ownerKeysFor(userId);
+		const owner = await ownerToStore(userId);
+		const found = await collections.codeMessageOrigins
+			.find({ userId: ownerMatch(keys), deviceId, sessionId: fromSessionId })
 			.toArray();
-		if (rows.length === 0) return 0;
+		if (found.length === 0) return 0;
+		// One per message id, the newest: the fork gets one row for it.
+		const rows = [...new Map(byAge(found).map((r) => [r.clientMessageId, r])).values()];
 		await collections.codeMessageOrigins.bulkWrite(
 			rows.map(({ _id: _omit, sessionId: _from, ...row }) => ({
 				updateOne: {
 					filter: {
-						userId,
+						userId: ownerMatch(keys),
 						deviceId,
 						sessionId: toSessionId,
 						clientMessageId: row.clientMessageId,
 					},
-					update: { $setOnInsert: { ...row, sessionId: toSessionId } },
+					update: { $setOnInsert: { ...row, userId: owner, sessionId: toSessionId } },
 					upsert: true,
 				},
 			})),
@@ -169,9 +230,13 @@ export async function copySessionOrigins(
 
 /** The session is gone: so are its origin records. */
 export async function deleteSessionOrigins(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string
 ): Promise<void> {
-	await collections.codeMessageOrigins.deleteMany({ userId, deviceId, sessionId });
+	await collections.codeMessageOrigins.deleteMany({
+		userId: await ownerFilterValue(userId),
+		deviceId,
+		sessionId,
+	});
 }

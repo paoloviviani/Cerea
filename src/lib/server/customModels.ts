@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { collections } from "#lib/server/database.ts";
@@ -27,7 +27,7 @@ export type CustomModelOwner = Pick<App.Locals, "user" | "sessionId">;
 
 /** The same filter `settings` uses, from the request's locals. */
 export function ownerFilter(locals: CustomModelOwner): Filter {
-	return authCondition(locals as App.Locals);
+	return ownerCondition(locals as App.Locals);
 }
 
 /**

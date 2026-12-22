@@ -1,7 +1,7 @@
 import type { RequestHandler } from "./$types";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { sseResponse } from "#lib/server/sse.ts";
 import { doorbellWaiter, pollInterval } from "#lib/server/bus/index.ts";
 import { liveChannelsFor } from "#lib/server/bus/channels.ts";
@@ -31,9 +31,9 @@ const MIN_TICK_GAP_MS = 1_000;
 const FAILED_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export const GET: RequestHandler = async ({ locals, request, url }) => {
-	let auth: ReturnType<typeof authCondition>;
+	let auth: ReturnType<typeof ownerCondition>;
 	try {
-		auth = authCondition(locals);
+		auth = ownerCondition(locals);
 	} catch {
 		return new Response("Unauthorized", { status: 401 });
 	}

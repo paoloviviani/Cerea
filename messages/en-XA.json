@@ -1165,6 +1165,7 @@
 	"app.expand_navigation.expand": "[Éẋþáńď śíďéƀáŕ]",
 	"app.expand_navigation.toggle_label": "[Śȟóŵ óŕ ȟíďé ťȟé śíďéƀáŕ]",
 	"app.external_link.body": "[Ťȟíś ľíńķ ǧóéś ťó áńóťȟéŕ ŵéƀśíťé áńď óþéńś íń á ńéŵ ťáƀ. Óńľý ćóńťíńúé íƒ ýóú ťŕúśť íť.]",
+	"app.external_link.mail_body": "[Ťȟíś ľíńķ śťáŕťś áń éḿáíľ íń ýóúŕ ḿáíľ áþþ. Óńľý ćóńťíńúé íƒ ýóú ťŕúśť íť.]",
 	"app.external_link.open": "[Óþéń ľíńķ]",
 	"app.external_link.title": "[Óþéń éẋťéŕńáľ ľíńķ?]",
 	"app.file_drop.accept_hint": "[ÞĎƑ, Ŵóŕď, Éẋćéľ, ÞóŵéŕÞóíńť, ÓþéńĎóćúḿéńť, é-ƀóóķś áńď ťéẋť ƒíľéś (Ḿáŕķďóŵń, ĆŚǙ, ĴŚÓŃ)]",
@@ -2159,46 +2160,32 @@
 	"chat.pdf.download": "[ÞĎƑ]",
 	"chat.pdf.download_as": "[Ďóŵńľóáď áś ÞĎƑ]",
 	"chat.pdf.download_label": "[Ďóŵńľóáď {title} áś ÞĎƑ]",
-	"chat.pdf.error": "[ťȟíś ÞĎƑ ćóúľď ńóť ƀé śȟóŵń; ďóŵńľóáď íť ťó ŕéáď íť]",
-	"chat.pdf.error_reason": "[ťȟíś ÞĎƑ ćóúľď ńóť ƀé śȟóŵń ({reason}); ďóŵńľóáď íť ťó ŕéáď íť]",
+	"chat.pdf.error": "[Ťȟíś ÞĎƑ ćóúľď ńóť ƀé śȟóŵń. Ďóŵńľóáď íť ťó ŕéáď íť.]",
 	"chat.pdf.loading": "[Ĺóáďíńǧ ťȟé ÞĎƑ…]",
 	"chat.pdf.new_tab": "[Ńéŵ ťáƀ]",
-	"chat.pdf.nothing": "[ťȟéŕé íś ńóťȟíńǧ ťó śȟóŵ]",
+	"chat.pdf.nothing": "[Ťȟéŕé íś ńóťȟíńǧ ťó śȟóŵ.]",
 	"chat.pdf.open_label": "[Óþéń {title} íń á ńéŵ ťáƀ]",
 	"chat.pdf.open_title": "[Óþéń íń á ńéŵ ťáƀ]",
 	"chat.pdf.page_label": "[{title}, þáǧé {page} óƒ {total}]",
-	"chat.pdf.pages": [
-		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "[{count} þáǧé]",
-				"countPlural=other": "[{count} þáǧéś]"
-			}
-		}
-	],
-	"chat.pdf.pages_partial": [
-		{
-			"declarations": [
-				"input count",
-				"input shown",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
-			"match": {
-				"countPlural=one": "[{count} þáǧé (ƒíŕśť {shown} śȟóŵń)]",
-				"countPlural=other": "[{count} þáǧéś (ƒíŕśť {shown} śȟóŵń)]"
-			}
-		}
-	],
-	"chat.pdf.render_failed": "[ŕéńďéŕ ƒáíľéď]",
+	"chat.pdf.toolbar": "[ÞĎƑ ťóóľś ƒóŕ {title}]",
+	"chat.pdf.contents": "[Ćóńťéńťś]",
+	"chat.pdf.search": "[Śéáŕćȟ íń ťȟé ÞĎƑ]",
+	"chat.pdf.search_next": "[Ńéẋť ḿáťćȟ]",
+	"chat.pdf.search_previous": "[Þŕéǚíóúś ḿáťćȟ]",
+	"chat.pdf.search_close": "[Ćľóśé śéáŕćȟ]",
+	"chat.pdf.matches": "[{current} óƒ {total}]",
+	"chat.pdf.no_matches": "[Ńó ḿáťćȟéś]",
+	"chat.pdf.searching": "[Śéáŕćȟíńǧ…]",
+	"chat.pdf.page_number": "[Þáǧé ńúḿƀéŕ]",
+	"chat.pdf.page_total": "[/ {total}]",
+	"chat.pdf.zoom_in": "[Źóóḿ íń]",
+	"chat.pdf.zoom_out": "[Źóóḿ óúť]",
+	"chat.pdf.fit_width": "[Ƒíť ťó ŵíďťȟ]",
+	"chat.pdf.note": "[Ńóťé]",
+	"chat.pdf.password_title": "[Ťȟíś ÞĎƑ íś þŕóťéćťéď ƀý á þáśśŵóŕď.]",
+	"chat.pdf.password_label": "[Þáśśŵóŕď]",
+	"chat.pdf.password_wrong": "[Ťȟáť þáśśŵóŕď ďíď ńóť óþéń ťȟé ƒíľé. Ťŕý áǧáíń.]",
+	"chat.pdf.password_open": "[Óþéń]",
 	"chat.plan.collapse": "[Ćóľľáþśé þľáń]",
 	"chat.plan.expand": "[Éẋþáńď þľáń]",
 	"chat.plan.priority_high": "[ȟíǧȟ]",

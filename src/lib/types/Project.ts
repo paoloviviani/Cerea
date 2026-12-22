@@ -1,6 +1,6 @@
+import type { OwnerKey } from "./OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 /**
  * A group of conversations that share standing context.
@@ -40,7 +40,7 @@ export interface Project extends Timestamps {
 	_id: ObjectId;
 
 	/** The owner. Only they may edit, share or delete it. */
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	name: string;
 	description?: string;

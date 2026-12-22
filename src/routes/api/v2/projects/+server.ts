@@ -12,6 +12,7 @@
  * revoked later degrades exactly as before.
  */
 
+import { isKeyOfUser, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -54,7 +55,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 	const projects = await listProjects(user._id, principals);
 	const views = await Promise.all(
 		projects.map((project) =>
-			projectView({ project, owned: project.userId.equals(user._id) }, user._id)
+			projectView({ project, owned: isKeyOfUser(project.userId, user) }, user._id)
 		)
 	);
 	return json({ data: views });
@@ -83,7 +84,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const now = new Date();
 	const project: Project = {
 		_id: new ObjectId(),
-		userId: user._id,
+		userId: await writeOwnerKey(user._id),
 		name: parsed.data.name,
 		description: parsed.data.description,
 		instructions: parsed.data.instructions,

@@ -70,6 +70,7 @@ import {
 	type McpFlowResult,
 	type TurnCompletionBase,
 } from "../agentLoop/turnPolicy";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 export type RunMcpFlowContext = Pick<
 	TextGenerationContext,
@@ -179,9 +180,9 @@ async function* runMcpFlowInner({
 	const identityUser = locals?.user;
 	const identitySession = locals?.sessionId;
 	const serverSettings = identityUser
-		? await collections.settings.findOne({ userId: identityUser._id })
+		? await findSettings({ userId: identityUser._id })
 		: identitySession
-			? await collections.settings.findOne({ sessionId: identitySession })
+			? await findSettings({ sessionId: identitySession })
 			: null;
 	// Only user-authored URLs start trusted. The search builtin adds its own
 	// returned URLs to this set, so an assistant cannot manufacture a fetch

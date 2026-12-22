@@ -36,6 +36,7 @@ import {
 	parseLocalConnectorId,
 	type LocalServerRef,
 } from "./localUrl";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** The longest a listing waits on a machine; past it the last known list is used. */
 const LIST_TIMEOUT_MS = 4_000;
@@ -133,7 +134,7 @@ export function localDisplayName(server: string, machineName: string): string {
 /** The paired devices of a person that can serve connectors, newest first. */
 export async function localDevicesOf(userId: ObjectId): Promise<CodeDevice[]> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: "paired" })
+		.find({ userId: await ownerFilterValue(userId), status: "paired" })
 		.sort({ updatedAt: -1 })
 		.toArray();
 	return devices.filter(servesLocalConnectors);
@@ -242,7 +243,11 @@ export async function resolveLocalSelection(options: {
 
 	const deviceIds = [...new Set(wanted.map((ref) => ref.deviceId))];
 	const devices = await collections.codeDevices
-		.find({ _id: { $in: deviceIds.map((id) => new ObjectId(id)) }, userId, status: "paired" })
+		.find({
+			_id: { $in: deviceIds.map((id) => new ObjectId(id)) },
+			userId: await ownerFilterValue(userId),
+			status: "paired",
+		})
 		.toArray();
 	const byId = new Map(devices.map((device) => [device._id.toString(), device]));
 	const lists = new Map<string, Awaited<ReturnType<typeof serversOf>>>();

@@ -19,7 +19,7 @@ import type { User } from "#lib/types/User.ts";
 import { normalizeIssuer } from "#lib/server/loginIdentity.ts";
 import { announce, type GatewayIdentityOptions } from "./gatewayIdentity";
 import { mergeChatUsers } from "./mergeChatUsers";
-import { personKeyWindowOpen } from "./personKey";
+import { contestedFormerIds, personKeyMigrationEnabled, personKeyWindowOpen } from "./personKey";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 export function isGatewayPreset(): boolean {
@@ -108,6 +108,56 @@ export async function mergeStrays(strays: User[], targetId: ObjectId): Promise<v
 	}
 }
 
+/**
+ * What adopting an account under a new gateway id must keep (ADR 0161): with the re-key on, rows
+ * may already be keyed by the id it had. Recorded before it is overwritten, and flagged, so reads
+ * go on matching it and the login's per-user re-key moves the rows (`rekeyUser`), now or at a
+ * later login if it fails.
+ *
+ * An id that is another account's gateway id now is not carried: the rows under it are theirs. One
+ * that another account also holds as former is recorded all the same, so that it stays contested
+ * and neither account matches or moves it (`contestedFormerIds`); dropping it here would hand the
+ * rows to the other.
+ */
+async function carriedKeys(
+	adopted: User,
+	gatewayUserId: string
+): Promise<Pick<User, "personKeyPending" | "personKeyFormer">> {
+	const old = adopted.gatewayUserId;
+	if (!personKeyMigrationEnabled() || !old || old === gatewayUserId) return {};
+	const former = new Set([...(adopted.personKeyFormer ?? []), old]);
+	former.delete(gatewayUserId);
+	const { live } = await contestedFormerIds(adopted._id, [...former]);
+	for (const id of live) former.delete(id);
+	if (former.size === 0) return {};
+	return { personKeyPending: true, personKeyFormer: [...former] };
+}
+
+/**
+ * Takes an account over for a new gateway id, only if it still has the id that was read: two logins
+ * adopting at once would otherwise overwrite one another, and the earlier id would be lost. False
+ * when the account changed (or another took the gateway id), for the caller to look again.
+ */
+async function adopt(adopted: User, changes: Partial<User>): Promise<boolean> {
+	try {
+		const written = await collections.users.updateOne(
+			{
+				_id: adopted._id,
+				mergedInto: { $exists: false },
+				gatewayUserId: adopted.gatewayUserId ?? { $exists: false },
+			},
+			{ $set: changes }
+		);
+		return written.matchedCount === 1;
+	} catch (err) {
+		if ((err as { code?: number }).code === 11000) return false;
+		throw err;
+	}
+}
+
+/** Times a login looks again after another one changed the account it was adopting. */
+const LOGIN_ATTEMPTS = 3;
+
 export async function resolveGatewayLogin(
 	accessToken: string | undefined,
 	options?: GatewayIdentityOptions
@@ -118,6 +168,23 @@ export async function resolveGatewayLogin(
 			"The service is not available right now. Try again in a minute."
 		);
 	}
+	// The gateway is asked again on each attempt: what changed the account may be a newer merge.
+	for (let attempt = 0; attempt < LOGIN_ATTEMPTS; attempt++) {
+		const resolution = await resolveOnce(accessToken, options);
+		if (resolution) return resolution;
+	}
+	logger.warn({ attempts: LOGIN_ATTEMPTS }, "gateway_login_account_kept_changing");
+	throw new GatewayLoginError(
+		503,
+		"The service is not available right now. Try again in a minute."
+	);
+}
+
+/** One pass of `resolveGatewayLogin`; null when the account it was adopting changed meanwhile. */
+async function resolveOnce(
+	accessToken: string,
+	options?: GatewayIdentityOptions
+): Promise<GatewayLoginResolution | null> {
 	const result = await announce(accessToken, gatewayOptions(options));
 	if (!result.ok) {
 		if (result.refused) {
@@ -139,8 +206,9 @@ export async function resolveGatewayLogin(
 
 	if (!target && strays.length === 1) {
 		const adopted = strays[0];
-		await collections.users.updateOne({ _id: adopted._id }, { $set: { gatewayUserId: info.id } });
-		target = { ...adopted, gatewayUserId: info.id };
+		const changes = { gatewayUserId: info.id, ...(await carriedKeys(adopted, info.id)) };
+		if (!(await adopt(adopted, changes))) return null;
+		target = { ...adopted, ...changes };
 		strays = [];
 	}
 

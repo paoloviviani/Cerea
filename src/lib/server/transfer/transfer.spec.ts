@@ -622,25 +622,29 @@ describe("file registry", () => {
 		expect(await collections.fileRegistry.countDocuments({ userId })).toBe(0);
 	});
 
-	it("sweeps unreferenced blobs past the grace period only", async () => {
-		const userId = new ObjectId();
-		const kept = Buffer.from("kept");
-		const orphan = Buffer.from("orphan");
-		await putContentBlob(store(), userId, kept);
-		await putContentBlob(store(), userId, orphan);
-		await registerVersion({
-			userId,
-			scope: scope(),
-			path: "k",
-			provenance: { kind: "upload" },
-			version: version(kept),
-		});
-		expect((await sweepTransfer()).blobs).toBe(0); // inside the grace period
-		const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
-		expect((await sweepTransfer(later)).blobs).toBe(1);
-		expect(await findContentBlob(store(), userId, sha(orphan))).toBeNull();
-		expect(await findContentBlob(store(), userId, sha(kept))).not.toBeNull();
-	});
+	// The sweep leaves blobs alone while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"sweeps unreferenced blobs past the grace period only",
+		async () => {
+			const userId = new ObjectId();
+			const kept = Buffer.from("kept");
+			const orphan = Buffer.from("orphan");
+			await putContentBlob(store(), userId, kept);
+			await putContentBlob(store(), userId, orphan);
+			await registerVersion({
+				userId,
+				scope: scope(),
+				path: "k",
+				provenance: { kind: "upload" },
+				version: version(kept),
+			});
+			expect((await sweepTransfer()).blobs).toBe(0); // inside the grace period
+			const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
+			expect((await sweepTransfer(later)).blobs).toBe(1);
+			expect(await findContentBlob(store(), userId, sha(orphan))).toBeNull();
+			expect(await findContentBlob(store(), userId, sha(kept))).not.toBeNull();
+		}
+	);
 
 	it("sweeps expired tickets with their staged chunks", async () => {
 		const t = await mintUploadTicket({ userId: new ObjectId(), maxSize: 10, ttlMs: 1000 });
@@ -854,37 +858,41 @@ describe("copies between a machine and Cerea", () => {
 describe("release and sweep against a dedupe (ADR 0152 review)", () => {
 	const grace = 60 * 60 * 1000;
 
-	it("a dedupe touches the blob, and release and sweep leave a touched blob alone", async () => {
-		const userId = new ObjectId();
-		const bytes = Buffer.from("deduped");
-		const first = await putContentBlob(store(), userId, bytes);
-		const reg = await registerVersion({
-			userId,
-			scope: scope(),
-			path: "a",
-			provenance: { kind: "upload" },
-			version: version(bytes),
-		});
-		expect(first.blob.metadata.cas).not.toHaveProperty("touchedAt");
-		// The same bytes again, before the registry names the new use: a dedupe.
-		const again = await putContentBlob(store(), userId, bytes);
-		expect(again.created).toBe(false);
-		const touched = await findContentBlob(store(), userId, sha(bytes));
-		expect((touched!.metadata.cas as { touchedAt?: Date }).touchedAt).toBeInstanceOf(Date);
-		// The entry that held the blob goes: release must not take the blob out from under the dedupe.
-		await deleteFile(userId, reg.file._id);
-		expect(await findContentBlob(store(), userId, sha(bytes))).not.toBeNull();
-		// Nor may a sweep, even though the blob itself is old: it was touched a moment ago.
-		await store().update(
-			"files",
-			{ "metadata.cas.sha256": sha(bytes) },
-			{ $set: { uploadDate: new Date(Date.now() - 3 * grace) } }
-		);
-		expect((await sweepTransfer()).blobs).toBe(0);
-		// ...and once the grace has passed with nothing registered, it is collected.
-		expect((await sweepTransfer(new Date(Date.now() + 2 * grace))).blobs).toBe(1);
-		expect(await findContentBlob(store(), userId, sha(bytes))).toBeNull();
-	});
+	// The sweep leaves blobs alone while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"a dedupe touches the blob, and release and sweep leave a touched blob alone",
+		async () => {
+			const userId = new ObjectId();
+			const bytes = Buffer.from("deduped");
+			const first = await putContentBlob(store(), userId, bytes);
+			const reg = await registerVersion({
+				userId,
+				scope: scope(),
+				path: "a",
+				provenance: { kind: "upload" },
+				version: version(bytes),
+			});
+			expect(first.blob.metadata.cas).not.toHaveProperty("touchedAt");
+			// The same bytes again, before the registry names the new use: a dedupe.
+			const again = await putContentBlob(store(), userId, bytes);
+			expect(again.created).toBe(false);
+			const touched = await findContentBlob(store(), userId, sha(bytes));
+			expect((touched!.metadata.cas as { touchedAt?: Date }).touchedAt).toBeInstanceOf(Date);
+			// The entry that held the blob goes: release must not take the blob out from under the dedupe.
+			await deleteFile(userId, reg.file._id);
+			expect(await findContentBlob(store(), userId, sha(bytes))).not.toBeNull();
+			// Nor may a sweep, even though the blob itself is old: it was touched a moment ago.
+			await store().update(
+				"files",
+				{ "metadata.cas.sha256": sha(bytes) },
+				{ $set: { uploadDate: new Date(Date.now() - 3 * grace) } }
+			);
+			expect((await sweepTransfer()).blobs).toBe(0);
+			// ...and once the grace has passed with nothing registered, it is collected.
+			expect((await sweepTransfer(new Date(Date.now() + 2 * grace))).blobs).toBe(1);
+			expect(await findContentBlob(store(), userId, sha(bytes))).toBeNull();
+		}
+	);
 
 	it("deletes conditionally: a blob touched after the cutoff survives, an idle one goes", async () => {
 		const userId = new ObjectId();
@@ -900,25 +908,31 @@ describe("release and sweep against a dedupe (ADR 0152 review)", () => {
 		expect((await putContentBlob(store(), userId, bytes)).created).toBe(true);
 	});
 
-	it("a blob claimed for deletion does not stop a dedupe from storing its bytes", async () => {
-		const userId = new ObjectId();
-		const bytes = Buffer.from("claimed");
-		const { blob } = await putContentBlob(store(), userId, bytes);
-		// A release claims the blob (index entry gone) but has not deleted the bytes yet.
-		await store().update(
-			"files",
-			{ _id: blob.id },
-			{
-				$set: { "metadata.casDeleting": { owner: userId.toHexString(), sha256: sha(bytes) } },
-				$unset: { "metadata.cas": "" },
-			}
-		);
-		const r = await putContentBlob(store(), userId, bytes);
-		expect(r.created).toBe(true);
-		expect(await findContentBlob(store(), userId, sha(bytes))).not.toBeNull();
-		// A claim whose delete never ran is swept after the grace period.
-		expect((await sweepTransfer(new Date(Date.now() + 2 * grace))).blobs).toBeGreaterThanOrEqual(1);
-	});
+	// The sweep leaves blobs alone while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"a blob claimed for deletion does not stop a dedupe from storing its bytes",
+		async () => {
+			const userId = new ObjectId();
+			const bytes = Buffer.from("claimed");
+			const { blob } = await putContentBlob(store(), userId, bytes);
+			// A release claims the blob (index entry gone) but has not deleted the bytes yet.
+			await store().update(
+				"files",
+				{ _id: blob.id },
+				{
+					$set: { "metadata.casDeleting": { owner: userId.toHexString(), sha256: sha(bytes) } },
+					$unset: { "metadata.cas": "" },
+				}
+			);
+			const r = await putContentBlob(store(), userId, bytes);
+			expect(r.created).toBe(true);
+			expect(await findContentBlob(store(), userId, sha(bytes))).not.toBeNull();
+			// A claim whose delete never ran is swept after the grace period.
+			expect((await sweepTransfer(new Date(Date.now() + 2 * grace))).blobs).toBeGreaterThanOrEqual(
+				1
+			);
+		}
+	);
 });
 
 describe("manifests (G1)", () => {

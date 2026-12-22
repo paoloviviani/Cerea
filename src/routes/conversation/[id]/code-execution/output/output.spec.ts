@@ -1,3 +1,4 @@
+import type { ObjectId } from "mongodb";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import {
@@ -10,6 +11,7 @@ import {
 import { markCurrentVersion, storeDeliverable } from "#lib/server/execution/deliverables.ts";
 import { GET as listDeliverables, POST } from "./+server";
 import { GET } from "./[sha256]/+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 function uploadRequest(files: Array<{ name: string; content: string; type?: string }>): Request {
 	const form = new FormData();
@@ -49,7 +51,7 @@ describe("POST /conversation/[id]/code-execution/output", { concurrent: false },
 		expect(body.files[0].sha256).toMatch(/^[0-9a-f]{64}$/);
 
 		const stored = await collections.codeExecutionOutputs.findOne({ conversationId: conv._id });
-		expect(stored?.userId).toEqual(locals.user?._id);
+		expect(stored?.userId).toEqual(await writeOwnerKey((locals.user as { _id: ObjectId })._id));
 	});
 
 	it("refuses a stranger's conversation with 404, not 403 — existence is not disclosed", async () => {

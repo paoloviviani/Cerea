@@ -37,6 +37,7 @@
  * `null` means the check does not apply at all: no gateway, a shared
  * deployment key (the generic preset), or no token to ask with.
  */
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { identities, me, type GatewayIdentityOptions } from "./identity/gatewayIdentity";
@@ -239,13 +240,15 @@ export async function gatewaySessionCheck(
 		// 401/403: refused outright.
 		lastGoodAnswerAt.set(sessionId, now);
 		outcome = { kind: "ended" };
-		userKey = (await collections.sessions.findOne({ sessionId }))?.userId.toString();
+		const ended = await collections.sessions.findOne({ sessionId });
+		userKey = ended ? (await userIdOfOwner(ended.userId))?.toString() : undefined;
 	} else {
 		lastGoodAnswerAt.set(sessionId, now);
 		const body = result.value;
 		const session = await collections.sessions.findOne({ sessionId });
-		const user = session ? await collections.users.findOne({ _id: session.userId }) : null;
-		userKey = session?.userId.toString();
+		const userId = session ? await userIdOfOwner(session.userId) : null;
+		const user = userId ? await collections.users.findOne({ _id: userId }) : null;
+		userKey = userId?.toString();
 		// A user who hasn't logged in since this app started resolving through
 		// the gateway carries no `gatewayUserId` yet: nothing to compare, so no
 		// mismatch — the next login (`gatewayLogin.ts`) is what backfills it.

@@ -26,6 +26,7 @@
  * stay where they are, now one document kind among others.
  */
 
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -78,7 +79,7 @@ async function migrateOne(
 				filename: row.name,
 				metadata: {
 					mime: original ? row.mime : "text/markdown",
-					owner: project.userId.toString(),
+					owner: (await writeOwnerKey(project.userId)).toString(),
 					sha256: createHash("sha256").update(bytes).digest("hex"),
 				},
 			},
@@ -104,7 +105,7 @@ async function migrateOne(
 		indexedAt: null,
 		...(failed ? {} : { indexDeferred: true }),
 		projectFile: {
-			addedByUserId: row.addedByUserId,
+			addedByUserId: await writeOwnerKey(row.addedByUserId),
 			origin: "migrated",
 			pinned: readable,
 			bytes: row.bytes,

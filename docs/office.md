@@ -307,8 +307,29 @@ The side pane shows the file you open.
   the pane says the view is approximate. Word files keep a simpler preview.
   Excel and other formats have no preview. The download is always there.
 
-Every PDF is drawn in the page, one canvas per page; the first 60 pages are
-shown, and "New tab" and "Download" stay in the header.
+Every PDF, one you attached or received and one converted for a preview, opens
+in the same viewer, on a desktop and a phone. It never changes the file.
+
+- **Pages.** Every page is there, drawn as you scroll to it. The box in the
+  toolbar shows the page you are on: type a number to go to it.
+- **Text.** You can select and copy it, and a screen reader can read it. A scan
+  has no text unless it was saved with some.
+- **Search.** The magnifier, or Ctrl+F (Cmd+F on a Mac) once you have clicked
+  in the PDF. It counts the matches; Enter goes to the next one, Shift+Enter to
+  the previous one, and Escape closes it. Elsewhere in Cerea, Ctrl+F is your
+  browser's own search.
+- **Zoom.** The page fits the width of the panel and keeps fitting when you
+  resize it, until you zoom in or out. Links and the contents do not change it.
+- **Contents.** A PDF with a table of contents of its own has a button that
+  lists it.
+- **Links.** A link inside the PDF jumps to its place. A web or email link
+  shows you the full address and asks before it opens. Other kinds of link, and
+  any script in the file, do nothing.
+- **Forms and notes.** Filled fields and notes are shown; you cannot type in the
+  fields here. To fill a form, ask the assistant (see above).
+- **Passwords.** A protected PDF asks for its password.
+
+"New tab" and "Download" stay in the header.
 
 ## The assistant looking at a file
 

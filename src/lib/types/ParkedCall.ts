@@ -1,7 +1,7 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 import type { RunOutcome, RuntimeFile } from "#lib/utils/execution/protocol.ts";
 
 /**
@@ -110,7 +110,7 @@ export interface ParkedCall extends Timestamps {
 	 * rebuilds one from here — which also means a resume can only ever act as the
 	 * user who parked it.
 	 */
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	sessionId?: string;
 
 	/**

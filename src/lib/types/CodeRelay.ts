@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * Relayed coordination (ADR 0121): the records Cerea keeps so that an agent on one of a user's
@@ -57,7 +58,7 @@ export type RelayTicketState = "asked" | "approved" | "spoiled";
 export interface CodeRelayTicket {
 	_id: ObjectId;
 	deviceId: string;
-	userId: ObjectId;
+	userId: OwnerKey;
 	/** The galopin card's id: also the call's `approvalId`. */
 	requestId: string;
 	/** sha-256 of the canonical JSON of the covered fields (op, target, content, hop, caller session). */
@@ -67,7 +68,7 @@ export interface CodeRelayTicket {
 	state: RelayTicketState;
 	askedAt: Date;
 	approvedAt?: Date;
-	approvedBy?: ObjectId;
+	approvedBy?: OwnerKey;
 	/** TTL: the pending card's lifetime while asked, 2 minutes after the answer once approved. */
 	expiresAt: Date;
 }
@@ -76,7 +77,7 @@ export interface CodeRelayTicket {
 export interface CodeRelayLedgerRow {
 	/** `<deviceId>:<sessionId>` of the target session. */
 	_id: string;
-	userId: ObjectId;
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	hop: number;
@@ -90,7 +91,7 @@ export interface CodeRelayEvent {
 	kind: "call" | "list" | "ask";
 	/** For a call: send, read or spawn. */
 	op?: string;
-	userId: ObjectId;
+	userId: OwnerKey;
 	deviceId: string;
 	at: Date;
 }

@@ -22,7 +22,8 @@ import {
 export const GET: RequestHandler = async ({ locals, url }) => {
 	await requireCodeAgents(locals);
 	const device = await getAgentDevice(locals, url.searchParams.get("device"));
-	const userId = device.userId;
+	const userId = locals.user?._id;
+	if (!userId) error(401, "Login required");
 	const sessionId = url.searchParams.get("session");
 	const deviceId = device._id.toString();
 	const [options, selected] = await Promise.all([
@@ -43,9 +44,11 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Expected { deviceId, sessionId, keys }.");
 	const device = await getAgentDevice(locals, parsed.data.deviceId);
+	const userId = locals.user?._id;
+	if (!userId) error(401, "Login required");
 	try {
 		const selected = await setSessionConnectorKeys(
-			device.userId,
+			userId,
 			device._id.toString(),
 			parsed.data.sessionId,
 			parsed.data.keys

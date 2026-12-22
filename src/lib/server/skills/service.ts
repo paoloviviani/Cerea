@@ -54,6 +54,8 @@ import { builtinSkillHash, listBuiltinSkills, resetBuiltinSkillCache } from "./b
 import { isParsedSkill, parseSkill, type ParsedSkill } from "./parse";
 import { parseSkillZip } from "./archive";
 import type { BuiltinTool } from "#lib/server/textGeneration/builtinTools/types.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export const LOAD_SKILL_TOOL_NAME = "load_skill";
 export const LOAD_SKILL_FILE_TOOL_NAME = "load_skill_file";
@@ -322,7 +324,7 @@ export async function createDeploymentSkill(actorId: ObjectId, content: string):
 	const now = new Date();
 	const skill: Skill = {
 		_id: new ObjectId(),
-		userId: actorId,
+		userId: await writeOwnerKey(actorId),
 		scope: "deployment",
 		name: parsed.name,
 		description: parsed.description,
@@ -360,7 +362,7 @@ export async function createDeploymentSkillFromZip(
 	const now = new Date();
 	const skill: Skill = {
 		_id: new ObjectId(),
-		userId: actorId,
+		userId: await writeOwnerKey(actorId),
 		scope: "deployment",
 		name: parsed.name,
 		description: parsed.description,
@@ -445,7 +447,7 @@ export async function deleteDeploymentSkill(id: ObjectId): Promise<boolean> {
 /** Every enabled skill this turn may see: the owner's, plus the admin seeds. */
 export async function listEnabledUserSkills(userId: ObjectId): Promise<Skill[]> {
 	return collections.skills
-		.find({ userId, enabled: true, ...USER_SCOPE })
+		.find({ userId: await ownerFilterValue(userId), enabled: true, ...USER_SCOPE })
 		.sort({ name: 1 })
 		.toArray();
 }
@@ -453,13 +455,13 @@ export async function listEnabledUserSkills(userId: ObjectId): Promise<Skill[]> 
 /** All of one owner's skills, on or off, for the manager screen. */
 export async function listUserSkills(userId: ObjectId): Promise<Skill[]> {
 	return collections.skills
-		.find({ userId, ...USER_SCOPE })
+		.find({ userId: await ownerFilterValue(userId), ...USER_SCOPE })
 		.sort({ name: 1 })
 		.toArray();
 }
 
 /** Whether the turn has anything to advertise: any seed, or one enabled skill. */
-export async function skillsAvailable(userId?: ObjectId): Promise<boolean> {
+export async function skillsAvailable(userId?: OwnerKey): Promise<boolean> {
 	if (listAdminSkills().length > 0) return true;
 	try {
 		await ensureDeploymentSeeds();
@@ -468,7 +470,9 @@ export async function skillsAvailable(userId?: ObjectId): Promise<boolean> {
 			{
 				$or: [
 					{ scope: "deployment", enabled: true, name: { $nin: [...disabled] } },
-					...(userId ? [{ userId, enabled: true, ...USER_SCOPE }] : []),
+					...(userId
+						? [{ userId: await ownerFilterValue(userId), enabled: true, ...USER_SCOPE }]
+						: []),
 				],
 			},
 			{ limit: 1 }
@@ -478,7 +482,7 @@ export async function skillsAvailable(userId?: ObjectId): Promise<boolean> {
 		if (!userId) return false;
 		try {
 			const count = await collections.skills.countDocuments(
-				{ userId, enabled: true, ...USER_SCOPE },
+				{ userId: await ownerFilterValue(userId), enabled: true, ...USER_SCOPE },
 				{ limit: 1 }
 			);
 			return count > 0;
@@ -490,7 +494,7 @@ export async function skillsAvailable(userId?: ObjectId): Promise<boolean> {
 }
 
 function toSkill(
-	userId: ObjectId,
+	userId: OwnerKey,
 	parsed: ParsedSkill,
 	content: string,
 	files?: SkillFile[]
@@ -518,15 +522,15 @@ function invalid(reason: string): never {
  * logged reason — never stored, never listed. A name collision with the
  * owner's existing skill replaces nothing: it is an error naming the clash.
  */
-export async function createSkill(userId: ObjectId, content: string): Promise<Skill> {
+export async function createSkill(userId: OwnerKey, content: string): Promise<Skill> {
 	const parsed = parseSkill(content);
 	if (!isParsedSkill(parsed)) invalid(parsed.reason);
 	const existing = await collections.skills.findOne(
-		{ userId, name: parsed.name, ...USER_SCOPE },
+		{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 		{ projection: { _id: 1 } }
 	);
 	if (existing) invalid(`you already have a skill named \`${parsed.name}\``);
-	const skill = toSkill(userId, parsed, content);
+	const skill = toSkill(await writeOwnerKey(userId), parsed, content);
 	await collections.skills.insertOne(skill);
 	return skill;
 }
@@ -537,17 +541,17 @@ export async function createSkill(userId: ObjectId, content: string): Promise<Sk
  * and size-capped by `parseSkillZip`. Same name-collision rule as the
  * single-string path — this is the same store, just with files attached.
  */
-export async function createSkillFromZip(userId: ObjectId, zip: Uint8Array): Promise<Skill> {
+export async function createSkillFromZip(userId: OwnerKey, zip: Uint8Array): Promise<Skill> {
 	const archive = parseSkillZip(zip);
 	if (!("content" in archive)) invalid(archive.reason);
 	const parsed = parseSkill(archive.content);
 	if (!isParsedSkill(parsed)) invalid(parsed.reason);
 	const existing = await collections.skills.findOne(
-		{ userId, name: parsed.name, ...USER_SCOPE },
+		{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 		{ projection: { _id: 1 } }
 	);
 	if (existing) invalid(`you already have a skill named \`${parsed.name}\``);
-	const skill = toSkill(userId, parsed, archive.content, archive.files);
+	const skill = toSkill(await writeOwnerKey(userId), parsed, archive.content, archive.files);
 	await collections.skills.insertOne(skill);
 	return skill;
 }
@@ -563,11 +567,15 @@ export interface SkillUpdate {
  * like a create; a rename that collides is rejected like a create.
  */
 export async function updateSkill(
-	userId: ObjectId,
+	userId: OwnerKey,
 	id: ObjectId,
 	update: SkillUpdate
 ): Promise<Skill> {
-	const skill = await collections.skills.findOne({ _id: id, userId, ...USER_SCOPE });
+	const skill = await collections.skills.findOne({
+		_id: id,
+		userId: await ownerFilterValue(userId),
+		...USER_SCOPE,
+	});
 	if (!skill) invalid("skill not found");
 	const set: Partial<Skill> = { updatedAt: new Date() };
 	if (typeof update.enabled === "boolean") set.enabled = update.enabled;
@@ -576,7 +584,7 @@ export async function updateSkill(
 		if (!isParsedSkill(parsed)) invalid(parsed.reason);
 		if (parsed.name !== skill.name) {
 			const clash = await collections.skills.findOne(
-				{ userId, name: parsed.name, ...USER_SCOPE },
+				{ userId: await ownerFilterValue(userId), name: parsed.name, ...USER_SCOPE },
 				{ projection: { _id: 1 } }
 			);
 			if (clash) invalid(`you already have a skill named \`${parsed.name}\``);
@@ -585,14 +593,25 @@ export async function updateSkill(
 		set.description = parsed.description;
 		set.content = update.content;
 	}
-	await collections.skills.updateOne({ _id: id, userId, ...USER_SCOPE }, { $set: set });
-	const updated = await collections.skills.findOne({ _id: id, userId, ...USER_SCOPE });
+	await collections.skills.updateOne(
+		{ _id: id, userId: await ownerFilterValue(userId), ...USER_SCOPE },
+		{ $set: set }
+	);
+	const updated = await collections.skills.findOne({
+		_id: id,
+		userId: await ownerFilterValue(userId),
+		...USER_SCOPE,
+	});
 	if (!updated) invalid("skill not found");
 	return updated;
 }
 
-export async function deleteSkill(userId: ObjectId, id: ObjectId): Promise<boolean> {
-	const result = await collections.skills.deleteOne({ _id: id, userId, ...USER_SCOPE });
+export async function deleteSkill(userId: OwnerKey, id: ObjectId): Promise<boolean> {
+	const result = await collections.skills.deleteOne({
+		_id: id,
+		userId: await ownerFilterValue(userId),
+		...USER_SCOPE,
+	});
 	return result.deletedCount === 1;
 }
 
@@ -602,12 +621,12 @@ export async function deleteSkill(userId: ObjectId, id: ObjectId): Promise<boole
  * body and other files are untouched.
  */
 export async function removeSkillFile(
-	userId: ObjectId,
+	userId: OwnerKey,
 	id: ObjectId,
 	path: string
 ): Promise<Skill> {
 	const result = await collections.skills.findOneAndUpdate(
-		{ _id: id, userId, ...USER_SCOPE },
+		{ _id: id, userId: await ownerFilterValue(userId), ...USER_SCOPE },
 		{ $pull: { files: { path } }, $set: { updatedAt: new Date() } },
 		{ returnDocument: "after" }
 	);
@@ -642,13 +661,13 @@ export interface ResolvedSkillBody {
  * names resolve to undefined — silently, never an error to the user.
  */
 export async function findSkillBody(
-	userId: ObjectId | undefined,
+	userId: OwnerKey | undefined,
 	name: string
 ): Promise<ResolvedSkillBody | undefined> {
 	if (userId) {
 		try {
 			const skill = await collections.skills.findOne({
-				userId,
+				userId: await ownerFilterValue(userId),
 				name,
 				enabled: true,
 				...USER_SCOPE,
@@ -707,14 +726,14 @@ export async function findSkillBody(
  * resolve to undefined — silently, never an error to the user.
  */
 export async function findSkillFile(
-	userId: ObjectId | undefined,
+	userId: OwnerKey | undefined,
 	skillName: string,
 	path: string
 ): Promise<SkillFile | undefined> {
 	if (userId) {
 		try {
 			const skill = await collections.skills.findOne({
-				userId,
+				userId: await ownerFilterValue(userId),
 				name: skillName,
 				enabled: true,
 				...USER_SCOPE,

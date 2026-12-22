@@ -137,7 +137,8 @@ there (MongoDB 5.0+ would die with `SIGILL`) and fetches the OpenSSL 1.1 that
 build links against into `~/.cache`. To use a real MongoDB instead, set
 **`TEST_MONGODB_URL`** (not `MONGODB_URL`, which the test setup ignores) and
 run the files serially, because they then share that database and their
-clean-up helpers would wipe each other's collections:
+clean-up helpers would wipe each other's collections. Each file starts by
+emptying every database named `*-test` on that server, so use a disposable one:
 
 ```sh
 docker run -d --name cerea-test-mongo -p 27017:27017 mongo:4.4

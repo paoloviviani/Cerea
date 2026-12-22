@@ -9,6 +9,8 @@
 import { ObjectId } from "mongodb";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { collections } from "#lib/server/database.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { claim, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { maxRunningTasksPerUser } from "./limits";
 import type {
@@ -64,7 +66,7 @@ export function parseTaskId(raw: unknown): ObjectId | null {
  * schedules': two starts racing both insert, and the later one is taken back.
  */
 export async function createTask(input: {
-	userId: ObjectId;
+	userId: OwnerKey;
 	conversationId: ObjectId;
 	originMessageId?: string;
 	title: string;
@@ -80,7 +82,7 @@ export async function createTask(input: {
 	const runId = new ObjectId().toHexString();
 	const task: BackgroundTask = {
 		_id: new ObjectId(),
-		userId: input.userId,
+		userId: await writeOwnerKey(input.userId),
 		conversationId: input.conversationId,
 		...(input.originMessageId ? { originMessageId: input.originMessageId } : {}),
 		title: input.title,
@@ -101,7 +103,7 @@ export async function createTask(input: {
 	await collections.backgroundTasks.insertOne(task);
 	const limit = maxRunningTasksPerUser();
 	const running = await collections.backgroundTasks.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		state: "running",
 	});
 	if (running > limit) {
@@ -111,17 +113,17 @@ export async function createTask(input: {
 	return { task, runId };
 }
 
-export async function getTask(userId: ObjectId, id: ObjectId): Promise<BackgroundTask | null> {
-	return collections.backgroundTasks.findOne({ _id: id, userId });
+export async function getTask(userId: OwnerKey, id: ObjectId): Promise<BackgroundTask | null> {
+	return collections.backgroundTasks.findOne({ _id: id, userId: await ownerFilterValue(userId) });
 }
 
 /** The tasks of one chat, oldest first. */
 export async function listTasks(
-	userId: ObjectId,
+	userId: OwnerKey,
 	conversationId: ObjectId
 ): Promise<BackgroundTask[]> {
 	return collections.backgroundTasks
-		.find({ userId, conversationId }, { projection: { thread: 0 } })
+		.find({ userId: await ownerFilterValue(userId), conversationId }, { projection: { thread: 0 } })
 		.sort({ createdAt: 1 })
 		.limit(MAX_TASKS_PER_CONVERSATION)
 		.toArray() as Promise<BackgroundTask[]>;
@@ -196,10 +198,14 @@ export async function finishRun(
 }
 
 /** Cancel a task that is not running a run of this process (needs you, or running elsewhere). */
-export async function cancelTask(userId: ObjectId, id: ObjectId): Promise<BackgroundTask | null> {
+export async function cancelTask(userId: OwnerKey, id: ObjectId): Promise<BackgroundTask | null> {
 	const now = new Date();
 	const row = await collections.backgroundTasks.findOneAndUpdate(
-		{ _id: id, userId, state: { $in: ["running", "needs_user", "interrupted"] } },
+		{
+			_id: id,
+			userId: await ownerFilterValue(userId),
+			state: { $in: ["running", "needs_user", "interrupted"] },
+		},
 		lease.clear(RUN, { state: "cancelled", updatedAt: now, finishedAt: now }),
 		{ returnDocument: "after" }
 	);
@@ -246,12 +252,12 @@ export async function deleteConversationTasks(
 
 /** A message sent to a running task: it takes it at its next round. False when it is not running. */
 export async function queueMessage(
-	userId: ObjectId,
+	userId: OwnerKey,
 	id: ObjectId,
 	message: string
 ): Promise<boolean> {
 	const res = await collections.backgroundTasks.updateOne(
-		{ _id: id, userId, state: "running" },
+		{ _id: id, userId: await ownerFilterValue(userId), state: "running" },
 		{ $push: { pending: message }, $set: { updatedAt: new Date() } }
 	);
 	return res.matchedCount > 0;
@@ -264,14 +270,14 @@ export async function queueMessage(
  * when the task is running, or not the user's; throws `TaskLimitError` past the cap.
  */
 export async function claimResume(
-	userId: ObjectId,
+	userId: OwnerKey,
 	id: ObjectId,
 	thread: ChatCompletionMessageParam[]
 ): Promise<{ task: BackgroundTask; runId: string } | null> {
 	const now = new Date();
 	const runId = new ObjectId().toHexString();
 	const prior = await claim(collections.backgroundTasks, RUN, {
-		filter: { _id: id, userId, state: { $ne: "running" } },
+		filter: { _id: id, userId: await ownerFilterValue(userId), state: { $ne: "running" } },
 		owner: runId,
 		ttlMs: 0,
 		now,
@@ -281,7 +287,10 @@ export async function claimResume(
 	});
 	if (!prior) return null;
 	const limit = maxRunningTasksPerUser();
-	const running = await collections.backgroundTasks.countDocuments({ userId, state: "running" });
+	const running = await collections.backgroundTasks.countDocuments({
+		userId: await ownerFilterValue(userId),
+		state: "running",
+	});
 	if (running > limit) {
 		// Back to how it was, if the claim is still ours.
 		await lease.release(
@@ -304,6 +313,9 @@ export async function claimResume(
 		);
 		throw new TaskLimitError(limit);
 	}
-	const task = await collections.backgroundTasks.findOne({ _id: id, userId });
+	const task = await collections.backgroundTasks.findOne({
+		_id: id,
+		userId: await ownerFilterValue(userId),
+	});
 	return task ? { task, runId } : null;
 }

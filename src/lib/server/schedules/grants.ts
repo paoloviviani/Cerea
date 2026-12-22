@@ -18,14 +18,17 @@
  * grant: chat behaves as it always did, and schedules explain what the administrator must allow.
  */
 
+import { ownerFilterValue, personKeyMigrationEnabled } from "#lib/server/identity/personKey.ts";
 import type { TokenSet } from "#lib/server/auth.ts";
-import type { ObjectId } from "mongodb";
+import type { ObjectId, UpdateFilter } from "mongodb";
+import type { ScheduleGrant } from "#lib/types/Schedule.ts";
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { acquireLock, releaseLock } from "#lib/migrations/lock.ts";
 import { open, seal, sealingAvailable } from "#lib/server/mcp/secretBox.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findOwnedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
 
 // `auth.ts` reaches this module (through the identity code) and this one needs auth's OIDC client:
 // loaded when used, so neither is half-initialised for the other.
@@ -85,20 +88,27 @@ function oidcUrl(): URL {
 
 /** Whether there is a grant at all: the sessions' refresh credential, used or not by schedules. */
 export async function hasGrant(userId: ObjectId): Promise<boolean> {
-	return (await collections.scheduleGrants.countDocuments({ userId })) > 0;
+	return (
+		(await collections.scheduleGrants.countDocuments({
+			userId: await ownerFilterValue(userId),
+		})) > 0
+	);
 }
 
 /** Whether scheduled chats may use the person's grant right now. */
 export async function scheduleGrantUsable(userId: ObjectId): Promise<boolean> {
 	return (
-		(await collections.scheduleGrants.countDocuments({ userId, scheduleUse: { $ne: false } })) > 0
+		(await collections.scheduleGrants.countDocuments({
+			userId: await ownerFilterValue(userId),
+			scheduleUse: { $ne: false },
+		})) > 0
 	);
 }
 
 /** Stop scheduled chats using the grant. The token stays: sessions refresh through it. */
 export async function stopScheduleUse(userId: ObjectId): Promise<boolean> {
-	const { modifiedCount } = await collections.scheduleGrants.updateOne(
-		{ userId },
+	const { modifiedCount } = await collections.scheduleGrants.updateMany(
+		{ userId: await ownerFilterValue(userId) },
 		{ $set: { scheduleUse: false, updatedAt: new Date() } }
 	);
 	return modifiedCount > 0;
@@ -106,8 +116,8 @@ export async function stopScheduleUse(userId: ObjectId): Promise<boolean> {
 
 /** Let scheduled chats use the grant again (a new login does this itself, as does turning a chat schedule on). Returns false when there is no grant. */
 export async function enableScheduleUse(userId: ObjectId): Promise<boolean> {
-	const { matchedCount } = await collections.scheduleGrants.updateOne(
-		{ userId },
+	const { matchedCount } = await collections.scheduleGrants.updateMany(
+		{ userId: await ownerFilterValue(userId) },
 		{ $set: { scheduleUse: true, updatedAt: new Date() } }
 	);
 	return matchedCount > 0;
@@ -134,32 +144,31 @@ export async function saveGrant(
 		: new Date(now.getTime() + 5 * 60_000);
 	let replaced: string | undefined;
 	await withUserLock(userId, async () => {
-		replaced = (await collections.scheduleGrants.findOne({ userId }))?.refreshSealed;
-		await collections.scheduleGrants.updateOne(
-			{ userId },
-			{
-				$set: {
-					refreshSealed: seal(tokens.refresh_token as string),
-					issuedAt: now,
-					// A login gives scheduled chats the grant again.
-					scheduleUse: true,
-					...(options.sub ? { sub: options.sub } : {}),
-					...(tokens.access_token
-						? {
-								accessSealed: seal(tokens.access_token),
-								accessExpiresAt: expiresAt,
-								accessLifetimeMs: Math.max(0, expiresAt.getTime() - now.getTime()),
-							}
-						: {}),
-					...(tokens.scope ? { scope: tokens.scope } : {}),
-					updatedAt: now,
-				},
+		replaced = (await findOwnedRow(collections.scheduleGrants, userId))?.refreshSealed;
+		const update: UpdateFilter<ScheduleGrant> = {
+			$set: {
+				refreshSealed: seal(tokens.refresh_token as string),
+				issuedAt: now,
+				// A login gives scheduled chats the grant again.
+				scheduleUse: true,
+				...(options.sub ? { sub: options.sub } : {}),
 				...(tokens.access_token
-					? {}
-					: { $unset: { accessSealed: "", accessExpiresAt: "", accessLifetimeMs: "" } }),
-				$setOnInsert: { userId, createdAt: now },
+					? {
+							accessSealed: seal(tokens.access_token),
+							accessExpiresAt: expiresAt,
+							accessLifetimeMs: Math.max(0, expiresAt.getTime() - now.getTime()),
+						}
+					: {}),
+				...(tokens.scope ? { scope: tokens.scope } : {}),
+				updatedAt: now,
 			},
-			{ upsert: true }
+			...(tokens.access_token
+				? {}
+				: { $unset: { accessSealed: "", accessExpiresAt: "", accessLifetimeMs: "" } }),
+			$setOnInsert: { userId, createdAt: now },
+		};
+		await writeOwnedRow(collections.scheduleGrants, userId, {}, (filter, set) =>
+			collections.scheduleGrants.updateOne(filter, withOwnerSet(update, set), { upsert: true })
 		);
 	});
 	// The older chain is no use to anyone now: every session refreshes through this one. Revoking it
@@ -167,7 +176,7 @@ export async function saveGrant(
 	if (replaced && tokens.access_token) {
 		await collections.sessions
 			.updateMany(
-				{ userId, "oauth.token": { $exists: true } },
+				{ userId: await ownerFilterValue(userId), "oauth.token": { $exists: true } },
 				{
 					$set: {
 						"oauth.token": {
@@ -231,7 +240,7 @@ export async function accessTokenFor(
 	return withUserLock(
 		userId,
 		async () => {
-			const grant = await collections.scheduleGrants.findOne({ userId });
+			const grant = await findOwnedRow(collections.scheduleGrants, userId);
 			if (!grant || (options.forSchedule && grant.scheduleUse === false)) {
 				throw new GrantMissingError();
 			}
@@ -302,7 +311,7 @@ export async function accessTokenFor(
 /** Switch off every chat schedule of the person, with the reason they will read (their own Stop; never for an expired grant). */
 export async function disableChatSchedules(userId: ObjectId, reason: string): Promise<number> {
 	const { modifiedCount } = await collections.schedules.updateMany(
-		{ userId, kind: "chat", enabled: true },
+		{ userId: await ownerFilterValue(userId), kind: "chat", enabled: true },
 		{ $set: { enabled: false, nextRunAt: null, disabledReason: reason, updatedAt: new Date() } }
 	);
 	return modifiedCount;
@@ -310,11 +319,16 @@ export async function disableChatSchedules(userId: ObjectId, reason: string): Pr
 
 /** Delete the person's grant, asking the IdP to revoke its refresh token first when it can. */
 export async function dropGrant(userId: ObjectId): Promise<boolean> {
-	const grant = await collections.scheduleGrants.findOneAndDelete({ userId });
-	const row = grant;
-	if (!row) return false;
-	await revokeDroppedGrant(row.refreshSealed);
-	return true;
+	const owner = await ownerFilterValue(userId);
+	let dropped = false;
+	// While the re-key can run there may be a grant under each key (ADR 0161): every one is revoked.
+	do {
+		const row = await collections.scheduleGrants.findOneAndDelete({ userId: owner });
+		if (!row) break;
+		dropped = true;
+		await revokeDroppedGrant(row.refreshSealed);
+	} while (personKeyMigrationEnabled());
+	return dropped;
 }
 
 /** Best-effort revocation at the IdP of a grant's refresh token whose row has been (or is being) dropped. Never throws. */

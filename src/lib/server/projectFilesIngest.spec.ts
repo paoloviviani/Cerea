@@ -212,7 +212,7 @@ describe.skipIf(!TEST_DATABASE_URL)("project files, with the real pipeline", () 
 		const space = await collections.vectorStores.findOne({
 			_id: new ObjectId(stored.memoryBaseId),
 		});
-		expect(space?.ownerId.equals(ownerId)).toBe(true);
+		expect(space?.ownerId).toStrictEqual(ownerId);
 
 		// The member's own chat finds it, though the space belongs to the owner and is not shared.
 		const context = (await ask(stored, memberId, "when does the ferry to Elba leave")) ?? "";
@@ -368,12 +368,12 @@ describe.skipIf(!TEST_DATABASE_URL)("project files, with the real pipeline", () 
 			_id: project._id,
 		})) as never as import("#lib/types/Project.ts").Project;
 		const { addText } = await import("#lib/server/knowledge/service.ts");
-		await addText(stored.memoryBaseId as string, projects.asOwner(ownerId), "t", {
+		await addText(stored.memoryBaseId as string, await projects.asOwner(ownerId), "t", {
 			text: "Asked: harbour budget figures quarterly\n\nAnswered: we spent a lot on the harbour budget",
 			title: "An earlier chat",
 			source_ref: `chat:conversation:${earlier}`,
 		});
-		await addText(stored.memoryBaseId as string, projects.asOwner(ownerId), "t", {
+		await addText(stored.memoryBaseId as string, await projects.asOwner(ownerId), "t", {
 			text: "Asked: harbour budget figures quarterly\n\nAnswered: the current chat's own harbour budget turn",
 			title: "The current chat",
 			source_ref: `chat:conversation:${current}`,
@@ -409,7 +409,7 @@ describe.skipIf(!TEST_DATABASE_URL)("project files, with the real pipeline", () 
 		] as never);
 		const hits = await projects.searchPastChats({
 			project: stored,
-			caller: projects.asOwner(ownerId),
+			caller: await projects.asOwner(ownerId),
 			token: "t",
 			query: "harbour budget figures",
 			limit: 5,

@@ -1,5 +1,5 @@
 import type { ObjectId } from "mongodb";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One browser or installed app that a person turned notifications on for.
@@ -19,7 +19,7 @@ import type { User } from "./User";
  */
 export interface PushSubscriptionRow {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	endpoint: string;
 	p256dh: string;
 	auth: string;

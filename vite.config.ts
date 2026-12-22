@@ -59,6 +59,21 @@ function loadTTFAsArrayBuffer() {
 	};
 }
 
+// pdf.js ships its viewer's stylesheet written for a page of its own: `:root` variables (with a
+// `color-scheme` that would restyle the whole app) and bare class names such as `.dialog` and
+// `.page`. Every rule is nested under `.cerea-pdf`, the viewer's own element, so none of it reaches
+// the rest of the app. The file has no @keyframes or @font-face, which could not be nested.
+function scopePdfViewerCss() {
+	return {
+		name: "cerea-scope-pdf-viewer-css",
+		enforce: "pre" as const,
+		transform(source: string, id: string) {
+			if (!id.split("?")[0].endsWith("/pdfjs-dist/legacy/web/pdf_viewer.css")) return null;
+			return { code: `.cerea-pdf {\n${source.replaceAll(":root", "&")}\n}\n`, map: null };
+		},
+	};
+}
+
 // The client tests run inside `vite dev`, whose SvelteKit handler would answer a request a test
 // leaves unstubbed (a component's poll, an <img> pointing at /api/...) with the real app: its hooks
 // try the database, and under CI load those requests hang for seconds. They pile up, hold the
@@ -246,6 +261,7 @@ const clientTestDeps = [
 	"@xterm/addon-web-links",
 	"@xterm/xterm",
 	"pdfjs-dist/legacy/build/pdf.mjs",
+	"pdfjs-dist/legacy/web/pdf_viewer.mjs",
 	"bits-ui",
 	"bson-objectid",
 	"devalue",
@@ -350,6 +366,7 @@ export default defineConfig({
 		}),
 		Icons({ compiler: "svelte" }),
 		loadTTFAsArrayBuffer(),
+		scopePdfViewerCss(),
 		nodeWorkerSource(),
 		machineLinkDevUpgrade(),
 	],

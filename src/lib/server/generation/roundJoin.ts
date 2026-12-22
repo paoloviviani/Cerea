@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { reapAfterMs } from "./reaper";
@@ -158,7 +159,7 @@ export async function queueApprovalResume(row: {
 				status: "waiting",
 				resumeAt: now,
 				reason: `tool approval${row.pending.tool ? `: ${row.pending.tool}` : ""}`,
-				...(row.pending.userId ? { userId: row.pending.userId } : {}),
+				...(row.pending.userId ? { userId: await writeOwnerKey(row.pending.userId) } : {}),
 				...(row.pending.sessionId ? { sessionId: row.pending.sessionId } : {}),
 				attempts: 0,
 				createdAt: now,

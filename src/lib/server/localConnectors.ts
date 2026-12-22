@@ -11,6 +11,7 @@ import { isBrowserServer, PLAYWRIGHT_BROWSER_SERVER } from "#lib/server/browser/
 import { machineMode } from "#lib/types/machineProtocol.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { LocalMachineView, LocalServerView } from "#lib/types/LocalConnectors.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /**
  * The Local connectors endpoints' shared gate: a signed-in person, and the deployment switch
@@ -30,7 +31,7 @@ export function requireLocalConnectors(locals: App.Locals): { userId: ObjectId }
  */
 export async function localMachineViews(userId: ObjectId): Promise<LocalMachineView[]> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: { $ne: "revoked" } })
+		.find({ userId: await ownerFilterValue(userId), status: { $ne: "revoked" } })
 		.sort({ updatedAt: -1 })
 		.toArray();
 	const relevant = devices.filter(

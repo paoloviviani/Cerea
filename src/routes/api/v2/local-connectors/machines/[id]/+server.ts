@@ -17,10 +17,14 @@ import { dropMachineConnection, notifyDevicePaired } from "#lib/server/code/mach
 import { sessionAuthFresh } from "#lib/server/code/stepUp.ts";
 import { resetLocalListCache } from "#lib/server/mcp/local.ts";
 import { machineMode } from "#lib/types/machineProtocol.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 async function ownedConnectorsMachine(userId: ObjectId, id: string) {
 	if (!ObjectId.isValid(id)) error(404, "No such computer.");
-	const device = await collections.codeDevices.findOne({ _id: new ObjectId(id), userId });
+	const device = await collections.codeDevices.findOne({
+		_id: new ObjectId(id),
+		userId: await ownerFilterValue(userId),
+	});
 	if (!device || device.status === "revoked" || machineMode(device.machine) !== "connectors") {
 		error(404, "No such computer.");
 	}

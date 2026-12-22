@@ -1,3 +1,4 @@
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { promptForRetry } from "#lib/utils/tree/promptForRetry.ts";
 import { classifyGatewayError, quotaMessageForUser } from "#lib/server/gatewayErrors.ts";
@@ -66,6 +67,7 @@ import { isV4Uuid } from "#lib/utils/tree/isV4Uuid.ts";
 import { messageIdHasTurnRecords } from "#lib/server/generation/turnRecords.ts";
 import { applyConversationSettings, saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { userDocumentReader } from "#lib/server/files/userReader.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 // How long a stop marker is protected from the pre-flight cleanup of a new
 // generation. A marker younger than this may still be awaiting observation by
@@ -256,7 +258,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		// below so the current message is included in its own rate-limit window
 		collections.messageEvents.insertOne({
 			type: "message",
-			userId,
+			userId: locals.user ? await writeOwnerKey(locals.user._id) : userId,
 			createdAt: new Date(),
 			expiresAt: new Date(Date.now() + 60_000),
 			ip: getClientAddress(),
@@ -268,7 +270,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		const nEvents = Math.max(
 			...(await Promise.all([
 				collections.messageEvents.countDocuments({
-					userId,
+					userId: locals.user ? await ownerFilterValue(locals.user._id) : userId,
 					type: "message",
 					expiresAt: { $gt: new Date() },
 				}),
@@ -829,7 +831,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 
 			try {
 				// Fetch user settings once for all overrides and billing org
-				const userSettings = await collections.settings.findOne(authCondition(locals));
+				const userSettings = await findSettings(authCondition(locals));
 
 				// Add billing organization to locals for the endpoint to use
 				locals.billingOrganization = userSettings?.billingOrganization;

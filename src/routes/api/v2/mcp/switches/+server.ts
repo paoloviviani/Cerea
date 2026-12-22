@@ -21,6 +21,8 @@ import {
 	setSwitch,
 } from "#lib/server/mcp/deploymentModes.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 
 const body = z.object({ key: z.string().min(1).max(512), enabled: z.boolean() });
 
@@ -37,7 +39,10 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 		const id = key.slice("connector:".length);
 		const row = ObjectId.isValid(id)
 			? await collections.mcpConnectors.findOne(
-					{ _id: new ObjectId(id), $or: [{ userId: user._id }, { scope: "deployment" }] },
+					{
+						_id: new ObjectId(id),
+						$or: [{ userId: await ownerFilterValue(user._id) }, { scope: "deployment" }],
+					},
 					{ projection: { scope: 1 } }
 				)
 			: null;
@@ -53,8 +58,10 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 		error(404, "No such connector.");
 	}
 
-	const row = await collections.connectorSwitches.findOne(
-		{ userId: user._id },
+	const row = await findOwnedRow(
+		collections.connectorSwitches,
+		user._id,
+		{},
 		{ projection: { off: 1, on: 1 } }
 	);
 	const kept = [...(row?.off ?? []), ...(row?.on ?? [])];
