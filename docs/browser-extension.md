@@ -19,8 +19,8 @@
 
 With the extension, the assistant can do a task in the Chrome or Edge browser you already use, signed
 in as you are, without installing anything else on your computer. It works in one tab group of that
-browser and nowhere else. What you can ask for, and when Cerea asks you first, is the same as in
-[browser use](browser-use.md), with the differences listed below.
+browser and nowhere else. What you can ask for, and when Cerea asks you first, is in [Letting Cerea
+use a browser](browser-use.md); the differences are listed below.
 
 ## Install
 
@@ -57,6 +57,8 @@ open Cerea in a tab when you are not.
 
 ## The Cerea tab group
 
+<!-- shot: Chrome with the Cerea tab group and the side panel open on a chat -->
+
 Opening the extension creates a tab group called **Cerea**, starting from a new empty tab.
 
 - The assistant can see and use **only the tabs in that group**. Your other tabs are out of its reach.
@@ -83,6 +85,8 @@ It cannot:
 
 - use tabs outside the Cerea group, or open the browser's own pages, files on your computer or other
   extensions;
+- use a tab on Cerea itself or on your sign-in provider;
+- drag things on a page that holds a frame from another site;
 - **upload** a file to a website, from the chat or from your computer;
 - paste what is on your clipboard;
 - **bring a downloaded file into the chat.** A file that a page downloads stays with your browser,
@@ -90,7 +94,7 @@ It cannot:
 - work while the browser is closed. Cerea then shows the browser as offline;
 - do two tasks at once in one browser. A second chat is told the browser is busy.
 
-For uploads and downloads into a chat, set up [browser use](browser-use.md) with galopin instead.
+For uploads and downloads into a chat, use [the desktop app or galopin](browser-use.md) instead.
 
 ## Managed browsers
 

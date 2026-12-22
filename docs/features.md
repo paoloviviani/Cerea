@@ -1,88 +1,90 @@
 # Features
 
-Everything Cerea does, in one list. The [home page](index.md) has the short version;
-each item links to the page that explains it.
+What Cerea does, grouped. Each line links to the page that explains it. Features marked _(Pystino)_
+need the gateway; the rest work with any OpenAI-compatible endpoint.
 
-Unmarked features work against any endpoint; those marked _(Pystino)_ need
-the gateway.
+## Chat
 
-- **Chat over any model your endpoint serves**, signed in with OIDC. With
-  Pystino each call carries the user's own token, so quotas and billing are
-  theirs; without it, every call uses the one key you configure. The stack
-  currently signs the chat and the console in against one provider; to combine
-  several sources of users, federate them in your own IdP (Keycloak,
-  Authentik and the like).
-- **Web search** _(Pystino)_, run by the deployment's search backends through
-  the gateway, with the backend chosen in Administration → Web search (the
-  gateway can also meter provider-side search where a model offers it).
-- **File upload and extraction**: PDFs, Office documents (old `.doc` too), images
-  and text, read once at upload. With Pystino, extraction goes through the
-  gateway and can stay inside your deployment; without it, PDFs and images
-  go to an OCR endpoint you name (`CHAT_OCR_BASE_URL`). Scanned PDFs reach a
-  model that sees images as page images.
-- **Documents you edit in the chat**: a memo, a report or a guide the assistant
-  writes appears as a finished page in the side pane, with a word-processor
-  toolbar, a `/` menu, tables, lists, checklists, pictures, code and formulas,
-  on a computer and on a phone. **Edit** it yourself or ask the assistant to; what
-  you change in one session is one version, and the assistant reads it. Export to
-  **Word** (maths as real Word equations) and **PDF**, or "Make a Word file"
-  ([docs/documents.md](documents.md)).
-- **Decks and tables**: slide decks (Markdown by default, two columns, speaker
-  notes) you present in the browser and export to an **editable PowerPoint** or a
-  PDF, and tables you edit by hand and export to **Excel**; HTML decks on request
-  ([docs/artifacts.md](artifacts.md)).
-- **The right format, without asking**: the assistant keeps a document, a table
-  or a deck in the chat, and makes a Word, Excel or PowerPoint file when you name
-  one, upload one, need a template, tracked changes or formulas
-  ([docs/office.md](office.md#when-you-get-an-office-file)).
-- **Artifacts**: HTML, React and Mermaid previews in sandboxed frames with no
-  network access, and generated files.
-- **Word, Excel, PowerPoint and PDF files**: the assistant creates and edits
-  them through the bundled document service, saving each reply's changes as one
-  new version and leaving the original alone. Styling by asking, or from a
-  template you upload; designed slides with backgrounds and shapes; native
-  charts; Word edits as **tracked changes by "Cerea assistant"** and comments
-  when you ask for suggestions ([docs/office.md](office.md)). You can highlight, comment on,
-  sign with a picture and fill in a PDF yourself in the side pane.
-- **The Office editor**: with a Euro-Office server (the kit can run one, or you
-  connect your own), Word, Excel and PowerPoint files open for editing in the side
-  pane: reading first, then **Edit**; **Full** or **Text view**; a phone editor on
-  phones. You and the assistant take turns on the same file: while it works the
-  editor goes to reading, nothing you typed is lost, and the whole reply is one
-  version ([docs/office-editor.md](office-editor.md); administrators:
-  [setting it up](office-editor-setup.md)).
-- **Skills and connectors**: built-in skills for office files and data
-  analysis ([docs/skills.md](skills.md)), and remote MCP servers as
-  connectors ([docs/connectors.md](connectors.md)).
-- **Knowledge bases and projects**, shareable with users or groups, with an
-  optional project memory ([docs/knowledge.md](knowledge.md)).
-- **Python the assistant runs**: by default in your browser, in a WebAssembly
-  sandbox with the scientific and office libraries, so your files never leave
-  your device ([docs/pyodide.md](pyodide.md)); or, when the operator
-  turns it on, in a gVisor sandbox on the server with native packages and more
-  memory ([docs/sandboxes.md](sandboxes.md)).
-- **Share links**: a link to one artifact, for signed-in users or anyone, with an expiry
-  and a band naming who shared it ([docs/artifacts.md](artifacts.md#sharing-an-artifact)).
-- **Browser use**: the assistant does a task in a real browser on your own
-  computer, with approval before anything that commits; no cloud browser
-  ([docs/browser-use.md](browser-use.md)).
-- **Large content as files**: a long paste or attachment is handed to the
-  model as a file it can read in parts, and a connector's file result is kept
-  as a file of the chat ([docs/chat.md](chat.md),
-  [docs/connectors.md](connectors.md#files-a-connector-returns)).
-- **One connector list** for the chat and your agents, with local connectors
-  on your own computers ([docs/local-connectors.md](local-connectors.md)).
-- **Self-hosted model servers** (vLLM, SGLang, llama.cpp) as gateway providers
-  _(Pystino)_ ([Pystino docs](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md#self-hosted-servers-vllm-sglang-llamacpp)).
-- **Your own models and look**: a global system prompt and private custom
-  models (a base model plus a prompt) under Resources → Customize models, a
-  searchable list of every chat at `/chats`, and accent colours and sidebar styles
-  ([docs/chat.md](chat.md)).
-- **The `/code` agents panel**: coding agents on your own machines through
-  **galopin**, with a file explorer, scheduled actions (a prompt sent to a
-  session on a timetable) and, off by default, a browser terminal. The file
-  explorer uploads, downloads and zips files and folders; Claude Code runs
-  over ACP, and `galopin service` keeps galopin running
-  ([docs/agent-machines.md](agent-machines.md)). With
-  Pystino the agents' model calls are metered like the chat's; without it
-  they use opencode's own providers.
+- **Models** your endpoint serves, with effort levels and your own custom models (a model plus a
+  prompt): [Chat basics](chat.md).
+- **Chats**: a searchable list, and select several chats or projects at once to archive or delete
+  them: [Chat basics](chat.md).
+- **Attachments**: PDFs, Office files, images and text, sent with or without a message, plus voice
+  dictation: [Files, images and dictation](attachments.md).
+- **Web search** _(Pystino)_ and reading web pages: [Search, tools and helpers](chat-tools.md).
+- **Helpers** (sub-agents) take on sub-tasks. **Open transcript** shows what each one was asked, did
+  and answered: [Search, tools and helpers](chat-tools.md).
+- **Approvals**: the assistant asks before actions that change something, or an optional reviewer
+  decides when to ask: [Search, tools and helpers](chat-tools.md).
+- **Scheduled chats** run a prompt on a timetable: [Schedules](schedules.md).
+- **Notifications** to your phone or desktop when something needs you: [Notifications](notifications.md).
+- **Your look**: themes, background patterns and language: [Chat basics](chat.md).
+- **Image generation** and **transcription** of recordings _(Pystino)_: [Files, images and
+  dictation](attachments.md).
+
+## Documents
+
+- **Documents you edit in the chat**, with a word-processor toolbar, on computer or phone, exported to
+  Word or PDF: [Documents](documents.md).
+- **Slide decks and tables**, exported to PowerPoint, PDF or Excel; web pages and diagrams:
+  [Artifacts](artifacts.md).
+- **Word, Excel, PowerPoint and PDF files** created and changed on request, with tracked changes and
+  comments: [Office files](office.md).
+- **Edit a PDF yourself**: highlight, write, draw, comment, add a signature picture and fill in forms,
+  then save a new version: [Office files](office.md).
+- **Office editor**: open Word, Excel and PowerPoint files in the side pane and take turns with the
+  assistant: [Office editor](office-editor.md).
+- **Share links** to one document, for signed-in users or anyone, with an expiry:
+  [Artifacts](artifacts.md).
+
+## Knowledge
+
+- **Knowledge bases** searched when the assistant answers, shared with users or groups:
+  [Knowledge and projects](knowledge.md).
+- **Projects** that give chats the same instructions, files and memory: [Knowledge and
+  projects](knowledge.md).
+- **Skills**: saved ways of doing something, built in or your own: [Skills](skills.md).
+- **Python** the assistant runs, in your browser or in a server sandbox: [Python in the
+  browser](pyodide.md), [Server sandboxes](sandboxes.md).
+
+## Connectors and browser
+
+- **Connectors** give the assistant the tools of your services, with your own sign-in:
+  [Connectors](connectors.md), [Google Workspace](connectors-google-workspace.md),
+  [Microsoft 365](connectors-microsoft.md).
+- **Local connectors** and **shared folders** on your own computer: [Local
+  connectors](local-connectors.md).
+- **Browser use**: the assistant does a task in a real browser and asks before anything that commits:
+  [Letting Cerea use a browser](browser-use.md).
+- **Browser extension** for Chrome and Edge: use the browser you are already signed in to:
+  [The browser extension](browser-extension.md).
+
+## Coding agents
+
+- **Agents on your computers**, driven from the chat or your phone: [Getting
+  started](agent-machines.md), [The Agents panel](agents-panel.md).
+- **Permissions** (Plan, Ask, Auto, Allow) with approval cards: [Permissions](agent-permissions.md).
+- **Delegating** to other sessions and models: [Delegating work](agent-delegation.md).
+- **Engines** (opencode, goose, Claude Code and others): [Coding engines](agent-engines.md).
+- **galopin**, the small program that runs on your computer: [Installing and running
+  galopin](galopin.md).
+- Files an agent shows you open like the chat's own, and are kept when the computer is off:
+  [Artifacts](artifacts.md).
+
+## Administration
+
+- **Deploy** with one compose file, or run the chat on its own: [Deploying](deploy.md), [the deploy
+  kit](deploy-kit.md).
+- **Settings and features** for everyone, including connectors, skills and tool approvals:
+  [Administering the chat](chat-admin.md), [Configuration](configuration.md).
+- **Per-user spend, model access and quotas** _(Pystino)_; users can also set quotas on themselves and
+  on their API keys in the gateway console: [Pystino
+  quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md).
+- **Privacy rules** that redact or refuse content before it reaches a model _(Pystino)_:
+  [Pystino redaction](https://github.com/paoloviviani/Pystino/blob/main/docs/redaction.md).
+- **Your own provider keys** and **self-hosted model servers** _(Pystino)_: [Bring your own
+  key](https://github.com/paoloviviani/Pystino/blob/main/docs/byok.md), [Provider
+  catalogue](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md).
+- **Running the Agents panel, sandboxes, cloud environments, web page reading and file storage**:
+  [Agents](code-panel.md), [Sandboxes](sandboxes.md), [Cloud environments](cloud-environments.md),
+  [Headless browser](browser.md), [Storage](storage.md), [Office editor setup](office-editor-setup.md).

@@ -23,6 +23,7 @@ Around the chat it offers:
 - Python that runs in the user's own browser, in a sandbox;
 - web search and web fetch, where the deployment has them;
 - connectors (MCP servers), skills, plans and sub-agents;
+- browser use: working in a real browser, where the deployment has it;
 - scheduled chats that run a prompt on a timetable;
 - coding agents on the user's own machines, through the `galopin` binary;
 - notifications to a phone or desktop, off until the user turns them on.
@@ -65,6 +66,12 @@ the board, with speaker notes." Tip: say the audience, length and any look you
 want; open the file to check the layout, since the assistant cannot see the
 rendered page.
 
+**Editing a PDF.** In their own chat the user can press **Edit** on the newest
+version of a PDF to highlight, write, draw, comment, add an image or signature
+picture and fill form fields, then **Save** a new version. It does not change
+text already in the PDF, and covering text does not redact it. Signed or
+encrypted PDFs stay read-only.
+
 **Knowledge and projects.** Knowledge bases are searched at answer time; a
 project groups chats with standing instructions, context documents, memory and
 past chats. Example: "Using our policy base, what is the leave rule for
@@ -78,6 +85,15 @@ local connectors) add tools such as notes, trackers or mail. Tools that act
 outside the conversation may ask for approval first. Tip: name the service in
 the request.
 
+**Browser use.** The assistant works in a browser on the user's side and asks
+before anything that commits (paying, sending, deleting, downloading, leaving the
+site). Three ways: the Chrome or Edge they use now, through the Cerea browser
+extension (only tabs in the group called Cerea; no uploads or downloads into the
+chat); the desktop app's browser panel; or a separate browser on a computer set
+up with `galopin browser setup` (also with no screen). Set up under Resources →
+Connectors, where the browser's **Use in my chats** switch is. Never claim it
+without `browser_*` tools.
+
 **Skills.** Instructions the assistant loads when a task matches; the user can
 force one by writing `@skill-name`, and can add their own under Resources →
 Skills.
@@ -85,7 +101,8 @@ Skills.
 **Plans and sub-agents.** For multi-step work the assistant keeps a live plan
 and may hand sub-tasks to sub-agents, including a research preset that reads
 sources and cites them. Example: "Research the options for X and compare
-them." Sub-agents are billed like any message.
+them." Sub-agents are billed like any message. **Open transcript** on a
+sub-agent's card, or the Helpers list in In this chat, shows what it did.
 
 **Scheduled chats.** A prompt sent again on a timetable with nobody at the
 screen. Example: "Every Monday at 08:00, summarise the news on space travel."
@@ -139,22 +156,49 @@ who is not an administrator will not see them. Administrators decide:
 ## Where to read more
 
 Documentation: https://paoloviviani.github.io/Cerea/docs/
+(`features` lists everything; `browser` is how web pages are read.)
 
-- Chat: https://paoloviviani.github.io/Cerea/docs/chat/
-- Artifacts: https://paoloviviani.github.io/Cerea/docs/artifacts/
-- Python in the browser: https://paoloviviani.github.io/Cerea/docs/pyodide/
-- Word, Excel, PowerPoint and PDF files: https://paoloviviani.github.io/Cerea/docs/office/
-- Knowledge and projects: https://paoloviviani.github.io/Cerea/docs/knowledge/
-- Connectors: https://paoloviviani.github.io/Cerea/docs/connectors/
-- Local connectors: https://paoloviviani.github.io/Cerea/docs/local-connectors/
-- Skills: https://paoloviviani.github.io/Cerea/docs/skills/
-- Notifications: https://paoloviviani.github.io/Cerea/docs/notifications/
-- Agent machines: https://paoloviviani.github.io/Cerea/docs/agent-machines/
-- Administering the chat (admins): https://paoloviviani.github.io/Cerea/docs/chat-admin/
-- File storage (operators): https://paoloviviani.github.io/Cerea/docs/storage/
-- The headless browser (operators): https://paoloviviani.github.io/Cerea/docs/browser/
-- Configuration (operators): https://paoloviviani.github.io/Cerea/docs/configuration/
-- The Agents panel: https://paoloviviani.github.io/Cerea/docs/code-panel/
+Using the chat:
+
+- https://paoloviviani.github.io/Cerea/docs/features/
+- https://paoloviviani.github.io/Cerea/docs/chat/
+- https://paoloviviani.github.io/Cerea/docs/attachments/
+- https://paoloviviani.github.io/Cerea/docs/chat-tools/
+- https://paoloviviani.github.io/Cerea/docs/schedules/
+- https://paoloviviani.github.io/Cerea/docs/skills/
+- https://paoloviviani.github.io/Cerea/docs/knowledge/
+- https://paoloviviani.github.io/Cerea/docs/notifications/
+
+Documents and files:
+
+- https://paoloviviani.github.io/Cerea/docs/artifacts/
+- https://paoloviviani.github.io/Cerea/docs/documents/
+- https://paoloviviani.github.io/Cerea/docs/office/
+- https://paoloviviani.github.io/Cerea/docs/office-editor/
+- https://paoloviviani.github.io/Cerea/docs/pyodide/
+
+Connectors and browser:
+
+- https://paoloviviani.github.io/Cerea/docs/connectors/
+- https://paoloviviani.github.io/Cerea/docs/local-connectors/
+- https://paoloviviani.github.io/Cerea/docs/browser-use/
+- https://paoloviviani.github.io/Cerea/docs/browser-extension/
+
+Coding agents:
+
+- https://paoloviviani.github.io/Cerea/docs/agent-machines/
+- https://paoloviviani.github.io/Cerea/docs/agents-panel/
+- https://paoloviviani.github.io/Cerea/docs/agent-permissions/
+- https://paoloviviani.github.io/Cerea/docs/galopin/
+
+Administrators and operators:
+
+- https://paoloviviani.github.io/Cerea/docs/deploy/
+- https://paoloviviani.github.io/Cerea/docs/configuration/
+- https://paoloviviani.github.io/Cerea/docs/chat-admin/
+- https://paoloviviani.github.io/Cerea/docs/code-panel/
+- https://paoloviviani.github.io/Cerea/docs/storage/
+- https://paoloviviani.github.io/Cerea/docs/browser/
 
 In the app: Settings (usage and billing, notifications, review log), Resources
 (Skills, Connectors, Local connectors, Memory), and Admin for administrators.

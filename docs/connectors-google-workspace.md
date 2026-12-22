@@ -40,7 +40,7 @@ For a single server that covers all of Google Workspace, see [One server for all
 - A running Cerea instance, with `PUBLIC_ORIGIN` set (the kit sets it for you).
 - The public base URL users use to open Cerea, for example `https://chat.example.com`. Google requires `https` for a redirect URI, except for `localhost`.
 
-!!! info "OAuth callback path"
+!!! info "OAuth callback address"
 
     Cerea has **one** OAuth callback for all connectors: `https://<your Cerea origin>/chat/mcp/callback`.
     It is built from `PUBLIC_ORIGIN` plus the base path (`/chat` unless you changed `APP_BASE`), not from the
@@ -139,11 +139,10 @@ Click **Add to Table**, **Update**, then **Save**.
     a 100-user cap. For public or organization-wide use, complete Google's OAuth verification process
     and any required restricted-scope review.
 
-!!! note "Why Cerea needs the Scopes field"
+!!! warning "Always fill in the Scopes field"
 
-    Google's servers advertise a long list of scopes (Gmail's includes `https://mail.google.com/`, full
-    access to the mailbox). Left alone, Cerea asks for everything a server advertises. For Google, always
-    fill in the **Scopes** field of the connector with only the scopes of the lists above and below.
+    Google's servers advertise many scopes (Gmail's includes full access to the mailbox), and left
+    empty, Cerea asks for all of them. Enter only the scopes listed here.
 
 ### Create a Web application OAuth client
 
@@ -195,7 +194,7 @@ For each Google Workspace server:
 
 Changing a connector's scopes later signs every user out of it, so they approve the new scopes at their next sign-in.
 
-Cerea adds `access_type=offline` and `prompt=consent` to Google's authorization request by itself, which is what makes Google issue a refresh token. Without them a Google connection would stop working after about an hour. Cerea also leaves out the `resource` parameter (RFC 8707) when it talks to Google, which does not use it. You do not set anything for either.
+Cerea asks Google for a refresh token by itself, so the connection does not stop after an hour. You set nothing for this.
 
 !!! info "`MCP_SERVERS` cannot carry this"
 
@@ -203,7 +202,7 @@ Cerea adds `access_type=offline` and `prompt=consent` to Google's authorization 
     per user, so a Google Workspace server is not one of them. Add it as a connector as above (the administrator's
     page publishes it to everyone).
 
-After OAuth succeeds, the server's tools become available in chat. A connector's tools are used as described under "Using them" in [Connectors](connectors.md#using-them): the assistant sees the connectors that are on for the user, loads the one it needs, and calls its tools, which the user can turn off per chat.
+After sign-in, the server's tools are available in chat, used as described under [Using them](connectors.md#using-them).
 
 ## Testing
 
@@ -227,7 +226,7 @@ Try prompts that target one server at a time:
 | **Sign in** is disabled                          | Google offers no dynamic registration, so the connector needs the client ID and secret (**Sign in with my own app details**, or **Add app details** on the row).                                                              |
 | Google shows an unverified app warning           | This is expected for unverified apps requesting sensitive or restricted scopes. For personal or limited development use, users can continue through the warning until the project reaches Google's unverified user cap.       |
 | OAuth works in testing but later expires         | External apps in testing mode can receive refresh tokens that expire after 7 days. Publish the app to production for longer-lived refresh tokens, or re-authenticate during development.                                      |
-| The connection stops working after about an hour | Google issued no refresh token. Cerea asks for one on its own; check that the connector was signed in after the update that added this, and that the sign-in showed Google's consent screen.                                  |
+| The connection stops working after about an hour | Google issued no refresh token. Sign in again and check that Google's consent screen is shown.                                                                                                                                |
 | Google Chat configuration is disabled            | Use a Google Workspace-backed project/account for Chat, or omit the `chat` server.                                                                                                                                            |
 
 ## Security Notes

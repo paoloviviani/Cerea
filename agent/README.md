@@ -589,7 +589,7 @@ galopin browser status    installed, registered, answering
 ```
 
 It uses the existing local-connector path (§10 of PROTOCOL.md): the entry is a stdio server that
-galopin starts when the chat opens it. Nothing is installed system-wide. See `docs/browser-runtime.md`.
+galopin starts when the chat opens it. Nothing is installed system-wide. See `docs/browser-use.md`.
 
 **Moving off the retired runtime** (`browser_migrate.go`): `setup` replaces a `cerea-browser` entry with
 `cerea-playwright` (headless or headed as it was), moves the old profile (`browser/profile`, with its
