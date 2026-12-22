@@ -566,6 +566,16 @@ message, with a title, the model it runs on, a live line for what it is doing
 steps it took. The assistant starts one with its `delegate` tool, and several
 `delegate` calls in one step run side by side.
 
+To see what a sub-agent did, choose **Open transcript** on its card, or open it
+from the **Helpers** list in the **In this chat** panel. The transcript shows in
+the side pane what it was asked, what it wrote, and each tool call: open a call
+for its arguments and result; a call that failed or was refused shows why
+without opening it. It updates while the sub-agent works. Passwords, tokens and
+keys that are recognised are hidden, very long results are shortened, and the
+transcript is kept as long as the chat (it is part of your data export). Sharing
+an artifact or a file never shares it. A sub-agent you moved to the background is
+listed under **Background work** instead.
+
 - **Which model.** By default the chat's model. The assistant may pick
   another tool-capable model you can use (never one of your custom models), for
   instance a cheaper one for a simple lookup. The card names the model it ran on.

@@ -201,7 +201,7 @@ An administrator can also limit how many versions of each artifact the deploymen
 
 ![A table artifact open in the side panel next to the chat.](assets/screenshots/chat-artifact-table.webp)
 
-The chat's menu opens the **Artifacts** panel (titled **In this chat**: it holds the files and artifacts, the agent sessions and Save this chat) in the same side pane the
+The chat's menu opens the **Artifacts** panel (titled **In this chat**: it holds the files and artifacts, the helpers the assistant started, the agent sessions and Save this chat) in the same side pane the
 previews use, so the list sits beside the chat instead of replacing it. It lists
 everything this chat produced, in the order it appeared: the text
 artifacts, and the files the assistant's code wrote. Each row opens the

@@ -39,6 +39,33 @@ turn has tool calling on (`toolsEnabled`).
     the card takes the answer or error from the call's own Tool result. The two
     replace-by-uuid copies must stay in step, like the final-answer merge.
 
+## Transcripts
+
+Each foreground `delegate`/`research` call keeps one row in `subAgentTranscripts`
+(`SubAgentTranscript`): conversation, message, the call's uuid (the card's), title, model,
+status, and `entries`. No user or session id: the owner is the conversation's, and it is
+erased with it (no TTL, like a background task's thread). It is not the log in
+`nestedAgentCalls`, which keeps no results and expires in a day.
+
+- **Entries** (`server/subAgentTranscripts/entries.ts`, pure): `asked`, `wrote`, `call`
+  (arguments, outcome `ok`/`error`/`refused`/`pending`, result or reason) and `note` (the loop's
+  own `[SYSTEM:` messages, the moved-to-background note; with `failed`, why the run ended).
+  Every text is redacted (`redactSecrets`). A row's text is capped at 1,000,000 characters:
+  the oldest results go first, then arguments, then written text, each marked `dropped`.
+  The background task side view builds its thread with the same function, on read.
+- **Writer** (`writer.ts`, used by `delegateTool.ts` only): inserts at the start, updates on each
+  `onThread`, on a pause (`relay.pause`, with `round.done`) and at the end with the raw answer or
+  the error. Writes are queued in order, never upsert, and a failure is only a warning; the
+  call waits at most 1.5 s for the last one. A resumed run updates the same row. A round in
+  flight is not in the row: the pane shows the card's activity line meanwhile. A row left
+  `running` or `waiting` by a dead process or a Stop is read with the card's phase logic
+  (`utils/subAgents.ts`), so it reads as stopped.
+- **Reading**: `GET /api/v2/conversations/:id/subagents/:uuid`, the conversation's owner only
+  (404 otherwise), never through a share link. The list in **In this chat** and the pane's header
+  come from the messages' `SubAgent` updates, so they work for older calls too; a call with no
+  row shows its steps and answer and says the transcript was not kept. The card offers the
+  transcript only under the `SUBAGENT_TRANSCRIPTS` context that `ChatWindow` sets.
+
 ## Approvals
 
 The approval card works by parking the turn and resuming it (`toolApproval.ts`,

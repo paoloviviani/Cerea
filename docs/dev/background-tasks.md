@@ -33,6 +33,12 @@ durable record. Files:
   current context. The turn continues the branch holding the task's origin
   (`wakeParent`). Same cap (20 per chat per hour) and same background-grant check.
 
+**Side view.** `GET .../tasks/:taskId` turns the stored raw thread into transcript entries on
+read (`view.ts`, the builder described in
+[plan-and-subagents.md](plan-and-subagents.md#transcripts)), so it shows each call's
+arguments and result, redacted. A call moved to the background leaves its own transcript row
+behind with status `background`; the task's thread is what carries on.
+
 **Approvals.** (Auto, ADR 0147: the turn's `toolApproval.reviewer` also stands in front of a task's writing call, in `runNestedAgent`; a call it allows runs, one it sends on is refused as below. Its context (ADR 0156) is built the same way as a sub-agent's: the user's words are `deps.reviewUserMessages` of the turn whose deps started or resumed the run, the task's brief is labelled as written by a model.) A background task has no turn to park (a turn's sub-agent does:
 [plan-and-subagents.md](plan-and-subagents.md#approvals), ADR 0147), so its
 `NestedAgentSpec` carries no `relay`. A tool that needs the user's approval is
