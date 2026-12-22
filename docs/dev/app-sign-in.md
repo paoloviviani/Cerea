@@ -12,8 +12,15 @@ tokens never reach an app. Code: `src/lib/server/appSignIn/`, `src/routes/app-si
 2. A signed-out user signs in first and comes back with the query intact.
 3. The consent page is shown every time. Allow sends `code` and `state` to `redirect_uri`, Cancel
    sends `error=access_denied`. Both redirects carry `iss` (RFC 9207): the instance's public origin
-   (`PUBLIC_ORIGIN`, else the request's) plus base path, no trailing slash. The app must compare it
-   with `issuer` from discovery and refuse the answer otherwise (server mix-up).
+   (`PUBLIC_ORIGIN`, else the request's) plus base path, no trailing slash. The app must
+   refuse the answer unless it equals `issuer` from discovery (server mix-up).
+
+   That check needs one before it: right after discovery, the app refuses a server whose `issuer`
+   is not the address it asked, base path included (RFC 8414, section 3.3). Otherwise a hostile
+   server names an honest one as its issuer, sends the browser there, and is given the honest
+   server's code and the PKCE verifier. So an app connects only by the server's public address
+   (`PUBLIC_ORIGIN`), not by another name for the same server.
+
 4. `POST /api/v3/auth/token` (form-encoded) exchanges the code (`authorization_code`,
    `code_verifier`) and later rotates (`refresh_token`). The answer also has `sign_in_id`.
    A refresh, and a renewal (`sign_in_id` on the sign-in page), must send the same `client_id` as

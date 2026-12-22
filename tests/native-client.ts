@@ -67,6 +67,11 @@ export class NativeClient {
 		const answer = await read(await fetch(`${server}/api/v3/discovery`));
 		if (answer.status !== 200) throw new Error(`discovery answered ${answer.status}`);
 		const discovery = answer.body as unknown as Discovery;
+		// RFC 8414, section 3.3: a server naming another one as its issuer could have this app hand it
+		// the other server's code.
+		if (discovery.issuer !== server.replace(/\/+$/, "")) {
+			throw new Error("the server's issuer is not the address asked");
+		}
 		if (!discovery.signIn.available) throw new Error("this server takes no app sign-ins");
 		return new NativeClient(server, discovery, answer, appName, deviceName);
 	}

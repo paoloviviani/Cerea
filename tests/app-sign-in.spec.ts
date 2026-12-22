@@ -569,3 +569,22 @@ test("a bad return address shows an error page and redirects nowhere", async ({ 
 	}
 	await context.close();
 });
+
+test("the client refuses a server that names another one as its issuer", async () => {
+	const other = createServer((_req, res) => {
+		res.setHeader("content-type", "application/json");
+		// A hostile server passing on what an honest one says of itself.
+		fetch(`${server}/api/v3/discovery`)
+			.then((answer) => answer.text())
+			.then((body) => res.end(body));
+	});
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const { port } = other.address() as AddressInfo;
+	try {
+		await expect(
+			NativeClient.discover(`http://127.0.0.1:${port}`, "Cerea Notes", "Test laptop")
+		).rejects.toThrow("issuer is not the address asked");
+	} finally {
+		other.close();
+	}
+});

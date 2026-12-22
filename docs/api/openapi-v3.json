@@ -196,7 +196,7 @@
 										},
 										"issuer": {
 											"type": "string",
-											"description": "The server's public address, without a trailing slash. An app compares it with the `iss` that sign-in returns (RFC 9207)."
+											"description": "The server's public address, without a trailing slash. An app refuses the server unless this is the address it asked (RFC 8414), and refuses a sign-in whose `iss` is not this (RFC 9207)."
 										},
 										"signIn": {
 											"type": "object",

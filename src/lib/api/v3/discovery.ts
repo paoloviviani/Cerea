@@ -24,7 +24,7 @@ export const discoveryEndpoint = defineEndpoint({
 		issuer: z
 			.string()
 			.describe(
-				"The server's public address, without a trailing slash. An app compares it with the `iss` that sign-in returns (RFC 9207)."
+				"The server's public address, without a trailing slash. An app refuses the server unless this is the address it asked (RFC 8414), and refuses a sign-in whose `iss` is not this (RFC 9207)."
 			),
 		signIn: z.object({
 			available: z
