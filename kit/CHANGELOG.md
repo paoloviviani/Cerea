@@ -17,6 +17,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 - **The skills tips now say what Python can do.** Skills may run it in the browser or in a server sandbox, and the browser can install some extra packages; the tip denied both. No action needed on update.
 - **The hint for Allow when starting a session no longer says dangerous actions are blocked.** On Allow everything runs, credential files included, except what galopin and the computer's owner refuse; calls to your other computers still ask. No action needed on update.
 - **Tapping the notice for a skipped or failed scheduled chat now opens the chat schedules.** It opened the list of agent schedules. No action needed on update.
+- **Upgrading galopin now names the right npm package for an opencode you installed yourself.** The note suggested `opencode-ai`, which is opencode 1 and which galopin does not start; it is `@opencode/cli`. No action needed on update, unless you followed that note: then install `@opencode/cli` at the version the upgrade names.
 
 ## v0.96.0 — 2026-12-22
 

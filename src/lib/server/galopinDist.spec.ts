@@ -272,6 +272,13 @@ describe("install.sh", () => {
 		}
 	});
 
+	it("tells npm users of another opencode to install the opencode 2 package", () => {
+		const script = renderInstallScript("https://stack.example.org/chat", { enrollReady: true });
+		expect(script).toContain("npm install -g @opencode/cli@$oc_pinned");
+		// `opencode-ai` is the 1.x line, which galopin does not start
+		expect(script).not.toContain("opencode-ai");
+	});
+
 	it("prints the complete enroll commands, or none and a pointer", () => {
 		const ready = renderInstallScript("https://stack.example.org/chat", { enrollReady: true });
 		expect(ready).toContain("galopin enroll --cerea %s%s\\n");
