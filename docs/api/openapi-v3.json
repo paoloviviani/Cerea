@@ -593,6 +593,16 @@
 							}
 						}
 					},
+					"409": {
+						"description": "Codes: limit_reached.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"413": {
 						"description": "Codes: body_too_large.",
 						"content": {
@@ -605,24 +615,6 @@
 					},
 					"415": {
 						"description": "Codes: unsupported_media_type.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"429": {
-						"description": "Codes: rate_limited.",
-						"headers": {
-							"Retry-After": {
-								"description": "Seconds to wait.",
-								"schema": {
-									"type": "integer"
-								}
-							}
-						},
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -3982,6 +3974,7 @@
 							"conflict",
 							"already_answered",
 							"no_longer_waiting",
+							"limit_reached",
 							"body_too_large",
 							"unsupported_media_type",
 							"rate_limited",

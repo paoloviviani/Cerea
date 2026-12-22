@@ -112,7 +112,7 @@ export const createConversationEndpoint = defineEndpoint({
 	status: 201,
 	summary:
 		"Start an empty conversation. A repeat with the same `idempotencyKey` answers the first one.",
-	errors: ["forbidden", "not_found", "rate_limited"],
+	errors: ["forbidden", "not_found", "limit_reached"],
 	body: z.object({
 		model: z.string().describe("A model id, or a custom model's `custom:` id."),
 		projectId: z.string().optional(),

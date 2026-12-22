@@ -1,6 +1,7 @@
 /** The conversations of `/api/v3`: what a row and one conversation look like, and their changes. */
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
+import { isHttpError } from "@sveltejs/kit";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
@@ -30,13 +31,20 @@ import { ApiProblem } from "./problem.ts";
 import { noConversation, objectIdFrom, ownedConversationId } from "./owned.ts";
 
 const hexId = z.string().regex(/^[0-9a-f]{24}$/);
+// `f` is a digest of the filters the cursor was made with: a position means nothing under others.
 const cursorSchema = z.union([
 	// A search is cut from two rankings, so it is paged by position.
-	z.object({ s: z.number().int().min(0) }),
-	z.object({ a: z.iso.datetime(), id: hexId }),
-	z.object({ l: z.iso.datetime().nullable(), u: z.iso.datetime(), n: z.array(hexId) }),
+	z.object({ f: z.string(), s: z.number().int().min(0) }),
+	z.object({ f: z.string(), a: z.iso.datetime(), id: hexId }),
+	z.object({
+		f: z.string(),
+		l: z.iso.datetime().nullable(),
+		u: z.iso.datetime(),
+		n: z.array(hexId),
+	}),
 ]);
 type Position = z.infer<typeof cursorSchema>;
+type Unbound<T> = T extends unknown ? Omit<T, "f"> : never;
 
 function afterOf(position: Exclude<Position, { s: number }>): ListAfter {
 	return "a" in position
@@ -53,7 +61,7 @@ function positionAfter(
 	rows: ConversationRow[],
 	archived: boolean,
 	previous: Position | undefined
-): Position {
+): Unbound<Position> {
 	const last = rows[rows.length - 1];
 	if (archived) {
 		return { a: (last.archivedAt as Date).toISOString(), id: last._id.toString() };
@@ -123,7 +131,13 @@ export async function listPage(
 	const position = query.cursor
 		? decodeCursor("conversations", cursorSchema, query.cursor)
 		: undefined;
-	if (position && "s" in position !== Boolean(q)) {
+	const filters = createHash("sha256")
+		.update(
+			JSON.stringify([q, archived, query.projectId ?? null, q ? query.content !== false : null])
+		)
+		.digest("base64url")
+		.slice(0, 16);
+	if (position && position.f !== filters) {
 		throw new ApiProblem("invalid_cursor", "This cursor is not valid here.");
 	}
 	const skip = position && "s" in position ? position.s : 0;
@@ -139,11 +153,10 @@ export async function listPage(
 	return {
 		items: rows.map((row) => summaryOf(row, q)),
 		nextCursor: hasMore
-			? encodeCursor(
-					"conversations",
-					cursorSchema,
-					q ? { s: skip + rows.length } : positionAfter(rows, archived, position)
-				)
+			? encodeCursor("conversations", cursorSchema, {
+					f: filters,
+					...(q ? { s: skip + rows.length } : positionAfter(rows, archived, position)),
+				} as Position)
 			: null,
 	};
 }
@@ -264,6 +277,8 @@ export async function startConversation(
 		const created = await createConversation(locals, values, { userAgent, id });
 		return await conversationView(locals, new ObjectId(created.conversationId));
 	} catch (thrown) {
+		// The only 429 of a creation: a full account, which waiting does not clear.
+		if (isHttpError(thrown, 429)) throw new ApiProblem("limit_reached", thrown.body.message);
 		// Two repeats at the same moment: the other one made it.
 		if (id && (thrown as { code?: number }).code === 11000 && (await existing())) {
 			return conversationView(locals, id);

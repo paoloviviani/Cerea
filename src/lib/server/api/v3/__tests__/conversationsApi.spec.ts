@@ -25,6 +25,7 @@ vi.mock("#lib/server/visibleModels.ts", async (original) => ({
 	isSelectableCatalogueId: async () => true,
 	modelsFor: async () => [],
 }));
+vi.mock("#lib/server/usageLimits.ts", () => ({ usageLimits: { conversations: 50 } }));
 vi.mock("#lib/server/textGeneration/title.ts", () => ({
 	regenerateTitle: async (conv: { titleSource?: string }) =>
 		conv.titleSource === "user"
@@ -194,6 +195,33 @@ describe("the list", () => {
 		expect((await call(list.GET, owner, { query: "cursor=nonsense" })).body.code).toBe(
 			"invalid_cursor"
 		);
+	});
+
+	it("refuses a cursor made with other filters", async () => {
+		const { owner } = await twoUsers();
+		for (const title of ["giraffe one", "giraffe two", "zebra"]) {
+			await conversationOf(owner, { title });
+		}
+		const of = async (query: string) => (await call(list.GET, owner, { query })).body;
+		const plain = (await of("limit=1")).nextCursor;
+		const found = (await of("limit=1&q=giraffe")).nextCursor;
+		for (const query of [
+			`archived=true&cursor=${plain}`,
+			`q=zebra&cursor=${found}`,
+			`cursor=${found}`,
+			`q=giraffe&content=false&cursor=${found}`,
+		]) {
+			expect((await of(query)).code, query).toBe("invalid_cursor");
+		}
+		expect((await of(`limit=5&q=giraffe&cursor=${found}`)).items).toHaveLength(1);
+	});
+
+	it("says a full account is a limit reached, not a rate", async () => {
+		const { owner } = await twoUsers();
+		for (let i = 0; i < 51; i++) await conversationOf(owner);
+		const res = await call(list.POST, owner, { body: { model: "m" } });
+		expect([res.status, res.body.code]).toEqual([409, "limit_reached"]);
+		expect(res.res.headers.get("retry-after")).toBeNull();
 	});
 
 	it("searches titles and text, with a typed snippet", async () => {

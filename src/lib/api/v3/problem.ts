@@ -17,6 +17,7 @@ export const ERROR_CODES = {
 	conflict: { status: 409, title: "Conflict" },
 	already_answered: { status: 409, title: "Already answered" },
 	no_longer_waiting: { status: 409, title: "No longer waiting" },
+	limit_reached: { status: 409, title: "Limit reached" },
 	body_too_large: { status: 413, title: "Request too large" },
 	unsupported_media_type: { status: 415, title: "Unsupported media type" },
 	rate_limited: { status: 429, title: "Too many requests" },
