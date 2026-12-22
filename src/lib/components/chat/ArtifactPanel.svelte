@@ -344,8 +344,9 @@
 	$effect(() => {
 		if (sidePane.open && sidePane.view === "artifact" && sidePane.identifier && !artifact) {
 			// A file artifact with no text entry is a valid target, not a
-			// disappearance — and neither is a still-streaming tool-mode draft.
-			if (fileArtifact || pendingDraft || writingDraft) return;
+			// disappearance — and neither is a still-streaming tool-mode draft, nor a gap
+			// in the registry while a file is held for its editor.
+			if (fileArtifact || heldFile || pendingDraft || writingDraft) return;
 			const timer = setTimeout(() => sidePane.close(), 300);
 			return () => clearTimeout(timer);
 		}
@@ -1001,6 +1002,11 @@
 		const clamped = Math.max(1, Math.min(n, fileTotalVersions));
 		// Another version takes the place of the one shown: unsaved changes are asked about.
 		if (!sidePane.mayLeaveVersion()) return;
+		// Let go here: stepping up to the newest may leave `version` as it was (following it),
+		// and then nothing else would.
+		if (pdfDraft.held?.version.sha256 !== fileArtifact.versions[clamped - 1]?.sha256) {
+			pdfDraft.held = null;
+		}
 		sidePane.version = clamped >= fileTotalVersions ? null : clamped;
 	}
 
@@ -1040,7 +1046,7 @@
 	let shareOpen = $state(false);
 	// A file an agent showed shares from its copy in Cerea, by the same dialog and route.
 	let agentRef = $derived(
-		agentShare && sidePane.identifier && (version || fileVersion)
+		agentShare && sidePane.identifier && (version || shownFileVersion)
 			? agentShare(sidePane.identifier, version ? displayVersionNumber : shownFileNumber)
 			: undefined
 	);
@@ -1049,7 +1055,7 @@
 			Boolean(page.data.user) &&
 			(page.data as { artifactSharingEnabled?: boolean }).artifactSharingEnabled === true &&
 			((version?.complete === true && !version.interrupted && !version.deleted) ||
-				(Boolean(fileVersion) && !fileVersion?.deleted))
+				(Boolean(shownFileVersion) && !shownFileVersion?.deleted))
 	);
 	let canShare = $derived(
 		canShareAgent ||
@@ -1058,7 +1064,7 @@
 				Boolean(page.data.user) &&
 				(page.data as { artifactSharingEnabled?: boolean }).artifactSharingEnabled === true &&
 				Boolean(conversationId) &&
-				((version?.complete === true && !version.interrupted) || Boolean(fileVersion)))
+				((version?.complete === true && !version.interrupted) || Boolean(shownFileVersion)))
 	);
 	// Delete older versions (C122): the owner's own chat, an artifact with more than one live version.
 	let olderCount = $derived(
@@ -1353,7 +1359,7 @@
 
 	let panelTitle = $derived(
 		version?.title ??
-			fileVersion?.name ??
+			shownFileVersion?.name ??
 			pendingDraft?.title ??
 			pendingDraft?.identifier ??
 			sidePane.identifier
@@ -1445,7 +1451,7 @@
 			{/if}
 		</div>
 
-		{#if !fileVersion && !nativeDoc}
+		{#if !shownFileVersion && !nativeDoc}
 			<div class="flex flex-none items-center rounded-lg bg-sunken p-0.5">
 				<button
 					type="button"
@@ -1913,10 +1919,14 @@
 						? (version.language ?? m["chat.panel.type.code"]())
 						: TYPE_LABELS[version.type]()}
 				</span>
-			{:else if fileVersion}
-				<TypeTile icon={fileIcon(fileVersion.name)} tag={fileTag(fileVersion.name)} size="sm" />
+			{:else if shownFileVersion}
+				<TypeTile
+					icon={fileIcon(shownFileVersion.name)}
+					tag={fileTag(shownFileVersion.name)}
+					size="sm"
+				/>
 				<span class="capitalize">
-					{fileKindLabel(fileVersion.name)}
+					{fileKindLabel(shownFileVersion.name)}
 				</span>
 			{/if}
 			{#if canDeleteOlder}
@@ -1992,7 +2002,7 @@
 
 <!-- A tool-mode draft of a new artifact has no registry entry until its call
      runs; it still mounts the pane, so the preview streams in while it is written. -->
-{#if sidePane.open && sidePane.view === "artifact" && (artifact || fileArtifact || pendingDraft || writingDraft)}
+{#if sidePane.open && sidePane.view === "artifact" && (artifact || fileArtifact || heldFile || pendingDraft || writingDraft)}
 	<SidePane
 		label={m["chat.panel.label"]()}
 		mobileTitle={panelTitle ?? undefined}
@@ -2042,15 +2052,15 @@
 					latestVersion: agentRef?.latest ?? totalVersions,
 					content: version.content,
 				}
-			: fileVersion
+			: shownFileVersion
 				? {
 						kind: "file",
-						name: fileVersion.name,
-						sha256: fileVersion.sha256,
-						mime: fileVersion.name.includes(".")
-							? (fileVersion.name.split(".").pop() ?? "").toUpperCase()
+						name: shownFileVersion.name,
+						sha256: shownFileVersion.sha256,
+						mime: shownFileVersion.name.includes(".")
+							? (shownFileVersion.name.split(".").pop() ?? "").toUpperCase()
 							: "file",
-						size: fileVersion.size,
+						size: shownFileVersion.size,
 					}
 				: { kind: "file", name: "", sha256: "", mime: "", size: 0 }}
 		onclose={() => (shareOpen = false)}

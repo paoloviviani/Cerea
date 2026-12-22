@@ -172,5 +172,8 @@ Traps of the editor:
   opened as editors, are not looked at.
 - **A new picture or signature needs the page's editor layer**, which is drawn a moment after
   Edit or a save; pdf.js drops the request before that, so `create` (`pdfEditor.ts`) waits.
+  It waits for states (the mode in place, the layer of the page in view), not for one event: pdf.js
+  says nothing of a mode switch that a later one overtook. Only the last pick waits; another pick,
+  another mode, a save, closing or a page the user turns to drops it.
 - **Signatures** are never stored: `signatureManager` reports nothing saved.
 - `getDocument` gets a copy of the caller's bytes; keep it that way.

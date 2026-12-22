@@ -132,7 +132,7 @@ const downloadHref = () => q('[data-testid="download-original"]')?.getAttribute(
 const headerText = () => document.querySelector("header")?.textContent ?? "";
 
 /** The panel on version 1 of report.pdf, being edited. */
-async function editing() {
+async function editing(data: Record<string, unknown> = {}) {
 	const screen = await renderWithApp(
 		ArtifactPanel,
 		{
@@ -142,7 +142,7 @@ async function editing() {
 			canPersistFiles: true,
 		},
 		{
-			page: { route: { id: "/conversation/[id]" }, params: { id: "conv123456" }, data: {} },
+			page: { route: { id: "/conversation/[id]" }, params: { id: "conv123456" }, data },
 		}
 	);
 	screen.container.style.height = "600px";
@@ -257,6 +257,49 @@ describe(
 			sidePane.openArtifact("notes");
 			expect(sidePane.identifier).toBe("notes");
 			expect(ask).not.toHaveBeenCalled();
+		});
+
+		it("is the Next version button, also where the pane already follows the newest", async () => {
+			const screen = await editing();
+			await newerArrives(screen);
+			expect(sidePane.version).toBeNull();
+			await userEvent.click(q('footer button[title="Next version"]') as Element);
+			await expect.poll(pages, slow).toBe("/ 2");
+		});
+
+		it("is not a gap in the file registry, which keeps the pane", async () => {
+			const screen = await editing();
+			await type("Grace");
+			await screen.rerender({ fileRegistry: { artifacts: new Map() } });
+			await new Promise((resolve) => setTimeout(resolve, 700));
+			expect(sidePane.open).toBe(true);
+			expect(field()?.value).toBe("Grace");
+			await screen.rerender({ fileRegistry: registryOf(first) });
+			expect(field()?.value).toBe("Grace");
+		});
+
+		it("shares the version on screen, not the newer one held back", async () => {
+			const posts: Record<string, unknown>[] = [];
+			const real = window.fetch;
+			vi.spyOn(window, "fetch").mockImplementation((url, init) => {
+				if (!String(url).includes("/api/v2/shares")) return real(url, init);
+				if (init?.method !== "POST") {
+					return Promise.resolve(Response.json({ enabled: true, data: [] }));
+				}
+				posts.push(JSON.parse(String(init.body)));
+				return Promise.resolve(Response.json({ message: "no" }, { status: 400 }));
+			});
+			const screen = await editing({ user: { id: "u" }, artifactSharingEnabled: true });
+			await newerArrives(screen);
+			await userEvent.click(q('[data-testid="share-link-button"]') as Element);
+			const create = () =>
+				Array.from(
+					document.querySelectorAll<HTMLButtonElement>('[data-testid="share-dialog"] button')
+				).find((b) => b.textContent?.trim() === "Create link");
+			await expect.poll(() => create()?.disabled, slow).toBe(false);
+			await userEvent.click(create() as Element);
+			await expect.poll(() => posts.length, slow).toBe(1);
+			expect(posts[0].sha256).toBe("1".repeat(64));
 		});
 
 		for (const [kind, saved, pageCount] of [

@@ -699,3 +699,50 @@ describe("right after a save", { timeout: 90_000 }, () => {
 		});
 	}
 });
+
+/** Presses made in one go land while pdf.js is still switching tools. */
+describe("a Signature or Image press overtaken by another", { timeout: 90_000 }, () => {
+	const dialog = () => q('[data-testid="pdf-signature-dialog"]');
+	const press = (label: string) => button(label).click();
+
+	it("never fires, and leaves Signature usable", async () => {
+		await edit(minimalPdf(1));
+		press("Signature");
+		press("Draw");
+		await expect.poll(() => q(".annotationEditorLayer.inkEditing"), slow).not.toBeNull();
+		await settled();
+		expect(dialog()).toBeNull();
+		press("Signature");
+		await expect.poll(dialog, slow).not.toBeNull();
+	});
+
+	it("gives way to Image pressed while it waits", async () => {
+		await edit(minimalPdf(1));
+		let pickers = 0;
+		vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function () {
+			pickers += 1;
+		});
+		press("Signature");
+		press("Image");
+		await expect.poll(() => pickers, slow).toBe(1);
+		await settled();
+		expect(pickers).toBe(1);
+		expect(dialog()).toBeNull();
+	});
+
+	it("is dropped when the user turns the page", async () => {
+		await edit(minimalPdf(12));
+		press("Signature");
+		const number = q<HTMLInputElement>('input[inputmode="numeric"]') as HTMLInputElement;
+		number.value = "12";
+		number.dispatchEvent(new Event("input", { bubbles: true }));
+		number.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		await expect
+			.poll(() => q('.page[data-page-number="12"] .annotationEditorLayer'), slow)
+			.not.toBeNull();
+		await settled();
+		expect(dialog()).toBeNull();
+		press("Signature");
+		await expect.poll(dialog, slow).not.toBeNull();
+	});
+});
