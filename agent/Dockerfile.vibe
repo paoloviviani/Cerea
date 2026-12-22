@@ -113,7 +113,7 @@ WORKDIR /workspace
 # Everything galopin keeps (the enrollment, Vibe's home, gh and git settings)
 # is under /home/galopin. There is deliberately no VOLUME: a disposable
 # container leaves nothing behind, and a person who wants the enrollment to
-# survive a restart mounts a named volume there (see docs/agent-machines.md).
+# survive a restart mounts a named volume there (see docs/galopin.md).
 
 ENTRYPOINT ["tini", "--", "galopin-entrypoint"]
 CMD ["start"]

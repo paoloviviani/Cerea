@@ -314,7 +314,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
   boundary of the claim.
 - **Coding agents on your own computers.** The Agents panel drives coding agents on computers the user pairs,
   with Plan, Ask, Auto and Allow levels and approval cards ([agent computers](agent-machines.md)).
-  Claude Code runs through galopin's ACP backend ([agent computers](agent-machines.md#claude-code-with-your-own-subscription)).
+  Claude Code runs through galopin's ACP backend ([agent computers](agent-engines.md#claude-code-with-your-own-subscription)).
 - **Approvals from a phone.** An approval appears in the Needs-you bar on every page, a phone included, and
   sends a web push notification ([agent computers](agent-machines.md), [notifications](notifications.md)).
 - **Browser use.** The assistant does a task in a real browser on the user's computer and asks before

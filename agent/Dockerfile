@@ -14,7 +14,7 @@
 #   docker build -t galopin .                   # from agent/
 #
 # Published as ghcr.io/<owner>/galopin:X.Y.Z with the Cerea release (images.yml).
-# How to run it: docs/agent-machines.md ("Run galopin in a container").
+# How to run it: docs/galopin.md ("Running in a container").
 
 # --- galopin: the static Go binary, built from this tree -------------------
 FROM --platform=$BUILDPLATFORM golang:1.24.13 AS galopin
