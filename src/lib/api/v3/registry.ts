@@ -4,6 +4,18 @@ import type { Endpoint } from "./define.ts";
 import { discoveryEndpoint } from "./discovery.ts";
 import { meEndpoint } from "./me.ts";
 import { openApiEndpoint } from "./openapi.ts";
+// Models, settings and dictation.
+import { listBillingAccountsEndpoint, listDocumentReadersEndpoint } from "./billing.ts";
+import {
+	createCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getCustomModelEndpoint,
+	listCustomModelsEndpoint,
+	updateCustomModelEndpoint,
+} from "./customModels.ts";
+import { getModelEndpoint, listModelsEndpoint } from "./models.ts";
+import { getSettingsEndpoint, updateSettingsEndpoint } from "./settings.ts";
+import { createTranscriptionEndpoint } from "./transcriptions.ts";
 
 export const ENDPOINTS: readonly Endpoint[] = [
 	discoveryEndpoint,
@@ -11,4 +23,17 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	openApiEndpoint,
 	tokenEndpoint,
 	revokeEndpoint,
+	// Models, settings and dictation.
+	listModelsEndpoint,
+	getModelEndpoint,
+	listCustomModelsEndpoint,
+	createCustomModelEndpoint,
+	getCustomModelEndpoint,
+	updateCustomModelEndpoint,
+	deleteCustomModelEndpoint,
+	getSettingsEndpoint,
+	updateSettingsEndpoint,
+	listBillingAccountsEndpoint,
+	listDocumentReadersEndpoint,
+	createTranscriptionEndpoint,
 ];

@@ -164,6 +164,7 @@ export function bodyTooLarge(options: {
 	const uploadRoute =
 		(options.method === "POST" && parts.length === 2 && parts[0] === "conversation") ||
 		rest === "/api/transcribe" ||
+		rest === "/api/v3/transcriptions" ||
 		(options.method === "POST" &&
 			parts.length === 3 &&
 			parts[0] === "conversation" &&

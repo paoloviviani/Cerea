@@ -110,8 +110,10 @@ describe("what a bearer request can be refused with", () => {
 			const challenge = responses["401"]["headers"]["WWW-Authenticate"] as Json;
 			expect(challenge["description"]).toContain("max_age");
 			expect(responses["503"]["headers"]).toHaveProperty("Retry-After");
-			// No limit is applied to a bearer request.
-			expect(responses).not.toHaveProperty("429");
+			// No limit is applied to a bearer request: only an entry that names one publishes it.
+			if (!(entry.errors as readonly string[]).includes("rate_limited")) {
+				expect(responses, entry.name).not.toHaveProperty("429");
+			}
 		}
 	});
 
