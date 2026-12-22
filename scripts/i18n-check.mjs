@@ -236,6 +236,7 @@ const SAME_AS_ENGLISH = new Set(
 		"Mistral Vibe",
 		"OK",
 		"Email",
+		"Password",
 		"Web",
 		"Console",
 		"Auto",

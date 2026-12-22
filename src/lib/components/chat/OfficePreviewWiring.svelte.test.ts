@@ -63,8 +63,10 @@ describe("file artifact view", () => {
 		async () => {
 			state.data = { officePreviewEnabled: true };
 			const screen = await open("budget.xlsx");
+			// pdf.js draws the pages that are on screen: the pane needs a height, as in the app.
+			screen.container.style.height = "500px";
 			await vi.waitFor(
-				() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(1),
+				() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 				{ timeout: 30_000 }
 			);
 			expect(calls).toEqual(["/conversation/c1/code-execution/output/abc/preview"]);
@@ -83,8 +85,10 @@ describe("file artifact view", () => {
 			vi.spyOn(navigator, "maxTouchPoints", "get").mockReturnValue(5);
 			state.data = { officePreviewEnabled: true };
 			const screen = await open("budget.xlsx");
+			// pdf.js draws the pages that are on screen: the pane needs a height, as in the app.
+			screen.container.style.height = "500px";
 			await vi.waitFor(
-				() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(1),
+				() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 				{ timeout: 30_000 }
 			);
 			expect(screen.baseElement.textContent).not.toContain("opens in the browser's PDF viewer");

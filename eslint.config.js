@@ -24,6 +24,8 @@ export default tseslint.config(
 			"site",
 			// The (retired) browser runtime is linted by its own `npm run lint` (prettier and tsc).
 			"browser-runtime",
+			// pdf.js data files copied from the package (scripts/sync_pdfjs.mjs).
+			"static/pdfjs",
 			// The desktop app is linted by its own `npm run lint` (prettier and tsc), like the browser runtime.
 			"desktop",
 		],

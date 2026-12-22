@@ -1125,6 +1125,7 @@
 	"app.expand_navigation.expand": "Espandi la barra laterale",
 	"app.expand_navigation.toggle_label": "Mostra o nascondi la barra laterale",
 	"app.external_link.body": "Questo link porta a un altro sito e si apre in una nuova scheda. Continua solo se ti fidi.",
+	"app.external_link.mail_body": "Questo link apre un'email nella tua app di posta. Continua solo se ti fidi.",
 	"app.external_link.open": "Apri il link",
 	"app.external_link.title": "Aprire il link esterno?",
 	"app.file_drop.accept_hint": "PDF, Word, Excel, PowerPoint, OpenDocument, e-book e file di testo (Markdown, CSV, JSON)",
@@ -2079,37 +2080,32 @@
 	"chat.pdf.download": "PDF",
 	"chat.pdf.download_as": "Scarica come PDF",
 	"chat.pdf.download_label": "Scarica {title} come PDF",
-	"chat.pdf.error": "questo PDF non può essere mostrato; scaricalo per leggerlo",
-	"chat.pdf.error_reason": "questo PDF non può essere mostrato ({reason}); scaricalo per leggerlo",
+	"chat.pdf.error": "Impossibile mostrare questo PDF. Scaricalo per leggerlo.",
 	"chat.pdf.loading": "Caricamento del PDF…",
 	"chat.pdf.new_tab": "Nuova scheda",
-	"chat.pdf.nothing": "non c'è nulla da mostrare",
+	"chat.pdf.nothing": "Non c'è nulla da mostrare.",
 	"chat.pdf.open_label": "Apri {title} in una nuova scheda",
 	"chat.pdf.open_title": "Apri in una nuova scheda",
 	"chat.pdf.page_label": "{title}, pagina {page} di {total}",
-	"chat.pdf.pages": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} pagina",
-				"countPlural=other": "{count} pagine",
-				"countPlural=many": "{count} pagine"
-			}
-		}
-	],
-	"chat.pdf.pages_partial": [
-		{
-			"declarations": ["input count", "input shown", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} pagina (mostrata la prima {shown})",
-				"countPlural=other": "{count} pagine (mostrate le prime {shown})",
-				"countPlural=many": "{count} pagine (mostrate le prime {shown})"
-			}
-		}
-	],
-	"chat.pdf.render_failed": "rendering non riuscito",
+	"chat.pdf.toolbar": "Strumenti PDF per {title}",
+	"chat.pdf.contents": "Indice",
+	"chat.pdf.search": "Cerca nel PDF",
+	"chat.pdf.search_next": "Risultato successivo",
+	"chat.pdf.search_previous": "Risultato precedente",
+	"chat.pdf.search_close": "Chiudi la ricerca",
+	"chat.pdf.matches": "{current} di {total}",
+	"chat.pdf.no_matches": "Nessun risultato",
+	"chat.pdf.searching": "Ricerca in corso…",
+	"chat.pdf.page_number": "Numero di pagina",
+	"chat.pdf.page_total": "/ {total}",
+	"chat.pdf.zoom_in": "Ingrandisci",
+	"chat.pdf.zoom_out": "Riduci",
+	"chat.pdf.fit_width": "Adatta alla larghezza",
+	"chat.pdf.note": "Nota",
+	"chat.pdf.password_title": "Questo PDF è protetto da una password.",
+	"chat.pdf.password_label": "Password",
+	"chat.pdf.password_wrong": "Quella password non apre il file. Riprova.",
+	"chat.pdf.password_open": "Apri",
 	"chat.plan.collapse": "Comprimi il piano",
 	"chat.plan.expand": "Espandi il piano",
 	"chat.plan.priority_high": "alta",

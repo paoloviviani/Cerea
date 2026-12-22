@@ -110,8 +110,10 @@ describe("FileArtifactView — actual bytes, not just recorded metadata", () => 
 					conversationId: "conv1",
 				});
 				// pdf.js drew the page in the panel itself.
+				// pdf.js draws the pages that are on screen: the pane needs a height, as in the app.
+				screen.container.style.height = "500px";
 				await vi.waitFor(
-					() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(1),
+					() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 					{ timeout: 30_000 }
 				);
 				expect(
@@ -162,8 +164,10 @@ describe("FileArtifactView — a file whose upload failed", () => {
 					version: unsaved(bytes, sha),
 					conversationId: "conv1",
 				});
+				// pdf.js draws the pages that are on screen: the pane needs a height, as in the app.
+				screen.container.style.height = "500px";
 				await vi.waitFor(
-					() => expect(screen.baseElement.querySelectorAll('canvas[role="img"]').length).toBe(1),
+					() => expect(screen.baseElement.querySelectorAll(".page canvas").length).toBe(1),
 					{ timeout: 30_000 }
 				);
 				expect(fetchMock).not.toHaveBeenCalled();

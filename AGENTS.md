@@ -584,6 +584,15 @@ when the Gotenberg image or its options change.
 
 Full reference: [docs/dev/office-previews.md](docs/dev/office-previews.md).
 
+### PDF viewer
+
+pdf.js's own viewer components, scoped and lazy-loaded; it never changes a
+file. Its traps are real (a global it reads on import, a stylesheet written for
+a whole page, links that must not carry an `href`): read the page before you
+touch it.
+
+Full reference: [docs/dev/pdf-viewer.md](docs/dev/pdf-viewer.md).
+
 ### Push notifications
 
 Web Push is off unless the VAPID keys are a pair. Payloads are thin and not
