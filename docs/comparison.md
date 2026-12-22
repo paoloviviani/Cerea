@@ -256,7 +256,7 @@ This is the list a reader choosing between these projects should read first.
 - **Event, webhook and change-detection triggers.** Open WebUI automations can call a model only when a
   check sees a change, and take webhooks (0.14.0). Langflow added event triggers. Cerea's schedules are
   timetables only: every N hours, daily, weekdays, weekly or a cron expression
-  ([scheduled actions](code-panel.md#scheduled-actions)).
+  ([scheduled actions](schedules.md)).
 - **Approvals delivered where users already work.** n8n sends approval cards to Slack, WhatsApp and Teams;
   Dify routes human approvals by email, Slack, Teams and others; LibreChat has agent channels for Slack
   ([n8n](https://docs.n8n.io/release-notes/), [Dify](https://github.com/langgenius/dify/releases),
@@ -270,7 +270,7 @@ This is the list a reader choosing between these projects should read first.
   ([chat](chat.md#dictation)).
 - **A2A.** Agent-to-agent endpoints are in Dify 1.21.0, LiteLLM and agentgateway. Cerea and Pystino have
   none. (Cerea's helpers and sessions that talk to each other work inside Cerea; see
-  [sessions that talk to sessions](agent-machines-reference.md#sessions-that-talk-to-sessions).)
+  [sessions that talk to sessions](agent-delegation.md#sessions-that-talk-to-sessions).)
 - **Visual workflow builders.** Dify, n8n, Langflow, Flowise and AnythingLLM have them. Cerea does not.
 - **Shared canvases with live cursors.** Open WebUI 0.14.1. Cerea has no live co-editing between users.
 - **Gateway features.** In open-source gateways, and not in Pystino as documented: speech-to-speech
@@ -322,7 +322,7 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
   [browser use](#browser-use) below.
 - **Scheduled tasks.** Users put a prompt on a timetable, either an answer in a chat or a prompt sent to a
   coding-agent session, with a limit per user (20 by default) and a run history
-  ([scheduled actions](code-panel.md#scheduled-actions), [scheduled chats](chat-admin.md#scheduled-chats)).
+  ([scheduled actions](schedules.md), [scheduled chats](chat-admin.md#scheduled-chats)).
   Coding sessions can create schedules too.
 - **Dictation.** Browser dictation, transcription through the gateway, and live dictation where the
   model supports it ([dictation](chat.md#dictation)).

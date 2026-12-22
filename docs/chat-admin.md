@@ -498,7 +498,7 @@ A part that cannot be built is left out and the reviewer is told it is missing; 
 
 ## Agent auto-approval
 
-**Administration → Agents → Auto-approval** (the old `/admin/auto-approval` address redirects there) has one switch: **Let users use a reviewer for Auto**. Everything else is each user's own, in **Resources → Agents** (see [the /code panel](code-panel.md#plan-ask-and-auto)): their reviewer on or off, the decision model, the threshold, the instructions, and per kind of action whether it **runs**, goes to the **reviewer** or comes to the **user**. The page also links the review log.
+**Administration → Agents → Auto-approval** (the old `/admin/auto-approval` address redirects there) has one switch: **Let users use a reviewer for Auto**. Everything else is each user's own, in **Resources → Agents** (see [the /code panel](agent-permissions.md)): their reviewer on or off, the decision model, the threshold, the instructions, and per kind of action whether it **runs**, goes to the **reviewer** or comes to the **user**. The page also links the review log.
 
 Why per user: the user who uses Cerea is the user who installs galopin, so what runs on a computer is the user's call, and computer limits no longer exist (ADR 0109). The reviewer is billed to the user's own grant.
 

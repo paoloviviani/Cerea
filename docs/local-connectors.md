@@ -75,7 +75,7 @@ such a computer, for one run, use `galopin run --connectors-only`.
 To use the assistant's browser on this computer without any agent, see
 [Browser use, for users without agents](browser-use.md#for-users-without-agents).
 To take galopin off a computer, see
-[Removing galopin from a computer](agent-machines-reference.md#removing-galopin-from-a-computer).
+[Removing galopin from a computer](galopin.md).
 
 ## `mcp.json`
 
@@ -159,7 +159,7 @@ Never the arguments or the result, which stay between the chat and the server.
 
 ## Coding agents on the same computer
 
-On a computer that also runs coding agents, a session can use its own computer's connectors without going through Cerea: switch them on in your one list (Resources → Agents → **Connectors your agents may use**, grouped under the computer's name); a session on that computer inherits them and can turn any off for itself ("on this computer" in its Permissions sheet; see [Connectors for an agent](code-panel.md#connectors-for-an-agent)). galopin runs the call itself, in-process, with the same ceiling as the chat: `allowedTools` still applies, a server that needs a sign-in is refused until you sign in, and each call adds its line to `audit.log`. The call is also a `tools` call for the session's permissions (Plan refuses it, Ask raises a card, the computer's `tools` limit caps it). Listing a server for your agents is separate from its Resources switch for the chat.
+On a computer that also runs coding agents, a session can use its own computer's connectors without going through Cerea: switch them on in your one list (Resources → Agents → **Connectors your agents may use**, grouped under the computer's name); a session on that computer inherits them and can turn any off for itself ("on this computer" in its Permissions sheet; see [Connectors for an agent](agents-panel.md#connectors-for-an-agent)). galopin runs the call itself, in-process, with the same ceiling as the chat: `allowedTools` still applies, a server that needs a sign-in is refused until you sign in, and each call adds its line to `audit.log`. The call is also a `tools` call for the session's permissions (Plan refuses it, Ask raises a card, the computer's `tools` limit caps it). Listing a server for your agents is separate from its Resources switch for the chat.
 
 ## Signing in to an http server
 
@@ -248,7 +248,7 @@ On a coding-agent computer, the active workspaces are listed too, read only and 
 ## Running it as a service
 
 A connectors computer runs exactly like any galopin: keep `galopin run` up with
-the user service in [Keeping it running](agent-machines-reference.md#keeping-it-running).
+the user service in [Keeping it running](galopin.md).
 The unit's `PATH` must include whatever the servers' `command`s need (`npx`,
 `uvx`, your own binaries), and any `${VAR}` an entry uses must be in the unit's
 environment (`Environment=CRM_TOKEN=...`, or an `EnvironmentFile=` with mode

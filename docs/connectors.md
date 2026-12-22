@@ -54,7 +54,7 @@ Your connectors can also reach a coding agent on one of your computers, off by
 default: switch them on for one session. The agent
 then has `connector_list` and `connector_call`, Cerea runs each call with your
 own sign-in or key, and the credential never reaches the computer. See
-[Connectors for an agent](code-panel.md#connectors-for-an-agent).
+[Connectors for an agent](agents-panel.md#connectors-for-an-agent).
 
 ## Using them
 
@@ -82,7 +82,7 @@ which appears as a form in the chat.
 
 ## Connectors for coding agents
 
-A coding session ([/code](code-panel.md#connectors-for-an-agent)) can use your connectors too, but only the ones you switch on for that session (or as a project default); none by default. Cerea runs the call with **your** credentials, which never leave the server, and applies the same rules as the chat: a connector your administrator set to **Off**, or that you switched off in Resources, or that needs a sign-in or your key, is not offered to the agent, and stops working at once if it changes after you switched it on. Other users' connectors are never offered. Each call is recorded (connector, tool and outcome, never the arguments) and follows the session's permission step.
+A coding session ([/code](agents-panel.md#connectors-for-an-agent)) can use your connectors too, but only the ones you switch on for that session (or as a project default); none by default. Cerea runs the call with **your** credentials, which never leave the server, and applies the same rules as the chat: a connector your administrator set to **Off**, or that you switched off in Resources, or that needs a sign-in or your key, is not offered to the agent, and stops working at once if it changes after you switched it on. Other users' connectors are never offered. Each call is recorded (connector, tool and outcome, never the arguments) and follows the session's permission step.
 
 ## Files a connector returns
 

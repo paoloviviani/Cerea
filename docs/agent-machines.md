@@ -36,7 +36,7 @@ A satellite or standalone chat on another host sets `CEREA_BASE_URL` to that add
    prints one line for this deployment, with your chat's address and your options filled in. The
    dialog's heading is **Options for this computer**: look
    through them first (see
-   [The pairing dialog](agent-machines-reference.md#the-pairing-dialog)), then copy the line.
+   [The pairing dialog](galopin.md)), then copy the line.
    One option to know about is **Use a project's own opencode setup**, off by
    default: opencode then ignores a repository's own `opencode.json`, `.opencode`
    folder and `AGENTS.md` or `CLAUDE.md`, so code you did not write cannot add
@@ -51,7 +51,7 @@ A satellite or standalone chat on another host sets `CEREA_BASE_URL` to that add
 
 A fresh computer also needs a coding engine for galopin to run: opencode by default (goose and
 **Mistral Vibe** are the other two, chosen under Advanced as **Coding engine**; see
-[the Mistral Vibe engine](agent-machines-reference.md#the-mistral-vibe-engine)). For opencode, tick
+[the Mistral Vibe engine](agent-engines.md)). For opencode, tick
 **Install opencode** in the dialog and the line installs it first.
 
 That is all. The rest of this page is the panel in brief, what the permission
@@ -103,7 +103,7 @@ The image is published with each Cerea release under the same version as the
 chat, so the command works once your Cerea's release has published its image. The
 container can also enroll by itself from environment variables, and keep its
 pairing in a volume you name: see
-[Running galopin in a container](agent-machines-reference.md#running-galopin-in-a-container).
+[Running galopin in a container](galopin.md).
 
 ### On a Mac, without Docker
 
@@ -144,7 +144,7 @@ with no Docker Desktop. The image is multi-arch since Cerea 0.54.1.
    `container volume rm galopin-home`.
 
 The flags of `container` can change between its releases; `container run --help` shows
-yours. Details: [Running galopin in a container](agent-machines-reference.md#running-galopin-in-a-container).
+yours. Details: [Running galopin in a container](galopin.md).
 
 ## On a Mac
 
@@ -165,9 +165,9 @@ The app's **This computer** tab (Window, Show This Computer, or Ctrl or Cmd+Shif
 
 Each profile has its own pairing and its own folders; only the active profile's computer is connected.
 
-The **Cerea connector** menu-bar app is retired, and releases no longer carry it. A Mac that still has it can remove it: quit it from the menu bar, delete **Cerea connector** from Applications and `~/Library/LaunchAgents/org.cerea.connector.plist`, then see [Removing the retired macOS app](agent-machines-reference.md#removing-the-retired-macos-app).
+The **Cerea connector** menu-bar app is retired, and releases no longer carry it. A Mac that still has it can remove it: quit it from the menu bar, delete **Cerea connector** from Applications and `~/Library/LaunchAgents/org.cerea.connector.plist`, then see [Removing the retired macOS app](galopin.md).
 
-To add a coding agent from the command line instead, see [Keeping it running](agent-machines-reference.md#keeping-it-running).
+To add a coding agent from the command line instead, see [Keeping it running](galopin.md).
 
 ## The panel
 
@@ -199,12 +199,12 @@ computers (each is a heading), each with its workspaces, each with its sessions.
   a change you have not seen: a file that changed in the meantime is left
   alone and the pane says so). Select lines and **Ask about this** puts them in
   the message box as a quote. Revert needs saving files to be on
-  ([Saving files](agent-machines-reference.md#saving-files)).
+  ([Saving files](agents-panel.md#edit-and-save)).
 - **Cost and context**: the ring in the composer shows how full the model's
   context is, and its popup the session's cost and the latest turn's, as the
   gateway metered them.
 - **Connectors**: a session can use your connectors, off until you switch them
-  on for it or for a project ([Connectors for an agent](code-panel.md#connectors-for-an-agent)).
+  on for it or for a project ([Connectors for an agent](agents-panel.md#connectors-for-an-agent)).
 - **A workspace screen** opens when you click a workspace: its sessions, a
   **New session** button, and **Terminal** and **Files** at the top right,
   with no session needed. The terminal starts in the workspace folder and the
@@ -216,7 +216,7 @@ computers (each is a heading), each with its workspaces, each with its sessions.
 - **Files** browses the workspace. It can also edit and save text files (on by default;
   a computer enrolled with `--no-file-write` stays read-only, and the browser says so); a file that changed
   on disk since you opened it is a conflict you resolve (reload or overwrite),
-  never silently overwritten ([Saving files](agent-machines-reference.md#saving-files)).
+  never silently overwritten ([Saving files](agents-panel.md#edit-and-save)).
   **Upload** (or drop files or whole folders on the list) adds files of any
   type, up to 200 MB each (a folder: up to 5,000 files and 2 GB), to the folder
   you last opened, in chunks with progress and a Cancel; it follows the same rules
@@ -231,14 +231,14 @@ computers (each is a heading), each with its workspaces, each with its sessions.
 - **Stop** ends a running turn. **Fork from here** on an answer starts a new
   session from that point.
 - **The ··· menu** on a computer opens its settings, today the
-  [delegate profiles](agent-machines-reference.md#delegate-profiles): which
+  [delegate profiles](agent-delegation.md#delegate-profiles): which
   model a session's helpers run on.
 - **Schedules** (under **Tools** at the foot of the sidebar, the same row as in Chats) send a prompt to one of your sessions on a
-  timetable; see [Scheduled actions](agent-machines-reference.md#scheduled-actions).
+  timetable; see [Scheduled actions](schedules.md).
 
 You need to have signed in to the chat within the last 7 days to use the panel;
 your computers keep working meanwhile, the panel just asks you to sign in again
-([why](agent-machines-reference.md#the-7-day-sign-in)). To be told when an agent needs you or has finished, turn on
+([why](agents-panel.md#the-7-day-sign-in)). To be told when an agent needs you or has finished, turn on
 [notifications](notifications.md).
 
 ## Permissions
@@ -259,9 +259,9 @@ with Deny last. There are no computer limits: you choose the step per
 session, and your rows decide Auto. Allow never asks (calls to your other computers excepted): only the computer's own files and
 what its owner refused there are refused, and the chat cannot loosen that. On
 Ask and Auto a fixed floor still comes to you. The full rules, the **Permissions** dialog and the
-exceptions are in the [reference](agent-machines-reference.md#permissions).
+exceptions are in the [reference](agent-permissions.md).
 On Auto, what the reviewer decided is in **Settings → Review log**
-([the review log](code-panel.md#the-review-log)).
+([the review log](agent-permissions.md#the-review-log)).
 
 ## Delegating work
 
@@ -270,7 +270,7 @@ subagents inside its own turn. A computer can have **profiles**, a name and a mo
 each, so a helper can run on a different model; the model can also run a
 **committee** of two or three helpers on one question, or ask a read-only second
 opinion. All of it is under the same permissions.
-See [Delegating work](agent-machines-reference.md#delegating-work).
+See [Delegating work](agent-delegation.md).
 
 ## Claude Code with your own subscription
 
@@ -366,7 +366,7 @@ runs the official Claude Code with their own subscription on their own computer,
 and Cerea never holds or relays the credentials. Check Anthropic's current terms
 before offering this to an organisation; the gateway route has no such question.
 
-More detail: [Running Claude Code over ACP](agent-machines-reference.md#running-claude-code-over-acp).
+More detail: [Running Claude Code over ACP](agent-engines.md).
 
 ## Updating galopin
 
@@ -390,7 +390,7 @@ checks it.
 You do **not** enroll again: the computer keeps its pairing, credential and
 policy. New panel features that need a newer galopin say so ("update galopin on
 that computer"). Details, including macOS, are in
-[Updating galopin](agent-machines-reference.md#updating-galopin).
+[Updating galopin](galopin.md).
 
 ## Keep it running
 
@@ -414,7 +414,7 @@ the pairing box unticked it says to tick it and run the first command again
 first). Run the first, interactive command as printed, without `-d` or
 `--restart`: a container that cannot sign in would restart in a loop. A galopin
 from before this command needs updating first. Details:
-[Keeping it running](agent-machines-reference.md#keeping-it-running).
+[Keeping it running](galopin.md).
 
 ## Upgrading galopin
 
@@ -521,13 +521,13 @@ therefore always offered the upgrade. Containers are not offered it (pull the im
 To take galopin off a computer (revoke it in Cerea, stop the service, remove the
 browser and goose additions, delete the binaries and the configuration
 directory), follow the checklist in
-[Removing galopin from a computer](agent-machines-reference.md#removing-galopin-from-a-computer).
+[Removing galopin from a computer](galopin.md).
 
 ## Where to go next
 
-| You want…                                                  | Read                                                                                                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| every pairing option and what a computer will refuse       | [The pairing dialog](agent-machines-reference.md#the-pairing-dialog) and [the computer policy](agent-machines-reference.md#the-computer-policy)                                                     |
-| terminals, the file explorer, a repo's own config          | [The terminal](agent-machines-reference.md#the-terminal), [the file explorer](agent-machines-reference.md#what-the-file-explorer-may-see), [saving files](agent-machines-reference.md#saving-files) |
-| to run it as a service, remove a computer, install by hand | [Installing and running galopin](agent-machines-reference.md#installing-and-running-galopin)                                                                                                        |
-| how it works                                               | [How it works](agent-machines-reference.md#how-it-works)                                                                                                                                            |
+| You want…                                                  | Read                                                                                                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| every pairing option and what a computer will refuse       | [The pairing dialog](galopin.md) and [the computer policy](galopin.md)                                                              |
+| terminals, the file explorer, a repo's own config          | [The terminal](agents-panel.md#terminal), [the file explorer](agents-panel.md#files), [saving files](agents-panel.md#edit-and-save) |
+| to run it as a service, remove a computer, install by hand | [Installing and running galopin](galopin.md)                                                                                        |
+| how it works                                               | [How it works](galopin.md)                                                                                                          |

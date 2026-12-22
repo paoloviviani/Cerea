@@ -157,12 +157,12 @@ keep the click-to-preview and the download.
 
 ## Shown by a coding agent
 
-An agent in the [/code panel](code-panel.md#showing-you-results) can show you a
+An agent in the [/code panel](agents-panel.md#files-an-agent-shows-you) can show you a
 page, deck, document, table, diagram, component, source file, drawing, image or
 file it made. It appears as the same card and opens in the same panel, with the
 same sandboxed preview (no network, no access to the app). The first time you
 open it, Cerea **keeps a copy** (within the limits in [Showing you
-results](code-panel.md#showing-you-results)): it then opens with the computer
+results](agents-panel.md#files-an-agent-shows-you)): it then opens with the computer
 offline, has versions (one per agent turn, "Agent on" the computer's name in the
 history, and **Delete older versions** works), and is listed in the **Artifacts
 tab**: under the project of the chat that started the session, or with the chats
@@ -178,7 +178,7 @@ or **CSV** copy can be edited with the chat's document editor or table grid and
 **written back to the computer** (where the computer allows saving files, on the
 newest copy, with the computer online; a file that changed meanwhile is a
 conflict, never overwritten); the edit is a version marked **Your edits**, see
-[Showing you results](code-panel.md#showing-you-results). The copies go with the session, the computer or
+[Showing you results](agents-panel.md#files-an-agent-shows-you). The copies go with the session, the computer or
 the account, and their share links stop working with them.
 
 ## Deleting older versions
@@ -228,7 +228,7 @@ and its schedules. Each item shows its state and how far it has got.
   it, and **Open in /code**. A computer that has been removed shows "Computer
   removed" and no link. Each item's menu offers **Archive** and **Delete**, the
   same operations and confirmation as the session list in
-  [/code](code-panel.md#driving-agents-from-the-chat); either one takes the item
+  [/code](agent-delegation.md#starting-agents-from-the-chat); either one takes the item
   out of the section. These rows are built from the chat's own messages, so they
   outlast the 30 days after which the chat stops being picked up for a session.
 - A **schedule** of this chat shows whether it is scheduled or paused and when
