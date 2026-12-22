@@ -29,8 +29,18 @@ export async function settlementToken(
 	locals: App.Locals | undefined,
 	subAgentTime: SubAgentTime | undefined
 ): Promise<string | undefined> {
-	const held = turnGatewayToken(locals);
-	if (!appConfig.USE_USER_TOKEN || !held || !locals?.user?._id || !subAgentTime?.used) return held;
+	return appConfig.USE_USER_TOKEN
+		? currentUserToken(locals, subAgentTime)
+		: turnGatewayToken(locals);
+}
+
+/** The user's token after a turn, replaced by a current one when a sub-agent may have outlasted it. */
+export async function currentUserToken(
+	locals: App.Locals | undefined,
+	subAgentTime: SubAgentTime | undefined
+): Promise<string | undefined> {
+	const held = locals?.token || undefined;
+	if (!held || !locals?.user?._id || !subAgentTime?.used) return held;
 	const refresh = createRefreshAuth(locals.user._id, {
 		forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
 	});

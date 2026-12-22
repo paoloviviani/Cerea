@@ -32,8 +32,12 @@ import { openToolApprovalPrompt } from "./toolApproval";
 
 /** A paused loop is kept whole; one this large is refused as before rather than stored. */
 const MAX_PAUSED_BYTES = 8 * 1024 * 1024;
-/** A run claimed to be resumed whose process died is claimable again after this long. */
-const CLAIM_LEASE_MS = 5 * 60_000;
+/**
+ * A run claimed to be resumed whose process died is claimable again after this long. Shorter than
+ * the parked row's lease (`parkedSweeper.ts`, five minutes) by more than one renewal: the turn that
+ * is resumed after a restart must find its helpers claimable, or it would go on without them.
+ */
+export const CLAIM_LEASE_MS = 3 * 60_000;
 const CLAIM_RENEW_MS = 60_000;
 
 export interface PauseInput {

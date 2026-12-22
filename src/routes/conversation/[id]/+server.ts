@@ -55,7 +55,7 @@ import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdate
 import { applyUpdateToMessage } from "#lib/server/generation/applyUpdate.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
-import { settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
+import { currentUserToken, settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter, type GenerationWriter } from "#lib/server/generation/writer.ts";
 import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generation/turnState.ts";
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
@@ -1090,7 +1090,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						project,
 						conversation: conv,
 						messages: conv.messages,
-						token: locals.token,
+						token: await currentUserToken(locals, subAgentTime),
 						locals,
 					});
 				})().catch((err) =>
