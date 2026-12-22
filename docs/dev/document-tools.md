@@ -245,3 +245,17 @@ that does not parse never reaches a tool: `toolInvocation.ts` answers it with th
 Every deck `doc_create` builds (built-in master and `theme.design`) carries a notes master, so `doc_edit`
 `set_notes` and `add_slide` notes work later. A deck from a user's template that lacks one keeps the refusal, and its
 message says how to go on.
+
+## `doc_extract` and `look_doc` behaviour
+
+- `doc_extract` sends a file with no text layer to the user's document reader (the gateway's, or
+  `CHAT_OCR_BASE_URL`, which reads PDFs only). A reader with page selection gets the asked pages, up to
+  40 a call; one without (`page_selection: false`) gets the whole document once and every page is kept;
+  the local reader returns one text that is paged by character. At most 200 pages and 10 calls a turn.
+  The text is kept per chat by content hash and reader, concurrent calls share one read, and a file
+  withheld by a privacy rule stays withheld. A file the sandbox made stays on the sandbox's disk after a
+  refusal: only the stored copy is withheld.
+- `look_doc` is offered only to a model whose "Images in tool results" capability is on (Pystino), or,
+  standalone, to every model that accepts images unless its `MODELS` entry has `"toolImages": false`.
+  A 400 or 422 on a request carrying pictures is retried once without them, and no more pictures are
+  sent for the rest of that turn.

@@ -123,3 +123,13 @@ the Office editor has the file open. It cannot answer more exactly:
 
 A "new version" endpoint that must refuse with `file_locked` needs the turn to record the files it
 touches.
+
+## File references in connector arguments (ADR 0113)
+
+`textGeneration/mcp/fileReferences.ts`. An argument object with a `$file` key is replaced by the file's
+content on the server, after approval, just before the call. `/mnt/data` picks the file by the same rule
+as the sandbox staging (`attachmentIsMounted`), so the two cannot disagree. 8 MB a file, 16 MB a call.
+The card, stored message and logs keep the reference; the result carries one line per reference with
+size and sha256 that is not sent to the connector. A whole-string JSON `{"$file":…}` is refused. A
+reference is **not redacted** by decision (the bytes are the user's file, going where they chose);
+withhold rules do apply. A call cut off by the output limit tells the model to use a reference.

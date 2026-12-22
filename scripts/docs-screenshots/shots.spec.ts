@@ -4,13 +4,38 @@
  * How to run it: docs/dev/ui-screenshots.md. PNGs land in $SHOTS_OUT; finish.py turns them into
  * the WebP files the docs use.
  */
-import { mkdirSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
+import { join } from "node:path";
 import { ObjectId, type Db } from "mongodb";
-import type { Page } from "playwright/test";
-import { test, expect, E2E_APP_BASE, type TestSession } from "../../tests/fixtures.ts";
+import type { BrowserContext, Frame, Page } from "playwright/test";
+import {
+	test,
+	expect,
+	E2E_APP_BASE,
+	E2E_DB_NAME,
+	E2E_MONGO_URL,
+	MOCK_OIDC_ISSUER,
+	MOCK_OPENAI_BASE_URL,
+	SESSION_COOKIE_NAME,
+	seedSettings,
+	sessionIdFromSecret,
+	type TestSession,
+} from "../../tests/fixtures.ts";
+import { stopTree } from "../../tests/e2eProc.ts";
+import { BROWSER_EXTENSION_ID } from "../../src/lib/types/browserExtension.ts";
+import { launchBrowser } from "../../extension/test/e2e/harness.mjs";
 import { seedUser } from "../../tests/machineHarness.ts";
 import { emptyModel } from "../../tests/fake-machine.ts";
+import {
+	codeRunUpdates,
+	finalAnswer,
+	seedStoredFile,
+	setUpdates,
+} from "../../tests/fileCardSeed.ts";
 import {
 	TITLES,
 	signInAda,
@@ -355,9 +380,11 @@ test("workspace agents connectors", async ({ page, db, session }) => {
 			page.getByText("Apps on my computers may use these connectors too")
 		).toBeAttached();
 		// The apps switch at the bottom of the window, so the whole list above it shows.
-		await page
-			.getByText("Apps on my computers may use these connectors too")
-			.evaluate((el) => el.scrollIntoView({ block: "end" }));
+		await page.getByText("Apps on my computers may use these connectors too").evaluate((el) => {
+			for (let box = el.parentElement; box; box = box.parentElement) {
+				if (box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
+			}
+		});
 		await shoot(page, "workspace-agents-connectors");
 	} finally {
 		fake.close();
@@ -650,5 +677,643 @@ test("agents auto reviewer", async ({ page, db, session }) => {
 		await shoot(page, "agents-auto-reviewer");
 	} finally {
 		fake.close();
+	}
+});
+
+// ── side panes: PDF editing, a helper's transcript, a file an agent showed ───
+
+const ADA = { name: "Ada Lovelace", username: "ada.lovelace" };
+
+/** Ada with her chats, and one more conversation of two messages whose reply carries `updates`. */
+async function chatWithReply(
+	db: Db,
+	session: TestSession,
+	title: string,
+	question: string,
+	answer: string,
+	updates: unknown[]
+): Promise<{ id: ObjectId; messageId: string }> {
+	const userId = await signInAda(db, session, TITLES);
+	const id = new ObjectId();
+	const ids = [randomUUID(), randomUUID(), randomUUID()];
+	const at = new Date();
+	const message = (i: number, from: string, content: string) => ({
+		id: ids[i],
+		from,
+		content,
+		ancestors: ids.slice(0, i),
+		children: ids.slice(i + 1, i + 2),
+		createdAt: at,
+		updatedAt: at,
+	});
+	await db.collection("conversations").insertOne({
+		_id: id,
+		userId,
+		model: "test-org/test-model",
+		title,
+		rootMessageId: ids[0],
+		messages: [
+			message(0, "system", ""),
+			message(1, "user", question),
+			{
+				...message(2, "assistant", answer),
+				updates: [...updates, finalAnswer(answer)],
+			},
+		],
+		createdAt: at,
+		updatedAt: at,
+	} as never);
+	return { id, messageId: ids[2] };
+}
+
+/** A one-page A4 form, written by hand: lines of text and two empty text fields. */
+function agreementPdf(): Buffer {
+	const line = (x: number, y: number, size: number, value: string, font = "F1") =>
+		`BT /${font} ${size} Tf ${x} ${y} Td (${value.replace(/[\\()]/g, "\\$&")}) Tj ET\n`;
+	const stream =
+		line(60, 772, 22, "Volunteer agreement", "F2") +
+		line(60, 744, 12, "Riverside park programme, spring season") +
+		line(60, 704, 14, "What we ask of you", "F2") +
+		line(60, 682, 12, "Come to one induction session before your first shift.") +
+		line(60, 662, 12, "Tell the coordinator a day ahead if you cannot attend.") +
+		line(60, 642, 12, "Wear closed shoes and bring your own water bottle.") +
+		line(60, 602, 14, "What you can expect", "F2") +
+		line(60, 580, 12, "Gloves, tools and insurance are provided on site.") +
+		line(60, 560, 12, "Travel within the city is paid back on request.") +
+		line(60, 508, 12, "Name") +
+		line(60, 470, 12, "Preferred shift") +
+		line(60, 396, 12, "Signature") +
+		"0.6 G 170 392 m 420 392 l S\n";
+	const field = (name: string, y: number) =>
+		`<< /Type /Annot /Subtype /Widget /FT /Tx /T (${name}) /F 4 /DA (/F1 12 Tf 0 g) /Rect [170 ${y} 420 ${y + 22}] /P 3 0 R /MK << /BC [0.6] >> >>`;
+	const objects = [
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R 8 0 R] /DR << /Font << /F1 5 0 R >> >> /NeedAppearances true >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R /Annots [7 0 R 8 0 R] >>",
+		`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+		field("name", 502),
+		field("shift", 464),
+	];
+	let out = "%PDF-1.7\n";
+	const offsets: number[] = [];
+	objects.forEach((body, i) => {
+		offsets.push(out.length);
+		out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+	});
+	const xref = out.length;
+	out +=
+		`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` +
+		offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("") +
+		`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+	return Buffer.from(out, "latin1");
+}
+
+test("pdf edit", async ({ page, db, session }) => {
+	await page.setViewportSize({ width: 1440, height: 960 });
+	const chat = await chatWithReply(
+		db,
+		session,
+		"Volunteer agreement",
+		"Make a one-page volunteer agreement as a PDF, with fields for name and shift.",
+		"Here is the agreement. Open it to fill it in or mark it up.",
+		[]
+	);
+	const file = await seedStoredFile(db, chat.id, "volunteer-agreement.pdf", agreementPdf());
+	await setUpdates(db, chat.id, 2, [
+		...codeRunUpdates("exec-1", { files: [file], code: "make_pdf('volunteer-agreement.pdf')" }),
+		finalAnswer("Here is the agreement. Open it to fill it in or mark it up."),
+	]);
+	await page.goto(`${E2E_APP_BASE}/conversation/${chat.id}`);
+	const viewer = page.getByTestId("pdf-viewer");
+	await expect(async () => {
+		await page
+			.getByRole("button", { name: "Open volunteer-agreement.pdf in panel" })
+			.last()
+			.click();
+		await expect(viewer).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30_000 });
+	// Give the pane about half the window.
+	const grip = page.getByLabel("File panel", { exact: true }).getByRole("separator");
+	const gripBox = await grip.boundingBox();
+	if (!gripBox) throw new Error("no resize handle");
+	await page.mouse.move(gripBox.x + 2, gripBox.y + gripBox.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(700, gripBox.y + gripBox.height / 2, { steps: 8 });
+	await page.mouse.up();
+	const layer = viewer.locator(".textLayer").first();
+	await expect(layer).toContainText("Volunteer agreement", { timeout: 30_000 });
+	await viewer.getByTestId("pdf-edit").click();
+	await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+	await expect(layer).toContainText("Volunteer agreement", { timeout: 30_000 });
+
+	const fields = viewer.locator(".annotationLayer input");
+	await expect(fields).toHaveCount(2);
+	await fields.nth(0).fill("Ada Lovelace");
+	await fields.nth(1).fill("Saturday mornings");
+
+	await viewer.getByRole("button", { name: "Highlight", exact: true }).click();
+	await expect(viewer.getByRole("button", { name: "Yellow" })).toBeVisible();
+	const marked = layer.getByText("Tell the coordinator a day ahead");
+	const box = await marked.boundingBox();
+	if (!box) throw new Error("no text on screen");
+	await page.mouse.move(box.x + 1, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 20 });
+	await page.mouse.up();
+	await viewer.getByRole("button", { name: "Comment", exact: true }).click();
+	const comment = page.getByTestId("pdf-comment-dialog");
+	await comment.getByRole("textbox").fill("Is one day enough notice for weekend shifts?");
+	await comment.getByRole("button", { name: "Save comment" }).click();
+	await expect(comment).toHaveCount(0);
+
+	await viewer.getByRole("button", { name: "Signature", exact: true }).click();
+	const sign = page.getByTestId("pdf-signature-dialog");
+	await sign.getByRole("textbox").fill("Ada Lovelace");
+	await sign.getByRole("button", { name: "Add signature" }).click();
+	const signature = viewer.locator(".signatureEditor");
+	await expect(signature).toBeVisible();
+	// Drag it onto the signature line.
+	const from = await signature.boundingBox();
+	const rule = await layer.getByText("Signature", { exact: true }).boundingBox();
+	if (!from || !rule) throw new Error("nothing to drag");
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(rule.x + rule.width + 110, rule.y - from.height / 2 + rule.height, {
+		steps: 15,
+	});
+	await page.mouse.up();
+	// Smaller: drag its bottom right corner towards the top left.
+	const corner = await signature.locator(".resizer.bottomRight").boundingBox();
+	const placed = await signature.boundingBox();
+	if (!corner || !placed) throw new Error("no resize handle on the signature");
+	await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(placed.x + placed.width * 0.36, placed.y + placed.height * 0.36, {
+		steps: 15,
+	});
+	await page.mouse.up();
+	const small = await signature.boundingBox();
+	const rule2 = await layer.getByText("Signature", { exact: true }).boundingBox();
+	if (!small || !rule2) throw new Error("nothing to drag");
+	await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(rule2.x + rule2.width + 140, rule2.y + rule2.height - small.height / 2, {
+		steps: 15,
+	});
+	await page.mouse.up();
+	// Puts the signature down, and takes the focus ring off the page.
+	await page.keyboard.press("Escape");
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	await page.mouse.move(400, 900);
+	await shoot(page, "pdf-edit", true);
+});
+
+test("helper transcript", async ({ page, db, session }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const uuid = "delegate-1";
+	const title = "Compare venue options";
+	const task =
+		"Compare the three venues for the autumn training days: the community hall, the library room and the school gym. Use the price list in the brief: hall 120 euro a day, library 60 euro, gym 90 euro. We need space for 30 people and a projector.";
+	const report = `**Recommendation: the community hall.** It is the only venue of the three that has room for 30 people and already has a projector, although it costs the most per day.
+
+| Venue | Per day | Seats | Projector |
+| --- | --- | --- | --- |
+| Community hall | 120 € | 60 | yes |
+| Library room | 60 € | 18 | yes |
+| School gym | 90 € | 80 | no |
+
+The library room is too small for 30 people, and the gym would need a hired projector. I assumed the prices in the brief are current.`;
+	const chat = await chatWithReply(
+		db,
+		session,
+		"Venue for the autumn training days",
+		"Which venue should we book for the autumn training days? Ask a helper to compare them.",
+		"The helper recommends the **community hall**: it is the only option that seats 30 people and already has a projector.",
+		[
+			{
+				type: "tool",
+				subtype: "call",
+				uuid,
+				call: { name: "delegate", parameters: { title, task } },
+			},
+			{
+				type: "subAgent",
+				uuid,
+				title,
+				model: "GPT-OSS 120B",
+				status: "done",
+				steps: [],
+			},
+			{
+				type: "tool",
+				subtype: "result",
+				uuid,
+				result: {
+					status: "success",
+					call: { name: "delegate", parameters: { title, task } },
+					outputs: [{ text: report }],
+				},
+			},
+		]
+	);
+	await db.collection("subAgentTranscripts").insertOne({
+		conversationId: chat.id,
+		messageId: chat.messageId,
+		uuid,
+		title,
+		model: "GPT-OSS 120B",
+		status: "done",
+		entries: [
+			{ kind: "asked", text: task },
+			{ kind: "wrote", text: report },
+		],
+		createdAt: new Date(Date.now() - 40_000),
+		updatedAt: new Date(),
+	});
+	await page.goto(`${E2E_APP_BASE}/conversation/${chat.id}`);
+	await page.getByRole("button", { name: `Open the transcript of ${title}` }).click();
+	const pane = page.getByTestId("subagent-pane");
+	await expect(pane.getByTestId("subagent-pane-state")).toHaveText("Done");
+	await expect(pane.getByTestId("transcript")).toContainText("Recommendation");
+	await shoot(page, "helper-transcript", true);
+});
+
+const AGENT_REPORT = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a}
+h1{margin:0 0 4px;font-size:22px}p{color:#475569;margin:0 0 20px}
+.row{display:flex;align-items:center;gap:12px;margin:10px 0;font-size:14px}
+.row span{width:120px}.bar{height:14px;border-radius:7px;background:#3b82f6}
+</style></head><body><h1>Test run: shop-api</h1><p>42 passed, 0 failed, after the coupon fix.</p>
+<div class="row"><span>cart</span><div class="bar" style="width:220px"></div>18</div>
+<div class="row"><span>coupons</span><div class="bar" style="width:150px"></div>12</div>
+<div class="row"><span>checkout</span><div class="bar" style="width:145px"></div>12</div>
+</body></html>`;
+
+test("agent shown file", async ({ page, db, session }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signInAda(db, session, TITLES);
+	const shop = shopModel();
+	const path = "out/test-report.html";
+	const shown = {
+		path,
+		kind: "html",
+		title: "Test report",
+		note: "The result of the run, by area.",
+		mime: "text/html; charset=utf-8",
+		size: AGENT_REPORT.length,
+		revision: "rev-1",
+	};
+	const id = shop.waiting;
+	shop.model.sessions = shop.model.sessions.map((s) => ({
+		...s,
+		pendingPermissions: 0,
+		status: "idle" as const,
+	}));
+	shop.model.transcripts.set(id, {
+		messages: [
+			{
+				message: { id: "m_u", role: "user", createdAt: new Date(Date.now() - MIN).toISOString() },
+				parts: [
+					text("p_u", "m_u", "user", "Run the tests and show me the result as a one-page report."),
+				],
+			},
+			{
+				message: { id: "m_a", role: "assistant", createdAt: new Date().toISOString() },
+				parts: [
+					text("p_a", "m_a", "assistant", "All tests pass. I put the result on one page."),
+					{
+						id: "p_show",
+						messageId: "m_a",
+						role: "assistant",
+						type: "tool",
+						callId: "call_show",
+						tool: "show_user",
+						status: "completed",
+						title: "show_user",
+						input: { path, title: shown.title },
+						output: JSON.stringify({ shown: true, ...shown }),
+						presented: shown,
+					} as never,
+				],
+			},
+		],
+		permissions: [],
+		status: "idle",
+		usage: null,
+		todos: [],
+	});
+	// This computer's galopin can show files (`showUser`).
+	const fake = await connectFake("ada-workstation", "ada-sub", shop.model, undefined, undefined, [
+		{
+			id: "opencode",
+			version: "1.18.32",
+			capabilities: {
+				diff: true,
+				children: true,
+				usage: true,
+				compact: true,
+				images: true,
+				files: true,
+				worktrees: false,
+				questions: true,
+				toolImages: true,
+				agentTools: true,
+				showUser: true,
+			},
+		},
+	]);
+	const entry = {
+		name: "test-report.html",
+		path,
+		type: "file" as const,
+		size: AGENT_REPORT.length,
+		mtime: new Date().toISOString(),
+		revision: "rev-1",
+		hidden: false,
+		ignored: false,
+		redacted: false,
+	};
+	fake.onOp("files.stat", () => ({ entry }));
+	fake.onOp("files.read", () => ({
+		path,
+		revision: "rev-1",
+		size: AGENT_REPORT.length,
+		offset: 0,
+		length: AGENT_REPORT.length,
+		eof: true,
+		kind: "text",
+		mime: "text/html",
+		encoding: "utf-8",
+		content: AGENT_REPORT,
+	}));
+	try {
+		await confirmPairing(page, "ada-workstation");
+		const device = await db.collection("codeDevices").findOne({});
+		await page.goto(`${E2E_APP_BASE}/code?device=${String(device?._id)}&agent=${id}`);
+		await page.getByRole("button", { name: "Open file: Test report" }).click();
+		await expect(page.frameLocator("aside iframe[sandbox]").getByRole("heading")).toContainText(
+			"Test run",
+			{ timeout: 30_000 }
+		);
+		await expect(page.getByText(/^Model:/)).toBeVisible({ timeout: 30_000 });
+		await shoot(page, "agent-shown-file", true);
+	} finally {
+		fake.close();
+	}
+});
+
+// ── the browser extension ────────────────────────────────────────────────────
+
+// The real extension, unpacked in its own Chromium, against the built app: the harness of
+// tests/browser-extension-e2e.spec.ts. A test cannot drive Chrome's side panel, so the panel is
+// opened as a page (`panel.html`) at side-panel width. It needs `npm run pwmcp:install`.
+const EXTENSION = `chrome-extension://${BROWSER_EXTENSION_ID}`;
+const PWMCP = join(process.cwd(), "pwmcp/node_modules/@playwright/mcp/cli.js");
+
+const SIGN_UP_PAGE = `<!doctype html><title>Park clean-up sign-up</title><style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f7f4;color:#1f2a1f}
+main{max-width:420px;margin:24px auto;background:#fff;border-radius:12px;padding:24px;border:1px solid #dde3da}
+h1{font-size:22px;margin:0 0 4px}p{color:#566;margin:0 0 16px}
+label{display:block;font-size:14px;margin:0 0 12px}input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:1px solid #bcc;border-radius:8px}
+button{background:#2f6b3c;color:#fff;border:0;border-radius:8px;padding:10px 16px}
+</style><main><h1>Saturday park clean-up</h1><p>Morning shift, 9:00 to 12:00.</p>
+<form method="POST" action="/sign-up"><label>Your name <input name="name" type="text"></label>
+<button type="submit">Sign up</button></form></main>`;
+
+/** The app as a deployment with the browser extension has it, on a port of its own. */
+async function startExtensionApp(): Promise<{ url: string; child: ChildProcess }> {
+	const port = await new Promise<number>((resolve) => {
+		const server = createNetServer();
+		server.listen(0, "127.0.0.1", () => {
+			const { port } = server.address() as AddressInfo;
+			server.close(() => resolve(port));
+		});
+	});
+	const url = `http://127.0.0.1:${port}`;
+	const child = spawn("node", ["server.js"], {
+		detached: true,
+		stdio: "inherit",
+		env: {
+			...process.env,
+			HOST: "127.0.0.1",
+			PORT: String(port),
+			PUBLIC_ORIGIN: url,
+			PUBLIC_APP_NAME: "Cerea",
+			LOG_LEVEL: "warn",
+			NODE_ENV: "production",
+			OPENAI_BASE_URL: MOCK_OPENAI_BASE_URL,
+			OPENAI_API_KEY: "e2e-test-key",
+			MONGODB_URL: E2E_MONGO_URL,
+			MONGODB_DB_NAME: E2E_DB_NAME,
+			MONGODB_DIRECT_CONNECTION: "true",
+			PUBLIC_APP_ASSETS: "chatui",
+			COOKIE_NAME: SESSION_COOKIE_NAME,
+			COOKIE_SECURE: "false",
+			COOKIE_SAMESITE: "lax",
+			ENABLE_CONFIG_MANAGER: "false",
+			MCP_SERVERS: "[]",
+			MODELS: JSON.stringify([{ id: "test-org/test-model", displayName: "GPT-OSS 120B" }]),
+			ALLOW_IFRAME: "false",
+			GENERATION_HEARTBEAT_MS: "1000",
+			LOCAL_CONNECTORS_ENABLED: "true",
+			CHAT_BROWSER_ENABLED: "true",
+			CODE_AGENTS_ENABLED: "true",
+			OPENID_PROVIDER_URL: "http://127.0.0.1:9/authelia",
+			CODE_MACHINE_ISSUER: MOCK_OIDC_ISSUER,
+		},
+	});
+	await expect
+		.poll(
+			() =>
+				fetch(`${url}/healthcheck`).then(
+					(r) => r.status,
+					() => 0
+				),
+			{ timeout: 120_000 }
+		)
+		.toBe(200);
+	return { url, child };
+}
+
+/** The stack's loopback addresses read as example.org ones, as in the pairing dialog's shot. */
+async function exampleAddresses(view: Page | Frame, site: string) {
+	await view.evaluate((site) => {
+		const host = site.split(":")[0];
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+		for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+			if (n.nodeValue?.includes(host))
+				n.nodeValue = n.nodeValue
+					.replaceAll(`http://${site}`, "https://volunteers.example.org")
+					.replaceAll(site, "volunteers.example.org")
+					.replaceAll(host, "volunteers.example.org");
+		}
+	}, site);
+}
+
+test("browser extension", async ({ db, mockOpenAI, request }) => {
+	test.skip(!existsSync(PWMCP), "run `npm run pwmcp:install` first");
+	test.setTimeout(300_000);
+	const server = createServer((req, res) => {
+		res.setHeader("content-type", "text/html; charset=utf-8");
+		req.resume();
+		res.end(req.method === "POST" ? "<h1>Signed up</h1>" : SIGN_UP_PAGE);
+	});
+	await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+	const site = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+	const app = await startExtensionApp();
+	let browser: { context: BrowserContext; tmp: string } | null = null;
+	try {
+		const secret = randomUUID();
+		const sub = `e2e-nowake-${randomUUID()}`;
+		await seedSettings(db, sessionIdFromSecret(secret));
+		const userId = await seedUser(db, sessionIdFromSecret(secret), sub);
+		await db.collection("users").updateOne({ _id: userId }, { $set: ADA });
+		await seedChats(db, userId, TITLES.slice(1));
+		await request.post(`${MOCK_OIDC_ISSUER}/__control/device-user`, { data: { sub } });
+		// A window the size of a side panel on a laptop, with the browser's own scale: an emulated
+		// viewport or scale lays the framed page (another process) out at the wrong width.
+		browser = (await launchBrowser({
+			viewport: null,
+			args: ["--window-size=420,860", "--force-device-scale-factor=2"],
+		})) as { context: BrowserContext; tmp: string };
+		const { context } = browser;
+		await context.addCookies([
+			{
+				name: SESSION_COOKIE_NAME,
+				value: secret,
+				url: app.url,
+				httpOnly: true,
+				sameSite: "Lax",
+			},
+		]);
+
+		const panel = await context.newPage();
+		await panel.goto(`${EXTENSION}/panel.html`);
+		await panel.locator("#view-setup").waitFor();
+		// The top of the panel: the rest of it is empty.
+		await panel.waitForTimeout(700);
+		await panel.screenshot({
+			path: `${OUT}/browser-extension-setup.png`,
+			clip: { x: 0, y: 0, width: 500, height: 320 },
+		});
+
+		await panel.fill("#address", app.url.replace("http://", ""));
+		await panel.press("#address", "Enter");
+		const approvalTab = context.waitForEvent("page");
+		await panel.click("#sign-in");
+		const approval = await approvalTab;
+		await approval.getByRole("button", { name: "Approve" }).click();
+		await expect(panel.locator("#status")).toHaveText("Connected", { timeout: 30_000 });
+		await approval.close();
+
+		const resources = await context.newPage();
+		await resources.setViewportSize({ width: 1280, height: 930 });
+		await resources.goto(`${app.url}/resources?tab=mcp`);
+		const machine = resources.getByTestId("local-machine");
+		await expect(machine).toContainText("Connected");
+		const use = machine.getByTestId("local-connector").getByRole("switch");
+		await use.click();
+		await expect(use).toHaveAttribute("aria-checked", "true");
+		await expect.poll(() => db.collection("connectorSwitches").findOne({})).not.toBeNull();
+		await resources
+			.getByText("Connect a computer", { exact: true })
+			.evaluate((el) => el.scrollIntoView({ block: "start" }));
+		await shoot(resources, "connectors-browser", true);
+
+		await panel.bringToFront();
+		const chat = panel.frameLocator("#cerea");
+		await expect(chat.locator('html[data-hydrated="true"]')).toBeAttached();
+		const answers = chat.locator('[data-message-role="assistant"]');
+		const say = async (value: string) => {
+			await chat.getByPlaceholder("Ask anything").fill(value);
+			await chat.getByRole("button", { name: "Send message" }).click();
+		};
+		await say("Hello");
+		await expect(answers.last()).toContainText("Hello", { timeout: 60_000 });
+		const frame = () => panel.frames().find((f) => f.url().startsWith(app.url));
+		await expect.poll(() => frame()?.url()).toContain("/conversation/");
+		const conversation = frame()?.url().split("/conversation/")[1]?.split("?")[0] as string;
+
+		const turn = async (
+			ask: string,
+			calls: Array<{ name: string; args: object }>,
+			done: string
+		) => {
+			await mockOpenAI.setScenario(conversation, {
+				toolCalls: calls.map((c, i) => ({
+					id: `call_${randomUUID().slice(0, 6)}_${i}`,
+					name: c.name,
+					arguments: JSON.stringify(c.args),
+				})),
+				content: [done],
+				finishReason: "stop",
+			});
+			await say(ask);
+		};
+		await turn(
+			"Open the sign-up page for Saturday's park clean-up.",
+			[
+				{ name: "browser_navigate", args: { url: `http://${site}/` } },
+				{ name: "browser_snapshot", args: {} },
+			],
+			"The form asks for a name. Shall I sign you up?"
+		);
+		await expect(answers.last()).toContainText("Shall I sign you up?", { timeout: 90_000 });
+		// The refs of the snapshot the model was given.
+		const results = JSON.stringify(
+			(await mockOpenAI.requests())
+				.filter((r) => r.conversationId === conversation && r.stream)
+				.at(-1)?.body
+		);
+		const ref = (label: string) =>
+			results.match(new RegExp(`${label}[^\\[\\]]*?\\[ref=([a-z0-9]+)\\]`))?.[1] as string;
+		const field = ref('textbox \\\\"Your name\\\\"');
+		const button = ref('button \\\\"Sign up\\\\"');
+		expect(field && button, results).toBeTruthy();
+		await turn(
+			"Yes, sign me up as Ada Lovelace.",
+			[
+				{
+					name: "browser_type",
+					args: { element: "Your name", target: field, text: "Ada Lovelace" },
+				},
+				{ name: "browser_click", args: { element: "Sign up", target: button } },
+			],
+			"Done, you are signed up."
+		);
+		const card = chat.getByTestId("browse-approval");
+		await expect(card).toBeVisible({ timeout: 90_000 });
+		await expect(chat.getByTestId("browse-approval-screenshot")).toBeVisible();
+		await expect(chat.getByRole("button", { name: "Allow again in this task" })).toBeVisible();
+
+		// The card at full width, in Cerea itself: the same ask, in the same conversation.
+		const wide = await context.newPage();
+		await wide.setViewportSize({ width: 1280, height: 900 });
+		await wide.goto(`${app.url}/conversation/${conversation}`);
+		await expect(wide.getByTestId("browse-approval-screenshot")).toBeVisible({ timeout: 30_000 });
+		await exampleAddresses(wide, site);
+		await wide
+			.getByRole("button", { name: "Allow this action" })
+			.evaluate((el) => el.scrollIntoView({ block: "center" }));
+		await shoot(wide, "browser-approval", true);
+		await wide.close();
+
+		// The side panel.
+		await panel.bringToFront();
+		const framed = frame();
+		if (!framed) throw new Error("the panel does not frame Cerea");
+		await exampleAddresses(framed, site);
+		await chat
+			.getByRole("button", { name: "Allow this action" })
+			.evaluate((el) => el.scrollIntoView({ block: "center" }));
+		await shoot(panel, "browser-extension-panel");
+	} finally {
+		await browser?.context.close();
+		if (browser) rmSync(browser.tmp, { recursive: true, force: true });
+		await stopTree(app.child);
+		server.close();
 	}
 });
