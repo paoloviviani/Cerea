@@ -209,6 +209,7 @@ function machineLinkDevUpgrade() {
 				const pathname = new URL(req.url ?? "/", "http://internal").pathname;
 				if (
 					pathname !== "/api/v2/code/machine" &&
+					pathname !== "/api/v2/code/browser" &&
 					pathname !== "/api/v2/code/terminal" &&
 					pathname !== "/api/transcribe/live"
 				)
@@ -351,13 +352,6 @@ export default defineConfig({
 			csrf: {
 				// handled in hooks.server.ts, because we can have multiple valid origins
 				trustedOrigins: ["*"],
-			},
-			csp: {
-				directives: {
-					...(process.env.ALLOW_IFRAME === "true"
-						? {}
-						: { "frame-ancestors": ["https://huggingface.co"] }),
-				},
 			},
 			// An open tab keeps running the client it loaded; polling lets it
 			// notice a deploy, and the root layout then makes its next navigation

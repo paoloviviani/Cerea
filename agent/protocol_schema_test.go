@@ -104,6 +104,12 @@ var frameShapes = map[string]struct {
 	"call":       {"CallFrame", []string{"M→C"}},
 	"callres":    {"CallResFrame", []string{"C→M"}},
 	"mcp":        {"McpFrame", []string{"M→C", "C→M"}},
+	// The browser extension's own frames (§10.9): not galopin's (see extensionOnlyFixtures).
+	"connect":   {"ConnectFrame", []string{"M→C"}},
+	"connected": {"ConnectedFrame", []string{"C→M"}},
+	"browser":   {"BrowserFrame", []string{"M→C", "C→M"}},
+	"ping":      {"PingFrame", []string{"M→C"}},
+	"pong":      {"PongFrame", []string{"C→M"}},
 }
 
 func decodeAny(t *testing.T, raw []byte) any {
@@ -502,6 +508,10 @@ var protoSchemaAllowed = func() map[string]string {
 				"SessionChangesResult.running required-go",
 				"SessionChangesResult.since required-go",
 			},
+		},
+		{
+			"the Cerea browser extension's capability (§10.9): galopin is not an extension.",
+			[]string{"Machine.capabilities.browserPipe ts-only"},
 		},
 	} {
 		for _, k := range g.keys {

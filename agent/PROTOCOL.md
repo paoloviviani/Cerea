@@ -684,6 +684,68 @@ limit. **Audit:** every `tools/call` is an `mcp.call` line (§10.4); each change
 `cerea-files.<tool>` line with the absolute path, the bytes written and the outcome, never
 content.
 
+### 10.9 A user's own browser: the Cerea extension (ADR 0149)
+
+The Cerea browser extension (`extension/`) connects a Chrome or Edge browser as a computer that
+offers one thing: its browser. It runs no MCP server. Cerea runs Playwright MCP itself, one process
+per browser in use, and the link carries that process's debugger traffic to the extension. To the
+rest of Cerea it is a connectors machine whose only server is `cerea-playwright`.
+
+**Endpoint.** `GET wss://<cerea-origin><base>/api/v2/code/browser`, subprotocol
+`pystino-machine.v1`. A browser's `WebSocket` cannot set headers, so nothing is checked in the
+request but its `Origin`, which must be the extension's own (`chrome-extension://<id>`, the ID fixed
+by the manifest's `key`). The galopin endpoint (§3) and its header checks are unchanged.
+
+**Handshake.**
+
+1. M→C, the first frame, within 5 s: `{"type":"connect","token":"…","machineId":"<uuid>","machineName":"…"}`.
+   The token gets §3's signature and issuer checks, never the cloud-environment branch. A refusal
+   closes with §3's codes (`4401`, `4403`, `4404`; `1013` when the check itself is unavailable or
+   is not done within those 5 s). A first frame that is not this `connect` closes with `4000` and the
+   reason `unsupported connect frame`: the two are of different versions, and the extension stops and
+   asks for an update. No frame in time, or a second one before `connected`, closes with `4000` and
+   another reason; the extension retries those. At most 256 connections may be waiting to
+   authenticate, 32 from one client address (read as for HTTP requests; IPv6 counted by /64, IPv4-mapped as IPv4);
+   more get `503`.
+2. C→M: `{"type":"connected"}`.
+3. M→C: `hello` as in §5, with `backends: []` and
+   `machine: {"mode":"connectors","capabilities":{"browserPipe":true}}`. `browserPipe` is accepted
+   only on this endpoint, and this endpoint accepts nothing else; a mismatch closes with `4000`.
+4. C→M: `welcome` with `features.browserPipe: 1`. A `hello` that does not arrive within 10 s of
+   `connected` closes with `4000` and the reason `expected a hello frame`, which the extension
+   retries. An extension that does not find it, or finds a
+   higher number, stops and asks the user to update.
+
+Like any connectors machine it arrives `paired` (§4), needs the `local_connectors` capability, renews
+its token with `auth` frames, and is revoked like the others. Cerea sends it no `req` op; the
+extension answers one with `unsupported`.
+
+**Keepalive.** The extension sends `{"type":"ping"}` every 20 s and Cerea answers `{"type":"pong"}`:
+WebSocket pings do not keep an extension's service worker awake. The extension reconnects after 60 s
+without a frame.
+
+**The pipe.** One frame type, both ways. `sessionId` names one Playwright MCP process.
+
+| Direction | Frame                                                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| C→M       | `{"type":"browser","sessionId":"…","open":{"protocolVersion":3}}`                                                                   |
+| M→C       | `{"type":"browser","sessionId":"…","ready":true}`                                                                                   |
+| both      | `{"type":"browser","sessionId":"…","message":"<one JSON message of Playwright's extension protocol, as a string>"}`                 |
+| both      | `{"type":"browser","sessionId":"…","closed":{"reason":"idle"\|"exited"\|"replaced"\|"unsupported"\|"error","detail":string\|null}}` |
+
+A browser has one open session: a second `open` replaces the first (`replaced`). An `open` with a
+protocol version the extension does not speak is answered `closed`, `unsupported`. After the user
+cancels the browser's debugging bar, every `open` is answered `closed`, `error`, until they resume in
+the side panel. The `detail` of an extension's `closed` is the tool error of each call then in
+flight. A message is at
+most 32 MiB. Frames for an unknown session are dropped.
+
+**Limits on each side.** The extension reaches only the tabs of its "Cerea" tab group, checked on
+every command, answers the few browser-level commands itself, and refuses every debugger method that
+is not on its list, and navigation to `file:`, `chrome:`, `edge:`, `devtools:` and extension
+addresses. Cerea offers the chat §10.7's tools minus the two that take files, and filters calls as
+well as the list; its approval gate judges every call as in §10.7.
+
 ## 11. Relayed coordination across a user's computers (ADR 0121)
 
 An agent on one of a user's computers can list, read, message and start sessions on another computer of the **same user**, through Cerea. galopin decides and asks (the card), Cerea enforces and routes, the target's galopin delivers. Every addition is optional or a new op: a peer that does not know one ignores it or answers `unsupported`.

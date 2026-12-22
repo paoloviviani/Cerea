@@ -74,6 +74,15 @@ export function stepOf(
 export const MACHINE_PROTOCOL = "pystino-machine.v1";
 export const MACHINE_PATH = "/api/v2/code/machine";
 
+/** The browser extension's endpoint (§10.9, ADR 0149), and the pipe's protocol number:
+ * `welcome.features.browserPipe`. The extension's ID is in `browserExtension.ts`. */
+export const BROWSER_PATH = "/api/v2/code/browser";
+export const BROWSER_PIPE_VERSION = 1;
+/** The version of Playwright's extension protocol the pipe carries (`browser.open`). */
+export const BROWSER_PROTOCOL_VERSION = 3;
+/** The most one pipe message may weigh, in bytes (§10.9). */
+export const MAX_BROWSER_MESSAGE_BYTES = 32 * 1024 * 1024;
+
 /** The browser-facing terminal WebSocket (§9.6, ADR 0090 §5): a single-use
  * ticket in the query string, redeemed at the upgrade. */
 export const TERMINAL_PATH = "/api/v2/code/terminal";

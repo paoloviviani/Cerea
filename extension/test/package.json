@@ -1,0 +1,11 @@
+{
+	"name": "cerea-extension-test",
+	"private": true,
+	"description": "Type checking and tests of the Cerea browser extension. Nothing here ships.",
+	"license": "Apache-2.0",
+	"type": "module",
+	"devDependencies": {
+		"@types/chrome": "0.3.10",
+		"typescript": "6.0.3"
+	}
+}

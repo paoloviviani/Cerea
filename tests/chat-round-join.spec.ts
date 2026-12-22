@@ -191,8 +191,13 @@ test.describe("an approval is applied by the server", () => {
 		await page.goto(url);
 		await waitForHydration(page);
 		await expect(lastAssistant(page)).toContainText("Approval round done.");
-		const row = await db.collection("mcpElicitations").findOne({ status: "resolved" });
-		expect(row?.consumedAt).toBeTruthy();
+		// Marked just after the turn has ended, so the finished text can be on screen before it.
+		await expect
+			.poll(
+				async () =>
+					(await db.collection("mcpElicitations").findOne({ status: "resolved" }))?.consumedAt
+			)
+			.toBeTruthy();
 	});
 
 	test("Deny shows the denial and the turn continues once", async ({ page, mockOpenAI }) => {
