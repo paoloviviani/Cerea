@@ -637,6 +637,56 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(fake.methods).toEqual([]);
 	}, 60_000);
 
+	it("says the user stopped the browser, to that browser's waiters only, and only then", async () => {
+		const words = "The user stopped browser control from the browser's debugging bar.";
+		const one = await paired();
+		const other = await FakeExtension.pair({
+			url,
+			machineId: "3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b89",
+		});
+		open.push(other);
+		const otherRow = await database.collections.codeDevices.findOne({
+			machineId: "3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b89",
+		});
+		const stop = host.browserStopSignal(one.deviceId);
+		const elsewhere = host.browserStopSignal(otherRow?._id.toString() ?? "");
+		const list = { name: "browser_tabs", arguments: { action: "list" } };
+
+		// A session the extension ends for any other reason, then a dropped link.
+		const client = await getClient(serverFor(one.deviceId));
+		await client.callTool(list);
+		const first = await one.fake.waitFor((f) => f.type === "browser" && f.open !== undefined);
+		one.fake.send({
+			type: "browser",
+			sessionId: first.sessionId,
+			closed: { reason: "replaced", detail: null },
+		});
+		await vi.waitFor(() => expect(host.browserProcessCount()).toBe(0));
+		expect(stop.aborted).toBe(false);
+
+		// The engine asks for the browser at its first tool call, not at open.
+		await (await getClient(serverFor(one.deviceId), undefined, "second")).callTool(list);
+		const second = await one.fake.waitFor(
+			(f) => f.type === "browser" && f.open !== undefined && f.sessionId !== first.sessionId
+		);
+		one.fake.send({
+			type: "browser",
+			sessionId: second.sessionId,
+			closed: { reason: "error", detail: words },
+		});
+		await vi.waitFor(() => expect(stop.aborted).toBe(true));
+		expect(stop.reason).toBe(words);
+		expect(elsewhere.aborted).toBe(false);
+		// The next work starts clean: the user may have resumed.
+		expect(host.browserStopSignal(one.deviceId).aborted).toBe(false);
+
+		const dropped = host.browserStopSignal(one.deviceId);
+		await (await getClient(serverFor(one.deviceId), undefined, "third")).callTool(list);
+		one.fake.close();
+		await vi.waitFor(() => expect(host.browserProcessCount()).toBe(0));
+		expect(dropped.aborted).toBe(false);
+	}, 60_000);
+
 	it("gives one user at most three processes", async () => {
 		const ids = [1, 2, 3, 4].map((n) => `3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b8${n}`);
 		const devices: string[] = [];

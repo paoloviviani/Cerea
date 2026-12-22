@@ -46,6 +46,9 @@ import { launchBrowser } from "../extension/test/e2e/harness.mjs";
 const EXTENSION = `chrome-extension://${BROWSER_EXTENSION_ID}`;
 const PWMCP = join(process.cwd(), "pwmcp/node_modules/@playwright/mcp/cli.js");
 const SHOTS = process.env.E2E_SCREENSHOT_DIR;
+/** `STOPPED_DETAIL` of extension/sw/app.js, which the app's type check does not take in. */
+const STOPPED_DETAIL =
+	"The user stopped browser control from the browser's debugging bar. Do not try again. Tell the user they can resume it with Resume in the Cerea side panel.";
 
 interface Site {
 	origin: string;
@@ -405,6 +408,76 @@ test.describe("the browser extension with the built app", () => {
 		expect(after.content).not.toContain("Private notes");
 		await expect(own.getByRole("heading")).toHaveText("Private notes");
 		for (const url of (await groups())[0].urls) expect(url).not.toContain("/private");
+
+		// The user presses Cancel on the debugging bar while a card is open: it closes by itself in
+		// every view of the chat, nothing runs, and the assistant is told why.
+		await turn(open, "I looked once more.");
+		await finished("I looked once more.");
+		refs = await fields();
+		await turn(
+			[{ name: "browser_click", args: { element: "Save", target: refs.save } }],
+			"You stopped me, so I did not save it."
+		);
+		await expect(card).toBeVisible({ timeout: 90_000 });
+		// The second view is the Resources tab, left in the background: after a tab is opened over
+		// the panel, clicks no longer arrive in the page it frames.
+		const elsewhere = resources;
+		await elsewhere.goto(`${cerea}/conversation/${conversation}`);
+		await expect(elsewhere.getByTestId("browse-approval")).toBeVisible({ timeout: 30_000 });
+		const asked = await db
+			.collection("mcpElicitations")
+			.findOne({ status: "pending" }, { projection: { elicitationId: 1 } });
+		// The bar cannot be clicked by a test; this is the event it raises (as in the extension's own).
+		await (
+			await worker()
+		).evaluate(async () => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const chrome = (globalThis as any).chrome;
+			const [group] = await chrome.tabGroups.query({});
+			const [tab] = await chrome.tabs.query({ groupId: group.id });
+			chrome.debugger.onDetach.dispatch({ tabId: tab.id }, "canceled_by_user");
+		});
+		await finished("You stopped me, so I did not save it.");
+		const closed = async (view: Page | FrameLocator) => {
+			await expect(view.getByTestId("browse-approval")).toHaveCount(0);
+			const reply = view.locator('[data-message-role="assistant"]').last();
+			await expect(reply).toContainText("Stopped waiting");
+			await expect(reply).not.toContainText(/Allowed|Denied/);
+		};
+		await closed(chat);
+		await closed(elsewhere);
+		await elsewhere.reload();
+		await expect(elsewhere.locator('html[data-hydrated="true"]')).toBeAttached();
+		await closed(elsewhere);
+		await shot(elsewhere, "approval-stopped");
+		const late = await elsewhere.request.post(`${cerea}/conversation/${conversation}/elicitation`, {
+			headers: { origin: cerea, accept: "application/json" },
+			data: {
+				elicitationId: asked?.elicitationId,
+				action: "accept",
+				content: { scope: "once" },
+			},
+		});
+		expect(late.status()).toBe(409);
+		await elsewhere.goto(`${cerea}/resources?tab=mcp`);
+		expect((await toolResults(mockOpenAI, conversation)).at(-1)?.content).toContain(STOPPED_DETAIL);
+		expect(target.posts).toEqual(["/save note=hello"]);
+
+		// Resume in the side panel, and the browser is the assistant's again.
+		await panel.bringToFront();
+		await panel.click("#resume");
+		await expect(panel.locator("#stopped-bar")).toBeHidden();
+		await turn(open, "I can see it again.");
+		await finished("I can see it again.");
+		refs = await fields();
+		await turn(
+			[{ name: "browser_click", args: { element: "Save", target: refs.save } }],
+			"Saved after all."
+		);
+		await expect(card).toBeVisible({ timeout: 90_000 });
+		await chat.getByRole("button", { name: "Allow this action" }).click();
+		await finished("Saved after all.");
+		await expect.poll(() => target.posts).toEqual(["/save note=hello", "/save note="]);
 
 		// 6. Signing out and in again is the same browser in Cerea, its switch still on.
 		const signOut = async () => {

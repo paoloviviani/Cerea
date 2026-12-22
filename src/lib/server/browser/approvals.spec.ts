@@ -323,6 +323,26 @@ describe("the push that says an approval is waiting", () => {
 	});
 });
 
+describe("a card for an action nobody can run any more", () => {
+	it("closes itself as withdrawn, and a late click is refused", async () => {
+		const h = harness();
+		const withdraw = new AbortController();
+		const pending = h.approve(ask, undefined, withdraw.signal);
+		const raised = await h.requested();
+		withdraw.abort("stopped");
+
+		expect(await pending).toEqual({ verdict: "aborted" });
+		expect(h.updates.at(-1)).toMatchObject({ action: "cancel", resolution: "withdrawn" });
+		const late = await submitElicitationAnswer({
+			elicitationId: raised.request.elicitationId,
+			conversationId: h.conversationId,
+			action: "accept",
+			content: { scope: "once" },
+		});
+		expect(late).toMatchObject({ ok: false, status: 409 });
+	});
+});
+
 describe("safeScreenshot", () => {
 	it("passes a plain picture", () => {
 		expect(safeScreenshot({ mime: "image/png", base64: TINY_PNG_BASE64 })).toBeDefined();

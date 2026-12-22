@@ -60,7 +60,8 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
   The bar goes away after ten minutes without use.
 - **Cancel** on that bar stops browser control. The assistant is told that you stopped it, and the
   extension stays out of your tabs until you choose **Resume** in the side panel. Signing out and in
-  again, or closing the browser, also ends the stop.
+  again, or closing the browser, also ends the stop. A request for your approval that is waiting in
+  the chat closes by itself, and nothing is run.
 
 ## What it can and cannot do
 

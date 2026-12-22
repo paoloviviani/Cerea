@@ -656,6 +656,11 @@ export interface PlaywrightGateDeps {
 	call: (tool: string, args: Record<string, unknown>) => Promise<GateCallResult>;
 	/** The card. Absent: nobody to ask, so a commit is refused. */
 	approve?: Approver;
+	/**
+	 * A browser the extension serves: aborts, with the extension's sentence as reason, when its user
+	 * stops browser control. A card that is up closes then, and the call is answered with it.
+	 */
+	stopped?: AbortSignal;
 	rules: SiteRules;
 	ceiling: Ceiling;
 	unattended?: boolean;
@@ -1455,6 +1460,12 @@ async function settle(
 		screenshot = undefined;
 	}
 
+	// Stopped while the gate was looking at the page: no card for a browser that is not Cerea's.
+	const stopped = (): GateVerdict | undefined =>
+		deps.stopped?.aborted ? { allow: false, message: String(deps.stopped.reason) } : undefined;
+	const early = stopped();
+	if (early) return early;
+
 	const answer = await deps.approve({
 		sentence: j.sentence,
 		site: j.site ?? j.classification.targetHost ?? hostOf(currentUrl) ?? currentUrl,
@@ -1465,17 +1476,23 @@ async function settle(
 		...(again ? { taskScope: true } : {}),
 		...(screenshot ? { screenshot } : {}),
 	});
+	// The stop closed the card, or came with the click: either way nothing can run.
 	if (answer.verdict === "aborted")
-		return { allow: false, message: "Aborted by user", aborted: true };
+		return stopped() ?? { allow: false, message: "Aborted by user", aborted: true };
 	if (answer.verdict !== "approved") return refusedAnswer(answer.verdict);
+	const afterAnswer = stopped();
+	if (afterAnswer) return afterAnswer;
 
 	// The page may have moved while the user decided: what was approved must still be what runs.
+	// A read that ran into the stop did not see a changed page.
 	if (j.recheck && !(await j.recheck())) {
-		return {
-			allow: false,
-			message:
-				"REFUSED (the page changed while the user decided). Nothing was run. Look at the page again and choose, or stop.",
-		};
+		return (
+			stopped() ?? {
+				allow: false,
+				message:
+					"REFUSED (the page changed while the user decided). Nothing was run. Look at the page again and choose, or stop.",
+			}
+		);
 	}
 	if (answer.scope === "site" && allowance) {
 		state.scopes.add(allowance);
@@ -1680,6 +1697,9 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 		? (await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(ref.deviceId)
 				?.browserPipe === true
 		: false;
+	// Taken before the call touches the browser, so a stop at any point of it is seen.
+	const stopped =
+		ref && noFiles ? (await import("./extensionHost")).browserStopSignal(ref.deviceId) : undefined;
 	let uploads: UploadDeps | undefined;
 	if (!noFiles && ref && w.conversationId && /^[0-9a-f]{24}$/.test(w.conversationId)) {
 		const deviceId = ref.deviceId;
@@ -1728,7 +1748,7 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 					...(w.userId ? { userId: w.userId } : {}),
 				})
 			: undefined;
-	const bound = approve && w.signal ? (ask: ApprovalAsk) => approve(ask, w.signal) : approve;
+	const bound = approve && ((ask: ApprovalAsk) => approve(ask, w.signal, stopped));
 	const held = w.taskGrants;
 	// One run can use several computers: the url names the computer, so a grant stays on its own.
 	const taskGrants: PlaywrightGateDeps["taskGrants"] = held && {
@@ -1744,6 +1764,7 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 				timeoutMs: FACTS_TIMEOUT_MS,
 			}),
 		...(bound ? { approve: bound } : {}),
+		...(stopped ? { stopped } : {}),
 		rules: w.rules,
 		ceiling: ceilingOf(w.policy),
 		...(w.unattended ? { unattended: true } : {}),

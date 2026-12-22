@@ -222,6 +222,21 @@ type Rpc = {
 const processes = new Map<string, BrowserProcess>();
 let exitHooked = false;
 
+/** The extension's words when the user pressed Cancel on the debugging bar (`STOPPED_DETAIL`). */
+const USER_STOPPED = /user stopped browser control/i;
+const userStops = new Map<string, AbortController>();
+
+/**
+ * Aborts when the user of this browser next stops browser control, with the extension's sentence
+ * as its reason. A dropped link, an idle stop or a replaced session never aborts it. Take it before
+ * the work it guards: a stop that already happened is answered by the extension on the next `open`.
+ */
+export function browserStopSignal(deviceId: string): AbortSignal {
+	let stop = userStops.get(deviceId);
+	if (!stop) userStops.set(deviceId, (stop = new AbortController()));
+	return stop.signal;
+}
+
 class BrowserProcess {
 	readonly sessionId = `bs_${randomUUID()}`;
 	private channel: Channel | null = null;
@@ -400,6 +415,12 @@ class BrowserProcess {
 	onFrame(frame: BrowserFrame): void {
 		if (this.stopped || frame.sessionId !== this.sessionId || !this.opened) return;
 		if (frame.closed) {
+			// Before the calls in flight hear of it, so whoever made them already sees the stop.
+			const said = frame.closed.detail;
+			if (said && USER_STOPPED.test(said)) {
+				userStops.get(this.deviceId)?.abort(said);
+				userStops.delete(this.deviceId);
+			}
 			// The calls in flight hear why, in the extension's words, not "connection closed".
 			if (frame.closed.detail) this.failToolCalls(frame.closed.detail);
 			const unsupported = frame.closed.reason === "unsupported";

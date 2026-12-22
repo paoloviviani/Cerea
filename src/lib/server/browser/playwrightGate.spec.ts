@@ -3024,3 +3024,76 @@ describe("a browser the Cerea extension serves (ADR 0149)", () => {
 		expect(h.asks).toEqual([]);
 	});
 });
+
+describe("the user stops browser control while the card is open", () => {
+	const STOPPED =
+		"The user stopped browser control from the browser's debugging bar. Do not try again.";
+	const SUBMIT = { tag: "button", type: "submit", form: true, submits: true, method: "post" };
+	const stopping = () => {
+		const stop = new AbortController();
+		const h = harness({ stopped: stop.signal }, { e5: SUBMIT });
+		return { h, stop, click: () => h.judge("browser_click", { target: "e5" }) };
+	};
+
+	it.each<[string, ApprovalOutcome]>([
+		["the card closing", { verdict: "aborted" }],
+		["an Allow that raced it", { verdict: "approved", id: "a" }],
+	])("answers with the extension's sentence after %s", async (_label, outcome) => {
+		const { h, stop, click } = stopping();
+		let looks = 0;
+		h.deps.approve = async () => {
+			looks = evaluateCalls(h).length;
+			stop.abort(STOPPED);
+			return outcome;
+		};
+		expect(await click()).toEqual({ allow: false, message: STOPPED });
+		// Nothing more is asked of a browser that is not Cerea's.
+		expect(evaluateCalls(h)).toHaveLength(looks);
+	});
+
+	it("answers with it when the stop arrives during the read after Allow", async () => {
+		const { h, stop, click } = stopping();
+		const call = h.deps.call;
+		h.deps.approve = async () => {
+			h.deps.call = async () => {
+				stop.abort(STOPPED);
+				throw new Error("Connection closed");
+			};
+			return { verdict: "approved", id: "a" };
+		};
+		expect(await click()).toEqual({ allow: false, message: STOPPED });
+		h.deps.call = call;
+	});
+
+	it("raises no card when the stop came while the gate was looking", async () => {
+		const { h, stop, click } = stopping();
+		const call = h.deps.call;
+		h.deps.call = async (tool, args) => {
+			if (tool === "browser_take_screenshot") stop.abort(STOPPED);
+			return call(tool, args);
+		};
+		expect(await click()).toEqual({ allow: false, message: STOPPED });
+		expect(h.asks).toHaveLength(0);
+	});
+
+	it("keeps a Deny as the user's own, and a turn's Stop as aborted", async () => {
+		const { h, stop, click } = stopping();
+		h.deps.approve = async () => ({ verdict: "aborted" });
+		expect(await click()).toMatchObject({ allow: false, aborted: true });
+		h.deps.approve = async () => {
+			stop.abort(STOPPED);
+			return { verdict: "denied" };
+		};
+		expect((await click()) as { message: string }).not.toMatchObject({ message: STOPPED });
+	});
+
+	it("answers a desktop take-over met by the read after Allow with the bridge's words", async () => {
+		const TAKEN = "### Error\nThe user has taken over the browser and is using it themselves.";
+		const { h, click } = stopping();
+		h.deps.approve = async () => {
+			h.deps.call = async () => ({ text: TAKEN, isError: true });
+			return { verdict: "approved", id: "a" };
+		};
+		expect(await click()).toEqual({ allow: false, message: TAKEN });
+	});
+});

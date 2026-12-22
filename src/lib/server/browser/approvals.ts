@@ -69,8 +69,16 @@ export type ApprovalOutcome =
 	| { verdict: "expired" }
 	| { verdict: "aborted" };
 
-/** What the loop calls. The production one is `createElicitationApprover`; tests script it. */
-export type Approver = (ask: ApprovalAsk, signal?: AbortSignal) => Promise<ApprovalOutcome>;
+/**
+ * What the loop calls. The production one is `createElicitationApprover`; tests script it.
+ * `signal` is the turn being stopped; `withdrawn` is whoever the action was for giving up on it
+ * (the card closes as withdrawn). Either one answers `aborted`.
+ */
+export type Approver = (
+	ask: ApprovalAsk,
+	signal?: AbortSignal,
+	withdrawn?: AbortSignal
+) => Promise<ApprovalOutcome>;
 
 export function createElicitationApprover(options: {
 	sink: ElicitationSink;
@@ -81,7 +89,7 @@ export function createElicitationApprover(options: {
 	timeoutMs?: number;
 }): Approver {
 	const { sink, toolUuid } = options;
-	return async (ask, signal) => {
+	return async (ask, signal, withdrawn) => {
 		const elicitationId = randomUUID();
 		const expiresAt = new Date(Date.now() + (options.timeoutMs ?? getElicitationTimeoutMs()));
 		const browse: BrowseApprovalPayload = {
@@ -171,6 +179,7 @@ export function createElicitationApprover(options: {
 		const outcome = await awaitAnswer(elicitationId, {
 			deadlineAt: expiresAt.getTime(),
 			generation: signal,
+			server: withdrawn,
 		});
 		sink.emit({
 			type: MessageUpdateType.Elicitation,
