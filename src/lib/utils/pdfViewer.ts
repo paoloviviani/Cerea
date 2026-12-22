@@ -156,6 +156,25 @@ function localizer(labels: PdfViewerLabels, total: number, editing?: PdfEditing)
 	};
 }
 
+/**
+ * Give the pages of `doc` to one viewer, until it is closed. pdf.js asks for every page of the file
+ * once the first is drawn and never takes that back: a page that arrives after the viewer was
+ * closed would be put in a list that is gone, and one refused because the document was closed too
+ * would be logged as an error. Such a request is left without an answer instead.
+ */
+function pagesUntilClosed(doc: PdfDocument, closed: AbortSignal): void {
+	const read = doc.getPage;
+	doc.getPage = (number) =>
+		new Promise((resolve, reject) => {
+			read.call(doc, number).then(
+				(page) => closed.aborted || resolve(page),
+				(error: unknown) => closed.aborted || reject(error)
+			);
+		});
+	// The next viewer on the same document (reading, then editing) starts from the original.
+	closed.addEventListener("abort", () => (doc.getPage = read), { once: true });
+}
+
 export async function createPdfViewer(
 	options: PdfViewerOptions,
 	signal: AbortSignal
@@ -337,6 +356,7 @@ export async function createPdfViewer(
 	});
 	resized.observe(container);
 
+	pagesUntilClosed(doc, events.signal);
 	viewer.setDocument(doc);
 	linkService.setDocument(doc);
 
