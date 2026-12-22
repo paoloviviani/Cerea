@@ -8,12 +8,7 @@ import type { PdfViewState } from "#lib/utils/pdfViewer.ts";
  * the changes themselves are never kept here or anywhere else.
  */
 class PdfDraftStore {
-	held = $state.raw<{
-		identifier: string | null;
-		version: FileArtifactVersion;
-		/** The version the pane was asked for then: asking for another lets go of the hold. */
-		pinned: number | null;
-	} | null>(null);
+	held = $state.raw<{ identifier: string | null; version: FileArtifactVersion } | null>(null);
 	restore: { sha256: string; view: PdfViewState; notice: string } | null = null;
 }
 

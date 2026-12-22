@@ -131,8 +131,15 @@ function separate(item: Placed): void {
 	item.translationDone();
 }
 
+function isEmptySignature(editor: Placed & { _drawId?: number | null }): boolean {
+	return (
+		(editor.constructor as { _type?: string })._type === "signature" && editor._drawId === null
+	);
+}
+
 /** pdf.js's `AnnotationEditorUIManager`, the parts used here. */
 interface Editor {
+	parent?: { addUndoableEditor: (editor: Editor) => void } | null;
 	comment?: string | { text?: string | null } | null;
 	altTextData?: Partial<AltTextValue> | null;
 	div?: HTMLElement;
@@ -155,6 +162,8 @@ interface UIManager {
 	highlightSelection: (from: string) => void;
 	readonly hasSelection: boolean;
 	readonly firstSelectedEditor: Editor;
+	/** The editor layer of the page in view, once there is one. */
+	readonly currentLayer?: object;
 }
 
 type GuardedName = "keydown" | "copy" | "cut" | "paste" | "dragOver" | "drop";
@@ -189,6 +198,9 @@ export function guardPdfEditorListeners(lib: PdfJs): void {
 	}
 	// A new picture has its place and size when it becomes undoable (a signature: see below).
 	layer.addUndoableEditor = function (editor) {
+		// A new signature is empty until its dialog answers: one that is cancelled must leave
+		// nothing to undo. `getSignature` adds it once it has its picture.
+		if (isEmptySignature(editor)) return;
 		add.call(this, editor);
 		if ((editor.constructor as { _type?: string })._type === "stamp") separate(editor);
 	};
@@ -601,6 +613,35 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		if (next === "highlight" && hadText) ui.highlightSelection("toolbar");
 	}
 
+	/** The pages whose editor layer has been drawn. */
+	const layers = new Set<number>();
+	const layerDrawn: (() => void)[] = [];
+	on<{ pageNumber: number }>("annotationeditorlayerrendered", ({ pageNumber }) => {
+		layers.add(pageNumber);
+		for (const resolve of layerDrawn.splice(0)) resolve();
+	});
+
+	let creating = false;
+	/**
+	 * A new picture or signature goes on the page in view, which right after Edit or a save may
+	 * have no editor layer yet: pdf.js would drop the request, so it waits for the layer.
+	 */
+	async function create(kind: "image" | "signature"): Promise<void> {
+		if (locked || creating) return;
+		creating = true;
+		try {
+			await setTool(kind);
+			while (!(layers.has(viewer.currentPageNumber) && ui?.currentLayer)) {
+				await new Promise<void>((resolve) => layerDrawn.push(resolve));
+			}
+			// Another tool was picked in the meantime.
+			if (!signal.aborted && !locked && tool === kind) param(Param.CREATE, {});
+		} finally {
+			creating = false;
+		}
+		later();
+	}
+
 	/** The comment manager pdf.js expects the application to have. */
 	const commentText = (target: Editor) =>
 		typeof target.comment === "string" ? target.comment : (target.comment?.text ?? "");
@@ -692,6 +733,7 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 				// Nothing is kept: no identifier, so pdf.js cannot store it either.
 				const height = Math.min(60, editor.pageDimensions[1] / 8);
 				editor.addSignature(data, height, editing.signatureDescription, null);
+				editor.parent?.addUndoableEditor(editor);
 				separate(editor as unknown as Placed);
 			}
 			later();
@@ -716,17 +758,8 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 
 	return {
 		setTool,
-		async addImage() {
-			if (locked) return;
-			await setTool("image");
-			param(Param.CREATE, {});
-			later();
-		},
-		async addSignature() {
-			if (locked) return;
-			await setTool("signature");
-			param(Param.CREATE, {});
-		},
+		addImage: () => create("image"),
+		addSignature: () => create("signature"),
 		comment() {
 			if (!ui || locked) return false;
 			if (states.hasText && !document.getSelection()?.isCollapsed) {

@@ -200,17 +200,33 @@
 			: undefined
 	);
 	// A PDF being edited stays on the pane: a newer version that arrives, or a gap while the
-	// conversation is fetched again, never takes its place. A switch the user makes lets go of it
-	// (with unsaved changes, it asks first).
+	// conversation is fetched again, never takes its place (see `PdfViewer`).
 	let heldFile = $derived(
-		pdfDraft.held &&
-			pdfDraft.held.identifier === sidePane.identifier &&
-			pdfDraft.held.pinned === sidePane.version
+		pdfDraft.held && pdfDraft.held.identifier === sidePane.identifier
 			? pdfDraft.held.version
 			: undefined
 	);
+	// The version on screen: what the labels and Download speak of.
 	let shownFileVersion = $derived(heldFile ?? fileVersion);
-	let newerFile = $derived(!!heldFile && !!fileVersion && fileVersion.sha256 !== heldFile.sha256);
+	let shownFileNumber = $derived(heldFile?.version ?? fileDisplayVersionNumber);
+	let newerFile = $derived(
+		heldFile && fileVersion && fileVersion.sha256 !== heldFile.sha256
+			? fileVersion.sha256
+			: undefined
+	);
+	// Opening a file or stepping to a version is the user's doing: a document with nothing to
+	// lose gives way to what they asked for. Unsaved changes are never dropped without the
+	// question, which the side pane's guard asks (and then lets go of the document itself).
+	$effect(() => {
+		void sidePane.revealNonce;
+		void sidePane.version;
+		untrack(() => {
+			if (sidePane.artifactEditGuard?.dirty()) return;
+			if (pdfDraft.held && fileVersion && pdfDraft.held.version.sha256 !== fileVersion.sha256) {
+				pdfDraft.held = null;
+			}
+		});
+	});
 	let liveVersions = $derived(artifact?.versions.filter((v) => !v.deleted).length ?? 0);
 	// Only the newest version of a file opens in the Office editor for editing; an older one opens read-only.
 	let fileIsLatest = $derived(
@@ -961,7 +977,7 @@
 	$effect(() => {
 		if (!viewingOlder) return;
 		const back = () => {
-			sidePane.version = null;
+			if (sidePane.mayLeaveVersion()) sidePane.version = null;
 		};
 		sidePane.setViewBack(back);
 		return () => sidePane.clearViewBack(back);
@@ -985,7 +1001,6 @@
 		const clamped = Math.max(1, Math.min(n, fileTotalVersions));
 		// Another version takes the place of the one shown: unsaved changes are asked about.
 		if (!sidePane.mayLeaveVersion()) return;
-		pdfDraft.held = null;
 		sidePane.version = clamped >= fileTotalVersions ? null : clamped;
 	}
 
@@ -1026,7 +1041,7 @@
 	// A file an agent showed shares from its copy in Cerea, by the same dialog and route.
 	let agentRef = $derived(
 		agentShare && sidePane.identifier && (version || fileVersion)
-			? agentShare(sidePane.identifier, version ? displayVersionNumber : fileDisplayVersionNumber)
+			? agentShare(sidePane.identifier, version ? displayVersionNumber : shownFileNumber)
 			: undefined
 	);
 	let canShareAgent = $derived(
@@ -1322,10 +1337,10 @@
 	});
 
 	let fileDownloadUrl = $derived(
-		fileVersion && fileUrlFor
-			? fileUrlFor(fileVersion)
-			: fileVersion && conversationId
-				? `${base}/conversation/${conversationId}/code-execution/output/${fileVersion.sha256}`
+		shownFileVersion && fileUrlFor
+			? fileUrlFor(shownFileVersion)
+			: shownFileVersion && conversationId
+				? `${base}/conversation/${conversationId}/code-execution/output/${shownFileVersion.sha256}`
 				: undefined
 	);
 
@@ -1398,7 +1413,7 @@
 				</span>
 			{:else if fileVersion && fileLiveVersions > 1}
 				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint">
-					{m["chat.panel.version"]({ number: fileDisplayVersionNumber })}
+					{m["chat.panel.version"]({ number: shownFileNumber })}
 				</span>
 			{:else if liveVersions > 1}
 				<span class="flex-none rounded-sm bg-sunken px-1 py-px font-mono text-xs text-ink-faint">
@@ -1512,18 +1527,17 @@
 						<LucideMaximize2 />
 					</button>
 				{/if}
-			{:else if fileVersion && fileDownloadUrl}
-				{@const ext = fileVersion.name.includes(".")
-					? (fileVersion.name.split(".").pop() ?? "").toUpperCase()
-					: ""}
+			{:else if shownFileVersion && fileDownloadUrl}
+				{@const name = shownFileVersion.name}
+				{@const ext = name.includes(".") ? (name.split(".").pop() ?? "").toUpperCase() : ""}
 				{@const label = ext
 					? ext === "PDF"
-						? m["chat.panel.download_named"]({ name: fileVersion.name })
+						? m["chat.panel.download_named"]({ name })
 						: m["chat.panel.download_original"]({ ext })
-					: m["chat.panel.download_named"]({ name: fileVersion.name })}
+					: m["chat.panel.download_named"]({ name })}
 				<a
 					href={fileDownloadUrl}
-					download={fileVersion.name}
+					download={name}
 					class="btn gap-1 rounded-md p-1.5 text-xs hover:bg-hover hover:text-ink"
 					title={label}
 					aria-label={label}
@@ -1871,28 +1885,24 @@
 				<button
 					type="button"
 					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
-					disabled={stepVersion(fileArtifact.versions, fileDisplayVersionNumber, -1) ===
-						fileDisplayVersionNumber}
+					disabled={stepVersion(fileArtifact.versions, shownFileNumber, -1) === shownFileNumber}
 					title={m["chat.panel.previous_version"]()}
-					onclick={() =>
-						gotoFileVersion(stepVersion(fileArtifact.versions, fileDisplayVersionNumber, -1))}
+					onclick={() => gotoFileVersion(stepVersion(fileArtifact.versions, shownFileNumber, -1))}
 				>
 					<LucideChevronLeft />
 				</button>
 				<span class="whitespace-nowrap tabular-nums">
 					{m["chat.panel.version_of"]({
-						number: fileDisplayVersionNumber,
+						number: shownFileNumber,
 						total: fileTotalVersions,
 					})}
 				</span>
 				<button
 					type="button"
 					class="btn rounded-sm p-1 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
-					disabled={stepVersion(fileArtifact.versions, fileDisplayVersionNumber, 1) ===
-						fileDisplayVersionNumber}
+					disabled={stepVersion(fileArtifact.versions, shownFileNumber, 1) === shownFileNumber}
 					title={m["chat.panel.next_version"]()}
-					onclick={() =>
-						gotoFileVersion(stepVersion(fileArtifact.versions, fileDisplayVersionNumber, 1))}
+					onclick={() => gotoFileVersion(stepVersion(fileArtifact.versions, shownFileNumber, 1))}
 				>
 					<LucideChevronRight />
 				</button>

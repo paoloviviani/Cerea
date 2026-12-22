@@ -761,6 +761,59 @@ async function nothingMovesWhileEditing(
 	expect(Math.abs(Math.min(...ys) - inPage(to).y)).toBeLessThan(5);
 }
 
+test("a card that comes under the pen does not cut the stroke", async ({
+	page,
+	db,
+	seedConversation,
+}) => {
+	const { cid, files } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
+	const saves = await interceptSave(page, db, cid);
+	const viewer = await startEditing(page, cid);
+	await viewer.getByRole("button", { name: "Draw", exact: true }).click();
+	// Zoomed until the page reaches under where the card comes: the bottom of the area.
+	const area = await viewer.getByTestId("pdf-scroll").boundingBox();
+	if (!area) throw new Error("no page area");
+	const bottom = area.y + area.height;
+	await expect(async () => {
+		const box = await pageBox(viewer);
+		if (box.y + box.height < bottom) await viewer.getByRole("button", { name: "Zoom in" }).click();
+		expect((await pageBox(viewer)).y + (await pageBox(viewer)).height).toBeGreaterThan(bottom);
+	}).toPass();
+
+	// Down the middle, from above the card's place to near the bottom of the area.
+	const x = area.x + area.width / 2;
+	const from = bottom - 140;
+	const to = bottom - 20;
+	const box = await pageBox(viewer);
+	await page.mouse.move(x, from);
+	await page.mouse.down();
+	const newer = await seedStoredFile(db, cid, "report.pdf", Buffer.from(minimalPdf(2)));
+	await setUpdates(db, cid, 2, [
+		...codeRunUpdates("exec-1", { files: [files[0]] }),
+		...codeRunUpdates("exec-2", { files: [newer] }),
+		finalAnswer("Here it is."),
+	]);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	const card = viewer.getByTestId("pdf-newer");
+	await expect(card).toBeVisible({ timeout: 30_000 });
+	const at = await card.boundingBox();
+	// The path does cross it.
+	expect(at && at.x < x && x < at.x + at.width && from < at.y && at.y < to).toBe(true);
+	for (let y = from; y <= to; y += 6) await page.mouse.move(x, y);
+	await page.mouse.up();
+
+	// With the pen up the card takes presses again.
+	await card.getByRole("button", { name: "Close" }).click();
+	await viewer.getByTestId("pdf-save").click();
+	await expect.poll(() => saves.length).toBe(1);
+	const ink = (await readPdf(saves[0].bytes)).filter((a) => a.subtype === "Ink");
+	const points: number[] = ink.flatMap((a) => a.inkLists.flatMap((list: number[]) => [...list]));
+	const ys = points.filter((_, i) => i % 2 === 1);
+	// The end of the stroke, in points of the 300 x 200 page: nothing of it was lost.
+	const end = 200 - ((to - box.y) / box.height) * 200;
+	expect(Math.abs(Math.min(...ys) - end)).toBeLessThan(5);
+});
+
 test("nothing moves the page while it is edited", async ({ page, db, seedConversation }) => {
 	await nothingMovesWhileEditing(page, db, seedConversation, false);
 });

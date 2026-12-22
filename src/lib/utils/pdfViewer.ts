@@ -227,6 +227,9 @@ export async function createPdfViewer(
 		editor = createPdfEditor({
 			lib,
 			viewer: {
+				get currentPageNumber() {
+					return viewer.currentPageNumber;
+				},
 				get annotationEditorMode() {
 					return viewer.annotationEditorMode;
 				},
