@@ -902,7 +902,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		// The turn's limits read the stats, which count the main model's tokens.
 		accounting: { tokens: () => 0 },
 		repairs: [
-			truncatedCallRepair(),
+			truncatedCallRepair({ label: "mcp", fileRefs: true, discardsCalls: true }),
 			leakedExecuteCodeRepair({
 				max: MAX_RECOVERED_EXECUTE_CODE_CALLS,
 				toolOffered: () => input.advertisedToolNames().includes(EXECUTE_CODE_TOOL_NAME),
@@ -912,7 +912,12 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				answerWithoutTools("empty_final_round", ANSWER_NOW_INSTRUCTION, () => rounds)
 			),
 			cutAnswerRepair(),
-			leakedMarkupRepair({ toolNames: input.advertisedToolNames }),
+			leakedMarkupRepair({
+				toolNames: input.advertisedToolNames,
+				label: "mcp",
+				effect: "no tool ran, and the user saw broken markup instead of a working control",
+				discardsCalls: true,
+			}),
 		],
 		async *finish(reply, { round }, exhausted): AsyncGenerator<MessageUpdate, McpFlowResult> {
 			const discarded = discardedTruncatedCalls(exhausted);

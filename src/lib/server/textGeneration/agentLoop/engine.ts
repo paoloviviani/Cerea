@@ -98,7 +98,7 @@ export async function* runAgentLoop<U, R, K>(
 			return yield* unwrap(end.unanswered({ error }));
 		}
 		const text = reply.content ?? "";
-		const usable = end.usable ? end.usable(text) : text.length > 0;
+		const usable = end.usable ? end.usable(text, reply.finishReason) : text.length > 0;
 		return yield* unwrap(usable ? end.answered(text) : end.unanswered());
 	};
 
