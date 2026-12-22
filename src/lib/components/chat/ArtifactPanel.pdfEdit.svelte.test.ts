@@ -68,4 +68,47 @@ describe("ArtifactPanel — a PDF with unsaved changes", () => {
 		expect(q('[data-testid="pdf-page-total"]')?.textContent).toBe("/ 1");
 		expect(q<HTMLInputElement>(".annotationLayer input")?.value).toBe("Grace");
 	});
+
+	it(
+		"keeps the document while editing with nothing changed, until editing stops",
+		{ timeout: 90_000 },
+		async () => {
+			const screen = await renderWithApp(
+				ArtifactPanel,
+				{
+					registry: { artifacts: new Map(), byMessageOp: new Map() },
+					fileRegistry: registryOf(first),
+					items: [],
+					canPersistFiles: true,
+				},
+				{
+					page: {
+						route: { id: "/conversation/[id]" },
+						params: { id: "conv123456" },
+						data: {},
+					},
+				}
+			);
+			screen.container.style.height = "600px";
+			screen.container.style.display = "flex";
+			sidePane.openArtifact("report.pdf");
+			await expect.poll(() => q('[data-testid="pdf-edit"]'), { timeout: 30_000 }).not.toBeNull();
+			await userEvent.click(q('[data-testid="pdf-edit"]') as Element);
+			await expect.poll(() => q(".annotationLayer input"), { timeout: 30_000 }).not.toBeNull();
+
+			await screen.rerender({ fileRegistry: registryOf(first, second) });
+
+			await expect.poll(() => q('[data-testid="pdf-newer"]')).not.toBeNull();
+			expect(q('[data-testid="pdf-page-total"]')?.textContent).toBe("/ 1");
+			expect(q('[data-testid="pdf-edit-bar"]')).not.toBeNull();
+
+			const stop = Array.from(document.querySelectorAll("button")).find(
+				(b) => b.textContent?.trim() === "Stop editing"
+			);
+			await userEvent.click(stop as Element);
+			await expect
+				.poll(() => q('[data-testid="pdf-page-total"]')?.textContent, { timeout: 30_000 })
+				.toBe("/ 2");
+		}
+	);
 });

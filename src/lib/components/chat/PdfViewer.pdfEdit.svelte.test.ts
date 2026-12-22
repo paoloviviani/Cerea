@@ -77,13 +77,14 @@ function radioPdf(pages: number, sameExport = false): Uint8Array {
 	return new TextEncoder().encode(out);
 }
 
-async function edit(bytes: Uint8Array, name = "r.pdf") {
+async function edit(bytes: Uint8Array, name = "r.pdf", more: { newer?: boolean } = {}) {
 	await browserPage.viewport(1280, 800);
 	const screen = await renderWithApp(
 		PdfViewer,
 		{
 			title: "r.pdf",
 			bytes,
+			...more,
 			edit: {
 				conversationId: "c1",
 				version: { name, size: 1, sha256: "1".repeat(64), version: 1, messageId: "m1" },
@@ -335,7 +336,7 @@ describe("while a save is out", { timeout: 90_000 }, () => {
 		field.value = "Hopper";
 		field.dispatchEvent(new Event("input", { bubbles: true }));
 		posts[0].reply(stored());
-		await expect.poll(() => save().textContent?.trim(), slow).toBe("Save");
+		await expect.poll(() => save().innerText.trim(), slow).toBe("Save");
 		await expect.poll(unsaved, slow).toBe(true);
 	});
 
@@ -420,7 +421,7 @@ describe("a save that fails", { timeout: 90_000 }, () => {
 		expect(posts[1].form.get("saveKey")).toBe(posts[0].form.get("saveKey"));
 		posts[1].reply(stored());
 		await expect.poll(() => q('[data-testid="pdf-download-mine"]'), slow).toBeNull();
-		await expect.poll(() => save().textContent?.trim(), slow).toBe("Save");
+		await expect.poll(() => save().innerText.trim(), slow).toBe("Save");
 		await settled();
 		expect(unsaved()).toBe(false);
 	});
@@ -500,4 +501,96 @@ describe("a new picture or signature", { timeout: 90_000 }, () => {
 			expect(placed(".stampEditor")).toHaveLength(1);
 		});
 	}
+});
+
+/** The page area, which nothing may move or resize while the user edits. */
+const area = () => {
+	const box = (q('[data-testid="pdf-scroll"]') as HTMLElement).getBoundingClientRect();
+	return [box.x, box.y, box.width, box.height].map(Math.round);
+};
+const closeButtons = (testid: string) =>
+	all(`[data-testid="${testid}"] button[aria-label="Close"]`);
+
+describe("messages while editing", { timeout: 90_000 }, () => {
+	it("says there are unsaved changes in the options row, without moving the page", async () => {
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await expect.poll(textField, slow).not.toBeNull();
+		const before = area();
+		expect(q('[data-testid="pdf-unsaved"]')).toBeNull();
+		await userEvent.fill(textField() as Element, "Grace");
+		await expect.poll(unsaved, slow).toBe(true);
+		expect(q('[data-testid="pdf-unsaved"]')?.textContent?.trim()).toBe("Unsaved changes");
+		expect(q('[data-testid="pdf-edit-bar"]')?.parentElement?.textContent).toContain(
+			"Unsaved changes"
+		);
+		expect(area()).toEqual(before);
+		// A phone shows no titles: the two buttons say which file they give in their names.
+		expect(q('[data-testid="pdf-download"]')?.getAttribute("aria-label")).toContain(
+			"without your unsaved changes"
+		);
+		expect(all("button[aria-label*='in a new tab, without your unsaved']")).toHaveLength(1);
+	});
+
+	it("shows a notice over the page, and takes it away after a while", async () => {
+		await edit(minimalPdf(1));
+		const before = area();
+		await userEvent.click(button("Comment"));
+		await expect.poll(notice).toContain("Select");
+		const pill = q('[data-testid="pdf-notice"]') as HTMLElement;
+		expect(getComputedStyle(pill).pointerEvents).toBe("none");
+		expect(area()).toEqual(before);
+		await wait(5000);
+		expect(notice()).toBeDefined();
+		await expect.poll(notice, { timeout: 6000 }).toBeUndefined();
+		expect(area()).toEqual(before);
+	});
+
+	it("closes the card of a failed save, and shows the next failure again", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		const before = area();
+		await fillAndSave(posts);
+		posts[0].reply(new TypeError("offline"));
+		await expect.poll(() => q('[data-testid="pdf-save-error"]'), slow).not.toBeNull();
+		expect(area()).toEqual(before);
+		await userEvent.click(closeButtons("pdf-save-error")[0]);
+		await expect.poll(() => q('[data-testid="pdf-save-error"]')).toBeNull();
+		await userEvent.click(save());
+		await expect.poll(() => posts.length, slow).toBe(2);
+		posts[1].reply(new TypeError("offline"));
+		await expect.poll(() => q('[data-testid="pdf-save-error"]'), slow).not.toBeNull();
+		expect(area()).toEqual(before);
+	});
+
+	it("says that a newer version arrived, changed or not, until closed", async () => {
+		await edit(minimalPdf(1, { field: "Ada" }), "r.pdf", { newer: true });
+		await expect.poll(textField, slow).not.toBeNull();
+		const before = area();
+		const newer = () => q('[data-testid="pdf-newer"]');
+		await expect.poll(() => newer()?.textContent ?? "").toContain("Stop editing to see it");
+		await userEvent.fill(textField() as Element, "Grace");
+		await expect.poll(() => newer()?.textContent ?? "").toContain("Save to keep your changes");
+		expect(area()).toEqual(before);
+		await userEvent.click(closeButtons("pdf-newer")[0]);
+		await expect.poll(newer).toBeNull();
+		expect(area()).toEqual(before);
+		// The reason goes and comes back (editing stops and starts): so does the message.
+		vi.spyOn(window, "confirm").mockReturnValue(true);
+		await userEvent.click(
+			all("button").find((b) => b.textContent?.trim() === "Stop editing") as Element
+		);
+		await expect.poll(() => q('[data-testid="pdf-edit"]'), slow).not.toBeNull();
+		await userEvent.click(q('[data-testid="pdf-edit"]') as Element);
+		await expect.poll(newer, slow).not.toBeNull();
+	});
+
+	it("keeps the Save button as wide while it saves", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		const width = () => save().getBoundingClientRect().width;
+		const before = width();
+		await fillAndSave(posts);
+		expect(save().innerText.trim()).toBe("Saving…");
+		expect(width()).toBe(before);
+	});
 });

@@ -108,6 +108,13 @@ encrypted files (also with only an owner password) stay read only. Save is `doc.
 
 Traps of the editor:
 
+- **Nothing moves under the pen.** While the user is editing, nothing may move or resize the
+  page area (`pdf-scroll`), except what they do outside a stroke (search, rotating or resizing
+  the window, the keyboard). A row that appears at the first stroke pushes the page down and
+  the stroke goes wrong. So the tool options row is always there, one line of a fixed height;
+  messages float over the bottom of the page; a label that changes keeps its width (Save); and
+  a version being edited stays on the pane, changed or not, until editing stops or the user
+  asks for another (`pdfDraft`). The e2e spec watches the rectangles on every frame.
 - **What the patch needs.** `guardPdfEditorListeners` throws when a release no longer has the
   methods it patches; `pdfEditor.spec.ts` checks the shipped one.
 - **Listeners on window and document.** pdf.js takes keys, copy, cut, paste, drag and

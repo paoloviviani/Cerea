@@ -199,11 +199,13 @@
 			? fileArtifact.versions[fileDisplayVersionNumber - 1]
 			: undefined
 	);
-	// A PDF with unsaved changes stays on the pane: a newer version that arrives, or a gap while
-	// the conversation is fetched again, never takes its place (a switch the user makes asks
-	// first, and lets go of it).
+	// A PDF being edited stays on the pane: a newer version that arrives, or a gap while the
+	// conversation is fetched again, never takes its place. A switch the user makes lets go of it
+	// (with unsaved changes, it asks first).
 	let heldFile = $derived(
-		pdfDraft.held && pdfDraft.held.identifier === sidePane.identifier
+		pdfDraft.held &&
+			pdfDraft.held.identifier === sidePane.identifier &&
+			pdfDraft.held.pinned === sidePane.version
 			? pdfDraft.held.version
 			: undefined
 	);
@@ -983,6 +985,7 @@
 		const clamped = Math.max(1, Math.min(n, fileTotalVersions));
 		// Another version takes the place of the one shown: unsaved changes are asked about.
 		if (!sidePane.mayLeaveVersion()) return;
+		pdfDraft.held = null;
 		sidePane.version = clamped >= fileTotalVersions ? null : clamped;
 	}
 
