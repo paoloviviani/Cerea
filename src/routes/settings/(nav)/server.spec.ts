@@ -1,3 +1,4 @@
+import { SETTINGS_MAX_SAVE_BYTES } from "#lib/api/v3/settings.ts";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import { createTestUser, cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
@@ -138,7 +139,7 @@ describe("POST /settings (legacy save path)", () => {
 				JSON.stringify({
 					activeModel: "x",
 					hidePromptExamples: { pad: true },
-					junk: "y".repeat(70_000),
+					junk: "y".repeat(SETTINGS_MAX_SAVE_BYTES),
 				})
 			);
 			expect(res.status).toBe(413);
