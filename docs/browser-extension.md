@@ -47,7 +47,8 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
 - The assistant can see and use **only the tabs in that group**. Your other tabs are out of its reach.
 - To share a page, drag its tab into the group. To take it back, drag it out.
 - A page opened from a tab in the group joins the group. A pop-up window opens as a tab in the group,
-  not as a window of its own.
+  not as a window of its own. A new tab that you open yourself does not join, even while you are on a
+  tab of the group.
 - While the assistant is using the browser, the browser shows a bar saying that it is being debugged.
   The bar goes away after ten minutes without use.
 - **Cancel** on that bar stops what the assistant is doing in the browser at that moment. It does not

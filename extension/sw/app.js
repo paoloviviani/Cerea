@@ -8,6 +8,7 @@ import { isSecureUrl, linkUrl, originPattern, parseCereaAddress } from "../share
 import { Auth, AuthError } from "./auth.js";
 import { TabGroup } from "./group.js";
 import { guardTabs } from "./guard.js";
+import { browserPage } from "./policy.js";
 import { Link } from "./link.js";
 import { SUPPORTED_PROTOCOL_VERSION, Session } from "./session.js";
 
@@ -311,6 +312,8 @@ export class App {
 		const groupId = await this.group.id();
 		if (groupId < 0) return;
 		if (tab.groupId !== groupId) {
+			// Ctrl+T on a group tab must not hand the assistant what the user browses next.
+			if (browserPage(tab.pendingUrl || tab.url)) return;
 			if (tab.openerTabId === undefined || !(await this.group.member(tab.openerTabId))) return;
 			if (!(await this.group.add(tab.id))) return;
 		}

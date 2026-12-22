@@ -6,6 +6,7 @@ import {
 	childUrlAllowed,
 	scrubCookies,
 	tabUrlAllowed,
+	browserPage,
 } from "../../sw/policy.js";
 import { isSecureUrl, linkUrl, originPattern, parseCereaAddress } from "../../shared/url.js";
 
@@ -95,4 +96,13 @@ test("the link address, host permission pattern and TLS rule", () => {
 	assert.equal(originPattern("https://c.org:8443/chat"), "https://c.org/*");
 	assert.ok(isSecureUrl(new URL("http://[::1]:1")));
 	assert.ok(!isSecureUrl(new URL("http://128.0.0.1")));
+});
+
+test("the new tab page is the user's, what a page opens is not", () => {
+	for (const url of ["chrome://newtab/", "chrome://new-tab-page/", "edge://newtab/"]) {
+		assert.ok(browserPage(url), url);
+	}
+	for (const url of [undefined, "", "about:blank", "https://a.test/chrome://newtab/"]) {
+		assert.ok(!browserPage(url), String(url));
+	}
 });

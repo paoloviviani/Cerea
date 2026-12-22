@@ -92,6 +92,16 @@ export function tabUrlAllowed(url, forbidden) {
 }
 
 /**
+ * A page of the browser itself, the new tab page above all. A tab that starts there was opened by
+ * the user, not by a page, even though the browser names the tab they were on as its opener.
+ *
+ * @param {string | undefined} url
+ */
+export function browserPage(url) {
+	return /^(chrome|chrome-search|edge|brave|opera|vivaldi):/i.test(url ?? "");
+}
+
+/**
  * A frame or worker under a tab: pages may build those from blob: and data: URLs, but never from
  * a forbidden origin or the browser's own pages.
  *

@@ -167,7 +167,7 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 		assert.ok(await panel.locator("#menu").isHidden());
 	});
 
-	const mcp = await startMcp(cli, cerea.announceUrl);
+	let mcp = await startMcp(cli, cerea.announceUrl);
 	cleanups.push(() => mcp.close());
 	const ok = async (name, args) => {
 		const result = await mcp.call(name, args);
@@ -323,6 +323,8 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 
 	await t.test("a Cerea tab dragged into the group is never attached", async () => {
 		await ok("browser_navigate", { url: `${site.a}/` });
+		// A tab made while a group tab is in front joins the group, and may not load Cerea there.
+		await panel.bringToFront();
 		const tab = await context.newPage();
 		await tab.goto(`${cerea.base}/`);
 		await sw(async (base) => {
@@ -441,6 +443,10 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 			(await chrome.debugger.getTargets()).filter((x) => x.attached).map((x) => x.url)
 		);
 		t.diagnostic(`attached targets after cancel (the test's own included): ${reattached}`);
+		// Cerea ends its Playwright MCP process on a closed frame and starts another for the next
+		// call. Keeping this one would leave that call racing the old connection's close.
+		await mcp.close();
+		mcp = await startMcp(cli, cerea.announceUrl);
 	});
 
 	await t.test("a stopped service worker comes back and works again", async () => {
