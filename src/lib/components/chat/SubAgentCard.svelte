@@ -85,8 +85,12 @@
 	);
 	// The closed card's one-line taste of the answer: markdown marks off, so it
 	// reads as prose. The open card renders the real thing.
+	// A table has no one-line form, so it is left out: a header row, its `---|---` row, its rows.
+	const TABLE =
+		/^.*\|.*\n(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*(?:\n|$)(?:.*\|.*(?:\n|$))*/gm;
 	const plain = (text: string): string =>
 		text
+			.replace(TABLE, "")
 			.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
 			.replace(/^\s*(?:[-+*]|\d+\.)\s+/gm, "")
 			.replace(/^\s*#{1,6}\s+/gm, "")

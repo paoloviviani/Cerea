@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **A helper's card no longer shows a table as rows of `|` marks in its preview.** The table is left out of the two-line preview and shown when you open the card. No action needed on update.
 - **The reason shown for secrets on Auto is now accurate.** It said actions involving credentials never run without your approval; with Secret rules, or after you chose to always allow one, opening a credential store does not ask. Sending a secret off the computer always asks. No action needed on update.
 - **A send refused because a computer's sign-in expired now says to run `galopin auth login` there.** Enrolling again is only needed if that is refused. No action needed on update.
 - **Deleting or merging an account now always removes its cloud environments, also when cloud environments are switched off or their manager does not answer at that moment.** In those last cases they are removed once the manager can be reached. No action needed on update.
