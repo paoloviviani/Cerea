@@ -21,6 +21,15 @@ export function conversationFileId(conversationId: string, lineageName: string):
 	return FILE_PREFIX + digest(["cerea-file-v1", conversationId, lineageName]);
 }
 
+/** A paste: its content and the first message that carries it, so no other paste renames it. */
+export function pastedFileId(
+	conversationId: string,
+	messageId: string,
+	contentKey: string
+): string {
+	return FILE_PREFIX + digest(["cerea-paste-v1", conversationId, messageId, contentKey]);
+}
+
 /** A stored version: its row's own id. */
 export function outputVersionId(rowId: { toString(): string }): string {
 	return VERSION_PREFIX + rowId.toString();

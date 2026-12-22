@@ -2,6 +2,7 @@
  * The files of a chat under stable ids (docs/dev/conversation-files.md). Real Mongo and blob store.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message, MessageFile } from "#lib/types/Message.ts";
@@ -14,6 +15,7 @@ const { cleanupTestData, createTestConversation, createTestUser } =
 const { storeDeliverable, sweepExpiredDeliverables, withholdDeliverable, markCurrentVersion } =
 	await import("#lib/server/execution/deliverables.ts");
 const { writeAttachment } = await import("./uploadFile");
+const { branchOf } = await import("#lib/server/execution/fileVersions.ts");
 const { listFileVersions } =
 	await import("#lib/server/textGeneration/builtinTools/conversationFiles.ts");
 const { moveConversationToProject } = await import("#lib/server/conversationProject.ts");
@@ -31,6 +33,7 @@ beforeAll(async () => {
 }, 30000);
 
 afterEach(async () => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	await collections.liveDocuments.deleteMany({});
 	await collections.generations.deleteMany({});
@@ -39,7 +42,11 @@ afterEach(async () => {
 });
 
 let clock = Date.parse("2026-01-01T00:00:00Z");
-const tick = () => new Date((clock += 60_000));
+/** Also the time everything written next is stamped with. */
+const tick = () => {
+	vi.setSystemTime((clock += 60_000));
+	return new Date(clock);
+};
 
 function message(
 	id: string,
@@ -98,6 +105,45 @@ async function write(
 	expect(result.ok).toBe(true);
 }
 
+async function paste(conversation: Pick<Conversation, "_id">, content: string) {
+	const file = await attach(conversation, "Pasted content", content);
+	return { ...file, mime: "application/vnd.chatui.clipboard" };
+}
+
+/** A restore, at the test's clock. */
+async function restore(conversation: Pick<Conversation, "_id">, name: string, sha256: string) {
+	await markCurrentVersion(conversation._id, name, sha256);
+	await collections.codeExecutionOutputs.updateOne(
+		{ conversationId: conversation._id, name, sha256 },
+		{ $set: { latestAt: tick() } }
+	);
+}
+
+/** A side version as `commitEditorSave` stores one: just before the newest of its name. */
+async function writeSide(
+	conversation: Pick<Conversation, "_id">,
+	name: string,
+	text: string,
+	messageId?: string
+) {
+	const rows = await collections.codeExecutionOutputs
+		.find({ conversationId: conversation._id, name })
+		.toArray();
+	const liveAt = rows.map((row) => (row.latestAt ?? row.createdAt).getTime());
+	await write(conversation, name, text, messageId ? { messageId } : {});
+	const sha256 = createHash("sha256").update(text).digest("hex");
+	await collections.codeExecutionOutputs.updateOne(
+		{ conversationId: conversation._id, name, sha256 },
+		{
+			$set: {
+				sideVersion: true,
+				...(liveAt.length ? { latestAt: new Date(Math.max(...liveAt) - 1) } : {}),
+			},
+		}
+	);
+	return sha256;
+}
+
 const only = async (conversation: Pick<Conversation, "_id">, leafId?: string) => {
 	const files = await listConversationFiles(conversation, leafId ? { leafId } : {});
 	expect(files).toHaveLength(1);
@@ -139,7 +185,7 @@ describe("listing a chat's files", () => {
 			messageId: "u1",
 			size: 3,
 			mime: "text/plain",
-			sha256: file.value,
+			contentKey: file.value,
 			available: true,
 			current: false,
 		});
@@ -148,7 +194,7 @@ describe("listing a chat's files", () => {
 			author: "assistant",
 			isAttachment: false,
 			current: true,
-			basedOn: { versionId: first.id, name: "a.txt", sha256: file.value },
+			basedOn: { versionId: first.id, name: "a.txt", contentKey: file.value },
 		});
 		expect(files[0].currentVersionId).toBe(second.id);
 		expect(files[1].versions[0]).toMatchObject({ author: "tool", version: 1, messageId: null });
@@ -180,12 +226,12 @@ describe("listing a chat's files", () => {
 			const theirs = await listFileVersions(conversation._id, "a.txt");
 			const current = theirs?.versions.find((v) => v.current);
 			expect(listed.versions.map((v) => v.version)).toEqual([1, 2, 3, 4]);
-			expect(listed.versions.find((v) => v.current)?.sha256).toBe(current?.sha256);
+			expect(listed.versions.find((v) => v.current)?.contentKey).toBe(current?.sha256);
 		};
 		await agree();
 		// An older one restored is the newest again.
 		const two = (await only(conversation)).versions[1];
-		await markCurrentVersion(conversation._id, "a.txt", two.sha256);
+		await restore(conversation, "a.txt", two.contentKey);
 		await agree();
 		expect((await only(conversation)).currentVersionId).toBe(two.id);
 	});
@@ -264,26 +310,22 @@ describe("listing a chat's files", () => {
 		const source = (await only(conversation)).versions[0];
 		await write(conversation, "a.pdf", "two", {
 			tool: "convert_document",
-			derivedFrom: { sha256: source.sha256, name: "a.docx" },
+			derivedFrom: { sha256: source.contentKey, name: "a.docx" },
 		});
 		const [, result] = await listConversationFiles(conversation);
 		expect(result.versions[0].basedOn).toEqual({
 			versionId: source.id,
 			name: "a.docx",
-			sha256: source.sha256,
+			contentKey: source.contentKey,
 		});
 		await collections.codeExecutionOutputs.deleteOne({ name: "a.docx" });
 		expect((await only(conversation)).versions[0].basedOn?.versionId).toBeNull();
 	});
 
-	it("lists a side version but never as the current one", async () => {
+	it("lists a side version, which is not current until it is restored", async () => {
 		const { conversation } = await chat();
 		await write(conversation, "a.txt", "one");
-		await write(conversation, "a.txt", "typing");
-		await collections.codeExecutionOutputs.updateOne(
-			{ conversationId: conversation._id, version: 2 },
-			{ $set: { sideVersion: true } }
-		);
+		await writeSide(conversation, "a.txt", "typing");
 		const file = await only(conversation);
 		expect(file.versions[1]).toMatchObject({ side: true, current: false });
 		expect(file.currentVersionId).toBe(file.versions[0].id);
@@ -347,7 +389,7 @@ describe("listing a chat's files", () => {
 		expect(await findConversationFile(shared, "file_" + "a".repeat(32))).toBeNull();
 	});
 
-	it("takes two queries whatever the number of files", async () => {
+	it("reads the chat and its rows apart, and ancestors only for a branch", async () => {
 		const { conversation } = await chat();
 		const files = [];
 		for (let i = 0; i < 5; i += 1) files.push(await attach(conversation, `${i}.txt`, `${i}`));
@@ -360,8 +402,28 @@ describe("listing a chat's files", () => {
 			vi.spyOn(collections.codeExecutionOutputs, "findOne"),
 			vi.spyOn(collections.blobStore, "find"),
 		];
+		const calls = () => spies.map((s) => s.mock.calls.length);
+		expect(await listConversationFiles(conversation)).toHaveLength(5);
+		expect(calls()).toEqual([0, 1, 1, 0, 1]);
+		spies.forEach((s) => s.mockClear());
 		expect(await listConversationFiles(conversation, { leafId: "u1" })).toHaveLength(5);
-		expect(spies.map((s) => s.mock.calls.length)).toEqual([1, 0, 0, 0, 1]);
+		expect(calls()).toEqual([1, 1, 1, 0, 1]);
+	});
+
+	it("lists a chat whose messages and rows together pass 16 MB", async () => {
+		const big: MessageFile = {
+			type: "base64",
+			name: "big.bin",
+			mime: "application/octet-stream",
+			value: Buffer.alloc(8 * 1024 * 1024).toString("base64"),
+		};
+		const { conversation } = await chat([message("u1", [], [big])]);
+		for (let i = 0; i < 6; i += 1) await write(conversation, "a.txt", `${i}`);
+		await collections.codeExecutionOutputs.updateMany(
+			{ conversationId: conversation._id },
+			{ $set: { earlierShas: ["x".repeat(1024 * 1024)] } }
+		);
+		expect(await listConversationFiles(conversation)).toHaveLength(2);
 	});
 });
 
@@ -411,7 +473,7 @@ describe("ids stay the same", () => {
 		await write(conversation, "a.txt", "two", { messageId: "t1", tool: "doc_edit" });
 		const after = (await only(conversation)).versions[0];
 		expect(after.id).toBe(before.id);
-		expect(after.sha256).not.toBe(before.sha256);
+		expect(after.contentKey).not.toBe(before.contentKey);
 		expect(after.messageId).toBe("t1");
 	});
 
@@ -532,5 +594,352 @@ describe("lockStateFor", () => {
 			assistant: "holds_file",
 			editorOpen: true,
 		});
+	});
+});
+
+/** The current version the assistant's tools see for a name on a branch, as origin and hash. */
+async function appCurrent(
+	conversation: Pick<Conversation, "_id">,
+	name: string,
+	leafId?: string
+): Promise<string | undefined> {
+	const listing = await listFileVersions(
+		conversation._id,
+		name,
+		await branchOf(conversation._id, leafId)
+	);
+	const current = listing?.versions.find((v) => v.current);
+	return current && `${current.origin}:${current.sha256}`;
+}
+
+async function listedCurrent(
+	conversation: Pick<Conversation, "_id">,
+	name: string,
+	leafId?: string
+): Promise<string | undefined> {
+	const files = await listConversationFiles(conversation, { leafId });
+	const file = files.find((f) => f.name === name);
+	const current = file?.versions.find((v) => v.current);
+	expect(current?.id ?? null).toBe(file?.currentVersionId ?? null);
+	return current && `${current.isAttachment ? "attachment" : "output"}:${current.contentKey}`;
+}
+
+describe("current is what the assistant's tools take", () => {
+	/** Every way a side version can stand against the other versions of its name. */
+	const cases: Array<[string, (c: Pick<Conversation, "_id">) => Promise<void>]> = [
+		[
+			"behind the newest",
+			async (c) => {
+				await write(c, "a.txt", "one");
+				await writeSide(c, "a.txt", "typing");
+			},
+		],
+		[
+			"restored",
+			async (c) => {
+				await write(c, "a.txt", "one");
+				const side = await writeSide(c, "a.txt", "typing");
+				await restore(c, "a.txt", side);
+			},
+		],
+		[
+			"restored, then written over",
+			async (c) => {
+				await write(c, "a.txt", "one");
+				const side = await writeSide(c, "a.txt", "typing");
+				await restore(c, "a.txt", side);
+				await write(c, "a.txt", "three");
+			},
+		],
+		[
+			"the only one left",
+			async (c) => {
+				await write(c, "a.txt", "one");
+				await writeSide(c, "a.txt", "typing");
+				await collections.codeExecutionOutputs.deleteOne({
+					conversationId: c._id,
+					sideVersion: { $ne: true },
+				});
+			},
+		],
+		[
+			"left beside an attachment sent before it",
+			async (c) => {
+				await append(c, message("u1", [], [await attach(c, "a.txt", "one")]));
+				await writeSide(c, "a.txt", "typing");
+			},
+		],
+		[
+			"older than an attachment sent after it",
+			async (c) => {
+				await write(c, "a.txt", "one");
+				await writeSide(c, "a.txt", "typing");
+				await append(c, message("u1", [], [await attach(c, "a.txt", "sent again")]));
+			},
+		],
+	];
+
+	it.each(cases)("with a side version %s", async (_, seed) => {
+		const { conversation } = await chat();
+		await seed(conversation);
+		const theirs = await appCurrent(conversation, "a.txt");
+		expect(theirs).toBeDefined();
+		expect(await listedCurrent(conversation, "a.txt")).toBe(theirs);
+	});
+
+	it("when the same bytes were first attached under another name", async () => {
+		const { conversation } = await chat();
+		await append(conversation, message("u1", [], [await attach(conversation, "a.txt", "same")]));
+		await write(conversation, "b.txt", "edited");
+		const again = await attach(conversation, "b.txt", "same");
+		await append(conversation, message("u2", ["u1"], [again]));
+		const theirs = await appCurrent(conversation, "b.txt");
+		expect(theirs).toMatch(/^output:/);
+		expect(await listedCurrent(conversation, "b.txt")).toBe(theirs);
+	});
+
+	it("over random chats with branches, side versions, restores and pastes", async () => {
+		let compared = 0;
+		let sides = 0;
+		let pasted = 0;
+		for (let seed = 1; seed <= 25; seed += 1) {
+			// mulberry32: the same chats on every run.
+			let state = seed;
+			const random = () => {
+				let t = (state += 0x6d2b79f5);
+				t = Math.imul(t ^ (t >>> 15), t | 1);
+				t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+				return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+			};
+			const pick = <T>(values: T[]): T => values[Math.floor(random() * values.length)];
+
+			const { conversation } = await chat();
+			const path = new Map<string, string[]>();
+			const names = new Set(["a.txt", "b.txt"]);
+			const id = conversation._id;
+			for (let step = 0; step < 14; step += 1) {
+				const kind = path.size === 0 ? 0 : Math.floor(random() * 6);
+				if (kind <= 1) {
+					const messageId = `m${path.size}`;
+					const parent = path.size === 0 ? undefined : pick([...path.keys()]);
+					const ancestors = parent ? [...(path.get(parent) ?? []), parent] : [];
+					const files: MessageFile[] = [];
+					if (random() < 0.5) {
+						files.push(await attach(conversation, pick(["a.txt", "b.txt"]), pick(["x", "y"])));
+					}
+					if (random() < 0.5) {
+						files.push(await paste(conversation, pick(["p", "q", "r"])));
+						pasted += 1;
+					}
+					await append(conversation, message(messageId, ancestors, files));
+					path.set(messageId, ancestors);
+					continue;
+				}
+				const name = pick(["a.txt", "b.txt", "pasted-1.txt", "pasted-2.txt"]);
+				names.add(name);
+				const rows = await collections.codeExecutionOutputs
+					.find({ conversationId: id, name })
+					.toArray();
+				if (kind <= 3) {
+					await write(conversation, name, `${step}-${random()}`, {
+						messageId: pick([...path.keys()]),
+					});
+				} else if (kind === 4 && rows.length) {
+					await restore(conversation, name, pick(rows).sha256);
+				} else {
+					await writeSide(conversation, name, `side-${step}-${random()}`, pick([...path.keys()]));
+					sides += 1;
+				}
+			}
+			for (const leafId of [undefined, ...path.keys()]) {
+				for (const name of names) {
+					const theirs = await appCurrent(conversation, name, leafId);
+					if (!theirs) continue;
+					// Without a leaf a paste's name is that of its own branch, which may repeat.
+					if (!leafId && name.startsWith("pasted-")) continue;
+					compared += 1;
+					expect([seed, leafId, name, await listedCurrent(conversation, name, leafId)]).toEqual([
+						seed,
+						leafId,
+						name,
+						theirs,
+					]);
+					// The same versions too: every stored result, and the attachment they see.
+					const app = await listFileVersions(id, name, await branchOf(id, leafId));
+					const file = (await listConversationFiles(conversation, { leafId })).find(
+						(f) => f.name === name
+					);
+					const ours = (file?.versions ?? []).map(
+						(v) => `${v.isAttachment ? "attachment" : "output"}:${v.contentKey}`
+					);
+					const listed = (app?.versions ?? []).map((v) => `${v.origin}:${v.sha256}`);
+					expect(ours).toEqual(expect.arrayContaining(listed));
+					expect(ours.filter((v) => v.startsWith("output:")).sort()).toEqual(
+						listed.filter((v) => v.startsWith("output:")).sort()
+					);
+				}
+			}
+		}
+		expect(Math.min(compared, sides * 5, pasted * 5)).toBeGreaterThan(150);
+	}, 60_000);
+});
+
+describe("pasted text on branches", () => {
+	/** Two answers' worth of a chat, each branch with its own paste and an edit of it. */
+	async function branched() {
+		const { conversation } = await chat();
+		const first = await paste(conversation, "left text");
+		const second = await paste(conversation, "right text");
+		await append(
+			conversation,
+			message("u1", [], []),
+			message("left", ["u1"], [first]),
+			message("right", ["u1"], [second])
+		);
+		await write(conversation, "pasted-1.txt", "left edited", { messageId: "left" });
+		await write(conversation, "pasted-1.txt", "right edited", { messageId: "right" });
+		return { conversation, first, second };
+	}
+
+	it("keeps each branch's edit with the paste it was made of", async () => {
+		const { conversation, first, second } = await branched();
+		const files = await listConversationFiles(conversation);
+		expect(files.map((f) => [f.name, f.versions.map((v) => v.contentKey)])).toEqual([
+			["pasted-1.txt", [first.value, expect.any(String)]],
+			["pasted-1.txt", [second.value, expect.any(String)]],
+		]);
+		expect(files[0].id).not.toBe(files[1].id);
+		expect(await text(conversation, files[0].currentVersionId ?? "")).toBe("left edited");
+		expect(await text(conversation, files[1].currentVersionId ?? "")).toBe("right edited");
+		for (const [leafId, file] of [
+			["left", files[0]],
+			["right", files[1]],
+		] as const) {
+			const branch = await only(conversation, leafId);
+			expect(branch.id).toBe(file.id);
+			expect(branch.versions.map((v) => v.id)).toEqual(file.versions.map((v) => v.id));
+		}
+	});
+
+	it("keeps a paste's id when an earlier one is deleted", async () => {
+		const { conversation } = await chat();
+		const first = await paste(conversation, "one");
+		const second = await paste(conversation, "two");
+		await append(conversation, message("u1", [], [first]), message("u2", ["u1"], [second]));
+		const [, before] = await listConversationFiles(conversation);
+		expect(before.name).toBe("pasted-2.txt");
+		await collections.conversations.updateOne(
+			{ _id: conversation._id },
+			{ $pull: { messages: { id: "u1" } } }
+		);
+		const after = await only(conversation);
+		expect(after.name).toBe("pasted-1.txt");
+		expect(after.id).toBe(before.id);
+		expect(after.versions[0].id).toBe(before.versions[0].id);
+	});
+
+	it("names a paste as the branch asked about mounts it", async () => {
+		const { conversation } = await chat();
+		const shared = await paste(conversation, "shared");
+		await append(
+			conversation,
+			message("u1", [], []),
+			message("short", ["u1"], [shared]),
+			message("longer", ["u1"], [await paste(conversation, "other")]),
+			message("again", ["u1", "longer"], [shared])
+		);
+		const [file] = await listConversationFiles(conversation);
+		expect(file.name).toBe("pasted-1.txt");
+		const there = await findConversationFile(conversation, file.id, { leafId: "again" });
+		expect(there?.name).toBe("pasted-2.txt");
+	});
+
+	it("gives a result with no message recorded to every paste of its name", async () => {
+		const { conversation } = await branched();
+		await write(conversation, "pasted-1.txt", "from a run");
+		const files = await listConversationFiles(conversation);
+		expect(files.map((f) => f.versions.length)).toEqual([3, 3]);
+		expect((await only(conversation, "left")).versions).toHaveLength(3);
+	});
+});
+
+describe("a branch's current version", () => {
+	it("is what the lookups and the lock state answer for a leaf", async () => {
+		const { conversation } = await chat([
+			message("left", [], [], { from: "assistant" }),
+			message("right", [], [], { from: "assistant" }),
+		]);
+		await write(conversation, "a.docx", "left", { messageId: "left" });
+		await write(conversation, "a.docx", "right", { messageId: "right" });
+		const whole = await only(conversation);
+		const [left, right] = whole.versions;
+		const at = { leafId: "left" };
+		expect((await findConversationFile(conversation, whole.id, at))?.currentVersionId).toBe(
+			left.id
+		);
+		expect((await findFileVersion(conversation, left.id, at))?.version.current).toBe(true);
+		expect((await findFileVersion(conversation, left.id))?.version.current).toBe(false);
+		expect(await findFileVersion(conversation, right.id, at)).toBeNull();
+		await write(conversation, "b.docx", "only right", { messageId: "right" });
+		const [, other] = await listConversationFiles(conversation);
+		expect(await lockStateFor(conversation, other.id)).not.toBeNull();
+		expect(await lockStateFor(conversation, other.id, at)).toBeNull();
+	});
+});
+
+describe("contentKey and size", () => {
+	it("takes the size from the stored entry that is served", async () => {
+		const { conversation } = await chat();
+		const plain = await attach(conversation, "a.txt", "text");
+		const marked = await attach(conversation, "a.txt", "\uFEFFtext");
+		// Hashed after decoding: one key for two different sets of bytes.
+		expect(marked.value).toBe(plain.value);
+		await append(conversation, message("u1", [], [marked]));
+		const [version] = (await only(conversation)).versions;
+		expect(version.size).toBe(Buffer.byteLength((await text(conversation, version.id)) ?? ""));
+	});
+});
+
+describe("byte ranges", () => {
+	async function read(
+		conversation: Pick<Conversation, "_id">,
+		versionId: string,
+		range: { start: number; end?: number }
+	) {
+		const opened = await openVersionBytes(conversation, versionId, { range });
+		if (opened?.status !== "ok") return opened?.status;
+		const chunks: Buffer[] = [];
+		for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk));
+		return { size: opened.size, range: opened.range, bytes: Buffer.concat(chunks).toString() };
+	}
+
+	it("opens a slice of an attachment, a stored result and an inline one", async () => {
+		const inline: MessageFile = {
+			type: "base64",
+			name: "old.txt",
+			mime: "text/plain",
+			value: Buffer.from("0123456789").toString("base64"),
+		};
+		const { conversation } = await chat();
+		const file = await attach(conversation, "a.txt", "0123456789");
+		await append(conversation, message("u1", [], [file, inline]));
+		await write(conversation, "out.txt", "0123456789");
+		const versions = (await listConversationFiles(conversation)).map((f) => f.versions[0]);
+		expect(versions).toHaveLength(3);
+		for (const { id } of versions) {
+			expect(await read(conversation, id, { start: 2, end: 5 })).toEqual({
+				size: 10,
+				range: { start: 2, end: 5 },
+				bytes: "2345",
+			});
+			expect(await read(conversation, id, { start: 7 })).toMatchObject({ bytes: "789" });
+			expect(await read(conversation, id, { start: 8, end: 100 })).toMatchObject({
+				range: { start: 8, end: 9 },
+				bytes: "89",
+			});
+			expect(await read(conversation, id, { start: 10 })).toBe("bad_range");
+			expect(await read(conversation, id, { start: 3, end: 2 })).toBe("bad_range");
+			expect(await read(conversation, id, { start: -1 })).toBe("bad_range");
+		}
 	});
 });

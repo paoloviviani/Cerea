@@ -5,6 +5,7 @@ import {
 	isFileId,
 	isVersionId,
 	outputVersionId,
+	pastedFileId,
 } from "./fileIds";
 
 const CID = "507f1f77bcf86cd799439011";
@@ -58,5 +59,22 @@ describe("file and version ids", () => {
 			conversationFileId(CID, name)
 		);
 		expect(new Set(ids).size).toBe(ids.length);
+	});
+});
+
+describe("pastedFileId", () => {
+	it("is a file id that no name has, fixed by the chat, the message and the content", () => {
+		const id = pastedFileId("c", "m", "k");
+		expect(isFileId(id)).toBe(true);
+		expect(pastedFileId("c", "m", "k")).toBe(id);
+		expect(
+			new Set([
+				id,
+				pastedFileId("d", "m", "k"),
+				pastedFileId("c", "n", "k"),
+				pastedFileId("c", "m", "l"),
+				conversationFileId("c", "pasted-1.txt"),
+			]).size
+		).toBe(5);
 	});
 });
