@@ -27,8 +27,14 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 	// The project's memory base holds the whole-thread transcript, now stale:
 	// drop it so a later search cannot return the deleted text. The next turn
 	// re-indexes the remainder (or clears it, when nothing worth retrieving
-	// is left).
-	if ("projectId" in conversation && conversation.projectId) {
+	// is left). A branch with no text was never in it, and leaves it alone.
+	const hadText = conversation.messages.some(
+		(m) =>
+			(m.id === messageId || m.ancestors?.includes(messageId)) &&
+			(m.from === "user" || m.from === "assistant") &&
+			m.content.trim()
+	);
+	if (hadText && "projectId" in conversation && conversation.projectId) {
 		const { deleteDerived } = await import("#lib/server/knowledge/deleteDerived.ts");
 		await deleteDerived({ conversationId: new ObjectId(conversation._id) });
 	}

@@ -13,6 +13,8 @@ const script = vi.hoisted(() => ({
 const store = vi.hoisted(() => ({
 	/** Transcripts in the order their writes landed: the last one is what the project keeps. */
 	written: [] as string[],
+	/** The base each of them went to. */
+	into: [] as string[],
 	/** Runs before the next write lands. */
 	before: undefined as undefined | (() => Promise<void>),
 }));
@@ -41,11 +43,12 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 }));
 vi.mock("#lib/server/knowledge/service.ts", async (orig) => ({
 	...(await orig<object>()),
-	addText: async (_store: string, _caller: unknown, _token: string, body: { text: string }) => {
+	addText: async (base: string, _caller: unknown, _token: string, body: { text: string }) => {
 		const hook = store.before;
 		store.before = undefined;
 		await hook?.();
 		store.written.push(body.text);
+		store.into.push(base);
 		return {};
 	},
 }));
@@ -62,6 +65,7 @@ beforeAll(async () => {
 afterEach(async () => {
 	script.turns.clear();
 	store.written.length = 0;
+	store.into.length = 0;
 	store.before = undefined;
 	await cleanupTestData();
 	await Promise.all([
@@ -156,7 +160,23 @@ async function setup() {
 		const reader = response.body?.getReader();
 		while (reader && !(await reader.read()).done);
 	};
-	return { _id, send };
+	/** Another project of the same owner, with its own space. */
+	const otherProject = async () => {
+		const id = new ObjectId();
+		const space = new ObjectId();
+		await collections.vectorStores.insertOne({ _id: space, ownerId: user.user._id } as never);
+		await collections.projects.insertOne({
+			_id: id,
+			userId: user.user._id,
+			name: "Q",
+			knowledgeBaseIds: [],
+			indexPastChats: true,
+			memoryBaseId: space.toString(),
+			shares: [],
+		} as never);
+		return { id, base: space.toString() };
+	};
+	return { _id, send, otherProject };
 }
 
 const kept = () => store.written.at(-1) ?? "";
@@ -210,4 +230,67 @@ describe("project memory at the end of a turn", () => {
 			expect(kept()).toContain("answer on the right");
 		});
 	});
+
+	it("writes into the project the chat is in when the reply ends", async () => {
+		const { _id, send, otherProject } = await setup();
+		const q = await otherProject();
+		const g = turn("next", "the answer", true);
+		const sent = send("next");
+		await g.reached;
+		await collections.conversations.updateOne({ _id }, { $set: { projectId: q.id } });
+		g.open();
+		await sent;
+		await vi.waitFor(() => expect(kept()).toContain("the answer"));
+		expect(new Set(store.into)).toEqual(new Set([q.base]));
+	});
+
+	/** The answer a running turn is writing, filled in as the generation writer would. */
+	const streamInto = async (_id: ObjectId, content: string) => {
+		const run = await collections.generations.findOne({ conversationId: _id, status: "running" });
+		await collections.conversations.updateOne(
+			{ _id, "messages.id": run?.messageId },
+			{ $set: { "messages.$.content": content } }
+		);
+	};
+
+	it("leaves out an answer that is still streaming, and indexes it when it ends", async () => {
+		const { _id, send } = await setup();
+		const right = turn("right", "answer on the right", true);
+		const sentRight = send("right");
+		await right.reached;
+		await streamInto(_id, "half an answer");
+		turn("left", "answer on the left");
+		// The reply grows while the other turn's transcript is written: no reason to write again.
+		store.before = () =>
+			collections.conversations
+				.updateOne(
+					{ _id, "messages.content": "half an answer" },
+					{ $set: { "messages.$.content": "half an answer, and more" } }
+				)
+				.then(() => {});
+		await send("left");
+		await vi.waitFor(() => expect(kept()).toContain("answer on the left"));
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(store.written).toHaveLength(1);
+		expect(kept()).not.toContain("half an answer");
+		right.open();
+		await sentRight;
+		await vi.waitFor(() => expect(kept()).toContain("answer on the right"));
+	});
+
+	it.each(["error", "interrupted"] as const)(
+		"keeps the text of a reply whose run ended as %s",
+		async (status) => {
+			const { _id, send } = await setup();
+			await collections.generations.insertOne({
+				generationId: "old",
+				conversationId: _id,
+				messageId: A,
+				status,
+			} as never);
+			turn("next", "the answer");
+			await send("next");
+			await vi.waitFor(() => expect(kept()).toContain("quarterly budget"));
+		}
+	);
 });

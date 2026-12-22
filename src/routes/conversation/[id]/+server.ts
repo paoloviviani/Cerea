@@ -1090,9 +1090,15 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// would be latency spent on something nobody is waiting for.
 			// `indexConversation` swallows and logs its own failures, so there
 			// is nothing here to catch beyond a rejected promise.
-			if (conv.projectId && !hasError && !saveFailed) {
+			if (!hasError && !saveFailed) {
 				void (async () => {
-					const project = await collections.projects.findOne({ _id: conv.projectId });
+					// Read now: the chat may have been moved while the reply ran.
+					const row = await collections.conversations.findOne(
+						{ _id: convId },
+						{ projection: { projectId: 1 } }
+					);
+					if (!row?.projectId) return;
+					const project = await collections.projects.findOne({ _id: row.projectId });
 					if (!project) return;
 					await indexConversation({
 						project,

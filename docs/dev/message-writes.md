@@ -27,8 +27,11 @@ The writers of a turn are in `src/lib/server/conversation/messageStore.ts`.
    and `generationId` are not the save's to write. A deleted message or conversation matches
    nothing, so nothing is recreated.
 4. **Project memory** (`indexConversation`) reads the messages from the database, not from the
-   turn. It reads them again after writing: a delete or another branch's answer in between means
-   writing again (at most three times), and text that was deleted is removed from the memory.
+   turn, together with the chat's `projectId`: at the end of a turn it is the current one that
+   counts. An answer whose run is still going is left out; that run's own end indexes it. After
+   writing it reads again: a delete or another branch's answer in between means writing again
+   (at most three times), and after a delete what is left is always written again. A chat that
+   moved or went meanwhile has its transcript removed from that project only.
 5. **The title** is written only where it is generated (`saveGeneratedTitle`, which never
    replaces one the user typed), not by the saves.
 

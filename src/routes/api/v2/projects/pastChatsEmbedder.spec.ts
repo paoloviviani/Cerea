@@ -128,6 +128,7 @@ describe("past-chats embedder on create", () => {
 		await collections.conversations.insertOne({
 			_id: conversationId,
 			userId: who.user.user._id,
+			projectId: project._id,
 			title: "t",
 			messages: [
 				{ from: "user", content: "What is the plan for the quarterly budget review?" },

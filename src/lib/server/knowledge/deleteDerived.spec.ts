@@ -1131,5 +1131,170 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			expect(text).not.toContain("zebra");
 			expect((await docFor(baseId, conv))?.status).toBe("ready");
 		});
+
+		const line = (id: string, from: string, content: string, ancestors: string[] = []) => ({
+			id,
+			from,
+			content,
+			ancestors,
+			children: [],
+		});
+		const budget = () => [
+			line("m1", "user", "What is the plan for the quarterly budget review?"),
+			line("m2", "assistant", "It is to review the quarterly budget in March.", ["m1"]),
+		];
+		async function chatIn(
+			project: { _id: ObjectId },
+			ownerId: ObjectId,
+			messages: ReturnType<typeof line>[] = budget()
+		) {
+			const _id = new ObjectId();
+			const now = new Date();
+			await collections.conversations.insertOne({
+				_id,
+				userId: ownerId,
+				projectId: project._id,
+				rootMessageId: "m1",
+				title: "Secret title",
+				model: "m",
+				messages,
+				createdAt: now,
+				updatedAt: now,
+			} as never);
+			return _id;
+		}
+		/** Index into the project as it is stored now; a first one is made a space. */
+		async function index(id: ObjectId, projectId: ObjectId, locals: App.Locals) {
+			const { indexConversation } = await import("#lib/server/projects.ts");
+			await indexConversation({
+				project: need(await collections.projects.findOne({ _id: projectId })),
+				conversation: { _id: id, title: "Secret title" } as never,
+				token: "t",
+				locals,
+			});
+		}
+		const spaceOf = async (projectId: ObjectId) =>
+			new ObjectId(need(await collections.projects.findOne({ _id: projectId })).memoryBaseId);
+		/** Runs `hook` between a transcript being read and its chunks landing. */
+		const midIndex = (hook: () => Promise<unknown>) =>
+			embedMock.mockImplementationOnce(async (_t: string, _m: string, texts: string[]) => {
+				await hook();
+				return texts.map(vectorFor);
+			});
+		const ready = async (projectId: ObjectId, id: ObjectId) => {
+			const doc = need(await docFor(await spaceOf(projectId), id));
+			expect(doc.status).toBe("ready");
+			return doc.text;
+		};
+
+		it("a chat taken out of its project while being indexed leaves nothing there", async () => {
+			const { detachConversation } = await import("#lib/server/conversationProject.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Out");
+			const id = await chatIn(project, ownerId);
+			midIndex(() => detachConversation(id));
+			await index(id, project._id, locals);
+			expect(await docFor(await spaceOf(project._id), id)).toBeNull();
+		});
+
+		it("a chat moved to another project keeps only that project's transcript", async () => {
+			const { detachConversation } = await import("#lib/server/conversationProject.ts");
+			const p = await projectWithOwner("P");
+			const q = await projectWithOwner("Q");
+			await collections.projects.updateOne({ _id: q.project._id }, { $set: { userId: p.ownerId } });
+			const id = await chatIn(p.project, p.ownerId);
+			const move = async () => {
+				await detachConversation(id);
+				await collections.conversations.updateOne(
+					{ _id: id },
+					{ $set: { projectId: q.project._id } }
+				);
+				await index(id, q.project._id, p.locals);
+			};
+			midIndex(move);
+			await index(id, p.project._id, p.locals);
+			expect(await docFor(await spaceOf(p.project._id), id)).toBeNull();
+			expect(await ready(q.project._id, id)).toContain("quarterly budget");
+
+			// And a turn end that still holds the old project.
+			await index(id, p.project._id, p.locals);
+			expect(await docFor(await spaceOf(p.project._id), id)).toBeNull();
+			expect(await ready(q.project._id, id)).toContain("quarterly budget");
+		});
+
+		it("a project deleted while a chat is indexed gets no row for it", async () => {
+			const { DELETE } = await import("../../../routes/api/v2/projects/[id]/+server");
+			const { project, ownerId, locals } = await projectWithOwner("Doomed");
+			const id = await chatIn(project, ownerId);
+			await index(id, project._id, locals);
+			const space = await spaceOf(project._id);
+			await collections.conversations.updateOne({ _id: id }, {
+				$push: { messages: line("m3", "user", "And the next one?", ["m1", "m2"]) },
+			} as never);
+			const stale = need(await collections.projects.findOne({ _id: project._id }));
+			midIndex(() =>
+				Promise.resolve(
+					DELETE({
+						locals,
+						params: { id: project._id.toString() },
+						url: new URL("http://localhost/x?keepChats=1"),
+					} as never)
+				)
+			);
+			const { indexConversation } = await import("#lib/server/projects.ts");
+			await indexConversation({
+				project: stale,
+				conversation: { _id: id, title: "Secret title" } as never,
+				token: "t",
+				locals,
+			});
+			expect(await collections.knowledgeDocuments.countDocuments({ storeId: space })).toBe(0);
+			// Nor is a space made for a project that is gone.
+			const stores = await collections.vectorStores.countDocuments({});
+			await indexConversation({
+				project: { ...stale, memoryBaseId: undefined },
+				conversation: { _id: id } as never,
+				token: "t",
+				locals,
+			});
+			expect(await collections.vectorStores.countDocuments({})).toBe(stores);
+		});
+
+		it("deleting a message with no text keeps the memory", async () => {
+			const { DELETE } =
+				await import("../../../routes/api/v2/conversations/[id]/message/[messageId]/+server");
+			const { deleteMessageSubtree } = await import("#lib/server/conversation/messageStore.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Empty");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "assistant", "", ["m1"]),
+				line("m4", "user", "", ["m1"]),
+			]);
+			// While it is being indexed, and afterwards through the route.
+			midIndex(() => deleteMessageSubtree(id, "m4"));
+			await index(id, project._id, locals);
+			expect(await ready(project._id, id)).toContain("quarterly budget");
+			await DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never);
+			expect(await ready(project._id, id)).toContain("quarterly budget");
+		});
+
+		it("writes what is left after a delete, also when the attempts are used up", async () => {
+			const { deleteMessageSubtree } = await import("#lib/server/conversation/messageStore.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Busy");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "user", "And the zebra password is stripes.", ["m1", "m2"]),
+			]);
+			const grow = (n: number) => () =>
+				collections.conversations.updateOne({ _id: id }, {
+					$push: { messages: line(`n${n}`, "user", `Another question ${n}?`, ["m1"]) },
+				} as never);
+			midIndex(grow(1));
+			midIndex(grow(2));
+			midIndex(() => deleteMessageSubtree(id, "m3"));
+			await index(id, project._id, locals);
+			const text = await ready(project._id, id);
+			expect(text).toContain("Another question 2");
+			expect(text).not.toContain("zebra");
+		});
 	});
 });
