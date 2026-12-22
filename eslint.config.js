@@ -28,8 +28,9 @@ export default tseslint.config(
 			"static/pdfjs",
 			// The desktop app is linted by its own `npm run lint` (prettier and tsc), like the browser runtime.
 			"desktop",
-			// The browser extension spike (ADR 0149) has its own package.json and is not part of the app.
-			"extension",
+			// What the browser extension's tests install.
+			"extension/test/.pwmcp",
+			"extension/test/results",
 		],
 	},
 	js.configs.recommended,
@@ -48,6 +49,11 @@ export default tseslint.config(
 			globals: { ...globals.browser, ...globals.node, ...globals.es2020 },
 			parserOptions: { extraFileExtensions: [".svelte"] },
 		},
+	},
+	{
+		// The browser extension (ADR 0149): its service worker and panel have the `chrome` global.
+		files: ["extension/**"],
+		languageOptions: { globals: { ...globals.webextensions } },
 	},
 	{
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
