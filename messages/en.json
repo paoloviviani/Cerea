@@ -1292,7 +1292,7 @@
 	"chat.approval.relay.word.plan": "Plan",
 	"chat.background.heading": "Background work",
 	"chat.background.tag_task": "TASK",
-	"chat.background.tag_schedule": "SCHEDULE",
+	"chat.background.tag_schedule": "TIMED",
 	"chat.background.state_working": "Working",
 	"chat.background.state_needs_you": "Needs you",
 	"chat.background.state_done": "Done",
