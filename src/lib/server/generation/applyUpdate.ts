@@ -148,14 +148,14 @@ export function finalAnswerContent({
 		const normExisting = norm(existing);
 		const normFinal = norm(finalText ?? "");
 		const final = finalText ?? "";
-		const trimmedExistingSuffix = normExisting.replace(/\s+$/, "");
+		const trimmedExistingSuffix = normExisting.trimEnd();
 		const trimmedFinalPrefix = normFinal.replace(/^\s+/, "");
 		// Right-trimmed final for the trailing-junk case: a provider
 		// final that is the streamed text plus a trailing newline (or
 		// CRLF) must still count as streamed, or it falls through to
 		// the paragraph-break join and the answer is stored twice,
 		// permanently.
-		const trimmedFinalSuffix = normFinal.replace(/\s+$/, "");
+		const trimmedFinalSuffix = normFinal.trimEnd();
 		// The step break this function inserts after a tool lands right after
 		// a closing think tag for a reasoning model — inside the final text, not at its
 		// edges — so compare whitespace-free too, or the answer is stored twice.

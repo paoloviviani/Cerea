@@ -3,17 +3,19 @@
  * The result is the same however the text is cut, and the same as the web interface makes of the
  * whole text: think blocks first (`thinkTags.ts`), then artifact blocks in what is left
  * (`splitArtifactSegments`). Only what a later piece could still change is held back.
+ *
+ * The work is linear in the text, whatever it holds and however it is cut: a character is read
+ * once, and what is held back is never scanned again. Do not match a pattern against text that
+ * grows.
  */
 import {
 	buildOperation,
-	CLOSE_TAG_REGEX,
-	OPEN_TAG_REGEX,
 	parseAttributes,
-	splitArtifactSegments,
+	parseUpdatePairs,
 	type ArtifactKind,
 	type ArtifactUpdatePair,
 } from "#lib/utils/artifacts.ts";
-import { thinkClosePattern, thinkOpenPattern } from "#lib/utils/thinkTags.ts";
+import { THINK_CLOSE, THINK_OPEN, thinkClosePattern } from "#lib/utils/thinkTags.ts";
 
 export interface ReplyArtifact {
 	identifier: string;
@@ -36,24 +38,112 @@ export interface ReplyPart {
 	artifact?: ReplyArtifact;
 }
 
-/** A trailing piece that may turn into a tag with the next characters. */
-const TEXT_HOLD = /<+(?:a(?:r(?:t(?:i(?:f(?:a(?:c(?:t)?)?)?)?)?)?)?|t(?:h(?:i(?:n(?:k)?)?)?)?)?$/i;
-const THINK_HOLD = /<(?:\/(?:t(?:h(?:i(?:n(?:k)?)?)?)?)?)?$/i;
-/** A partial closing or think tag, and the line break a closing tag would take with it. */
-const ARTIFACT_HOLD =
-	/(?:\r?\n[ \t]*|\r)?(?:<+(?:\/(?:a(?:r(?:t(?:i(?:f(?:a(?:c(?:t)?)?)?)?)?)?)?)?|t(?:h(?:i(?:n(?:k)?)?)?)?)?)?$/i;
+/** The letters after the `<` of each tag. */
+const ARTIFACT = "artifact";
+const THINK = THINK_OPEN.slice(1, -1);
+const CLOSE = "/" + ARTIFACT;
 
-const PARTIAL_OPEN_TAG = /<+artifact\b[^>]*$/i;
+/**
+ * A run of `<` and the letters after it, while they may still be a tag. `run` has brackets only,
+ * `attrs` is an opening artifact tag waiting for its `>`.
+ */
+interface Candidate {
+	kind: "run" | "artifact" | "think" | "attrs" | "close";
+	brackets: number;
+	word: string;
+	/** In an artifact: the line break (and blanks) before it, which a closing tag takes with it. */
+	before: string;
+}
+
+const candidate = (before = ""): Candidate => ({ kind: "run", brackets: 1, word: "", before });
+
+const written = (tag: Candidate) => "<".repeat(tag.brackets) + tag.word;
+
+/**
+ * What the web interface hides of a tag cut off where a piece of text ends: the start of an
+ * artifact tag, or of its closing tag, but not of a think tag.
+ */
+const hidden = (tag: Candidate) => tag.kind !== "think";
+
+/**
+ * An artifact's content as it arrives: the leading line break is dropped, and a doubled bracket
+ * on the first tag is collapsed, as `buildOperation` does. Both are settled by the first
+ * character after the leading blanks and brackets.
+ */
+class ContentStart {
+	/** Whether anything at all has arrived. */
+	begun = false;
+	private phase: "break" | "lead" | "done" = "break";
+	private carriage = false;
+	private brackets = 0;
+
+	/** What of `piece` can be shown now. */
+	push(piece: string): string {
+		if (!piece) return "";
+		this.begun = true;
+		if (this.phase === "done") return piece;
+		let rest = piece;
+		let out = "";
+		if (this.phase === "break") {
+			if (this.carriage) {
+				if (rest.startsWith("\n")) rest = rest.slice(1);
+				else out = "\r";
+			} else if (rest === "\r") {
+				this.carriage = true;
+				return "";
+			} else {
+				rest = rest.replace(/^\r?\n/, "");
+			}
+			this.carriage = false;
+			this.phase = "lead";
+		}
+		for (let i = 0; i < rest.length; i++) {
+			const char = rest[i];
+			if (char === "<") {
+				this.brackets++;
+			} else if (this.brackets === 0 && /\s/.test(char)) {
+				out += char;
+			} else {
+				const collapse = this.brackets >= 2 && /[!/a-zA-Z]/.test(char);
+				out += (collapse ? "<" : "<".repeat(this.brackets)) + rest.slice(i);
+				this.brackets = 0;
+				this.phase = "done";
+				break;
+			}
+		}
+		return out;
+	}
+
+	/** No more content: what was still waiting. */
+	end(): string {
+		const out = (this.carriage ? "\r" : "") + "<".repeat(this.brackets);
+		this.carriage = false;
+		this.brackets = 0;
+		this.phase = "done";
+		return out;
+	}
+}
 
 type State = "text" | "think" | "artifact";
 
 export class ReplyParser {
 	readonly parts: ReplyPart[] = [];
 	private state: State = "text";
-	private buffer = "";
-	/** The open artifact block: its attributes and the text already known to be inside it. */
-	private attrs: Record<string, string> = {};
-	private inner = "";
+	/** The tag that may be arriving. */
+	private tag: Candidate | undefined;
+	/** The one before it, when a `<` cut it short: a think tag right after hides it. */
+	private previous: Candidate | undefined;
+	/** An opening tag's attributes, and the last characters of them. */
+	private attrs: string[] = [];
+	private attrsTail = "";
+	/** In a think block: the start of its closing tag. */
+	private thinkHold = "";
+	/** In an artifact: the line break that may belong to the closing tag, and whether it has one. */
+	private lineBreak = "";
+	private newline = false;
+	/** The open block: a create's content so far, or an update's whole text. */
+	private content = new ContentStart();
+	private inner: string[] = [];
 	private current: ReplyPart | undefined;
 	/** Blank text waiting for something visible: a blank run alone makes no part. */
 	private blank = "";
@@ -64,9 +154,11 @@ export class ReplyParser {
 	push(text: string): void {
 		if (!text) return;
 		this.endAside();
-		this.buffer += text;
-		while (this.step()) {
-			// Each step consumes up to the next tag.
+		let at = 0;
+		while (at < text.length) {
+			if (this.state === "think") at = this.readThink(text, at);
+			else if (this.state === "artifact") at = this.readArtifact(text, at);
+			else at = this.readText(text, at);
 		}
 	}
 
@@ -90,71 +182,175 @@ export class ReplyParser {
 	/** No more text. `cut`: the reply was stopped or failed, so its open part is not complete. */
 	finish(cut = false): void {
 		this.endAside(!cut);
-		if (this.state === "artifact") {
-			this.endArtifact(this.inner + this.buffer, false);
-		} else if (this.state === "think") {
-			this.append("reasoning", this.buffer);
+		if (this.state === "think") {
+			this.append("reasoning", this.thinkHold);
 			this.endCurrent(false);
 		} else {
-			this.append("text", visibleText(this.buffer));
-			this.endCurrent(!cut);
+			// What is shown of a tag cut off here.
+			const emit = (piece: string) =>
+				this.state === "artifact" ? this.addContent(piece) : this.append("text", piece);
+			const { tag, previous } = this;
+			if (previous) emit(previous.before + written(previous));
+			if (tag) emit(tag.before + (tag.kind === "attrs" || hidden(tag) ? "" : written(tag)));
+			if (this.state === "artifact") {
+				emit(this.lineBreak);
+				this.endArtifact(false);
+			} else {
+				this.endCurrent(!cut);
+			}
 		}
-		this.buffer = "";
+		this.tag = this.previous = undefined;
+		this.thinkHold = this.lineBreak = "";
 		this.state = "text";
 	}
 
-	private step(): boolean {
-		if (this.state === "think") return this.stepThink();
-		if (this.state === "artifact") return this.stepArtifact();
-		return this.stepText();
+	/** Reads from `at` in the answer's text; returns where to go on. */
+	private readText(text: string, at: number): number {
+		const tag = this.tag;
+		if (!tag) {
+			const next = text.indexOf("<", at);
+			this.append("text", text.slice(at, next === -1 ? text.length : next));
+			if (next === -1) return text.length;
+			this.tag = candidate();
+			return next + 1;
+		}
+		if (tag.kind === "attrs") return this.readAttributes(text, at);
+		const char = text[at];
+		const lower = char.toLowerCase();
+		if (tag.kind === "run") {
+			if (char === "<") tag.brackets++;
+			else if (lower === ARTIFACT[0]) Object.assign(tag, { kind: "artifact", word: char });
+			else if (lower === THINK[0]) Object.assign(tag, { kind: "think", word: char });
+			else return this.notATag(at);
+			return at + 1;
+		}
+		if (tag.kind === "artifact" && tag.word.length === ARTIFACT.length) {
+			// As `\b` has it: a longer word is not the tag.
+			if (/\w/.test(char)) return this.notATag(at);
+			// Whatever cut the previous one short, this is not a think tag: it is shown.
+			this.showPrevious();
+			if (char === ">") {
+				this.openArtifact("");
+				return at + 1;
+			}
+			tag.kind = "attrs";
+			this.attrs = [];
+			this.attrsTail = "";
+			return at;
+		}
+		const word = tag.kind === "think" ? THINK : ARTIFACT;
+		if (lower === word[tag.word.length]) {
+			tag.word += char;
+		} else if (tag.kind === "think" && tag.word.length === THINK.length && char === ">") {
+			this.thinkOpens();
+		} else if (char === "<") {
+			this.cutShort();
+		} else {
+			return this.notATag(at);
+		}
+		return at + 1;
 	}
 
-	private stepText(): boolean {
-		const think = thinkOpenPattern("i").exec(this.buffer);
-		const visible = think ? this.buffer.slice(0, think.index) : this.buffer;
-		const open = OPEN_TAG_REGEX.exec(visible);
-		if (open) {
-			this.append("text", visible.slice(0, open.index));
-			this.endCurrent(true);
-			this.startArtifact(parseAttributes(open[1]));
-			this.buffer = this.buffer.slice(open.index + open[0].length);
-			return true;
-		}
-		if (think) {
-			this.append("text", visibleText(visible));
-			this.endCurrent(true);
-			this.state = "think";
-			this.buffer = this.buffer.slice(think.index + think[0].length);
-			return true;
-		}
-		const partial = this.buffer.search(PARTIAL_OPEN_TAG);
-		const tail = TEXT_HOLD.exec(this.buffer)?.index ?? this.buffer.length;
-		const hold = partial === -1 ? tail : Math.min(partial, tail);
-		this.append("text", this.buffer.slice(0, hold));
-		this.buffer = this.buffer.slice(hold);
-		return false;
+	private readAttributes(text: string, at: number): number {
+		const end = text.indexOf(">", at);
+		const piece = text.slice(at, end === -1 ? text.length : end);
+		this.attrs.push(piece);
+		this.attrsTail = (this.attrsTail + piece.slice(-THINK_OPEN.length)).slice(
+			1 - THINK_OPEN.length
+		);
+		if (end === -1) return text.length;
+		// The think split comes first: a think tag here hides the whole opening tag.
+		if (this.attrsTail.toLowerCase() === THINK_OPEN.slice(0, -1)) this.startThink();
+		else this.openArtifact(this.attrs.join(""));
+		this.attrs = [];
+		return end + 1;
 	}
 
-	private stepThink(): boolean {
-		const close = thinkClosePattern("i").exec(this.buffer);
+	/** The candidate was text after all. It is read again from `at`. */
+	private notATag(at: number): number {
+		this.showPrevious();
+		const tag = this.tag as Candidate;
+		this.tag = undefined;
+		this.emit(tag.before + written(tag));
+		return at;
+	}
+
+	/** A `<` after letters: a new candidate, the old one kept until the new one is settled. */
+	private cutShort(): void {
+		this.showPrevious();
+		this.previous = this.tag;
+		this.tag = candidate();
+	}
+
+	private showPrevious(): void {
+		const { previous } = this;
+		this.previous = undefined;
+		if (previous) this.emit(previous.before + written(previous));
+	}
+
+	private emit(text: string): void {
+		if (this.state === "artifact") this.addContent(text);
+		else this.append("text", text);
+	}
+
+	/**
+	 * A think tag ends the piece of text before it, where a cut off artifact tag is hidden: the
+	 * brackets right before the tag, or else the candidate they cut short.
+	 */
+	private thinkOpens(): void {
+		const tag = this.tag as Candidate;
+		const { previous } = this;
+		if (tag.brackets === 1 && previous && hidden(previous)) {
+			this.previous = undefined;
+			this.emit(previous.before);
+		} else {
+			this.showPrevious();
+		}
+		this.emit(tag.before);
+		if (this.state === "artifact") {
+			this.emit(this.lineBreak);
+			this.endArtifact(false);
+		}
+		this.startThink();
+	}
+
+	private startThink(): void {
+		this.tag = undefined;
+		this.endCurrent(true);
+		this.state = "think";
+	}
+
+	private readThink(text: string, at: number): number {
+		const piece = this.thinkHold + text.slice(at);
+		const close = thinkClosePattern("i").exec(piece);
 		if (close) {
-			this.append("reasoning", this.buffer.slice(0, close.index));
+			this.append("reasoning", piece.slice(0, close.index));
 			this.endCurrent(true);
 			this.state = "text";
-			this.buffer = this.buffer.slice(close.index + close[0].length);
-			return true;
+			const after = close.index + close[0].length - this.thinkHold.length;
+			this.thinkHold = "";
+			return at + after;
 		}
-		const hold = THINK_HOLD.exec(this.buffer)?.index ?? this.buffer.length;
-		this.append("reasoning", this.buffer.slice(0, hold));
-		this.buffer = this.buffer.slice(hold);
-		return false;
+		const open = piece.lastIndexOf("<");
+		const partial =
+			open !== -1 &&
+			piece.length - open < THINK_CLOSE.length &&
+			THINK_CLOSE.startsWith(piece.slice(open).toLowerCase());
+		const hold = partial ? open : piece.length;
+		this.append("reasoning", piece.slice(0, hold));
+		this.thinkHold = piece.slice(hold);
+		return text.length;
 	}
 
-	private startArtifact(attrs: Record<string, string>): void {
+	private openArtifact(raw: string): void {
+		this.endCurrent(true);
+		this.tag = undefined;
 		this.state = "artifact";
-		this.attrs = attrs;
-		this.inner = "";
-		const op = buildOperation(attrs, "", false);
+		this.lineBreak = "";
+		this.newline = false;
+		this.content = new ContentStart();
+		this.inner = [];
+		const op = buildOperation(parseAttributes(raw), "", false);
 		const artifact: ReplyArtifact =
 			op.kind === "update"
 				? {
@@ -173,43 +369,90 @@ export class ReplyParser {
 		this.parts.push(this.current);
 	}
 
-	private stepArtifact(): boolean {
-		const close = CLOSE_TAG_REGEX.exec(this.buffer);
-		// The think split comes first: a think tag before the closing tag cuts the block.
-		const think = thinkOpenPattern("i").exec(this.buffer);
-		if (close && (!think || close.index < think.index)) {
-			this.endArtifact(this.inner + this.buffer.slice(0, close.index), true);
-			this.buffer = this.buffer.slice(close.index + close[0].length);
-			return true;
+	private readArtifact(text: string, at: number): number {
+		const tag = this.tag;
+		const char = text[at];
+		if (!tag) {
+			if (char === "<") {
+				this.tag = candidate(this.lineBreak);
+				this.lineBreak = "";
+				this.newline = false;
+				return at + 1;
+			}
+			if (char === "\r" || char === "\n") {
+				if (char === "\n" && this.lineBreak === "\r") this.lineBreak = "\r\n";
+				else {
+					this.addContent(this.lineBreak);
+					this.lineBreak = char;
+				}
+				this.newline = char === "\n";
+				return at + 1;
+			}
+			// Not asked of the string itself: reading a character of it copies all of it.
+			if ((char === " " || char === "\t") && this.newline) {
+				this.lineBreak += char;
+				return at + 1;
+			}
+			this.addContent(this.lineBreak);
+			this.lineBreak = "";
+			this.newline = false;
+			const plain = /[<\r\n]/g;
+			plain.lastIndex = at + 1;
+			const next = plain.exec(text)?.index ?? text.length;
+			this.addContent(text.slice(at, next));
+			return next;
 		}
-		if (think) {
-			this.endArtifact(this.inner + this.buffer.slice(0, think.index), false);
-			this.state = "think";
-			this.buffer = this.buffer.slice(think.index + think[0].length);
-			return true;
+		const lower = char.toLowerCase();
+		if (tag.kind === "run") {
+			if (char === "<") tag.brackets++;
+			else if (char === "/") Object.assign(tag, { kind: "close", word: char });
+			else if (lower === THINK[0]) Object.assign(tag, { kind: "think", word: char });
+			else return this.notATag(at);
+			return at + 1;
 		}
-		const hold = ARTIFACT_HOLD.exec(this.buffer)?.index ?? this.buffer.length;
-		this.inner += this.buffer.slice(0, hold);
-		this.buffer = this.buffer.slice(hold);
-		const part = this.current;
-		// Blanks and brackets at the start are not settled: the parser may drop some of them.
-		if (part?.artifact?.operation === "create" && !/^\s*<*$/.test(this.inner)) {
-			const op = buildOperation(this.attrs, this.inner, false);
-			if (op.kind === "create") part.text = op.content;
+		const word = tag.kind === "think" ? THINK : CLOSE;
+		if (lower === word[tag.word.length]) {
+			tag.word += char;
+		} else if (char === ">" && tag.word.length === word.length) {
+			if (tag.kind === "think") this.thinkOpens();
+			else this.closeArtifact();
+		} else if (char === "<") {
+			this.cutShort();
+		} else {
+			return this.notATag(at);
 		}
-		return false;
+		return at + 1;
 	}
 
-	private endArtifact(inner: string, closed: boolean): void {
+	private closeArtifact(): void {
+		const tag = this.tag as Candidate;
+		this.tag = undefined;
+		this.showPrevious();
+		// The closing tag takes the last line break with it, unless that is the leading one.
+		if (!tag.before.includes("\n") || !this.content.begun) this.addContent(tag.before);
+		this.endArtifact(true);
+	}
+
+	private addContent(piece: string): void {
+		const part = this.current;
+		if (!piece || !part?.artifact) return;
+		if (part.artifact.operation === "update") this.inner.push(piece);
+		else part.text += this.content.push(piece);
+	}
+
+	private endArtifact(closed: boolean): void {
 		const part = this.current;
 		if (part?.artifact) {
-			const op = buildOperation(this.attrs, inner, closed);
-			if (op.kind === "create") part.text = op.content;
-			else part.artifact = { ...part.artifact, edits: op.pairs };
+			if (part.artifact.operation === "update") {
+				part.artifact = { ...part.artifact, edits: parseUpdatePairs(this.inner.join("")) };
+			} else {
+				part.text += this.content.end();
+			}
 		}
 		this.endCurrent(closed);
 		this.state = "text";
-		this.inner = "";
+		this.lineBreak = "";
+		this.inner = [];
 	}
 
 	private append(kind: "text" | "reasoning", text: string): void {
@@ -218,9 +461,12 @@ export class ReplyParser {
 			this.current.text += text;
 			return;
 		}
-		this.blank += text;
-		if (!this.blank.trim()) return;
-		this.current = { kind, text: this.blank, ended: false, complete: false };
+		// Only the new piece is looked at: what already waits is blank.
+		if (!/\S/.test(text)) {
+			this.blank += text;
+			return;
+		}
+		this.current = { kind, text: this.blank + text, ended: false, complete: false };
 		this.blank = "";
 		this.parts.push(this.current);
 	}
@@ -235,11 +481,4 @@ export class ReplyParser {
 		if (this.aside) Object.assign(this.aside, { ended: true, complete });
 		this.aside = undefined;
 	}
-}
-
-/** What the web interface shows of a piece that ends here: partial tags hidden. */
-function visibleText(text: string): string {
-	return splitArtifactSegments(text)
-		.map((segment) => (segment.type === "text" ? segment.content : ""))
-		.join("");
 }

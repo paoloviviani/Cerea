@@ -95,15 +95,14 @@ export const CLOSE_TAG_REGEX = /<+\/artifact>/i;
 // Accept either closer for each half: models under token pressure routinely swap
 // them (`<old_str>A</new_str>` or `<new_str>B</old_str>`), which a strict
 // `</old_str>`-then-`</new_str>` matcher silently drops. Observed live with both
-// GLM-5.2 and Kimi-K2.6. Capture groups/positions are unchanged, so downstream
-// (applyArtifactUpdate/findMatch) is unaffected; the lazy quantifier still stops
-// at the first closer, so well-formed pairs parse identically.
-const UPDATE_PAIR_REGEX =
-	/<+old_str>([\s\S]*?)<+\/(?:old|new)_str>\s*<+new_str>([\s\S]*?)<+\/(?:new|old)_str>/g;
+// GLM-5.2 and Kimi-K2.6. The lookbehind starts a run of `<` once, so that a long
+// run is read once.
+const UPDATE_TAG_REGEX = /(?<!<)<+(\/?)(old|new)_str>/g;
 
 export function parseAttributes(raw: string): Record<string, string> {
 	const attrs: Record<string, string> = {};
-	const attrRegex = /([\w-]+)\s*=\s*"([^"]*)"/g;
+	// A name starts where a word does: trying every letter of a long word is quadratic.
+	const attrRegex = /(?<![\w-])([\w-]+)\s*=\s*"([^"]*)"/g;
 	let match: RegExpExecArray | null;
 	while ((match = attrRegex.exec(raw)) !== null) {
 		attrs[match[1].toLowerCase()] = match[2];
@@ -133,12 +132,45 @@ function trimPartialCloseTag(content: string): string {
 	return idx === -1 ? content : content.slice(0, idx);
 }
 
-function parseUpdatePairs(inner: string): ArtifactUpdatePair[] {
+/**
+ * The pairs `<old_str>A</old_str><new_str>B</new_str>` of an update block, either closer for each
+ * half. One pass over the tags, not one pattern over the block: a lazy match from every opening
+ * tag to the end takes quadratic time when the closers are missing.
+ */
+export function parseUpdatePairs(inner: string): ArtifactUpdatePair[] {
+	const tags = [...inner.matchAll(UPDATE_TAG_REGEX)].map((match) => ({
+		start: match.index,
+		end: match.index + match[0].length,
+		closes: match[1] === "/",
+		half: match[2],
+	}));
 	const pairs: ArtifactUpdatePair[] = [];
-	UPDATE_PAIR_REGEX.lastIndex = 0;
-	let match: RegExpExecArray | null;
-	while ((match = UPDATE_PAIR_REGEX.exec(inner)) !== null) {
-		pairs.push({ old: match[1], new: match[2] });
+	for (let at = 0; at < tags.length; at++) {
+		const open = tags[at];
+		if (open.closes || open.half !== "old") continue;
+		let middle = at + 1;
+		while (middle < tags.length) {
+			const [close, next] = [tags[middle], tags[middle + 1]];
+			if (
+				close.closes &&
+				next &&
+				!next.closes &&
+				next.half === "new" &&
+				!/\S/.test(inner.slice(close.end, next.start))
+			) {
+				break;
+			}
+			middle++;
+		}
+		let last = middle + 2;
+		while (last < tags.length && !tags[last].closes) last++;
+		// Nothing after a later opening tag can do what nothing after this one did.
+		if (last >= tags.length) break;
+		pairs.push({
+			old: inner.slice(open.end, tags[middle].start),
+			new: inner.slice(tags[middle + 1].end, tags[last].start),
+		});
+		at = last;
 	}
 	return pairs;
 }

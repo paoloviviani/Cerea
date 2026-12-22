@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitArtifactSegments } from "#lib/utils/artifacts.ts";
+import { parseUpdatePairs, splitArtifactSegments } from "#lib/utils/artifacts.ts";
 import { THINK_CLOSE, THINK_OPEN, thinkBlockWholePattern } from "#lib/utils/thinkTags.ts";
 import { ReplyParser } from "./replyParts.ts";
 
@@ -95,6 +95,24 @@ const FRAGMENTS = [
 	"<<svg>",
 	"svg",
 	"<p>body</p>",
+	"<<<a",
+	"<a",
+	"<art",
+	"<th",
+	"<<t",
+	"\r",
+	"\n  ",
+	"  ",
+	"<artifact ",
+	"<artifact>",
+	"-",
+	"</a",
+	"<old_str>",
+	"<<new_str>",
+	"</old_str>",
+	"</new_str>",
+	"`",
+	"```",
 ];
 
 /** A small seeded generator, so a failure can be run again. */
@@ -117,7 +135,7 @@ function cut(text: string, next: (below: number) => number): string[] {
 
 describe("ReplyParser", () => {
 	it("gives what the whole-text parser gives, however the text is cut", () => {
-		for (let seed = 1; seed <= 6000; seed++) {
+		for (let seed = 1; seed <= 40_000; seed++) {
 			const next = random(seed);
 			const text = Array.from(
 				{ length: 1 + next(12) },
@@ -126,6 +144,17 @@ describe("ReplyParser", () => {
 			const expected = wholeText(text);
 			for (const pieces of [[text], [...text.split("")], cut(text, next), cut(text, next)]) {
 				expect(incremental(pieces), JSON.stringify({ seed, text, pieces })).toEqual(expected);
+			}
+		}
+	});
+
+	it("hides a cut off artifact tag right before a think tag, as the whole text does", () => {
+		for (const before of ["<<<a", "<art", "<a<th", "<a<", "<artifact x", "<<<a<<", "x\n</a"]) {
+			for (const open of ['<artifact identifier="x">', ""]) {
+				const text = `${open}See ${before}${THINK_OPEN}hm${THINK_CLOSE}done`;
+				for (const pieces of [[text], text.split("")]) {
+					expect(incremental(pieces), JSON.stringify({ text })).toEqual(wholeText(text));
+				}
 			}
 		}
 	});
@@ -179,6 +208,64 @@ describe("ReplyParser", () => {
 			parser.push(text);
 			parser.finish(true);
 			expect(parser.parts.at(-1)).toMatchObject({ ended: true, complete: false });
+		}
+	});
+});
+
+/** Text made to be expensive for a parser that looks at what it holds more than once. */
+const HOSTILE: Array<[string, (size: number) => string]> = [
+	["a run of brackets", (n) => "<".repeat(n)],
+	["a run of brackets in an artifact", (n) => `<artifact identifier="x">${"<".repeat(n)}`],
+	["brackets and letters", (n) => "<a".repeat(n / 2)],
+	["an opening tag that never ends", (n) => `<artifact ${'a="b" '.repeat(n / 6)}`],
+	["a long attribute name", (n) => `<artifact ${"a".repeat(n)}>x`],
+	["an unclosed quote", (n) => `<artifact title="${"a ".repeat(n / 2)}>x`],
+	["opening tags without their end", (n) => "<artifact ".repeat(n / 10)],
+	["blank space", (n) => " \n".repeat(n / 2)],
+	["a line break and blanks", (n) => `<artifact identifier="x">a\n${" ".repeat(n)}`],
+	["blank lines in an artifact", (n) => `<artifact identifier="x">${"\n".repeat(n)}`],
+	["blank content", (n) => `<artifact identifier="x">${" ".repeat(n)}`],
+	["unclosed pairs", (n) => `<artifact type="update">${"<old_str>".repeat(n / 9)}</artifact>`],
+	[
+		"pairs without their new text",
+		(n) => `<artifact type="update">${"<old_str>a</old_str>".repeat(n / 20)}</artifact>`,
+	],
+	["brackets in an update", (n) => `<artifact type="update">${"<".repeat(n)}</artifact>`],
+	["an unclosed think block", (n) => `${THINK_OPEN}${"</".repeat(n / 2)}`],
+	["backticks", (n) => "`".repeat(n)],
+	["unclosed code fences", (n) => "```\n<".repeat(n / 5)],
+];
+
+describe("ReplyParser on hostile text", () => {
+	it.each(HOSTILE)("is quick on %s, fed a character at a time", (_, text) => {
+		const input = text(200_000);
+		const started = performance.now();
+		const parser = new ReplyParser();
+		for (let i = 0; i < input.length; i++) parser.push(input[i]);
+		parser.finish();
+		// Linear work is well under a second here; quadratic work takes minutes.
+		expect(performance.now() - started).toBeLessThan(3_000);
+	});
+
+	it("reads pairs as one pattern over the block did", () => {
+		const PAIR =
+			/<+old_str>([\s\S]*?)<+\/(?:old|new)_str>\s*<+new_str>([\s\S]*?)<+\/(?:new|old)_str>/g;
+		const pieces = [
+			"<old_str>",
+			"<<new_str>",
+			"</old_str>",
+			"</new_str>",
+			" ",
+			"\n",
+			"a",
+			"<",
+			"/",
+		];
+		for (let seed = 1; seed <= 40_000; seed++) {
+			const next = random(seed);
+			const text = Array.from({ length: 1 + next(14) }, () => pieces[next(pieces.length)]).join("");
+			const expected = [...text.matchAll(PAIR)].map((m) => ({ old: m[1], new: m[2] }));
+			expect(parseUpdatePairs(text), JSON.stringify(text)).toEqual(expected);
 		}
 	});
 });
