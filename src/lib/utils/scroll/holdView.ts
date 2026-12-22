@@ -52,6 +52,9 @@ function firstVisibleMessage(content: HTMLElement, edge: number): HTMLElement | 
 
 /** A child of `el` that crosses or follows `edge` and moves with the page. */
 function partAt(el: Element, edge: number): Element | undefined {
+	// Highlighted code is thousands of spans in a row: too many to walk on every
+	// scroll, and the block is close enough.
+	if (el.matches("pre, code")) return undefined;
 	// What scrolls by itself moves its parts without any change of layout.
 	if (el.scrollHeight > el.clientHeight + 1) {
 		const overflow = getComputedStyle(el).overflowY;
@@ -60,7 +63,8 @@ function partAt(el: Element, edge: number): Element | undefined {
 	for (const child of el.children) {
 		const rect = child.getBoundingClientRect();
 		if (rect.height === 0 || rect.bottom <= edge) continue;
-		if (!["absolute", "fixed", "sticky"].includes(getComputedStyle(child).position)) return child;
+		const { position, display } = getComputedStyle(child);
+		if (display !== "inline" && !["absolute", "fixed", "sticky"].includes(position)) return child;
 	}
 	return undefined;
 }
@@ -103,6 +107,10 @@ export function holdView(
 	{ write, over, onEnd }: { write: (top: number) => void; over: () => boolean; onEnd: () => void }
 ): () => void {
 	let anchor = pickAnchor(container, content);
+	// Where the reader was when the anchor was picked.
+	let top = container.scrollTop;
+	/** Under a pixel not yet corrected: a small change, or a rounded position. */
+	let owed = 0;
 	let ended = false;
 	let quietTimer: ReturnType<typeof setTimeout> | undefined;
 	const started = Date.now();
@@ -110,10 +118,20 @@ export function holdView(
 	const update = () => {
 		if (ended) return;
 		if (!anchor || over()) return end();
-		const shift = anchorShift(container, anchor);
-		if (shift === null) return end();
-		if (Math.abs(shift) >= 0.5) write(container.scrollTop + shift);
+		const moved = anchorShift(container, anchor);
+		if (moved === null) return end();
+		const shift = moved + owed;
+		// Content that got shorter may have had the browser move the view already
+		// (it clamps to the new end): correct from where the reader was, not twice.
+		const max = container.scrollHeight - container.clientHeight;
+		const clamped = top > max && container.scrollTop >= max - 1;
+		const target = (clamped ? top : container.scrollTop) + shift;
+		if (Math.abs(shift) >= 0.5) write(target);
+		// More than a pixel short is a clamped or dropped write: not carried.
+		const left = target - container.scrollTop;
+		owed = Math.abs(left) < 1 ? left : 0;
 		anchor = pickAnchor(container, content);
+		top = container.scrollTop;
 	};
 	// A ResizeObserver, not a frame poll: it fires after layout and before paint
 	// in the very frame a height changed, so the correction is never painted late.
@@ -126,7 +144,7 @@ export function holdView(
 		ended = true;
 		observer.disconnect();
 		clearTimeout(quietTimer);
-		container.removeEventListener("scroll", update);
+		container.removeEventListener("scroll", update, { capture: true });
 		onEnd();
 	}
 	function armQuiet() {
@@ -136,7 +154,9 @@ export function holdView(
 		quietTimer = setTimeout(end, Math.min(left, QUIET_MS));
 	}
 
-	container.addEventListener("scroll", update, { passive: true });
+	// Capture: ahead of the scroll controller, which would take a view the
+	// browser clamped to the end for one to follow.
+	container.addEventListener("scroll", update, { capture: true, passive: true });
 	observer.observe(content);
 	armQuiet();
 	return end;

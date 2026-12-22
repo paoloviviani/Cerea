@@ -172,10 +172,16 @@
 	let endHold = () => {};
 	/** Where the column last put the view: a scroll event elsewhere is news. */
 	let ownTop: number | undefined;
+	/** A write of ours did not take (iOS drops them under a finger). */
+	let writeDropped = false;
 
 	function writeScroll(top: number) {
 		chatScroll.keepScrollAt(top);
-		ownTop = scrollContainerEl?.scrollTop;
+		const container = scrollContainerEl;
+		if (!container) return;
+		ownTop = container.scrollTop;
+		const max = container.scrollHeight - container.clientHeight;
+		if (Math.abs(ownTop - Math.max(0, Math.min(top, max))) > 1) writeDropped = true;
 	}
 
 	/** For callers that must land the view with their own send (the send is
@@ -432,11 +438,13 @@
 		// iOS can drop a position write under a finger, which would leave the
 		// view at the top and draw batch after batch: during a gesture the next
 		// one waits for the reader to scroll, or else for the gesture to end.
-		if (revealed && chatScroll.gestureActive) {
+		// Once a write was dropped, only the end of the gesture counts.
+		if ((revealed || writeDropped) && chatScroll.gestureActive) {
 			clearTimeout(revealRetry);
 			revealRetry = setTimeout(scheduleReveal, 150);
 			return;
 		}
+		writeDropped = false;
 		revealed = true;
 		revealFrom(batchStart(turns, firstDrawn));
 	}
@@ -453,13 +461,13 @@
 	// drawn like any older turn, holding the view.
 	$effect(() => {
 		void shownTurns;
-		untrack(() => {
+		if (untrack(() => openAskBefore(turns, firstDrawn) === firstDrawn)) return;
+		const frame = requestAnimationFrame(() => {
+			// Looked up again: the list may have changed since.
 			const ask = openAskBefore(turns, firstDrawn);
-			if (ask === firstDrawn) return;
-			requestAnimationFrame(() => {
-				if (ask < firstDrawn) revealFrom(ask);
-			});
+			if (ask < firstDrawn) revealFrom(ask);
 		});
+		return () => cancelAnimationFrame(frame);
 	});
 
 	// The browser's find only sees what is mounted: draw the rest as it opens.

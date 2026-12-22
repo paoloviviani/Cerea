@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { tick } from "svelte";
 import { markdownPoolReady } from "#lib/utils/markdownWorkerPool.ts";
 import { renderWithApp } from "#lib/components/__tests__/renderWithApp.ts";
 import ChatMessageColumnTestHost from "./ChatMessageColumnTestHost.svelte";
@@ -610,6 +611,61 @@ describe("holding the view while older turns take their height", () => {
 		expect(count(root)).toBe(30);
 	});
 
+	it.each(
+		[150, 300, 450].flatMap((distance) => [
+			["a prepended page", distance],
+			["the browser's find", distance],
+		])
+	)(
+		"keeps a reader in place over %s that shrinks above them, %i px from the end",
+		async (how, distance) => {
+			const paged = how === "a prepended page";
+			const prefix = `${paged ? "p" : "q"}${distance}`;
+			const all = richChat(prefix, 60);
+			const view = await renderWithApp(ChatMessageColumnTestHost, {
+				initial: paged ? all.slice(80) : all,
+				page: paged ? all.slice(0, 80) : [],
+				drawNewestOnly: !paged,
+			});
+			const el = scroller(view.container);
+			await rested(el);
+			(first_wrapper(el) as HTMLElement).style.overflowAnchor = "none";
+			const fromEnd = () => el.scrollHeight - el.clientHeight - el.scrollTop;
+			wheel(el);
+			el.scrollTop = el.scrollHeight - el.clientHeight - Number(distance);
+			await frames();
+			// The message crossing the top edge: this near the end none may start in view.
+			const read = [...el.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+				(m) => m.getBoundingClientRect().bottom > el.getBoundingClientRect().top
+			) as HTMLElement;
+			const id = read.dataset.messageId as string;
+			const before = offset(el, node(view.container, id));
+			if (paged) (view.component as unknown as { prependPage(): void }).prependPage();
+			else
+				document.body.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })
+				);
+			await rested(el);
+			expect(count(view.container)).toBe(120);
+			expect(Math.abs(offset(el, node(view.container, id)) - before)).toBeLessThan(2);
+			expect(fromEnd()).toBeGreaterThan(Number(distance) - 2);
+		}
+	);
+
+	it("does not drift over many small height changes above", async () => {
+		const { el, root } = await open(richChat("i", 60));
+		await reveal(el, root);
+		await rested(el);
+		const seen = reading(el);
+		const before = offset(el, seen);
+		const above = node(root, "ia30");
+		for (let i = 1; i <= 60; i++) {
+			above.style.paddingBottom = `${i * 0.4}px`;
+			await frames(2);
+		}
+		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(1);
+	});
+
 	it("turns native anchoring off for the hold and back on after it", async () => {
 		const { el, root } = await open(richChat("f", 60));
 		await reveal(el, root);
@@ -633,10 +689,45 @@ describe("holding the view while older turns take their height", () => {
 			set: () => {},
 		});
 		await vi.waitFor(() => expect(count(root)).toBe(80));
-		await new Promise((r) => setTimeout(r, 600));
+		// The finger keeps moving: scroll events away from anything written here.
+		for (let i = 0; i < 20; i++) {
+			const move = new Touch({ identifier: 1, target: el, clientX: 200, clientY: 100 + i * 5 });
+			el.dispatchEvent(new TouchEvent("touchmove", { touches: [move], bubbles: true }));
+			real.set.call(el, i % 2 ? 0 : 40);
+			await new Promise((r) => setTimeout(r, 30));
+		}
 		expect(count(root)).toBe(80);
 		Reflect.deleteProperty(el, "scrollTop");
 		el.dispatchEvent(new TouchEvent("touchend", { touches: [], bubbles: true }));
+	});
+
+	const asking = (message: Message): Message => ({
+		...message,
+		updates: [
+			{
+				type: MessageUpdateType.Elicitation,
+				subtype: MessageElicitationUpdateType.Request,
+				request: {
+					elicitationId: "ask",
+					toolCallId: "call",
+					serverName: "Server",
+					toolName: "tool",
+					message: "Go on?",
+					mode: "form",
+					fields: [],
+				},
+			} as unknown as MessageUpdate,
+		],
+	});
+
+	it("draws nothing for a card that is gone again before it could be drawn", async () => {
+		const all = richChat("j", 60);
+		const { root, host } = await open(all);
+		host.setMessages([...all.slice(0, 61), asking(all[61]), ...all.slice(62)]);
+		await tick();
+		host.setMessages([...all]);
+		await frames();
+		expect(count(root)).toBe(40);
 	});
 
 	it("draws a card that turns up above the window, holding the view", async () => {
@@ -647,25 +738,12 @@ describe("holding the view while older turns take their height", () => {
 		await frames();
 		const anchor = node(root, "ha50");
 		const before = offset(el, anchor);
-		const asking: Message = {
-			...all[61],
-			updates: [
-				{
-					type: MessageUpdateType.Elicitation,
-					subtype: MessageElicitationUpdateType.Request,
-					request: {
-						elicitationId: "ask",
-						toolCallId: "call",
-						serverName: "Server",
-						toolName: "tool",
-						message: "Go on?",
-						mode: "form",
-						fields: [],
-					},
-				} as unknown as MessageUpdate,
-			],
-		};
-		host.setMessages([...all.slice(0, 61), asking, ...all.slice(62), user("hmore", "more")]);
+		host.setMessages([
+			...all.slice(0, 61),
+			asking(all[61]),
+			...all.slice(62),
+			user("hmore", "more"),
+		]);
 		await vi.waitFor(() => expect(node(root, "hu30")).not.toBeNull());
 		await rested(el);
 		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
