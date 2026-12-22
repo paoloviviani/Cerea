@@ -69,18 +69,19 @@ address. Browser use _acts_.
 
 Each call is sorted into one of three classes before it runs:
 
-| Class      | Examples                                                                                                                                                                                                                                                                                                                                                                  | What happens |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| **Read**   | Scrolling, waiting, taking a screenshot, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                                                                                                                        | Runs         |
-| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                                                                                                                   | Runs         |
-| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, save, confirm, approve, upload, publish or sign, cancelling something you have such as a subscription, order or booking (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
+| Class      | Examples                                                                                                                                                                                                                                                                                                                                                                                              | What happens |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **Read**   | Scrolling, waiting, taking a screenshot, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                                                                                                                                                    | Runs         |
+| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                                                                                                                                               | Runs         |
+| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, save, confirm, approve, accept, post, share, reply, upload, publish or sign, cancelling something you have such as a subscription, order or booking (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
 
-**Cancel**, **Apply**, **Accept**, **Share**, **Reply** and **Post** (and their Italian forms) ask only
-when they could submit a form, whatever the form does with it: **Apply filters** asks too, because
-the same kind of button can act (WordPress's bulk **Apply** moves posts to the trash). Outside a form
-they run. Pressing Enter in a field also asks when the button it would press has one of these words or
-a commit word, except in a search box (`type="search"` or a search region) and in a form that says it
-only fetches (`method="get"`).
+**Post**, **Share**, **Reply** and **Accept** (and their Italian forms) ask by name wherever they are,
+in a form or not. **Cancel** and **Apply** (and their Italian forms) ask only when they could submit a
+form, whatever the form does with it: **Apply filters** asks too, because the same kind of button can
+act (WordPress's bulk **Apply** moves posts to the trash). Outside a form they run. Pressing Enter in a
+field also asks when the button it would press has one of these words or a commit word, except in a
+search box (`type="search"` or a search region) and in a form that says it only fetches
+(`method="get"`).
 
 Every click target's name is checked, whatever its kind (a plain `div` named "Delete" is still
 Delete). A button that is only a symbol (an expand chevron, an arrow, a menu `⋯`) does not ask: it

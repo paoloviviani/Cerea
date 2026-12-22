@@ -31,6 +31,15 @@ def load_tool():
     return module
 
 
+def pystino_compose() -> str:
+    """The fixture's compose file, at the Pystino version the kit pins: a release moves that pin, and
+    the comparison is about everything else."""
+    version = re.compile(r"(\$\{PYSTINO_VERSION:-)([^}]*)(\})")
+    pin = version.search((ROOT / "compose.yaml").read_text(encoding="utf-8")).group(2)
+    text = (FIXTURE / "compose.yaml").read_text(encoding="utf-8")
+    return version.sub(lambda m: m.group(1) + pin + m.group(3), text)
+
+
 def load_pin_of(tree: Path):
     loader = importlib.machinery.SourceFileLoader("pin_under_test", str(tree / "tools" / "pin"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -170,18 +179,18 @@ class Generated(unittest.TestCase):
     # --- compose against Pystino's current one -------------------------------
 
     def test_service_set_matches_pystino(self):
-        old = parse_compose((FIXTURE / "compose.yaml").read_text(encoding="utf-8"))
+        old = parse_compose(pystino_compose())
         new = parse_compose(self.compose)
         self.assertEqual(sorted(old), sorted(new))
 
     def test_every_difference_from_pystino_is_listed_with_its_reason(self):
-        old = parse_compose((FIXTURE / "compose.yaml").read_text(encoding="utf-8"))
+        old = parse_compose(pystino_compose())
         new = parse_compose(self.compose)
         found = compose_differences(old, new)
         self.assertEqual(sorted(found, key=str), sorted(ALLOWED, key=str))
 
     def test_images_volumes_ports_profiles_and_dependencies_equal_pystino(self):
-        old = parse_compose((FIXTURE / "compose.yaml").read_text(encoding="utf-8"))
+        old = parse_compose(pystino_compose())
         new = parse_compose(self.compose)
         for service in old:
             for key in ("volumes", "ports", "profiles", "depends_on", "command", "healthcheck", "restart", "user"):
@@ -194,7 +203,7 @@ class Generated(unittest.TestCase):
                 self.assertEqual(old[service].get("image"), new[service].get("image"), service)
 
     def test_the_environment_names_of_pystino_are_all_kept(self):
-        old = parse_compose((FIXTURE / "compose.yaml").read_text(encoding="utf-8"))
+        old = parse_compose(pystino_compose())
         new = parse_compose(self.compose)
         for service in old:
             missing = set(old[service].get("environment", {})) - set(new[service].get("environment", {}))
@@ -221,7 +230,7 @@ class Generated(unittest.TestCase):
             "GATEWAY_TRANSCRIPTION__TIMEOUT_SECONDS": "${GATEWAY_TRANSCRIPTION__TIMEOUT_SECONDS:-300}",
             "GATEWAY_TRANSCRIPTION__ALLOWED_UNDER_REDACTION": "${GATEWAY_TRANSCRIPTION__ALLOWED_UNDER_REDACTION:-true}",
         }
-        old = parse_compose((FIXTURE / "compose.yaml").read_text(encoding="utf-8"))["gateway"]["environment"]
+        old = parse_compose(pystino_compose())["gateway"]["environment"]
         for name, value in want.items():
             self.assertEqual(gateway[name], value)
             self.assertEqual(old[name], value, "the kit's default is Pystino's")
