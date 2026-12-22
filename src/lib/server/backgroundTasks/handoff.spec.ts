@@ -176,7 +176,8 @@ describe("Continue in background", () => {
 			{ calls: [{ name: "web_search", args: { query: "sky" } }] },
 			// The second round is where the user moves it.
 			async () => (await gate, { content: "never seen: the in-turn loop was stopped" }),
-			{ content: "The sky is blue, from the search I had already made." },
+			// The task's own run starts at once: held too, so that its thread is read before it answers.
+			async () => (await gate, { content: "The sky is blue, from the search I had already made." }),
 		]);
 		const { delegate } = toolsFor(depsFor(openai));
 		const ctx = ctxFor(conversationId);

@@ -105,7 +105,6 @@ async function drive(userId: ObjectId) {
 		title: "t",
 		task: "t",
 		tools: [],
-		budgets: {} as never,
 	});
 	await skills.createSkill(userId, "---\nname: guard\ndescription: d\n---\nbody");
 	await settings.updateSettings({ userId }, { $set: { updatedAt: new Date() } }, { upsert: true });
