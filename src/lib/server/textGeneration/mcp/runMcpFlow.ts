@@ -90,6 +90,7 @@ export type RunMcpFlowContext = Pick<
 	| "generationId"
 	| "subAgentTime"
 	| "messageId"
+	| "clientAbilities"
 > & { messages: EndpointMessage[] };
 
 // Only "not_applicable" means MCP never ran and the caller should generate normally.
@@ -165,6 +166,7 @@ async function* runMcpFlowInner({
 	resumeSubAgentsOnly,
 	promptedAt,
 	reviewMessages,
+	clientAbilities,
 }: RunMcpFlowInnerArgs): AsyncGenerator<MessageUpdate, McpFlowResult, undefined> {
 	// Helper to check if generation should be aborted via DB polling
 	// Also triggers the abort controller to cancel active streams/requests
@@ -450,6 +452,7 @@ async function* runMcpFlowInner({
 		// A scheduled run has nobody to park on: its sandbox and questions are withheld, and
 		// it never proposes a schedule of its own.
 		...(locals?.scheduledRun ? { unattended: true } : {}),
+		clientAbilities,
 		...(locals?.user && schedulesEnabled() ? { scheduling: { timezone: locals.timezone } } : {}),
 		...(agentSessions ? { agentSessions } : {}),
 	});
@@ -990,6 +993,7 @@ async function* runMcpFlowInner({
 				servers,
 				connectorRuntime,
 				agentToolsWhy,
+				clientAbilities,
 				nestedAgentNames,
 				guard,
 				toolBlocker,

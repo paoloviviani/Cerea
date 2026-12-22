@@ -45,8 +45,8 @@ export type Message = Partial<Timestamps> & {
 	scheduledTurn?: true;
 
 	/**
-	 * What the client that sent this turn can run (ADR 0169, section 9), such as `python`; absent:
-	 * nothing. Kept on the reply, so that a turn that parks goes on with the same abilities.
+	 * On an answer: what the client that asked for it can run (ADR 0169, section 9), kept so a
+	 * resumed turn has the same. Absent on older answers and headless runs.
 	 */
 	clientAbilities?: string[];
 

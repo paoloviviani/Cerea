@@ -1,5 +1,6 @@
 /** Every public endpoint. A route file under `/api/v3` serves one of these, and the reverse. */
 import { answerApprovalEndpoint, listApprovalsEndpoint } from "./approvals.ts";
+import { answerCodeRunEndpoint } from "./codeRuns.ts";
 import { revokeEndpoint, tokenEndpoint } from "./auth.ts";
 import {
 	createConversationEndpoint,
@@ -68,6 +69,8 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	sendMessageEndpoint,
 	stopReplyEndpoint,
 	wakeReplyEndpoint,
+	// Code a reply asked an app to run.
+	answerCodeRunEndpoint,
 	// Files and uploads.
 	listConversationFilesEndpoint,
 	getConversationFileEndpoint,

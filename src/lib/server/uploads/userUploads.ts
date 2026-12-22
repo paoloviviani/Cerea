@@ -323,28 +323,8 @@ async function checkBytes(userId: OwnerKey, row: Row): Promise<void> {
 /** The refusal of a take while another call, or one that died a moment ago, holds the claim. */
 export const ALREADY_BEING_SENT = "This message is already being sent.";
 
-/**
- * Turns finished uploads into the files of one message, exactly as sending the files with it
- * would (`uploadMessageFiles`): extraction, page images, the user's reader, privacy rules.
- *
- * Each upload is claimed for `messageId` first, so it serves one message. The same call again
- * answers the same files and shares the claim.
- *
- * The caller must end the claim within two minutes: `confirm` once the message is stored, which
- * makes the uploads used for good, or `release` when the send fails, which gives back this call's
- * share. The upload is free once every call that got it has given it back, and nobody confirmed.
- * A claim neither confirmed nor refreshed for two minutes is free for any message. A failure in
- * here releases by itself.
- *
- * The caller has checked that `conversation` is the user's.
- */
-export async function takeUploads(
-	userId: OwnerKey,
-	ids: string[],
-	conversation: Conversation,
-	options: { messageId: string; locals: App.Locals }
-): Promise<{ files: MessageFile[]; confirm: () => Promise<void>; release: () => Promise<void> }> {
-	const { messageId, locals } = options;
+/** The settled rows of finished uploads, or the reason one of them cannot be used. */
+async function readyRows(userId: OwnerKey, ids: string[]): Promise<Row[]> {
 	if (new Set(ids).size !== ids.length) {
 		throw new ApiProblem("invalid_request", "An upload is named twice.");
 	}
@@ -359,27 +339,16 @@ export async function takeUploads(
 		if (!row.userUpload.mime) {
 			throw new ApiProblem("conflict", `${row.userUpload.name} has not finished uploading.`);
 		}
-		const refusal = attachmentSizeRefusal({
-			name: row.userUpload.name,
-			size: row.upload.size,
-			type: row.userUpload.declaredType,
-		});
-		if (refusal) throw new ApiProblem("file_too_large", refusal);
 	}
-	if (!attachmentsTotalFit(rows.map((row) => row.upload.size))) {
-		throw new ApiProblem(
-			"file_too_large",
-			`The attachments are too large together: a message takes up to ${MAX_MESSAGE_ATTACHMENTS_BYTES / 1024 / 1024} MB of files in all.`
-		);
-	}
+	return rows;
+}
 
+/** The upkeep of one call's claim on the rows `ids()` names: refresh, confirm and release. */
+function holdClaims(messageId: string, wanted: number, ids: () => ObjectId[]) {
 	const token = randomUUID();
-	const claimed: Row[] = [];
-	const files = new Map<string, MessageFile>();
-	const shared: ObjectId[] = [];
 	/** The rows this call holds, as long as no one else took them over. */
 	const held = () => ({
-		_id: { $in: [...claimed.map((row) => row._id), ...shared] },
+		_id: { $in: ids() },
 		"userUpload.claim.holders": token,
 	});
 	const refresh = () =>
@@ -390,8 +359,8 @@ export async function takeUploads(
 		const { matchedCount } = await collections.transferTickets.updateMany(held(), {
 			$set: { "userUpload.claim.sentAt": new Date() },
 		});
-		if (matchedCount < rows.length) {
-			logger.warn({ messageId, missing: rows.length - matchedCount }, "upload_confirm_late");
+		if (matchedCount < wanted) {
+			logger.warn({ messageId, missing: wanted - matchedCount }, "upload_confirm_late");
 		}
 	};
 	// One update, so that no death in between can leave a claim that nobody holds.
@@ -425,6 +394,54 @@ export async function takeUploads(
 	const beat = setInterval(() => {
 		void refresh().catch((err) => logger.warn({ err }, "upload_claim_refresh_failed"));
 	}, HEARTBEAT_MS);
+	return { token, refresh, confirm, release, beat };
+}
+
+/**
+ * Turns finished uploads into the files of one message, exactly as sending the files with it
+ * would (`uploadMessageFiles`): extraction, page images, the user's reader, privacy rules.
+ *
+ * Each upload is claimed for `messageId` first, so it serves one message. The same call again
+ * answers the same files and shares the claim.
+ *
+ * The caller must end the claim within two minutes: `confirm` once the message is stored, which
+ * makes the uploads used for good, or `release` when the send fails, which gives back this call's
+ * share. The upload is free once every call that got it has given it back, and nobody confirmed.
+ * A claim neither confirmed nor refreshed for two minutes is free for any message. A failure in
+ * here releases by itself.
+ *
+ * The caller has checked that `conversation` is the user's.
+ */
+export async function takeUploads(
+	userId: OwnerKey,
+	ids: string[],
+	conversation: Conversation,
+	options: { messageId: string; locals: App.Locals }
+): Promise<{ files: MessageFile[]; confirm: () => Promise<void>; release: () => Promise<void> }> {
+	const { messageId, locals } = options;
+	const rows = await readyRows(userId, ids);
+	for (const row of rows) {
+		const refusal = attachmentSizeRefusal({
+			name: row.userUpload.name,
+			size: row.upload.size,
+			type: row.userUpload.declaredType,
+		});
+		if (refusal) throw new ApiProblem("file_too_large", refusal);
+	}
+	if (!attachmentsTotalFit(rows.map((row) => row.upload.size))) {
+		throw new ApiProblem(
+			"file_too_large",
+			`The attachments are too large together: a message takes up to ${MAX_MESSAGE_ATTACHMENTS_BYTES / 1024 / 1024} MB of files in all.`
+		);
+	}
+
+	const claimed: Row[] = [];
+	const files = new Map<string, MessageFile>();
+	const shared: ObjectId[] = [];
+	const { token, refresh, confirm, release, beat } = holdClaims(messageId, rows.length, () => [
+		...claimed.map((row) => row._id),
+		...shared,
+	]);
 
 	try {
 		for (const row of rows) {
@@ -517,4 +534,90 @@ export async function takeUploads(
 		confirm,
 		release,
 	};
+}
+
+/**
+ * As `takeUploads`, for something that wants the files' bytes and makes no attachment of them (a
+ * code run's output): nothing is extracted. `claimKey` is what the uploads are used by; the same
+ * key again shares the claim. The same duty to `confirm` or `release` applies.
+ */
+export async function takeUploadBytes(
+	userId: OwnerKey,
+	ids: string[],
+	conversationId: ObjectId,
+	claimKey: string
+) {
+	const rows = await readyRows(userId, ids);
+	const held: ObjectId[] = [];
+	const { token, confirm, release, beat } = holdClaims(claimKey, rows.length, () => held);
+	try {
+		for (const row of rows) {
+			const now = new Date();
+			const { matchedCount } = await collections.transferTickets.updateOne(
+				{ ...(await ownedFilter(userId, row._id)), ...freeClaim(now) },
+				{
+					$set: {
+						"userUpload.claim": {
+							messageId: claimKey,
+							conversationId,
+							token,
+							holders: [token],
+							at: now,
+						},
+					},
+					$max: { expiresAt: new Date(now.getTime() + CLAIM_KEEPS_MS) },
+				}
+			);
+			// Not free: held or used under the same key, then this call shares it.
+			if (!matchedCount) {
+				const shared = await collections.transferTickets.updateOne(
+					{
+						...(await ownedFilter(userId, row._id)),
+						"userUpload.claim.messageId": claimKey,
+						"userUpload.claim.conversationId": conversationId,
+					},
+					{
+						$addToSet: { "userUpload.claim.holders": token },
+						$set: { "userUpload.claim.at": now },
+					}
+				);
+				if (!shared.matchedCount) {
+					throw new ApiProblem("conflict", `${row.userUpload.name} was already used.`);
+				}
+			}
+			held.push(row._id);
+		}
+		const files: { name: string; mime: string; bytes: Buffer }[] = [];
+		for (const row of rows) {
+			files.push({
+				name: row.userUpload.name,
+				mime: row.userUpload.mime ?? "application/octet-stream",
+				bytes: await readBytes(userId, row),
+			});
+		}
+		return { files, confirm, release };
+	} catch (err) {
+		await release();
+		throw err;
+	} finally {
+		clearInterval(beat);
+	}
+}
+
+/** Makes the uploads a claim key still holds used for good: a repeat whose first call died late. */
+export async function confirmUploads(
+	userId: OwnerKey,
+	ids: string[],
+	conversationId: ObjectId,
+	claimKey: string
+): Promise<void> {
+	await collections.transferTickets.updateMany(
+		{
+			_id: { $in: ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id)) },
+			userId: await ownerFilterValue(userId),
+			"userUpload.claim.messageId": claimKey,
+			"userUpload.claim.conversationId": conversationId,
+		},
+		{ $set: { "userUpload.claim.sentAt": new Date() } }
+	);
 }

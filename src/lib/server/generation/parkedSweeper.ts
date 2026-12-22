@@ -1,3 +1,4 @@
+import { clearDraft, publishDraft } from "#lib/server/generation/drafts.ts";
 import {
 	ownerFilterValue,
 	userIdOfOwner,
@@ -525,6 +526,17 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		if (applied.skipped) return;
 		if (applied.titleChanged) titleChanged = true;
 		if (applied.finalAnswerReceived) finalAnswerReceived = true;
+		if (
+			event.type === MessageUpdateType.ArtifactDraft ||
+			event.type === MessageUpdateType.ToolDraft
+		) {
+			publishDraft(turnKey, event);
+		} else if (
+			event.type === MessageUpdateType.Tool &&
+			event.subtype === MessageToolUpdateType.Call
+		) {
+			clearDraft(turnKey);
+		}
 		writer.push(event);
 	};
 
@@ -644,7 +656,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			park.kind === "approval"
 				? ""
 				: park.kind === "code"
-					? codeResumeResultText(park, tokenExpired)
+					? codeResumeResultText(park, tokenExpired, message.clientAbilities)
 					: `Waited for: ${park.reason}. You are now resumed.` +
 						(tokenExpired
 							? " NOTE: the signed-in session expired while you waited, so tools that need " +
@@ -763,6 +775,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			hasError = true;
 			outcome = { failed: true, error: "The answer could not be saved." };
 		}
+		clearDraft(turnKey);
 		try {
 			const endedUpdate = await turnEnded(turnKey, outcome);
 			if (endedUpdate) {

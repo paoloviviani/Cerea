@@ -258,8 +258,8 @@ describe("sending", () => {
 		expect((await send(id, body)).status).toBe(202);
 
 		await ended(body.replyId);
-		expect(await messageOf(id, body.replyId)).not.toHaveProperty("clientAbilities");
-		expect(model.runs[0].clientAbilities).toBeUndefined();
+		expect((await messageOf(id, body.replyId))?.clientAbilities).toEqual([]);
+		expect(model.runs[0].clientAbilities).toEqual([]);
 	});
 
 	it("marks the web's replies as able to run python", async () => {

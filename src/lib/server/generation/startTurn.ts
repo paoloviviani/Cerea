@@ -471,7 +471,7 @@ export async function prepareTurn(options: PrepareTurnOptions): Promise<Prepared
 	if (locals.scheduledRun) message.scheduledTurn = true;
 	else delete message.scheduledTurn;
 	// Kept on the reply, so that a turn that parks goes on with the same abilities.
-	if (input.clientAbilities?.length) message.clientAbilities = input.clientAbilities;
+	if (input.clientAbilities) message.clientAbilities = input.clientAbilities;
 	else delete message.clientAbilities;
 
 	return {

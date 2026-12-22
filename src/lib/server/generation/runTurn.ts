@@ -3,6 +3,7 @@
  * It does not depend on the request that started it: the web's send streams its updates to the
  * browser, `/api/v3` answers first and lets it go on.
  */
+import { clearDraft, publishDraft } from "#lib/server/generation/drafts.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
 import { classifyGatewayError, quotaMessageForUser } from "#lib/server/gatewayErrors.ts";
@@ -127,9 +128,10 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 	let showedPrompt = false;
 	let initialMessageContent = messageToWriteTo.content;
 
-	// Every draft passes here.
+	// Every draft passes here: to this run's own reader, and to those who follow the reply.
 	function onDraft(event: DraftUpdate) {
 		sink.event(event);
+		publishDraft(turnKey, event);
 	}
 
 	async function update(event: MessageUpdate) {
@@ -194,6 +196,11 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			onDraft(event);
 			return;
 		}
+		// The finished call replaces what was shown of it while it was written. Before the log, or a
+		// reader could get the draft after the call. A round's calls start once all are written.
+		if (event.type === MessageUpdateType.Tool && event.subtype === MessageToolUpdateType.Call) {
+			clearDraft(turnKey);
+		}
 		// The log stores what was actually generated, not a sink's wire form.
 		// Without this the reattach endpoint has no events to replay and
 		// materializedSeq never advances past zero.
@@ -215,6 +222,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		readReplyStop(convId, messageToWriteTo.id, effectiveGenerationId).catch(() => null);
 
 	const release = () => {
+		clearDraft(turnKey);
 		clearInterval(abortMarkerWatcher);
 		disarmTurnCap();
 		abortRegistry.unregister(conversationKey, ctrl);

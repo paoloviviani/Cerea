@@ -5,17 +5,20 @@
  * events up to that number are read again to rebuild the reply, which is then given from the
  * start of its parts, followed by what is new.
  *
- * Previews of a tool call or an artifact being written are not in the log. When they are kept
- * beside it, they are sent here, unnumbered, between a log event and the next.
+ * Previews of a tool call or an artifact being written are not in the log. They are kept beside it
+ * (`generation/drafts.ts`) and sent here, unnumbered, between a log event and the next.
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { streamEvents } from "#lib/api/v3/replyEvents.ts";
+import { getBus } from "#lib/server/bus/index.ts";
+import { draftChannel } from "#lib/server/bus/channels.ts";
+import { readDrafts, type StoredDraft } from "#lib/server/generation/drafts.ts";
 import { isTurnAlive, turnEventsAfter } from "#lib/server/generation/turnLog.ts";
 import { tailTurn } from "#lib/server/generation/turnTail.ts";
 import type { SseWriter } from "#lib/server/sse.ts";
 import type { Message } from "#lib/types/Message.ts";
-import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { conversationFileRefs } from "./files.ts";
 import { padded } from "./pad.ts";
 import { ReplyBuilder, type PartFrame } from "./reply.ts";
@@ -45,6 +48,75 @@ async function startLength(generationId: string): Promise<number | undefined> {
 
 type Name = keyof typeof streamEvents;
 
+function draftEvent({ type, ...rest }: StoredDraft) {
+	return { type, id: rest.toolCallId, [type]: rest };
+}
+
+/**
+ * Sends a reply's drafts as they change, from `open()` on. A draft read before a finished item was
+ * sent is read again, so that one never follows the item that replaced it.
+ */
+function draftFeed(
+	sse: SseWriter,
+	conversationId: ObjectId,
+	messageId: string,
+	send: (draft: StoredDraft) => void
+) {
+	/** What each item's draft said when it was last sent. */
+	const sent = new Map<string, string>();
+	let opened = false;
+	let stopped = false;
+	let reading = false;
+	let again = false;
+	let finished = 0;
+	const pump = async () => {
+		again = true;
+		if (reading) return;
+		reading = true;
+		try {
+			while (again && !stopped && !sse.closed) {
+				again = false;
+				const before = finished;
+				const drafts = await readDrafts({ conversationId, messageId });
+				if (stopped || sse.closed) return;
+				if (before !== finished) {
+					again = true;
+					continue;
+				}
+				for (const draft of drafts) {
+					const key = `${draft.type}:${draft.toolCallId}`;
+					const value = JSON.stringify(draft);
+					if (sent.get(key) === value) continue;
+					sent.set(key, value);
+					send(draft);
+				}
+			}
+		} finally {
+			reading = false;
+		}
+	};
+	const off = getBus().subscribe(draftChannel(conversationId, messageId), () => {
+		if (opened) void pump().catch(() => undefined);
+	});
+	const stop = () => {
+		stopped = true;
+		off();
+	};
+	sse.onClose(stop);
+	return {
+		open() {
+			if (opened || stopped) return;
+			opened = true;
+			void pump().catch(() => undefined);
+		},
+		/** A finished item went out: whatever was read before this may be its draft. */
+		itemSent() {
+			finished++;
+		},
+		stop,
+	};
+}
+
 export async function streamReply(
 	sse: SseWriter,
 	conversationId: ObjectId,
@@ -55,7 +127,11 @@ export async function streamReply(
 		const parsed = streamEvents[name].parse(data);
 		sse.send(name, padded(parsed as object), id);
 	};
+	const drafts = draftFeed(sse, conversationId, message.id, (draft) =>
+		send("draft", draftEvent(draft))
+	);
 	const sendParts = (frames: PartFrame[], id?: number) => {
+		if (frames.some((frame) => frame.event === "partStart")) drafts.itemSent();
 		frames.forEach((frame, i) =>
 			send(frame.event, frame.data, i === frames.length - 1 ? id : undefined)
 		);
@@ -105,6 +181,9 @@ export async function streamReply(
 			}
 			reply.apply(event, generationId);
 			last = seq;
+			if (event.type === MessageUpdateType.Tool && event.subtype === MessageToolUpdateType.Call) {
+				drafts.itemSent();
+			}
 			if (!started) return;
 			const update =
 				event.type === MessageUpdateType.ArtifactDraft || event.type === MessageUpdateType.ToolDraft
@@ -122,8 +201,11 @@ export async function streamReply(
 		batch: flush,
 		caughtUp(seq) {
 			if (seq >= after) start();
+			// A reply whose turn is over has nothing being written.
+			if (started && alive) drafts.open();
 		},
 		async end() {
+			drafts.stop();
 			start();
 			const now = await storedReply(conversationId, message.id);
 			if (!now) return;

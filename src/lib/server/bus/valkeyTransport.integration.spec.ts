@@ -185,3 +185,29 @@ describe("Bus over a real Valkey", () => {
 		}
 	}, 90_000);
 });
+
+describe("keys beside the bus, on a real Valkey", () => {
+	it("keeps a hash's latest fields until they are deleted or expire", async (ctx) => {
+		if (!server) return ctx.skip();
+		const transport = createValkeyTransport(server.url);
+		const bus = new Bus(transport);
+		await until(() => bus.isUp() && bus.keys() !== null);
+		const key = `cerea:draft:spec:${Date.now()}`;
+		await until(() => transport.isUp());
+		await new Promise((r) => setTimeout(r, 200));
+		const keys = bus.keys();
+		if (!keys) throw new Error("no keys");
+		await keys.hashSet(key, "a", "one", 60_000);
+		await keys.hashSet(key, "a", "two", 60_000);
+		await keys.hashSet(key, "b", "three", 60_000);
+		expect(await keys.hashGetAll(key)).toEqual({ a: "two", b: "three" });
+		await keys.hashDelete(key, ["a"]);
+		expect(await keys.hashGetAll(key)).toEqual({ b: "three" });
+		await keys.hashDelete(key);
+		expect(await keys.hashGetAll(key)).toEqual({});
+		await keys.hashSet(key, "c", "brief", 100);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(await keys.hashGetAll(key)).toEqual({});
+		await bus.close();
+	});
+});

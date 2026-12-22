@@ -98,6 +98,8 @@ export interface ParkedCall extends Timestamps {
 	 * to fall back to a fence on.
 	 */
 	outcome?: CodeExecutionOutcome;
+	/** `kind: "code"`: a digest of the answer as the public API received it, to tell a repeat. */
+	answerHash?: string;
 	/**
 	 * `kind: "code"`: when the page first reported going to the background while
 	 * the run was pending. The extended deadline is capped relative to this, so

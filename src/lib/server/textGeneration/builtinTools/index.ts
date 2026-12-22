@@ -256,6 +256,8 @@ export function getEnabledBuiltinTools(params: {
 	 * (the browser sandbox, questions) and the `schedule` tool are left out.
 	 */
 	unattended?: boolean;
+	/** What the client that asked can run; absent means unknown (`runsPython`). */
+	clientAbilities?: readonly string[];
 	/**
 	 * Who the `schedule` tool may create schedules for: present only for a signed-in
 	 * person on a deployment with scheduled chats on; absent means no tool.
@@ -305,6 +307,7 @@ export function getEnabledBuiltinTools(params: {
 		...createExecuteCodeBuiltin({
 			unattended: params.unattended,
 			viewImageOffered: params.modelSeesImages === true,
+			clientAbilities: params.clientAbilities,
 		})
 	);
 
@@ -512,7 +515,7 @@ export function getEnabledBuiltinTools(params: {
 	// `execute_code` is held to the backend's answer rather than to `mayPark`: a
 	// browser sandbox needs somebody's open page, so it is withheld here, while a
 	// backend that runs without one (a server sandbox) would keep the tool.
-	const unattendedCode = executionBackend().supportsUnattended;
+	const unattendedCode = executionBackend(params.clientAbilities).supportsUnattended;
 	return params.unattended
 		? tools.filter((tool) =>
 				tool.name === EXECUTE_CODE_TOOL_NAME ? unattendedCode : !tool.mayPark

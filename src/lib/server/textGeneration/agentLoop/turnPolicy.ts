@@ -23,6 +23,7 @@ import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { recordRound } from "#lib/server/review/runHistory.ts";
 import type { PriorCall } from "#lib/server/review/context.ts";
 import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
+import { runsPython } from "#lib/server/codeExecution/abilities.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 import { logger } from "#lib/server/logger.ts";
 import { turnGrant } from "#lib/server/runTools/grant.ts";
@@ -128,6 +129,8 @@ export type TurnCompletionBase = Omit<
 };
 
 export interface TurnPolicyInput {
+	/** What the client that asked can run; absent means unknown (`runsPython`). */
+	clientAbilities?: readonly string[];
 	openai: OpenAI;
 	completionBase: TurnCompletionBase;
 	/** The system prompt and history. */
@@ -621,7 +624,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			...(freshToken ? { freshToken } : {}),
 			builtinTools,
 			// Code mode (ADR 0141): a code run may call this turn's tools, the set the model was sent.
-			...(codeModeAvailable() ? { toolDefinitions: input.oaTools } : {}),
+			...(codeModeAvailable(input.clientAbilities) ? { toolDefinitions: input.oaTools } : {}),
 			guard: input.guard,
 			toolBlocker: input.toolBlocker,
 			// Pictures a tool returns are fitted to the same image limits as the user's attachments.
@@ -957,14 +960,16 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				const unknownToolNotes = Object.fromEntries([
 					// A known builtin this turn does not offer is unavailable, not unknown.
 					...Object.entries(
-						notOfferedNotes(
-							new Set(builtinTools.map((tool) => tool.name)),
-							input.agentToolsWhy
+						notOfferedNotes(new Set(builtinTools.map((tool) => tool.name)), {
+							...(input.agentToolsWhy
 								? Object.fromEntries(
 										[...AGENT_SESSION_TOOL_NAMES].map((n) => [n, input.agentToolsWhy])
 									)
-								: {}
-						)
+								: {}),
+							...(runsPython(input.clientAbilities)
+								? {}
+								: { [EXECUTE_CODE_TOOL_NAME]: "Python is not available in this reply" }),
+						})
 					),
 					...autoLoads
 						.filter((report) => report.status === "ambiguous")

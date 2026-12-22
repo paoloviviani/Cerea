@@ -87,6 +87,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/conversations/[id]/messages/[messageId]/wake`                   | POST                  | end a waiting reply's timer now             | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/events`                 | GET, stream           | follow a reply                              | 1     |
 | `/api/v3/conversations/[id]/messages/[messageId]/tool-updates`           | GET                   | one reply's tool results, whole             | 1     |
+| `/api/v3/conversations/[id]/code-runs/[executionId]`                     | POST                  | an app's answer to a code run               | 1     |
 | `/api/v3/conversations/[id]/files`                                       | GET                   | a chat's files and versions                 | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]`                              | GET                   | one file of a chat                          | 1     |
 | `/api/v3/conversations/[id]/files/[fileId]/versions/[versionId]/content` | GET                   | a version's bytes or thumbnail              | 1     |

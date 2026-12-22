@@ -23,6 +23,8 @@ export interface TextGenerationContext {
 	/** Per-model user override for artifacts; wins over the model's supportsArtifacts flag in both directions */
 	artifactsOverride?: boolean;
 	locals: App.Locals | undefined;
+	/** What the client that asked can run; absent means unknown (`runsPython`). */
+	clientAbilities?: string[];
 	abortController: AbortController;
 	/** Where the turn's sub-agents say they are working; its clocks do not count that time. */
 	subAgentTime?: import("#lib/server/generation/subAgentTime.ts").SubAgentTime;
@@ -30,6 +32,4 @@ export interface TextGenerationContext {
 	generationId?: string;
 	/** The assistant message this run writes into; a durable prompt resumes against it. */
 	messageId?: string;
-	/** What the client that sent the turn can run (ADR 0169, section 9); absent: nothing. */
-	clientAbilities?: string[];
 }

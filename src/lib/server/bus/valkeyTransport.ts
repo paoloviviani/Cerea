@@ -71,6 +71,10 @@ export function createValkeyTransport(url: string): Transport {
 		publish: (channel, message) => pub.publish(channel, message),
 		subscribe: (channel) => sub.subscribe(channel),
 		unsubscribe: (channel) => sub.unsubscribe(channel),
+		hashSet: (key, field, value, ttlMs) =>
+			pub.pipeline().hset(key, field, value).pexpire(key, ttlMs).exec(),
+		hashGetAll: (key) => pub.hgetall(key),
+		hashDelete: (key, fields) => (fields ? pub.hdel(key, ...fields) : pub.del(key)),
 		onMessage: (handler) => {
 			sub.on("message", handler);
 		},
