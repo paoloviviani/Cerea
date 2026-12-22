@@ -1173,6 +1173,21 @@ test.describe("an attached PDF, saved for real", () => {
 		await expect(bar).toHaveCSS("position", "relative", { timeout: 30_000 });
 		await edit(viewer);
 		await expect(bar).toHaveCSS("position", "absolute");
+		// On a narrower window too, the chat's own top row stays free (a trial click hits it).
+		await page.setViewportSize({ width: 1024, height: 720 });
+		await page
+			.getByRole("button", { name: "Open the In this chat panel" })
+			.last()
+			.click({ trial: true, timeout: 10_000 });
+		// A save moves from the preview to the file panel: the bar floats through it.
+		await highlight(page, viewer);
+		await watchBar(page);
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByText(SAVED)).toBeVisible({ timeout: 30_000 });
+		await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+		expect(await page.evaluate(() => (window as unknown as { barSeen: string[] }).barSeen)).toEqual(
+			["absolute"]
+		);
 		await viewer.getByRole("button", { name: "Stop editing" }).click();
 		await expect(bar).toHaveCSS("position", "relative");
 	});

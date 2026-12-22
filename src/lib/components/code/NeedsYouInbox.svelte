@@ -524,14 +524,15 @@
 	     conversation); on a desktop it spans the pane beside the rail. The
 	     cards inside are the transcript's own, so both surfaces answer with
 	     the same touch targets they already use on an agent card. -->
-	<!-- Floating: absolute with no offsets, so it sits where it would have in the flow (top
-	     left of the main column), over the chat and under the side pane (z-20 while editing),
-	     and no wider than the chat beside the pane. -->
+	<!-- Floating: absolute with no offsets, so it starts where it would have in the flow (top
+	     left of the main column). It sits below the chat's own top row (h-14), over the
+	     messages and under the side pane (z-20 while editing), and is no wider than the chat
+	     beside the pane. -->
 	<section
 		aria-label={m["code.inbox.label"]()}
 		data-testid={pinned ? "needs-you-pinned" : "needs-you-inbox"}
 		class="pointer-events-auto shrink-0 border-line bg-surface {floating
-			? 'absolute z-[15] mt-2 ml-2 w-96 rounded-xl border shadow-md'
+			? 'absolute z-[15] mt-14 ml-2 w-96 rounded-xl border shadow-md'
 			: pinned
 				? 'relative z-10 mb-3 rounded-xl border border-warn/30'
 				: 'relative z-10 border-b'}"
