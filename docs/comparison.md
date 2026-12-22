@@ -375,11 +375,11 @@ Limits of Cerea's side of it:
 ### Browser use
 
 The claim is **approvals for real effects in a browser on the user's computer**, with the user signed
-in to the sites. It is narrower than "your own Chrome":
+in to the sites:
 
-- The browser uses its own profile, kept by galopin. It is never the user's everyday Chrome profile.
-  The user signs in to sites once, by hand, in that browser or in the desktop app's panel
-  ([the browser on your computer](browser-runtime.md#signing-in-to-a-site)).
+- With the [browser extension](browser-extension.md) it is the user's own Chrome or Edge, in one tab
+  group. With galopin or the desktop app it is a separate profile, where the user signs in once by
+  hand ([browser use](browser-use.md#a-separate-browser-with-galopin)).
 - The survey notes that Playwright MCP's extension mode attaches to the user's own signed-in Chrome
   ([Playwright MCP](https://playwright.dev/docs/getting-started-mcp)) and works under any chat that
   has local MCP, such as Open WebUI's Tether or LobeHub's desktop app. That does not ask per
@@ -405,8 +405,8 @@ Things Cerea does not do, or does only partly, as of 0.90.x.
   transcription model whose provider has a live mode; otherwise recording is transcribed as a file
   ([dictation](chat.md#dictation)).
 - **No event or webhook triggers.** Schedules fire on a timetable, at least 15 minutes apart.
-- **Browser use needs the desktop app or a paired computer**, and a browser set up there with
-  `galopin browser setup` or by the desktop app. ([browser use](browser-use.md), [the browser on your computer](browser-runtime.md)).
+- **Browser use needs the browser extension, the desktop app or a paired computer**
+  ([browser use](browser-use.md)). The extension cannot upload or download into the chat.
 - **Agents run only on computers the user pairs.** There is no Windows build of galopin; on Windows it
   runs inside WSL ([agent computers reference](agent-machines-reference.md)).
 - **The desktop app is a preview, and unsigned on macOS.** It is not notarised and has no automatic

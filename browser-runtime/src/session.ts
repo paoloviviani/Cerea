@@ -367,7 +367,7 @@ async function optionCombobox(locator: Locator): Promise<ElementHandle<Element> 
 /**
  * Runs inside the page: the facts about an element that only the DOM has. It runs in the page's
  * own world, so a hostile page can spoof its own answers; that only lets a page mislead the
- * runtime about itself (docs/browser-runtime.md, "What the runtime cannot know").
+ * runtime about itself (docs/browser-use.md).
  */
 /** An autocomplete field: a combobox, or a text field that offers a list while it is typed in. */
 async function isAutocomplete(locator: Locator): Promise<boolean> {

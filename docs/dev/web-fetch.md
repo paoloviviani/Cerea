@@ -1,0 +1,44 @@
+# Web fetch and the headless renderer
+
+User docs: `docs/browser.md`. Code: `src/lib/server/fetching/`, `textGeneration/builtinTools/webFetchTool.ts`.
+
+## Reading a page
+
+- A direct result is "real" (`pageQuality.ts`) when it has at least 600 characters of readable text
+  (all of the page's text, not only what Readability picks, so a homepage of headlines counts), is not
+  cookie-notice wording, a known consent redirect (`consent.google.com`, `consent.yahoo.com`) or an
+  empty JavaScript shell. When the renderer's last health check (cached 30 s) failed, the browser step
+  is skipped rather than waited for. Pasted and attached URLs follow the same rule; if rendering fails
+  the page as sent is used. Documents, feeds and non-HTML are never rendered.
+- A redirect hop in the browser is checked as it is announced (the page is closed and discarded);
+  service workers are blocked. `FETCH_BACKEND` is ignored, with one warning at boot.
+- Text is kept for the turn, so a read-on with `offset` neither fetches nor extracts again and does not
+  count against the fetch limit. A forced `render` is cached apart from a direct read.
+- 403/404/410 retries once with the trailing slash toggled (never on a bare site address); the result
+  says which address answered, and an approved address covers the toggled spelling. A page that
+  advertises a feed gets up to three feed addresses appended.
+
+## Cookie notices (`consent.ts`)
+
+At most about five seconds; a failure never fails the fetch. DuckDuckGo autoconsent (MPL-2.0,
+unmodified, pinned) is injected into every frame with `addInitScript`, answered through
+`exposeBinding` (works over the remote connection), set to reject, cosmetic rules off. Google and
+YouTube get the `SOCS=CAE=` cookie (rejected state). A fixed or sticky high-`z-index` layer with consent
+wording is removed, never one holding `<article>`, `<main>` or long text, and scroll lock is released.
+No generic "click Reject" step. The debug line `fetch_consent_step` says what acted. A text that still
+reads as a wall is returned as a wall with its first few hundred characters, not as the article.
+
+## The service
+
+- It runs `launch-server` with `kit/playwright/sandbox-on.json` (or `-off`), not `run-server`:
+  Playwright passes `--no-sandbox` unless told otherwise, `run-server` leaves that to the client, and
+  honouring it needs `--unsafe`, which also lets a client set `args` and `executablePath`. One Chromium
+  is shared, a context per fetch; if it crashes the server exits and Docker restarts it.
+- The sandbox needs user namespaces: `kit/seccomp/playwright.json` (Playwright's profile, see
+  `kit/seccomp/NOTICE.md`; bump it with the version) plus `SYS_CHROOT` for its final chroot, run as
+  `pwuser` with no effective capabilities and `no-new-privileges`, so no `CAP_SYS_ADMIN`.
+- `shm_size: 1gb`: the 64 MB default crashes heavy tabs with `SIGBUS`.
+- The image has the browsers but not the npm package, which `npx` fetches at start (tmpfs cache).
+- Server and client must agree on the minor version (`PLAYWRIGHT_VERSION`, `package.json`).
+- The slides PDF hands the deck to the browser as a page it never fetches; every other request is
+  refused, with size and time limits and two at once.
