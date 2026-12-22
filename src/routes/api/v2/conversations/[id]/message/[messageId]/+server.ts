@@ -2,8 +2,7 @@ import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { resolveConversation } from "#lib/server/api/utils/resolveConversation.ts";
-import { collections } from "#lib/server/database.ts";
-import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { deleteMessageSubtree, storeAsTree } from "#lib/server/conversation/messageStore.ts";
 import { ObjectId } from "mongodb";
 
 export const DELETE: RequestHandler = async ({ locals, params }) => {
@@ -18,24 +17,10 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 		error(404, "Message not found");
 	}
 
-	const filteredMessages = conversation.messages
-		.filter(
-			(message) =>
-				!(message.id === messageId) && message.ancestors && !message.ancestors.includes(messageId)
-		)
-		.map((message) => {
-			if (message.children && message.children.includes(messageId)) {
-				message.children = message.children.filter((child) => child !== messageId);
-			}
-			return message;
-		});
-
-	const res = await collections.conversations.updateOne(
-		{ _id: new ObjectId(conversation._id), ...ownerCondition(locals) },
-		{ $set: { messages: filteredMessages } }
-	);
-
-	if (res.modifiedCount === 0) {
+	// Stored as a tree first: the delete works on the stored messages, not on this read.
+	const convId = new ObjectId(conversation._id);
+	await storeAsTree(convId);
+	if (!(await deleteMessageSubtree(convId, messageId))) {
 		error(500, "Deleting message failed");
 	}
 

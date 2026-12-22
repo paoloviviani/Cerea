@@ -43,6 +43,8 @@ import {
 	turnRunning,
 } from "./turnState";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
+import { saveTurnMessage } from "#lib/server/conversation/messageStore.ts";
+import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { compressUpdatesForStorage } from "./compressUpdates";
 import { deferDelayMs, liveProducerCount, otherParkedRows, roundBlocker } from "./roundJoin";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -313,6 +315,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		}),
 	});
 
+	let titleChanged = false;
 	const apply = (event: MessageUpdate) => {
 		const applied = applyUpdateToMessage(event, {
 			message,
@@ -320,24 +323,20 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			initialContent,
 		});
 		if (applied.skipped) return;
+		titleChanged ||= applied.titleChanged;
 		writer.push(event);
 	};
 
 	const persist = async () => {
+		// Conditional, so it never undoes a rename; and never the reason an answer is lost.
+		if (titleChanged) {
+			titleChanged = false;
+			await saveGeneratedTitle(conv._id, conv).catch((err) =>
+				logger.warn({ err }, "[parked] saving the title failed")
+			);
+		}
 		message.materializedSeq = writer.currentSeq();
-		await collections.conversations.updateOne(
-			{ _id: conv._id },
-			{
-				$set: {
-					messages: conv.messages.map((m) => ({
-						...m,
-						updates: compressUpdatesForStorage(m.updates),
-					})),
-					title: conv.title,
-					updatedAt: new Date(),
-				},
-			}
-		);
+		await saveTurnMessage(conv._id, message);
 	};
 
 	// This producer holds the turn from here; the terminal write below is a CAS
