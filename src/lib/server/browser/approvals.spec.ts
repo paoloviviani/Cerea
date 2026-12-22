@@ -159,6 +159,44 @@ describe("the browse approver (the existing approval card, a durable row, a wait
 		});
 	});
 
+	it("offers 'Allow again in this task' only when asked to, and reports the choice", async () => {
+		const h = harness();
+		const pending = h.approve({ ...ask, taskScope: true });
+		const raised = await h.requested();
+		expect(raised.request.browse).toMatchObject({ taskScope: true });
+		expect(raised.request.fields?.[0]).toMatchObject({
+			options: [
+				{ value: "once", label: "Allow this action" },
+				{ value: "task", label: "Allow again in this task" },
+			],
+		});
+		await submitElicitationAnswer({
+			elicitationId: raised.request.elicitationId,
+			conversationId: h.conversationId,
+			action: "accept",
+			content: { scope: "task" },
+		});
+		await expect(pending).resolves.toMatchObject({ verdict: "approved", scope: "task" });
+	});
+
+	it('counts a "task" answer the card never offered as once', async () => {
+		for (const over of [{}, { taskScope: true, challenge: { kind: "captcha" } }]) {
+			const h = harness();
+			const pending = h.approve({ ...ask, ...over });
+			const raised = await h.requested();
+			expect(raised.request.browse).not.toHaveProperty("taskScope");
+			// Past the endpoint's own check of the options, as a row written by anything else.
+			await collections.mcpElicitations.updateOne(
+				{ elicitationId: raised.request.elicitationId },
+				{ $set: { status: "resolved", action: "accept", content: { scope: "task" } } }
+			);
+			await expect(pending).resolves.toEqual({
+				verdict: "approved",
+				id: raised.request.elicitationId,
+			});
+		}
+	});
+
 	it("returns denied on decline", async () => {
 		const h = harness();
 		const pending = h.approve(ask);

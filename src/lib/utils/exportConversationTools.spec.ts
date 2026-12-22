@@ -93,6 +93,25 @@ function fixture(): Message[] {
 	];
 }
 
+describe("export of an answer given for the task", () => {
+	it('says "approved for this task"', () => {
+		const messages = fixture();
+		const resolved = messages[1].updates?.find(
+			(u) =>
+				u.type === MessageUpdateType.Elicitation &&
+				u.subtype === MessageElicitationUpdateType.Resolved
+		) as { content?: Record<string, string> };
+		resolved.content = { scope: "task" };
+		const markdown = exportConversationToMarkdown({
+			title: "Tools",
+			conversationId: "abc123",
+			messages,
+			includeToolCalls: true,
+		});
+		expect(markdown).toContain("approved for this task");
+	});
+});
+
 describe("export with tool calls", () => {
 	const markdown = exportConversationToMarkdown({
 		title: "Tools",

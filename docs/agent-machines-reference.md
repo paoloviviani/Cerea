@@ -177,7 +177,9 @@ Choose it when you pair: `galopin enroll --engine goose` (the Pair dialog's
 computer's config; a re-enroll keeps it unless you pass `--engine` again, and
 `run` follows it. The install line fetches goose's release binary, pinned to the
 version galopin is tested against and checked against a checksum recorded in the
-repository, when the engine is goose.
+repository, when the engine is goose. `galopin engine install goose` installs the same
+release beside the galopin binary on a computer that already has galopin, and does
+nothing when it is already there; the desktop app runs it for you.
 
 What galopin sets up for goose:
 
@@ -223,7 +225,10 @@ The install line (`install.sh | sh -s -- --engine vibe`) needs [uv](https://docs
 and builds the pinned Vibe release into `galopin-vibe/venv` beside the galopin binary,
 from a lock that pins every package by hash and takes prebuilt wheels only, so no
 package's build scripts run. A Vibe you installed yourself (`uv tool`, `pipx`) is never
-used and never touched; to run another one anyway, set `GALOPIN_VIBE_BIN` to its
+used and never touched. `galopin engine install vibe` installs the same release, from the
+lock built into galopin, on a computer that already has galopin (it also needs uv), and
+does nothing when it is already there. A failed install leaves the previous copy as it
+was. To run another one anyway, set `GALOPIN_VIBE_BIN` to its
 `vibe-acp`, and `run` then logs a warning at every start. The Docker image does not
 carry Vibe, so the engine is not offered in the Docker pairing.
 
@@ -2168,7 +2173,8 @@ remove it. galopin reports the same word to Cerea (`hello.agent.runMode`) and th
 Agents panel shows it as a short label next to the computer's name ("service",
 "terminal", …; its tooltip says "Runs as a service", "Runs in a terminal", …); the
 computer's **···** menu, **How it runs…**, shows what that means and how to stop or
-remove it.
+remove it. A computer whose galopin is run by the Cerea desktop app is labelled
+"Desktop app" instead of "terminal".
 `status` tells a `galopin run` apart from a launch's proxy by the pairing lock only
 `run` and `serve` take.
 

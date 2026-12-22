@@ -515,6 +515,20 @@ describe("CodeNavTree machine rows", () => {
 		expect(bands[1]?.querySelector('button[aria-label="Confirm this computer"]')).not.toBeNull();
 	});
 
+	it("labels the desktop app's computer and offers its details in the menu", async () => {
+		go("");
+		const screen = await mount([
+			device("d1", {
+				agentRunMode: "terminal",
+				agentUpgrade: { inPlace: false, reason: "desktop_app" },
+			}),
+		]);
+		await expect.element(screen.getByTestId("device-run-mode")).toMatchTextContent("Desktop app");
+		await screen.getByRole("button", { name: "Computer settings" }).click();
+		await screen.getByRole("menuitem", { name: "How it runs…" }).click();
+		await expect.element(screen.getByText(/quit the app or press Stop/)).toBeVisible();
+	});
+
 	it("labels a service machine in the band, and moves the details into the menu", async () => {
 		go("");
 		const screen = await mount([

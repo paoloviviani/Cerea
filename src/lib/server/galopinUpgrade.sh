@@ -362,7 +362,7 @@ upgrade_vibe() {
 	mine="$dir/galopin-vibe/venv/bin/python"
 	dovibe=1
 	if [ -x "$mine" ]; then
-		now=$("$mine" -c 'import vibe; print(vibe.__version__)' 2>/dev/null </dev/null | head -n 1 || true)
+		now=$("$mine" -I -c 'import vibe; print(vibe.__version__)' 2>/dev/null </dev/null | head -n 1 || true)
 		if [ "$now" = "$vibe_pinned" ]; then
 			dovibe=
 			say "Mistral Vibe $vibe_pinned is already installed."

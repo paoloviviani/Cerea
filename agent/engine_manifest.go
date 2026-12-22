@@ -430,7 +430,7 @@ func (m *engineManifest) command() ([]string, error) {
 			return append([]string{p}, m.Binary.Args...), nil
 		}
 	}
-	return nil, fmt.Errorf("%s %s is not installed for galopin: run the install line with '--engine %s' (curl ... | sh -s -- --engine %s); a %s elsewhere is used only if you set %s",
+	return nil, fmt.Errorf("%s %s is not installed for galopin: run 'galopin engine install %s', or the install line with '--engine %s'; a %s elsewhere is used only if you set %s",
 		m.DisplayName, enginePins[m.Pin](), m.ID, m.ID, m.DisplayName, m.Binary.OverrideEnv)
 }
 

@@ -126,7 +126,11 @@ const deps = (): NestedAgentDeps => ({
 		reviewer: { review: async () => ({ allow: false, reason: "unused" }) } as never,
 	},
 	reviewUserMessages: [{ text: "user words", origin: "typed" }],
-	browserLeases: { ensure: async () => undefined, releaseAll: async () => {} },
+	browserLeases: {
+		grants: new Set<string>(),
+		ensure: async () => undefined,
+		releaseAll: async () => {},
+	},
 });
 
 const env = (extra: Partial<RunEnv> = {}): RunEnv => ({

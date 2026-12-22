@@ -1872,6 +1872,7 @@ describe("the browser lease", () => {
 			s(),
 			browser({
 				browserLeases: {
+					grants: new Set<string>(),
 					ensure: async (url) => {
 						h.log("lease", `shared scope ensure ${url}`);
 						return "the shared browser is busy";
