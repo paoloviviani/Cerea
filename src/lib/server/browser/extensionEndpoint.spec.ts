@@ -597,27 +597,6 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(host.browserProcessCount()).toBe(0);
 	}, 60_000);
 
-	it("ends the page load of a cancelled navigation, and only of one", async () => {
-		const { fake, deviceId } = await paired();
-		const client = await getClient(serverFor(deviceId));
-		await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
-		const cancelled = async (name: string, args: Record<string, unknown>, started: () => void) => {
-			const cancel = new AbortController();
-			const call = client.callTool({ name, arguments: args }, { signal: cancel.signal });
-			const rejected = expect(call).rejects.toThrow();
-			await vi.waitFor(started);
-			cancel.abort();
-			await rejected;
-		};
-		await cancelled("browser_wait_for", { time: 30 }, () => {});
-		await cancelled("browser_navigate", { url: "http://slow.example/" }, () =>
-			expect(fake.navigations).toContain("http://slow.example/")
-		);
-		await vi.waitFor(() =>
-			expect(fake.navigations).toEqual(["http://slow.example/", "about:blank"])
-		);
-	}, 60_000);
-
 	it("stops when the link drops, closing the channel", async () => {
 		const { fake, deviceId } = await paired();
 		const client = await getClient(serverFor(deviceId));
@@ -669,8 +648,8 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		const otherRow = await database.collections.codeDevices.findOne({
 			machineId: "3f0c8a54-9a43-4d7a-8b0e-2d1f5c6a7b89",
 		});
-		const stop = host.browserStopSignal(one.deviceId);
-		const elsewhere = host.browserStopSignal(otherRow?._id.toString() ?? "");
+		const stop = host.watchBrowserStop(one.deviceId).signal;
+		const elsewhere = host.watchBrowserStop(otherRow?._id.toString() ?? "").signal;
 		const list = { name: "browser_tabs", arguments: { action: "list" } };
 
 		// A session the extension ends for any other reason, then a dropped link.
@@ -699,13 +678,31 @@ describe.skipIf(!PINNED && !process.env.CI)("the pinned Playwright MCP through t
 		expect(stop.reason).toBe(words);
 		expect(elsewhere.aborted).toBe(false);
 		// The next work starts clean: the user may have resumed.
-		expect(host.browserStopSignal(one.deviceId).aborted).toBe(false);
+		expect(host.watchBrowserStop(one.deviceId).signal.aborted).toBe(false);
 
-		const dropped = host.browserStopSignal(one.deviceId);
+		const dropped = host.watchBrowserStop(one.deviceId).signal;
 		await (await getClient(serverFor(one.deviceId), undefined, "third")).callTool(list);
 		one.fake.close();
 		await vi.waitFor(() => expect(host.browserProcessCount()).toBe(0));
 		expect(dropped.aborted).toBe(false);
+	}, 60_000);
+
+	it("keeps a browser's stop watch only while somebody waits", async () => {
+		const { deviceId } = await paired();
+		const first = host.watchBrowserStop(deviceId);
+		const second = host.watchBrowserStop(deviceId);
+		expect(second.signal).toBe(first.signal);
+		// Done twice counts once: the other watcher is still waiting.
+		first.done();
+		first.done();
+		const third = host.watchBrowserStop(deviceId);
+		expect(third.signal).toBe(first.signal);
+		second.done();
+		third.done();
+		// Nothing is left behind for a browser nobody waits on.
+		const later = host.watchBrowserStop(deviceId);
+		expect(later.signal).not.toBe(first.signal);
+		later.done();
 	}, 60_000);
 
 	it("gives one user at most three processes", async () => {

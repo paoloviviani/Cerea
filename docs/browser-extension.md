@@ -65,8 +65,6 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
   extension stays out of your tabs until you choose **Resume** in the side panel. Signing out and in
   again, or closing the browser, also ends the stop. A request for your approval that is waiting in
   the chat closes by itself, and nothing is run.
-- **Stop** in the chat while a page is still loading ends the load and leaves a blank tab. Use Back to
-  return to the page that was there.
 
 ## What it can and cannot do
 

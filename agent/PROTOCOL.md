@@ -739,9 +739,7 @@ cancels the browser's debugging bar, every `open` is answered `closed`, `error`,
 the side panel. The `detail` of an extension's `closed` is the tool error of each call then in
 flight. A `detail` that says the user stopped browser control also closes, as withdrawn, any approval
 card waiting for an action on that browser, and answers that action's call with the `detail`; no
-other end of a session touches a card. Cancelling a `browser_navigate` or `browser_navigate_back`
-(`notifications/cancelled`) does not stop Playwright's load, so Cerea follows it with a
-`browser_navigate` to `about:blank` on the same process, whose answer it discards. A message is at
+other end of a session touches a card. A message is at
 most 32 MiB. Frames for an unknown session are dropped.
 
 **Limits on each side.** The extension reaches only the tabs of its "Cerea" tab group, checked on
