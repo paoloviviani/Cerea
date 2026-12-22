@@ -6,7 +6,7 @@ durable record. Files:
 
 - `src/lib/types/BackgroundTask.ts`: the record. One row in `backgroundTasks`
   per task: conversation, `originMessageId` (the branch the result goes to),
-  title, brief, model, tool allowlist, per-run budgets, state, result, `thread`
+  title, brief, model, tool allowlist, state, result, `thread`
   (the sub-agent's messages without its system message), `runs`, and the live
   run's `runId` and heartbeat. Owner-keyed (`identity/userKeyedCollections.ts`),
   deleted with the conversation (`conversationStorage.ts`), in the data export.
@@ -22,6 +22,8 @@ durable record. Files:
   for a fresh token first (the turn's may expire). `BackgroundTaskRunner` (in
   `hooks/init.ts`) marks every running task interrupted at start-up and sweeps
   those whose heartbeat stopped (another instance died).
+  Every run, a resumed one included, has the sub-agent's current limits
+  ([plan-and-subagents.md](plan-and-subagents.md)); tasks stored with older `budgets` ignore them.
 - `builtinTools/backgroundTaskTools.ts`: `task_start`, `task_read`, `tasks`,
   `task_send`, `task_cancel`. They are bound to the turn's request plumbing like `delegate`
   (`NestedAgentBuiltinTool`): the run keeps using that turn's model client and tool

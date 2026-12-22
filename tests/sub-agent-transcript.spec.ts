@@ -95,4 +95,56 @@ test.describe("sub-agent transcript", () => {
 		await pane.getByRole("button", { name: "Back to the list" }).click();
 		await expect(panel(page).getByTestId("subagent-row-state")).toHaveText("Done");
 	});
+
+	test("a page that failed is not fetched again, and the transcript says so", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		await seedUser(db, session.sessionId, `e2e-${randomUUID()}`);
+		const res = await page.request.post(`${E2E_APP_URL}/conversation`, {
+			headers: { origin: E2E_APP_URL, "content-type": "application/json" },
+			data: { model: "test-org/test-model" },
+		});
+		expect(res.ok(), await res.text()).toBe(true);
+		const { conversationId } = (await res.json()) as { conversationId: string };
+		// A private address is refused for good; a name that does not resolve may be tried once more.
+		const refused = "https://10.0.0.1/gone";
+		const unreachable = "https://example.invalid/busy";
+		await mockOpenAI.setScenario(conversationId, {
+			toolCalls: [
+				call("delegate", { title: "Two pages", task: `Read ${refused} and ${unreachable}` }),
+			],
+			content: "The helper reported.".split(/(?<= )/),
+			chunkDelayMs: 10,
+			finishReason: "stop",
+			routes: [
+				{
+					contains: HELPER_PROMPT,
+					scenario: {
+						toolCalls: [refused, refused, refused, unreachable, unreachable, unreachable].map(
+							(url) => call("web_fetch", { url })
+						),
+						nonStreamContent: "Neither page could be read.",
+					},
+				},
+			],
+		} satisfies ScenarioSelector);
+		await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
+		await page.getByPlaceholder("Ask anything").fill(`delegate: ${refused} ${unreachable}`);
+		await page.getByRole("button", { name: "Send message" }).click();
+
+		const card = page.getByTestId("subagent-card");
+		await expect(card.getByTestId("subagent-status")).toContainText("Done", { timeout: 60_000 });
+		await card.getByRole("button", { name: "Open the transcript of Two pages" }).click();
+		const reasons = page.getByTestId("subagent-pane").getByTestId("transcript-reason");
+		// Six calls, and six more once the repetition notice asks it to stop (the mock takes that
+		// notice for a new question). Only three of the twelve went out: the refused page once, and
+		// the other one twice before it was given up on too.
+		await expect(reasons).toHaveCount(12);
+		const repeated = /Not fetched again: this page already failed/;
+		await expect(reasons.filter({ hasText: repeated })).toHaveCount(9);
+		for (const index of [0, 3, 4]) await expect(reasons.nth(index)).not.toContainText(repeated);
+	});
 });

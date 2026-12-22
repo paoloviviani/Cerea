@@ -31,10 +31,28 @@ turn has tool calling on (`toolsEnabled`).
     conversation) keeps the refusal: `createSubAgentApprovalGuard` stays in the chain as
     the last line of defence, and is the only gate those runs have. `web_fetch` and
     `web_fetch_structured` gate themselves in `execute` and are not relayed.
-  - Limits: 25 rounds, a cumulative token budget, an eight-minute deadline (the
-    run then answers with what it has), three at once per turn (one counter for
-    both tools), Stop through the turn's abort signal. The per-turn fetch caps live
-    in the shared `web_fetch` instance, so they hold across sub-agents.
+  - Limits, per run and fixed in code (`delegateTool.ts`): 100 tool calls
+    (`SUBAGENT_MAX_CALLS`; every call counts, refused ones too, and a round that asks for more
+    than are left runs the first and answers the rest as not run), 30 minutes
+    (`SUBAGENT_TIMEOUT_MS`), the model's context. At any of them the run answers with what it
+    has. No limit on tokens. `maxIterations` is only the loop's structural bound, out of reach
+    of the call limit. Three at once per turn (one counter for both tools), Stop through the
+    turn's abort signal. A pause for approval carries the counts; a background run and each
+    `task_send` start from zero.
+  - Page reads: a builtin with `forSubAgent` gives each run an instance of its own
+    (`web_fetch`, `web_fetch_structured`: 20 reads each, apart from the turn's and from other
+    runs', same allowed URLs, approvals, token and persistent cache). One that is `usedUp` is
+    no longer offered in the request, and still answers with the limit if called. What must
+    survive a pause is in `PausedNestedRun.toolState`. `web_fetch` remembers a page that failed
+    (keyed like the page cache): a lasting failure (`fetching/failure.ts`, by type) is not
+    fetched again, a temporary one after a second try.
+  - Clocks: while a foreground sub-agent works, the turn's cap (`CHAT_TURN_MAX_MINUTES`) stands
+    still and the tool phase's 20 minutes do not count it (`generation/subAgentTime.ts`). A
+    hold ends by itself five minutes after the sub-agent's own limit.
+  - Tokens: the turn's gateway token may expire during a long run, so a sub-agent's requests,
+    a background run's, and the turn's own after a sub-agent worked ask the background grant
+    for a current one when theirs is close to expiry (`utils/freshAuth.ts`). Web search,
+    document reading and connectors keep the token the turn started with.
   - UI: a `SubAgent` update (re-sent whole, replaced by `uuid` in
     `applyUpdateToMessage` and `consumeMessageUpdates`) drives `SubAgentCard`;
     the card takes the answer or error from the call's own Tool result. The two
@@ -125,8 +143,8 @@ the turn parks again and the model does not run. Runs left `answered` (their too
 offered) are closed with an error on the parent's call. Nothing is held in memory, so the
 resume works on another process, after a restart.
 
-**Budgets.** The sub-agent's eight minutes count work only: `activeMs` is stored and the
-resumed deadline is what is left. Rounds, tokens and repeat counts carry across. The turn cap
+**Budgets.** The sub-agent's 30 minutes count work only: `activeMs` is stored and the
+resumed deadline is what is left. Rounds, tool calls, page reads and repeat counts carry across. The turn cap
 (`CHAT_TURN_MAX_MINUTES`) is armed per producer run in the conversation route, and a parked
 turn has no producer, so the wait does not count against it, as for a parked main-turn call.
 The per-turn count of sub-agents started is not charged again for a resumed run.
