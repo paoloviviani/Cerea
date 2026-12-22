@@ -179,7 +179,7 @@ backup sidecar, `backup`). Elsewhere use your own names for them.
 3. **Then back up**, so that nothing is written after it. Files are included (they are GridFS):
 
    ```sh
-   docker compose exec backup cerea-backup now        # with the backup sidecar (kit/tools/backup)
+   docker compose exec backup cerea-backup now
    # without it:
    docker compose exec -T chat-mongo mongodump --quiet --archive --gzip > chat-mongo.archive.gz
    ```
