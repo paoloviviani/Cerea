@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
+		<title>Cerea</title>
+		<link rel="stylesheet" href="panel.css" />
+		<script type="module" src="panel.js"></script>
+	</head>
+	<body>
+		<header>
+			<img src="icons/icon-32.png" alt="" width="20" height="20" />
+			<span class="title">Cerea</span>
+			<span id="status" class="status" role="status"></span>
+			<button id="menu-button" class="icon" aria-expanded="false" aria-controls="menu" hidden>
+				<span class="visually-hidden">Menu</span>
+				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+					<circle cx="12" cy="5" r="1.6" />
+					<circle cx="12" cy="12" r="1.6" />
+					<circle cx="12" cy="19" r="1.6" />
+				</svg>
+			</button>
+			<div id="menu" class="menu" hidden>
+				<button id="open-tab">Open in a tab</button>
+				<button id="sign-out">Sign out</button>
+				<button id="change-address">Use another Cerea</button>
+				<p id="version" class="muted"></p>
+			</div>
+		</header>
+
+		<div id="group-bar" class="bar" hidden>
+			<span>The Cerea tab group is in another window.</span>
+			<button id="show-group" class="link">Show</button>
+		</div>
+		<div id="link-bar" class="bar warning" role="alert" hidden>
+			<span id="link-detail"></span>
+			<button id="reconnect" class="link">Try again</button>
+		</div>
+
+		<main id="content">
+			<section id="view-loading" aria-label="Loading">
+				<p class="muted">Loading…</p>
+			</section>
+
+			<section id="view-setup" hidden>
+				<h1>Connect this browser to Cerea</h1>
+				<p>
+					Cerea can then use the tabs you put in its own tab group, and you can chat with it here.
+				</p>
+				<form id="address-form" novalidate>
+					<label for="address">Cerea address</label>
+					<input
+						id="address"
+						type="url"
+						inputmode="url"
+						autocomplete="url"
+						placeholder="cerea.example.org"
+						spellcheck="false"
+					/>
+					<p class="error" role="alert" hidden></p>
+					<button type="submit" class="primary">Continue</button>
+				</form>
+			</section>
+
+			<section id="view-signin" hidden>
+				<h1 id="signin-title">Sign in</h1>
+				<p id="signin-address" class="muted"></p>
+				<p class="error" role="alert" hidden></p>
+				<div id="signin-start">
+					<p>A new tab opens for you to sign in.</p>
+					<button id="sign-in" class="primary">Sign in</button>
+					<button id="other-address" class="link">Use another address</button>
+				</div>
+				<div id="signin-wait" hidden>
+					<p>Check that the sign-in page shows this code, then approve it.</p>
+					<p id="user-code" class="code"></p>
+					<p class="muted">Waiting for you to sign in…</p>
+					<button id="open-sign-in">Open the sign-in page again</button>
+					<button id="cancel-sign-in" class="link">Cancel</button>
+				</div>
+			</section>
+
+			<section id="view-session" hidden>
+				<h1>Sign in to Cerea</h1>
+				<p>This browser is connected. To chat here, sign in to Cerea in a tab.</p>
+				<button id="open-cerea" class="primary">Sign in to Cerea</button>
+			</section>
+
+			<iframe id="cerea" title="Cerea" allow="clipboard-write" hidden></iframe>
+		</main>
+	</body>
+</html>

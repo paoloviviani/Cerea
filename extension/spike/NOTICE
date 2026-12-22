@@ -1,9 +1,0 @@
-relay.mjs is adapted from Playwright's extension relay (cdpRelay.ts, cdpRelayV2.ts and
-browserModel.ts in packages/playwright-core/src/tools/mcp, as shipped in playwright-core 1.63.0),
-Copyright (c) Microsoft Corporation, licensed under the Apache License, Version 2.0.
-https://github.com/microsoft/playwright
-
-spike2/extension/background.js follows the session logic of Microsoft's Playwright Extension
-(packages/extension in https://github.com/microsoft/playwright: clientSession.ts, tabRegistry.ts,
-ownedTab.ts; read from the published build 0.7.0, which keeps the licence headers),
-Copyright (c) Microsoft Corporation, licensed under the Apache License, Version 2.0.

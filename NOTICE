@@ -127,9 +127,8 @@ MCP page (https://www.librechat.ai/docs/mcp_servers/google_workspace,
 https://github.com/LibreChat-AI/librechat.ai), MIT License,
 Copyright (c) 2026 LibreChat.
 
-extension/spike/relay.mjs is adapted from Playwright's extension relay (cdpRelay.ts,
-cdpRelayV2.ts and browserModel.ts in packages/playwright-core/src/tools/mcp, as shipped in
-playwright-core 1.63.0), Copyright (c) Microsoft Corporation, Apache License 2.0. The file
-keeps a header that says so and lists the changes. The spike's extension speaks the same
-call shape (chrome.debugger.* and chrome.tabs.* calls, with their events coming back).
+extension/sw/session.js (the browser extension, ADR 0149) is adapted from the browser side
+of Playwright's MCP extension (packages/extension/src/clientSession.ts and tabRegistry.ts),
+Copyright (c) Microsoft Corporation, Apache License 2.0. The file keeps a header that says so
+and lists the changes.
   source: https://github.com/microsoft/playwright
