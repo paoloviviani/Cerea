@@ -193,6 +193,7 @@ export async function backfillApprovalResumes({ minAgeMs = 0 } = {}): Promise<nu
 			],
 			"pending.codeRun": { $exists: false },
 			consumedAt: { $exists: false },
+			stopped: { $ne: true },
 			resolvedAt: { $gte: since, $lte: new Date(Date.now() - minAgeMs) },
 		})
 		.sort({ resolvedAt: -1 })

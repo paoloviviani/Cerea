@@ -766,7 +766,10 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	}
 }
 
-/** Cancel the unanswered tool approvals that match; the messages they belong to. */
+/**
+ * Cancel the tool approvals that match and were not applied yet; the messages they belong to. An
+ * answered one counts: with its queue write lost, the backfill would still run the call.
+ */
 async function cancelOpenApprovals(filter: {
 	conversationId: ParkedCall["conversationId"];
 	generationId?: string;
@@ -789,6 +792,25 @@ async function cancelOpenApprovals(filter: {
 					stopped: true,
 				},
 			}
+		);
+		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
+	}
+	// Read after the pass above, so an answer that landed during it is closed too.
+	const answered = await collections.mcpElicitations
+		.find({
+			...filter,
+			status: "resolved",
+			consumedAt: { $exists: false },
+			$or: [
+				{ "pending.kind": "tool-approval" },
+				{ serverResume: { $exists: true }, pending: { $exists: true } },
+			],
+		})
+		.toArray();
+	for (const approval of answered) {
+		const closed = await collections.mcpElicitations.updateOne(
+			{ _id: approval._id, consumedAt: { $exists: false } },
+			{ $set: { consumedAt: now, updatedAt: now, stopped: true } }
 		);
 		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
 	}
@@ -838,15 +860,10 @@ export async function closeOwnParks(key: {
 export async function endRoundOnStop(
 	conversationId: ParkedCall["conversationId"]
 ): Promise<number> {
-	// `resuming` too: a claimed row whose run has not started must not start after the stop
-	// (a run that already started re-checks its claim, see resumeParkedCall).
-	const rows = await collections.parkedCalls
-		.find({ conversationId, status: { $in: ["waiting", "resuming"] } })
-		.toArray();
 	const messages = new Set<string>();
-	// An unanswered tool approval of the turn is closed with it: left pending, it would expire
-	// later (or be clicked) and queue a resume on a turn the user stopped. Cancelled and
-	// consumed, it cannot be answered and the deny sweeper never claims it.
+	// A tool approval of the turn that was not applied is closed with it: left open, it would expire
+	// later, be clicked or be backfilled, and queue a resume on a turn the user stopped. Cancelled
+	// and consumed, it cannot be answered and the deny sweeper never claims it.
 	for (const messageId of await cancelOpenApprovals({ conversationId })) messages.add(messageId);
 	// Helpers paused on an approval: abandoned, and their cards say they were stopped.
 	const stoppedHelpers = await stopSubAgentRuns(conversationId);
@@ -858,6 +875,12 @@ export async function endRoundOnStop(
 			} as never)
 			.catch((err) => logger.error({ err }, "[parked] failed to persist the stopped helpers"));
 	}
+	// Listed after the approvals are closed, so a resume queued meanwhile is among them.
+	// `resuming` too: a claimed row whose run has not started must not start after the stop
+	// (a run that already started re-checks its claim, see resumeParkedCall).
+	const rows = await collections.parkedCalls
+		.find({ conversationId, status: { $in: ["waiting", "resuming"] } })
+		.toArray();
 	for (const row of rows) {
 		const claimed = await collections.parkedCalls.updateOne(
 			{ _id: row._id, status: { $in: ["waiting", "resuming"] } },
