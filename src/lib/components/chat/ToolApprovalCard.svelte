@@ -499,7 +499,10 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5">
+		<div
+			class="mx-1 my-4 rounded-lg border border-line bg-surface p-3.5"
+			data-ask-card={request.elicitationId}
+		>
 			{#if relay}
 				<p class="mb-1.5">
 					<span class="{s.PILL} {s.PILL_TONES.warn}" data-testid="relay-badge"

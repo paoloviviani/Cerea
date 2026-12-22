@@ -370,7 +370,7 @@
 	</BlockWrapper>
 {:else}
 	<BlockWrapper>
-		<div class="rounded-xl border border-line bg-sunken p-4">
+		<div class="rounded-xl border border-line bg-sunken p-4" data-ask-card={request.elicitationId}>
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 				<span class="text-sm font-medium text-ink-muted">
 					{request.mode === "url"
