@@ -13,6 +13,26 @@ export interface ApiDocument {
 interface Docs {
 	released: ApiDocument;
 	current: ApiDocument;
+	seen: Seen;
+}
+
+/**
+ * What is known about pairs of schemas, whatever place they are met at. Without it, schemas that
+ * refer to each other are compared once per path through them, which grows exponentially.
+ */
+interface Seen {
+	/** Compatible, or being compared further up and assumed so; `trail` is the order they came in. */
+	held: Pairs<true>;
+	trail: Array<readonly [Schema, Schema]>;
+	/** Findings of incompatible pairs, without the place. */
+	broken: Pairs<string[]>;
+}
+
+type Pairs<T> = Map<Schema, Map<Schema, T>>;
+
+function put<T>(pairs: Pairs<T>, a: Schema, b: Schema, value: T): void {
+	const inner = pairs.get(a) ?? new Map<Schema, T>();
+	pairs.set(a, inner.set(b, value));
 }
 
 function resolve(doc: ApiDocument, schema: Schema): Schema {
@@ -32,23 +52,67 @@ const valuesOf = (schema: Schema): unknown[] | undefined =>
 		schema["x-extensible-enum"] ??
 		("const" in schema ? [schema.const] : undefined)) as unknown[] | undefined;
 
+/** The properties an object always sends with one fixed value: what tells union members apart. */
+function constantsOf(doc: ApiDocument, schema: Schema): Map<string, unknown> {
+	const found = new Map<string, unknown>();
+	if ("const" in schema) found.set("", schema.const);
+	const properties = (schema.properties ?? {}) as Record<string, Schema>;
+	for (const name of (schema.required ?? []) as string[]) {
+		const property = properties[name] && resolve(doc, properties[name]);
+		if (property && "const" in property) found.set(name, property.const);
+	}
+	return found;
+}
+
 /**
- * `path` holds the pairs being compared above this one: meeting a pair again is a recursive
- * schema. It is never shared between siblings or between the trials of a union, where an earlier
- * visit says nothing about this place.
+ * The members of the new union that could stand for `x`, the likely one first: the same component,
+ * or the same fixed values. One with another value for a fixed field cannot, and is left out.
  */
-function compare(
-	docs: Docs,
-	beforeRef: Schema,
-	afterRef: Schema,
-	at: string,
-	path: ReadonlyArray<readonly [Schema, Schema]> = []
-): string[] {
+function candidates(docs: Docs, x: Schema, members: Schema[]): Schema[] {
+	const was = constantsOf(docs.released, resolve(docs.released, x));
+	const likely: Schema[] = [];
+	const others: Schema[] = [];
+	for (const y of members) {
+		const is = constantsOf(docs.current, resolve(docs.current, y));
+		const shared = [...was.keys()].filter((name) => is.has(name));
+		if (shared.some((name) => was.get(name) !== is.get(name))) continue;
+		const named = typeof x.$ref === "string" && x.$ref === y.$ref;
+		(named || shared.length > 0 ? likely : others).push(y);
+	}
+	return [...likely, ...others];
+}
+
+/**
+ * A pair met again is taken as compatible: that is how recursive schemas end. When a pair turns
+ * out incompatible, everything concluded since it was assumed is forgotten.
+ */
+function compare(docs: Docs, beforeRef: Schema, afterRef: Schema, at: string): string[] {
 	const before = resolve(docs.released, beforeRef);
 	const after = resolve(docs.current, afterRef);
-	if (path.some(([a, b]) => a === before && b === after)) return [];
-	const below = [...path, [before, after] as const];
-	const sub = (a: Schema, b: Schema, where: string) => compare(docs, a, b, where, below);
+	const { held, trail, broken } = docs.seen;
+	if (held.get(before)?.has(after)) return [];
+	const known = broken.get(before)?.get(after);
+	if (known) return known.map((finding) => at + finding);
+
+	const mark = trail.length;
+	put(held, before, after, true);
+	trail.push([before, after]);
+	const found = differences(docs, before, after, at);
+	if (found.length > 0) {
+		for (const [a, b] of trail.splice(mark)) held.get(a)?.delete(b);
+		put(
+			broken,
+			before,
+			after,
+			found.map((finding) => finding.slice(at.length))
+		);
+	}
+	return found;
+}
+
+/** What differs between two resolved schemas; every finding starts with `at`. */
+function differences(docs: Docs, before: Schema, after: Schema, at: string): string[] {
+	const sub = (a: Schema, b: Schema, where: string) => compare(docs, a, b, where);
 
 	const found: string[] = [];
 	if (typesOf(before) !== typesOf(after)) {
@@ -76,7 +140,7 @@ function compare(
 		const a = (before[keyword] ?? []) as Schema[];
 		const b = (after[keyword] ?? []) as Schema[];
 		// Each old alternative must still be there in a compatible form, and there are no new ones.
-		const lost = a.some((x) => !b.some((y) => sub(x, y, at).length === 0));
+		const lost = a.some((x) => !candidates(docs, x, b).some((y) => sub(x, y, at).length === 0));
 		if (lost || b.length > a.length) found.push(`${at}: changed type (${keyword})`);
 	}
 
@@ -113,6 +177,11 @@ function compare(
 /** The changes to stream events that would break a client of `released`. */
 export function breakingEventChanges(released: ApiDocument, current: ApiDocument): string[] {
 	const found: string[] = [];
+	const docs: Docs = {
+		released,
+		current,
+		seen: { held: new Map(), trail: [], broken: new Map() },
+	};
 	for (const [path, methods] of Object.entries(released.paths ?? {})) {
 		for (const [method, operation] of Object.entries(methods)) {
 			const before = (operation as Schema)["x-events"] as Record<string, Schema> | undefined;
@@ -122,7 +191,7 @@ export function breakingEventChanges(released: ApiDocument, current: ApiDocument
 			for (const [kind, schema] of Object.entries(before)) {
 				const at = `${method.toUpperCase()} ${path} event ${kind}`;
 				if (!(kind in after)) found.push(`${at}: removed kind`);
-				else found.push(...compare({ released, current }, schema, after[kind], at));
+				else found.push(...compare(docs, schema, after[kind], at));
 			}
 		}
 	}

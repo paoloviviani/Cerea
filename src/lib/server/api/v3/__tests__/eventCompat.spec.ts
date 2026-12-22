@@ -152,3 +152,67 @@ describe("comparing referenced schemas", () => {
 		]);
 	});
 });
+
+describe("unions that refer to each other", () => {
+	const count = 4;
+	const numbers = Array.from({ length: count }, (_, i) => i);
+	const union = (prefix: string): Schema => ({
+		anyOf: numbers.map((i) => ref(`${prefix}${i}`)),
+	});
+	/** Each variant can hold any variant again. */
+	function variants(prefix: string, edit: (made: Record<string, Schema>) => void = () => {}) {
+		const made = Object.fromEntries(
+			numbers.map((i) => [
+				`${prefix}${i}`,
+				{
+					type: "object",
+					properties: { type: { type: "string", const: `v${i}` }, child: union(prefix) },
+					required: ["type"],
+				} as Schema,
+			])
+		);
+		edit(made);
+		// The union is met in many places of one event.
+		const places = Array.from({ length: 12 }, (_, i) => [`p${i}`, union(prefix)]);
+		return withSchemas(object(Object.fromEntries(places)), made);
+	}
+
+	// Comparing once per path takes several seconds here, and minutes with one more variant.
+	it.each([
+		["under the same names", "V"],
+		["renamed, so paired by their fixed values", "W"],
+	])(
+		"are compared quickly %s",
+		(_, prefix) => {
+			const started = performance.now();
+			expect(breakingEventChanges(variants("V"), variants(prefix))).toEqual([]);
+			expect(performance.now() - started).toBeLessThan(2_000);
+		},
+		60_000
+	);
+
+	it("still report a change in one of them, quickly", () => {
+		const current = variants("V", (made) => {
+			(made.V3.properties as Record<string, Schema>).type.const = "other";
+		});
+		const started = performance.now();
+		expect(breakingEventChanges(variants("V"), current)).not.toEqual([]);
+		expect(performance.now() - started).toBeLessThan(2_000);
+	}, 60_000);
+
+	it("forget what was concluded while assuming a pair that turned out different", () => {
+		const released = withSchemas(object({ u: { anyOf: [ref("A"), ref("C")] }, v: ref("B") }), {
+			A: object({ next: ref("B"), a: text }),
+			B: object({ next: ref("A") }),
+			C: object({}),
+		});
+		const current = withSchemas(object({ u: { anyOf: [ref("A"), ref("C")] }, v: ref("B") }), {
+			A: object({ next: ref("B") }),
+			B: object({ next: ref("A") }),
+			C: object({}),
+		});
+		expect(breakingEventChanges(released, current)).toContainEqual(
+			expect.stringContaining(".v.next.a: removed field")
+		);
+	});
+});
