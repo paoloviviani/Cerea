@@ -300,6 +300,9 @@ src/
 4. Calls LLM endpoint via OpenAI client
 5. Streams response back, stores in MongoDB
 
+Never write a conversation's `messages` array back from an earlier read: see
+[docs/dev/message-writes.md](docs/dev/message-writes.md).
+
 ### Database Collections
 
 - `conversations` - Chat sessions with nested messages
