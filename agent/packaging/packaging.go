@@ -46,3 +46,15 @@ var launchdPlist string
 // LaunchdPlist is the LaunchAgent org.cerea.galopin.plist, the template
 // `galopin service install` renders (and the file a manual install copies).
 func LaunchdPlist() string { return launchdPlist }
+
+//go:embed goose-sha256
+var gooseSums string
+
+// GooseSHA256 is the goose-sha256 file: "<sha256>  <archive name>" per line.
+func GooseSHA256() string { return gooseSums }
+
+//go:embed vibe-requirements.txt
+var vibeRequirements []byte
+
+// VibeRequirements is the hash-pinned lock Mistral Vibe is installed from.
+func VibeRequirements() []byte { return vibeRequirements }

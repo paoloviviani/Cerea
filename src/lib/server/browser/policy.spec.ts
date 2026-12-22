@@ -55,6 +55,20 @@ describe("decide (the Plan, Ask, Allow ceiling)", () => {
 		).toBe("deny");
 	});
 
+	it("needs both sites for a named, submitting or downloading control that leads away", () => {
+		for (const reason of ["verb", "submit", "download"] as const) {
+			const run = (allow: string[]) =>
+				decide({
+					classification: { class: "commit", reason, targetHost: "other.test" },
+					currentHost: "a.test",
+					rules: { allow, deny: [] },
+					ceiling: "ask",
+				}).verdict;
+			expect(run(["other.test"])).toBe("ask");
+			expect(run(["other.test", "a.test"])).toBe("allow");
+		}
+	});
+
 	it("lets a commit through on an allow-listed site, marking why", () => {
 		const rules = { allow: ["shop.example.com"], deny: [] };
 		const decision = decide({

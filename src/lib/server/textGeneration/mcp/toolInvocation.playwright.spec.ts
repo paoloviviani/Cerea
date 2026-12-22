@@ -57,7 +57,10 @@ vi.mock("./fileReferences", async (importOriginal) => ({
 }));
 
 const { executeToolCalls } = await import("./toolInvocation");
-const { resetPlaywrightStates } = await import("#lib/server/browser/playwrightGate.ts");
+const { resetPlaywrightStates, playwrightStateFor, playwrightKey } =
+	await import("#lib/server/browser/playwrightGate.ts");
+const { createBrowserLeaseScope } = await import("#lib/server/browser/playwrightLease.ts");
+const { memoryLeaseStore } = await import("#lib/server/browser/lease.ts");
 
 const DEVICE = "0123456789abcdef01234567";
 const USER = "76543210fedcba9876543210";
@@ -66,6 +69,7 @@ const USER = "76543210fedcba9876543210";
 // real-galopin e2e, where the generic approval card opened and the gate never ran).
 const SERVER_NAME = "Browser · on e2e-box";
 const SERVERS = [{ name: SERVER_NAME, url: `machine://${DEVICE}/cerea-playwright?user=${USER}` }];
+const SERVER_URL = SERVERS[0].url;
 const MAPPING = Object.fromEntries(
 	[
 		"browser_snapshot",
@@ -99,12 +103,17 @@ const call = (
 	arguments: JSON.stringify(args),
 });
 
-async function drain(calls: NormalizedToolCall[], conversationId = new ObjectId()) {
+async function drain(
+	calls: NormalizedToolCall[],
+	conversationId = new ObjectId(),
+	run?: { browserLeases: ReturnType<typeof createBrowserLeaseScope>; servers?: typeof SERVERS }
+) {
 	const events = [];
 	for await (const event of executeToolCalls({
 		calls,
 		mapping: MAPPING,
-		servers: SERVERS,
+		servers: run?.servers ?? SERVERS,
+		...(run ? { browserLeases: run.browserLeases } : {}),
 		parseArgs: parseToolArguments,
 		toPrimitive,
 		processToolOutput: (text) => ({ annotated: text, sources: [] }),
@@ -253,6 +262,95 @@ describe("the Playwright gate at the approval hook", () => {
 		expect((errors[0] as { message: string }).message).toContain("REFUSED (the user refused it)");
 		const msg = summary(events).toolMessages[0] as { content: string };
 		expect(msg.content).toContain("Error: REFUSED");
+		expect(summary(events).awaitingInput).toBeUndefined();
+	});
+
+	it("reads an open dialog from a failed result, and forgets it when the call throws", async () => {
+		serve();
+		const base = mcpMock.callMcpTool.getMockImplementation();
+		let fail: "result" | "throw" = "result";
+		mcpMock.callMcpTool.mockImplementation(async (s: unknown, tool: string, args: unknown) => {
+			if (tool !== "browser_click") return base?.(s, tool, args);
+			if (fail === "throw") throw new Error("timed out");
+			return {
+				text: '### Error\nblocked\n### Modal state\n- ["confirm" dialog with message "Sure?"]: can be handled by browser_handle_dialog',
+				isError: true,
+			};
+		});
+		const conversationId = new ObjectId();
+		const state = () =>
+			playwrightStateFor(
+				playwrightKey({
+					serverCfg: { name: SERVER_NAME, url: SERVER_URL },
+					conversationId: conversationId.toString(),
+				})
+			);
+		await drain([call("browser_snapshot")], conversationId);
+		await drain([call("browser_click", { target: "e6" })], conversationId);
+		expect(state().dialog?.message).toBe("Sure?");
+		fail = "throw";
+		await drain([call("browser_click", { target: "e6" })], conversationId);
+		expect(state().dialog).toBeUndefined();
+	});
+
+	it("'Allow again in this task' holds for the run and its computer only", async () => {
+		const items = SNAPSHOT_TEXT.replace("/cart", "/items");
+		serve({ tag: "button", pageUrl: "https://shop.example.com/items", top: true });
+		const base = mcpMock.callMcpTool.getMockImplementation();
+		mcpMock.callMcpTool.mockImplementation(async (s: unknown, tool: string, args: unknown) =>
+			tool === "browser_snapshot" || tool === "browser_click"
+				? { text: items, isError: false }
+				: base?.(s, tool, args)
+		);
+		approverMock.answer = { verdict: "approved", id: "a1", scope: "task" };
+		const store = memoryLeaseStore();
+		const newRun = () => createBrowserLeaseScope({ store, nameOf: async () => "e2e-box" });
+		const conversationId = new ObjectId();
+		const run = { browserLeases: newRun() };
+		const save = () => call("browser_click", { target: "e5" });
+		await drain([call("browser_snapshot")], conversationId, run);
+		await drain([save()], conversationId, run);
+		expect(approverMock.asks[0]).toMatchObject({ reason: "verb", taskScope: true });
+		await drain([save()], conversationId, run);
+		expect(approverMock.asks).toHaveLength(1);
+		expect(dispatched().filter((d) => d.tool === "browser_click")).toHaveLength(2);
+		// Another computer in the same run asks again.
+		const elsewhere = {
+			...run,
+			servers: [
+				{
+					name: SERVER_NAME,
+					url: `machine://${DEVICE.replace(/7$/, "8")}/cerea-playwright?user=${USER}`,
+				},
+			],
+		};
+		await drain([call("browser_snapshot")], conversationId, elsewhere);
+		await drain([save()], conversationId, elsewhere);
+		expect(approverMock.asks).toHaveLength(2);
+		// And so does the next run.
+		await run.browserLeases.releaseAll();
+		const next = { browserLeases: newRun() };
+		await drain([save()], conversationId, next);
+		expect(approverMock.asks).toHaveLength(3);
+	});
+
+	it("an element that cannot be read, never approved before, asks; a denial is a tool error and the turn goes on", async () => {
+		serve();
+		approverMock.answer = { verdict: "denied" };
+		mcpMock.callMcpTool.mockImplementation(async (_s: unknown, tool: string) =>
+			tool === "browser_evaluate"
+				? { text: "### Error\nnot found", isError: true }
+				: { text: "", isError: false }
+		);
+		const events = await drain([call("browser_click", { target: "#mystery" })]);
+		expect(approverMock.asks).toHaveLength(1);
+		expect(approverMock.asks[0]).toMatchObject({ reason: "unknown-element" });
+		expect(dispatched().some((d) => d.tool === "browser_click")).toBe(false);
+		const errors = toolUpdates(events).filter((u) => u.subtype === MessageToolUpdateType.Error);
+		expect(errors).toHaveLength(1);
+		expect((summary(events).toolMessages[0] as { content: string }).content).toContain(
+			"Error: REFUSED"
+		);
 		expect(summary(events).awaitingInput).toBeUndefined();
 	});
 

@@ -1040,6 +1040,7 @@ export async function* executeToolCalls({
 					policy: toolApproval?.policy,
 					unattended: toolApproval?.unattended,
 					rules: browserSettings().rules,
+					taskGrants: browserLeases?.grants,
 				});
 				const verdict = await judgePlaywrightCall(state, deps, mappingEntry.tool, argsObj);
 				if (!verdict.allow) refusal = verdict.message;
@@ -1270,6 +1271,12 @@ export async function* executeToolCalls({
 			}
 
 			if (toolResponse.isError) {
+				if (playwright) {
+					observePlaywrightResult(playwright, mappingEntry.tool, argsObj, {
+						text: toolResponse.text ?? "",
+						isError: true,
+					});
+				}
 				const message = annotated.trim() || "The tool reported an error with no message.";
 				logger.warn(
 					{ server: mappingEntry.server, tool: mappingEntry.tool, err: message },
@@ -1363,6 +1370,13 @@ export async function* executeToolCalls({
 				});
 			}
 		} catch (err) {
+			// The call may have changed what is open: the gate forgets the dialog it knew of.
+			if (playwright) {
+				observePlaywrightResult(playwright, mappingEntry.tool, argsObj, {
+					text: "",
+					isError: true,
+				});
+			}
 			if (guardTicket !== undefined) {
 				// Whether the server acted is unknown from here — the guard decides
 				// what that means for its books.

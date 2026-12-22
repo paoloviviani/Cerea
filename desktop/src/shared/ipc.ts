@@ -6,6 +6,8 @@
 
 export const TOOLS = ["opencode", "goose", "vibe", "claude"] as const;
 export type Tool = (typeof TOOLS)[number];
+/** The engines galopin keeps its own pinned copy of, beside its binary (`galopin engine install`). */
+export type OwnEngine = "goose" | "vibe";
 export const ENGINES = ["opencode", "goose", "vibe"] as const;
 export type Engine = (typeof ENGINES)[number];
 export const PANES = ["browser", "galopin", "server"] as const;
@@ -29,6 +31,8 @@ export interface Calls {
 	"galopin:use-app-browser": undefined;
 	/** Re-enrol this profile's computer with coding agents on (`agent` must be true). */
 	"galopin:add-agents": PairOptions;
+	/** Install the paired engine (goose or Vibe) again, when it is missing. */
+	"galopin:install-engine": undefined;
 	"files:list": undefined;
 	/** The folder is chosen in a picker the main process opens: the renderer never names one to add. */
 	"files:add": undefined;
@@ -162,6 +166,7 @@ export function validate<C extends Channel>(channel: C, raw: unknown): Calls[C] 
 		case "galopin:start":
 		case "galopin:stop":
 		case "galopin:use-app-browser":
+		case "galopin:install-engine":
 		case "files:list":
 		case "files:add":
 		case "galopin:edit-connectors":
@@ -352,6 +357,7 @@ export const CHANNELS: Channel[] = [
 	"galopin:setup",
 	"galopin:use-app-browser",
 	"galopin:add-agents",
+	"galopin:install-engine",
 	"files:list",
 	"files:add",
 	"files:remove",
@@ -427,6 +433,12 @@ export interface GalopinInfo {
 	mode: "connectors" | "agent" | "unknown";
 	/** The coding agent's engine, on an agent pairing. */
 	engine: string;
+	/** False only when that engine is known to be missing: galopin's own goose or Vibe is not there. */
+	engineInstalled: boolean;
+	/** The engine being installed or checked, "" when none is. */
+	preparing: OwnEngine | "";
+	/** A pairing or an engine install is under way: no other one can be asked for. */
+	working: boolean;
 	/** Whether the account may use coding agents (read from the server; unknown when it cannot be). */
 	codeAgents: "allowed" | "not-allowed" | "unknown";
 	/** An agent computer: waiting for confirmation in Agents, confirmed there, or not known. */

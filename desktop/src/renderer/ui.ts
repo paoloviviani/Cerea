@@ -61,6 +61,9 @@ function render() {
 	const activeId = s.profiles.find((p) => p.active)?.id ?? "";
 	if (activeId !== logProfile) {
 		logProfile = activeId;
+		files = undefined;
+		filesAt = 0;
+		workingLine = "";
 		void call("galopin:logs").then((t) => {
 			logLines = String(t).split("\n").filter(Boolean);
 			if (logShown) renderLog();
@@ -259,14 +262,21 @@ function reportLayout() {
 let logLines: string[] = [];
 let logShown = false;
 let busy: string | null = null;
+/** A pairing or install asked here and not yet answered; `info.working` covers the rest. */
+let asked = false;
+/** galopin's last line while it works: it can hold the sign-in link or code, so a redraw keeps it. */
+let workingLine = "";
 function log(line: string) {
 	logLines = [...logLines.slice(-499), line];
 	// While pairing or signing in, galopin's own words (a link to open, a code to type) are the news.
 	if (
-		(busy === "pair" || busy === "sign in" || busy === "add coding agents") &&
+		(busy === "pair" ||
+			busy === "sign in" ||
+			busy === "add coding agents" ||
+			busy === "install engine") &&
 		!line.startsWith("$")
 	)
-		$("g-detail").textContent = line;
+		$("g-detail").textContent = workingLine = line;
 	if (logShown) renderLog();
 	scheduleInfo();
 }
@@ -293,27 +303,53 @@ async function run(label: string, p: Promise<unknown>) {
 let info: GalopinInfo | undefined;
 let files: FilesResult | undefined;
 let filesAt = 0;
+/** One `files:list` at a time: it waits its turn behind a pairing or an install, which can be minutes. */
+let filesPending = false;
+let filesStale = false;
 let infoTimer: ReturnType<typeof setTimeout> | undefined;
 /** The user chose "Add coding agents": the pairing options show, with a button that re-pairs. */
 let addingAgents = false;
+let recordedEngine = "";
 /** One fetch for any burst of changes, and only while the This computer tab is showing. */
 function scheduleInfo(forceFiles = false) {
+	if (forceFiles) filesStale = true;
 	if (!state?.panel.open || state.panel.pane !== "galopin") return;
 	clearTimeout(infoTimer);
 	infoTimer = setTimeout(async () => {
 		try {
 			info = (await call("galopin:info")) as GalopinInfo;
-			// The folder list is galopin's to read: asked again after a change and now and then, not on every log line.
-			if (info.pairing === "ok" && (forceFiles || Date.now() - filesAt > 5000)) {
-				files = (await call("files:list").catch(() => undefined)) as FilesResult | undefined;
-				filesAt = Date.now();
-			}
 			if (info.pairing !== "ok") files = undefined;
+			// Drawn before the folder list is in: see `filesPending`.
 			renderGalopin();
+			if (info.pairing === "ok") await loadFiles();
 		} catch {
 			// the tab shows what it had
 		}
 	}, 250);
+}
+
+/** The folder list is galopin's to read: asked again after a change and now and then, not on every log line. */
+async function loadFiles() {
+	if (filesPending || (!filesStale && Date.now() - filesAt <= 5000)) return;
+	filesPending = true;
+	const profile = logProfile;
+	try {
+		do {
+			filesStale = false;
+			files = (await call("files:list").catch(() => undefined)) as FilesResult | undefined;
+		} while (filesStale);
+	} finally {
+		filesPending = false;
+	}
+	// The answer for a profile that was left meanwhile is not this one's.
+	if (profile !== logProfile || info?.pairing !== "ok") {
+		files = undefined;
+		filesAt = 0;
+		if (profile !== logProfile) scheduleInfo(true);
+		return;
+	}
+	filesAt = Date.now();
+	renderGalopin();
 }
 
 /** Before the first answer from the main process: a line saying so, not an empty card. */
@@ -335,7 +371,7 @@ interface CapRow {
 	text: string;
 	/** A second line, in the muted style (a state that is not the row's main fact). */
 	note?: string;
-	action?: { label: string; run: () => void };
+	action?: { label: string; run: () => void; disabled?: boolean };
 }
 
 function capRow(r: CapRow): HTMLLIElement {
@@ -362,10 +398,17 @@ function capRow(r: CapRow): HTMLLIElement {
 		const b = document.createElement("button");
 		b.textContent = r.action.label;
 		b.onclick = r.action.run;
+		b.disabled = !!r.action.disabled;
 		li.append(b);
 	}
 	return li;
 }
+
+/** The paired engine as the user reads it ("Vibe", not "vibe"). */
+const engineLabel = (i: GalopinInfo, engine = i.engine) =>
+	i.tools.find((t) => t.tool === engine)?.label ?? (engine || "opencode");
+
+const isWorking = (i: GalopinInfo) => i.working || asked;
 
 /** The capability rows, one per thing this computer can give the server, from facts the main process reads. */
 function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[] {
@@ -383,11 +426,24 @@ function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[
 		},
 	});
 	if (i.mode === "agent") {
-		const engine = i.engine || "opencode";
+		const label = engineLabel(i);
 		rows.push({
-			on: true,
+			on: i.engineInstalled,
 			title: "Coding agents",
-			text: `On, with ${engine}.`,
+			text: i.engineInstalled
+				? `On, with ${label}.`
+				: i.preparing
+					? `Installing ${label}…`
+					: `${label} is not installed, so coding agents cannot start.`,
+			...(i.engineInstalled || i.preparing
+				? {}
+				: {
+						action: {
+							label: `Install ${label}`,
+							run: () => void setUp("install engine", () => call("galopin:install-engine")),
+							disabled: isWorking(i),
+						},
+					}),
 			note:
 				i.confirmation === "pending"
 					? "Waiting for confirmation in Agents."
@@ -407,7 +463,7 @@ function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[
 			on: false,
 			title: "Coding agents",
 			text: `Not added. This computer is paired with ${i.serverName} for connectors only.`,
-			action: { label: "Add coding agents", run: startAddingAgents },
+			action: { label: "Add coding agents", run: startAddingAgents, disabled: isWorking(i) },
 		});
 	}
 	rows.push(
@@ -431,6 +487,8 @@ function capabilityRows(i: GalopinInfo, files: FilesResult | undefined): CapRow[
 	);
 	const list = files?.state === "ok" ? files.folders : [];
 	const shared = list.filter((f) => f.kind === "folder").length;
+	// Not known yet (the first list is still on its way): no row, rather than "none shared".
+	if (!files && filesPending) return rows;
 	rows.push(
 		files?.state === "unsupported"
 			? {
@@ -515,18 +573,38 @@ function renderGalopin() {
 	const primary = $<HTMLButtonElement>("g-primary");
 	const options = $<HTMLDetailsElement>("g-pair-options");
 	let action: (() => void) | undefined;
+	/** The card's action pairs: it waits while something is being set up. */
+	let pairs = false;
+	const working = isWorking(i);
 	// The card's dot: green when Cerea can reach this computer, amber when something needs the user, grey otherwise.
 	let tone: "ok" | "warn" | "idle" = "idle";
 	options.hidden = true;
 	primary.hidden = false;
 	primary.disabled = false;
 	if (i.pairing !== "ok") addingAgents = false;
+	// Pairing sends the chosen engine, so the choice starts on the one this computer already uses
+	// (set again only when that changes, so the user's own choice stays).
+	if ((i.engine || "opencode") !== recordedEngine) {
+		recordedEngine = i.engine || "opencode";
+		const select = $<HTMLSelectElement>("p-engine");
+		if ([...select.options].some((o) => o.value === recordedEngine)) select.value = recordedEngine;
+	}
 	const profileLine = i.profileName ? `Profile ${i.profileName}. ` : "";
 	if (!available) {
 		headline.textContent = "This app cannot pair this computer.";
 		detail.textContent =
 			"This build of the app does not include what pairing needs. Install a build that does.";
 		primary.hidden = true;
+	} else if (i.preparing && !i.running) {
+		const label = engineLabel(i, i.preparing);
+		headline.textContent =
+			i.pairing === "ok" ? `Connecting to ${i.serverName}` : `Getting ${label} ready`;
+		detail.textContent =
+			i.pairing === "ok"
+				? `${profileLine}Getting ${label} ready. The first time can take a few minutes.`
+				: `${profileLine}This computer is paired once ${label} is installed. The first time can take a few minutes.`;
+		primary.textContent = "Stop";
+		action = () => void run("stop", call("galopin:stop"));
 	} else if (i.pairing === "other") {
 		tone = "warn";
 		headline.textContent = `Not paired with ${i.serverName} yet`;
@@ -534,12 +612,14 @@ function renderGalopin() {
 		primary.textContent = "Pair for this profile";
 		options.hidden = false;
 		action = () => pair(false);
+		pairs = true;
 	} else if (i.pairing === "none") {
 		headline.textContent = `Not paired with ${i.serverName} yet`;
 		detail.textContent = `${profileLine}Pairing lets ${i.serverName} reach your connectors, use this app's browser and work with the folders you share. Coding agents can be added in the options.`;
 		primary.textContent = "Pair this computer";
 		options.hidden = false;
 		action = () => pair(false);
+		pairs = true;
 	} else if (i.signIn === "revoked") {
 		tone = "warn";
 		headline.textContent = `Removed from ${i.serverName}`;
@@ -547,6 +627,7 @@ function renderGalopin() {
 		primary.textContent = "Pair this computer again";
 		options.hidden = false;
 		action = () => pair(false);
+		pairs = true;
 	} else if (i.signIn === "expired") {
 		tone = "warn";
 		headline.textContent = "Sign-in expired";
@@ -556,7 +637,9 @@ function renderGalopin() {
 	} else if (i.running) {
 		tone = "ok";
 		headline.textContent = `Connected to ${i.serverName}`;
-		detail.textContent = `${profileLine}While this app is open, ${i.serverName} can use what is checked below. Stop cuts the connection; the pairing is kept.`;
+		detail.textContent = i.preparing
+			? `${profileLine}Getting ${engineLabel(i, i.preparing)} ready. The first time can take a few minutes.`
+			: `${profileLine}While this app is open, ${i.serverName} can use what is checked below. Stop cuts the connection; the pairing is kept.`;
 		primary.textContent = "Stop";
 		action = () => void run("stop", call("galopin:stop"));
 	} else {
@@ -580,6 +663,10 @@ function renderGalopin() {
 	}
 	show($("p-agent-label"), !adding);
 	show($("g-add-agents"), adding);
+	$<HTMLButtonElement>("g-add-agents-go").disabled = working;
+	primary.disabled = pairs && working;
+	// While it works and nothing is being downloaded, galopin's own words are the news.
+	if (working && !i.preparing && workingLine) detail.textContent = workingLine;
 	$("g-card").className = `panel status ${tone}`;
 	// Only the card's one action is the primary button: Stop is a quiet one.
 	primary.classList.toggle("primary", !i.running || i.signIn !== "ok");
@@ -691,12 +778,24 @@ function pairArg() {
 function pair(addAgents: boolean) {
 	if (addAgents) {
 		addingAgents = false;
-		void run("add coding agents", call("galopin:add-agents", { ...pairArg(), agent: true })).then(
-			() => scheduleInfo()
-		);
+		const arg = { ...pairArg(), agent: true };
+		void setUp("add coding agents", () => call("galopin:add-agents", arg));
 		return;
 	}
-	void run("pair", call("galopin:pair", pairArg()));
+	const arg = pairArg();
+	void setUp("pair", () => call("galopin:pair", arg));
+}
+
+/** A pairing or an engine install: its buttons are off from the click until the answer. */
+async function setUp(label: string, start: () => Promise<unknown>) {
+	if (asked) return;
+	asked = true;
+	workingLine = "";
+	const done = run(label, start());
+	renderGalopin();
+	await done;
+	asked = false;
+	renderGalopin();
 }
 
 function card(prefix: "setup" | "switch", info: ServerInfo | undefined) {

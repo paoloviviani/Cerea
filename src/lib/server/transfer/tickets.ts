@@ -15,7 +15,7 @@ import { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
 import { SHA256_HEX } from "#lib/server/blobs/contentAddressed.ts";
-import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { deviceOwnerKeys, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { findOwnedBlob } from "./blobRefs";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { TransferDirection, TransferTicket } from "#lib/types/FileRegistry.ts";
@@ -129,6 +129,26 @@ export async function mintDownloadTicket(
 }
 
 /**
+ * Whether `machineId` (the id galopin sends, from its `machine-id` file) is that of the machine the
+ * ticket names. `ticket.deviceId` is the pairing row's `_id`, never the machine's own id, so the row
+ * is read, among the ticket owner's machines only. No such row, or a revoked one: false.
+ */
+async function isTicketMachine(ticket: TransferTicket, machineId: string | null): Promise<boolean> {
+	if (!machineId || !ticket.deviceId || !ObjectId.isValid(ticket.deviceId)) return false;
+	const device = await collections.codeDevices.findOne(
+		{
+			_id: new ObjectId(ticket.deviceId),
+			// `codeDevices` rows stay keyed by `users._id` while the ticket may hold the person key.
+			userId: { $in: await deviceOwnerKeys(ticket.userId) } as never,
+			// Not "paired": a connectors machine that gains agents goes back to "pending".
+			status: { $ne: "revoked" },
+		},
+		{ projection: { machineId: 1 } }
+	);
+	return device?.machineId === machineId;
+}
+
+/**
  * The ticket a request presents, checked: it exists, has the direction, has not expired, has not
  * been used up and (when it names a machine) is presented by that machine. `allowConsumed` is for
  * the two requests that must work after the last byte moved (a resumed Range of a download whose
@@ -151,7 +171,7 @@ export async function authenticateTicket(
 		throw new TransferError(410, "The ticket expired");
 	if (ticket.consumedAt && !options.allowConsumed)
 		throw new TransferError(410, "The ticket was already used");
-	if (ticket.deviceId && headers.get(MACHINE_HEADER) !== ticket.deviceId) {
+	if (ticket.deviceId && !(await isTicketMachine(ticket, headers.get(MACHINE_HEADER)))) {
 		throw new TransferError(403, "The ticket belongs to another machine");
 	}
 	return ticket;

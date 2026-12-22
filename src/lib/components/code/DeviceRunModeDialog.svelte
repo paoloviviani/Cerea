@@ -8,7 +8,7 @@
 	import Modal from "#lib/components/Modal.svelte";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import type { CodeDeviceView } from "#lib/server/codeDevices.ts";
-	import { knownRunMode } from "#lib/galopinRunMode.ts";
+	import { displayRunMode } from "#lib/galopinRunMode.ts";
 
 	interface Props {
 		device: CodeDeviceView;
@@ -17,7 +17,7 @@
 
 	let { device, onclose }: Props = $props();
 
-	const mode = $derived(knownRunMode(device.agentRunMode));
+	const mode = $derived(displayRunMode(device));
 </script>
 
 {#if mode}
@@ -32,7 +32,9 @@
 							? m["code.nav.run_mode_terminal"]()
 							: mode === "mac_app"
 								? m["code.nav.run_mode_mac_app"]()
-								: m["code.nav.run_mode_docker"]()}
+								: mode === "desktop_app"
+									? m["code.nav.run_mode_desktop_app"]()
+									: m["code.nav.run_mode_docker"]()}
 			</h2>
 			<p class="{s.SUBTITLE} mb-3 truncate">{device.name}</p>
 			<p class="text-sm text-ink" data-testid="device-run-mode-help">
@@ -44,7 +46,9 @@
 							? m["code.nav.run_mode_terminal_title"]()
 							: mode === "mac_app"
 								? m["code.nav.run_mode_mac_app_title"]()
-								: m["code.nav.run_mode_docker_title"]()}
+								: mode === "desktop_app"
+									? m["code.nav.run_mode_desktop_app_title"]()
+									: m["code.nav.run_mode_docker_title"]()}
 			</p>
 		</div>
 	</Modal>

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
 	browserOwner,
 	dedupeLog,
+	engineInstalled,
 	mcpSummary,
 	signInState,
 	toolsInfo,
@@ -39,6 +40,57 @@ describe("coding tools", () => {
 			exists: (p) => p === "/home/u/.opencode/bin/opencode",
 		});
 		expect(t.find((x) => x.tool === "opencode")!.installed).toBe(true);
+	});
+});
+
+describe("tools outside the app's PATH", () => {
+	const at = (...present: string[]) =>
+		Object.fromEntries(
+			toolsInfo({
+				path: "/usr/bin",
+				home: "/home/u",
+				installDir: "/data dir/bin",
+				exists: (p) => present.includes(p),
+			}).map((t) => [t.tool, t.installed])
+		);
+
+	it("looks where Homebrew, pipx and Claude Code install", () => {
+		expect(at("/home/u/.local/bin/vibe").vibe).toBe(true);
+		expect(at("/opt/homebrew/bin/goose").goose).toBe(true);
+		expect(at("/usr/local/bin/opencode").opencode).toBe(true);
+		expect(at("/home/u/.claude/local/claude").claude).toBe(true);
+	});
+
+	it("counts galopin's own goose and Vibe, which `galopin launch` runs", () => {
+		expect(at("/data dir/bin/galopin-goose/goose")).toMatchObject({ goose: true, vibe: false });
+		expect(at("/data dir/bin/galopin-vibe/venv/bin/python")).toMatchObject({
+			goose: false,
+			vibe: true,
+		});
+	});
+
+	it("says the paired engine is missing only for goose and Vibe", () => {
+		const installDir = "/data dir/bin";
+		const none = () => false;
+		expect(engineInstalled({ engine: "vibe", installDir, exists: none })).toBe(false);
+		expect(engineInstalled({ engine: "goose", installDir, exists: none })).toBe(false);
+		expect(engineInstalled({ engine: "opencode", installDir, exists: none })).toBe(true);
+		// a Vibe on PATH is not the one `galopin run` starts
+		expect(
+			engineInstalled({
+				engine: "vibe",
+				installDir,
+				exists: (p) => p === "/usr/bin/vibe",
+			})
+		).toBe(false);
+		expect(
+			engineInstalled({
+				engine: "vibe",
+				installDir,
+				env: { GALOPIN_VIBE_BIN: "/x/vibe-acp" },
+				exists: none,
+			})
+		).toBe(true);
 	});
 });
 

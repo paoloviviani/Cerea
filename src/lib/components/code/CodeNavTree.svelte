@@ -87,7 +87,7 @@
 	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import DeviceRunMode from "./DeviceRunMode.svelte";
 	import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
-	import { knownRunMode } from "#lib/galopinRunMode.ts";
+	import { displayRunMode } from "#lib/galopinRunMode.ts";
 	import LucideInfo from "~icons/lucide/info";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
@@ -853,7 +853,7 @@
 									<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.profiles"]()}
 								</DropdownMenu.Item>
-								{#if !cloudEnv && knownRunMode(device.agentRunMode)}
+								{#if !cloudEnv && displayRunMode(device)}
 									<DropdownMenu.Item
 										class={MENU_ITEM}
 										data-testid="run-mode-details"
