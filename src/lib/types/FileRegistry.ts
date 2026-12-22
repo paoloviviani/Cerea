@@ -169,6 +169,8 @@ export interface TransferTicket {
 		claimedSha256?: string;
 		/** Set at completion: what Cerea computed over the bytes it stored. */
 		sha256?: string;
+		/** Why the bytes were refused, so that every finalizer answers the same. */
+		failure?: "digest" | "size";
 	};
 	/** Set on a user's own upload (`uploads/userUploads.ts`): no ticket secret was given out. */
 	userUpload?: UserUpload;
