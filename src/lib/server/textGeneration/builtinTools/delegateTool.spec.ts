@@ -38,9 +38,9 @@ const {
 	MAX_PARALLEL_SUBAGENTS,
 	MAX_SUBAGENTS_PER_TURN,
 	RESEARCH_SYSTEM_PROMPT,
-	SUBAGENT_MAX_STEPS,
+	SUBAGENT_MAX_CALLS,
+	SUBAGENT_MAX_ROUNDS,
 	SUBAGENT_TIMEOUT_MS,
-	SUBAGENT_TOKEN_BUDGET,
 } = await import("./delegateTool");
 import { UNTRUSTED_SYSTEM_LINE } from "../untrusted";
 import type { NestedAgentBuiltinTool, NestedAgentDeps } from "./nestedAgent";
@@ -426,20 +426,21 @@ describe("delegate: running several at once", () => {
 
 describe("delegate: limits and stopping", () => {
 	it("carries the limits it advertises", () => {
-		expect(SUBAGENT_MAX_STEPS).toBe(25);
-		expect(SUBAGENT_TOKEN_BUDGET).toBeGreaterThan(0);
-		expect(SUBAGENT_TIMEOUT_MS).toBeGreaterThan(0);
+		expect(SUBAGENT_MAX_CALLS).toBe(100);
+		expect(SUBAGENT_TIMEOUT_MS).toBe(30 * 60_000);
+		// The rounds are only the loop's bound: they never come before the calls.
+		expect(SUBAGENT_MAX_ROUNDS).toBeGreaterThan(SUBAGENT_MAX_CALLS);
 	});
 
-	it("stops after its steps and answers without tools (25 rounds, then a summary)", async () => {
-		const loop = Array.from({ length: SUBAGENT_MAX_STEPS }, (_, i) => ({
+	it("stops after its calls and answers without tools (100 calls, then a summary)", async () => {
+		const loop = Array.from({ length: SUBAGENT_MAX_CALLS }, (_, i) => ({
 			calls: [{ name: "web_search", args: { query: `q${i}` } }],
 		}));
 		const { openai, requests } = upstream([...loop, { content: "what I have" }]);
 		const { delegate } = make(openai);
 		const result = await delegate.execute({ task: BRIEF }, context().ctx);
 		expect(result).toEqual({ resultText: "what I have" });
-		expect(requests).toHaveLength(SUBAGENT_MAX_STEPS + 1);
+		expect(requests).toHaveLength(SUBAGENT_MAX_CALLS + 1);
 		expect(requests.at(-1)?.tools).toBeUndefined();
 	});
 
@@ -473,27 +474,41 @@ describe("delegate: limits and stopping", () => {
 });
 
 describe("delegate: the chat's own tools", () => {
-	it("runs the chat's own tool instances, so per-turn caps (fetches, searches) hold across sub-agents", async () => {
-		let uses = 0;
-		const fetchTool: BuiltinTool = {
-			...builtin("web_fetch"),
+	it("gives each sub-agent its own instance of a tool that counts per run, and shares the rest", async () => {
+		let shared = 0;
+		let made = 0;
+		const perRun: number[] = [];
+		const counting = (name: string, count: () => void): BuiltinTool => ({
+			...builtin(name),
 			execute: async () => {
-				uses += 1;
-				return { resultText: `page ${uses}` };
+				count();
+				return { resultText: "page" };
+			},
+		});
+		const fetchTool: BuiltinTool = {
+			...counting("web_fetch", () => expect.unreachable("the turn's own instance ran")),
+			forSubAgent: () => {
+				const run = made++;
+				perRun.push(0);
+				return counting("web_fetch", () => (perRun[run] += 1));
 			},
 		};
-		const { openai } = upstream([
-			{ calls: [{ name: "web_fetch", args: { url: "https://a.test/x" } }] },
-			{ content: "done" },
-			{ calls: [{ name: "web_fetch", args: { url: "https://a.test/y" } }] },
-			{ content: "done again" },
-		]);
+		const searchTool = counting("web_search", () => (shared += 1));
+		const round = {
+			calls: [
+				{ name: "web_fetch", args: { url: "https://a.test/x" } },
+				{ name: "web_search", args: { query: "x" } },
+			],
+		};
+		const { openai } = upstream([round, { content: "done" }, round, { content: "done again" }]);
+		const rest = HOST.filter((t) => t.name !== "web_fetch" && t.name !== "web_search");
 		const { delegate } = make(openai, {
-			deps: { hostBuiltinTools: [...HOST.filter((t) => t.name !== "web_fetch"), fetchTool] },
+			deps: { hostBuiltinTools: [...rest, fetchTool, searchTool] },
 		});
 		await delegate.execute({ task: BRIEF }, context().ctx);
 		await delegate.execute({ task: `${BRIEF} again` }, context().ctx);
-		expect(uses).toBe(2);
+		expect(perRun).toEqual([1, 1]);
+		expect(shared).toBe(2);
 	});
 });
 

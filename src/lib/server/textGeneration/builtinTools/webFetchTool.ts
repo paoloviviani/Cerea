@@ -15,7 +15,9 @@ import {
 } from "#lib/server/webFetchCache.ts";
 import { canonicalUrl, isAllowedUrl, WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { toggleTrailingSlash } from "#lib/server/fetching/status.ts";
+import { isPermanentFetchFailure } from "#lib/server/fetching/failure.ts";
 import type { BuiltinTool } from "./types";
+import { tokenNow, type FreshToken } from "../utils/freshAuth";
 
 // A page is useful only after its markup, navigation, and boilerplate have
 // gone. This keeps one fetch from crowding out the actual conversation.
@@ -74,6 +76,11 @@ export interface FetchedPage {
 	result: FetchOutcome;
 	/** Absent on failure. The page's own final URL after redirects, canonicalized. */
 	finalUrl?: string;
+	/**
+	 * Set when the page itself could not be read (not for a bad offset): whether asking again
+	 * could end differently.
+	 */
+	failure?: "permanent" | "temporary";
 }
 
 /** A page's readable text, kept for the turn so reading on does not fetch (or extract) again. */
@@ -109,6 +116,16 @@ export interface PerformFetchOptions {
 	 * failure message when the page showed a consent wall.
 	 */
 	renderAvailable?: boolean;
+}
+
+/** A reader that cannot take this file will not take it next time either. */
+function extractionFailure(kind: string, status: number | undefined): "permanent" | "temporary" {
+	if (kind === "unsupported" || kind === "no-text" || kind === "empty") return "permanent";
+	if (kind === "refused" && (status === undefined || status < 500)) {
+		// 401 is the reader refusing an expired token: the next one may be good.
+		return [401, 408, 425, 429].includes(status ?? 0) ? "temporary" : "permanent";
+	}
+	return "temporary";
 }
 
 /** A cache that is only an optimisation must never fail the fetch it serves. */
@@ -211,7 +228,10 @@ export async function performFetch(
 						});
 						if (!extraction.ok) {
 							const label = fetched.document.mime === "application/pdf" ? "PDF" : "document";
-							return { result: { error: `This ${label} could not be read: ${extraction.reason}` } };
+							return {
+								result: { error: `This ${label} could not be read: ${extraction.reason}` },
+								failure: extractionFailure(extraction.kind, extraction.status),
+							};
 						}
 						text = extraction.text.trim();
 						title = title ?? fetched.document.filename;
@@ -221,7 +241,9 @@ export async function performFetch(
 							text += `\n\nFeeds this page advertises: ${fetched.feeds.slice(0, 3).join(", ")}`;
 						}
 					}
-					if (!text) return { result: { error: "That page had no readable text." } };
+					if (!text) {
+						return { result: { error: "That page had no readable text." }, failure: "permanent" };
+					}
 					// A wall is not the page: say so, and keep it out of the caches.
 					const gate = fetched.document || fetched.feed ? null : detectGate(text, finalUrl);
 					if (gate) {
@@ -234,6 +256,7 @@ export async function performFetch(
 										fetched.backend !== "playwright",
 								}),
 							},
+							failure: "permanent",
 						};
 					}
 					// After the text, in the page's own cached text: reading on by offset and a later
@@ -270,6 +293,7 @@ export async function performFetch(
 			result: {
 				error: `Could not fetch that page: ${error instanceof Error ? error.message : "unknown error"}`,
 			},
+			failure: isPermanentFetchFailure(error) ? "permanent" : "temporary",
 		};
 	}
 }
@@ -359,25 +383,108 @@ export function webFetchDefinition(renderAvailable: boolean): {
 	};
 }
 
+/** What one instance has read and failed to read; kept across a sub-agent run's pause. */
+export interface WebFetchRunState {
+	uses: number;
+	read: string[];
+	failures: Array<[string, RememberedFailure]>;
+}
+
+interface RememberedFailure {
+	error: string;
+	attempts: number;
+	permanent: boolean;
+}
+
+/** Real tries a temporary failure gets before it is remembered like a lasting one. */
+const TEMPORARY_ATTEMPTS = 2;
+
+export const NOT_FETCHED_AGAIN_NOTE =
+	"(Not fetched again: this page already failed. Use another source, or go on without it.)";
+
+/** What a sub-agent reads once its page reads are used up. */
+export const subAgentPageLimitMessage = (limit: number) =>
+	`${limit} pages is the most one sub-agent may read, and they have all been used. No more pages can be read: go on from what you have, or search.`;
+
 export function createWebFetchBuiltin(
 	params: {
 		allowedUrls: Set<string>;
 		persist?: CacheScope;
 		/** The renderer is the configured backend and answers: `render` is offered. */
 		renderAvailable?: boolean;
-	} & WebFetchApprovalParams
+	} & WebFetchApprovalParams,
+	/** Present for a sub-agent run's own instance. */
+	subRun?: { state?: WebFetchRunState }
 ): BuiltinTool {
-	let uses = 0;
-	// Per turn (the tool is built per turn): paging through one long page or
+	let uses = subRun?.state?.uses ?? 0;
+	// Per turn, or per sub-agent run (each has its own instance): paging through one long page or
 	// document costs one fetch and one extraction, not one per chunk.
 	const cache = new Map<string, ReadablePage>();
+	// Pages read before a pause: their text is gone, but reading them again is not a new page.
+	const readBefore = new Set(subRun?.state?.read);
+	const failures = new Map<string, RememberedFailure>(subRun?.state?.failures);
+	// One fetch of an address at a time, so identical parallel calls share its outcome.
+	const inFlight = new Map<string, Promise<unknown>>();
 	const renderAvailable = params.renderAvailable === true;
 	const { definition, preprompt } = webFetchDefinition(renderAvailable);
+
+	const read = async (
+		requested: string,
+		offset: number,
+		render: boolean,
+		key: string,
+		freshToken: FreshToken | undefined
+	): Promise<FetchOutcome> => {
+		const known = cache.has(key) || readBefore.has(key);
+		// A page read before a pause costs no new use, but what has failed since still counts.
+		const failed = cache.has(key) ? undefined : failures.get(key);
+		if (failed && (failed.permanent || failed.attempts >= TEMPORARY_ATTEMPTS)) {
+			return { error: `${failed.error}\n${NOT_FETCHED_AGAIN_NOTE}` };
+		}
+		if (!known && uses >= MAX_FETCHES_PER_TURN) {
+			return {
+				error: subRun
+					? subAgentPageLimitMessage(MAX_FETCHES_PER_TURN)
+					: `This turn may read at most ${MAX_FETCHES_PER_TURN} web pages.`,
+			};
+		}
+		// Increment before I/O so parallel calls cannot race past the cap.
+		if (!known) uses += 1;
+
+		const { result, finalUrl, failure } = await performFetch(requested, {
+			offset,
+			token: await tokenNow(params.token, freshToken),
+			cache,
+			persist: params.persist,
+			render,
+			renderAvailable,
+		});
+		if ("resultText" in result) {
+			failures.delete(key);
+			params.allowedUrls.add(finalUrl ?? requested);
+		} else if (failure) {
+			failures.set(key, {
+				error: result.error,
+				attempts: (failed?.attempts ?? 0) + 1,
+				permanent: failure === "permanent",
+			});
+		}
+		return result;
+	};
+
 	return {
 		name: WEB_FETCH_TOOL_NAME,
 		definition,
 		preprompt,
-		async execute(args, _ctx) {
+		forSubAgent: (state) =>
+			createWebFetchBuiltin(params, { state: state as WebFetchRunState | undefined }),
+		usedUp: () => uses >= MAX_FETCHES_PER_TURN,
+		runState: (): WebFetchRunState => ({
+			uses,
+			read: [...new Set([...readBefore, ...cache.keys()])],
+			failures: [...failures],
+		}),
+		async execute(args, ctx) {
 			const requested = typeof args.url === "string" ? canonicalUrl(args.url.trim()) : null;
 			if (!requested) return { error: "The page URL must be a valid HTTPS URL." };
 
@@ -406,24 +513,15 @@ export function createWebFetchBuiltin(
 			// Only honoured when it was offered.
 			const render = renderAvailable && args.render === true;
 			const key = fetchCacheKey(requested, render);
-			if (!cache.has(key) && uses >= MAX_FETCHES_PER_TURN) {
-				return { error: `This turn may read at most ${MAX_FETCHES_PER_TURN} web pages.` };
+			const mine = (inFlight.get(key) ?? Promise.resolve())
+				.catch(() => undefined)
+				.then(() => read(requested, offset, render, key, ctx?.freshToken));
+			inFlight.set(key, mine);
+			try {
+				return await mine;
+			} finally {
+				if (inFlight.get(key) === mine) inFlight.delete(key);
 			}
-			// Increment before I/O so parallel calls cannot race past the cap.
-			if (!cache.has(key)) uses += 1;
-
-			const { result, finalUrl } = await performFetch(requested, {
-				offset,
-				token: params.token,
-				cache,
-				persist: params.persist,
-				render,
-				renderAvailable,
-			});
-			if ("resultText" in result) {
-				params.allowedUrls.add(finalUrl ?? requested);
-			}
-			return result;
 		},
 	};
 }

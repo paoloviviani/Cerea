@@ -12,6 +12,7 @@
 	import type { BackgroundTaskDetail } from "#lib/types/BackgroundTask.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 	import SidePane from "./SidePane.svelte";
+	import TranscriptEntries from "./TranscriptEntries.svelte";
 	import LucideArrowLeft from "~icons/lucide/arrow-left";
 
 	const POLL_MS = 3_000;
@@ -51,12 +52,6 @@
 		}, POLL_MS);
 		return () => clearInterval(timer);
 	});
-
-	const ENTRY_LABELS = {
-		user: m["chat.background.asked"],
-		step: m["chat.background.step"],
-		assistant: m["chat.background.wrote"],
-	} as const;
 </script>
 
 {#if sidePane.open && sidePane.view === "backgroundTask"}
@@ -120,18 +115,11 @@
 					{#if task.thread.length === 0}
 						<p class="text-xs text-ink-muted">{m["chat.background.empty_thread"]()}</p>
 					{:else}
-						<ol class="space-y-2" data-testid="background-task-thread">
-							{#each task.thread as entry, i (i)}
-								<li class="text-xs" data-kind={entry.kind}>
-									<span class="block font-medium text-ink-muted">{ENTRY_LABELS[entry.kind]()}</span>
-									<span
-										class="block wrap-break-word whitespace-pre-wrap {entry.kind === 'step'
-											? 'font-mono text-ink-muted'
-											: 'text-ink'}">{entry.text}</span
-									>
-								</li>
-							{/each}
-						</ol>
+						<div data-testid="background-task-thread">
+							{#key taskId}
+								<TranscriptEntries entries={task.thread} live={taskIsLive(task.state)} />
+							{/key}
+						</div>
 					{/if}
 				{/if}
 			</div>

@@ -501,9 +501,14 @@ export const ENV_KEYS = {
 		"Minutes a cached page is reused without a new download.",
 		"10 (max 1440)"
 	),
-	CHAT_TURN_MAX_MINUTES: num(CHAT, "Hard cap on one chat turn.", "30 (at least 1)", {
-		readAsInt: true,
-	}),
+	CHAT_TURN_MAX_MINUTES: num(
+		CHAT,
+		"Hard cap on one chat turn. Time a sub-agent works is not counted.",
+		"30 (at least 1)",
+		{
+			readAsInt: true,
+		}
+	),
 	CHAT_STREAM_IDLE_TIMEOUT_MS: num(
 		CHAT,
 		"Longest silence inside a model stream.",

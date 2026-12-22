@@ -562,3 +562,36 @@ describe("web_fetch slash retry, feeds and approval", () => {
 		expect(html.resultText).toContain("Feeds this page advertises: https://a.test/rss");
 	});
 });
+
+describe("web_fetch and the document reader's token", () => {
+	const url = "https://example.test/paper.pdf";
+	beforeEach(() => {
+		vi.resetAllMocks();
+		fetchPage.mockResolvedValue({
+			url,
+			title: null,
+			content: "",
+			document: { bytes: Buffer.from("x"), mime: "application/pdf", filename: "paper.pdf" },
+		});
+	});
+
+	it("is the current one in a long run", async () => {
+		extractDocument.mockResolvedValue({ ok: true, text: "Text.", pages: 1 });
+		const tool = createWebFetchBuiltin({ allowedUrls: new Set([url]), token: "turn-token" });
+		await tool.execute({ url }, { freshToken: async () => "fresh-token" } as never);
+		expect(extractDocument).toHaveBeenCalledWith(expect.objectContaining({ token: "fresh-token" }));
+	});
+
+	it("an expired one is not held against the page", async () => {
+		extractDocument.mockResolvedValue({
+			ok: false,
+			kind: "refused",
+			status: 401,
+			reason: "Unauthorized",
+		});
+		const tool = createWebFetchBuiltin({ allowedUrls: new Set([url]), token: "turn-token" });
+		await tool.execute({ url }, {} as never);
+		await tool.execute({ url }, {} as never);
+		expect(extractDocument).toHaveBeenCalledTimes(2);
+	});
+});

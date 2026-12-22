@@ -43,7 +43,6 @@ beforeEach(async () => {
 		title: "Sky colour",
 		task: "Find the colour of the sky",
 		tools: ["web_search"],
-		budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 		state: "running",
 		thread: [
 			{ role: "user", content: "Find the colour of the sky" },
@@ -85,7 +84,7 @@ describe("background task routes", () => {
 		expect(body.tasks[0]).not.toHaveProperty("thread");
 	});
 
-	it("shows one task's thread as readable lines, never the raw tool output", async () => {
+	it("shows one task's thread as a transcript, with each call's result", async () => {
 		const res = await get(
 			detail,
 			`/api/v2/conversations/${conversationId}/tasks/${taskId}`,
@@ -93,12 +92,16 @@ describe("background task routes", () => {
 			{ id: conversationId.toString(), taskId: taskId.toString() }
 		);
 		expect(res.status).toBe(200);
-		const { task } = superjson.parse<{ task: { thread: Array<{ kind: string; text: string }> } }>(
-			await res.text()
-		);
-		expect(task.thread.map((e) => e.kind)).toEqual(["user", "step"]);
-		expect(task.thread[1].text).toContain("sky colour");
-		expect(JSON.stringify(task)).not.toContain("SECRET");
+		const { task } = superjson.parse<{ task: { thread: unknown[] } }>(await res.text());
+		expect(task.thread).toMatchObject([
+			{ kind: "asked", text: "Find the colour of the sky" },
+			{
+				kind: "call",
+				label: "search “sky colour”",
+				outcome: "ok",
+				result: "SECRET RAW TOOL OUTPUT",
+			},
+		]);
 	});
 
 	it("is not found for another user, whichever route", async () => {

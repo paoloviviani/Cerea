@@ -82,6 +82,12 @@ describe("createGatewaySearchBuiltins", () => {
 		});
 	});
 
+	it("searches with the current token in a long run", async () => {
+		const [tool] = builtins() as BuiltinTool[];
+		await tool.execute({ query: "x" }, { ...CTX, freshToken: async () => "fresh-token" });
+		expect(gatewayPostMock).toHaveBeenCalledWith("fresh-token", "search", expect.anything());
+	});
+
 	it("names the administrator's chosen backend to the gateway, and only then", async () => {
 		const [named] = createGatewaySearchBuiltins({
 			token: "bearer-token",

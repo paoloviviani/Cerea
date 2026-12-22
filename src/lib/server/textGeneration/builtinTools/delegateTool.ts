@@ -16,7 +16,8 @@ import {
 import { WEB_SEARCH_TOOL_NAME } from "./gatewaySearchTool";
 import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
 import { WEB_FETCH_STRUCTURED_TOOL_NAME } from "./webFetchStructuredTool";
-import { redactSecrets } from "./nestedAgentCallLog";
+import { describeCall, parseJson, singleLine } from "./describeCall";
+import { SUBAGENT_HOLD_GRACE_MS } from "#lib/server/generation/subAgentTime.ts";
 import { LOAD_TOOLS_TOOL_NAME } from "./loadToolsTool";
 import { logger } from "#lib/server/logger.ts";
 import {
@@ -28,12 +29,15 @@ import {
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { PausedCard, SubAgentRun } from "#lib/types/SubAgentRun.ts";
 import { pauseSubAgent } from "./subAgentApprovals";
+import { createTranscriptWriter } from "#lib/server/subAgentTranscripts/writer.ts";
 import {
 	MessageUpdateType,
 	type MessageSubAgentUpdate,
 	type SubAgentStep,
 	type SubAgentStatus,
 } from "#lib/types/MessageUpdate.ts";
+
+export { describeCall, singleLine };
 
 export const DELEGATE_TOOL_NAME = "delegate";
 export const RESEARCH_TOOL_NAME = "research";
@@ -42,12 +46,12 @@ export const RESEARCH_TOOL_NAME = "research";
 export const MAX_PARALLEL_SUBAGENTS = 3;
 /** Sub-agents one turn may start in all; a further call is refused. */
 export const MAX_SUBAGENTS_PER_TURN = 10;
-/** Rounds of tool calls one sub-agent may make. */
-export const SUBAGENT_MAX_STEPS = 25;
-/** Cumulative tokens (every request's usage, summed) one sub-agent may spend. */
-export const SUBAGENT_TOKEN_BUDGET = 400_000;
-/** Wall-clock limit for one sub-agent. */
-export const SUBAGENT_TIMEOUT_MS = 8 * 60_000;
+/** Tool calls one sub-agent run may make; it then answers with what it has. */
+export const SUBAGENT_MAX_CALLS = 100;
+/** Rounds: only the loop's structural bound, out of reach of the call limit (repairs add a few). */
+export const SUBAGENT_MAX_ROUNDS = SUBAGENT_MAX_CALLS + 10;
+/** Wall-clock limit for one sub-agent run. There is no limit on its tokens. */
+export const SUBAGENT_TIMEOUT_MS = 30 * 60_000;
 
 export const TITLE_MAX = 60;
 export const TASK_MIN_CHARS = 12;
@@ -109,9 +113,9 @@ export const stopMessages = (what: string) => ({
 	contextWarn: `[SYSTEM: Your context is nearly full. Finish ${what} now with what you have and give your final answer.]`,
 	contextMax: `[SYSTEM: Your context is full. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	iterationLimit: `[SYSTEM: You have used all your steps. Give your final answer now, from what you have gathered. Say what is missing.]`,
+	callLimit: `[SYSTEM: You have made all the tool calls you may. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	repetition:
 		"[SYSTEM: You are repeating the same call. Change approach, or give your final answer from what you have.]",
-	budget: `[SYSTEM: You have used your token budget. Give your final answer now, from what you have gathered. Say what is missing.]`,
 	timeLimit: `[SYSTEM: You have run out of time. Give your final answer now, from what you have gathered. Say what is missing.]`,
 });
 
@@ -122,60 +126,12 @@ export const failureMessages = (displayName: string) => ({
 	noSummary: `${displayName} finished without an answer.`,
 	rateLimited:
 		"The model is rate limited right now. Wait a moment before delegating again, or do the work directly.",
-	budget: `${displayName} used its token budget without an answer.`,
 	timeLimit: `${displayName} ran out of time without an answer.`,
 });
-
-export const singleLine = (text: string, max: number): string => {
-	const one = text.replace(/\s+/g, " ").trim();
-	return one.length > max ? `${one.slice(0, max - 1)}…` : one;
-};
 
 /** A short name for the card when the model gave none: the task's first words. */
 export function deriveTitle(task: string): string {
 	return singleLine(task.split("\n")[0] ?? task, 48) || "Sub-agent";
-}
-
-function parseJson(raw: string): Record<string, unknown> {
-	try {
-		const value: unknown = JSON.parse(raw);
-		return typeof value === "object" && value !== null && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: {};
-	} catch {
-		return {};
-	}
-}
-
-const hostAndPath = (value: unknown): string => {
-	if (typeof value !== "string") return "a page";
-	try {
-		const url = new URL(value);
-		return singleLine(`${url.host}${url.pathname === "/" ? "" : url.pathname}`, 60);
-	} catch {
-		return singleLine(value, 60);
-	}
-};
-
-/** How the card names one call: present tense for the live line, plain for the list. */
-export function describeCall(
-	name: string,
-	rawArguments: string
-): { activity: string; label: string } {
-	const args = parseJson(rawArguments);
-	if (name === WEB_SEARCH_TOOL_NAME) {
-		const query = singleLine(redactSecrets(String(args.query ?? "")), 70);
-		return { activity: `searching “${query}”`, label: `search “${query}”` };
-	}
-	if (name === WEB_FETCH_TOOL_NAME) {
-		const target = hostAndPath(args.url);
-		return { activity: `reading ${target}`, label: `read ${target}` };
-	}
-	if (name === WEB_FETCH_STRUCTURED_TOOL_NAME) {
-		const target = hostAndPath(args.url);
-		return { activity: `inspecting ${target}`, label: `inspect ${target}` };
-	}
-	return { activity: `calling ${name}`, label: `call ${name}` };
 }
 
 /**
@@ -358,14 +314,29 @@ async function runSubAgent(
 		},
 		resume?.run.card
 	);
+	// What the sub-agent did, kept for the side pane.
+	const transcript = createTranscriptWriter({
+		conversationId: ctx.conversationId,
+		messageId: ctx.messageId,
+		uuid: ctx.uuid,
+		title: params.title,
+		model: modelLabel,
+		preset: params.preset,
+		resumed: resume?.run.paused,
+	});
+	// Its allowlist, plus the connector tools it loads: what a pause or a move has to keep.
+	let toolList = () => [...params.allowed];
 	const spec: NestedAgentSpec = {
 		label: params.label,
 		displayName: params.displayName,
 		systemPrompt: params.systemPrompt,
 		task: params.task,
 		allowedTools: params.allowed,
-		maxIterations: SUBAGENT_MAX_STEPS,
-		maxTotalTokens: SUBAGENT_TOKEN_BUDGET,
+		onToolList: (current) => {
+			toolList = current;
+		},
+		maxIterations: SUBAGENT_MAX_ROUNDS,
+		maxCalls: SUBAGENT_MAX_CALLS,
 		deadlineMs: SUBAGENT_TIMEOUT_MS,
 		observer: card.observer,
 		truncateOutput: makeTruncator(12_000, 8_000, 3_000),
@@ -377,20 +348,22 @@ async function runSubAgent(
 		...(ctx.conversationId && ctx.messageId && ctx.elicitationSink
 			? {
 					relay: {
-						pause: (paused, ask) =>
-							pauseSubAgent({
+						pause: (paused, ask) => {
+							transcript.paused(paused);
+							return pauseSubAgent({
 								ctx,
 								tool: params.label === "research" ? "research" : "delegate",
 								params: {
 									title: params.title,
-									allowed: [...params.allowed],
+									allowed: toolList(),
 									...(params.model ? { model: params.model.id } : {}),
 									...(params.droppedTools ? { dropped: params.droppedTools } : {}),
 								},
 								paused,
 								ask,
 								card,
-							}),
+							});
+						},
 					},
 				}
 			: {}),
@@ -439,10 +412,14 @@ async function runSubAgent(
 	}
 	spec.onThread = (next) => {
 		thread = next;
+		transcript.thread(next);
 	};
+	if (!resume) transcript.start(params.task);
 
 	let outcome: BuiltinToolResult;
 	let moved = false;
+	// The turn's clocks stop while this works; the extra minutes are for its last answer.
+	const workDone = deps.subAgentTime?.working(SUBAGENT_TIMEOUT_MS + SUBAGENT_HOLD_GRACE_MS);
 	try {
 		const run = runNestedAgent(spec, { ...ctx, abortSignal: ownAbort.signal }, runDeps);
 		const first = await Promise.race([
@@ -460,7 +437,7 @@ async function runSubAgent(
 				models,
 				title: params.title,
 				task: params.task,
-				allowed: params.allowed,
+				allowed: new Set(toolList()),
 				model: modelId,
 				...(params.preset ? { preset: params.preset } : {}),
 				thread,
@@ -474,6 +451,7 @@ async function runSubAgent(
 			error: `${params.displayName} failed: ${err instanceof Error ? err.message : String(err)}`,
 		};
 	} finally {
+		workDone?.();
 		state.active -= 1;
 		ctx.abortSignal?.removeEventListener("abort", stopWithTurn);
 		if (live) unregisterLiveSubAgent(ctx.uuid, live);
@@ -481,23 +459,33 @@ async function runSubAgent(
 
 	// Paused on a call the person has to approve: the loop is kept, the card says it waits, and the
 	// turn parks on the approval. Nothing more to report until it is answered.
-	if ("awaitingInput" in outcome) return outcome;
+	if ("awaitingInput" in outcome) {
+		await transcript.finish("waiting");
+		return outcome;
+	}
 
+	// The transcript is written before the card says the run ended, so the pane's last read has it.
 	if (moved) {
 		if ("resultText" in outcome) {
+			await transcript.finish("background");
 			card.finish("background");
 			return outcome;
 		}
 		// It could not be moved: the loop was stopped, so say so.
+		await transcript.finish("failed", { error: "error" in outcome ? outcome.error : undefined });
 		card.finish("failed");
 		return outcome;
 	}
 
 	if ("resultText" in outcome) {
+		await transcript.finish("done", { answer: outcome.resultText });
 		card.finish("done");
 		return { resultText: withNotes(outcome.resultText, card, params.droppedTools) };
 	}
 	const stopped = ctx.abortSignal?.aborted === true;
+	await transcript.finish(stopped ? "stopped" : "failed", {
+		error: "error" in outcome ? outcome.error : undefined,
+	});
 	card.finish(stopped ? "stopped" : "failed");
 	if ("error" in outcome && card.blocked.size > 0 && !stopped) {
 		return { error: `${outcome.error}${approvalNote(card.blocked)}` };

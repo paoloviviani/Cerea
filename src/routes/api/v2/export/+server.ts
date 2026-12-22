@@ -2,13 +2,40 @@ import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { Readable } from "node:stream";
 import yazl from "yazl";
+import type { ObjectId } from "mongodb";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import mimeTypes from "mime-types";
 import { logger } from "#lib/server/logger.ts";
 import { stripRedactionValues } from "#lib/server/turnStats.ts";
 import { listOwnShares } from "#lib/server/sharing/shares.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+
+/** `sub-agents.json`, piece by piece. A failure is said in the file, which stays valid JSON. */
+async function* subAgentTranscripts(locals: App.Locals): AsyncGenerator<Buffer> {
+	yield Buffer.from("[");
+	let separator = "\n";
+	try {
+		const chats = await collections.conversations
+			.find(ownerCondition(locals))
+			.project<{ _id: ObjectId }>({ _id: 1 })
+			.toArray();
+		const cursor = collections.subAgentTranscripts
+			.find({ conversationId: { $in: chats.map((chat) => chat._id) } })
+			.project({ _id: 0 })
+			.batchSize(10);
+		for await (const transcript of cursor) {
+			yield Buffer.from(`${separator}${JSON.stringify(transcript, null, 2)}`);
+			separator = ",\n";
+		}
+	} catch (err) {
+		logger.warn({ err }, "export_sub_agents_failed");
+		const note = "This list is incomplete: the sub-agent transcripts could not all be read.";
+		yield Buffer.from(`${separator}${JSON.stringify({ note })}`);
+	}
+	yield Buffer.from("\n]\n");
+}
 
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.user) {
@@ -47,6 +74,16 @@ export const GET: RequestHandler = async ({ locals }) => {
 	};
 
 	const zipfile = new yazl.ZipFile();
+
+	// What each sub-agent of the user's chats did: its transcript. Streamed from a cursor as the
+	// zip reaches it, since each one can hold a megabyte.
+	const transcripts = Readable.from(subAgentTranscripts(locals), { objectMode: false });
+	zipfile.addReadStream(transcripts, "sub-agents.json");
+	// A cancelled download closes the zip's output but leaves its sources paused: destroying this
+	// one ends the generator, and with it the cursor.
+	zipfile.outputStream.once("close", () => {
+		if (!transcripts.readableEnded) transcripts.destroy();
+	});
 
 	const promises = [
 		collections.conversations

@@ -64,6 +64,8 @@ import type { ModelPromptInput, PriorCall } from "#lib/server/review/context.ts"
 import type { Message } from "#lib/types/Message.ts";
 import { userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts";
 import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
+import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
+import { createRefreshAuth } from "../utils/freshAuth";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { agentSessionsOffer } from "../builtinTools/agentSessionTools";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -86,6 +88,7 @@ export type RunMcpFlowContext = Pick<
 	| "artifactsOverride"
 	| "locals"
 	| "generationId"
+	| "subAgentTime"
 	| "messageId"
 > & { messages: EndpointMessage[] };
 
@@ -158,6 +161,7 @@ async function* runMcpFlowInner({
 	adminInstructions,
 	abortSignal,
 	abortController,
+	subAgentTime: givenSubAgentTime,
 	resumeSubAgentsOnly,
 	promptedAt,
 	reviewMessages,
@@ -879,8 +883,20 @@ async function* runMcpFlowInner({
 		// which only exists here. Their definitions and enablement stay in
 		// builtinTools/; only the runtime binding lives at the call site, and it
 		// is the same binding for all of them.
+		// A turn whose caller keeps no clock of its own still leaves sub-agents' time out of
+		// the tool phase's limit.
+		const subAgentTime = givenSubAgentTime ?? createSubAgentTime();
+		// A long sub-agent can outlast the token the turn started with (`utils/freshAuth.ts`).
+		const refreshAuth =
+			appConfig.USE_USER_TOKEN && locals?.token && locals.user?._id
+				? createRefreshAuth(locals.user._id, {
+						forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+					})
+				: undefined;
 		const nestedAgentDeps = {
 			openai,
+			subAgentTime,
+			...(refreshAuth ? { refreshAuth } : {}),
 			completionBase,
 			// Every sub-agent model call reports here, so the turn's tokens count them.
 			reportUsage: (report: CallReport) => turnStats.reportSubAgent(report),
@@ -954,6 +970,8 @@ async function* runMcpFlowInner({
 				generationId,
 				messageId,
 				locals,
+				subAgentTime,
+				...(refreshAuth ? { refreshAuth } : {}),
 				abortSignal,
 				checkAborted,
 				turnStats,

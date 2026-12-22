@@ -26,6 +26,7 @@
  */
 
 import { FetchStatusError } from "./status";
+import { PermanentFetchError } from "./failure";
 import { discoverFeeds } from "./feed";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -237,7 +238,9 @@ export function guardRedirectHops(page: Page): { assertClean: () => Promise<void
 		async assertClean() {
 			await Promise.all(checks);
 			if (blocked !== null) {
-				throw new Error("Blocked: the page redirected to an address that is not allowed.");
+				throw new PermanentFetchError(
+					"Blocked: the page redirected to an address that is not allowed."
+				);
 			}
 		},
 	};
@@ -262,7 +265,7 @@ export function guardRedirectHops(page: Page): { assertClean: () => Promise<void
  */
 async function withRenderedPage<T>(url: string, render: (page: Page) => Promise<T>): Promise<T> {
 	if (!isValidUrl(url, { blockInternalNetworks: true })) {
-		throw new Error("Invalid or unsafe URL (only HTTPS is supported).");
+		throw new PermanentFetchError("Invalid or unsafe URL (only HTTPS is supported).");
 	}
 
 	// Imported here rather than at module scope: a deployment that never selects

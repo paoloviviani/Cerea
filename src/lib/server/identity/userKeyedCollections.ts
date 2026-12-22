@@ -1244,6 +1244,15 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		erase: (_userId, ctx) => eraseByConversation(collections.subAgentRuns, ctx),
 	},
 	{
+		name: "subAgentTranscripts",
+		owner: "conversationId (carries no owner field of its own)",
+		mergeRule: "follows-conversation",
+		eraseRule: "by-conversation",
+		// What each sub-agent did, tool results included: kept as long as its conversation.
+		merge: async () => 0,
+		erase: (_userId, ctx) => eraseByConversation(collections.subAgentTranscripts, ctx),
+	},
+	{
 		name: "nestedAgentCalls",
 		owner: "conversationId (carries no owner field of its own)",
 		mergeRule: "follows-conversation",
