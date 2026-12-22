@@ -367,4 +367,27 @@ describe("safeScreenshot", () => {
 		expect(raised.request.browse?.screenshot).toBeUndefined();
 		expect(raised.request.browse?.sentence).toBe(ask.sentence);
 	});
+
+	it("does not say it was allowed when the Allow came just before the withdrawal", async () => {
+		const h = harness();
+		const withdraw = new AbortController();
+		const pending = h.approve(ask, undefined, withdraw.signal);
+		const { elicitationId } = (await h.requested()).request;
+		const clicked = await submitElicitationAnswer({
+			elicitationId,
+			conversationId: h.conversationId,
+			action: "accept",
+			content: { scope: "once" },
+		});
+		expect(clicked.ok).toBe(true);
+		withdraw.abort("stopped");
+
+		expect(await pending).toEqual({ verdict: "aborted" });
+		const settled = h.updates.find(isMessageElicitationResolvedUpdate);
+		expect(settled).toMatchObject({ action: "cancel", resolution: "withdrawn" });
+		expect(settled).not.toHaveProperty("content");
+		const row = await collections.mcpElicitations.findOne({ elicitationId });
+		expect(row?.action).toBe("cancel");
+		expect(row?.content).toBeUndefined();
+	});
 });

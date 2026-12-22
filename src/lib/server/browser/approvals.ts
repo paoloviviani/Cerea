@@ -176,11 +176,22 @@ export function createElicitationApprover(options: {
 			}).catch(() => undefined);
 		}
 
-		const outcome = await awaitAnswer(elicitationId, {
+		let outcome = await awaitAnswer(elicitationId, {
 			deadlineAt: expiresAt.getTime(),
 			generation: signal,
 			server: withdrawn,
 		});
+		// The Allow was saved just before whoever it was for gave up: nothing will run, so neither
+		// the card nor the row may say it was allowed.
+		if (outcome.action === "accept" && withdrawn?.aborted) {
+			outcome = { action: "cancel", resolution: "withdrawn" };
+			await collections.mcpElicitations
+				.updateOne(
+					{ elicitationId },
+					{ $set: { action: "cancel", updatedAt: new Date() }, $unset: { content: "" } }
+				)
+				.catch((err) => logger.error({ err }, "[browse] failed to withdraw an approval"));
+		}
 		sink.emit({
 			type: MessageUpdateType.Elicitation,
 			subtype: MessageElicitationUpdateType.Resolved,

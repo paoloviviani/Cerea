@@ -661,6 +661,8 @@ export interface PlaywrightGateDeps {
 	 * stops browser control. A card that is up closes then, and the call is answered with it.
 	 */
 	stopped?: AbortSignal;
+	/** Call once the call these were made for has been judged: ends the watch behind `stopped`. */
+	done?: () => void;
 	rules: SiteRules;
 	ceiling: Ceiling;
 	unattended?: boolean;
@@ -1697,9 +1699,6 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 		? (await import("#lib/server/code/machines.ts")).deviceMachineCapabilities(ref.deviceId)
 				?.browserPipe === true
 		: false;
-	// Taken before the call touches the browser, so a stop at any point of it is seen.
-	const stopped =
-		ref && noFiles ? (await import("./extensionHost")).browserStopSignal(ref.deviceId) : undefined;
 	let uploads: UploadDeps | undefined;
 	if (!noFiles && ref && w.conversationId && /^[0-9a-f]{24}$/.test(w.conversationId)) {
 		const deviceId = ref.deviceId;
@@ -1748,6 +1747,11 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 					...(w.userId ? { userId: w.userId } : {}),
 				})
 			: undefined;
+	// Taken before the call touches the browser, so a stop at any point of it is seen. Last of
+	// what can fail here: whoever got the deps is who ends the watch.
+	const watch =
+		ref && noFiles ? (await import("./extensionHost")).watchBrowserStop(ref.deviceId) : undefined;
+	const stopped = watch?.signal;
 	const bound = approve && ((ask: ApprovalAsk) => approve(ask, w.signal, stopped));
 	const held = w.taskGrants;
 	// One run can use several computers: the url names the computer, so a grant stays on its own.
@@ -1764,7 +1768,7 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 				timeoutMs: FACTS_TIMEOUT_MS,
 			}),
 		...(bound ? { approve: bound } : {}),
-		...(stopped ? { stopped } : {}),
+		...(watch ? { stopped: watch.signal, done: watch.done } : {}),
 		rules: w.rules,
 		ceiling: ceilingOf(w.policy),
 		...(w.unattended ? { unattended: true } : {}),
