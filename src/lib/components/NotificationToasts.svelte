@@ -8,6 +8,19 @@
 
 	const notifications = useNotificationsStore();
 
+	/** At most two at once, the newest: a column of them covers the chat in a narrow panel. An
+	 * older one keeps its own timer, so it comes back only if a newer one goes first. Both lists
+	 * draw their ids from one counter, so the two cut-offs agree. */
+	const MAX_SHOWN = 2;
+	const oldestShown = $derived(
+		[...notifications.messages, ...notifications.items]
+			.map((notice) => notice.id)
+			.sort((a, b) => a - b)
+			.at(-MAX_SHOWN) ?? 0
+	);
+	const messages = $derived(notifications.messages.filter((notice) => notice.id >= oldestShown));
+	const items = $derived(notifications.items.filter((notice) => notice.id >= oldestShown));
+
 	function label(status: GenerationStatus): string {
 		if (status === "completed") return m["app.notification.completed"]();
 		if (status === "interrupted") return m["app.notification.interrupted"]();
@@ -26,9 +39,9 @@
      Send and Stop. -->
 <Portal>
 	<div
-		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-[108rem]:top-16 max-[108rem]:bottom-auto max-sm:text-sm"
+		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-[108rem]:top-[calc(4rem+env(safe-area-inset-top))] max-[108rem]:bottom-auto max-sm:text-sm"
 	>
-		{#each notifications.messages as message (message.id)}
+		{#each messages as message (message.id)}
 			<div
 				role="status"
 				transition:fade|global={{ duration: 200 }}
@@ -42,7 +55,7 @@
 				<span class="min-w-0">{message.text}</span>
 			</div>
 		{/each}
-		{#each notifications.items as item (item.id)}
+		{#each items as item (item.id)}
 			<a
 				href="{base}/conversation/{item.conversationId}"
 				transition:fade|global={{ duration: 200 }}
