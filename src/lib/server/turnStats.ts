@@ -289,9 +289,14 @@ export class TurnStatsCollector {
 		this.tracksContext = true;
 	}
 
+	/** The request about to go out leaves tools or results out, so its size says too little. */
+	stopTrackingContext(): void {
+		this.tracksContext = false;
+	}
+
 	/** The last main call's input plus output, when the collector tracks it and both were reported. */
 	private get contextTokens(): number | undefined {
-		if (!this.tracksContext || this.limit === "context") return undefined;
+		if (!this.tracksContext) return undefined;
 		const report = this.calls.at(-1)?.report;
 		if (report?.inputTokens === undefined || report.outputTokens === undefined) return undefined;
 		return report.inputTokens + report.outputTokens;

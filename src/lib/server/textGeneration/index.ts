@@ -295,7 +295,7 @@ async function* textGenerationWithoutTitle(
 		conv.messages,
 		ctx.model.contextLength
 	);
-	// A long chat: its oldest messages may be summarised for the model first (ADR 0170).
+	// A long chat: its oldest messages may be summarised for the model first (ADR 0171).
 	const compacted = yield* compactHistory(ctx, preprocessed, messages, preprompt);
 	if (compacted.stopped) {
 		done.abort();

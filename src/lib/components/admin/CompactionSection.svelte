@@ -1,5 +1,5 @@
 <!--
-	When a long chat is summarised for the model (compaction, ADR 0170): the share of the model's
+	When a long chat is summarised for the model (compaction, ADR 0171): the share of the model's
 	context window at which it happens.
 
 	A section of the Assistant tab (`/admin/assistant#compaction`).

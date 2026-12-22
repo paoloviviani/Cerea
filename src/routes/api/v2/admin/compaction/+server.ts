@@ -1,6 +1,6 @@
 /**
  * The share of a model's context window at which a long chat is summarised for the model
- * (compaction, ADR 0170). Site-wide, administrator only; stored in the chat's own `config`
+ * (compaction, ADR 0171). Site-wide, administrator only; stored in the chat's own `config`
  * collection like the code mode switch.
  */
 

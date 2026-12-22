@@ -327,14 +327,14 @@ describe("contextTokens", () => {
 		expect(stats.snapshot().contextTokens).toBe(320);
 	});
 
-	it("is absent without both figures, or after a stop for the context window", () => {
+	it("is absent without both figures, or once a request leaves the tools out", () => {
 		const gap = two();
 		gap.trackContext();
 		gap.begin().report = { inputTokens: 500 };
 		expect(gap.snapshot().contextTokens).toBeUndefined();
 		const full = two();
 		full.trackContext();
-		full.markLimit("context");
+		full.stopTrackingContext();
 		expect(full.snapshot().contextTokens).toBeUndefined();
 	});
 });

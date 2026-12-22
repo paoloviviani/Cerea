@@ -1,5 +1,5 @@
 /**
- * Automatic compaction of long chats (ADR 0170, docs/dev/chat-compaction.md): before a turn's
+ * Automatic compaction of long chats (ADR 0171, docs/dev/chat-compaction.md): before a turn's
  * request is built, decide whether the oldest messages are to be summarised, make and store the
  * summary, and say so in the answer. `prepareMessagesWithFiles` applies it.
  */
@@ -115,9 +115,15 @@ export async function* compactHistory(
 			})?.length ?? 0;
 	}
 
-	const size = measure(stubbed, { prepromptChars: preprompt?.length ?? 0, extraChars });
+	// The same choice as runMcpFlow and the endpoint make for the request itself.
+	const echoReasoning = ctx.reasoningOverride ?? ctx.model.preservesReasoning !== false;
+	const size = measure(stubbed, {
+		prepromptChars: preprompt?.length ?? 0,
+		extraChars,
+		echoReasoning,
+	});
 	if (size.tokens < threshold) return { ...unchanged, historyFits: size.measured };
-	const cut = chooseCut(stubbed, threshold);
+	const cut = chooseCut(stubbed, threshold, echoReasoning);
 	if (cut === -1 || failedRecently(stored)) return unchanged;
 	const cutId = (messages[cut] as Message).id;
 
@@ -152,7 +158,9 @@ export async function* compactHistory(
 			at,
 			...(files.length ? { files } : {}),
 		};
-		await saveCompaction(ctx.conv._id, cutId, compaction);
+		if (!(await saveCompaction(ctx.conv._id, cutId, compaction))) {
+			throw new Error("the message is gone");
+		}
 		yield {
 			type: MessageUpdateType.Compaction,
 			status: "done",

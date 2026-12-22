@@ -6,7 +6,7 @@ export const COMPACTION_PERCENT_DEFAULT = 80;
 
 /**
  * The share of a model's context window (in percent) at which a long chat is summarised for the
- * model (`CHAT_COMPACTION_PERCENT`, ADR 0170): a whole number from 30 to 90, 80 when unset or
+ * model (`CHAT_COMPACTION_PERCENT`, ADR 0171): a whole number from 30 to 90, 80 when unset or
  * unreadable.
  */
 export function compactionPercent(): number {

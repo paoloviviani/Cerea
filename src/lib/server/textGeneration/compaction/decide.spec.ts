@@ -36,7 +36,7 @@ describe("usableTokens", () => {
 });
 
 describe("estimateMessage", () => {
-	it("counts text, images, tool calls and results, but neither reasoning nor nested calls", () => {
+	it("counts text, images, tool calls and results, but not nested calls", () => {
 		expect(estimateMessage(user(100))).toBe(100);
 		expect(
 			estimateMessage({
@@ -63,14 +63,14 @@ describe("estimateMessage", () => {
 				outputs: [{ text: text(20) }],
 			},
 		});
-		expect(
-			estimateMessage({
-				from: "assistant",
-				content: "",
-				reasoning: text(5_000),
-				updates: [call("a"), call("n", "a"), result("n"), result("a")],
-			})
-		).toBe(30);
+		const message: EndpointMessage = {
+			from: "assistant",
+			content: "",
+			reasoning: text(5_000),
+			updates: [{ ...call("a"), reasoning: text(4_000) }, call("n", "a"), result("n"), result("a")],
+		};
+		expect(estimateMessage(message)).toBe(5_030);
+		expect(estimateMessage(message, false)).toBe(30);
 	});
 
 	it("counts a text file inlined, and a large one as a sample", () => {
@@ -123,18 +123,27 @@ describe("measure", () => {
 describe("an unfinished answer", () => {
 	const counted = (contextTokens: number) => ({ stats: { contextTokens, at: 2 } });
 
-	it("does not count as measured when it was stopped", () => {
-		const messages = [
+	it("is never measured when it was stopped, and its own count is the least it can be", () => {
+		const messages = (own: number) => [
 			user(10),
 			answer(10, counted(500)),
 			user(10),
-			answer(2_000, { ...counted(600), interrupted: true }),
+			answer(20_000, { ...counted(own), interrupted: true }),
 			user(10),
 		];
-		expect(measure(messages)).toEqual({ tokens: 500 + 2_020, measured: true });
+		expect(measure(messages(600))).toEqual({
+			tokens: 20_040 + TOOL_OVERHEAD_TOKENS,
+			measured: false,
+		});
+		expect(measure(messages(90_000))).toEqual({ tokens: 90_010, measured: false });
 	});
 
-	it("does not count as measured while it is being resumed", () => {
+	it("is not measured without a figure of its own, whatever an older one says", () => {
+		const messages = [user(10), answer(10, counted(500)), user(10), answer(10), user(10)];
+		expect(measure(messages).measured).toBe(false);
+	});
+
+	it("is not measured while it is being resumed", () => {
 		expect(measure([user(10), answer(2_000, counted(600))]).measured).toBe(false);
 	});
 });
@@ -211,5 +220,7 @@ describe("compactionBoundary", () => {
 		expect(compactionBoundary([user(1), answer(1, summary)])).toBe(-1);
 		expect(compactionBoundary([user(1), answer(1, summary), answer(1)])).toBe(-1);
 		expect(compactionBoundary([user(1), answer(1), user(1)])).toBe(-1);
+		const older = [user(1), answer(1, summary), user(1), answer(1, summary), answer(1)];
+		expect(compactionBoundary(older)).toBe(1);
 	});
 });

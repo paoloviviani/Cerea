@@ -1,5 +1,5 @@
 /**
- * A chat near the model's context window (ADR 0170): before the next answer the model writes a
+ * A chat near the model's context window (ADR 0171): before the next answer the model writes a
  * summary of the oldest messages, and from then on it is sent the summary in their place. The page
  * says so and still shows every message. The seeded history is over 80% of the mock's window
  * (262,144 tokens).

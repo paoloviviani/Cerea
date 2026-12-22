@@ -1,10 +1,11 @@
 /**
- * When a long chat is summarised for the model, and what the summary covers (ADR 0170,
+ * When a long chat is summarised for the model, and what the summary covers (ADR 0171,
  * docs/dev/chat-compaction.md). Pure: no I/O, no configuration.
  *
  * Sizes are tokens. Where the provider did not report a figure they are estimated at
- * CHARS_PER_TOKEN characters a token, on the low side on purpose: an estimate that is too high
- * only summarises a little early.
+ * CHARS_PER_TOKEN characters a token, and one token for each character of Chinese, Japanese, Korean
+ * and the like. That is more than ordinary prose takes, so a wrong estimate usually summarises a
+ * little early; dense data can still take more.
  */
 import type { Message, MessageFile } from "#lib/types/Message.ts";
 import type { EndpointMessage } from "#lib/server/endpoints/endpoints.ts";
@@ -15,6 +16,12 @@ import { stripThink } from "#lib/utils/stripThink.ts";
 import { isTextFile, PROSE_SAMPLE_TAIL_CHARS, SAMPLE_HEAD_CHARS } from "../utils/largeContent";
 
 export const CHARS_PER_TOKEN = 3;
+const WIDE = /[\u2E80-\uFFFF]/g;
+/** The length of a text in characters of CHARS_PER_TOKEN a token: a wide one is a token of its own. */
+export function weightedLength(text: string): number {
+	return text.length + (CHARS_PER_TOKEN - 1) * (text.match(WIDE)?.length ?? 0);
+}
+
 /** What one image is counted as. */
 export const IMAGE_TOKENS = 1_000;
 /** Tool schemas and the like, on top of the preprompt, when nothing was measured. */
@@ -47,14 +54,14 @@ export function usableTokens(
 
 /**
  * The index of the last message a stored summary stands for, or -1. A boundary only counts when a
- * user message follows it: otherwise the request could not start with one, and the full history
- * is sent instead.
+ * user message follows it, since the request could not start with one otherwise: an earlier one is
+ * used then, or the full history sent.
  */
 export function compactionBoundary(
 	messages: ReadonlyArray<Pick<Message, "from" | "compaction">>
 ): number {
 	for (let i = messages.length - 1; i >= 0; i -= 1) {
-		if (messages[i].compaction) return messages[i + 1]?.from === "user" ? i : -1;
+		if (messages[i].compaction && messages[i + 1]?.from === "user") return i;
 	}
 	return -1;
 }
@@ -62,12 +69,15 @@ export function compactionBoundary(
 function fileChars(file: MessageFile): number {
 	if (!isTextFile(file)) return 0;
 	if (file.largeAsFile) return SAMPLE_HEAD_CHARS + PROSE_SAMPLE_TAIL_CHARS + LARGE_NOTE_CHARS;
-	return Buffer.from(file.value, "base64").toString("utf-8").length;
+	return weightedLength(Buffer.from(file.value, "base64").toString("utf-8"));
 }
 
-/** One preprocessed message, as it will be sent, in tokens. Reasoning is not counted. */
-export function estimateMessage(message: EndpointMessage): number {
-	let chars = stripThink(message.content).length;
+/** One preprocessed message, as it will be sent, in tokens; `echo`: with its reasoning. */
+export function estimateMessage(message: EndpointMessage, echo = true): number {
+	const visible = stripThink(message.content);
+	let chars = weightedLength(visible);
+	// A round's reasoning is stored with its call and, in part, on the message too: the larger counts.
+	let roundReasoning = 0;
 	let images = 0;
 	for (const file of message.files ?? []) {
 		if (message.from === "user" && file.mime.startsWith("image/")) images += 1;
@@ -77,54 +87,75 @@ export function estimateMessage(message: EndpointMessage): number {
 		for (const update of withoutNestedToolUpdates(message.updates ?? [])) {
 			if (update.type !== MessageUpdateType.Tool) continue;
 			if (update.subtype === MessageToolUpdateType.Call) {
-				chars += (update.argumentsRaw ?? JSON.stringify(update.call.parameters ?? {})).length;
+				chars += weightedLength(
+					update.argumentsRaw ?? JSON.stringify(update.call.parameters ?? {})
+				);
+				roundReasoning += weightedLength(update.reasoning ?? "");
 			} else if (update.subtype === MessageToolUpdateType.Result) {
 				const result = update.result;
-				if (result.status !== ToolResultStatus.Success) chars += result.message.length;
+				if (result.status !== ToolResultStatus.Success) chars += weightedLength(result.message);
 				else {
 					const first = result.outputs[0];
-					chars += (typeof first?.text === "string" ? first.text : JSON.stringify(first ?? ""))
-						.length;
+					chars += weightedLength(
+						typeof first?.text === "string" ? first.text : JSON.stringify(first ?? "")
+					);
 				}
 			} else if (update.subtype === MessageToolUpdateType.Error) {
-				chars += update.message.length;
+				chars += weightedLength(update.message);
 			}
+		}
+		if (echo) {
+			const stored =
+				weightedLength(message.reasoning ?? "") +
+				Math.max(0, weightedLength(message.content) - weightedLength(visible));
+			chars += Math.max(stored, roundReasoning);
 		}
 	}
 	return Math.ceil(chars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS;
 }
 
-const estimateAll = (messages: EndpointMessage[]) =>
-	messages.reduce((total, message) => total + estimateMessage(message), 0);
+const estimateAll = (messages: EndpointMessage[], echo: boolean) =>
+	messages.reduce((total, message) => total + estimateMessage(message, echo), 0);
 
 /**
  * How large the next request will be, for the branch after its last summary. `messages` are the
  * preprocessed ones, artifact operations already stubbed.
  *
- * Measured: what the provider counted at the end of the latest answer, plus the messages since.
- * Only answers whose turn began after the summary was made count: an older answer's figure is of
- * the history the summary replaced. An unfinished answer's does not count either. Otherwise estimated, with the prompt and tools added.
+ * Measured only when the latest answer is complete and carries what the provider counted at its
+ * end: that plus the new message. A figure from before the summary was made counts nothing: it is
+ * of the history the summary replaced. In every other case (an answer that was stopped, is being
+ * resumed or has no figure) the size is estimated with the prompt and tools added, and is at least
+ * what any figure says: tool results may have come after it, so it is only a lower bound.
  */
 export function measure(
 	messages: EndpointMessage[],
-	options: { prepromptChars?: number; extraChars?: number } = {}
+	options: { prepromptChars?: number; extraChars?: number; echoReasoning?: boolean } = {}
 ): { tokens: number; measured: boolean } {
+	const echo = options.echoReasoning ?? true;
 	const boundary = compactionBoundary(messages);
-	const since = boundary === -1 ? 0 : (messages[boundary].compaction?.at ?? 0);
+	const compaction = boundary === -1 ? undefined : messages[boundary].compaction;
+	let atLeast = 0;
+	let latest = true;
 	for (let i = messages.length - 1; i > boundary; i -= 1) {
 		const { from, stats, interrupted } = messages[i];
-		if (from !== "assistant" || stats?.contextTokens === undefined) continue;
-		// A stopped or parked answer may hold tool results that came after the last count.
-		if (interrupted || i === messages.length - 1) continue;
-		if ((stats.at ?? -1) < since) continue;
-		return { tokens: stats.contextTokens + estimateAll(messages.slice(i + 1)), measured: true };
+		if (from !== "assistant") continue;
+		const complete = !interrupted && i !== messages.length - 1;
+		if (stats?.contextTokens !== undefined && (stats.at ?? -1) >= (compaction?.at ?? 0)) {
+			const tokens = stats.contextTokens + estimateAll(messages.slice(i + 1), echo);
+			if (latest && complete) return { tokens, measured: true };
+			atLeast = Math.max(atLeast, tokens);
+		}
+		latest = false;
 	}
-	const summary = boundary === -1 ? "" : (messages[boundary].compaction?.summary ?? "");
 	const overhead =
 		Math.ceil(
-			((options.prepromptChars ?? 0) + (options.extraChars ?? 0) + summary.length) / CHARS_PER_TOKEN
+			((options.prepromptChars ?? 0) +
+				(options.extraChars ?? 0) +
+				weightedLength(compaction?.summary ?? "")) /
+				CHARS_PER_TOKEN
 		) + TOOL_OVERHEAD_TOKENS;
-	return { tokens: estimateAll(messages.slice(boundary + 1)) + overhead, measured: false };
+	const estimate = estimateAll(messages.slice(boundary + 1), echo) + overhead;
+	return { tokens: Math.max(estimate, atLeast), measured: false };
 }
 
 /**
@@ -151,11 +182,15 @@ export function failedRecently(messages: ReadonlyArray<Message>): boolean {
  * stops a summary on every turn, and none when the branch ends on an answer (a parked turn being
  * resumed uses the summary it has).
  */
-export function chooseCut(messages: EndpointMessage[], threshold: number): number {
+export function chooseCut(
+	messages: EndpointMessage[],
+	threshold: number,
+	echoReasoning = true
+): number {
 	if (messages.at(-1)?.from !== "user") return -1;
 	const boundary = compactionBoundary(messages);
 	const keep = threshold * KEEP_SHARE;
-	const sizes = messages.map(estimateMessage);
+	const sizes = messages.map((message) => estimateMessage(message, echoReasoning));
 
 	let cut = -1;
 	let kept = 0;

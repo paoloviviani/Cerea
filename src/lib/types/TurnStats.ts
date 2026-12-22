@@ -54,7 +54,7 @@ export type TurnStats = {
 	/**
 	 * Input plus output tokens of the turn's last main-model call, as the provider reported them:
 	 * how full the context window was at the end. Absent when not reported, when the history was
-	 * flattened, when the turn stopped at the context limit, and outside the tool flow.
+	 * flattened, when the turn ended on a request without tools, and outside the tool flow.
 	 */
 	contextTokens?: number;
 	/**

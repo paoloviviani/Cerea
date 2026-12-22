@@ -1,5 +1,5 @@
 <!--
-	Earlier messages were summarised for the model before this answer (compaction, ADR 0170). The
+	Earlier messages were summarised for the model before this answer (compaction, ADR 0171). The
 	person still sees every message; this says so quietly and lets them read the summary.
 
 	"running" is shown only while the message is still being generated, so a run that was stopped or

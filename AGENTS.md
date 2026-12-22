@@ -711,7 +711,7 @@ compatible; CI compares it with the last release's.
 
 Full reference: [docs/dev/public-api.md](docs/dev/public-api.md).
 
-### Compaction of long chats (ADR 0170)
+### Compaction of long chats (ADR 0171)
 
 Near the model's context window the oldest messages are replaced, for the model only, by a summary
 the same model writes (`src/lib/server/textGeneration/compaction/`). The stored history is never

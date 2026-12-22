@@ -466,6 +466,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		messages: ChatCompletionMessageParam[],
 		signal: AbortSignal | undefined
 	): Promise<ModelReader<MessageUpdate>> => {
+		turnStats.stopTrackingContext();
 		const sent = await send(
 			messages,
 			() => {
