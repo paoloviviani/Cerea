@@ -344,6 +344,286 @@
 				}
 			}
 		},
+		"/api/v3/connectors": {
+			"get": {
+				"operationId": "listConnectors",
+				"summary": "The connectors (tool servers) the user can use in a chat, by name.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 100,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 200
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Connector"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			},
+			"patch": {
+				"operationId": "updateConnector",
+				"summary": "Switch one connector on or off for all of the user's chats.",
+				"tags": [
+					"connectors"
+				],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 512
+									},
+									"enabled": {
+										"type": "boolean"
+									}
+								},
+								"required": [
+									"id",
+									"enabled"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Connector"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Codes: forbidden, forbidden_origin.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Codes: not_found.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Codes: conflict.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Codes: body_too_large.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Codes: unsupported_media_type.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Codes: unavailable, gateway_unavailable.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/custom-models": {
 			"get": {
 				"operationId": "listCustomModels",
@@ -1534,6 +1814,17 @@
 				"x-recent-sign-in": false,
 				"parameters": [
 					{
+						"name": "id",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"description": "Only this model: an empty list when the user may not choose it.",
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 300
+						}
+					},
+					{
 						"name": "cursor",
 						"in": "query",
 						"required": false,
@@ -1644,54 +1935,33 @@
 				}
 			}
 		},
-		"/api/v3/models/{id}": {
+		"/api/v3/openapi.json": {
 			"get": {
-				"operationId": "getModel",
-				"summary": "One model this user may choose.",
+				"operationId": "getOpenApi",
+				"summary": "This document.",
 				"tags": [
-					"models"
+					"server"
 				],
-				"security": [
-					{
-						"appToken": []
-					}
-				],
+				"security": [],
 				"x-recent-sign-in": false,
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 300
-						}
-					}
-				],
 				"responses": {
 					"200": {
 						"description": "Success.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/Model"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Codes: invalid_request.",
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {},
+									"description": "An OpenAPI 3.1 document."
 								}
 							}
 						}
 					},
 					"401": {
-						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"description": "Codes: invalid_token, reauth_required.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
@@ -1700,16 +1970,6 @@
 								}
 							}
 						},
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/Problem"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Codes: not_found.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -1749,15 +2009,42 @@
 				}
 			}
 		},
-		"/api/v3/openapi.json": {
+		"/api/v3/projects": {
 			"get": {
-				"operationId": "getOpenApi",
-				"summary": "This document.",
+				"operationId": "listProjects",
+				"summary": "The projects the user owns or was given, latest changed first. Needs an account.",
 				"tags": [
-					"server"
+					"projects"
 				],
-				"security": [],
+				"security": [
+					{
+						"appToken": []
+					}
+				],
 				"x-recent-sign-in": false,
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2048
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
 				"responses": {
 					"200": {
 						"description": "Success.",
@@ -1765,17 +2052,41 @@
 							"application/json": {
 								"schema": {
 									"type": "object",
-									"propertyNames": {
-										"type": "string"
+									"properties": {
+										"items": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Project"
+											}
+										},
+										"nextCursor": {
+											"description": "Null on the last page.",
+											"type": [
+												"string",
+												"null"
+											]
+										}
 									},
-									"additionalProperties": {},
-									"description": "An OpenAPI 3.1 document."
+									"required": [
+										"items",
+										"nextCursor"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Codes: invalid_cursor, invalid_request.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
 								}
 							}
 						}
 					},
 					"401": {
-						"description": "Codes: invalid_token, reauth_required.",
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
 						"headers": {
 							"WWW-Authenticate": {
 								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
@@ -2155,7 +2466,7 @@
 						}
 					},
 					"413": {
-						"description": "Codes: body_too_large.",
+						"description": "Codes: settings_too_large, body_too_large.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2194,6 +2505,16 @@
 					},
 					"500": {
 						"description": "Codes: internal.",
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Codes: upstream_error.",
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -2414,6 +2735,76 @@
 			}
 		},
 		"schemas": {
+			"Connector": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "May contain slashes: it goes in a body, never a path."
+					},
+					"name": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"x-extensible-enum": [
+							"deployment",
+							"personal",
+							"computer"
+						],
+						"description": "`deployment` is offered by the server, `personal` was added by the user, `computer` runs on one of the user's computers."
+					},
+					"enabled": {
+						"type": "boolean",
+						"description": "Whether the user's chats may use it."
+					},
+					"locked": {
+						"type": "boolean",
+						"description": "The administrator keeps it on: it has no switch."
+					},
+					"status": {
+						"type": "string",
+						"x-extensible-enum": [
+							"ready",
+							"needs_sign_in",
+							"name_clash",
+							"unavailable"
+						],
+						"description": "`needs_sign_in`: the user signs in, or adds a key, on the web. `name_clash`: another connector with this name is used instead. `unavailable`: it cannot be reached now."
+					},
+					"tools": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"description": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"name",
+								"description"
+							]
+						},
+						"description": "As last listed. Empty when not known."
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"kind",
+					"enabled",
+					"locked",
+					"status",
+					"tools"
+				]
+			},
 			"CustomModel": {
 				"type": "object",
 				"properties": {
@@ -2459,7 +2850,7 @@
 				"properties": {
 					"id": {
 						"type": "string",
-						"description": "May contain slashes. In a path, percent-encode it as one segment (`/` is `%2F`), as generated clients do."
+						"description": "May contain slashes: it goes in a query or a body, never a path."
 					},
 					"name": {
 						"type": "string"
@@ -2520,7 +2911,7 @@
 					},
 					"isDefault": {
 						"type": "boolean",
-						"description": "The user's default for a new chat. None is when the default is a custom model (see the settings)."
+						"description": "The user's default for a new chat. None is when the default is a custom model, or the user has none they may use (see the settings)."
 					},
 					"unlisted": {
 						"type": "boolean",
@@ -2597,7 +2988,8 @@
 							"upstream_error",
 							"unavailable",
 							"gateway_unavailable",
-							"upstream_timeout"
+							"upstream_timeout",
+							"settings_too_large"
 						]
 					},
 					"requestId": {
@@ -2620,6 +3012,35 @@
 					"requestId"
 				]
 			},
+			"Project": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"shared": {
+						"type": "boolean",
+						"description": "Whether others can see it too."
+					},
+					"role": {
+						"type": "string",
+						"x-extensible-enum": [
+							"owner",
+							"member"
+						],
+						"description": "Known values: owner, member. More may be added."
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"shared",
+					"role"
+				]
+			},
 			"RevokeRequest": {
 				"type": "object",
 				"properties": {
@@ -2636,7 +3057,7 @@
 				"type": "object",
 				"properties": {
 					"defaultModelId": {
-						"description": "A model's or a custom model's id. Null while the server offers none.",
+						"description": "A model's or a custom model's id. Null when the user has no default they may use: offer the list and let them pick.",
 						"type": [
 							"string",
 							"null"

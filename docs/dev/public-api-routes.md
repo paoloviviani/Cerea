@@ -83,14 +83,15 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v3/me`                 | GET              | user, version, limits, features             | 0     |
 | `/api/v3/openapi.json`       | GET              | the contract                                | 0     |
 | `/api/v3/[...path]`          | any              | unknown v3 paths                            | 0     |
-| `/api/v3/models`             | GET              | models the user may choose                  | 1     |
-| `/api/v3/models/[id]`        | GET              | one model                                   | 1     |
+| `/api/v3/models`             | GET              | models the user may choose; one with `?id=` | 1     |
 | `/api/v3/custom-models`      | GET POST         | list, create                                | 1     |
 | `/api/v3/custom-models/[id]` | GET PATCH DELETE | read, change, delete                        | 1     |
 | `/api/v3/settings`           | GET PATCH        | the user's settings, changed field by field | 1     |
 | `/api/v3/billing-accounts`   | GET              | accounts the user may bill                  | 1     |
 | `/api/v3/document-readers`   | GET              | readers for uploaded documents              | 1     |
 | `/api/v3/transcriptions`     | POST             | dictation                                   | 1     |
+| `/api/v3/connectors`         | GET PATCH        | connectors of a chat, switch one on or off  | 1     |
+| `/api/v3/projects`           | GET              | the user's projects, read only              | 1     |
 
 ### Sign-in and account
 
@@ -220,7 +221,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/mcp/health`                         | POST             | test a server and list its tools               | 2                            |
 | `/api/v2/mcp/connectors`                  | GET POST         | list and add connectors                        | 2                            |
 | `/api/v2/mcp/connectors/[id]`             | GET POST DELETE  | probe, sign in, disconnect, delete             | 2                            |
-| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 2                            |
+| `/api/v2/mcp/switches`                    | PUT              | switch a connector on or off                   | 1                            |
 | `/mcp/callback`                           | GET              | return from a connector's authorization server | outside: browser redirect    |
 | `/api/v2/browser/computers`               | GET              | computers with a ready browser                 | 2                            |
 | `/api/v2/browser/default`                 | PUT              | default computer for browsing                  | 2                            |
