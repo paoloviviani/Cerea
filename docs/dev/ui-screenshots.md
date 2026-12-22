@@ -48,6 +48,8 @@ Settings, Resources and project pages and the approval cards, with sample data s
 `page.route` where the mock gateway has none (the Usage figures). The stack runs with cloud environments off and the
 fake computer reports the current version, so the Agents panel shows no notices a plain deployment would not. When a
 step breaks because a screen moved, fix the step; do not keep the old image.
+The browser extension pictures drive the real extension, so they need `npm run pwmcp:install` first (the test
+skips without it). Chrome's side panel cannot be driven: the panel is `panel.html` in a window of its own.
 
 `office.spec.ts` shoots the office work (native documents, the export menu, a deck, a table) and, given a
 real Euro-Office server, the Office editor: start `ghcr.io/euro-office/documentserver:v9.3.8` on loopback

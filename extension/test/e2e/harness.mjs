@@ -41,8 +41,11 @@ export function installPlaywrightMcp() {
 /**
  * A copy of the extension as it ships, except that the hosts of the test are granted up front:
  * Chrome's permission prompt cannot be answered by a test.
+ *
+ * @param {{viewport?: {width: number, height: number} | null, args?: string[]}} [options] for the
+ * docs screenshots: `viewport: null` with a `--window-size` in `args` gives a panel of that size
  */
-export async function launchBrowser() {
+export async function launchBrowser({ viewport = { width: 360, height: 640 }, args = [] } = {}) {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cerea-ext-"));
 	const copy = path.join(tmp, "extension");
 	fs.cpSync(extensionDir, copy, {
@@ -59,14 +62,16 @@ export async function launchBrowser() {
 		executablePath,
 		channel: executablePath ? undefined : "chromium",
 		headless: false,
-		viewport: { width: 360, height: 640 },
-		deviceScaleFactor: 2,
+		viewport,
+		// Explicit even when unset: inside a Playwright test, `use` would fill it in.
+		deviceScaleFactor: viewport ? 2 : undefined,
 		args: [
 			...(process.env.HEADED ? [] : ["--headless=new"]),
 			`--disable-extensions-except=${copy}`,
 			`--load-extension=${copy}`,
 			"--host-resolver-rules=MAP a.test 127.0.0.1, MAP b.test 127.0.0.1",
 			"--no-sandbox",
+			...args,
 		],
 		ignoreDefaultArgs: ["--disable-extensions"],
 	});
