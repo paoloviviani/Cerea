@@ -50,6 +50,7 @@ import {
 	turnRunning,
 } from "./turnState";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
+import { saveTurnMessage } from "#lib/server/conversation/messageStore.ts";
 import { compressUpdatesForStorage } from "./compressUpdates";
 import { deferDelayMs, liveProducerCount, otherParkedRows, roundBlocker } from "./roundJoin";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -373,27 +374,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	// the user may have sent messages, renamed the chat or rated an answer since.
 	const persist = async () => {
 		message.materializedSeq = writer.currentSeq();
-		const written = {
-			content: message.content,
-			reasoning: message.reasoning,
-			updates: compressUpdatesForStorage(message.updates),
-			files: message.files,
-			routerMetadata: message.routerMetadata,
-			stats: message.stats,
-			interrupted: message.interrupted,
-			materializedSeq: message.materializedSeq,
-			updatedAt: message.updatedAt,
-		};
-		const fields = Object.entries(written).filter(([, value]) => value !== undefined);
-		await collections.conversations.updateOne(
-			{ _id: conv._id, "messages.id": message.id },
-			{
-				$set: {
-					...Object.fromEntries(fields.map(([name, value]) => [`messages.$.${name}`, value])),
-					updatedAt: new Date(),
-				},
-			}
-		);
+		await saveTurnMessage(conv._id, message);
 		if (titleChanged) {
 			titleChanged = false;
 			// The answer is saved: a title that is not must not make the turn read as failed.

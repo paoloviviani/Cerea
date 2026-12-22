@@ -99,6 +99,14 @@ async function seed() {
 const answer = async function* () {
 	yield { type: MessageUpdateType.FinalAnswer, text: "the full answer", interrupted: false };
 };
+/**
+ * The content a turn's save writes into its message. The writer's periodic materialise writes
+ * content too; only the turn's save carries the answer's `interrupted` flag.
+ */
+const savedContent = (update: unknown) => {
+	const set = (update as { $set?: Record<string, unknown> }).$set;
+	return set && "messages.$.interrupted" in set ? set["messages.$.content"] : undefined;
+};
 const storedMessage = async () =>
 	(await collections.conversations.findOne({ _id: conversationId }))?.messages.find(
 		(m) => m.id === "asst-1"
@@ -123,11 +131,7 @@ describe("a resumed turn's end follows its content", () => {
 		script.run = answer;
 		const writes = vi.spyOn(collections.conversations, "updateOne");
 		const carrying = () =>
-			// The turn's own save: the event writer's running copy never carries `interrupted`.
-			writes.mock.calls.filter(([, update]) => {
-				const set = (update as { $set?: Record<string, unknown> }).$set ?? {};
-				return set["messages.$.content"] === "the full answer" && "messages.$.interrupted" in set;
-			}).length;
+			writes.mock.calls.filter(([, update]) => savedContent(update) === "the full answer").length;
 		let atCas = -1;
 		script.onEnd = () => {
 			atCas = carrying();
@@ -165,8 +169,7 @@ describe("a resumed turn's end follows its content", () => {
 			update: unknown,
 			...rest: unknown[]
 		) => {
-			const content = (update as { $set?: Record<string, unknown> }).$set?.["messages.$.content"];
-			if (rejected === 0 && content === "the full answer") {
+			if (rejected === 0 && savedContent(update) === "the full answer") {
 				rejected++;
 				return Promise.reject(new Error("db down"));
 			}
