@@ -2152,7 +2152,7 @@ describe("turn loop pins: the transcripts", () => {
 
 describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () => {
 	/** A stand-in sub-agent, and a tool that notes the token it would use. */
-	async function run(scheduled: boolean) {
+	async function run(scheduled: boolean, sessionId?: string) {
 		mocks.config.USE_USER_TOKEN = "true";
 		mocks.refresh = { asked: [] };
 		realTools();
@@ -2193,6 +2193,7 @@ describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () =
 			locals: {
 				token: "user-token",
 				user: { _id: new ObjectId(USER) },
+				...(sessionId ? { sessionId } : {}),
 				...(scheduled ? { scheduledRun: { permissionMode: "allow", turnKind: "wake" } } : {}),
 			},
 		});
@@ -2213,6 +2214,12 @@ describe("a turn's token once a sub-agent has worked (utils/freshAuth.ts)", () =
 		expect(seen).toEqual(["user-token", "fresh-token"]);
 		expect(bound.refreshAuth).toBeTypeOf("function");
 		expect(asked).toEqual([[USER, { forSchedule: false }]]);
+	});
+
+	it("is held to the app's sign-in in a reply an app asked for", async () => {
+		const sessionId = `app:${new ObjectId().toString()}`;
+		const { asked } = await run(false, sessionId);
+		expect(asked).toEqual([[USER, { forSchedule: false, appSession: sessionId }]]);
 	});
 
 	it("comes from the schedule's grant in a turn nobody started by hand", async () => {

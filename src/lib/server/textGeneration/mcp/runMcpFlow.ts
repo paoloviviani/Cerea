@@ -66,6 +66,7 @@ import { userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts
 import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
 import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { createRefreshAuth } from "../utils/freshAuth";
+import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { agentSessionsOffer } from "../builtinTools/agentSessionTools";
 import { appConfig } from "#lib/server/appConfig.ts";
@@ -894,6 +895,7 @@ async function* runMcpFlowInner({
 			appConfig.USE_USER_TOKEN && locals?.token && locals.user?._id
 				? createRefreshAuth(locals.user._id, {
 						forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+						...(isAppSessionId(locals.sessionId ?? "") ? { appSession: locals.sessionId } : {}),
 					})
 				: undefined;
 		const nestedAgentDeps = {
