@@ -24,6 +24,28 @@ export async function readReplyStop(
 	return row?.stop ?? null;
 }
 
+/**
+ * After a run has honoured a stop: takes away the web's stop marker, which would otherwise stop
+ * the next message too. A run stopped by its own reply's stop leaves the marker while another run
+ * of the chat is going, for whom it may be.
+ */
+export async function consumeStopMarker(
+	conversationId: ObjectId,
+	messageId: string,
+	generationId: string
+): Promise<void> {
+	if (
+		(await readReplyStop(conversationId, messageId, generationId)) &&
+		(await collections.generations.countDocuments(
+			{ conversationId, status: "running", generationId: { $ne: generationId } },
+			{ limit: 1 }
+		))
+	) {
+		return;
+	}
+	await collections.abortedGenerations.deleteOne({ conversationId });
+}
+
 /** The text cut to what the user had seen, never into what an earlier run of the message wrote. */
 export function clampToReplyStop(
 	content: string,

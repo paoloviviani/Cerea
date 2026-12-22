@@ -40,7 +40,11 @@ import {
 	codeResumeResultText,
 	EXECUTE_CODE_TOOL_NAME,
 } from "#lib/server/textGeneration/builtinTools/executeCodeTool.ts";
-import { clampToReplyStop, readReplyStop } from "#lib/server/generation/replyStop.ts";
+import {
+	clampToReplyStop,
+	consumeStopMarker,
+	readReplyStop,
+} from "#lib/server/generation/replyStop.ts";
 import { ToolResultStatus } from "#lib/types/Tool.ts";
 import {
 	MessageToolUpdateType,
@@ -199,7 +203,8 @@ export async function wakeParkedCallEarly(
 	// atomic write that overwrites it — the resumed round needs both to say how
 	// much of the wait was skipped.
 	const result = await collections.parkedCalls.updateOne(
-		{ conversationId, messageId, status: "waiting" },
+		// A timer only: a wait for code or for the user ends with its answer.
+		{ conversationId, messageId, status: "waiting", kind: "timer" },
 		[{ $set: { plannedResumeAt: "$resumeAt", resumeAt: now, wokeEarlyAt: now, updatedAt: now } }]
 	);
 	if (result.matchedCount === 0) return false;
@@ -798,11 +803,10 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			);
 			// The stop is honoured: its marker would stop the next message's answer too (the route
 			// does the same).
-			// A stop of this reply alone leaves the conversation's marker to whom it is for.
-			if (stopped && !(await readReplyStop(conv._id, message.id, generationId))) {
-				await collections.abortedGenerations
-					.deleteOne({ conversationId: conv._id })
-					.catch((err) => logger.warn({ err }, "[parked] failed to consume the stop marker"));
+			if (stopped) {
+				await consumeStopMarker(conv._id, message.id, generationId).catch((err) =>
+					logger.warn({ err }, "[parked] failed to consume the stop marker")
+				);
 			}
 		}
 		settleTurnCost({
@@ -976,23 +980,23 @@ export async function endRoundOnStop(
 		);
 		if (claimed.matchedCount > 0) messages.add(row.messageId);
 	}
-	for (const messageId of messages) {
+	for (const ended of messages) {
 		// A producer that was aborted ends its turn with a CAS on `running`, which a park
 		// (`awaiting_input`) already moved past; with nothing parked any more, close the turn
 		// as stopped here. A state a live run still holds as `running` is left to that run.
 		let stopped = await turnOrphaned(
 			conversationId,
-			messageId,
+			ended,
 			"awaiting_input",
 			"The turn was stopped."
 		);
-		stopped ??= await turnOrphaned(conversationId, messageId, "waiting", "The turn was stopped.");
-		if ((await liveProducerCount(conversationId, messageId)) === 0) {
-			stopped ??= await turnOrphaned(conversationId, messageId, "running", "The turn was stopped.");
+		stopped ??= await turnOrphaned(conversationId, ended, "waiting", "The turn was stopped.");
+		if ((await liveProducerCount(conversationId, ended)) === 0) {
+			stopped ??= await turnOrphaned(conversationId, ended, "running", "The turn was stopped.");
 		}
 		if (stopped) {
 			await collections.conversations
-				.updateOne({ _id: conversationId, "messages.id": messageId }, {
+				.updateOne({ _id: conversationId, "messages.id": ended }, {
 					$push: { "messages.$.updates": stopped },
 					$set: {
 						// A stop of the reply reads as stopped, not as failed.

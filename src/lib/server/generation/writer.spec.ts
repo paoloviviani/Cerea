@@ -134,6 +134,35 @@ describe("generation writer cursor", { concurrent: false }, () => {
 	});
 });
 
+describe("a claimed run's writer", { concurrent: false }, () => {
+	beforeAll(async () => {
+		await ready;
+	});
+
+	it("does not save into a message that carries another run's id", async () => {
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		await collections.conversations.insertOne({
+			_id: conversationId,
+			messages: [{ id: messageId, from: "assistant", content: "", generationId: "other" }],
+		} as never);
+		const writer = await createGenerationWriter({
+			generationId: randomUUID(),
+			conversationId,
+			messageId,
+			ownMessageOnly: true,
+			snapshot: () => ({ content: "mine" }),
+		});
+
+		await writer.finish({ status: "completed" });
+
+		const stored = await collections.conversations.findOne({ _id: conversationId });
+		expect(stored?.messages[0].content).toBe("");
+		await collections.conversations.deleteMany({});
+		await collections.generations.deleteMany({});
+	});
+});
+
 describe("generation writer doorbells", { concurrent: false }, () => {
 	beforeAll(async () => {
 		await ready;

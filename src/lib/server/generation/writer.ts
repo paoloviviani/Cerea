@@ -86,8 +86,8 @@ export interface GenerationWriter {
 	finish(outcome: { status: GenerationStatus; error?: string }): Promise<void>;
 	/** Writes the events pushed so far before it resolves; throws when it cannot. */
 	commit(): Promise<void>;
-	/** Lets go of a run that will not run: nothing more is written. */
-	discard(): void;
+	/** Lets go of a run that will not run: nothing more is written once this has resolved. */
+	discard(): Promise<void>;
 }
 
 export interface CreateGenerationWriterParams {
@@ -105,6 +105,10 @@ export interface CreateGenerationWriterParams {
 	continueFromSeq?: number;
 	/** The length of the message's content as this run begins. */
 	initialContentLength?: number;
+	/** When the run's id was made, if it was before now: what decides which of two runs is newer. */
+	startedAt?: Date;
+	/** Save into the message only while it carries this run's id. */
+	ownMessageOnly?: boolean;
 	/** Throw when the run cannot be registered, instead of going on without a log. */
 	required?: boolean;
 	/** Read synchronously at materialisation time so the snapshot and the seq it is stamped with describe the same instant. */
@@ -118,7 +122,7 @@ const NOOP_WRITER: GenerationWriter = {
 	isSuperseded: async () => false,
 	finish: async () => {},
 	commit: async () => {},
-	discard: () => {},
+	discard: async () => {},
 };
 
 export async function createGenerationWriter(
@@ -127,7 +131,7 @@ export async function createGenerationWriter(
 	const { generationId, conversationId, messageId, userId, sessionId, continueFromSeq, snapshot } =
 		params;
 	const { initialContentLength } = params;
-	const now = new Date();
+	const now = params.startedAt ?? new Date();
 
 	// The event log is turn-scoped: a resumed producer continues the sequence
 	// where the durable log ends, so a subscriber's (messageId, fromSeq) cursor
@@ -275,7 +279,9 @@ export async function createGenerationWriter(
 				},
 				(fields) =>
 					collections.conversations.updateOne(
-						{ _id: conversationId, "messages.id": messageId },
+						params.ownMessageOnly
+							? { _id: conversationId, messages: { $elemMatch: { id: messageId, generationId } } }
+							: { _id: conversationId, "messages.id": messageId },
 						{ $set: fields }
 					)
 			);
@@ -313,6 +319,7 @@ export async function createGenerationWriter(
 		discard() {
 			letGo();
 			pending = [];
+			return chain;
 		},
 
 		async commit() {

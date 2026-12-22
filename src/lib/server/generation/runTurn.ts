@@ -36,7 +36,12 @@ import { turnHeldByAnother, turnEnded, turnRunning } from "#lib/server/generatio
 import { armTurnCap, classifyTurnAbort, untilCapped } from "#lib/server/generation/turnCap.ts";
 import { createSubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
-import { clampToReplyStop, readReplyStop, replyKey } from "#lib/server/generation/replyStop.ts";
+import {
+	clampToReplyStop,
+	consumeStopMarker,
+	readReplyStop,
+	replyKey,
+} from "#lib/server/generation/replyStop.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { findSettings } from "#lib/server/settingsStore.ts";
@@ -58,6 +63,11 @@ export interface TurnRunOptions {
 	sink: TurnSink;
 	/** Refuse to run without the event log, instead of running unrecorded (`/api/v3`). */
 	requireLog?: boolean;
+	/**
+	 * For a run that another call may take over before it has begun (`/api/v3`): `check` throws
+	 * once this one must not write any more; `since` is when its run id was made.
+	 */
+	claim?: { since: Date; check: () => Promise<void> };
 	/** Called as `begin` stores each part of the run. */
 	stored?: (step: "generation" | "running" | "logged") => Promise<void>;
 }
@@ -70,7 +80,7 @@ export interface TurnRun {
 	/** A mid-turn save, for a reader that went away. */
 	checkpoint(): Promise<void>;
 	/** Lets go of a run that was begun and will not run. */
-	discard(): void;
+	discard(): Promise<void>;
 }
 
 export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): TurnRun {
@@ -222,12 +232,22 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		readReplyStop(convId, messageToWriteTo.id, effectiveGenerationId).catch(() => null);
 
 	const release = () => {
-		clearDraft(turnKey);
 		clearInterval(abortMarkerWatcher);
 		disarmTurnCap();
 		abortRegistry.unregister(conversationKey, ctrl);
 		abortRegistry.unregister(stopKey, ctrl);
 	};
+
+	/** What a claimed run wrote before it was to run. Only its own rows, whoever holds the reply. */
+	async function forget() {
+		if (!options.claim) return;
+		const own = { conversationId: convId, messageId: messageToWriteTo.id };
+		await Promise.all([
+			collections.generations.deleteMany({ ...own, generationId: effectiveGenerationId }),
+			collections.generationEvents.deleteMany({ ...own, generationId: effectiveGenerationId }),
+			collections.turnStates.deleteMany({ ...own, producerId: effectiveGenerationId }),
+		]);
+	}
 
 	async function begin() {
 		abortRegistry.register(conversationKey, ctrl);
@@ -267,8 +287,12 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		}, 300);
 
 		let writer: GenerationWriter | undefined;
+		const check = async () => options.claim?.check();
 		try {
+			await check();
 			writer = await createGenerationWriter({
+				startedAt: options.claim?.since,
+				ownMessageOnly: Boolean(options.claim),
 				generationId: effectiveGenerationId,
 				conversationId: convId,
 				messageId: messageToWriteTo.id,
@@ -290,15 +314,26 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			initialMessageContent = messageToWriteTo.content;
 			messageToWriteTo.updates ??= [];
 
+			// Checked again around each thing stored: the claim may have gone during the one before.
+			await check();
 			// Recorded, and said so in-band.
 			await options.stored?.("generation");
-			await update(await turnRunning(turnKey, { required: options.requireLog }));
+			await check();
+			await update(
+				await turnRunning(turnKey, {
+					required: options.requireLog,
+					since: options.claim?.since,
+				})
+			);
 			await options.stored?.("running");
+			await check();
 			if (options.requireLog) await writer.commit();
+			await check();
 			await options.stored?.("logged");
 		} catch (err) {
-			writer?.discard();
+			await writer?.discard();
 			release();
+			await forget();
 			throw err;
 		}
 	}
@@ -601,6 +636,7 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 			scopedTag: messageToWriteTo.turnTagVersion === 2,
 			token: settlementToken(locals, subAgentTime),
 		});
+		clearDraft(turnKey);
 		release();
 
 		// Consume the stop marker once the stop has been honored and the
@@ -609,10 +645,10 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		// here (instead of unconditionally deleting in pre-flight) keeps
 		// markers alive long enough for concurrent in-flight generations to
 		// observe them. A stop of this reply alone leaves the marker to whom it is for.
-		if (abortedByUser && !(await replyStop())) {
-			await collections.abortedGenerations
-				.deleteOne({ conversationId: convId })
-				.catch((err) => logger.warn(err, "Failed to consume stop marker"));
+		if (abortedByUser) {
+			await consumeStopMarker(convId, messageToWriteTo.id, effectiveGenerationId).catch((err) =>
+				logger.warn(err, "Failed to consume stop marker")
+			);
 		}
 	}
 
@@ -665,9 +701,10 @@ export function createTurnRun(turn: PreparedTurn, options: TurnRunOptions): Turn
 		begin,
 		run,
 		checkpoint: () => persistConversation(),
-		discard: () => {
-			generationWriter?.discard();
+		discard: async () => {
+			await generationWriter?.discard();
 			release();
+			await forget();
 		},
 	};
 }

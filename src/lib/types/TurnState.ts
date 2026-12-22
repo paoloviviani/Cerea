@@ -55,6 +55,8 @@ export interface TurnState extends Timestamps {
 	waitReason?: string;
 	/** The producer (generationId) that wrote the current status. */
 	producerId: string;
+	/** When that producer's id was made, where an older one must not take the turn back. */
+	producerAt?: Date;
 	endedAt?: Date;
 	error?: string;
 }

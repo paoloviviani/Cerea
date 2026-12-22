@@ -55,7 +55,7 @@ export const sendMessageEndpoint = defineEndpoint({
 	recentSignIn: false,
 	status: 202,
 	summary:
-		"Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content.",
+		"Send a message. The reply then runs on the server: follow it with its events. Safe to repeat with the same ids and content: a changed time zone, location or abilities is the same send. 410 once the reply was deleted.",
 	errors: [
 		"not_found",
 		"reply_running",

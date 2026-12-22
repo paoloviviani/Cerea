@@ -54,7 +54,15 @@ const SEND_BEAT_MS = 5_000;
 export const sendWait = { ms: 5_000, pollMs: 100 };
 
 export type SendStep =
-	"claimed" | "uploaded" | "stored" | "confirmed" | "generation" | "running" | "logged" | "started";
+	| "claimed"
+	| "uploaded"
+	| "storing"
+	| "stored"
+	| "confirmed"
+	| "generation"
+	| "running"
+	| "logged"
+	| "started";
 
 /** For specs: called after each thing a send stores, so that one can end there. */
 export const sendHooks = {
@@ -141,8 +149,22 @@ function normalise(body: SendBody) {
 
 type Send = ReturnType<typeof normalise>;
 
-const fingerprintOf = (send: Send) =>
-	createHash("sha256").update(JSON.stringify(send)).digest("hex");
+/** What makes it another message. Where the client is and what it can run do not. */
+function fingerprintOf(send: Send) {
+	const { mode, replyId, messageId, parentId, targetId, text, uploads, files, dictated } = send;
+	const message = { mode, replyId, messageId, parentId, targetId, text, uploads, files, dictated };
+	return createHash("sha256").update(JSON.stringify(message)).digest("hex");
+}
+
+/** The first answer of a send, while its reply is still there. */
+async function answerAgain(conversationId: ObjectId, answer: SendAnswer): Promise<SendAnswer> {
+	const kept = await collections.conversations.countDocuments(
+		{ _id: conversationId, "messages.id": answer.replyId },
+		{ limit: 1 }
+	);
+	if (!kept) throw new ApiProblem("gone", "The reply to this message was deleted.");
+	return answer;
+}
 
 type Claimed = { answer: SendAnswer } | { claim: MessageSendClaim };
 
@@ -178,7 +200,9 @@ async function claimSend(
 		if (held.fingerprint !== fingerprint) {
 			throw new ApiProblem("send_mismatch", "Another message was already sent with this id.");
 		}
-		if (held.state === "started" && held.answer) return { answer: held.answer };
+		if (held.state === "started" && held.answer) {
+			return { answer: await answerAgain(conversationId, held.answer) };
+		}
 		if (held.leaseAt.getTime() < Date.now() - SEND_LEASE_MS) {
 			const taken = await collections.messageSendClaims.findOneAndUpdate(
 				{ _id: held._id, holder: held.holder, state: "starting" },
@@ -203,24 +227,46 @@ async function stillHeld({ _id, holder }: MessageSendClaim): Promise<boolean> {
 }
 
 /** A new run id for the reply, recorded on the claim before anything carries it. */
-async function newRunId(claim: MessageSendClaim): Promise<string> {
+async function newRunId(claim: MessageSendClaim, progress: Progress): Promise<string> {
 	const generationId = randomUUID();
-	await collections.messageSendClaims.updateOne(
+	progress.mintedAt = new Date();
+	const { matchedCount } = await collections.messageSendClaims.updateOne(
 		{ _id: claim._id, holder: claim.holder },
 		{ $push: { generationIds: generationId } }
 	);
+	if (!matchedCount) throw busy();
 	claim.generationIds.push(generationId);
+	progress.own.push(generationId);
 	return generationId;
 }
 
-/** The records of a reply no run was ever started for. */
-async function deleteRunRecords(conversationId: ObjectId, messageId: string): Promise<void> {
+/** The records of those runs of a reply, none of which ran. */
+async function deleteRunRecords(
+	conversationId: ObjectId,
+	messageId: string,
+	runs: string[]
+): Promise<void> {
 	const key = { conversationId, messageId };
 	await Promise.all([
-		collections.generations.deleteMany(key),
-		collections.generationEvents.deleteMany(key),
-		collections.turnStates.deleteMany(key),
+		collections.generations.deleteMany({ ...key, generationId: { $in: runs } }),
+		collections.generationEvents.deleteMany({ ...key, generationId: { $in: runs } }),
+		collections.turnStates.deleteMany({ ...key, producerId: { $in: runs } }),
 	]);
+}
+
+/** The reply carries one of these run ids: a filter for the conversation. */
+const carries = (replyId: string, runs: string[]) => ({
+	messages: { $elemMatch: { id: replyId, generationId: { $in: runs } } },
+});
+
+/** Throws once this call must not write any more: it lost the claim, or the reply is not its own. */
+async function mustHold(claim: MessageSendClaim, generationId: string): Promise<void> {
+	if (!(await stillHeld(claim))) throw busy();
+	const own = await collections.conversations.countDocuments(
+		{ _id: claim.conversationId, ...carries(claim.replyId, [generationId]) },
+		{ limit: 1 }
+	);
+	if (!own) throw new ApiProblem("gone", "The message was deleted while it was being sent.");
 }
 
 /** Where a `send`, `edit` or `retry` hangs in the chat, checked. */
@@ -338,6 +384,9 @@ async function take(
 interface Progress {
 	taken?: Taken;
 	run?: TurnRun;
+	/** The run ids this call made, and when it made the last one. */
+	own: string[];
+	mintedAt?: Date;
 }
 
 /**
@@ -353,15 +402,17 @@ async function resumeStored(
 	progress: Progress
 ): Promise<{ turn: PreparedTurn; stop: boolean }> {
 	const userMessageId = reply.ancestors?.at(-1) ?? "";
-	const generationId = await newRunId(claim);
+	const generationId = await newRunId(claim, progress);
+	const older = claim.generationIds.filter((id) => id !== generationId);
 	const stopped = await collections.generations.countDocuments({
 		conversationId: conv._id,
 		messageId: reply.id,
+		generationId: { $in: older },
 		stop: { $exists: true },
 	});
-	await deleteRunRecords(conv._id, reply.id);
-	await collections.conversations.updateOne(
-		{ _id: conv._id, "messages.id": reply.id },
+	// The message first: from here an older holder's checks fail, so what it wrote can be removed.
+	const { matchedCount } = await collections.conversations.updateOne(
+		{ _id: conv._id, ...carries(reply.id, older) },
 		{
 			$set: {
 				"messages.$.generationId": generationId,
@@ -375,6 +426,8 @@ async function resumeStored(
 			},
 		}
 	);
+	if (!matchedCount) throw busy();
+	await deleteRunRecords(conv._id, reply.id, older);
 	if (send.uploads.length) {
 		// The message has its files; this only marks the uploads as used.
 		try {
@@ -428,7 +481,7 @@ async function prepare(
 			dictated: send.dictated,
 			userMessageId: send.messageId,
 			assistantMessageId: send.replyId,
-			generationId: await newRunId(claim),
+			generationId: await newRunId(claim, progress),
 			timezone: send.timezone,
 			location: send.location,
 			clientAbilities: send.abilities.filter((ability) => ABILITIES.includes(ability)),
@@ -442,36 +495,97 @@ async function prepare(
 		},
 		refuse,
 	});
+	// Another call has the claim: what it reads must not change under it.
+	if (!(await stillHeld(claim))) throw busy();
+	await sendHooks.reached("storing");
 	await storeTurn(turn, storedCount, refuse);
 	await sendHooks.reached("stored");
+	await mustHold(claim, turn.generationId);
 	await progress.taken?.confirm();
 	await sendHooks.reached("confirmed");
 	return turn;
 }
 
-/** Leaves nothing that would block a repeat. The claim goes last: while it stays, a repeat takes over. */
+/**
+ * Leaves nothing that would block a repeat; the claim goes last, since while it stays a repeat
+ * takes over. False when this call no longer had the claim: it then removes only what no one else
+ * will.
+ */
 async function undo(
 	conversationId: ObjectId,
 	send: Send,
 	claim: MessageSendClaim,
 	progress: Progress
-) {
-	progress.run?.discard();
-	// Taken over while this call stalled: what is stored is the other call's now.
-	if (!(await stillHeld(claim))) return;
+): Promise<boolean> {
+	await progress.run?.discard();
+	const held = await stillHeld(claim);
+	// Also those of an earlier holder, while the claim is still this call's.
+	let runs = claim.generationIds;
+	if (!held) {
+		const current = await collections.messageSendClaims.findOne({
+			conversationId,
+			replyId: claim.replyId,
+		});
+		runs = progress.own.filter((id) => !current?.generationIds.includes(id));
+	}
 	const conv = await collections.conversations.findOne(
 		{ _id: conversationId },
-		{ projection: { messages: 1 } }
+		{ projection: { _id: 1 } }
 	);
-	const reply = conv?.messages.find((message) => message.id === claim.replyId);
-	if (reply?.generationId && claim.generationIds.includes(reply.generationId)) {
-		await deleteRunRecords(conversationId, reply.id);
-		// A send or an edit also made the user message the reply answers.
-		const made = send.mode === "retry" ? reply.id : (send.messageId ?? reply.id);
-		await deleteMessageSubtree(conversationId, made);
-	}
+	// A send or an edit also made the user message the reply answers.
+	const made = send.mode === "retry" ? claim.replyId : (send.messageId ?? claim.replyId);
+	const deleted =
+		conv && (await deleteMessageSubtree(conversationId, made, carries(claim.replyId, runs)));
+	if (!conv || deleted) await deleteRunRecords(conversationId, claim.replyId, runs);
 	await progress.taken?.release();
-	await collections.messageSendClaims.deleteOne({ _id: claim._id, holder: claim.holder });
+	if (held) {
+		await collections.messageSendClaims.deleteOne({ _id: claim._id, holder: claim.holder });
+	}
+	return held;
+}
+
+/** What a call that lost its claim answers: what the one that has it did, or come back. */
+async function lostAnswer(conversationId: ObjectId, replyId: string): Promise<SendAnswer> {
+	if (!(await collections.conversations.countDocuments({ _id: conversationId }, { limit: 1 }))) {
+		throw noConversation();
+	}
+	const current = await collections.messageSendClaims.findOne({ conversationId, replyId });
+	if (current?.state === "started" && current.answer) {
+		return answerAgain(conversationId, current.answer);
+	}
+	throw busy();
+}
+
+/** The reply, where an earlier holder of this claim stored it. */
+function storedReply(conv: Conversation, claim: MessageSendClaim): Message | undefined {
+	const reply = conv.messages.find((message) => message.id === claim.replyId);
+	return reply?.generationId && claim.generationIds.includes(reply.generationId)
+		? reply
+		: undefined;
+}
+
+/** A turn to run: newly stored, or the one an earlier holder stored and never ran. */
+async function turnFor(
+	locals: App.Locals,
+	ip: string,
+	conversationId: ObjectId,
+	send: Send,
+	claim: MessageSendClaim,
+	progress: Progress
+): Promise<{ turn: PreparedTurn; stop: boolean }> {
+	const conv = await openTurnConversation(locals, conversationId);
+	const reply = storedReply(conv, claim);
+	if (reply) return resumeStored(locals, conv, send, claim, reply, progress);
+	try {
+		return { turn: await prepare(locals, ip, conv, send, claim, progress), stop: false };
+	} catch (err) {
+		if (!(err instanceof ApiProblem && err.code === "id_in_use")) throw err;
+		// The earlier holder may have stored its messages since `conv` was read.
+		const again = await openTurnConversation(locals, conversationId);
+		const late = storedReply(again, claim);
+		if (!late) throw err;
+		return resumeStored(locals, again, send, claim, late, progress);
+	}
 }
 
 async function start(
@@ -482,21 +596,14 @@ async function start(
 	claim: MessageSendClaim
 ): Promise<SendAnswer> {
 	const promptedAt = new Date();
-	const progress: Progress = {};
+	const progress: Progress = { own: [] };
 	const beat = setInterval(() => {
 		void stillHeld(claim).catch((err) => logger.warn({ err }, "send_claim_refresh_failed"));
 	}, SEND_BEAT_MS);
 	beat.unref?.();
 	try {
 		await sendHooks.reached("claimed");
-		const conv = await openTurnConversation(locals, conversationId);
-		const reply = conv.messages.find((message) => message.id === claim.replyId);
-		// Stored by an earlier holder of this claim, or by someone else (then refused as in use).
-		const repeat =
-			reply?.generationId && claim.generationIds.includes(reply.generationId)
-				? await resumeStored(locals, conv, send, claim, reply, progress)
-				: undefined;
-		const turn = repeat?.turn ?? (await prepare(locals, ip, conv, send, claim, progress));
+		const { turn, stop } = await turnFor(locals, ip, conversationId, send, claim, progress);
 
 		const run = createTurnRun(turn, {
 			locals,
@@ -505,11 +612,15 @@ async function start(
 			// Nobody is on this request's stream: a follower reads the log.
 			sink: { event: () => {} },
 			requireLog: true,
+			claim: {
+				since: progress.mintedAt ?? promptedAt,
+				check: () => mustHold(claim, turn.generationId),
+			},
 			stored: (step) => sendHooks.reached(step),
 		});
 		progress.run = run;
 		await run.begin();
-		if (repeat?.stop) {
+		if (stop) {
 			await collections.generations.updateOne(
 				{ generationId: turn.generationId },
 				{ $set: { stop: { at: new Date() } } }
@@ -534,9 +645,11 @@ async function start(
 		});
 		return answer;
 	} catch (err) {
-		await undo(conversationId, send, claim, progress).catch((undoErr) =>
-			logger.error({ err: undoErr }, "send_undo_failed: a repeat takes over")
-		);
+		const held = await undo(conversationId, send, claim, progress).catch((undoErr) => {
+			logger.error({ err: undoErr }, "send_undo_failed: a repeat takes over");
+			return true;
+		});
+		if (!held) return lostAnswer(conversationId, claim.replyId);
 		throw err;
 	} finally {
 		clearInterval(beat);

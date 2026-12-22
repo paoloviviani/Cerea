@@ -28,7 +28,7 @@ nothing, and the run goes on after the answer.
 Files are `uploads` (ids from `/uploads`, [uploads.md](uploads.md)) or `files` the chat already has,
 by `fileId` and `versionId`. `abilities` is what the client can run itself (`python`); it is kept on
 the reply as `clientAbilities`, so a reply that parks goes on with them. The web marks its replies
-`["python"]`.
+`["python"]`; a scheduled run on the web's route has no browser and is left unmarked.
 
 `reply_running` (409): the branch a `send` continues has a reply that is running, waiting or
 awaiting input. An `edit` and a `retry` make a new branch and are allowed. Two sends at once on one
@@ -45,25 +45,46 @@ over. A run of `/api/v3` never goes on without its log.
 
 The client chooses the ids. `messageSendClaims` has one row per (conversation, `replyId`), with a
 SHA-256 of the normalised input, `starting` or `started`, a lease and the run ids it gave the reply.
+The hash covers `mode`, the ids, `text`, `uploads`, `files` and `dictated`. `timezone`, `location`
+and `abilities` say where the client is, not what it sends: a repeat that differs there is the same
+send, and what the first call stored stands.
 
-- Same ids and content: the first answer. While the first call is still storing, the repeat waits a
-  few seconds, then answers 503 with `Retry-After`.
+- Same ids and content: the first answer, or 410 `gone` once the reply was deleted. While the first
+  call is still storing, the repeat waits a few seconds, then answers 503 with `Retry-After`.
 - Same `replyId`, other content: 409 `send_mismatch`.
-- A call that died before `started` stops renewing its lease (30 s). The next repeat takes the claim
-  over. Messages that carry one of the claim's run ids are its own: they are not added again, the
-  run's records are removed (nothing ran) and a new run is started. Uploads are taken and confirmed
-  again.
+- A call that stops renewing its lease (30 s) is taken over by the next repeat. Messages that carry
+  one of the claim's run ids are its own: they are not added again, the old run's records are removed
+  (nothing ran) and a new run is started. Uploads are taken and confirmed again.
 - A claim expires after 30 days, and goes with its conversation. After that a repeat is 409
   `id_in_use`.
 
 A process that dies after `started` leaves a run that never began: the reaper ends it like any
 interrupted run.
 
+### A call that was only slow
+
+The call that lost its claim may go on. It must not write:
+
+- A run id is recorded on the claim only while the call holds it.
+- The claim is checked right before the messages are stored. A repeat that finds them stored
+  meanwhile goes on with them.
+- Before and after the generation row, the turn state and the first event, the run checks that the
+  call holds the claim and that the reply still carries its run id. Failing that, it removes its own
+  rows only.
+- A turn state records when its run id was made (`producerAt`): an older run cannot take it back.
+  Likewise the generation row carries that time, so it never counts as newer than the run that took
+  over.
+- Undoing deletes the messages only while the reply carries one of its run ids, in the same write.
+
+It then answers what the other call answered, or 503. A chat deleted during a send answers 404 and
+keeps no turn record.
+
 ## Stopping
 
 `POST .../messages/{messageId}/stop`, body `{}` or `{"lastEvent": n}`; 200, safe to repeat. It
 stops that reply only. The web's stop is for the whole conversation and works as before, on these
-replies too.
+replies too. A run that honoured a stop also removes the web's stop marker, unless its own reply was
+stopped and another run of the chat is going.
 
 The stop is written on the reply's running generation, which the run polls every 300 ms in whatever
 process it is, and also before it first asks the model. A run in the same process is aborted at
@@ -74,4 +95,11 @@ number had given. A reply that has ended is not touched.
 ## Waking
 
 `POST .../messages/{messageId}/wake` ends the timer of a waiting reply, as the web's wake does
-(`wakeTurn`). 409 `no_longer_waiting` when it is not waiting on a timer.
+(`wakeTurn`). 409 `no_longer_waiting` when it is not waiting on a timer; a wait for code ends only
+with its result.
+
+## An app's sign-in during a run
+
+A run renews its gateway token from the background grant (`textGeneration/utils/freshAuth.ts`). For an
+app's run it asks only while the app's sign-in is active, and of the grant that sign-in was allowed
+over. A removed app's running reply goes on with the token it has and gets no new one.

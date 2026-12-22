@@ -45,6 +45,9 @@ const wake =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/wake/+server.ts");
 const events =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/events/+server.ts");
+const webWake = await import("../../../../../routes/conversation/[id]/wake/+server.ts");
+const { deleteConversation, deleteChatMessage } =
+	await import("#lib/server/conversation/manage.ts");
 const webStop = await import("../../../../../routes/conversation/[id]/stop-generating/+server.ts");
 const web = await import("../../../../../routes/conversation/[id]/+server.ts");
 
@@ -664,6 +667,239 @@ describe("repeating a send", () => {
 	});
 });
 
+/** Holds the first call that reaches `step`, until it is let go. */
+function pause() {
+	const held = new Map<string, () => void>();
+	const reached = new Set<string>();
+	const taken: string[] = [];
+	sendHooks.reached = async (step) => {
+		const at = taken.indexOf(step);
+		if (at < 0) return;
+		taken.splice(at, 1);
+		await new Promise<void>((resolve) => {
+			held.set(`${step}:${reached.size}`, resolve);
+			reached.add(`${step}:${reached.size}`);
+		});
+	};
+	return {
+		/** The next call to reach `step` stops there. */
+		async next(step: string, call: () => ReturnType<typeof send>) {
+			const before = reached.size;
+			taken.push(step);
+			const answer = call();
+			await vi.waitFor(() => expect(reached.size).toBe(before + 1));
+			const key = [...reached][before];
+			return { answer, go: () => held.get(key)?.() };
+		},
+	};
+}
+
+const expireClaim = () =>
+	collections.messageSendClaims.updateMany({}, { $set: { leaseAt: new Date(0) } });
+
+const RECORDS = () => [
+	collections.messageSendClaims,
+	collections.generations,
+	collections.generationEvents,
+	collections.turnStates,
+];
+
+describe("a send that lost its claim and then goes on", () => {
+	const PAUSES = [
+		"claimed",
+		"uploaded",
+		"storing",
+		"stored",
+		"confirmed",
+		"generation",
+		"running",
+		"logged",
+	] as const;
+
+	/** One run, its answer saved, and nothing left of the call that was held. */
+	async function answeredOnce(id: string, body: ReturnType<typeof newSend>) {
+		await ended(body.replyId);
+		await onePair(id, body);
+		expect(model.runs).toHaveLength(1);
+		const reply = await messageOf(id, body.replyId);
+		expect(reply.content).toBe("An answer");
+		expect(await turnStatus(body.replyId)).toBe("done");
+		const events = await collections.generationEvents.find({ messageId: body.replyId }).toArray();
+		expect(new Set(events.map((event) => event.generationId))).toEqual(
+			new Set([reply.generationId])
+		);
+		expect((await messageOf(id, body.messageId)).files).toHaveLength(1);
+	}
+
+	it.each(PAUSES)("writes nothing more after '%s', and answers the same", async (step) => {
+		const { id } = await chat();
+		const body = newSend({ uploads: [await upload(owner, "file text")] });
+		const held = pause();
+		const first = await held.next(step, () => send(id, body));
+		await expireClaim();
+		// Before its files were taken the first call holds no upload; after, the repeat shares it.
+		const second = await send(id, body);
+		expect(second.status, JSON.stringify(second.body)).toBe(202);
+		await ended(body.replyId);
+
+		first.go();
+		const late = await first.answer;
+
+		expect([late.status, late.body]).toEqual([202, second.body]);
+		await answeredOnce(id, body);
+	});
+
+	it.each(PAUSES)("answers 503 after '%s' while the other is still storing", async (step) => {
+		const { id } = await chat();
+		const body = newSend({ uploads: [await upload(owner, "file text")] });
+		const held = pause();
+		const first = await held.next(step, () => send(id, body));
+		await expireClaim();
+		const second = await held.next("logged", () => send(id, body));
+
+		first.go();
+		const late = await first.answer;
+		second.go();
+
+		expect([late.status, late.body.code]).toEqual([503, "unavailable"]);
+		expect((await second.answer).status).toBe(202);
+		await answeredOnce(id, body);
+	});
+
+	it("lets the repeat go on with the messages the first call stored meanwhile", async () => {
+		const { id } = await chat();
+		const body = newSend({ uploads: [await upload(owner, "file text")] });
+		const held = pause();
+		const first = await held.next("storing", () => send(id, body));
+		await expireClaim();
+		// The repeat has read the chat without the messages.
+		const second = await held.next("storing", () => send(id, body));
+
+		first.go();
+		const late = await first.answer;
+		second.go();
+		const res = await second.answer;
+
+		expect([late.status, late.body.code]).toEqual([503, "unavailable"]);
+		expect(res.status, JSON.stringify(res.body)).toBe(202);
+		await answeredOnce(id, body);
+	});
+
+	it("removes what it stored once the call that took over has given up", async () => {
+		const { id } = await chat();
+		const body = newSend();
+		const held = pause();
+		const first = await held.next("storing", () => send(id, body));
+		await expireClaim();
+		vi.spyOn(collections.generationEvents, "insertMany").mockRejectedValueOnce(
+			new Error("no disk")
+		);
+		expect((await send(id, body)).status).toBe(500);
+
+		first.go();
+
+		expect((await first.answer).status).toBe(503);
+		expect((await conversation(id)).messages).toHaveLength(1);
+		for (const collection of RECORDS()) expect(await collection.countDocuments()).toBe(0);
+		expect(model.runs).toHaveLength(0);
+	});
+
+	it.each(PAUSES)("leaves no record of a chat deleted after '%s'", async (step) => {
+		const { id, _id } = await chat();
+		const body = newSend({ uploads: [await upload(owner, "file text")] });
+		const held = pause();
+		const first = await held.next(step, () => send(id, body));
+		await deleteConversation(owner.locals, _id);
+
+		first.go();
+		const res = await first.answer;
+
+		expect([res.status, res.body.code]).toEqual([404, "not_found"]);
+		for (const collection of RECORDS()) expect(await collection.countDocuments()).toBe(0);
+		expect(model.runs).toHaveLength(0);
+	});
+
+	it("takes the same send whatever changed about the client, and says when its reply is gone", async () => {
+		const { id } = await chat();
+		const body = newSend({ abilities: ["python"], timezone: "Europe/Rome" });
+		const first = await send(id, body);
+		await ended(body.replyId);
+
+		const moved = await send(id, {
+			...body,
+			abilities: [],
+			timezone: "Asia/Tokyo",
+			location: { latitude: 1, longitude: 2 },
+		});
+		expect([moved.status, moved.body]).toEqual([202, first.body]);
+		expect((await messageOf(id, body.replyId)).clientAbilities).toEqual(["python"]);
+
+		await deleteChatMessage(await conversation(id), body.replyId);
+		const gone = await send(id, body);
+		expect([gone.status, gone.body.code]).toEqual([410, "gone"]);
+		expect(model.runs).toHaveLength(1);
+	});
+
+	it("leaves a scheduled run's reply without the browser's abilities", async () => {
+		const { id, _id, root } = await chat();
+		const form = new FormData();
+		form.set("data", JSON.stringify({ inputs: "hi", id: root }));
+
+		const response = await web.POST({
+			request: new Request(`http://localhost/conversation/${_id}`, { method: "POST", body: form }),
+			locals: { ...owner.locals, scheduledRun: { permissionMode: "allow", turnKind: "wake" } },
+			params: { id },
+			getClientAddress: () => "127.0.0.1",
+		} as never);
+		const reader = (response.body as ReadableStream).getReader();
+		while (!(await reader.read()).done);
+
+		expect((await conversation(id)).messages.at(-1)?.clientAbilities).toBeUndefined();
+		expect(model.runs[0].clientAbilities).toBeUndefined();
+	});
+});
+
+describe("the web's stop marker", () => {
+	async function stoppedBoth(otherRuns: boolean) {
+		const gate = gated();
+		releases.push(gate.release);
+		model.script = gate.script;
+		const { id, _id } = await chat();
+		const body = newSend();
+		await send(id, body);
+		if (otherRuns) {
+			await collections.generations.insertOne({
+				_id: new ObjectId(),
+				generationId: uuid(),
+				conversationId: _id,
+				messageId: uuid(),
+				status: "running",
+			} as never);
+			hung = 1;
+		}
+		await collections.abortedGenerations.updateOne(
+			{ conversationId: _id },
+			{ $set: { updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
+			{ upsert: true }
+		);
+		await stopReply(id, body.replyId);
+		await ended(body.replyId);
+		// The marker goes after the turn has ended.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		return collections.abortedGenerations.countDocuments({ conversationId: _id });
+	}
+
+	it("is taken with a reply's own stop when nothing else is running", async () => {
+		expect(await stoppedBoth(false)).toBe(0);
+	});
+
+	it("is left to another reply that is running", async () => {
+		expect(await stoppedBoth(true)).toBe(1);
+		await collections.generations.deleteMany({});
+		hung = 0;
+	});
+});
+
 describe("stopping a reply", () => {
 	async function running(tokens: string[] = [], user = owner) {
 		const gate = gated(tokens);
@@ -784,6 +1020,34 @@ describe("stopping a reply", () => {
 		});
 	});
 
+	it("marks a parked reply as stopped only when the reply itself was stopped", async () => {
+		const { id, _id, root } = await chat();
+		const stopped = async (stopIt: (messageId: string) => Promise<unknown>) => {
+			const body = newSend({ parentId: root });
+			await send(id, body);
+			await ended(body.replyId);
+			await collections.turnStates.updateOne(
+				{ messageId: body.replyId },
+				{ $set: { status: "waiting" } }
+			);
+			await collections.parkedCalls.insertOne(parked(_id, body.replyId));
+			await stopIt(body.replyId);
+			expect(await turnStatus(body.replyId)).toBe("failed");
+			return (await messageOf(id, body.replyId)).interrupted;
+		};
+
+		expect(await stopped((messageId) => stopReply(id, messageId))).toBe(true);
+		expect(
+			await stopped(async () =>
+				webStop.POST({
+					request: new Request("http://localhost", { method: "POST" }),
+					locals: owner.locals,
+					params: { id },
+				} as never)
+			)
+		).not.toBe(true);
+	});
+
 	it("is the user's alone, and only for a reply", async () => {
 		const stranger = await createTestUser();
 		const { id, replyId, messageId } = await running();
@@ -844,6 +1108,30 @@ describe("waking a reply", () => {
 		await vi.waitFor(async () =>
 			expect((await collections.parkedCalls.findOne({}))?.status).toBe("resumed")
 		);
+	});
+
+	it("does not cut short a wait for code", async () => {
+		const { id, _id } = await chat();
+		const body = newSend();
+		await send(id, body);
+		await ended(body.replyId);
+		await collections.parkedCalls.insertOne({ ...parked(_id, body.replyId), kind: "code" });
+
+		const res = await wakeReply(id, body.replyId);
+		const fromWeb = webWake.POST({
+			request: new Request("http://localhost", {
+				method: "POST",
+				body: JSON.stringify({ messageId: body.replyId }),
+			}),
+			locals: owner.locals,
+			params: { id },
+		} as never);
+
+		expect([res.status, res.body.code]).toEqual([409, "no_longer_waiting"]);
+		await expect(fromWeb).rejects.toMatchObject({ status: 409 });
+		const row = await collections.parkedCalls.findOne({ messageId: body.replyId });
+		expect(row?.resumeAt.getTime()).toBeGreaterThan(Date.now());
+		expect(row?.wokeEarlyAt).toBeUndefined();
 	});
 
 	it("refuses a reply that is not waiting, and another user's", async () => {

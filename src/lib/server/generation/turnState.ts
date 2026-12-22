@@ -50,7 +50,7 @@ function buildUpdate(
 export async function turnRunning(
 	key: TurnKey,
 	/** `required`: throw when the state cannot be recorded. */
-	opts: { keepEnded?: boolean; required?: boolean } = {}
+	opts: { keepEnded?: boolean; required?: boolean; since?: Date } = {}
 ): Promise<MessageTurnStateUpdate> {
 	const now = new Date();
 	// A late resumer (a sweep, an expiry) must not turn a failed or finished turn back into a
@@ -64,11 +64,17 @@ export async function turnRunning(
 			return buildUpdate(doc.status as TurnStatus);
 		}
 	}
+	// `since`: this producer's id was made then. It never takes the turn from a newer one; the
+	// unique index on the reply turns that attempt into an error.
+	const notNewer = opts.since
+		? { $or: [{ producerAt: { $exists: false } }, { producerAt: { $lte: opts.since } }] }
+		: {};
 	await collections.turnStates
 		.updateOne(
-			{ conversationId: key.conversationId, messageId: key.messageId },
+			{ conversationId: key.conversationId, messageId: key.messageId, ...notNewer },
 			{
 				$set: {
+					...(opts.since ? { producerAt: opts.since } : {}),
 					status: "running" satisfies TurnStatus,
 					producerId: key.producerId,
 					...(key.userId ? { userId: await writeOwnerKey(key.userId) } : {}),

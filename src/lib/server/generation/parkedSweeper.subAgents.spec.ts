@@ -385,6 +385,22 @@ describe("Stop while a helper carries on after its approval", () => {
 		expect(await collections.abortedGenerations.countDocuments({ conversationId })).toBe(0);
 	});
 
+	it("leaves none either when the reply itself was stopped too", async () => {
+		await seedRunningHelper();
+		seen.onResume = async () => {
+			await pressStop();
+			await collections.generations.updateOne(
+				{ conversationId, status: "running" },
+				{ $set: { stop: { at: new Date() } } }
+			);
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(await collections.abortedGenerations.countDocuments({ conversationId })).toBe(0);
+	});
+
 	it("does not ask the model when the Stop lands as the helper ends", async () => {
 		await seedRunningHelper();
 		seen.onResume = async () => {

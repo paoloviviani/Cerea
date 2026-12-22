@@ -5,11 +5,12 @@
  * The stored shape is unchanged: messages stay an array inside the conversation.
  * See docs/dev/message-writes.md.
  */
-import type { ObjectId } from "mongodb";
+import type { Filter, ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { setStorable } from "#lib/server/conversation/dollarKeys.ts";
 import { compressUpdatesForStorage } from "#lib/server/generation/compressUpdates.ts";
 import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
+import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Message } from "#lib/types/Message.ts";
 
 export type AppendResult = "appended" | "id-in-use" | "parent-gone" | "conversation-gone";
@@ -182,10 +183,12 @@ export async function saveTurnMessage(
  */
 export async function deleteMessageSubtree(
 	conversationId: ObjectId,
-	messageId: Message["id"]
+	messageId: Message["id"],
+	/** Delete only while the conversation also matches this: checked in the same write. */
+	only: Filter<Conversation> = {}
 ): Promise<boolean> {
 	const result = await collections.conversations.updateOne(
-		{ _id: conversationId, "messages.id": messageId },
+		{ _id: conversationId, "messages.id": messageId, ...only },
 		[
 			{
 				$set: {
