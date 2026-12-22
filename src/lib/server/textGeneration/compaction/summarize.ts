@@ -63,7 +63,7 @@ interface Block {
 }
 
 const TAGS =
-	/<(?=\s*\/?\s*(?:user_message|assistant_message|attached_file|tool_call|tool_result|transcript|earlier_notes)\b)/gi;
+	/<(?=\s*(?:\/\s*)?(?:user_message|assistant_message|attached_file|tool_call|tool_result|transcript|earlier_notes)\b)/gi;
 /** Text that cannot open or close a block. */
 const inert = (text: string) => text.replace(TAGS, "<\\");
 
