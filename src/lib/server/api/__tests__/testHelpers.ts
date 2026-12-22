@@ -101,6 +101,8 @@ export async function cleanupTestData() {
 		collections.conversations.deleteMany({}),
 		collections.conversationStats.deleteMany({}),
 		collections.toolRuns.deleteMany({}),
+		collections.appSignIns.deleteMany({}),
+		collections.appSignInRequests.deleteMany({}),
 		collections.abortedGenerations.deleteMany({}),
 		collections.users.deleteMany({}),
 		collections.sessions.deleteMany({}),

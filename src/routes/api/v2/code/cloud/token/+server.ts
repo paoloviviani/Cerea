@@ -5,16 +5,26 @@
  */
 import { json, type RequestHandler } from "@sveltejs/kit";
 import { tokenForCredential } from "#lib/server/code/cloud/environments.ts";
+import { readTextCapped } from "#lib/server/readTextCapped.ts";
+
+/** A body larger than this reads as an empty one. */
+const BODY_MAX = 16 * 1024;
 
 async function form(request: Request): Promise<URLSearchParams> {
+	const text = (await readTextCapped(request, BODY_MAX)) ?? "";
 	const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
 	if (type === "application/json") {
-		const j = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+		let j: Record<string, unknown> = {};
+		try {
+			j = (JSON.parse(text) ?? {}) as Record<string, unknown>;
+		} catch {
+			// Not JSON: no parameters.
+		}
 		return new URLSearchParams(
 			Object.entries(j).filter(([, v]) => typeof v === "string") as [string, string][]
 		);
 	}
-	return new URLSearchParams(await request.text().catch(() => ""));
+	return new URLSearchParams(text);
 }
 
 export const POST: RequestHandler = async ({ request }) => {

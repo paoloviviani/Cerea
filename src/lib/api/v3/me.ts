@@ -14,6 +14,11 @@ export const meEndpoint = defineEndpoint({
 	response: z.object({
 		user: z
 			.object({
+				id: z
+					.string()
+					.describe(
+						"Opaque: do not read anything into it. Stable for this user on this server only, and it changes when their account is merged into another."
+					),
 				username: z.string().nullable(),
 				name: z.string(),
 				email: z.string().nullable(),
