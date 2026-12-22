@@ -25,6 +25,7 @@ import { downloadFile, statFile } from "#lib/server/files/downloadFile.ts";
 import { listFileVersions } from "#lib/server/textGeneration/builtinTools/conversationFiles.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
+import type { SupersededVersion } from "#lib/types/CodeExecutionOutput.ts";
 import { PDF_EDITOR_TOOL } from "#lib/utils/pdfEditorTool.ts";
 import { inspectPdf } from "./inspect";
 import { hasNonFinitePosition } from "./positions";
@@ -51,6 +52,8 @@ export type PdfSaveResult =
 			version: number;
 			sha256: string;
 			supersededVersion?: number;
+			supersededSha256?: string;
+			supersededOrigin?: SupersededVersion["origin"];
 			update: { messageId: string; runKey: string; files: PersistedDeliverableRef[] };
 	  }
 	| { kind: "refused"; status: number; reason?: PdfSaveReason; message: string };
@@ -165,6 +168,16 @@ async function readBase(
 /** The name the store keeps for a file a run listed in a folder (`out/report.pdf`). */
 export const baseName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
 
+/** The answer's fields for the version a save does not contain. */
+const supersededFields = (superseded: SupersededVersion | null) =>
+	superseded
+		? {
+				supersededVersion: superseded.version,
+				supersededSha256: superseded.sha256,
+				supersededOrigin: superseded.origin,
+			}
+		: {};
+
 /**
  * The answer a save got, when the same save (its `saveKey`) is sent again because that answer
  * never arrived: no second version of the same edit.
@@ -188,7 +201,12 @@ async function alreadySaved(
 		name,
 		version: await versionNumberOf(conversationId, name, row.sha256),
 		sha256: row.sha256,
-		...(row.supersededVersion ? { supersededVersion: row.supersededVersion } : {}),
+		// A row saved before the answer was kept says the number only.
+		...(row.saveSuperseded !== undefined
+			? supersededFields(row.saveSuperseded)
+			: row.supersededVersion
+				? { supersededVersion: row.supersededVersion }
+				: {}),
 		update: { messageId: record.messageId, runKey: record.runKey, files: record.files },
 	};
 }
@@ -316,6 +334,10 @@ export async function commitPdfSave(options: {
 			stale?.sha256,
 			{ base: base.version, newest: stale?.version }
 		);
+		const superseded =
+			stale && supersededVersion
+				? { version: supersededVersion, sha256: stale.sha256, origin: stale.origin }
+				: null;
 		// Listed after the version it did not see: on that version's message.
 		const newestRow = stale
 			? await collections.codeExecutionOutputs.findOne(
@@ -339,9 +361,9 @@ export async function commitPdfSave(options: {
 				messageId: placeOn,
 				rowFields: {
 					basedOnVersion,
-					...(saveKey ? { saveKey } : {}),
-					...(stale && supersededVersion
-						? { supersededSha256: stale.sha256, supersededVersion }
+					...(saveKey ? { saveKey, saveSuperseded: superseded } : {}),
+					...(superseded
+						? { supersededSha256: superseded.sha256, supersededVersion: superseded.version }
 						: {}),
 				},
 			});
@@ -361,7 +383,10 @@ export async function commitPdfSave(options: {
 			// update it in place any more.
 			await collections.codeExecutionOutputs.updateOne(
 				{ conversationId, name: storedName, sha256 },
-				{ $unset: { turnMessageId: "" }, ...(saveKey ? { $set: { saveKey } } : {}) }
+				{
+					$unset: { turnMessageId: "" },
+					...(saveKey ? { $set: { saveKey, saveSuperseded: superseded } } : {}),
+				}
 			);
 		}
 		const version = await versionNumberOf(conversationId, storedName, sha256);
@@ -379,7 +404,7 @@ export async function commitPdfSave(options: {
 			name: storedName,
 			version,
 			sha256,
-			...(supersededVersion ? { supersededVersion } : {}),
+			...supersededFields(superseded),
 			update: { messageId: stored.messageId, runKey: stored.runKey, files: [stored.ref] },
 		};
 	});

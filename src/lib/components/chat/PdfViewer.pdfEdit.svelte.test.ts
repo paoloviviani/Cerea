@@ -313,6 +313,25 @@ describe("while a save is out", { timeout: 90_000 }, () => {
 		await expect.poll(() => q('[data-testid="pdf-notice"]')?.textContent, slow).toContain("2");
 	});
 
+	it("names no number when a saved version this tab has not loaded was superseded", async () => {
+		const posts = server();
+		await edit(minimalPdf(1, { field: "Ada" }));
+		await fillAndSave(posts);
+		const body = await stored().json();
+		posts[0].reply(
+			Response.json({
+				...body,
+				version: 3,
+				supersededVersion: 2,
+				supersededSha256: "3".repeat(64),
+				supersededOrigin: "output",
+			})
+		);
+		await expect
+			.poll(() => q('[data-testid="pdf-notice"]')?.textContent?.trim(), slow)
+			.toBe("Saved as a new version. The newer version is also kept.");
+	});
+
 	it("what still gets into the document is not called saved", async () => {
 		const posts = server();
 		await edit(minimalPdf(1, { field: "Ada" }));

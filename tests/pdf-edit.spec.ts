@@ -773,9 +773,13 @@ test.describe("an attached PDF, saved for real", () => {
 	 * Send the PDF and open it while the answer is still running: the viewer gets Edit when the
 	 * answer ends, where it is.
 	 */
-	async function openWhileAnswering(page: Page, mockOpenAI: { setDefaultScenario: SetScenario }) {
+	async function openWhileAnswering(
+		page: Page,
+		mockOpenAI: { setDefaultScenario: SetScenario; release: () => Promise<void> }
+	) {
 		await mockOpenAI.setDefaultScenario({
-			initialDelayMs: 8000,
+			// The answer is written only once the PDF is open.
+			hold: true,
 			content: ["Hello", " from", " the", " mock", " server", "."],
 			chunkDelayMs: 10,
 			finishReason: "stop",
@@ -801,6 +805,7 @@ test.describe("an attached PDF, saved for real", () => {
 		await expect(stop).toHaveCount(1);
 		await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
 		const drawn = await viewer.locator(".page canvas").first().elementHandle();
+		await mockOpenAI.release();
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
 			"Hello from the mock server.",
 			{ timeout: 60_000 }

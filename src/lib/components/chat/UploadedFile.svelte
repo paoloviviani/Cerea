@@ -2,7 +2,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { page } from "$app/state";
-	import { untrack } from "svelte";
+	import { onDestroy, untrack } from "svelte";
 	import type { MessageFile } from "#lib/types/Message.ts";
 	import LucideX from "~icons/lucide/x";
 	import LucideFile from "~icons/lucide/file";
@@ -165,18 +165,32 @@
 
 	const attachmentHost = getPdfAttachmentHost();
 
+	/** The waits between tries when the status of an open preview's attachment gets no answer. */
+	const STATUS_RETRY_WAITS_MS = [500, 1500, 4000];
+	let destroyed = false;
+	onDestroy(() => (destroyed = true));
+
 	/**
 	 * An attached PDF of the user's own chat can be edited, on its newest version only. Not a
 	 * file still in the composer, another surface's store, a read-only view or a withheld file.
 	 */
-	async function pdfAttachment(): Promise<PdfAttachmentPreview | undefined> {
+	async function pdfAttachment(
+		/** Ask again after a failed request while this holds. */
+		wanted?: () => boolean
+	): Promise<PdfAttachmentPreview | undefined> {
 		if (file.type !== "hash" || canClose || file.binary || fileBaseUrl !== undefined) return;
 		const conversationId = attachmentHost?.conversationId();
 		const messageId = attachmentHost?.answerMessageId();
 		const { value: sha256, name, version = 1 } = file;
 		if (!conversationId || !messageId || file.withheld || !/\.pdf$/i.test(name)) return;
 		const ask = () => fetchPdfAttachmentStatus({ conversationId, name, sha256, messageId });
-		const status = await ask();
+		let status = await ask();
+		for (const wait of STATUS_RETRY_WAITS_MS) {
+			if (status || !wanted?.()) break;
+			await new Promise((resolve) => setTimeout(resolve, wait));
+			if (!wanted()) break;
+			status = await ask();
+		}
 		if (!status) return;
 		const newer = (found: typeof status) => ({
 			newer: found.origin === "attachment" ? ("attached" as const) : ("saved" as const),
@@ -214,8 +228,9 @@
 		if (file.type !== "hash" || !stillShown(preview)) return;
 		// Saving names the stored file as the base of what is on screen: they must be the same bytes.
 		if (sha256HexSync(dataUrlBytes(preview.content)) !== file.value) return;
-		const attachment = await pdfAttachment();
-		if (attachment && stillShown(preview)) preview.attachment = attachment;
+		const wanted = () => !destroyed && stillShown(preview);
+		const attachment = await pdfAttachment(wanted);
+		if (attachment && wanted()) preview.attachment = attachment;
 	}
 
 	$effect(() => {

@@ -180,6 +180,54 @@ describe("a PDF attachment opened before the answer ended", () => {
 		}
 	});
 
+	/** The status request fails this many times, then answers. */
+	function failingStatus(times: number) {
+		vi.mocked(fetch).mockImplementation(async (input) => {
+			fetched.push(String(input));
+			if (!String(input).includes("pdf-edit")) return Response.json({});
+			return asked() > times ? Response.json(status) : new Response("", { status: 502 });
+		});
+	}
+	const asked = () => fetched.filter((url) => url.includes("pdf-edit")).length;
+	const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	it("asks again when the status request fails", async () => {
+		const screen = await openWhileSending();
+		failingStatus(2);
+		await screen.rerender({ file: stored() });
+		await vi.waitFor(() => expect(sidePane.preview?.attachment?.edit).toBeDefined(), {
+			timeout: 10_000,
+		});
+		expect(asked()).toBe(3);
+	});
+
+	it("gives up after a few tries", { timeout: 20_000 }, async () => {
+		const screen = await openWhileSending();
+		failingStatus(100);
+		await screen.rerender({ file: stored() });
+		await vi.waitFor(() => expect(asked()).toBe(4), { timeout: 10_000 });
+		await wait(4500);
+		expect(asked()).toBe(4);
+		expect(sidePane.preview?.attachment).toBeUndefined();
+	});
+
+	it("stops asking once the preview is not shown, or the chip is gone", async () => {
+		for (const leave of ["close", "unmount"] as const) {
+			fetched = [];
+			sidePane.reset();
+			sidePane.preview = null;
+			const screen = await openWhileSending();
+			failingStatus(100);
+			await screen.rerender({ file: stored() });
+			await vi.waitFor(() => expect(asked()).toBe(1));
+			if (leave === "close") sidePane.close();
+			else await screen.unmount();
+			await wait(1200);
+			expect(asked(), leave).toBe(1);
+			if (leave === "close") await screen.unmount();
+		}
+	});
+
 	it("offers no Edit when the stored file is not what is shown", async () => {
 		const screen = await openWhileSending();
 		await screen.rerender({ file: { ...stored(), value: "0".repeat(64) } as MessageFile });

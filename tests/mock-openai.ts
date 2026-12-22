@@ -104,6 +104,8 @@ export interface ScenarioScript {
 	streamError?: string;
 	/** Delay before the first chunk, ms. */
 	initialDelayMs?: number;
+	/** Send nothing until the test posts `/__control/release` (after this scenario was set). */
+	hold?: boolean;
 	/** Delay between chunks, ms. */
 	chunkDelayMs?: number;
 	/** Reasoning tokens, emitted before content. */
@@ -356,6 +358,15 @@ export async function startMockOpenAI(port: number = MOCK_OPENAI_PORT): Promise<
 		mode: "ok" as "ok" | "error" | "refusal" | "malformed",
 	};
 
+	/** Answers waiting for `/__control/release` (`ScenarioScript.hold`). */
+	const held = new Set<() => void>();
+	let released = false;
+	const release = () => {
+		released = true;
+		for (const resume of held) resume();
+		held.clear();
+	};
+
 	const scenarioFor = (conversationId: string | null): ScenarioScript => {
 		if (conversationId) {
 			const scoped = overrides.get(conversationId);
@@ -386,7 +397,15 @@ export async function startMockOpenAI(port: number = MOCK_OPENAI_PORT): Promise<
 				key?: string;
 				scenario: ScenarioSelector;
 			};
-			overrides.set(parsed.key ?? DEFAULT_KEY, resolveScript(parsed.scenario));
+			const scenario = resolveScript(parsed.scenario);
+			if (scenario.hold) released = false;
+			overrides.set(parsed.key ?? DEFAULT_KEY, scenario);
+			json(res, 200, { ok: true });
+			return;
+		}
+
+		if (url.pathname === "/__control/release" && req.method === "POST") {
+			release();
 			json(res, 200, { ok: true });
 			return;
 		}
@@ -425,6 +444,7 @@ export async function startMockOpenAI(port: number = MOCK_OPENAI_PORT): Promise<
 			image.enabled = false;
 			image.mode = "ok";
 			live.enabled = false;
+			release();
 			overrides.clear();
 			recorded.length = 0;
 			tagUsage.clear();
@@ -817,6 +837,7 @@ export async function startMockOpenAI(port: number = MOCK_OPENAI_PORT): Promise<
 			};
 
 			if (script.initialDelayMs) await sleep(script.initialDelayMs);
+			if (script.hold && !released) await new Promise<void>((resume) => held.add(resume));
 			send(chunk(model, { role: "assistant", content: "" }));
 
 			const reasoningField = script.reasoningField ?? "reasoning";

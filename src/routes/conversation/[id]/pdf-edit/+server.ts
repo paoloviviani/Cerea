@@ -148,12 +148,20 @@ async function save(conversationId: ObjectId, locals: App.Locals, request: Reque
 	});
 	if (result.kind === "refused") return answer(result.status, result.message, result.reason);
 	if (result.kind === "unchanged") return json({ unchanged: true });
-	const { name: storedName, version, sha256, supersededVersion, update } = result;
+	const {
+		name: storedName,
+		version,
+		sha256,
+		supersededVersion,
+		supersededSha256,
+		supersededOrigin,
+		update,
+	} = result;
 	return json({
 		name: storedName,
 		version,
 		sha256,
-		...(supersededVersion ? { supersededVersion } : {}),
+		...(supersededVersion ? { supersededVersion, supersededSha256, supersededOrigin } : {}),
 		update,
 	});
 }

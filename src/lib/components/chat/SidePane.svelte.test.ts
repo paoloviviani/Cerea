@@ -280,7 +280,7 @@ describe("SidePane on a phone", () => {
 		await mount({ title: "Files" });
 		await vi.waitFor(() => expect(pushes).toEqual([1]));
 		sidePane.view = "files";
-		// The Office phone pane closes with the turn's reply: a load that drops the state closes it.
+		// The file list is not held through reloads: a load that drops the state closes it.
 		paneHistory.observe(0);
 		expect(sidePane.open).toBe(false);
 		expect(restored).toEqual([]);

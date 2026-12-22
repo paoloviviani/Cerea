@@ -355,12 +355,11 @@
 			}
 			// Listed first: the notice says the numbers the file panel then shows.
 			list();
-			const shown = savedVersionNumbers(
-				chat?.fileVersions(result.name) ?? [],
-				result,
-				version.sha256
-			);
-			const saved = m["chat.pdf.edit.saved"]({ version: shown.version });
+			const shown = savedVersionNumbers(chat?.fileVersions(result.name) ?? [], result);
+			const saved =
+				shown.version === null
+					? m["chat.pdf.edit.saved_unnumbered"]()
+					: m["chat.pdf.edit.saved"]({ version: shown.version });
 			const kept =
 				shown.superseded === undefined
 					? ""

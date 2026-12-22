@@ -2089,6 +2089,7 @@
 	"chat.pdf.edit.save": "Save",
 	"chat.pdf.edit.saving": "Saving…",
 	"chat.pdf.edit.saved": "Saved as version {version}.",
+	"chat.pdf.edit.saved_unnumbered": "Saved as a new version.",
 	"chat.pdf.edit.superseded": "Version {version} is also kept in the list.",
 	"chat.pdf.edit.superseded_unnumbered": "The newer version is also kept.",
 	"chat.pdf.edit.unchanged": "There is nothing new to save.",

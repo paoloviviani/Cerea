@@ -265,6 +265,8 @@ export interface MockOpenAIControl {
 	/** Script the upstream for every conversation without its own override. */
 	setDefaultScenario(scenario: ScenarioSelector): Promise<void>;
 	/** Clear all overrides and the request log. */
+	/** Let the answers held by a `hold` scenario go on. */
+	release(): Promise<void>;
 	reset(): Promise<void>;
 	/** Every upstream request seen so far, newest last. */
 	requests(): Promise<
@@ -292,6 +294,9 @@ function mockOpenAIControl(request: APIRequestContext): MockOpenAIControl {
 			await request.post(`${MOCK_OPENAI_ORIGIN}/__control/scenario`, {
 				data: { key: "default", scenario },
 			});
+		},
+		async release() {
+			await request.post(`${MOCK_OPENAI_ORIGIN}/__control/release`, { data: {} });
 		},
 		async reset() {
 			await request.post(`${MOCK_OPENAI_ORIGIN}/__control/reset`, { data: {} });

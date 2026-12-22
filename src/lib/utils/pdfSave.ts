@@ -33,6 +33,8 @@ export type PdfSaveResult =
 			version: number;
 			sha256: string;
 			supersededVersion?: number;
+			supersededSha256?: string;
+			supersededOrigin?: "attachment" | "output";
 			update: {
 				messageId: string;
 				runKey: string;
@@ -45,28 +47,31 @@ export type PdfSaveResult =
  * The numbers to tell the user after a save: the ones the file panel shows. The server counts an
  * attachment as a version and the panel lists saved files only, so the two differ for an attached
  * PDF. `listed` is the panel's versions once the saved one is among them. `superseded` is null
- * when the other version is kept but the panel's number for it cannot be told.
+ * when the other version is kept but the panel's number for it cannot be told. `version` is null
+ * when the panel cannot tell the saved one's either: the version it did not contain is a saved
+ * file the panel has not loaded (another window made it), so the panel counts one short.
  */
 export function savedVersionNumbers(
 	listed: readonly FileArtifactVersion[],
-	saved: { sha256: string; version: number; supersededVersion?: number },
-	baseSha: string
-): { version: number; superseded?: number | null } {
-	const at = listed.findLastIndex(
-		(v) => v.sha256 === saved.sha256 || v.earlierShas?.includes(saved.sha256)
-	);
-	// Not listed here: the server's numbers are all there is.
-	if (at < 0) {
-		return { version: saved.version, superseded: saved.supersededVersion };
+	saved: {
+		sha256: string;
+		version: number;
+		supersededVersion?: number;
+		supersededSha256?: string;
+		supersededOrigin?: "attachment" | "output";
 	}
-	const version = listed[at].version;
+): { version: number | null; superseded?: number | null } {
+	const has = (sha256: string) => (v: FileArtifactVersion) =>
+		v.sha256 === sha256 || !!v.earlierShas?.includes(sha256);
+	const at = listed.findLastIndex(has(saved.sha256));
+	// Not listed here: the server's numbers are all there is.
+	const version = at < 0 ? saved.version : listed[at].version;
 	if (!saved.supersededVersion) return { version };
-	// The other version is the one right before this save, and listed here only if it is a saved
-	// file (not an attachment) that is not the one that was open.
-	const before = listed[at - 1];
-	const known =
-		saved.supersededVersion === saved.version - 1 && !!before && before.sha256 !== baseSha;
-	return { version, superseded: known ? before.version : null };
+	if (saved.supersededOrigin === "attachment") return { version, superseded: null };
+	const sha256 = saved.supersededSha256;
+	const other = sha256 ? listed.findLast((v, i) => i !== at && has(sha256)(v))?.version : undefined;
+	// Not known to be an attachment, so the panel may be missing a saved file: no number at all.
+	return other === undefined ? { version: null, superseded: null } : { version, superseded: other };
 }
 
 /** A save that gets no answer for this long is given up, so the editor is not left locked. */

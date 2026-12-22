@@ -168,14 +168,26 @@ const GUARDED: GuardedName[] = ["keydown", "copy", "cut", "paste", "dragOver", "
  * the constructor, before any instance can be reached.
  */
 export function guardPdfEditorListeners(lib: PdfJs): void {
-	const proto = (lib as unknown as { AnnotationEditorUIManager: { prototype: object } })
-		.AnnotationEditorUIManager.prototype as Record<string, unknown> & { cereaGuarded?: boolean };
-	if (proto.cereaGuarded) return;
-	proto.cereaGuarded = true;
+	const exports = lib as unknown as {
+		AnnotationEditorUIManager?: { prototype: Record<string, unknown> & { cereaGuarded?: boolean } };
+		AnnotationEditorLayer?: { prototype: { addUndoableEditor?: (editor: Placed) => void } };
+	};
+	const proto = exports.AnnotationEditorUIManager?.prototype;
+	if (proto?.cereaGuarded) return;
+	// Everything is looked up before anything is patched, so that a release that moved one of
+	// these fails on every call instead of leaving the listeners and the paste filter off.
+	const layer = exports.AnnotationEditorLayer?.prototype;
+	const add = layer?.addUndoableEditor;
+	const missing = [
+		...(typeof add === "function" ? [] : ["AnnotationEditorLayer.addUndoableEditor"]),
+		...GUARDED.filter((name) => typeof proto?.[name] !== "function").map(
+			(name) => `AnnotationEditorUIManager.${name}`
+		),
+	];
+	if (!proto || !layer || !add || missing.length > 0) {
+		throw new Error(`pdf.js has no ${missing.join(", ")}: the PDF editor cannot be set up`);
+	}
 	// A new picture has its place and size when it becomes undoable (a signature: see below).
-	const layer = (lib as unknown as { AnnotationEditorLayer: { prototype: object } })
-		.AnnotationEditorLayer.prototype as { addUndoableEditor: (editor: Placed) => void };
-	const add = layer.addUndoableEditor;
 	layer.addUndoableEditor = function (editor) {
 		add.call(this, editor);
 		if ((editor.constructor as { _type?: string })._type === "stamp") separate(editor);
@@ -187,6 +199,7 @@ export function guardPdfEditorListeners(lib: PdfJs): void {
 			return original.call(this, event);
 		};
 	}
+	proto.cereaGuarded = true;
 }
 
 /** A clipboard that would make pdf.js fetch an address (a pasted image's `bitmapUrl`). */
