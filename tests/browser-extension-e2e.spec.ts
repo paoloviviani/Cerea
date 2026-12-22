@@ -119,6 +119,9 @@ async function startApp(): Promise<{ url: string; child: ChildProcess }> {
 		ENABLE_CONFIG_MANAGER: "false",
 		MCP_SERVERS: "[]",
 		ALLOW_IFRAME: "false",
+		// As in playwright.config.ts: the shared app, on the same database, ends any turn whose
+		// heartbeat is older than 5 s, and a turn here waits on an approval card.
+		GENERATION_HEARTBEAT_MS: "1000",
 		LOCAL_CONNECTORS_ENABLED: "true",
 		CHAT_BROWSER_ENABLED: "true",
 		OPENID_PROVIDER_URL: "http://127.0.0.1:9/authelia",
