@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
 		failCreate: false,
 		/** The manager still holds the machine as being created: it refuses stop and delete itself. */
 		creating: false,
+		/** The delete call fails: with an error, or with the 404 of a manager still reading its machines. */
+		failDelete: undefined as "error" | "not_ready" | undefined,
 		/** Whether the machine view says so (a manager from 0.72); off, only the refusal tells. */
 		reportCreating: false,
 	},
@@ -94,10 +96,14 @@ import {
 	ENROLMENT_TTL_MS,
 	cloudLinkPrincipal,
 	createFor,
+	deleteCloudEnvironmentFor,
 	deleteFor,
 	redeemEnrolment,
 	tokenForCredential,
 } from "#lib/server/code/cloud/environments.ts";
+import { runCloudRemovals } from "#lib/server/code/cloud/removals.ts";
+import { USER_KEYED_COLLECTIONS } from "#lib/server/identity/userKeyedCollections.ts";
+import { mergeChatUsers } from "#lib/server/identity/mergeChatUsers.ts";
 import {
 	disableRekey,
 	enableRekey,
@@ -138,7 +144,7 @@ function stubManager() {
 					enabled: true,
 					runtime: "runsc",
 					runsc_registered: state.manager.runsc,
-					ready: true,
+					ready: state.manager.failDelete !== "not_ready",
 				},
 			});
 		}
@@ -164,6 +170,10 @@ function stubManager() {
 		const pm = /^\/v1\/machines\/([0-9a-f]{24})(?:\/(stop|start))?$/.exec(url.pathname);
 		if (!pm) return json(404, { error: { code: "not_found" } });
 		const [, id, action] = pm;
+		if (method === "DELETE" && state.manager.failDelete === "error")
+			return json(500, { error: { code: "docker_error", message: "no" } });
+		if (method === "DELETE" && state.manager.failDelete === "not_ready")
+			return json(404, { error: { code: "no_such_machine", message: "none" } });
 		const m = state.manager.machines.get(`${owner}/${id}`);
 		if (!m) return json(404, { error: { code: "no_such_machine", message: "none" } });
 		if (!action && method === "GET") return json(200, view(owner, id));
@@ -305,6 +315,7 @@ beforeEach(() => {
 	state.manager.failCreate = false;
 	state.manager.creating = false;
 	state.manager.reportCreating = false;
+	state.manager.failDelete = undefined;
 	stubManager();
 });
 afterEach(async () => {
@@ -312,6 +323,7 @@ afterEach(async () => {
 	await Promise.all([
 		collections.cloudEnvironments.deleteMany({}),
 		collections.cloudEnvTokens.deleteMany({}),
+		collections.cloudRemovals.deleteMany({}),
 		collections.scheduleGrants.deleteMany({}),
 		collections.codeDevices.deleteMany({}),
 		collections.codeAudit.deleteMany({}),
@@ -764,10 +776,104 @@ describe("several environments of one user", () => {
 		const a = mine(p);
 		await a.create();
 		await a.create();
-		const { deleteCloudEnvironmentFor } = await import("#lib/server/code/cloud/environments.ts");
 		expect(await deleteCloudEnvironmentFor(p.user._id)).toBe(2);
 		expect(state.manager.machines.size).toBe(0);
 		expect(await collections.cloudEnvironments.countDocuments({ userId: p.user._id })).toBe(0);
+	});
+});
+
+describe("machines of an erased or merged account", () => {
+	const later = () => new Date(Date.now() + 2 * 60 * 60_000);
+	const deletes = () => state.manager.calls.filter((c) => c.method === "DELETE").length;
+	const removals = () => collections.cloudRemovals.find().toArray();
+
+	/** A user with two environments, to be erased or merged into another. */
+	async function withTwo() {
+		const p = await person();
+		await mine(p).create();
+		await mine(p).create();
+		return p;
+	}
+	const ways: [string, (userId: ObjectId) => Promise<unknown>][] = [
+		[
+			"erasure",
+			async (userId) => {
+				for (const entry of USER_KEYED_COLLECTIONS)
+					await entry.erase(userId, { conversationIds: [] });
+			},
+		],
+		["merge", async (userId) => mergeChatUsers(userId, (await person()).user._id)],
+	];
+
+	describe.each(ways)("by %s", (_name, run) => {
+		it("asks the manager even with the administrator's switch off, and records nothing", async () => {
+			const p = await withTwo();
+			state.adminSwitch = "false";
+			await run(p.user._id);
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("succeeds when the manager fails, and a later pass removes the machines and the records", async () => {
+			const p = await withTwo();
+			state.manager.failDelete = "error";
+			await run(p.user._id);
+			expect(await collections.cloudEnvironments.countDocuments({})).toBe(0);
+			const rows = await removals();
+			expect(rows.map((r) => r.owner)).toEqual([
+				p.user._id.toHexString(),
+				p.user._id.toHexString(),
+			]);
+			expect(Object.keys(rows[0]).sort()).toEqual(
+				["_id", "attempts", "createdAt", "lastTriedAt", "nextTryAt", "owner"].sort()
+			);
+
+			state.manager.failDelete = undefined;
+			// Not due yet: the manager is left alone.
+			const before = deletes();
+			await runCloudRemovals();
+			expect(deletes()).toBe(before);
+			await runCloudRemovals(later());
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("records the machines while nothing is deployed, and removes them once it is", async () => {
+			const p = await withTwo();
+			state.machines = "false";
+			await run(p.user._id);
+			await runCloudRemovals(later());
+			expect(deletes()).toBe(0);
+			expect(await removals()).toHaveLength(2);
+			state.machines = "true";
+			await runCloudRemovals(later());
+			expect(state.manager.machines.size).toBe(0);
+			expect(await removals()).toEqual([]);
+		});
+
+		it("records nothing for a machine the manager does not have", async () => {
+			const p = await withTwo();
+			state.manager.machines.clear();
+			await run(p.user._id);
+			expect(await removals()).toEqual([]);
+		});
+	});
+
+	it("keeps trying, waiting longer each time, while the manager still refuses", async () => {
+		const p = await withTwo();
+		state.manager.creating = true;
+		await deleteCloudEnvironmentFor(p.user._id);
+		await runCloudRemovals(later());
+		const [row] = await removals();
+		expect(row.attempts).toBe(2);
+		expect(row.nextTryAt.getTime() - (row.lastTriedAt as Date).getTime()).toBe(2 * 60_000);
+	});
+
+	it("does not take a 404 from a manager that is still reading its machines as removed", async () => {
+		const p = await withTwo();
+		state.manager.failDelete = "not_ready";
+		await deleteCloudEnvironmentFor(p.user._id);
+		expect(await removals()).toHaveLength(2);
 	});
 });
 

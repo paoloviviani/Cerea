@@ -44,6 +44,7 @@ import {
 	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
 } from "./settings";
+import { removeCloudMachine } from "./removals";
 import { ownerFilterValue, writeOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -617,27 +618,22 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 	await audit(userId, "cloud.delete", { outcome: "ok" });
 }
 
-/** For account erasure and merge: the same as a delete for every environment of the user, best effort, returning how many rows went. */
+/**
+ * For account erasure and merge: every environment of the user goes, returning how many rows did.
+ * The manager is asked to remove the machines whatever the administrator's switch says; what it
+ * cannot remove now is recorded and tried again (`removals.ts`). The tries run side by side, so a
+ * manager that does not answer holds the caller up only once.
+ */
 export async function deleteCloudEnvironmentFor(userId: ObjectId): Promise<number> {
 	const envs = await collections.cloudEnvironments
 		.find({ userId: await ownerFilterValue(userId) })
 		.toArray();
-	let removed = 0;
-	for (const env of envs) {
-		await unpair(env);
-		if (cloudEnvironmentsEnabled()) {
-			await manager()
-				.deleteMachine(owner(userId), env._id.toHexString())
-				.catch((err) =>
-					logger.warn(
-						{ err: String(err) },
-						"cloud environment: the manager did not remove it on erasure"
-					)
-				);
-		}
-		removed += (await collections.cloudEnvironments.deleteOne({ _id: env._id })).deletedCount ?? 0;
-	}
-	return removed;
+	for (const env of envs) await unpair(env);
+	await Promise.all(envs.map((env) => removeCloudMachine(env._id, owner(userId))));
+	const { deletedCount } = await collections.cloudEnvironments.deleteMany({
+		_id: { $in: envs.map((env) => env._id) },
+	});
+	return deletedCount;
 }
 
 // --- the container's side: enrol, token, revoke -----------------------------------------------

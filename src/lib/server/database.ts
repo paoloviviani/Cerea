@@ -90,7 +90,7 @@ import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
 import type { AppSignIn, AppSignInRequest } from "#lib/types/AppSignIn.ts";
-import type { CloudEnvironment, CloudEnvToken } from "#lib/types/CloudEnvironment.ts";
+import type { CloudEnvironment, CloudEnvToken, CloudRemoval } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 
@@ -358,6 +358,8 @@ export class Database {
 		// Hosted agent environments (ADR 0130): several per user, and the access tokens handed to them.
 		const cloudEnvironments = db.collection<CloudEnvironment>("cloudEnvironments");
 		const cloudEnvTokens = db.collection<CloudEnvToken>("cloudEnvTokens");
+		// Machines still to be removed for erased or merged accounts; no TTL, never erased with one.
+		const cloudRemovals = db.collection<CloudRemoval>("cloudRemovals");
 		const appSignIns = db.collection<AppSignIn>("appSignIns");
 		const appSignInRequests = db.collection<AppSignInRequest>("appSignInRequests");
 		// What people did through /code's machine powers (ADR 0090): the
@@ -463,6 +465,7 @@ export class Database {
 			codeAppPairings,
 			cloudEnvironments,
 			cloudEnvTokens,
+			cloudRemovals,
 			appSignIns,
 			appSignInRequests,
 			codeAudit,
