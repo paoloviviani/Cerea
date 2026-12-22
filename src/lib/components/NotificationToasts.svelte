@@ -21,9 +21,12 @@
 	}
 </script>
 
+<!-- Bottom right only where a full-width notice clears the centred composer with the sidebar open.
+     Narrower than that, down to the browser extension's side panel, it took the clicks meant for
+     Send and Stop. -->
 <Portal>
 	<div
-		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-sm:text-sm"
+		class="pointer-events-none fixed right-0 bottom-0 z-50 flex flex-col items-end gap-2 p-4 max-[108rem]:top-16 max-[108rem]:bottom-auto max-sm:text-sm"
 	>
 		{#each notifications.messages as message (message.id)}
 			<div

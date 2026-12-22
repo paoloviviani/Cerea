@@ -603,7 +603,8 @@ listed under **Background work** instead.
   **100 tool calls** or **30 minutes**, whichever comes first (or when its model's
   context is full), and answers with what it has. It has no limit on tokens. Each
   one may read **20 web pages**, counted apart from the message's own 20 and from
-  other sub-agents; after that it can still search, but not open pages. A page
+  other sub-agents; after that it can still search, but not open pages. (Where a headless
+  browser runs, reading a page's structure has a separate count of 20.) A page
   that could not be read for good (not found, refused, too large, behind a wall)
   is not fetched again, and one that timed out gets one more try. A sub-agent you
   move to the background, or continue there later, starts its counts again.
