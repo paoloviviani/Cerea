@@ -5,13 +5,13 @@ code does and what the upgrade needs; the reasons are in the ADR.
 
 ## State of the change
 
-The migration and its window machinery are built and tested, and **switched off in code**:
-`PERSON_KEY_MIGRATION_ENABLED` in `src/lib/server/identity/personKey.ts` is `false`. The application
-is **retyped** (ADR 0161 step 1): the collections of `personKeyPlan.ts` are read under both keys and
-written under the write key. Turning it on is "Operating the upgrade"; what is left out is under "Not
-done yet". With the constant false the runner entry returns at once, the window never opens, merges are
-not paused, and `ownerKeysFor` answers the owner as given (an `ObjectId` alone). Specs flip it with
-`setPersonKeyMigrationEnabledForTests`.
+**On.** `PERSON_KEY_MIGRATION_ENABLED` in `src/lib/server/identity/personKey.ts` is `true`: the
+migration runs at the first boot of this version on a gateway preset, and it is forward only ("Operating
+the upgrade"). The application is retyped (ADR 0161 step 1): the collections of `personKeyPlan.ts` are
+read under both keys and written under the write key; what is left out is under "Not done yet". Specs of
+the off state switch it off with `setPersonKeyMigrationEnabledForTests(false)`; with it off the runner
+entry returns at once, the window never opens, merges are not paused, and `ownerKeysFor` answers the
+owner as given (an `ObjectId` alone).
 
 **Retyped to `OwnerKey` (`ObjectId | PersonId`, `src/lib/types/OwnerKey.ts`), reading both keys:**
 
@@ -164,8 +164,8 @@ targets a merge does not move.
 
 ## Operating the upgrade
 
-For the release that sets `PERSON_KEY_MIGRATION_ENABLED` to `true`. On a deployment without a
-gateway nothing is rewritten.
+For the first upgrade to the version that turns the re-key on. The short form, for an operator, is in
+`kit/README.md` "Upgrading". On a deployment without a gateway nothing is rewritten.
 
 The commands are for the kit (database `chat-ui`, services `chat`, `chat-mongo` and, with the
 backup sidecar, `backup`). Elsewhere use your own names for them.
@@ -191,7 +191,7 @@ backup sidecar, `backup`). Elsewhere use your own names for them.
 both keys, account merges are paused, and the orphan sweep leaves blobs alone. **A user whose
 accounts were merged may see only part of their data until it finishes.** A machine's hello that
 races the rewrite closes with 1013 and galopin reconnects. Stopping the process is safe: the next
-start waits for the old lock to expire (up to about three minutes) and resumes.
+start waits for the old lock to expire (three to four minutes) and resumes.
 
 The log (`docker compose logs chat | grep -E 'person_key|MIGRATIONS'`):
 
@@ -277,6 +277,8 @@ visible. Do not downgrade.
 - `failed`: `error` and the log say why. Fix the cause (disk space, a duplicate key on a collection
   with no collision rule) and restart; it resumes.
 - `running` with no process working on it: it was stopped. Restart.
+- `null` (no record): the re-key has not begun. Just after a start, wait a moment. Otherwise the log
+  says why (a database error before it began ends the attempt until the next start). Restart.
 
 **A merge with no surviving target.** The account was being merged into one that no longer exists.
 List them (in `mongosh chat-ui`):
@@ -317,8 +319,10 @@ with nothing naming them.
 
 **Rollback.** Forward only. Once the migration has started, the previous version does not work
 against the database: it looks rows up by `ObjectId` and would not see the rewritten ones. To go
-back, stop all replicas, restore the backup and start the previous image; what was written after the
-backup is lost.
+back, stop all replicas, restore the backup **into empty Mongo and Postgres volumes** and start the
+previous release; what was written after the backup is lost. The commands are in `kit/README.md`,
+"Upgrading to the release that moves to the gateway's user ids". (`pg_dumpall` output replayed over
+a populated Postgres leaves the newer rows in place, and `psql` still exits 0.)
 
 **Duration.** Most of it is conversations: the owner leads the text index, so rewriting one
 re-indexes its text. In the rehearsal on a 4-core development machine with a throwaway local Mongo

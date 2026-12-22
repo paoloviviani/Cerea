@@ -986,6 +986,15 @@ describe("the file registry and the transfer collections (ADR 0152)", () => {
 			{ _id: cast.c },
 			{ $set: { gatewayUserId: "gw-c", personKeyPending: true } }
 		);
+		// The run is over, so the sweep does mark blobs (it does not while the window is open).
+		await collections.personKeyMigration.insertOne({
+			_id: PERSON_KEY_MIGRATION_ID,
+			state: "done",
+			mode: "gateway",
+			startedAt: new Date(),
+			updatedAt: new Date(),
+			targets: {},
+		});
 
 		const swept = await sweepTransfer(new Date(Date.now() + 2 * CAS_PENDING_GRACE_MS));
 
@@ -1272,12 +1281,19 @@ describe("registered with the runner", () => {
 
 	it("is not registered while it is switched off, so no migrationResults row is written", async () => {
 		const { activeMigrations } = await import("#lib/migrations/routines/index.ts");
-		expect(activeMigrations().map((m) => m._id)).not.toContainEqual(MIGRATION_PERSON_KEY_ID);
+		const { setPersonKeyMigrationEnabledForTests } = await import("./personKey");
+		try {
+			setPersonKeyMigrationEnabledForTests(false);
+			expect(activeMigrations().map((m) => m._id)).not.toContainEqual(MIGRATION_PERSON_KEY_ID);
+		} finally {
+			setPersonKeyMigrationEnabledForTests(undefined);
+		}
 	});
 
-	it("does nothing while it is not enabled (the constant is false in this change)", async () => {
-		const { PERSON_KEY_MIGRATION_ENABLED, personKeyMigrationEnabled } = await import("./personKey");
-		expect(PERSON_KEY_MIGRATION_ENABLED).toBe(false);
+	it("does nothing while it is switched off", async () => {
+		const { personKeyMigrationEnabled, setPersonKeyMigrationEnabledForTests } =
+			await import("./personKey");
+		setPersonKeyMigrationEnabledForTests(false);
 		expect(personKeyMigrationEnabled()).toBe(false);
 		const { personKeyMigrationUp } = await import("#lib/migrations/routines/rekeyPersonKey.ts");
 		const tag = await seedRow(target("conversations:userId"), cast.a);
@@ -1288,6 +1304,13 @@ describe("registered with the runner", () => {
 		);
 		const { ownerKeysForUserId } = await import("./personKey");
 		expect(await ownerKeysForUserId(cast.a)).toEqual([cast.a]);
+		setPersonKeyMigrationEnabledForTests(undefined);
+	});
+
+	it("is switched on by the constant", async () => {
+		const { PERSON_KEY_MIGRATION_ENABLED, personKeyMigrationEnabled } = await import("./personKey");
+		expect(PERSON_KEY_MIGRATION_ENABLED).toBe(true);
+		expect(personKeyMigrationEnabled()).toBe(true);
 	});
 
 	it("when enabled, a start after a failed one resumes from the record, though the runner has a failure row for it", async () => {

@@ -16,13 +16,9 @@
  * (`windowedFilter`, `windowedSet`), so a write re-keys the row it touches rather than creating a
  * second one beside it.
  *
- * **`PERSON_KEY_MIGRATION_ENABLED` is false in this change.** The migration rewrites what is
- * stored, and the application is only partly retyped (ADR 0161 step 1; `docs/dev/person-key.md`
- * lists what is left): running it before every read and write path has moved to the person key
- * would orphan the rows of the collections not done yet. Nothing below runs against a live
- * database while the constant is false: the runner entry is not registered (no `migrationResults`
- * row is written), the window never opens, and `ownerKeysFor` answers the owner as given. The
- * change that finishes the retype flips it.
+ * **`PERSON_KEY_MIGRATION_ENABLED` is on.** The migration runs at the first boot of this version and
+ * rewrites what is stored, so it is forward only (`docs/dev/person-key.md`, "Operating the
+ * upgrade"). Specs of the off state switch it off with `setPersonKeyMigrationEnabledForTests`.
  */
 import { ObjectId } from "mongodb";
 
@@ -36,7 +32,7 @@ import { ownerKeys, personKeyOf } from "./ownerKeys.ts";
 export type { OwnerKey, PersonId };
 export { ownerKeys, personKeyOf };
 
-export const PERSON_KEY_MIGRATION_ENABLED = false;
+export const PERSON_KEY_MIGRATION_ENABLED = true;
 
 let enabledOverride: boolean | undefined;
 

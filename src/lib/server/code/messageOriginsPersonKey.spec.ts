@@ -53,6 +53,8 @@ afterEach(async () => {
 });
 
 describe("with the re-key off", () => {
+	beforeEach(() => h.switchOffRekey());
+
 	it("writes and reads the ObjectId alone", async () => {
 		await origins.recordPromptOrigin(where(a._id), "m1", { origin: "typed" });
 		await seed(a.gatewayUserId, "m2");

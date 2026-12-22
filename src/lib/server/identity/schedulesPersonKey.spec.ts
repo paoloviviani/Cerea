@@ -55,6 +55,7 @@ const schedule = (userId: ObjectId | string) =>
 
 describe("the schedule cap", () => {
 	it("keeps the account id as the counter while off", async () => {
+		h.switchOffRekey();
 		expect(await slots.claimScheduleSlot(a._id, 2)).toBe(true);
 		expect((await dbm.collections.scheduleCounts.findOne({}))?._id).toEqual(a._id);
 	});
@@ -121,6 +122,7 @@ describe("push subscriptions", () => {
 
 describe("review settings and log", () => {
 	it("reads a setting stored under the account id and saves one row under the write key", async () => {
+		h.switchOffRekey();
 		await review.saveUserReviewSettings(a._id, { sessionStartModel: "m1" });
 		expect((await dbm.collections.agentReviewUserSettings.findOne({}))?.userId).toEqual(a._id);
 		await h.enableRekey();
@@ -248,6 +250,7 @@ describe("changing and deleting a schedule", () => {
 	);
 
 	it("matches the account id alone while off", async () => {
+		h.switchOffRekey();
 		const id = await row(a.gatewayUserId);
 		await expect(store.updateSchedule(a._id, id, { name: "x" })).rejects.toMatchObject({
 			status: 404,

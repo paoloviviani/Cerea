@@ -42,6 +42,7 @@ const rows = () =>
 
 describe("settings", () => {
 	it("keeps the ObjectId owner while the re-key is off", async () => {
+		h.switchOffRekey();
 		await post(a, { globalSystemPrompt: "one" });
 		await post(a, { globalSystemPrompt: "two" });
 		expect(await rows()).toEqual([{ userId: a._id, globalSystemPrompt: "two" }]);

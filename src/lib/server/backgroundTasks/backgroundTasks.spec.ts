@@ -973,6 +973,8 @@ describe("with the re-key on, on rows keyed by the person (ADR 0161)", () => {
 		await until(async () => (await stateOf(id)) === "done");
 		expect((await taskById(id)).userId).toBe("gw-bg");
 		expect((await wakeOf(conversationId))?.userId).toBe("gw-bg");
+		// An earlier test's run can write its wake after that test's clean-up: only this one is due.
+		await collections.chatWakes.deleteMany({ conversationId: { $ne: conversationId } });
 
 		expect(await runDueWakes(new Date(Date.now() + 120_000))).toBe(1);
 		expect(flags.turn).toHaveBeenCalledTimes(1);

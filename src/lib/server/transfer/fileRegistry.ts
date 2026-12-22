@@ -536,7 +536,7 @@ export async function sweepTransfer(now = new Date()): Promise<{
 	let blobs = 0;
 	// While the person-key re-key runs, a blob and the registry row that names it may sit under
 	// different owner keys for a moment (blobs are re-keyed first): marking now would delete live
-	// content. Tickets still expire below. False when the re-key is off, which it is by default.
+	// content. Tickets still expire below.
 	if (await personKeyWindowOpen()) return { blobs, pending: 0, tickets: await sweepTickets(now) };
 	// A user flagged `personKeyPending` may be half re-keyed (their login ran the blob step, a later
 	// step failed, the flag is cleared only at the end): their blobs and registry rows can sit under

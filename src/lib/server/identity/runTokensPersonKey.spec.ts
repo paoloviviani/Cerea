@@ -52,6 +52,8 @@ const owners = async () =>
 	(await dbm.collections.codeRunTokens.find().toArray()).map((r) => r.userId);
 
 describe("with the re-key off", () => {
+	beforeEach(() => h.switchOffRekey());
+
 	it("stores the account id, answers the call as it, and revokes only the user's", async () => {
 		const dev = await device(a._id);
 		const minted = await mint(a._id, dev);

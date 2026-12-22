@@ -64,6 +64,7 @@ describe("the web fetch cache", () => {
 	});
 
 	it("serves and replaces one row across the keys, never to another user", async () => {
+		h.switchOffRekey();
 		const conversationId = new ObjectId();
 		const mine = { conversationId, userId: a._id };
 		await cache.putCachedFetch(mine, "https://example.org/", entry("old"));
@@ -81,6 +82,7 @@ describe("the web fetch cache", () => {
 
 describe("turn state", () => {
 	it("is written under the account id while off and the person key while on", async () => {
+		h.switchOffRekey();
 		const key = { conversationId: new ObjectId(), messageId: "m", producerId: "p", userId: a._id };
 		await turns.turnAwaitingInput(key);
 		const states = await rows("turnStates");

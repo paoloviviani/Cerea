@@ -7,8 +7,8 @@ import type { ObjectId } from "mongodb";
 export type PersonId = string;
 
 /**
- * What a per-user row's owner field may hold while the re-key can run: the `ObjectId` it was
- * written with (and still is, while `PERSON_KEY_MIGRATION_ENABLED` is false), or the person key.
- * Mongo matches either in one `$in`.
+ * What a per-user row's owner field may hold: the person key, or the `ObjectId` it was written with
+ * (until the re-key has moved the row, and for a user it has not mapped yet). Mongo matches either in
+ * one `$in`.
  */
 export type OwnerKey = ObjectId | PersonId;

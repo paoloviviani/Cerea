@@ -43,6 +43,7 @@ afterEach(async () => {
 
 describe("app pairing", () => {
 	it("renews and uses up one record under either key, never another user's", async () => {
+		h.switchOffRekey();
 		await pairing.mintAppPairing(a._id, "machine-1234");
 		expect((await dbm.collections.codeAppPairings.findOne({}))?.userId).toEqual(a._id);
 		await h.enableRekey();

@@ -137,6 +137,7 @@ describe("completing a sign-in", () => {
 	});
 
 	it("stores the account id while off", async () => {
+		h.switchOffRekey();
 		exchange();
 		await pending(a._id);
 		await oauth.completeAuthorization({ state: "st", code: "c", userId: a._id });

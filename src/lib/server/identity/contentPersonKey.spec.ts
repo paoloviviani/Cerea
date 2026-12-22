@@ -34,6 +34,7 @@ const content = (name: string) => `---\nname: ${name}\ndescription: d\n---\nbody
 
 describe("memories", () => {
 	it("stays on the ObjectId while off, and reads both keys and writes the person key when on", async () => {
+		h.switchOffRekey();
 		await memory.rememberFact({ userId: a._id, text: "one", source: "user" });
 		expect((await dbm.collections.memories.findOne({}))?.userId).toEqual(a._id);
 		await h.enableRekey();
@@ -48,6 +49,7 @@ describe("memories", () => {
 
 describe("skills", () => {
 	it("finds, updates and refuses a taken name under either key", async () => {
+		h.switchOffRekey();
 		const first = await skills.createSkill(a._id, content("one"));
 		expect(first.userId).toEqual(a._id);
 		await h.enableRekey();
@@ -90,6 +92,7 @@ describe("a skill's body by name", () => {
 
 describe("custom models", () => {
 	it("is listed and found under either key only when on, never by another user", async () => {
+		h.switchOffRekey();
 		await seedModel(a._id, "old");
 		await seedModel(a.gatewayUserId, "keyed");
 		const names = async (user: Person) =>

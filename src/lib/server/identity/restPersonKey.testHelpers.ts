@@ -41,6 +41,12 @@ export async function finishRekey(): Promise<void> {
 	);
 }
 
+/** The off state, for the specs that are about it (the re-key is on by default). */
+export function switchOffRekey(): void {
+	setPersonKeyMigrationEnabledForTests(false);
+}
+
+/** After a test: the switch back to the constant, no record, no users. */
 export async function disableRekey(): Promise<void> {
 	setPersonKeyMigrationEnabledForTests(undefined);
 	await collections.personKeyMigration.deleteMany({});

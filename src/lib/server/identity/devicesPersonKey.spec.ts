@@ -77,6 +77,7 @@ async function seedDevice(userId: ObjectId | string, name: string) {
 
 describe("codeDevices", () => {
 	it("looks only under the ObjectId while the re-key is off", async () => {
+		h.switchOffRekey();
 		await seedDevice(a._id, "old");
 		await seedDevice(a.gatewayUserId, "keyed");
 		expect((await devices.listDevices(h.localsOf(a))).map((d) => d.name)).toEqual(["old"]);
@@ -140,6 +141,7 @@ describe("codeDevices", () => {
 
 describe("connectors", () => {
 	it("keeps one row of switches, re-keyed by being written, without a duplicate key", async () => {
+		h.switchOffRekey();
 		await modes.setSwitch(a._id, "base:x", false);
 		expect((await dbm.collections.connectorSwitches.findOne({}))?.userId).toEqual(a._id);
 		await h.enableRekey();

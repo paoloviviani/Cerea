@@ -236,6 +236,7 @@ describe("updateUser on a gateway preset", () => {
 	it.skipIf(process.env.PERSON_KEY_FORCE)(
 		"leaves a flagged account's rows alone while the re-key is switched off",
 		async () => {
+			setPersonKeyMigrationEnabledForTests(false);
 			const gatewayUserId = `gw-pending-${new ObjectId().toString()}`;
 			const userId = new ObjectId();
 			await collections.users.insertOne({
