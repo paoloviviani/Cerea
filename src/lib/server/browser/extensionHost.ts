@@ -57,7 +57,8 @@ const MAX_BACKLOG_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
 const DIR_PREFIX = "cerea-browser-";
 /** In each process's folder: the pid of the Cerea it belongs to. */
 const OWNER_FILE = "owner.pid";
-const RELAY_URL = /^ws:\/\/127\.0\.0\.1:\d{1,5}\/extension\/[0-9a-f-]{36}$/;
+/** Playwright listens on "localhost", which is ::1 on a host that prefers IPv6. */
+export const RELAY_URL = /^ws:\/\/(?:127\.0\.0\.1|\[::1\]):\d{1,5}\/extension\/[0-9a-f-]{36}$/;
 
 /** The machine link, as this module needs it. */
 export interface PipeLink {
