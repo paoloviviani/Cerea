@@ -349,8 +349,8 @@ export async function submitElicitationAnswer({
 			...(doc.generationId ? { generationId: doc.generationId } : {}),
 			pending: { ...doc.pending, tool: doc.pending.tool },
 		});
-		void import("#lib/server/generation/parkedSweeper.ts").then((m) =>
-			m.sweepParkedCalls().catch((err) => logger.error({ err }, "[approval] sweep failed"))
+		void import("#lib/server/generation/parkedSweeper.ts").then((sweeper) =>
+			sweeper.sweepParkedCalls().catch((err) => logger.error({ err }, "[approval] sweep failed"))
 		);
 		return { ok: true, resume: false, messageId: doc.pending.messageId };
 	}
