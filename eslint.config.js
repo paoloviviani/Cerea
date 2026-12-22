@@ -12,6 +12,8 @@ export default tseslint.config(
 			"src/lib/paraglide/",
 			"node_modules",
 			"build",
+			// The pinned @playwright/mcp installed for dev and tests.
+			"pwmcp",
 			".svelte-kit",
 			"package",
 			".env",

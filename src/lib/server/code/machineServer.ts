@@ -17,10 +17,22 @@
 
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import { WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import { base } from "#lib/utils/base.ts";
-import { MACHINE_PATH, MACHINE_PROTOCOL, TERMINAL_PATH } from "#lib/types/machineProtocol.ts";
-import { authenticateMachineRequest } from "#lib/server/code/machineAuth.ts";
+import {
+	BROWSER_PATH,
+	connectFrameSchema,
+	MACHINE_PATH,
+	MACHINE_PROTOCOL,
+	MAX_BROWSER_MESSAGE_BYTES,
+	TERMINAL_PATH,
+} from "#lib/types/machineProtocol.ts";
+import { BROWSER_EXTENSION_ID } from "#lib/types/browserExtension.ts";
+import {
+	authenticateMachineRequest,
+	authenticateMachineToken,
+	type MachineAuthResult,
+} from "#lib/server/code/machineAuth.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
 import { handleTerminalUpgrade } from "#lib/server/code/terminalServer.ts";
 import { handleLiveTranscriptionUpgrade } from "#lib/server/liveTranscriptionProxy.ts";
@@ -29,10 +41,16 @@ import { logger } from "#lib/server/logger.ts";
 
 const MACHINE_UPGRADE_SYMBOL = Symbol.for("cerea.machineUpgrade");
 
+const STATUS_TEXT: Record<number, string> = {
+	401: "Unauthorized",
+	403: "Forbidden",
+	503: "Service Unavailable",
+};
+
 function writeHttpRejection(socket: Duplex, status: number, message: string): void {
 	const body = message;
 	socket.write(
-		`HTTP/1.1 ${status} ${status === 401 ? "Unauthorized" : "Forbidden"}\r\n` +
+		`HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? "Forbidden"}\r\n` +
 			"Connection: close\r\n" +
 			"Content-Type: text/plain\r\n" +
 			`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
@@ -74,6 +92,120 @@ async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer)
 	});
 }
 
+// -- the browser extension's endpoint (§10.9, ADR 0149) ------------------------------------
+
+/** The only page that may open it. A browser sets `Origin` itself. */
+const EXTENSION_ORIGIN = `chrome-extension://${BROWSER_EXTENSION_ID}`;
+/** Sockets upgraded but not yet authenticated, at most. */
+export const MAX_UNAUTHENTICATED_BROWSERS = 32;
+/** The most the first frame may weigh: a token and two short fields. */
+const MAX_CONNECT_BYTES = 64 * 1024;
+/** A pipe message in a JSON frame, escaping included. */
+const MAX_BROWSER_FRAME_BYTES = 2 * MAX_BROWSER_MESSAGE_BYTES;
+let connectTimeoutMs = 10_000;
+
+/** Test seam. */
+export function setBrowserConnectTimeoutForTests(ms: number | null): void {
+	connectTimeoutMs = ms ?? 10_000;
+}
+
+const browserWss = new WebSocketServer({ noServer: true, maxPayload: MAX_CONNECT_BYTES });
+let unauthenticated = 0;
+
+/** A socket's payload limit, raised once its owner is known (`ws` sets it per server only). */
+function raisePayloadLimit(client: WebSocket, bytes: number): void {
+	const { _receiver: receiver } = client as unknown as { _receiver: { _maxPayload: number } };
+	receiver._maxPayload = bytes;
+}
+
+function closeQuietly(client: WebSocket, code: number, reason: string): void {
+	try {
+		client.close(code, Buffer.from(reason).subarray(0, 120).toString());
+	} catch {
+		/* already gone */
+	}
+}
+
+/** The first frame: `connect`, with the token a browser cannot put in a header. */
+function awaitConnect(client: WebSocket, req: IncomingMessage): void {
+	unauthenticated++;
+	let waiting = true;
+	let received = false;
+	const settle = () => {
+		if (!waiting) return;
+		waiting = false;
+		unauthenticated--;
+		clearTimeout(timer);
+	};
+	const timer = setTimeout(() => {
+		settle();
+		closeQuietly(client, 4000, "expected a connect frame");
+	}, connectTimeoutMs);
+	const onClose = () => settle();
+	const onError = (err: Error) => logger.debug({ err: String(err) }, "browser link: socket error");
+	const onMessage = (raw: Buffer | string, isBinary: boolean) => {
+		if (received) {
+			// Nothing else is accepted until the token has been checked.
+			settle();
+			closeQuietly(client, 4000, "wait for connected");
+			return;
+		}
+		received = true;
+		let parsed: unknown;
+		try {
+			parsed = isBinary ? null : JSON.parse(raw.toString());
+		} catch {
+			parsed = null;
+		}
+		const frame = connectFrameSchema.safeParse(parsed);
+		if (!frame.success) {
+			settle();
+			closeQuietly(client, 4000, "expected a connect frame");
+			return;
+		}
+		const { token, machineId, machineName } = frame.data;
+		void authenticateMachineToken(token, machineId, machineName.trim() || "Browser")
+			.catch((err): MachineAuthResult => {
+				logger.warn({ err }, "browser link: auth check failed");
+				return { ok: false, status: 401, message: "Authentication failed.", unavailable: true };
+			})
+			.then((auth) => {
+				if (!waiting) return; // timed out, closed or already refused
+				settle();
+				if (!auth.ok) {
+					const gated = auth.code === "agents_not_allowed" || auth.code === "outside_access_groups";
+					closeQuietly(
+						client,
+						auth.unavailable ? 1013 : gated ? 4404 : auth.status === 401 ? 4401 : 4403,
+						auth.message
+					);
+					return;
+				}
+				client.off("message", onMessage);
+				client.off("close", onClose);
+				raisePayloadLimit(client, MAX_BROWSER_FRAME_BYTES);
+				acceptMachineConnection(client, req, auth.principal, auth.token, "browser");
+				client.send(JSON.stringify({ type: "connected" }));
+			});
+	};
+	client.on("message", onMessage);
+	client.on("close", onClose);
+	client.on("error", onError);
+}
+
+function handleBrowserUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+	socket.on("error", () => socket.destroy());
+	if (req.headers.origin !== EXTENSION_ORIGIN) {
+		writeHttpRejection(socket, 403, "Only the Cerea browser extension may connect here.");
+		return;
+	}
+	if (unauthenticated >= MAX_UNAUTHENTICATED_BROWSERS) {
+		writeHttpRejection(socket, 503, "Too many connections are waiting. Try again shortly.");
+		return;
+	}
+	browserWss.handleUpgrade(req, socket, head, (client) => awaitConnect(client, req));
+}
+
 /**
  * Register the upgrade function on the global symbol `server.js` (and the
  * dev plugin) call. Idempotent: called once from `initServer()`.
@@ -94,6 +226,10 @@ export function registerMachineUpgrade(): void {
 		const url = new URL(req.url ?? "/", "http://internal");
 		if (url.pathname === `${base}${TERMINAL_PATH}`) {
 			void handleTerminalUpgrade(req, socket, head);
+			return;
+		}
+		if (url.pathname === `${base}${BROWSER_PATH}`) {
+			handleBrowserUpgrade(req, socket, head);
 			return;
 		}
 		if (url.pathname === `${base}${LIVE_TRANSCRIBE_PATH}`) {

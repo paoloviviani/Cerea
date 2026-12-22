@@ -1,6 +1,8 @@
 .DS_Store
 node_modules
 /build
+# @playwright/mcp for dev and tests (npm run pwmcp:install)
+/pwmcp
 /.svelte-kit
 .svelte-kit/
 /package

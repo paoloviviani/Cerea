@@ -209,6 +209,7 @@ function machineLinkDevUpgrade() {
 				const pathname = new URL(req.url ?? "/", "http://internal").pathname;
 				if (
 					pathname !== "/api/v2/code/machine" &&
+					pathname !== "/api/v2/code/browser" &&
 					pathname !== "/api/v2/code/terminal" &&
 					pathname !== "/api/transcribe/live"
 				)
