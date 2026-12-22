@@ -19,17 +19,23 @@ job.
 - **The same name attached twice** is two versions of one file. The same file sent again (an edited
   and resent message) is another entry with the same number and hash; identical copies in one
   message are separate entries too.
-- A **paste** has no name of its own: it goes by its mount name (`pasted-1.txt`), which is what a
-  result made from it is saved under.
+- A **paste** has no name of its own, so it is one file by its content, not by a name. It goes by
+  its mount name (`pasted-1.txt`), which is what a result made from it is saved under. The sandbox
+  counts pastes per branch, so two branches can each have a `pasted-1.txt`: two files. A result
+  belongs to the paste that the name stood for on the branch that made it; one with no recorded
+  message belongs to every paste of that name.
 - The model may also call a second upload `x (2).pdf` (its mount name). A result saved under that
   name is a file of its own; the upload stays a version of `x.pdf`.
 - A **renamed result** (`derivedFromName`, for example a conversion) is another file; `basedOn`
   names the version it came from, with `versionId: null` once that is no longer listed.
 - **Branches.** A message tree can hold several answers. A version counts on a branch when its
   message is on it; a row with no recorded message counts on every branch.
-- The **current** version is what the name resolves to: the row that last became current, unless an
-  attachment was sent after it. A side version (`sideVersion`) is listed and never current. A
-  restore moves `latestAt`, which all branches share (see `markCurrentVersion`).
+- The **current** version is what the name resolves to for the assistant's tools: the row that
+  last became current (`latestAt ?? createdAt`), unless an attachment was sent after it. A side
+  version (`sideVersion`) is stored just before the newest, so it is not current until it is
+  restored, or until it is the only result left. A restore moves `latestAt`, which all branches
+  share (see `markCurrentVersion`). An attachment whose bytes were first sent under another name
+  is current only when nothing was produced.
 - **Expired or deleted rows** are gone with their bytes; numbers are not reused for the rows that
   stay. Attachments stay as long as their message.
 - Not files: MCP App pages (`tool: "mcp_app"`), an editor's working copy (`liveDocuments`), and
@@ -40,35 +46,61 @@ job.
 | Id                          | Made from                                                                                       |
 | --------------------------- | ----------------------------------------------------------------------------------------------- |
 | `file_…`                    | chat id, file name                                                                              |
+| `file_…` of a paste         | chat id, the first message that carries it, stored hash                                         |
 | `fver_…` of a stored result | the row's `_id`                                                                                 |
 | `fver_…` of an attachment   | chat id, message id, attached name, stored hash, which one among identical ones of that message |
 
 Computed ids are 192 bits of SHA-256. They are not secrets and grant nothing: every function takes
 a conversation whose owner the caller has checked, and finds nothing outside it.
 
-They do not change when messages or versions are added, other versions expire, the chat is renamed
-or moved into or out of a project, accounts are merged, or the server restarts (specs in
-`conversationFiles.spec.ts` and `fileIds.spec.ts`). Where they cannot hold:
+Ids are opaque: a client compares and sends them, and reads nothing into them.
 
-- A stored version keeps its id while an assistant turn rewrites it (one version per turn), so its
-  bytes and `sha256` change under it until the answer ends. A client compares `sha256`. A turn that
-  returns to the bytes of an earlier version deletes its own row: that id is then not found.
+They do not change when messages or versions are added, other versions expire, an earlier paste
+is deleted, the chat is renamed or moved into or out of a project, accounts are merged, or the
+server restarts (specs in `conversationFiles.spec.ts` and `fileIds.spec.ts`). Where they cannot
+hold:
+
 - A version whose row expired or was pruned, or whose message was deleted, is not found. A file
   with none left is not found either. Making it again under the same name brings the same file id
   back.
-- Pastes are numbered in message order, so deleting a message with an earlier paste renames the
-  later ones: their file ids change (version ids do not).
+- A paste's file id changes when the first message that carries it is deleted while another one
+  still does.
+- A turn that returns to the bytes of an earlier version deletes its own row: that id is then not
+  found.
+
+A paste's **name** is not fixed: it is the mount name on the branch asked about, and without a
+leaf the one on the branch of its first message. It can differ between branches that carry the
+same text after different pastes, and deleting an earlier paste renumbers it.
+
+## For the endpoints that come later
+
+- **A version id does not name fixed bytes** while a turn runs: a turn rewrites its own version,
+  keeping its id. The endpoint that saves over a version must require the version id **and** its
+  `contentKey`. Downloads use `contentKey` as the ETag.
+- `contentKey` changes when the content changes. It is **not a checksum**: text is hashed after
+  decoding, so two files that differ only in a byte order mark share it. `size` is that of the
+  bytes served.
+- **Saving bytes equal to an existing version** of the file returns that version: the store keeps
+  one row per name and content.
+- ADR 0152 step 3 stores today's computed `file_…` id on the registry row, so clients keep the
+  ids they hold. Renaming a file waits for that: until then the name makes the id.
+- `version` is a display label and **not unique**: a paste's versions, or two sendings of one
+  file, can share a number.
 
 ## Using it
 
 - `listConversationFiles(conversation, {leafId?})`: with a leaf, that branch only and its current
   version; without (or with an unknown leaf, or a chat with no tree), everything, with one current
-  version per file. Two queries: the messages' files joined with the rows, and the attachments'
-  entries in the blob store.
-- `findConversationFile`, `findFileVersion`: null for anything not in this chat.
+  version per file. It reads the messages' files and the rows in two parallel queries (joined they
+  could pass MongoDB's 16 MB), then the attachments' entries in the blob store. Every message
+  stores all its ancestors, so those are read only for a leaf, and for the few messages that
+  decide which paste is which.
+- `findConversationFile`, `findFileVersion`, `lockStateFor`: take the same `leafId`, so "current"
+  is that branch's; null for anything not in this chat (or branch).
 - `openVersionBytes`: through `openFile` / `openDeliverable`; `withheld` when a privacy rule refused
-  the same bytes anywhere in the chat, `unavailable` when they are gone. A stored result has no
-  byte ranges yet (`openDeliverable` takes none).
+  the same bytes anywhere in the chat, `unavailable` when they are gone. `{range: {start, end?}}`
+  (`end` inclusive) opens a slice; `size` stays the whole file's, and a start past the end is
+  `bad_range`.
 - `author`: `user` (attached, or saved in an editor), `assistant` (written by an answer), `tool`
   (brought in by a tool, or a run's file with no answer recorded). A code block the user ran
   themselves is not recorded on the row, so it reads as `tool`.
