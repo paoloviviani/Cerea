@@ -11,6 +11,15 @@ const APPROVAL_POLICIES = ["manual", "always-allow"] as const;
 /** A record is at most this many entries, stored and sent. */
 export const SETTINGS_MAX_MODEL_ENTRIES = 500;
 
+/**
+ * The most a settings row grows to, as JSON. The web interface saves the whole row in one request
+ * of at most 64 KB, with fields this API does not hold.
+ */
+export const SETTINGS_MAX_STORED_LENGTH = 40_000;
+
+/** Room for every record of a patch to name every model it may. */
+const SETTINGS_PATCH_MAX_BYTES = 256 * 1024;
+
 const modelKey = z
 	.string()
 	.min(1)
@@ -36,7 +45,9 @@ const settings = z
 		defaultModelId: z
 			.string()
 			.nullable()
-			.describe("A model's or a custom model's id. Null while the server offers none."),
+			.describe(
+				"A model's or a custom model's id. Null when the user has no default they may use: offer the list and let them pick."
+			),
 		reasoningEfforts: z
 			.record(z.string(), openEnum(REASONING_EFFORTS))
 			.describe("The chosen effort by model id (a custom model uses its base's)."),
@@ -140,6 +151,7 @@ export const updateSettingsEndpoint = defineEndpoint({
 	recentSignIn: false,
 	summary: "Change settings. Only the fields sent change, all of them or none.",
 	body: patch,
-	errors: ["conflict", "rate_limited", "forbidden"],
+	maxBodyBytes: SETTINGS_PATCH_MAX_BYTES,
+	errors: ["conflict", "rate_limited", "forbidden", "settings_too_large", "upstream_error"],
 	response: settings,
 });

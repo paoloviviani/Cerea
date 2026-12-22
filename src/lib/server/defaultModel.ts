@@ -4,6 +4,8 @@
  */
 import { findCustomModel, ownerFilter } from "#lib/server/customModels.ts";
 import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
+import { authCondition } from "#lib/server/auth.ts";
+import { updateSettings } from "#lib/server/settingsStore.ts";
 import { defaultModel, models, validateModel } from "#lib/server/models.ts";
 import { callerByokModels } from "#lib/server/visibleModels.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
@@ -35,4 +37,18 @@ export async function usableDefaultModel(
 	return defaultModel && current && entry && isUnlistedForUsers(entry, defaultModel.id)
 		? defaultModel.id
 		: current;
+}
+
+/**
+ * Store the usable default in place of the one that was read, and only in place of that one: a
+ * choice made since the read stands.
+ */
+export async function repairDefaultModel(
+	locals: App.Locals,
+	read: string | undefined,
+	usable: string
+): Promise<void> {
+	await updateSettings(authCondition(locals), { $set: { activeModel: usable } }, undefined, {
+		activeModel: read === undefined ? { $exists: false } : read,
+	});
 }

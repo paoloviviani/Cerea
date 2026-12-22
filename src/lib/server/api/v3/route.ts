@@ -3,7 +3,8 @@
  * section 2), in the pattern of `codeRoute` (ADR 0165).
  *
  * In order: the caller (access, then a recent sign-in where the entry asks for one), the content
- * type, then the path, query and body against the entry's schemas. The handler returns a value,
+ * type, the path and query against the entry's schemas, the route's own `before` checks, and only
+ * then the body, read up to the entry's limit. The handler returns a value,
  * which is sent as plain JSON with only the fields of the entry's response schema, or, for a
  * stream or an `ownResponse` entry, its own `Response`. Every failure is a problem document.
  */
@@ -63,7 +64,33 @@ function checkCaller(entry: Endpoint, locals: App.Locals): void {
 	}
 }
 
-async function readInput(entry: Endpoint, event: RequestEvent) {
+/**
+ * The request with its body read, refused as soon as it passes `max` bytes: a `Content-Length`
+ * can be missing, so the bytes are counted.
+ */
+async function bounded(request: Request, max: number): Promise<Request | Response> {
+	const chunks: Uint8Array[] = [];
+	let length = 0;
+	const reader = request.body?.getReader();
+	while (reader) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		length += value.byteLength;
+		if (length > max) {
+			await reader.cancel();
+			throw new ApiProblem("body_too_large", "The request is too large.");
+		}
+		chunks.push(value);
+	}
+	return new Response(new Blob(chunks as BlobPart[]), {
+		headers: { "content-type": request.headers.get("content-type") ?? "" },
+	});
+}
+
+/** A route's own refusals that need no body: a feature that is off, a missing token, a limit. */
+export type Before = (event: RequestEvent) => void | Promise<void>;
+
+async function readInput(entry: Endpoint, event: RequestEvent, before?: Before) {
 	const { request, url } = event;
 	let bodyInput: unknown;
 	if (entry.body) {
@@ -90,13 +117,17 @@ async function readInput(entry: Endpoint, event: RequestEvent) {
 	);
 	if (query && !query.success) throw invalid("query", query.error);
 
+	await before?.(event);
+
 	if (entry.body) {
 		try {
+			const source = entry.maxBodyBytes ? await bounded(request, entry.maxBodyBytes) : request;
 			bodyInput =
 				entry.bodyType === "multipart"
-					? Object.fromEntries(await request.formData())
-					: await request.json();
+					? Object.fromEntries(await source.formData())
+					: await source.json();
 		} catch (thrown) {
+			if (thrown instanceof ApiProblem) throw thrown;
 			// SvelteKit's own size limit surfaces here, with its status.
 			if (typeof (thrown as { status?: unknown }).status === "number") {
 				throw new ApiProblem("body_too_large", "The request is too large.");
@@ -138,12 +169,13 @@ export function apiRouteEntry(handler: unknown): Endpoint | undefined {
 
 export function apiRoute<E extends Endpoint>(
 	entry: E,
-	handler: (ctx: ApiContext<E>) => Result<E> | Promise<Result<E>>
+	handler: (ctx: ApiContext<E>) => Result<E> | Promise<Result<E>>,
+	{ before }: { before?: Before } = {}
 ): RequestHandler {
 	const route: RequestHandler = async (event) => {
 		try {
 			checkCaller(entry, event.locals);
-			const input = await readInput(entry, event);
+			const input = await readInput(entry, event, before);
 			const headers = new Headers();
 			const result: unknown = await handler({
 				event,

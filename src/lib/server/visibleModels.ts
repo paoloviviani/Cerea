@@ -29,14 +29,15 @@ import { findSettings } from "#lib/server/settingsStore.ts";
  * What this token's `/v1/models` says (the parsed body), or null if we could
  * not find out.
  *
- * Null and empty are different answers and the caller below treats them
- * differently: empty means the gateway said this person has no models, null
- * means we failed to ask.
+ * Null, "refused" and empty are different answers: empty means the gateway said
+ * this person has no models, "refused" (a 403) that the account billed is not
+ * one they may use, so nothing is granted under it, and null means we failed
+ * to ask.
  */
 async function callerList(
 	bearer: string,
 	billingOrganization: string | undefined
-): Promise<{ data?: { id?: unknown }[] } | null> {
+): Promise<{ data?: { id?: unknown }[] } | "refused" | null> {
 	const base = appConfig.OPENAI_BASE_URL?.replace(/\/$/, "");
 	if (!base) return null;
 	try {
@@ -59,9 +60,9 @@ async function callerList(
 		if (!response.ok) {
 			logger.warn(
 				{ status: response.status, ...pystinoRequestIdOf(response) },
-				"[models] Per-caller catalogue fetch refused; showing the unfiltered list"
+				"[models] Per-caller catalogue fetch refused"
 			);
-			return null;
+			return response.status === 403 ? "refused" : null;
 		}
 		return (await response.json()) as { data?: { id?: unknown }[] };
 	} catch (error) {
@@ -98,7 +99,8 @@ export async function callerByokModels(
 	const bearer = locals.token;
 	if (!bearer) return [];
 	const json = await callerList(bearer, await billingOrganizationOf(locals));
-	return json ? buildByokModels(json) : null;
+	// A refusal is "could not tell" here: a stored own-model choice is kept, and never selectable.
+	return json && json !== "refused" ? buildByokModels(json) : null;
 }
 
 /**
@@ -137,7 +139,9 @@ export async function isSelectableCatalogueId(
 }
 
 export async function visibleModels(
-	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">
+	locals: Pick<App.Locals, "isAdmin" | "sessionId" | "token" | "user">,
+	/** To ask under another billing account than the stored one; null is no account. */
+	{ billingOrganization }: { billingOrganization?: string | null } = {}
 ): Promise<ProcessedModel[]> {
 	const catalogue = (await ensureModelsFresh()).filter(
 		(model) => !isUnlistedForUsers(model, defaultModel?.id)
@@ -154,7 +158,13 @@ export async function visibleModels(
 	// but a models listing has no such setter. Reading it here (once) means
 	// every caller of `visibleModels` gets the same answer without each one
 	// loading settings itself.
-	const json = await callerList(bearer, await billingOrganizationOf(locals));
+	const json = await callerList(
+		bearer,
+		billingOrganization === undefined
+			? await billingOrganizationOf(locals)
+			: (billingOrganization ?? undefined)
+	);
+	if (json === "refused") return [];
 	// **Falling back to the unfiltered list is deliberate.** If the gateway
 	// could not be asked, showing everything is a slightly generous answer
 	// that the gateway itself still refuses at send time; showing nothing

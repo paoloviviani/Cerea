@@ -5,7 +5,7 @@ import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
-import { usableDefaultModel } from "#lib/server/defaultModel.ts";
+import { repairDefaultModel, usableDefaultModel } from "#lib/server/defaultModel.ts";
 import { GLOBAL_SYSTEM_PROMPT_MAX } from "#lib/types/CustomModel.ts";
 import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts";
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
@@ -66,8 +66,8 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 	const activeModel = settings && (await usableDefaultModel(locals, settings.activeModel));
 	if (settings && activeModel && activeModel !== settings.activeModel) {
+		await repairDefaultModel(locals, settings.activeModel, activeModel);
 		settings.activeModel = activeModel;
-		await updateSettings(authCondition(locals), { $set: { activeModel } });
 	}
 
 	const streamingMode = resolveStreamingMode(settings ?? {});

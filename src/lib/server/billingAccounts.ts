@@ -28,6 +28,37 @@ interface GatewayGroup {
 	is_default: boolean;
 }
 
+/**
+ * The groups this user's token may bill, as the gateway reports them now. Null where the gateway
+ * has no billing to choose (one that predates ADR 0061). A failure to ask is a 502.
+ */
+export async function billableGroups(token: string): Promise<GatewayGroup[] | null> {
+	const base = appConfig.OPENAI_BASE_URL?.replace(/\/$/, "");
+	if (!base) error(404, "Not available");
+	let response: Response;
+	let body: { data?: GatewayGroup[] };
+	try {
+		response = await gatewayFetch(`${base}/billing/groups`, {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+		// A 404 means the gateway predates ADR 0061, which is not worth a 502: the dropdown
+		// simply has nothing to offer and every request bills the default.
+		if (response.status === 404) return null;
+		body = response.ok ? ((await response.json()) as { data?: GatewayGroup[] }) : {};
+	} catch (err) {
+		logger.error(err, "Error fetching billable groups:");
+		error(502, "Failed to fetch billing information");
+	}
+	if (!response.ok) {
+		logger.error(
+			pystinoRequestIdOf(response),
+			`Failed to fetch billable groups: ${response.status}`
+		);
+		error(502, "Failed to fetch billing information");
+	}
+	return body.data ?? [];
+}
+
 export async function billingAccountsFor(locals: App.Locals) {
 	if (!locals.user) {
 		error(401, "Login required");
@@ -39,33 +70,12 @@ export async function billingAccountsFor(locals: App.Locals) {
 		error(404, "Not available");
 	}
 
+	const groups = await billableGroups(locals.token);
+	if (!groups) {
+		return { userCanPay: false, organizations: [], currentBillingOrg: undefined };
+	}
+
 	try {
-		const base = appConfig.OPENAI_BASE_URL.replace(/\/$/, "");
-		const response = await gatewayFetch(`${base}/billing/groups`, {
-			headers: { Authorization: `Bearer ${locals.token}` },
-		});
-
-		if (!response.ok) {
-			// A 404 means the gateway predates ADR 0061, which is not worth a
-			// 502: the dropdown simply has nothing to offer and every request
-			// bills the default.
-			if (response.status === 404) {
-				return {
-					userCanPay: false,
-					organizations: [],
-					currentBillingOrg: undefined,
-				};
-			}
-			logger.error(
-				pystinoRequestIdOf(response),
-				`Failed to fetch billable groups: ${response.status}`
-			);
-			error(502, "Failed to fetch billing information");
-		}
-
-		const body = (await response.json()) as { data?: GatewayGroup[] };
-		const groups = body.data ?? [];
-
 		// `preferred_username` is the group name — what gets stored and sent back
 		// as `x-bill-to`, and what the dropdown shows. `name` carries the
 		// description, which the dropdown renders as a tooltip: overloading
@@ -86,10 +96,13 @@ export async function billingAccountsFor(locals: App.Locals) {
 		// have left, and a 403 from a chat box explains nothing.
 		if (stored && !isStoredValid) {
 			logger.info(`Clearing invalid billingOrganization '${stored}' for user ${locals.user._id}`);
-			await updateSettings(authCondition(locals), {
-				$unset: { billingOrganization: "" },
-				$set: { updatedAt: new Date() },
-			});
+			// Only the value found stale: one chosen since the read stays.
+			await updateSettings(
+				authCondition(locals),
+				{ $unset: { billingOrganization: "" }, $set: { updatedAt: new Date() } },
+				undefined,
+				{ billingOrganization: stored }
+			);
 		}
 
 		// With no valid stored choice, prefer the gateway's own default and

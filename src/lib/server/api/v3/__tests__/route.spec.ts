@@ -235,3 +235,65 @@ describe("apiRoute", () => {
 		expect(forgotten).toBeTypeOf("function");
 	});
 });
+
+describe("apiRoute's body limit", () => {
+	const limited = defineEndpoint({ ...entry, name: "limited", maxBodyBytes: 1000 });
+
+	/** A body with no Content-Length, and how much of it was read. */
+	function endless() {
+		const read = { chunks: 0, cancelled: false };
+		const stream = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					if (read.chunks++ > 100) return controller.close();
+					controller.enqueue(new Uint8Array(400).fill(32));
+				},
+				cancel() {
+					read.cancelled = true;
+				},
+			},
+			{ highWaterMark: 0 }
+		);
+		return { read, stream };
+	}
+
+	async function send(handler: RequestHandler, stream: ReadableStream, locals: object) {
+		const url = new URL("http://localhost/api/v3/things/abc");
+		const request = new Request(url, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: stream,
+			duplex: "half",
+		} as RequestInit);
+		const event = { request, url, params: { id: "abc" }, locals } as unknown as RequestEvent;
+		return runWithRequestContext(async () => handler(event), { requestId: "req-1" });
+	}
+
+	const signedIn = { sessionId: "s", user, authTime: new Date() };
+
+	it("stops reading once a body without Content-Length passes the limit", async () => {
+		const { read, stream } = endless();
+		const handler = vi.fn();
+		const res = await send(apiRoute(limited, handler), stream, signedIn);
+		expect(res.status).toBe(413);
+		expect(read.cancelled).toBe(true);
+		expect(read.chunks).toBeLessThan(5);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it("reads nothing when the caller or the route's own check refuses", async () => {
+		const refusing = apiRoute(limited, vi.fn(), {
+			before: () => {
+				throw new ApiProblem("forbidden");
+			},
+		});
+		for (const [locals, status] of [
+			[{}, 401],
+			[signedIn, 403],
+		] as const) {
+			const { read, stream } = endless();
+			expect((await send(refusing, stream, locals)).status).toBe(status);
+			expect(read.chunks).toBe(0);
+		}
+	});
+});

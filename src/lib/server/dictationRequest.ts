@@ -12,6 +12,8 @@ import { error } from "@sveltejs/kit";
 import { config } from "#lib/server/config.ts";
 import { getApiToken } from "#lib/server/apiToken.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
+import { authCondition } from "#lib/server/auth.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 import { logger } from "#lib/server/logger.ts";
 
 const MAX_AUDIO_SIZE = TRANSCRIPTION_MAX_BYTES; // the gateway's own cap
@@ -67,12 +69,22 @@ export async function dictate(upload: DictationUpload, locals: App.Locals): Prom
 	if (!legacyTranscriptionConfigured()) {
 		const audioBuffer = await upload.bytes();
 		if (audioBuffer.byteLength > MAX_AUDIO_SIZE) throw error(413, TOO_LONG);
+		// Who pays, as for a chat turn: the account chosen in the settings (ADR 0061).
+		const account =
+			locals.billingOrganization ??
+			(locals.user || locals.sessionId
+				? (
+						await findSettings(authCondition(locals), {
+							projection: { billingOrganization: 1 },
+						})
+					)?.billingOrganization
+				: undefined);
 		const heard = await transcribeAudio({
 			bytes: audioBuffer,
 			mime: audio.mime,
 			filename: `dictation.${audio.extension}`,
 			token,
-			billHeaders: billToHeader(locals?.billingOrganization),
+			billHeaders: billToHeader(account),
 		});
 		if (!heard.ok) throw error(heard.status === 401 ? 401 : heard.status, heard.reason);
 		return heard.text;

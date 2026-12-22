@@ -36,7 +36,7 @@ interface EndpointBase {
 	body?: z.ZodType;
 	/** `multipart`: the body is `multipart/form-data`, its fields the body schema's; JSON otherwise. */
 	bodyType?: "multipart";
-	/** A request that declares more than this is refused before its body is read. */
+	/** A body longer than this is refused, as soon as it declares or reaches that. */
 	maxBodyBytes?: number;
 	response: z.ZodType;
 	/** Success status; 200 when absent. With 204, `response` is `z.undefined()`. */

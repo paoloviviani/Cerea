@@ -6,11 +6,7 @@ import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 
 const model = z
 	.object({
-		id: z
-			.string()
-			.describe(
-				"May contain slashes. In a path, percent-encode it as one segment (`/` is `%2F`), as generated clients do."
-			),
+		id: z.string().describe("May contain slashes: it goes in a query or a body, never a path."),
 		name: z.string(),
 		description: z.string().nullable(),
 		abilities: z
@@ -27,7 +23,7 @@ const model = z
 		isDefault: z
 			.boolean()
 			.describe(
-				"The user's default for a new chat. None is when the default is a custom model (see the settings)."
+				"The user's default for a new chat. None is when the default is a custom model, or the user has none they may use (see the settings)."
 			),
 		unlisted: z.boolean().describe("Not offered in pickers. Listed models are always false."),
 	})
@@ -41,20 +37,15 @@ export const listModelsEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary: "The models this user may choose, in the picker's order. Custom models are apart.",
-	query: z.object(pageQuery(100, 200)),
+	query: z.object({
+		id: z
+			.string()
+			.min(1)
+			.max(300)
+			.optional()
+			.describe("Only this model: an empty list when the user may not choose it."),
+		...pageQuery(100, 200),
+	}),
 	errors: ["invalid_cursor"],
 	response: pageOf(model),
-});
-
-export const getModelEndpoint = defineEndpoint({
-	name: "getModel",
-	method: "GET",
-	path: "/api/v3/models/{id}",
-	area: "models",
-	access: "user",
-	recentSignIn: false,
-	summary: "One model this user may choose.",
-	params: z.object({ id: z.string().min(1).max(300) }),
-	errors: ["not_found"],
-	response: model,
 });

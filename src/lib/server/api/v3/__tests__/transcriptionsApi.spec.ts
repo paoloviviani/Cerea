@@ -33,6 +33,7 @@ await database.ready;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
 const route = await import("../../../../../routes/api/v3/transcriptions/+server.ts");
+const web = await import("../../../../../routes/api/transcribe/+server.ts");
 
 const PATH = "/api/v3/transcriptions";
 const form = (name = "note.webm", type = "audio/webm;codecs=opus", bytes = 3) => {
@@ -70,8 +71,9 @@ describe("POST /api/v3/transcriptions", () => {
 					filename: "dictation.webm",
 				});
 			} else {
-				// A web session of this test has no gateway token, as `/api/transcribe` requires.
-				expect(res.status).toBe(401);
+				// A web session of this test has no gateway token. Its sign-in is fine.
+				expect(res.status).toBe(503);
+				expect(res.headers.has("www-authenticate")).toBe(false);
 				expect(state.heard).not.toHaveBeenCalled();
 			}
 		}
@@ -85,6 +87,65 @@ describe("POST /api/v3/transcriptions", () => {
 		});
 		expect(res.status).toBe(200);
 		expect(state.heard.mock.calls[0][0]).toMatchObject({ mime: "audio/mp4" });
+	});
+
+	it("reads the type from the name when the part has no Content-Type at all", async () => {
+		const who = await testCaller();
+		const boundary = "raw-boundary";
+		const res = await who.app(route.POST, PATH, {
+			method: "POST",
+			body: new Blob([
+				`--${boundary}\r\n`,
+				'Content-Disposition: form-data; name="file"; filename="memo.m4a"\r\n\r\n',
+				"abc",
+				`\r\n--${boundary}--\r\n`,
+			]),
+			headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+		});
+		expect(await res.json()).toEqual({ text: "hello" });
+		expect(state.heard.mock.calls[0][0]).toMatchObject({ mime: "audio/mp4" });
+	});
+
+	it("bills the account chosen in the settings, on the web's route too", async () => {
+		const who = await testCaller();
+		await database.collections.settings.insertOne({
+			userId: who.user._id,
+			billingOrganization: "lab",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await who.app(route.POST, PATH, { method: "POST", body: form() });
+		const cookie = await who.web(web.POST as never, "/api/transcribe", {
+			method: "POST",
+			body: new Blob(["abc"]),
+			headers: { "content-type": "audio/webm" },
+			locals: { token: "gw-web" },
+		});
+		expect(cookie.status).toBe(200);
+		expect(state.heard.mock.calls.map((call) => call[0].billHeaders)).toEqual([
+			{ "x-bill-to": "lab" },
+			{ "x-bill-to": "lab" },
+		]);
+		await database.collections.settings.deleteMany({});
+	});
+
+	it("answers an upstream 401 without asking the caller to sign in again", async () => {
+		const who = await testCaller();
+		state.heard.mockResolvedValue({ ok: false, kind: "refused", status: 401, reason: "No." });
+		const res = await who.app(route.POST, PATH, { method: "POST", body: form() });
+		expect([res.status, (await res.json()).code]).toEqual([502, "upstream_error"]);
+		expect(res.headers.has("www-authenticate")).toBe(false);
+	});
+
+	it("limits how many recordings a user sends, before reading them", async () => {
+		const who = await testCaller();
+		const other = await testCaller();
+		const send = async (caller: typeof who) =>
+			(await caller.app(route.POST, PATH, { method: "POST", body: form() })).status;
+		for (let i = 0; i < 20; i++) expect(await send(who)).toBe(200);
+		expect(await send(who)).toBe(429);
+		expect(await send(other)).toBe(200);
+		expect(state.heard).toHaveBeenCalledTimes(21);
 	});
 
 	it("refuses what /api/transcribe refuses", async () => {

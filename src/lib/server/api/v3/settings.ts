@@ -5,6 +5,7 @@
 import type { Document, WithId } from "mongodb";
 import {
 	SETTINGS_MAX_MODEL_ENTRIES,
+	SETTINGS_MAX_STORED_LENGTH,
 	type SettingsPatch,
 	type SettingsView,
 } from "#lib/api/v3/settings.ts";
@@ -12,10 +13,10 @@ import { selectableLocales, parseLocale } from "#lib/i18n/resolve.ts";
 import { visibleAdminInstructions } from "#lib/server/adminInstructions.ts";
 import { guardAnonymousSettingsRow } from "#lib/server/anonymousSettings.ts";
 import { authCondition } from "#lib/server/auth.ts";
+import { billableGroups } from "#lib/server/billingAccounts.ts";
 import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
-import { findCustomModel, ownerFilter } from "#lib/server/customModels.ts";
 import { collections } from "#lib/server/database.ts";
-import { usableDefaultModel } from "#lib/server/defaultModel.ts";
+import { repairDefaultModel, usableDefaultModel } from "#lib/server/defaultModel.ts";
 import { documentReaderUpdate } from "#lib/server/files/readerChoice.ts";
 import { isDuplicateKey } from "#lib/server/identity/ownedRow.ts";
 import { pseudoLocaleEnabled } from "#lib/server/localeSettings.ts";
@@ -23,10 +24,11 @@ import { defaultModel } from "#lib/server/models.ts";
 import { findSettings, updateSettings } from "#lib/server/settingsStore.ts";
 import { visibleModels } from "#lib/server/visibleModels.ts";
 import type { Settings } from "#lib/types/Settings.ts";
-import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import { parseLocationMode, sanitizePlace } from "#lib/utils/location.ts";
 import { resolvePushEventPrefs } from "#lib/utils/pushEvents.ts";
+import { grantedDefault, isSelectable } from "./grantedModel.ts";
 import { ApiProblem } from "./problem.ts";
+import { isPlainObject, recordOf, storedSettings } from "./storedSettings.ts";
 
 /** The API's name of each per-model record, and the stored field. */
 const RECORDS = {
@@ -44,45 +46,65 @@ const invalid = (field: string, detail: string) =>
 	new ApiProblem("invalid_request", detail, { fields: [`body.${field}`] });
 
 export async function apiSettings(locals: App.Locals): Promise<SettingsView> {
-	const stored = await findSettings(authCondition(locals));
-	let activeModel = stored?.activeModel;
-	if (stored) {
+	const row = await findSettings(authCondition(locals));
+	const stored = storedSettings(row);
+	let activeModel = stored.activeModel;
+	if (row) {
 		activeModel = await usableDefaultModel(locals, activeModel);
-		if (activeModel && activeModel !== stored.activeModel) {
-			await updateSettings(authCondition(locals), { $set: { activeModel } });
+		if (activeModel && activeModel !== row.activeModel) {
+			await repairDefaultModel(locals, row.activeModel, activeModel);
 		}
 	}
 
 	return {
-		defaultModelId: activeModel || defaultModel?.id || null,
-		reasoningEfforts: stored?.reasoningEffortOverrides ?? {},
-		imageOverrides: stored?.multimodalOverrides ?? {},
-		toolOverrides: stored?.toolsOverrides ?? {},
-		reasoningOverrides: stored?.reasoningOverrides ?? {},
-		artifactOverrides: stored?.artifactsOverrides ?? {},
-		instructions: stored?.globalSystemPrompt || null,
+		defaultModelId: await grantedDefault(
+			locals,
+			activeModel || defaultModel?.id,
+			await visibleModels(locals)
+		),
+		reasoningEfforts: stored.reasoningEffortOverrides,
+		imageOverrides: stored.multimodalOverrides,
+		toolOverrides: stored.toolsOverrides,
+		reasoningOverrides: stored.reasoningOverrides,
+		artifactOverrides: stored.artifactsOverrides,
+		instructions: stored.globalSystemPrompt || null,
 		adminInstructions: visibleAdminInstructions().adminInstructions ?? null,
-		language: parseLocale(stored?.locale, pseudoLocaleEnabled()) ?? null,
+		language: parseLocale(stored.locale, pseudoLocaleEnabled()) ?? null,
 		languages: selectableLocales(pseudoLocaleEnabled()),
-		webSearchEnabled: stored?.webSearchEnabled !== false,
-		toolApprovalPolicy: stored?.toolApprovalPolicy ?? "manual",
-		memoryEnabled: stored?.memoryEnabled === true,
-		relayedCoordinationEnabled: stored?.relayedCoordinationEnabled !== false,
-		showRedactionValues: stored?.showRedactionValues === true,
-		locationMode: parseLocationMode(stored?.locationMode),
-		locationPlace: stored?.locationPlace || null,
-		...(locals.user ? { notifications: resolvePushEventPrefs(stored?.pushEvents) } : {}),
-		billingAccountId: stored?.billingOrganization || null,
-		documentReaderId: stored?.documentReader || null,
+		webSearchEnabled: stored.webSearchEnabled,
+		toolApprovalPolicy: stored.toolApprovalPolicy ?? "manual",
+		memoryEnabled: stored.memoryEnabled,
+		relayedCoordinationEnabled: stored.relayedCoordinationEnabled,
+		showRedactionValues: stored.showRedactionValues,
+		locationMode: parseLocationMode(stored.locationMode),
+		locationPlace: stored.locationPlace || null,
+		...(locals.user ? { notifications: resolvePushEventPrefs(stored.pushEvents) } : {}),
+		billingAccountId: stored.billingOrganization || null,
+		documentReaderId: stored.documentReader || null,
 	};
 }
 
-/** A model the user may make their default: one of the list's, or a custom model of their own. */
-async function assertSelectable(locals: App.Locals, id: string): Promise<void> {
-	const ok = isCustomModelId(id)
-		? Boolean(await findCustomModel(ownerFilter(locals), id))
-		: (await visibleModels(locals)).some((model) => model.id === id);
-	if (!ok) throw invalid("defaultModelId", "That model is not available to you.");
+/** An account the user may bill: the gateway refuses any other, and grants no model under it. */
+async function assertBillable(locals: App.Locals, account: string): Promise<void> {
+	const groups = locals.token ? await billableGroups(locals.token) : null;
+	if (!groups?.some((group) => group.name === account)) {
+		throw invalid("billingAccountId", "That account is not available to you.");
+	}
+}
+
+/** A default model, judged under the billing account the same change chooses, if it does. */
+async function assertSelectable(
+	locals: App.Locals,
+	id: string,
+	billingAccountId: string | null | undefined
+): Promise<void> {
+	const visible = await visibleModels(
+		locals,
+		billingAccountId === undefined ? {} : { billingOrganization: billingAccountId || null }
+	);
+	if (!(await isSelectable(locals, id, visible))) {
+		throw invalid("defaultModelId", "That model is not available to you.");
+	}
 }
 
 /** Everything a patch sets and removes, except the per-model records, which depend on the row. */
@@ -96,8 +118,9 @@ async function fieldChanges(locals: App.Locals, patch: SettingsPatch) {
 		else $unset[field] = "";
 	};
 
+	if (patch.billingAccountId) await assertBillable(locals, patch.billingAccountId);
 	if (patch.defaultModelId !== undefined) {
-		await assertSelectable(locals, patch.defaultModelId);
+		await assertSelectable(locals, patch.defaultModelId, patch.billingAccountId);
 		$set.activeModel = patch.defaultModelId;
 	}
 	text("globalSystemPrompt", patch.instructions);
@@ -164,6 +187,24 @@ async function settingsRow(locals: App.Locals, getClientAddress: () => string) {
 	return made;
 }
 
+/** What counts towards the size of a row: everything a user's choices put there. */
+function storedLength(row: Document): number {
+	const own = ["_id", "userId", "sessionId", "createdAt", "updatedAt"];
+	return JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => !own.includes(k))))
+		.length;
+}
+
+/** `row` as the write will leave it, for the fields this module sets. */
+function changed(row: Document, $set: Document, $unset: Record<string, "">): Document {
+	const next: Document = { ...row };
+	for (const [field, value] of Object.entries($set)) {
+		const [top, key] = field.split(".");
+		next[top] = key ? { ...next[top], [key]: value } : value;
+	}
+	for (const field of Object.keys($unset)) delete next[field];
+	return next;
+}
+
 /**
  * One write for the whole patch. A per-model record is merged here and written only if it is
  * still what it was merged into, so a change from another device is never overwritten. (Model ids
@@ -178,12 +219,12 @@ async function write(
 	for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
 		const row = (await settingsRow(locals, getClientAddress)) as WithId<Settings>;
 		const unchanged: Document = {};
-		const records: Document = {};
+		const set: Document = { ...$set };
 		for (const [name, field] of Object.entries(RECORDS)) {
 			const changes = patch[name as keyof typeof RECORDS];
 			if (!changes || Object.keys(changes).length === 0) continue;
-			const before = row[field];
-			const merged: Record<string, unknown> = { ...before };
+			const before: unknown = row[field];
+			const merged: Record<string, unknown> = { ...recordOf(field, before) };
 			for (const [id, value] of Object.entries(changes)) {
 				if (value === null) delete merged[id];
 				else merged[id] = value;
@@ -192,12 +233,29 @@ async function write(
 				throw invalid(name, `At most ${SETTINGS_MAX_MODEL_ENTRIES} models.`);
 			}
 			unchanged[field] = before === undefined ? { $exists: false } : { $eq: before };
-			records[field] = merged;
+			set[field] = merged;
+		}
+		// The database cannot set one event inside a value that is not an object: replace it.
+		const events = Object.keys(set).filter((field) => field.startsWith("pushEvents."));
+		const before: unknown = row.pushEvents;
+		if (events.length && before !== undefined && !isPlainObject(before)) {
+			set.pushEvents = Object.fromEntries(events.map((f) => [f.split(".")[1], set[f]]));
+			for (const field of events) delete set[field];
+			unchanged.pushEvents = { $eq: before };
+		}
+		// The web interface saves the whole row at once and refuses one over its limit, so a
+		// row may not grow past a size safely below that. An already larger one may shrink.
+		const length = storedLength(changed(row, set, $unset));
+		if (length > SETTINGS_MAX_STORED_LENGTH && length > storedLength(row)) {
+			throw new ApiProblem(
+				"settings_too_large",
+				"The settings would be too large to save. Shorten the instructions or remove per-model choices."
+			);
 		}
 		const { matchedCount } = await collections.settings.updateOne(
 			{ _id: row._id, ...unchanged },
 			{
-				$set: { ...$set, ...records, updatedAt: new Date() },
+				$set: { ...set, updatedAt: new Date() },
 				...(Object.keys($unset).length ? { $unset } : {}),
 			}
 		);

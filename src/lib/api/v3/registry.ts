@@ -13,7 +13,7 @@ import {
 	listCustomModelsEndpoint,
 	updateCustomModelEndpoint,
 } from "./customModels.ts";
-import { getModelEndpoint, listModelsEndpoint } from "./models.ts";
+import { listModelsEndpoint } from "./models.ts";
 import { getSettingsEndpoint, updateSettingsEndpoint } from "./settings.ts";
 import { createTranscriptionEndpoint } from "./transcriptions.ts";
 
@@ -25,7 +25,6 @@ export const ENDPOINTS: readonly Endpoint[] = [
 	revokeEndpoint,
 	// Models, settings and dictation.
 	listModelsEndpoint,
-	getModelEndpoint,
 	listCustomModelsEndpoint,
 	createCustomModelEndpoint,
 	getCustomModelEndpoint,

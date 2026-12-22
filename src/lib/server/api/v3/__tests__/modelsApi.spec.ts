@@ -1,7 +1,7 @@
 /** Models and custom models of `/api/v3`, through the real request hook with an app's token. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCustomModelEndpoint, listCustomModelsEndpoint } from "#lib/api/v3/customModels.ts";
-import { getModelEndpoint, listModelsEndpoint } from "#lib/api/v3/models.ts";
+import { listModelsEndpoint } from "#lib/api/v3/models.ts";
 
 vi.mock("#lib/server/auth.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/auth.ts")>()),
@@ -21,15 +21,23 @@ vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
 }));
 
 /** What each gateway token's `/models` lists. */
-const gateway = vi.hoisted(() => ({ lists: new Map<string, object[]>() }));
+const gateway = vi.hoisted(() => ({
+	lists: new Map<string, object[]>(),
+	/** Billing accounts the gateway answers 403 for. */
+	refused: new Set<string>(),
+}));
 vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
 	const real = await original<typeof import("#lib/server/gatewayFetch.ts")>();
 	return {
 		...real,
 		// The catalogue is read without a user's token, and keeps the fixture's answer.
 		gatewayFetch: async (...args: Parameters<typeof real.gatewayFetch>) => {
+			if (String(args[0]).endsWith("/billing/groups")) return Response.json({ data: [] });
 			const headers = args[1]?.headers as Record<string, string> | undefined;
 			const list = gateway.lists.get(headers?.["Authorization"]?.replace("Bearer ", "") ?? "");
+			if (list && gateway.refused.has(headers?.["x-bill-to"] ?? "")) {
+				return new Response(null, { status: 403 });
+			}
 			return list ? Response.json({ data: list }) : real.gatewayFetch(...args);
 		},
 	};
@@ -41,7 +49,6 @@ const { collections } = database;
 const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
 const { testCaller } = await import("./appCaller.ts");
 const list = await import("../../../../../routes/api/v3/models/+server.ts");
-const one = await import("../../../../../routes/api/v3/models/[id]/+server.ts");
 const customs = await import("../../../../../routes/api/v3/custom-models/+server.ts");
 const custom = await import("../../../../../routes/api/v3/custom-models/[id]/+server.ts");
 
@@ -54,6 +61,7 @@ afterEach(async () => {
 	await collections.settings.deleteMany({});
 	await collections.customModels.deleteMany({});
 	gateway.lists.clear();
+	gateway.refused.clear();
 });
 
 async function caller(own: object[] = []) {
@@ -64,7 +72,7 @@ async function caller(own: object[] = []) {
 type Caller = Awaited<ReturnType<typeof caller>>;
 
 const getModel = (who: Caller, id: string) =>
-	who.app(one.GET, `/api/v3/models/${encodeURIComponent(id)}`, { params: { id } });
+	who.app(list.GET, `/api/v3/models?id=${encodeURIComponent(id)}`);
 const withId = (
 	who: Caller["app"],
 	method: "GET" | "PATCH" | "DELETE",
@@ -118,24 +126,24 @@ describe("GET /api/v3/models", () => {
 		expect((await page("?cursor=nonsense")).code).toBe("invalid_cursor");
 	});
 
-	it("gives one model by an id with a slash, and keeps another user's own model hidden", async () => {
+	it("gives one model by a query, and keeps another user's own model hidden", async () => {
 		const mine = await caller([{ id: "my/private", byok: true }]);
 		const other = await caller();
-		const res = await getModel(mine, "my/private");
-		expect(res.status).toBe(200);
-		expect(getModelEndpoint.response.parse(await res.json()).id).toBe("my/private");
-		expect((await getModel(mine, BASE)).status).toBe(200);
-		expect((await getModel(other, "my/private")).status).toBe(404);
-		expect((await getModel(other, "no/such-model")).status).toBe(404);
+		const found = async (who: Caller, id: string) => {
+			const res = await getModel(who, id);
+			expect(res.status).toBe(200);
+			return listModelsEndpoint.response.parse(await res.json()).items.map((m) => m.id);
+		};
+		expect(await found(mine, "my/private")).toEqual(["my/private"]);
+		expect(await found(mine, BASE)).toEqual([BASE]);
+		expect(await found(other, "my/private")).toEqual([]);
+		expect(await found(other, "no/such-model")).toEqual([]);
 	});
 
 	it("refuses a signed-out request", async () => {
 		const who = await caller();
 		expect((await who.signedOut(list.GET, "/api/v3/models")).status).toBe(401);
-		const res = await who.signedOut(one.GET, `/api/v3/models/${encodeURIComponent(BASE)}`, {
-			params: { id: BASE },
-		});
-		expect(res.status).toBe(401);
+		expect((await who.signedOut(list.GET, `/api/v3/models?id=${BASE}`)).status).toBe(401);
 	});
 });
 
@@ -174,6 +182,20 @@ describe("/api/v3/custom-models", () => {
 		const base = await create(who, { ...valid, name: "x", baseModelId: "my/other" });
 		expect(base.status).toBe(400);
 		expect((await create(who, { name: "y" })).status).toBe(400);
+	});
+
+	it("lists no model, and takes no base, under an account the gateway refuses", async () => {
+		const who = await caller();
+		await collections.settings.insertOne({
+			userId: who.user._id,
+			billingOrganization: "not-mine",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		gateway.refused.add("not-mine");
+		const listed = await (await who.app(list.GET, "/api/v3/models")).json();
+		expect(listed.items).toEqual([]);
+		expect((await create(who)).status).toBe(400);
 	});
 
 	it("answers 404 for another user's id and leaves it as it was", async () => {

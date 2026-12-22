@@ -23,6 +23,7 @@ export const ERROR_CODES = {
 	unavailable: { status: 503, title: "Temporarily unavailable" },
 	gateway_unavailable: { status: 503, title: "Gateway unreachable" },
 	upstream_timeout: { status: 504, title: "Upstream timed out" },
+	settings_too_large: { status: 413, title: "Settings too large" },
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

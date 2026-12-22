@@ -18,19 +18,39 @@ vi.mock("#lib/server/gatewaySession.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/gatewaySession.ts")>()),
 	gatewaySessionCheck: async () => undefined,
 }));
+const BASE = "test-org/test-model";
+const TEXT = "test-org/text-only";
+/** What the gateway says: its answer about groups, and the models each billed account grants. */
+const gateway = vi.hoisted(() => ({
+	groups: undefined as undefined | (() => Response),
+	granted: {} as Record<string, string[] | number>,
+}));
 vi.mock("#lib/server/gatewayFetch.ts", async (original) => {
 	const real = await original<typeof import("#lib/server/gatewayFetch.ts")>();
 	return {
 		...real,
-		gatewayFetch: async (...args: Parameters<typeof real.gatewayFetch>) =>
-			String(args[0]).endsWith("/billing/groups")
-				? Response.json({
+		gatewayFetch: async (...args: Parameters<typeof real.gatewayFetch>) => {
+			const headers = args[1]?.headers as Record<string, string> | undefined;
+			if (String(args[0]).endsWith("/billing/groups")) {
+				return (
+					gateway.groups?.() ??
+					Response.json({
 						data: [
 							{ id: "1", name: "lab", description: "The lab", is_default: false },
 							{ id: "2", name: "course", is_default: true },
 						],
 					})
-				: real.gatewayFetch(...args),
+				);
+			}
+			// A user's own list: the catalogue's two models unless the test says otherwise.
+			if (headers?.["Authorization"]?.startsWith("Bearer gw-")) {
+				const granted = gateway.granted[headers["x-bill-to"] ?? ""] ?? [BASE, TEXT];
+				return typeof granted === "number"
+					? new Response(null, { status: granted })
+					: Response.json({ data: granted.map((id) => ({ id })) });
+			}
+			return real.gatewayFetch(...args);
+		},
 	};
 });
 vi.mock("#lib/server/knowledge/readers.ts", () => ({
@@ -53,12 +73,15 @@ const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.
 const { testCaller } = await import("./appCaller.ts");
 const settings = await import("../../../../../routes/api/v3/settings/+server.ts");
 const billing = await import("../../../../../routes/api/v3/billing-accounts/+server.ts");
+const models = await import("../../../../../routes/api/v3/models/+server.ts");
 const readers = await import("../../../../../routes/api/v3/document-readers/+server.ts");
 
-const BASE = "test-org/test-model";
 const DOTTED = "org/model-1.5";
 
 afterEach(async () => {
+	gateway.groups = undefined;
+	gateway.granted = {};
+	vi.restoreAllMocks();
 	await cleanupTestData();
 	await collections.settings.deleteMany({});
 });
@@ -215,6 +238,126 @@ describe("PATCH /api/v3/settings", () => {
 		expect(await read(other)).toMatchObject({ instructions: null, defaultModelId: BASE });
 		await collections.customModels.deleteMany({});
 	});
+
+	it("refuses a billing account that is not the user's, and keeps the stored one", async () => {
+		const who = await testCaller();
+		const res = await patch(who.app, { billingAccountId: "someone-elses", memoryEnabled: true });
+		expect(res.status).toBe(400);
+		expect((await res.json()).fields).toEqual(["body.billingAccountId"]);
+		expect(await rowOf(who)).toBeNull();
+	});
+
+	it("checks a default model sent with a billing account under that account", async () => {
+		const who = await testCaller();
+		gateway.granted = { lab: [TEXT], course: [BASE] };
+		const refused = await patch(who.app, { billingAccountId: "lab", defaultModelId: BASE });
+		expect(refused.status).toBe(400);
+		expect(await rowOf(who)).toBeNull();
+		const res = await patch(who.app, { billingAccountId: "lab", defaultModelId: TEXT });
+		expect(res.status).toBe(200);
+		expect((await res.json()).defaultModelId).toBe(TEXT);
+	});
+
+	it("accepts no default under an account the gateway refuses, but does in an outage", async () => {
+		const who = await testCaller();
+		gateway.granted = { "": 403 };
+		expect((await patch(who.app, { defaultModelId: TEXT })).status).toBe(400);
+		expect((await read(who)).defaultModelId).toBeNull();
+		gateway.granted = { "": 500 };
+		expect((await patch(who.app, { defaultModelId: TEXT })).status).toBe(200);
+		expect((await read(who)).defaultModelId).toBe(TEXT);
+	});
+
+	it("says there is no default when the user is not granted the stored one", async () => {
+		const who = await testCaller();
+		await patch(who.app, { defaultModelId: TEXT });
+		gateway.granted = { "": [BASE] };
+		expect((await read(who)).defaultModelId).toBeNull();
+		// Kept, not overwritten: it comes back with the grant.
+		gateway.granted = {};
+		expect((await read(who)).defaultModelId).toBe(TEXT);
+	});
+
+	it("does not undo a default chosen while a read was repairing a stale one", async () => {
+		const who = await testCaller();
+		const stale = "custom:0123456789abcdef01234567";
+		await collections.settings.insertOne({
+			userId: who.user._id,
+			activeModel: stale,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const findOne = collections.customModels.findOne.bind(collections.customModels);
+		vi.spyOn(collections.customModels, "findOne").mockImplementationOnce(async (...args) => {
+			await collections.settings.updateOne(
+				{ userId: who.user._id },
+				{ $set: { activeModel: TEXT } }
+			);
+			return findOne(...(args as Parameters<typeof findOne>));
+		});
+		await read(who);
+		expect((await rowOf(who))?.activeModel).toBe(TEXT);
+	});
+
+	it("answers despite malformed stored values, and can write over them", async () => {
+		const who = await testCaller();
+		await collections.settings.insertOne({
+			userId: who.user._id,
+			activeModel: null,
+			multimodalOverrides: { a: null, b: "yes", c: true },
+			toolsOverrides: null,
+			reasoningOverrides: { [BASE]: "yes" },
+			artifactsOverrides: "nonsense",
+			reasoningEffortOverrides: { a: null, b: "high" },
+			pushEvents: null,
+			globalSystemPrompt: 7,
+			billingOrganization: {},
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		expect(await read(who)).toMatchObject({
+			defaultModelId: BASE,
+			imageOverrides: { c: true },
+			toolOverrides: {},
+			reasoningEfforts: { b: "high" },
+			instructions: null,
+			billingAccountId: null,
+			notifications: { permission: true },
+		});
+		expect((await who.app(models.GET, "/api/v3/models")).status).toBe(200);
+		const res = await patch(who.app, {
+			notifications: { chatTurn: true },
+			imageOverrides: { d: false },
+			toolOverrides: { d: true },
+		});
+		expect(res.status).toBe(200);
+		expect(await rowOf(who)).toMatchObject({
+			pushEvents: { chatTurn: true },
+			multimodalOverrides: { c: true, d: false },
+			toolsOverrides: { d: true },
+		});
+	});
+
+	it("keeps the row under what the web's save of it accepts", async () => {
+		const who = await testCaller();
+		const many = (prefix: string) =>
+			Object.fromEntries(
+				Array.from({ length: 250 }, (_, i) => [`${prefix}/${"m".repeat(90)}-${i}`, true])
+			);
+		expect((await patch(who.app, { toolOverrides: many("a") })).status).toBe(200);
+		const res = await patch(who.app, { imageOverrides: many("b"), memoryEnabled: true });
+		expect([res.status, (await res.json()).code]).toEqual([413, "settings_too_large"]);
+		expect(await rowOf(who)).not.toHaveProperty("multimodalOverrides");
+		// A row already too large may still shrink.
+		await collections.settings.updateOne(
+			{ userId: who.user._id },
+			{ $set: { multimodalOverrides: many("b") } }
+		);
+		const [first] = Object.keys(many("a"));
+		expect((await patch(who.app, { toolOverrides: { [first]: null } })).status).toBe(200);
+		const huge = await patch(who.app, { instructions: "x".repeat(300_000) });
+		expect([huge.status, (await huge.json()).code]).toEqual([413, "body_too_large"]);
+	});
 });
 
 describe("GET /api/v3/billing-accounts and /document-readers", () => {
@@ -230,6 +373,44 @@ describe("GET /api/v3/billing-accounts and /document-readers", () => {
 		expect(second.items).toEqual([
 			{ id: "course", name: "course", isDefault: true, current: true },
 		]);
+	});
+
+	it("is empty without a gateway token, and never says the sign-in is bad", async () => {
+		const who = await testCaller();
+		const res = await who.web(billing.GET, "/api/v3/billing-accounts");
+		expect(res.status).toBe(200);
+		expect((await res.json()).items).toEqual([]);
+		for (const status of [401, 500]) {
+			gateway.groups = () => new Response(null, { status });
+			const failed = await who.app(billing.GET, "/api/v3/billing-accounts");
+			expect([failed.status, (await failed.json()).code]).toEqual([502, "upstream_error"]);
+			expect(failed.headers.has("www-authenticate")).toBe(false);
+		}
+	});
+
+	it("does not clear an account chosen while a read was clearing a stale one", async () => {
+		const who = await testCaller();
+		await collections.settings.insertOne({
+			userId: who.user._id,
+			billingOrganization: "gone",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const findOne = collections.settings.findOne.bind(collections.settings);
+		let switched = false;
+		vi.spyOn(collections.settings, "findOne").mockImplementation(async (...args) => {
+			const row = await findOne(...(args as Parameters<typeof findOne>));
+			if (!switched && row?.billingOrganization === "gone") {
+				switched = true;
+				await collections.settings.updateOne(
+					{ userId: who.user._id },
+					{ $set: { billingOrganization: "lab" } }
+				);
+			}
+			return row;
+		});
+		await who.app(billing.GET, "/api/v3/billing-accounts");
+		expect((await rowOf(who))?.billingOrganization).toBe("lab");
 	});
 
 	it("lists the readers and the server's default", async () => {

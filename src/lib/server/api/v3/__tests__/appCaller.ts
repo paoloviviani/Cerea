@@ -7,9 +7,11 @@ import { createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 export interface CallOptions {
 	method?: string;
 	params?: Record<string, string>;
-	/** Sent as JSON, or as it is when it is form data. */
+	/** Sent as JSON, or as it is when it is form data or a blob. */
 	body?: unknown;
 	headers?: Record<string, string>;
+	/** What the handler sees beyond what the hook found. */
+	locals?: Partial<App.Locals>;
 }
 
 /** A user with a web cookie and an app's token, and a way to call a route as either or neither. */
@@ -19,22 +21,29 @@ export async function testCaller() {
 
 	const call =
 		(headers: Record<string, string>) =>
-		(handler: RequestHandler, path: string, { method, params, body, ...extra }: CallOptions = {}) =>
+		(
+			handler: RequestHandler,
+			path: string,
+			{ method, params, body, locals, ...extra }: CallOptions = {}
+		) =>
 			testRequest(handler, {
 				path,
 				method,
 				params,
+				locals,
 				routeId: routeIdFor(path, params) as never,
 				headers: {
 					...headers,
-					...(body === undefined || body instanceof FormData
+					...(body === undefined || body instanceof FormData || body instanceof Blob
 						? {}
 						: { "content-type": "application/json" }),
 					...extra.headers,
 				},
 				...(body === undefined
 					? {}
-					: { body: body instanceof FormData ? body : JSON.stringify(body) }),
+					: {
+							body: body instanceof FormData || body instanceof Blob ? body : JSON.stringify(body),
+						}),
 			});
 
 	return {
