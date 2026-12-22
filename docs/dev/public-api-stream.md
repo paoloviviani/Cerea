@@ -13,7 +13,9 @@ Reading a chat and following a reply (ADR 0169, section 7). Sending is not part 
 
 `GET /api/v3/conversations/{id}/messages` lists the newest first, with `cursor` and `limit`: the
 whole tree, or with `leaf` the branch ending there. A message has `parentId` and `children`, so an
-app can draw the branches. A cursor whose message was deleted is `invalid_cursor`: start again.
+app can draw the branches. Which replies are being written is read before their content, so a turn
+that ends meanwhile is listed as unfinished, with its `eventNumber`: following it gives the rest.
+A cursor whose message was deleted is `invalid_cursor`: start again.
 
 A reply has `parts` (its text, in order), `updates` (what else happened) and `status`. While it is
 `running`, `waiting` or `awaiting_input` it also has `eventNumber`: what it holds includes every
@@ -44,13 +46,19 @@ may gain values. Decode them as strings. An update of a kind you do not know has
 `afterPart`: skip it. A part of a kind you do not know has `text` (maybe empty): show it or skip it.
 Ignore fields you do not know.
 
-**Bytes and long values.** No file bytes are sent. Where a tool's output or a screenshot held them,
-the entry says `omitted: true` with their `size` and, for a file the chat keeps, `fileId` and
-`versionId`; base64 inside a text reads `[binary data left out]`. A browsing screenshot is not a
-file of the chat, so it has no id. What a tool was given or answered is cut at about 16,000
-characters and the update's payload says `truncated: true`:
-`GET /api/v3/conversations/{id}/messages/{messageId}/tool-updates` gives the reply's tool calls,
-results and code runs whole (still without bytes).
+**Bytes and long values.** No file bytes are sent in the list or on the stream. Where a tool's
+output or a screenshot held them (a long base64 value under `blob`, `base64`, or `data` beside a
+media type), the entry says `omitted: true` with their `size` and, for a file the chat keeps,
+`fileId` and `versionId`; base64 inside a text reads `[binary data left out]`. A browsing screenshot
+is not a file of the chat, so it has no id. A call's `parameters` and an approval's
+`toolApproval.args` are never emptied that way: what the user approves is only cut.
+
+Long values are cut at about 16,000 characters: a tool's parameters and results, code and its
+output, approval arguments and a background result. Of a sub-agent's or a browsing task's steps the
+newest are kept. The update's payload then says `truncated: true`, also where base64 or bytes with
+no file were left out. `GET /api/v3/conversations/{id}/messages/{messageId}/tool-updates` gives
+those updates whole, including what the stream has sent and the message does not hold yet. There
+base64 text is as it was, and only bytes that a file of the chat holds are left out, named by id.
 
 A stored value that does not fit is left out, with a log line; it never fails the page.
 

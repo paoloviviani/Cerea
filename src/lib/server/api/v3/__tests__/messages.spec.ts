@@ -11,6 +11,7 @@ import { listMessagesEndpoint } from "#lib/api/v3/messages.ts";
 import { streamEvents } from "#lib/api/v3/replyEvents.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import {
+	MessageCodeExecutionUpdateType,
 	MessageElicitationUpdateType,
 	MessageReasoningUpdateType,
 	MessageToolUpdateType,
@@ -41,6 +42,7 @@ const { saveGrant, newGrantGeneration } = await import("#lib/server/schedules/gr
 const { signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 const { endAppSignIn } = await import("#lib/server/appSignIn/store.ts");
 const { onAccessEnded, takeStreamSlot } = await import("../streams.ts");
+const { conversationFileRefs } = await import("../serialize/files.ts");
 const list = await import("../../../../../routes/api/v3/conversations/[id]/messages/+server.ts");
 const whole =
 	await import("../../../../../routes/api/v3/conversations/[id]/messages/[messageId]/tool-updates/+server.ts");
@@ -446,6 +448,53 @@ describe("GET messages", () => {
 			},
 		]);
 		expect(JSON.stringify(question)).not.toContain(data);
+	});
+});
+
+describe("a turn that ends or begins while the messages are read", () => {
+	afterEach(() => void vi.restoreAllMocks());
+
+	/** Runs `between` once, right after the chat's content was read. */
+	function afterContentRead(between: () => Promise<void>) {
+		const real = collections.conversations.findOne.bind(collections.conversations);
+		let done = false;
+		vi.spyOn(collections.conversations, "findOne").mockImplementation((async (
+			...args: Parameters<typeof real>
+		) => {
+			const found = await real(...args);
+			if (!done && found?.messages) {
+				done = true;
+				await between();
+			}
+			return found;
+		}) as typeof real);
+	}
+
+	it("lists a turn that ended as unfinished, with the number to follow it from", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("So far"));
+		afterContentRead(async () => {
+			await p.write(token(" and the rest"));
+			await p.end();
+		});
+		const [reply] = (await listed(c)).items;
+		expect(reply.status).toBe("running");
+		const seen = replay(await follow(c, `?after=${reply.eventNumber}`), client(reply));
+		expect(seen.status).toBe("done");
+		expect(seen.parts).toMatchObject([{ text: "So far and the rest" }]);
+	});
+
+	it("reads again a reply whose whole run fell in between", async () => {
+		const c = await chat();
+		afterContentRead(async () => {
+			const p = await producer(c);
+			await p.write(token("All of it"));
+			await p.end();
+		});
+		const [reply] = (await listed(c)).items;
+		expect(reply.status).toBe("done");
+		expect(reply.parts).toMatchObject([{ text: "All of it" }]);
 	});
 });
 
@@ -871,13 +920,219 @@ describe("large and binary tool values", () => {
 		]);
 		const body = await listed(c);
 		const stream = JSON.stringify(await follow(c));
-		const full = await (await toolUpdates(c, c.headers)).text();
-		for (const wire of [JSON.stringify(body), stream, full]) {
+		for (const wire of [JSON.stringify(body), stream]) {
 			expect(wire).not.toContain(data.slice(0, 80));
 		}
 		const [image, resource] = body.items[0].updates[0].tool.result.outputs[0].content;
 		expect(image).toEqual({ type: "image", mimeType: "image/png", omitted: true, size: 6000 });
 		expect(resource.resource).toEqual({ uri: "u", omitted: true, size: 6000 });
+		expect(body.items[0].updates[0].tool.truncated).toBe(true);
+	});
+
+	it("gives whole what a tool printed, and names by id only the bytes of a stored file", async () => {
+		const stored = Buffer.from(Array.from({ length: 900 }, (_, i) => (i * 11) % 256));
+		const printed = [{ text: data }, { text: `see data:image/png;base64,${data}` }];
+		const c = await finished([
+			result([
+				...printed,
+				{ type: "image", mimeType: "image/png", data },
+				{ type: "image", mimeType: "image/png", data: stored.toString("base64") },
+			]),
+		]);
+		await store(c, stored);
+		const [full] = (await (await toolUpdates(c, c.headers)).json()).updates;
+		const [bare, url, unstored, named] = full.tool.result.outputs;
+		expect([bare, url]).toEqual(printed);
+		expect(unstored.data).toBe(data);
+		expect(named).toMatchObject({ omitted: true, size: 900, fileId: expect.any(String) });
+		expect(named.data).toBeUndefined();
+		const [short] = (await listed(c)).items[0].updates;
+		expect(short.tool.truncated).toBe(true);
+		expect(short.tool.result.outputs[0].text).toBe("[binary data left out]");
+	});
+
+	const store = (c: Awaited<ReturnType<typeof chat>>, content: Buffer) =>
+		collections.codeExecutionOutputs.insertOne({
+			_id: new ObjectId(),
+			conversationId: c.conv._id,
+			name: `${content.length}.bin`,
+			sha256: createHash("sha256").update(content).digest("hex"),
+			mime: "image/png",
+			size: content.length,
+			tool: "shot",
+			version: 1,
+			createdAt: new Date(),
+		} as never);
+
+	it("keeps what is not base64 under a key that usually holds bytes", async () => {
+		const prose = "not base64, a sentence. ".repeat(20);
+		const values = [
+			{ type: "text", mimeType: "text/plain", data: prose },
+			{ mimeType: "text/plain", data: "hello" },
+			{ blob: "a short note" },
+			{ base64: prose },
+		];
+		const c = await finished([
+			result([{ content: values }, { mimeType: "image/png", data, size: 3 }]),
+		]);
+		const [reply] = (await listed(c)).items;
+		const [first, second] = reply.updates[0].tool.result.outputs;
+		expect(first.content).toEqual(values);
+		expect(second).toMatchObject({ omitted: true, size: 6000 });
+	});
+
+	it("finds bytes under a data URL with parameters", async () => {
+		const c = await finished([
+			result([{ text: `<img src="data:text/plain;charset=utf-8;base64,${data}">` }]),
+		]);
+		const [reply] = (await listed(c)).items;
+		expect(reply.updates[0].tool.result.outputs[0].text).toBe(
+			'<img src="data:text/plain;charset=utf-8;base64,[binary data left out]">'
+		);
+	});
+
+	it("looks for a file again when it was stored after the list was read", async () => {
+		const c = await chat();
+		const files = conversationFileRefs(c.conv);
+		expect(await files.holding("0".repeat(64))).toEqual({});
+		await store(c, bytes);
+		expect(await files.holding(createHash("sha256").update(bytes).digest("hex"))).toMatchObject({
+			fileId: expect.any(String),
+		});
+		await collections.codeExecutionOutputs.deleteMany({});
+	});
+
+	/** What a user is asked to approve, and a call that holds the same. */
+	const asked = (args: Record<string, unknown>): MessageUpdate[] => [
+		{
+			type: MessageUpdateType.Tool,
+			subtype: MessageToolUpdateType.Call,
+			uuid: "t1",
+			call: { name: "send", parameters: args as never },
+		},
+		{
+			type: MessageUpdateType.Elicitation,
+			subtype: MessageElicitationUpdateType.Request,
+			request: {
+				elicitationId: "e",
+				server: "s",
+				mode: "form",
+				message: "Send?",
+				toolApproval: { tool: "send", args },
+			},
+		},
+	];
+
+	it("never empties what the user is asked to approve", async () => {
+		const args = { mimeType: "image/png", data, url: `data:image/png;base64,${data}` };
+		const c = await finished(asked(args));
+		const [reply] = (await listed(c)).items;
+		const [call, ask] = reply.updates;
+		expect(call.tool.call.parameters).toEqual(args);
+		expect(ask.elicitation.request.toolApproval.args).toEqual(args);
+		expect(call.tool.truncated).toBeUndefined();
+		expect(ask.elicitation.truncated).toBeUndefined();
+	});
+
+	it("cuts approval arguments openly, and gives them whole on request", async () => {
+		const args = { data: "QUJD".repeat(10_000), mimeType: "image/png" };
+		const c = await finished(asked(args));
+		const [reply] = (await listed(c)).items;
+		const [call, ask] = reply.updates;
+		for (const [payload, sent] of [
+			[call.tool, call.tool.call.parameters],
+			[ask.elicitation, ask.elicitation.request.toolApproval.args],
+		]) {
+			expect(payload.truncated).toBe(true);
+			expect(args.data.startsWith(sent.data)).toBe(true);
+			expect(sent.data.length).toBeLessThan(17_000);
+		}
+		const whole = (await (await toolUpdates(c, c.headers)).json()).updates;
+		expect(whole[1].elicitation.request.toolApproval.args).toEqual(args);
+	});
+
+	it("bounds code, helpers' steps and background results, and counts empty values", async () => {
+		const long = "a line\n".repeat(20_000);
+		const note = "n".repeat(3_000);
+		const c = await finished([
+			{
+				type: MessageUpdateType.CodeExecution,
+				subtype: MessageCodeExecutionUpdateType.Request,
+				executionId: "x",
+				code: long,
+			},
+			{
+				type: MessageUpdateType.SubAgent,
+				uuid: "s1",
+				title: "t",
+				model: "m",
+				status: "done",
+				steps: Array.from({ length: 500 }, (_, i) => ({
+					tool: "search",
+					label: `step ${i} ${note}`,
+					outcome: "ok",
+				})),
+			},
+			{
+				type: MessageUpdateType.Browse,
+				uuid: "b1",
+				goal: "g",
+				model: "m",
+				status: "done",
+				steps: Array.from({ length: 500 }, (_, i) => ({
+					id: i,
+					action: "click",
+					state: "done",
+					note,
+				})),
+			},
+			{
+				type: MessageUpdateType.BackgroundTask,
+				taskId: "k",
+				state: "completed",
+				text: long,
+			},
+			result([{ list: Array.from({ length: 100_000 }, () => "") }]),
+		] as MessageUpdate[]);
+		const body = await listed(c);
+		const by = Object.fromEntries(
+			body.items[0].updates.map((u: Json) => [u.type, u[u.type as string]])
+		);
+		for (const kind of ["codeExecution", "subAgent", "browse", "backgroundTask", "tool"]) {
+			expect(by[kind].truncated, kind).toBe(true);
+			expect(JSON.stringify(by[kind]).length, kind).toBeLessThan(20_000);
+		}
+		expect(by.subAgent.steps.at(-1).label).toContain("step 499 ");
+		expect(by.browse.steps.at(-1)).toMatchObject({ id: 499, action: "click", state: "done" });
+		const whole = (await (await toolUpdates(c, c.headers)).json()).updates;
+		const full = Object.fromEntries(whole.map((u: Json) => [u.type, u[u.type as string]]));
+		expect(full.codeExecution.code).toBe(long);
+		expect(full.backgroundTask.text).toBe(long);
+		expect(full.subAgent.steps).toHaveLength(500);
+		expect(full.browse.steps[0].note).toBe(note);
+	});
+
+	it("gives a result the stream has sent and the message does not hold yet", async () => {
+		const c = await chat();
+		const p = await producer(c);
+		await p.write(token("Looking"), {
+			type: MessageUpdateType.Tool,
+			subtype: MessageToolUpdateType.Call,
+			uuid: "t1",
+			call: { name: "shot", parameters: {} },
+		});
+		await p.write(result([{ text: "found" }]));
+		const stored = await collections.conversations.findOne({ _id: c.conv._id });
+		expect(JSON.stringify(stored?.messages)).not.toContain("found");
+		const { updates } = await (await toolUpdates(c, c.headers)).json();
+		expect(updates.map((u: Json) => [u.subtype, u.afterPart])).toEqual([
+			["call", 1],
+			["result", 1],
+		]);
+		expect(updates[1].tool.result.outputs).toEqual([{ text: "found" }]);
+		await p.end();
+		const after = await (await toolUpdates(c, c.headers)).json();
+		expect(after.updates).toEqual(updates);
 	});
 
 	it("names the chat's file that holds the bytes", async () => {

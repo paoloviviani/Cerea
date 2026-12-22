@@ -9,11 +9,11 @@ import { publishMessage } from "#lib/server/api/v3/serialize/message.ts";
 import { usableMessage } from "#lib/server/api/v3/serialize/tolerant.ts";
 import {
 	isUnfinished,
-	maybeLiveReplies,
-	replyStatus,
+	liveReplies,
 	restingStatus,
 	turnRecords,
 } from "#lib/server/api/v3/serialize/status.ts";
+import { storedReply } from "#lib/server/api/v3/serialize/stream.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { markConversationRead } from "#lib/server/conversation/manage.ts";
 import { collections } from "#lib/server/database.ts";
@@ -40,10 +40,15 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 	const notFound = () => new ApiProblem("not_found", "There is no such chat.");
 	if (!ObjectId.isValid(params.id)) throw notFound();
 	const conversationId = new ObjectId(params.id);
-	const conversation = await collections.conversations.findOne({
-		_id: conversationId,
-		...ownerCondition(locals),
-	});
+	const owned = { _id: conversationId, ...ownerCondition(locals) };
+	if (!(await collections.conversations.findOne(owned, { projection: { _id: 1 } }))) {
+		throw notFound();
+	}
+	// Liveness before content: a turn that ends in between is then listed as unfinished, with the
+	// number to follow it from, and never as done with what it held before its end.
+	const liveBefore = await liveReplies(conversationId);
+	const { runs: runsBefore } = await turnRecords(conversationId);
+	const conversation = await collections.conversations.findOne(owned);
 	if (!conversation) throw notFound();
 	if (!query.cursor && "scheduledUnread" in conversation)
 		await markConversationRead(locals, conversation._id);
@@ -72,28 +77,33 @@ export const GET = apiRoute(listMessagesEndpoint, async ({ locals, params, query
 	}
 	const page = newestFirst.slice(from, from + query.limit);
 
+	// And once more after it, for a turn that began, or began and ended, in between.
+	const liveAfter = await liveReplies(conversationId);
+	const { runs, states } = await turnRecords(conversationId);
+	const live = new Map([...liveAfter, ...liveBefore]);
+	const read = await Promise.all(
+		page.map(async ({ message }) => {
+			const run = runs.get(message.id);
+			const before = runsBefore.get(message.id);
+			const moved = run?.generationId !== before?.generationId || run?.status !== before?.status;
+			const again = message.from === "assistant" && !live.has(message.id) && moved;
+			return (again && (await storedReply(conversationId, message.id))) || usableMessage(message);
+		})
+	);
 	const decorated = await withArtifactEdits(
 		conversationId,
-		await withRunFiles(
-			conversationId,
-			page.map((node) => usableMessage(node.message))
-		)
+		await withRunFiles(conversationId, read)
 	);
 	const files = conversationFileRefs(conversation);
-	const live = await maybeLiveReplies(conversationId);
-	const { runs, states } = await turnRecords(
-		conversationId,
-		page.map((node) => node.message.id)
-	);
 	const pruned = new Set(conversation.prunedArtifactVersions ?? []);
 	const items = [];
 	for (const [i, node] of page.entries()) {
 		const message = decorated[i];
 		let status;
 		if (message.from === "assistant") {
-			status = live.has(message.id)
-				? await replyStatus(conversationId, message)
-				: restingStatus(message, states.get(message.id), runs.get(message.id));
+			status =
+				live.get(message.id) ??
+				restingStatus(message, states.get(message.id), runs.get(message.id)?.status);
 		}
 		const published = await publishMessage({
 			message,

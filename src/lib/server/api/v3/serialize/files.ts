@@ -37,13 +37,18 @@ export function conversationFileRefs(conversation: Pick<Conversation, "_id">) {
 	return {
 		/** The file of this chat with exactly these bytes, if it is kept. */
 		async holding(sha256: string) {
-			const { byId } = await (index ??= read());
-			for (const version of byId.values()) {
-				if (version.contentKey === sha256) {
-					return { fileId: version.fileId, versionId: version.id };
+			const search = ({ byId }: Index) => {
+				for (const version of byId.values()) {
+					if (version.contentKey === sha256) return version;
 				}
+			};
+			let found = search(await (index ??= read()));
+			// Stored after the list was read.
+			if (!found && !missed.has(sha256)) {
+				found = search(await (index = read()));
+				if (!found) missed.add(sha256);
 			}
-			return {};
+			return found ? { fileId: found.fileId, versionId: found.id } : {};
 		},
 
 		/** A file a run or a tool produced, or undefined when it is no longer kept. */

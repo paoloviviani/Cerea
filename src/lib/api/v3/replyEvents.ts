@@ -106,7 +106,7 @@ const step = z.object({ tool: z.string(), label: z.string(), outcome: z.string()
 const truncated = z
 	.boolean()
 	.optional()
-	.describe("Long values here are cut. The message's `tool-updates` has them whole.");
+	.describe("Long values here are cut or left out. The message's `tool-updates` has them whole.");
 
 /** What an update of each kind carries, under the field named as its `type`. */
 export const payloadSchemas = {
@@ -165,6 +165,7 @@ export const payloadSchemas = {
 			resolution: openEnum(["user", "expired", "aborted", "withdrawn"]).optional(),
 			note: z.string().optional(),
 			content: z.record(z.string(), z.unknown()).optional(),
+			truncated,
 		})
 		.meta({ id: "ElicitationUpdate" }),
 	plan: z
@@ -192,6 +193,7 @@ export const payloadSchemas = {
 			status: openEnum(["running", "waiting", "done", "failed", "stopped", "background"]),
 			activity: z.string().optional(),
 			steps: z.array(step),
+			truncated,
 		})
 		.meta({ id: "SubAgentUpdate" }),
 	browse: z
@@ -220,6 +222,7 @@ export const payloadSchemas = {
 			stopNote: z.string().optional(),
 			leftOpen: z.string().optional(),
 			pageChanged: z.boolean().optional(),
+			truncated,
 		})
 		.meta({ id: "BrowseUpdate" }),
 	memory: z
@@ -257,6 +260,7 @@ export const payloadSchemas = {
 			text: z.string().optional(),
 			followUp: z.boolean().optional(),
 			automatic: z.boolean().optional(),
+			truncated,
 		})
 		.meta({ id: "BackgroundTaskUpdate" }),
 	codeExecution: z
@@ -436,7 +440,7 @@ export const messageToolUpdatesEndpoint = defineEndpoint({
 	access: "user",
 	recentSignIn: false,
 	summary:
-		"One reply's tool calls, results and code runs with nothing cut, for those a message marks `truncated`.",
+		"One reply's tool calls, code runs, approvals, helpers' steps and background results with nothing cut, for those a message marks `truncated`.",
 	params: z.object({ id: z.string(), messageId: z.string() }),
 	response: z.object({ updates: z.array(updateSchema) }),
 	errors: ["not_found"],

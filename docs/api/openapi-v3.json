@@ -2959,7 +2959,7 @@
 		"/api/v3/conversations/{id}/messages/{messageId}/tool-updates": {
 			"get": {
 				"operationId": "getMessageToolUpdates",
-				"summary": "One reply's tool calls, results and code runs with nothing cut, for those a message marks `truncated`.",
+				"summary": "One reply's tool calls, code runs, approvals, helpers' steps and background results with nothing cut, for those a message marks `truncated`.",
 				"tags": [
 					"conversations"
 				],
@@ -7552,6 +7552,10 @@
 					},
 					"automatic": {
 						"type": "boolean"
+					},
+					"truncated": {
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -7653,6 +7657,10 @@
 					},
 					"pageChanged": {
 						"type": "boolean"
+					},
+					"truncated": {
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -7743,7 +7751,7 @@
 						"type": "string"
 					},
 					"truncated": {
-						"description": "Long values here are cut. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
 						"type": "boolean"
 					}
 				}
@@ -8264,6 +8272,10 @@
 							"type": "string"
 						},
 						"additionalProperties": {}
+					},
+					"truncated": {
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				}
 			},
@@ -9874,6 +9886,10 @@
 								"outcome"
 							]
 						}
+					},
+					"truncated": {
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -10095,7 +10111,7 @@
 						"type": "number"
 					},
 					"truncated": {
-						"description": "Long values here are cut. The message's `tool-updates` has them whole.",
+						"description": "Long values here are cut or left out. The message's `tool-updates` has them whole.",
 						"type": "boolean"
 					}
 				},

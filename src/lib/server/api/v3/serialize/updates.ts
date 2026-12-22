@@ -21,7 +21,7 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
-import { cut, withoutBytes } from "./bounded.ts";
+import { cut, lastSteps, withoutBytes, type Leaving } from "./bounded.ts";
 import type { FileRefs } from "./files.ts";
 import { tolerant } from "./tolerant.ts";
 
@@ -82,39 +82,75 @@ async function producedFiles(files: FileRefs, refs: PersistedDeliverableRef[] | 
 
 type Payload = Record<string, unknown>;
 
-/** Cuts what a tool was given and what it answered, and says so. */
-function bounded(kind: UpdateKind, payload: Payload): Payload {
-	if (kind !== "tool" && kind !== "codeExecution") return payload;
-	let truncated = false;
+/** The kinds whose long values are cut, and which say so: `tool-updates` has these whole. */
+export const BOUNDED_KINDS: ReadonlySet<string> = new Set<UpdateKind>([
+	"tool",
+	"codeExecution",
+	"elicitation",
+	"subAgent",
+	"browse",
+	"backgroundTask",
+]);
+
+interface Given {
+	call?: { parameters?: unknown };
+	result?: { call?: { parameters?: unknown }; outputs?: unknown; message?: unknown };
+	request?: { toolApproval?: { args?: unknown } };
+}
+
+/** What a tool is called with, which the user may be asked to approve. */
+const argumentsOf = ({ call, result, request }: Given) =>
+	new Set(
+		[call?.parameters, result?.call?.parameters, request?.toolApproval?.args].filter(
+			(value) => value && typeof value === "object"
+		)
+	);
+
+/** Cuts what is long, and says so; `leftOut` is what was already taken out of a text. */
+function bounded(kind: UpdateKind, payload: Payload, leftOut: boolean): Payload {
+	if (!BOUNDED_KINDS.has(kind)) return payload;
+	let truncated = leftOut;
 	const short = <T>(value: T): T => {
 		if (value === undefined) return value;
 		const result = cut(value);
 		truncated ||= result.truncated;
 		return result.value;
 	};
-	const out = { ...payload } as Payload & {
-		call?: { parameters?: unknown };
-		result?: { call?: { parameters?: unknown }; outputs?: unknown; message?: unknown };
-		outcome?: Payload;
-	};
+	const out = { ...payload } as Payload &
+		Given & { outcome?: Payload; steps?: object[]; code?: unknown; text?: unknown };
 	const call = <C extends { parameters?: unknown }>(value: C): C => ({
 		...value,
 		parameters: short(value.parameters),
 	});
-	if (out.call) out.call = call(out.call);
-	if (out.result) {
-		out.result = {
-			...out.result,
-			...(out.result.call ? { call: call(out.result.call) } : {}),
-			outputs: short(out.result.outputs),
-			message: short(out.result.message),
-		};
-	}
-	out.message = short(out.message);
-	if (out.outcome) {
-		const outcome = { ...out.outcome };
-		for (const key of ["stdout", "stderr", "result", "error"]) outcome[key] = short(outcome[key]);
-		out.outcome = outcome;
+	if (kind === "tool") {
+		if (out.call) out.call = call(out.call);
+		if (out.result) {
+			out.result = {
+				...out.result,
+				...(out.result.call ? { call: call(out.result.call) } : {}),
+				outputs: short(out.result.outputs),
+				message: short(out.result.message),
+			};
+		}
+		out.message = short(out.message);
+	} else if (kind === "codeExecution") {
+		out.code = short(out.code);
+		if (out.outcome) {
+			const outcome = { ...out.outcome };
+			for (const key of ["stdout", "stderr", "result", "error"]) outcome[key] = short(outcome[key]);
+			out.outcome = outcome;
+		}
+	} else if (kind === "elicitation") {
+		const approval = out.request?.toolApproval;
+		if (approval) {
+			out.request = { ...out.request, toolApproval: { ...approval, args: short(approval.args) } };
+		}
+	} else if (kind === "backgroundTask") {
+		out.text = short(out.text);
+	} else if (out.steps) {
+		const steps = lastSteps(out.steps);
+		out.steps = steps.value;
+		truncated ||= steps.truncated;
 	}
 	return truncated ? { ...out, truncated: true } : out;
 }
@@ -144,9 +180,11 @@ async function publish(
 	const schema = payloadSchemas[kind];
 	const subtypes = UPDATE_SUBTYPES[kind];
 	const required = subtypes ? subtypes[subtype ?? ""] : [];
+	const stored = withoutNulls(rest) as Payload & Given;
+	const leaving: Leaving = { files, whole: full, keep: argumentsOf(stored) };
 	const payload =
 		schema && required
-			? (tolerant(schema, await withoutBytes(withoutNulls(rest), files), `update.${kind}`) as
+			? (tolerant(schema, await withoutBytes(stored, leaving), `update.${kind}`) as
 					Payload | undefined)
 			: undefined;
 	if (!payload || required?.some((field) => payload[field] === undefined)) {
@@ -158,13 +196,13 @@ async function publish(
 		subtype: subtypes ? subtype : undefined,
 		id: updateId(update),
 		afterPart,
-		[kind]: full ? payload : bounded(kind, payload),
+		[kind]: full ? payload : bounded(kind, payload, leaving.leftOut === true),
 	});
 }
 
 /**
  * Null for what is not published: keep-alives, text (it is parts), unknown kinds and what cannot
- * be read. `full` leaves long tool values whole.
+ * be read. `full` leaves long values whole, and bytes that no file of the chat holds.
  */
 export async function publishUpdate(
 	update: MessageUpdate,
