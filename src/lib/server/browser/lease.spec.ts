@@ -46,6 +46,20 @@ describe("the per-device lease (ML3)", () => {
 		await second?.release();
 	});
 
+	it("keeps the lease as { holder, until } on the device row, and leaves no field behind once released", async () => {
+		// localConnectors reads `browserLease.until.getTime()`: an emptied sub-document would break it.
+		const id = await device();
+		const held = await mongoLeaseStore.acquire(id, userId, "task-1");
+		const row = (await collections.codeDevices.findOne({ _id: new ObjectId(id) })) as {
+			browserLease?: { holder: string; until: Date };
+		};
+		expect(row.browserLease?.holder).toBe("task-1");
+		expect(row.browserLease?.until.getTime()).toBeGreaterThan(Date.now() + 30_000);
+		await held?.release();
+		const after = await collections.codeDevices.findOne({ _id: new ObjectId(id) });
+		expect(after && "browserLease" in after).toBe(false);
+	});
+
 	it("is taken by one of two tasks that start together", async () => {
 		const id = await device();
 		const results = await Promise.all([

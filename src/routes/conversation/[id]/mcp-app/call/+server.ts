@@ -1,5 +1,6 @@
 import type { RequestHandler } from "./$types";
 import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { requireSameOriginJson } from "#lib/server/mcp/apps/sameOrigin.ts";
 import { callToolFromPage } from "#lib/server/mcp/apps/pageCall.ts";
@@ -7,6 +8,7 @@ import { MCP_APP_FILE_TOOL } from "#lib/server/execution/deliverables.ts";
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 const bodySchema = z.object({
 	connector: z.string().min(1).max(200),
@@ -34,7 +36,7 @@ export const POST: RequestHandler = async ({ params, locals, request, url }) => 
 	const conversationId = new ObjectId(params.id);
 
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1, toolApprovalOverride: 1, approvedAppTools: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");
@@ -51,7 +53,7 @@ export const POST: RequestHandler = async ({ params, locals, request, url }) => 
 	});
 	if (!held) error(403, "No page from that connector in this conversation");
 
-	const settings = await collections.settings.findOne(authCondition(locals));
+	const settings = await findSettings(authCondition(locals));
 	const outcome = await callToolFromPage({
 		conversation,
 		settings,

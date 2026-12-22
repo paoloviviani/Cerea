@@ -39,13 +39,14 @@
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
-import { onExit } from "#lib/server/exitHandler.ts";
+import { claim, every, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { availableKinds, getExecutor, type ExecutorOutcome } from "./executors";
 import { schedulesEnabled } from "./limits";
 import { intervalAfter, nextOccurrence } from "./recurrence";
 import { ScheduleError, capReachedReason } from "./store";
 import { afterScheduleRun, safely } from "#lib/server/push/watch.ts";
 import type { Schedule, ScheduleRun } from "#lib/types/Schedule.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 export const TICK_MS = 30_000;
 export const LEASE_MS = 2 * 60_000;
@@ -57,9 +58,9 @@ const MAX_PER_TICK = 25;
 
 const instanceId = new ObjectId().toHexString();
 
-function leaseFree(now: Date) {
-	return { $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }] };
-}
+/** Where a schedule keeps its claim lease (ADR 0153); a released one is null, not removed. */
+const CLAIM: JobFields = { until: "leaseUntil", owner: "leaseOwner" };
+const leaseFree = (now: Date) => lease.free(CLAIM, now);
 
 export interface Claim {
 	schedule: Schedule;
@@ -81,14 +82,19 @@ export async function claimDue(
 		.next();
 	if (!candidate?.nextRunAt) return null;
 	const next = nextOccurrence(candidate.recurrence, candidate.timezone, now, candidate.anchorAt);
-	const claimed = await collections.schedules.findOneAndUpdate(
-		{ _id: candidate._id, enabled: true, nextRunAt: candidate.nextRunAt, ...leaseFree(now) },
-		{
-			$set: { nextRunAt: next, leaseUntil: new Date(now.getTime() + LEASE_MS), leaseOwner: owner },
+	const before = await claim(collections.schedules, CLAIM, {
+		filter: {
+			_id: candidate._id,
+			enabled: true,
+			nextRunAt: candidate.nextRunAt,
+			...leaseFree(now),
 		},
-		{ returnDocument: "before" }
-	);
-	const before = claimed;
+		owner,
+		ttlMs: LEASE_MS,
+		now,
+		set: { nextRunAt: next },
+		returnDocument: "before",
+	});
 	if (!before?.nextRunAt) return null;
 	return { schedule: { ...before, nextRunAt: next }, scheduledFor: before.nextRunAt };
 }
@@ -115,10 +121,7 @@ export function decideLateness(schedule: Schedule, scheduledFor: Date, now: Date
 }
 
 async function release(schedule: Schedule, owner: string): Promise<void> {
-	await collections.schedules.updateOne(
-		{ _id: schedule._id, leaseOwner: owner },
-		{ $set: { leaseUntil: null, leaseOwner: null } }
-	);
+	await lease.release(collections.schedules, CLAIM, { _id: schedule._id }, { owner });
 }
 
 /** Record one occurrence and apply its outcome to the schedule. */
@@ -132,7 +135,7 @@ async function record(
 	const run: ScheduleRun = {
 		_id: new ObjectId(),
 		scheduleId: schedule._id,
-		userId: schedule.userId,
+		userId: await writeOwnerKey(schedule.userId),
 		kind: schedule.kind,
 		scheduledFor,
 		firedAt,
@@ -358,13 +361,17 @@ export async function runNow(userId: ObjectId, id: string): Promise<ScheduleRun>
 	}
 	const now = new Date();
 	const owner = `${instanceId}:manual`;
-	const claimed = await collections.schedules.findOneAndUpdate(
-		{ _id, userId, ...leaseFree(now) },
-		{ $set: { leaseUntil: new Date(now.getTime() + LEASE_MS), leaseOwner: owner } },
-		{ returnDocument: "after" }
-	);
+	const claimed = await claim(collections.schedules, CLAIM, {
+		filter: { _id, userId: await ownerFilterValue(userId), ...leaseFree(now) },
+		owner,
+		ttlMs: LEASE_MS,
+		now,
+	});
 	if (!claimed) {
-		const exists = await collections.schedules.countDocuments({ _id, userId });
+		const exists = await collections.schedules.countDocuments({
+			_id,
+			userId: await ownerFilterValue(userId),
+		});
 		throw exists
 			? new ScheduleError(409, "A run of this schedule is already starting.")
 			: new ScheduleError(404, "No such schedule.");
@@ -384,11 +391,7 @@ export class ScheduleRunner {
 	private static instance: ScheduleRunner;
 
 	private constructor() {
-		const interval = setInterval(() => {
-			runDue().catch((err) => logger.error({ err }, "[schedules] tick failed"));
-		}, TICK_MS);
-		interval.unref?.();
-		onExit(() => clearInterval(interval));
+		every(TICK_MS, () => runDue(), "[schedules] tick failed");
 	}
 
 	public static getInstance(): ScheduleRunner {

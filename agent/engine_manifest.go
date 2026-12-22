@@ -283,6 +283,14 @@ type engineTemplateData struct {
 	SafeMode      string
 	SessionHeader bool
 	AskUserTool   string
+	// OwnProviders keeps Vibe's own Mistral provider and models next to the gateway's
+	// (`enroll --allow-opencode-provider` on Vibe); the vibe template reads these.
+	OwnProviders  bool
+	MistralModels []vibeMistralModel
+	AllowedIDs    []string
+	// WebSearch leaves Vibe's web_search tool on: only when the machine keeps the
+	// engine's own providers AND allows free models (its spend is outside the gateway).
+	WebSearch bool
 }
 
 func (m *engineManifest) templateData(shimAddr, secret string, models []engineModel, sessionHeader bool) engineTemplateData {
@@ -296,6 +304,7 @@ func (m *engineManifest) templateData(shimAddr, secret string, models []engineMo
 	return engineTemplateData{
 		ProviderID: m.Wiring.ProviderID, ShimAddr: shimAddr, Secret: secret, Models: models, ModelIDs: ids,
 		DefaultModel: models[0].ID, SafeMode: m.Modes.Safe, SessionHeader: sessionHeader, AskUserTool: vibeAskUserTool,
+		AllowedIDs: ids,
 	}
 }
 
@@ -335,7 +344,7 @@ func (m *engineManifest) fileFor(path string) engineFileSpec {
 
 // writeConfig writes the engine's private home from the credentials' proxy and the
 // discovered models (config-file wiring). Files are 0600, directories 0700.
-func (m *engineManifest) writeConfig(home string, creds *credentials, models []gatewayModel) error {
+func (m *engineManifest) writeConfig(home string, creds *credentials, models []gatewayModel, tweaks ...func(*engineTemplateData)) error {
 	if m.Wiring.Type != wiringConfigFile {
 		return fmt.Errorf("engine %s has %s wiring: no config home to write", m.ID, m.Wiring.Type)
 	}
@@ -343,6 +352,9 @@ func (m *engineManifest) writeConfig(home string, creds *credentials, models []g
 		return fmt.Errorf("the credential file records no proxy port or secret: re-run 'galopin enroll'")
 	}
 	data := m.templateData(fmt.Sprintf("127.0.0.1:%d", creds.ShimPort), creds.ShimSecret, m.engineModels(models), false)
+	for _, tweak := range tweaks {
+		tweak(&data)
+	}
 	for _, d := range m.Wiring.Dirs {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
 			return err
@@ -418,7 +430,7 @@ func (m *engineManifest) command() ([]string, error) {
 			return append([]string{p}, m.Binary.Args...), nil
 		}
 	}
-	return nil, fmt.Errorf("%s %s is not installed for galopin: run the install line with '--engine %s' (curl ... | sh -s -- --engine %s); a %s elsewhere is used only if you set %s",
+	return nil, fmt.Errorf("%s %s is not installed for galopin: run 'galopin engine install %s', or the install line with '--engine %s'; a %s elsewhere is used only if you set %s",
 		m.DisplayName, enginePins[m.Pin](), m.ID, m.ID, m.DisplayName, m.Binary.OverrideEnv)
 }
 

@@ -1,4 +1,5 @@
 import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Whether the empty chat offers its four starter suggestions. Off unless the
@@ -6,6 +7,6 @@ import { config } from "#lib/server/config.ts";
  * over the environment's `STARTER_SUGGESTIONS`, which is only the default.
  */
 export function starterSuggestionsEnabled(): boolean {
-	const raw = config.getSaved("STARTER_SUGGESTIONS") ?? config.STARTER_SUGGESTIONS;
+	const raw = config.getSaved("STARTER_SUGGESTIONS") ?? appConfig.STARTER_SUGGESTIONS;
 	return raw === "true";
 }

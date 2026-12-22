@@ -220,12 +220,14 @@
 					<div class={s.GRID}>
 						{#each projects as project (project.id)}
 							<div class="relative">
+								<!-- `block h-full`: inside the wrapper the link is no longer a grid item, so
+								     it would render inline and its border would break around the body. -->
 								<a
 									href="{base}/projects/{project.id}"
-									class="{s.card(project.conversationCount > 0)} text-left no-underline {selected[
-										project.id
-									]
-										? 'border-accent'
+									class="{s.card(
+										project.conversationCount > 0
+									)} block h-full text-left no-underline {selected[project.id]
+										? 'border-accent!'
 										: ''}"
 									onclick={(event) => {
 										if (!selecting) return;
@@ -233,7 +235,7 @@
 										if (project.owned) toggle(project.id);
 									}}
 								>
-									<div class={s.CARD_BODY}>
+									<div class="{s.CARD_BODY} {selecting && project.owned ? 'pr-12' : ''}">
 										<div class="mb-3 min-w-0">
 											<div class="mb-0.5 flex items-center gap-2">
 												<LucideFolderOpen class="size-4 flex-shrink-0 text-ink-faint" />

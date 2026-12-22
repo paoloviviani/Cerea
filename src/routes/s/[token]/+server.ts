@@ -7,7 +7,7 @@
  * a sandboxed frame loaded from `./doc`.
  */
 import type { RequestHandler } from "./$types";
-import { countShareView, findActiveShare } from "#lib/server/sharing/shares.ts";
+import { countShareView, findActiveShare, viewableOf } from "#lib/server/sharing/shares.ts";
 import {
 	accessFor,
 	notAvailable,
@@ -28,12 +28,17 @@ import {
 export const GET: RequestHandler = async (event) => {
 	const { token } = event.params;
 	const locale = event.locals.locale ?? "en";
-	const share = await findActiveShare(token);
-	if (!share) return notAvailable(locale);
+	const row = await findActiveShare(token);
+	if (!row) return notAvailable(locale);
 
-	const access = accessFor(event, share);
+	// Who may see it first: nothing is read for a visitor who may not.
+	const access = accessFor(event, row);
 	if (access === "denied") return notAvailable(locale);
 	if (access === "sign_in") return signInRedirect(event);
+
+	// A page that runs is shown by /doc: this wrapper needs only its title, so no content is read.
+	const share = await viewableOf(row, { content: !isSandboxedShare(row) });
+	if (!share) return notAvailable(locale);
 
 	await countShareView(share, viewerOf(event));
 

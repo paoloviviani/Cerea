@@ -28,6 +28,7 @@ import { callerIdentity, requireAdmin } from "#lib/server/admin.ts";
 import type { McpConnector } from "#lib/types/McpConnector.ts";
 import { findNameClash } from "#lib/server/mcp/connectorNames.ts";
 import { connectorNameTaken } from "#lib/utils/connectorName.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /** How long an add waits for the tool listing it triggers; a failure is stored on the row. */
 const AUTO_CHECK_MS = 10_000;
@@ -184,7 +185,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const now = new Date();
 	const connector: McpConnector = {
 		_id: new ObjectId(),
-		userId: user._id,
+		userId: await writeOwnerKey(user._id),
 		scope,
 		name,
 		url,

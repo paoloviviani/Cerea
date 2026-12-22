@@ -721,7 +721,17 @@ describe("a sub-agent that asks the person (ADR 0147)", () => {
 				},
 			})
 		);
-		expect(review).toHaveBeenCalledWith({ tool: "srv:do", args: { a: 1 } }, undefined);
+		expect(review).toHaveBeenCalledWith(
+			{
+				tool: "srv:do",
+				args: { a: 1 },
+				context: expect.objectContaining({
+					// The parent model's brief is labelled as written by a model, never as the user's words.
+					modelPrompts: expect.stringContaining("the brief"),
+				}),
+			},
+			undefined
+		);
 		expect(mocks.callMcpTool).toHaveBeenCalledTimes(1);
 		expect(pauses).toHaveLength(0);
 		expect(result).toEqual({ resultText: "done" });

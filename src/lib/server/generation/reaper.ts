@@ -1,14 +1,14 @@
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { onExit } from "#lib/server/exitHandler.ts";
 import { markGenerationInterrupted, finalizeActiveRunsOnExit } from "./finalize";
 import { turnOrphaned } from "./turnState";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const REAP_BATCH = 200;
 
 function reapIntervalMs(): number {
-	const raw = config.GENERATION_REAP_INTERVAL_MS;
+	const raw = appConfig.GENERATION_REAP_INTERVAL_MS;
 	if (raw) {
 		const parsed = parseInt(raw, 10);
 		if (!isNaN(parsed) && parsed > 0) return parsed;
@@ -20,7 +20,7 @@ function reapIntervalMs(): number {
 // pod is reaped between beats. The 90s default is ~9 missed 10s beats. Configurable
 // only so tests can scale both timers down together.
 export function reapAfterMs(): number {
-	const raw = config.GENERATION_REAP_AFTER_MS;
+	const raw = appConfig.GENERATION_REAP_AFTER_MS;
 	if (raw) {
 		const parsed = parseInt(raw, 10);
 		if (!isNaN(parsed) && parsed > 0) return parsed;

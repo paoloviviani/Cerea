@@ -26,6 +26,17 @@ export type Message = Partial<Timestamps> & {
 	content: string;
 	updates?: MessageUpdate[];
 
+	/**
+	 * Who wrote this user message, stamped by the conversation route when it writes it, never read
+	 * from a request and never inferred later (ADR 0156). `typed`: the signed-in user in the
+	 * composer (a new message or an edit). `schedule`: the run header and prompt of a scheduled chat
+	 * whose prompt a person wrote. `wake`: the header the server writes when agent sessions or
+	 * background tasks end. Absent on older messages and on anything a model or the server wrote
+	 * without a turn kind. Only `typed` and `schedule` count as the user's own words for the
+	 * reviewer (`review/context.ts`).
+	 */
+	origin?: "typed" | "schedule" | "wake";
+
 	// Optional server or client-side reasoning content (inside the think tag)
 	reasoning?: string;
 	score?: -1 | 0 | 1;

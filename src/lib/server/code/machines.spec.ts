@@ -182,6 +182,45 @@ describe("revalidateLiveMachineConnections", () => {
 		expect(device?.revokedAt).toBeInstanceOf(Date);
 	});
 
+	it("revokes the device's transfer tickets but keeps the copies of its sessions", async () => {
+		const machine = new FakeMachine(`ws://127.0.0.1:${port}/api/v2/code/machine`, {});
+		openMachines.push(machine);
+		const { deviceId } = await machine.hello();
+		resetMachineUserCacheForTests();
+		const closed = waitForClose(machine);
+		const { putContentBlob } = await import("#lib/server/blobs/contentAddressed.ts");
+		const { registerVersion } = await import("#lib/server/transfer/fileRegistry.ts");
+		const { mintUploadTicket } = await import("#lib/server/transfer/tickets.ts");
+		const bytes = Buffer.from("kept");
+		const put = await putContentBlob(collections.blobStore, user.user._id, bytes);
+		await registerVersion({
+			userId: user.user._id,
+			scope: { kind: "agentSession", deviceId, sessionId: "s1" },
+			path: "out/a.md",
+			provenance: { kind: "upload" },
+			version: {
+				sha256: put.sha256,
+				size: bytes.length,
+				mime: "text/markdown",
+				author: "agent",
+				at: new Date(),
+			},
+		});
+		await mintUploadTicket({ userId: user.user._id, deviceId, maxSize: 10 });
+
+		meAnswer = { ok: false, refused: true, status: 401, message: "disabled" };
+		await revalidateLiveMachineConnections();
+		await closed;
+
+		await vi.waitFor(async () =>
+			expect(await collections.transferTickets.countDocuments({ deviceId })).toBe(0)
+		);
+		// Written under the person key.
+		const owner = `gw-${user.user._id}`;
+		expect(await collections.fileRegistry.countDocuments({ userId: owner })).toBe(1);
+		await collections.fileRegistry.deleteMany({ userId: owner });
+	});
+
 	it("closes with 4404 and revokes nothing when the join gate refuses the account", async () => {
 		// ADR 0095: a 403 outside_access_groups is a loss regaining the group
 		// reverses. The device stays enrolled; the machine retries with its

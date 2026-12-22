@@ -889,6 +889,46 @@ describe("ToolApprovalCard, a browsing sub-agent's ask (ADR 0116)", () => {
 		);
 	});
 
+	it("offers 'Allow again in this task' with its help line, between Deny and Allow", async () => {
+		const { baseElement, getByRole } = await render(ToolApprovalCard, {
+			conversationId: "c1",
+			request: browseRequest({ screenshot: undefined, taskScope: true }),
+		});
+		const labels = [...baseElement.querySelectorAll("button")].map((b) => b.textContent?.trim());
+		expect(labels.filter((l) => /Deny|Allow/.test(l ?? ""))).toEqual([
+			"Deny",
+			"Allow again in this task",
+			"Allow this action",
+		]);
+		expect(
+			baseElement.querySelector('[data-testid="browse-approval-task-help"]')?.textContent
+		).toContain("on the same kind of page");
+		await getByRole("button", { name: "Allow again in this task" }).click();
+		await vi.waitFor(() =>
+			expect(sentAnswers).toEqual([
+				expect.objectContaining({ action: "accept", content: { scope: "task" } }),
+			])
+		);
+	});
+
+	it("does not offer 'Allow again in this task' unless the ask does, or on a verification", async () => {
+		for (const [over, offered] of [
+			[{ taskScope: true }, true],
+			[{}, false],
+			[{ taskScope: true, challenge: true }, false],
+		] as const) {
+			const { baseElement } = await render(ToolApprovalCard, {
+				conversationId: "c1",
+				request: browseRequest({ screenshot: undefined, ...over }),
+			});
+			expect(!!baseElement.querySelector('[data-testid="browse-approval-task"]')).toBe(offered);
+			expect(!!baseElement.querySelector('[data-testid="browse-approval-task-help"]')).toBe(
+				offered
+			);
+			cleanup();
+		}
+	});
+
 	it("does not offer the site scope for a hard commit or a verification", async () => {
 		for (const over of [
 			{ screenshot: undefined },

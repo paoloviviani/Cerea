@@ -6,19 +6,43 @@
  * folder and waits for an answer file. This side asks the sandbox, through the manager's exec and
  * file routes, for the next request (one `bridge.py wait` command that returns as soon as a request
  * is there, so nothing polls over HTTP), has the handler answer it, and writes the answer back.
- * Nothing here knows what a tool is: the handler is the chat's own tool-call path.
+ * Nothing here knows what a tool is: the request and the answer files carry MCP JSON-RPC
+ * (`tools/list`, `tools/call`, ADR 0166), which the run's tool server (`runTools/`) answers with the
+ * chat's own tool-call path. The file transport is the only part that is specific to the sandbox.
  *
  * - **Attribution.** The chat makes the run id and tells the daemon; a request is read only under
  *   that id, so the run is whoever the chat started it for, whatever the code writes.
  * - **Overlap.** Up to `MAX_IN_FLIGHT` calls are served at once (the manager allows four commands
  *   at a time on a sandbox: the run itself, one waiting for a request, two writing answers).
- * - **Limits** are in `withRunBudget`: calls, bytes returned and time spent waiting. Hitting one is
- *   an exception in the code, never a silent cut.
+ * - **Limits** are the grant's (`runTools/budget.ts`): calls, bytes returned and time spent waiting.
+ *   Hitting one is an exception in the code, never a silent cut.
  */
 
 import { randomUUID } from "node:crypto";
 import { SandboxError, type SandboxExecResult } from "#lib/server/sandbox/client.ts";
+import {
+	MAX_CALLS_PER_RUN,
+	MAX_RESULT_BYTES,
+	MAX_RUN_RESULT_BYTES,
+	MAX_RUN_WAIT_MS,
+	withRunBudget,
+} from "#lib/server/runTools/budget.ts";
+import type { RunToolServer } from "#lib/server/runTools/server.ts";
+import type {
+	RunToolFailureKind,
+	RunToolOutcome,
+	RunToolSource,
+	RunToolView,
+} from "#lib/server/runTools/outcome.ts";
 import type { SandboxApi } from "./sandboxSessions";
+
+export {
+	MAX_CALLS_PER_RUN,
+	MAX_RESULT_BYTES,
+	MAX_RUN_RESULT_BYTES,
+	MAX_RUN_WAIT_MS,
+	withRunBudget,
+};
 
 export const BRIDGE_DIR = ".bridge";
 const BRIDGE_ABS = `/workspace/${BRIDGE_DIR}`;
@@ -27,134 +51,15 @@ export const MAX_IN_FLIGHT = 4;
 const MAX_WRITES = 2;
 /** One request may be this large (the manager cuts what a command prints at 1 MiB). */
 export const MAX_REQUEST_BYTES = 1_000_000;
-/** Calls a run may make (owner 2026-12-16). */
-export const MAX_CALLS_PER_RUN = 100;
-/** What one call, and the whole run, may hand back to the sandbox. */
-export const MAX_RESULT_BYTES = 4 * 1024 * 1024;
-export const MAX_RUN_RESULT_BYTES = 16 * 1024 * 1024;
-/** How long all of a run's calls may wait in total: bounded by the manager's longest command. */
-export const MAX_RUN_WAIT_MS = 180_000;
 /** The extra time the run's own command is given for that waiting. */
 export const BRIDGE_EXEC_EXTRA_SECONDS = Math.ceil(MAX_RUN_WAIT_MS / 1000);
 const WAIT_SECONDS = 20;
 
-export type BridgeFailureKind = "unavailable" | "refused" | "declined" | "limit" | "failed";
-
-export interface BridgeToolView {
-	name: string;
-	description?: string;
-	parameters?: unknown;
-}
-
-/** What a call answers: the tool's structured content or its text, or why there is none. */
-export type BridgeCallOutcome =
-	| { ok: true; text: string; structured?: unknown }
-	| { ok: false; kind: BridgeFailureKind; error: string };
-
-export interface BridgeHandler {
-	list(signal: AbortSignal): Promise<BridgeToolView[]>;
-	call(
-		name: string,
-		args: Record<string, unknown>,
-		signal: AbortSignal
-	): Promise<BridgeCallOutcome>;
-}
-
-type Request =
-	| { op: "list"; id: number }
-	| { op: "call"; id: number; name: string; arguments: Record<string, unknown> };
-
-function parseRequest(line: string): Request | null {
-	try {
-		const raw = JSON.parse(line) as Record<string, unknown>;
-		if (typeof raw.id !== "number") return null;
-		if (raw.op === "list") return { op: "list", id: raw.id };
-		if (
-			raw.op === "call" &&
-			typeof raw.name === "string" &&
-			raw.name.length > 0 &&
-			raw.name.length <= 200 &&
-			typeof raw.arguments === "object" &&
-			raw.arguments !== null &&
-			!Array.isArray(raw.arguments)
-		) {
-			return {
-				op: "call",
-				id: raw.id,
-				name: raw.name,
-				arguments: raw.arguments as Record<string, unknown>,
-			};
-		}
-	} catch {
-		/* not a request */
-	}
-	return null;
-}
-
-/** Wraps a handler with the run's limits. One budget per run. */
-export function withRunBudget(
-	handler: BridgeHandler,
-	limits: {
-		maxCalls?: number;
-		maxResultBytes?: number;
-		maxRunResultBytes?: number;
-		maxWaitMs?: number;
-		now?: () => number;
-	} = {}
-): BridgeHandler {
-	const maxCalls = limits.maxCalls ?? MAX_CALLS_PER_RUN;
-	const maxResult = limits.maxResultBytes ?? MAX_RESULT_BYTES;
-	const maxRun = limits.maxRunResultBytes ?? MAX_RUN_RESULT_BYTES;
-	const maxWait = limits.maxWaitMs ?? MAX_RUN_WAIT_MS;
-	const now = limits.now ?? Date.now;
-	let calls = 0;
-	let bytes = 0;
-	let waited = 0;
-	const limit = (error: string): BridgeCallOutcome => ({ ok: false, kind: "limit", error });
-	return {
-		list: (signal) => handler.list(signal),
-		async call(name, args, signal) {
-			if (calls >= maxCalls) {
-				return limit(
-					`This run has already made ${maxCalls} tool calls, the most one run may make. ` +
-						"Stop, and tell the person what is left to do."
-				);
-			}
-			if (waited >= maxWait) {
-				return limit(
-					"This run's calls have used up the time a run may spend waiting on tools. Stop and report."
-				);
-			}
-			calls += 1;
-			const started = now();
-			let outcome: BridgeCallOutcome;
-			try {
-				outcome = await handler.call(name, args, signal);
-			} finally {
-				waited += Math.max(0, now() - started);
-			}
-			if (!outcome.ok) return outcome;
-			const size =
-				Buffer.byteLength(outcome.text, "utf8") +
-				(outcome.structured === undefined
-					? 0
-					: Buffer.byteLength(JSON.stringify(outcome.structured) ?? "", "utf8"));
-			if (size > maxResult) {
-				return limit(
-					`The result of ${name} is ${size} bytes, over the ${maxResult} a call may return to code. ` +
-						"Ask the tool for less (a filter, a page size)."
-				);
-			}
-			if (bytes + size > maxRun) {
-				return limit(
-					`This run has received ${bytes} bytes from tools, and this result would pass the ${maxRun} a run may receive.`
-				);
-			}
-			bytes += size;
-			return outcome;
-		},
-	};
-}
+export type BridgeFailureKind = RunToolFailureKind;
+export type BridgeToolView = RunToolView;
+export type BridgeCallOutcome = RunToolOutcome;
+/** The run's end of the existing tool-call path, which the run's tool server wraps. */
+export type BridgeHandler = RunToolSource;
 
 export interface BridgeRelay {
 	/** The run's id, which the daemon is told. */
@@ -167,24 +72,32 @@ export interface ServeBridgeOptions {
 	api: Pick<SandboxApi, "exec" | "putFile">;
 	leaseId: string;
 	owner: string;
-	handler: BridgeHandler;
+	/** The run's tool server: the files carry its JSON-RPC. */
+	server: RunToolServer;
 	runId?: string;
 	/** Test hook: how long the loop waits for a request each time. */
 	waitSeconds?: number;
 }
 
-function encodeAnswer(
-	outcome: BridgeCallOutcome | { ok: true; tools: BridgeToolView[] }
-): Uint8Array {
-	return Buffer.from(JSON.stringify(outcome), "utf8");
+function encodeAnswer(message: unknown): Uint8Array {
+	return Buffer.from(JSON.stringify(message), "utf8");
+}
+
+/** The request file's one line, as a JSON-RPC message; anything else is answered as unreadable. */
+function parseRequest(line: string): unknown {
+	try {
+		return JSON.parse(line);
+	} catch {
+		return null;
+	}
 }
 
 export async function serveBridge(options: ServeBridgeOptions): Promise<BridgeRelay> {
-	const { api, leaseId, owner, handler } = options;
+	const { api, leaseId, owner, server } = options;
 	const runId = options.runId ?? randomUUID().replace(/-/g, "");
 	const waitSeconds = options.waitSeconds ?? WAIT_SECONDS;
-	const abort = new AbortController();
 	let stopped = false;
+	const abort = new AbortController();
 
 	await api.exec(
 		leaseId,
@@ -212,19 +125,28 @@ export async function serveBridge(options: ServeBridgeOptions): Promise<BridgeRe
 		}
 	};
 
-	async function answer(request: Request): Promise<Uint8Array> {
-		try {
-			if (request.op === "list") {
-				return encodeAnswer({ ok: true, tools: await handler.list(abort.signal) });
-			}
-			return encodeAnswer(await handler.call(request.name, request.arguments, abort.signal));
-		} catch (err) {
+	/**
+	 * The server matches answers to requests by id, and the code writes the ids: two request files may
+	 * carry the same one. So the server is handed the file number, which is unique, and the caller's
+	 * own id goes back on the answer.
+	 */
+	async function answer(request: unknown, n: number): Promise<Uint8Array> {
+		const asked = request as { id?: unknown } | null;
+		const hasId =
+			typeof request === "object" &&
+			request !== null &&
+			(typeof asked?.id === "number" || typeof asked?.id === "string");
+		const reply = await server.handle(hasId ? { ...(request as object), id: n } : request, {
+			signal: abort.signal,
+		});
+		if (!reply) {
 			return encodeAnswer({
-				ok: false,
-				kind: "failed",
-				error: err instanceof Error ? err.message : "the call failed",
+				jsonrpc: "2.0",
+				id: null,
+				error: { code: -32600, message: "the request needs an answer" },
 			});
 		}
+		return encodeAnswer(hasId ? { ...reply, id: asked?.id } : reply);
 	}
 
 	const loop = (async () => {
@@ -259,10 +181,7 @@ export async function serveBridge(options: ServeBridgeOptions): Promise<BridgeRe
 			n += 1;
 			const request = parseRequest(result.stdout.trim());
 			const work = (async () => {
-				const body = request
-					? await answer(request)
-					: encodeAnswer({ ok: false, kind: "failed", error: "the request could not be read" });
-				await writeAnswer(mine, body);
+				await writeAnswer(mine, await answer(request, mine));
 			})();
 			inFlight.add(work);
 			void work.finally(() => inFlight.delete(work));

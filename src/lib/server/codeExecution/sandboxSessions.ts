@@ -21,12 +21,8 @@ import {
 } from "#lib/server/sandbox/client.ts";
 import { MOUNT_ROOT, OUTPUT_ROOT } from "#lib/utils/execution/protocol.ts";
 import { outcomeFieldsSchema } from "./outcomeSchema";
-import {
-	BRIDGE_EXEC_EXTRA_SECONDS,
-	serveBridge,
-	type BridgeHandler,
-	type BridgeRelay,
-} from "./toolBridge";
+import { BRIDGE_EXEC_EXTRA_SECONDS, serveBridge, type BridgeRelay } from "./toolBridge";
+import type { RunToolServer } from "#lib/server/runTools/server.ts";
 
 /** The surface of `SandboxClient` this module needs, so a test can stand in for the manager. */
 export type SandboxApi = Pick<
@@ -68,7 +64,8 @@ export interface SessionRunRequest {
 	 * Code mode (ADR 0141): answers the run's calls to the conversation's tools. Present only for a
 	 * run that uses them; the run then also gets the time its calls spend waiting.
 	 */
-	bridge?: BridgeHandler;
+	/** The run's tool server (ADR 0166): the files the sandbox writes carry its JSON-RPC. */
+	bridge?: RunToolServer;
 }
 
 /** A file the code wrote to the output folder, with its bytes. */
@@ -314,7 +311,7 @@ export class SandboxSessions {
 						api: this.client,
 						leaseId: session.leaseId,
 						owner: session.owner,
-						handler: request.bridge,
+						server: request.bridge,
 					});
 				}
 				const execute = (extraSeconds: number) =>

@@ -1,5 +1,7 @@
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { collections } from "#lib/server/database.ts";
 import { defaultModel, models, type ProcessedModel } from "#lib/server/models.ts";
 import {
@@ -25,18 +27,18 @@ export type CustomModelOwner = Pick<App.Locals, "user" | "sessionId">;
 
 /** The same filter `settings` uses, from the request's locals. */
 export function ownerFilter(locals: CustomModelOwner): Filter {
-	return authCondition(locals as App.Locals);
+	return ownerCondition(locals as App.Locals);
 }
 
 /**
  * The filter for a conversation's owner, which sweepers need because they run
  * with no request: the conversation carries `userId` or `sessionId`.
  */
-export function conversationOwnerFilter(conv: {
-	userId?: ObjectId;
+export async function conversationOwnerFilter(conv: {
+	userId?: OwnerKey;
 	sessionId?: string;
-}): Filter | undefined {
-	if (conv.userId) return { userId: conv.userId };
+}): Promise<Filter | undefined> {
+	if (conv.userId) return { userId: await ownerFilterValue(conv.userId) };
 	if (conv.sessionId) return { sessionId: conv.sessionId, userId: { $exists: false } };
 	return undefined;
 }

@@ -1,0 +1,19 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 deadline-armed 50
+#4 observer-activity "started"
+#5 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#6 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user+deadline"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#7 model-request-aborted {"at":50,"signal":"user+deadline (aborted)"}
+#8 observer-activity "Time limit reached — wrapping up"
+#9 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"Time limit reached — wrapping up"}
+#10 model-request {"at":50,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"user","content":"STOP:iterations"}
+#11 usage {"inputTokens":9,"outputTokens":1}
+#12 lease "own scope released"
+#13 result {"error":"FAIL:iterations"}

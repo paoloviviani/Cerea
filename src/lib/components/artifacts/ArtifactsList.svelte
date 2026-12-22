@@ -32,6 +32,7 @@
 	import RowMenu from "#lib/components/nav/RowMenu.svelte";
 	import DeleteOlderVersionsModal from "#lib/components/chat/DeleteOlderVersionsModal.svelte";
 	import { deleteOlderVersions } from "#lib/utils/artifactVersions.ts";
+	import { agentVersionUrl, pruneAgentArtifact } from "#lib/utils/agentArtifactsApi.ts";
 	import LucideTrash2 from "~icons/lucide/trash-2";
 
 	import LucideDownload from "~icons/lucide/download";
@@ -44,7 +45,7 @@
 	import Skeleton from "#lib/components/skeleton/Skeleton.svelte";
 
 	interface Row {
-		kind: "file" | "artifact";
+		kind: "file" | "artifact" | "agent";
 		name: string;
 		identifier: string;
 		type: string;
@@ -55,6 +56,15 @@
 		at: string;
 		sha256?: string;
 		size?: number;
+		/** A file an agent showed and Cerea kept (ADR 0150 item 3). */
+		agent?: {
+			fileId: string;
+			deviceId: string;
+			workspaceId: string;
+			sessionId: string;
+			machine: string;
+			sessionTitle: string;
+		};
 	}
 
 	/** A project's id, or "none" for the chats that are in no project. */
@@ -77,13 +87,26 @@
 	let pruning = $state<Row | null>(null);
 	let pruneBusy = $state(false);
 	let pruneNote = $state<{ key: string; text: string } | null>(null);
-	const rowKey = (row: Row) => `${row.conversationId}:${row.kind}:${row.identifier}`;
+	const rowKey = (row: Row) =>
+		row.agent ? `agent:${row.agent.fileId}` : `${row.conversationId}:${row.kind}:${row.identifier}`;
 
 	async function confirmPrune() {
 		const row = pruning;
 		if (!row) return;
 		pruneBusy = true;
 		try {
+			if (row.agent) {
+				const { deleted, keptShared, kept } = await pruneAgentArtifact(row.agent.fileId);
+				row.versionCount = kept.length;
+				pruneNote = {
+					key: rowKey(row),
+					text:
+						keptShared > 0
+							? m["chat.panel.delete_older_done"]({ deleted, kept: keptShared })
+							: m["chat.panel.delete_older_done_plain"]({ deleted }),
+				};
+				return;
+			}
 			const result = await deleteOlderVersions({
 				conversationId: row.conversationId,
 				identifier: row.identifier,
@@ -168,13 +191,17 @@
 
 	/** The chat, with the artifact open in its side panel. */
 	const openHref = (row: Row) =>
-		`${base}/conversation/${row.conversationId}?artifact=${encodeURIComponent(row.identifier)}`;
+		row.agent
+			? `${base}/code?${new URLSearchParams({ device: row.agent.deviceId, ws: row.agent.workspaceId, agent: row.agent.sessionId })}`
+			: `${base}/conversation/${row.conversationId}?artifact=${encodeURIComponent(row.identifier)}`;
 
 	/** A file is downloaded from the store; a text artifact is cut from its chat. */
 	const downloadHref = (row: Row) =>
-		row.kind === "file"
-			? `${base}/conversation/${row.conversationId}/code-execution/output/${row.sha256}`
-			: `${base}/api/v2/artifacts/download?conversation=${row.conversationId}&identifier=${encodeURIComponent(row.identifier)}`;
+		row.agent && row.sha256
+			? agentVersionUrl(row.agent.fileId, row.sha256)
+			: row.kind === "file"
+				? `${base}/conversation/${row.conversationId}/code-execution/output/${row.sha256}`
+				: `${base}/api/v2/artifacts/download?conversation=${row.conversationId}&identifier=${encodeURIComponent(row.identifier)}`;
 
 	const ARTIFACT_KINDS = [
 		"code",
@@ -191,13 +218,24 @@
 		(ARTIFACT_KINDS as readonly string[]).includes(type) ? (type as ArtifactKind) : "code";
 
 	function kindLabel(row: Row): string {
-		return row.kind === "file"
+		return row.kind === "file" || row.kind === "agent"
 			? fileKindLabel(row.name, row.type)
 			: m[`chat.artifact.kind.${artifactKind(row.type)}`]();
 	}
 
 	const iconFor = (row: Row) =>
 		row.kind === "artifact" ? artifactIcon(row.type) : fileIcon(row.name, row.type);
+
+	/** The line under a row: the chat it came from, or the computer and session an agent showed it in. */
+	function sourceLabel(row: Row): string {
+		if (!row.agent) return m["artifacts.list.from_chat"]({ title: row.conversationTitle });
+		return row.agent.sessionTitle
+			? m["artifacts.list.from_agent_session"]({
+					computer: row.agent.machine,
+					session: row.agent.sessionTitle,
+				})
+			: m["artifacts.list.from_agent"]({ computer: row.agent.machine });
+	}
 </script>
 
 <div class="flex flex-col gap-4 pb-6" data-testid="artifacts-list">
@@ -291,7 +329,9 @@
 					<div class="min-w-0 flex-1">
 						<a
 							href={openHref(row)}
-							aria-label={m["artifacts.list.open"]({ name: row.name })}
+							aria-label={row.agent
+								? m["artifacts.list.open_agent"]({ name: row.name })
+								: m["artifacts.list.open"]({ name: row.name })}
 							class="{s.CARD_TITLE} block font-medium no-underline hover:underline"
 						>
 							{row.name}
@@ -320,7 +360,7 @@
 							href={openHref(row)}
 							class="mt-1 block max-w-full truncate text-xs text-accent no-underline hover:underline"
 						>
-							{m["artifacts.list.from_chat"]({ title: row.conversationTitle })}
+							{sourceLabel(row)}
 						</a>
 					</div>
 					<a

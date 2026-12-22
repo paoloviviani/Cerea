@@ -15,7 +15,6 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { config } from "#lib/server/config.ts";
 import { GALOPIN_IMAGE, OPENCODE_VERSION } from "#lib/codeEnrollCommand.ts";
 import { APP_VERSION } from "#lib/utils/appVersion.ts";
 import upgradeFunctions from "./galopinUpgrade.sh?raw";
@@ -23,6 +22,7 @@ import installBody from "./galopinInstall.sh?raw";
 import { GOOSE_SHA256, GOOSE_VERSION } from "#lib/gooseVersion.ts";
 import { OPENCODE_SHA256 } from "#lib/opencodeVersion.ts";
 import { VIBE_LOCK_SHA256, VIBE_VERSION } from "#lib/vibeVersion.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const GALOPIN_TARGETS = [
 	"linux-amd64",
@@ -44,7 +44,7 @@ export const GALOPIN_PUBLIC_NAMES = new Set<string>([
 ]);
 
 export function galopinDistDir(): string {
-	return config.GALOPIN_DIST_DIR || "/app/galopin-dist";
+	return appConfig.GALOPIN_DIST_DIR || "/app/galopin-dist";
 }
 
 /** The version the served galopin binaries report: `GALOPIN_VERSION` beside SHA256SUMS (written
@@ -73,7 +73,7 @@ export function parseSha256Sums(text: string): Map<string, string> {
 /** The origin a machine should talk back to: the public one when set,
  * else the request's, plus the base path. Same rule as the pairing dialog. */
 export function galopinOrigin(requestOrigin: string, base: string): string {
-	return (config.PUBLIC_ORIGIN || requestOrigin).replace(/\/+$/, "") + base;
+	return (appConfig.PUBLIC_ORIGIN || requestOrigin).replace(/\/+$/, "") + base;
 }
 
 function shellQuote(value: string): string {

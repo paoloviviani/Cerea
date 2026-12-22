@@ -1,3 +1,4 @@
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import { promptForRetry } from "#lib/utils/tree/promptForRetry.ts";
 import { classifyGatewayError, quotaMessageForUser } from "#lib/server/gatewayErrors.ts";
@@ -5,6 +6,7 @@ import { usageEnabled } from "#lib/server/usage/enabled.ts";
 import { gatewayCurrency } from "#lib/server/usage/pystinoProvider.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { validModelIdSchema } from "#lib/server/models.ts";
 import { isSelectableCatalogueId, modelsFor } from "#lib/server/visibleModels.ts";
@@ -65,6 +67,7 @@ import { isV4Uuid } from "#lib/utils/tree/isV4Uuid.ts";
 import { messageIdHasTurnRecords } from "#lib/server/generation/turnRecords.ts";
 import { applyConversationSettings, saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { userDocumentReader } from "#lib/server/files/userReader.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 // How long a stop marker is protected from the pre-flight cleanup of a new
 // generation. A marker younger than this may still be awaiting observation by
@@ -79,6 +82,12 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	const promptedAt = new Date();
 
 	const userId = locals.user?._id ?? locals.sessionId;
+	// Who wrote the user message this request stores (ADR 0156): decided here from the request's own
+	// kind, never from its body. A browser request is the user typing; a headless one says what it is
+	// (`scheduledRun.turnKind`) or leaves the message unlabelled.
+	const messageOrigin: Message["origin"] = locals.scheduledRun
+		? locals.scheduledRun.turnKind
+		: "typed";
 
 	// check user
 	if (!userId) {
@@ -88,7 +97,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// check if the user has access to the conversation
 	let conv = await collections.conversations.findOne({
 		_id: convId,
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (conv && !conv.rootMessageId) {
@@ -113,7 +122,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		// its single findOne.
 		conv = await collections.conversations.findOne({
 			_id: convId,
-			...authCondition(locals),
+			...ownerCondition(locals),
 		});
 	}
 
@@ -249,7 +258,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		// below so the current message is included in its own rate-limit window
 		collections.messageEvents.insertOne({
 			type: "message",
-			userId,
+			userId: locals.user ? await writeOwnerKey(locals.user._id) : userId,
 			createdAt: new Date(),
 			expiresAt: new Date(Date.now() + 60_000),
 			ip: getClientAddress(),
@@ -261,7 +270,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		const nEvents = Math.max(
 			...(await Promise.all([
 				collections.messageEvents.countDocuments({
-					userId,
+					userId: locals.user ? await ownerFilterValue(locals.user._id) : userId,
 					type: "message",
 					expiresAt: { $gt: new Date() },
 				}),
@@ -291,7 +300,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	const model = (
 		await resolveConversationModel(
 			conv.model,
-			conversationOwnerFilter(conv),
+			await conversationOwnerFilter(conv),
 			await modelsFor(locals, conv.model)
 		)
 	)?.model;
@@ -453,6 +462,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					files: uploadedFiles,
 					// An edit keeps what the first version was: dictated stays dictated.
 					...(messageToRetry.dictated || dictated ? { dictated: true } : {}),
+					...(messageOrigin ? { origin: messageOrigin } : {}),
 					createdAt: new Date(),
 					updatedAt: new Date(),
 				},
@@ -503,6 +513,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				content: newPrompt ?? "",
 				files: uploadedFiles,
 				...(dictated ? { dictated: true } : {}),
+				...(messageOrigin ? { origin: messageOrigin } : {}),
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			},
@@ -820,7 +831,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 
 			try {
 				// Fetch user settings once for all overrides and billing org
-				const userSettings = await collections.settings.findOne(authCondition(locals));
+				const userSettings = await findSettings(authCondition(locals));
 
 				// Add billing organization to locals for the endpoint to use
 				locals.billingOrganization = userSettings?.billingOrganization;
@@ -1003,26 +1014,58 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				});
 			}
 
-			// CAS: misses when a park moved the state on mid-run, and the parked
-			// state (waiting / awaiting_input) stands — nothing is emitted.
-			const endedUpdate = await turnEnded(turnKey, {
-				failed: hasError,
-				...(hasError ? { error: "The turn ended on an error." } : {}),
-			});
-			if (endedUpdate) await update(endedUpdate);
-
 			// An overtaken run (a newer generation took the turn over while this one
 			// was finishing a slow call) must not write its stale snapshot over the
 			// newer producer's message: that left a message whose lifecycle the
 			// turn state contradicted, and every client re-attached to it forever.
-			const overtaken = (await writer.isSuperseded()) || (await turnHeldByAnother(turnKey));
-			if (overtaken) {
-				logger.warn(
-					{ conversationId: conversationKey, messageId: messageToWriteTo.id },
-					"[generation] run overtaken by a newer producer; not persisting its snapshot"
-				);
-			} else {
-				await persistConversation(true);
+			let saveFailed = false;
+			try {
+				const overtaken = (await writer.isSuperseded()) || (await turnHeldByAnother(turnKey));
+				if (overtaken) {
+					logger.warn(
+						{ conversationId: conversationKey, messageId: messageToWriteTo.id },
+						"[generation] run overtaken by a newer producer; not persisting its snapshot"
+					);
+				} else {
+					// Content first: whoever sees the turn end must find the answer already saved.
+					try {
+						await persistConversation(true);
+					} catch (err) {
+						// The turn must not end done without its answer saved: it ends failed.
+						saveFailed = true;
+						logger.error(
+							{ err, conversationId: conversationKey, messageId: messageToWriteTo.id },
+							"[generation] saving the finished turn failed"
+						);
+					}
+				}
+
+				// CAS: misses when a park moved the state on mid-run, and the parked
+				// state (waiting / awaiting_input) stands — nothing is emitted.
+				const endedUpdate = await turnEnded(turnKey, {
+					failed: hasError || saveFailed,
+					...(hasError
+						? { error: "The turn ended on an error." }
+						: saveFailed
+							? { error: "The answer could not be saved." }
+							: {}),
+				});
+				if (endedUpdate) {
+					await update(endedUpdate);
+					// Re-stamps the message with the end it now carries (and materializedSeq).
+					if (!overtaken) {
+						await persistConversation(true).catch((err) =>
+							logger.error(
+								{ err, conversationId: conversationKey },
+								"[generation] re-saving the end failed"
+							)
+						);
+					}
+				}
+			} finally {
+				await writer.finish({
+					status: hasError || saveFailed ? "error" : abortedByUser ? "interrupted" : "completed",
+				});
 			}
 
 			// The project's memory, written after the answer is already on its
@@ -1032,7 +1075,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// would be latency spent on something nobody is waiting for.
 			// `indexConversation` swallows and logs its own failures, so there
 			// is nothing here to catch beyond a rejected promise.
-			if (conv.projectId && !hasError) {
+			if (conv.projectId && !hasError && !saveFailed) {
 				void (async () => {
 					const project = await collections.projects.findOne({ _id: conv.projectId });
 					if (!project) return;
@@ -1048,9 +1091,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				);
 			}
 
-			await writer.finish({
-				status: hasError ? "error" : abortedByUser ? "interrupted" : "completed",
-			});
 			// The gateway's settled cost covers sub-agents too; the stream's sum does not.
 			settleTurnCost({
 				conversationId: convId,
@@ -1104,7 +1144,7 @@ export async function DELETE({ locals, params }) {
 
 	const conv = await collections.conversations.findOne({
 		_id: convId,
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (!conv) {
@@ -1141,7 +1181,7 @@ export async function PATCH({ request, locals, params }) {
 
 	const conv = await collections.conversations.findOne({
 		_id: convId,
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (!conv) {
@@ -1151,7 +1191,7 @@ export async function PATCH({ request, locals, params }) {
 	if (
 		values.model !== undefined &&
 		values.model !== conv.model &&
-		!(await isSelectableModel(values.model, conversationOwnerFilter(conv), (id) =>
+		!(await isSelectableModel(values.model, await conversationOwnerFilter(conv), (id) =>
 			isSelectableCatalogueId(locals, id, (i) => validModelIdSchema.safeParse(i).success)
 		))
 	) {

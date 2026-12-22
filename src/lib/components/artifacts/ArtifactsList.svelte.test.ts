@@ -95,6 +95,73 @@ describe("ArtifactsList", () => {
 		);
 	});
 
+	it("lists a file an agent showed with its computer and session, opens the session, downloads the copy and deletes older versions", async () => {
+		const agentRow = {
+			kind: "agent",
+			name: "report.html",
+			identifier: "out/report.html",
+			type: "text/html",
+			version: 2,
+			versionCount: 2,
+			conversationId: "",
+			conversationTitle: "",
+			at: "2026-12-20T10:00:00Z",
+			sha256: "b".repeat(64),
+			size: 2048,
+			agent: {
+				fileId: "f1",
+				deviceId: "d1",
+				workspaceId: "w1",
+				sessionId: "s1",
+				machine: "Studio",
+				sessionTitle: "Fix the build",
+			},
+		};
+		const asked = stub(() => ({ data: [agentRow] }));
+		await renderWithApp(ArtifactsList, { project: "none" } as never);
+		await vi.waitFor(() => expect(text()).toContain("report.html"));
+		expect(text()).toContain("Agent on Studio: Fix the build");
+		expect(text()).toContain("2 versions");
+		const open = document.body.querySelector(
+			'a[aria-label="Open report.html in its session"]'
+		) as HTMLAnchorElement;
+		expect(open.getAttribute("href")).toBe("/code?device=d1&ws=w1&agent=s1");
+		const download = document.body.querySelector(
+			'a[aria-label="Download report.html"]'
+		) as HTMLAnchorElement;
+		// the copy is Cerea's: it downloads with the computer offline
+		expect(download.getAttribute("href")).toBe(`/api/v2/code/artifacts/f1/${"b".repeat(64)}`);
+
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				asked.push(new URL(String(input), "http://localhost"));
+				return Response.json({ deleted: 1, keptShared: 1, kept: ["b".repeat(64)] });
+			})
+		);
+		const menu = document.body.querySelector('button[aria-label*="report.html"]') as HTMLElement;
+		menu?.click();
+		await vi.waitFor(() =>
+			expect(document.body.querySelector('[data-testid="artifacts-delete-older"]')).not.toBeNull()
+		);
+		(document.body.querySelector('[data-testid="artifacts-delete-older"]') as HTMLElement).click();
+		await vi.waitFor(() => expect(text()).toContain("Delete older versions?"));
+		const confirm = [...document.body.querySelectorAll("button")].find(
+			(b) => b.textContent?.trim() === "Delete"
+		) as HTMLElement;
+		confirm.click();
+		await vi.waitFor(() =>
+			expect(asked.some((u) => u.pathname === "/api/v2/code/artifacts/f1/prune")).toBe(true)
+		);
+		await vi.waitFor(() =>
+			expect(document.body.querySelector('[data-testid="artifacts-prune-note"]')).not.toBeNull()
+		);
+		// A version with an active link is spared, and the note says so, as the chat's does.
+		expect(
+			document.body.querySelector('[data-testid="artifacts-prune-note"]')?.textContent
+		).toContain("kept because they are shared");
+	});
+
 	it("marks each row with an icon for its type, decorative because the type is also in words", async () => {
 		stub(() => ({ data: [FILE, TEXT] }));
 		await renderWithApp(ArtifactsList, { project: "none" });

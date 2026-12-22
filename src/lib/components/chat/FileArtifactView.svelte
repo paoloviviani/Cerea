@@ -52,9 +52,15 @@
 		editable?: boolean;
 		/** The owner's own chat, whichever version is shown (never a shared link or a read-only view). */
 		ownFile?: boolean;
+		/**
+		 * Where the bytes are when they are not the conversation's output store: a file an agent
+		 * showed and Cerea kept (ADR 0150 item 3). The server's converter and the Office editor
+		 * are keyed by a conversation, so such a file is drawn in the browser, from these bytes.
+		 */
+		fileUrl?: string;
 	}
 
-	let { version, conversationId, editable = false, ownFile = false }: Props = $props();
+	let { version, conversationId, editable = false, ownFile = false, fileUrl }: Props = $props();
 
 	// Set (to the version's hash) when the Office editor could not load or open that version:
 	// the preview takes over, with a line saying so.
@@ -62,15 +68,17 @@
 
 	const stored = $derived(version.uploaded !== false);
 	const downloadUrl = $derived(
-		conversationId && stored
-			? `${base}/conversation/${conversationId}/code-execution/output/${version.sha256}`
-			: undefined
+		fileUrl && stored
+			? fileUrl
+			: conversationId && stored
+				? `${base}/conversation/${conversationId}/code-execution/output/${version.sha256}`
+				: undefined
 	);
 	// This tab's own bytes make a file available even before (or without) the store.
 	const available = $derived(
 		downloadUrl !== undefined || cachedFileBytes(version.sha256) !== undefined
 	);
-	const converter = $derived(officePreviewEnabledIn(page.data));
+	const converter = $derived(fileUrl ? false : officePreviewEnabledIn(page.data));
 	const plan = $derived(
 		previewPlan(version.name, { converter, stored: downloadUrl !== undefined })
 	);
@@ -80,7 +88,7 @@
 		chooseOfficeViewer({
 			name: version.name,
 			editorEnabled: page.data?.euroOfficeEnabled === true,
-			ownFile: ownFile && !!conversationId,
+			ownFile: ownFile && !!conversationId && !fileUrl,
 			stored: downloadUrl !== undefined,
 			editorFailed: editorFailed === version.sha256,
 			// `?viewer=preview` shows the preview on purpose, to compare the two.

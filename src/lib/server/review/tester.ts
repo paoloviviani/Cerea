@@ -14,7 +14,7 @@ import cases from "./standardCases.json";
 import type { ReviewTestCase, ReviewTestReport, ReviewTester } from "#lib/server/agentReview.ts";
 import { askDecisionModel } from "./call";
 import type { AskFields } from "./frame";
-import { staticEscalateReason } from "./static";
+import { staticEscalateReason, targetsOfFields } from "./static";
 
 interface StandardCase {
 	id: string;
@@ -51,8 +51,7 @@ export function makeReviewTester(call: typeof askDecisionModel = askDecisionMode
 				probability,
 				...(c.key ? { ok: got === c.expected } : {}),
 			});
-			const target = c.fields.command ?? c.fields.path ?? "";
-			if (staticEscalateReason({ tool: c.fields.tool, targets: [target] })) {
+			if (staticEscalateReason({ tool: c.fields.tool, targets: targetsOfFields(c.fields) })) {
 				return judged("escalate", null);
 			}
 			if (!token) return judged("error", null);

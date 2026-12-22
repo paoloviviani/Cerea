@@ -1,6 +1,6 @@
 # Written by galopin (enroll / run / models refresh); edits are overwritten.
 active_model = {{toml .DefaultModel}}
-allowed_models = {{tomls .ModelIDs}}
+allowed_models = {{tomls .AllowedIDs}}
 enable_telemetry = false
 enable_update_checks = false
 enable_auto_update = false
@@ -10,7 +10,9 @@ experimental_enable_model_catalog = false
 applied_migrations = ["bash_read_only_defaults_v1"]
 outside_workdir = "ask"
 default_agent = {{toml .SafeMode}}
-
+{{if not .WebSearch}}# web_search calls Mistral with whatever Mistral key Vibe finds (its keyring): spend outside the gateway.
+disabled_tools = ["web_search"]
+{{end}}
 [tools.bash]
 permission = "ask"
 allowlist = []
@@ -25,7 +27,19 @@ name = {{toml .ProviderID}}
 api_base = {{toml (printf "http://%s/v1" .ShimAddr)}}
 api_style = "openai"
 extra_headers = { Authorization = {{toml (printf "Bearer %s" .Secret)}} }
-{{range .Models}}
+{{if .OwnProviders}}
+# Vibe's own Mistral provider (enroll --allow-opencode-provider). Vibe's built-in
+# defaults already define a "mistral" provider (they are merged in), so this block only
+# restates it; the flag's effect is the models and the allowlist entries below. The user
+# signs in with Vibe itself; galopin only lets the supervised Vibe find that sign-in.
+[[providers]]
+name = "mistral"
+api_base = "https://api.mistral.ai/v1"
+api_key_env_var = "MISTRAL_API_KEY"
+browser_auth_base_url = "https://console.mistral.ai"
+browser_auth_api_base_url = "https://console.mistral.ai/api"
+backend = "mistral"
+{{end}}{{range .Models}}
 [[models]]
 name = {{toml .ID}}
 provider = {{toml $.ProviderID}}
@@ -33,4 +47,15 @@ alias = {{toml .ID}}
 {{if .Display}}display_name = {{toml .Display}}
 {{end}}max_context_length = {{.Context}}
 {{if .Images}}supports_images = true
+{{end}}{{end}}{{if .OwnProviders}}{{range .MistralModels}}
+[[models]]
+name = {{toml .Name}}
+provider = "mistral"
+alias = {{toml .Alias}}
+display_name = {{toml .Display}}
+max_context_length = {{.Context}}
+{{if .Threshold}}auto_compact_threshold = {{.Threshold}}
+{{end}}supports_images = true
+thinking = "high"
+thinking_levels = {{tomls .Levels}}
 {{end}}{{end}}

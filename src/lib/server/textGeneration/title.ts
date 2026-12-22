@@ -1,5 +1,4 @@
 import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
-import { config } from "#lib/server/config.ts";
 import { generateFromDefaultEndpoint } from "#lib/server/generateFromDefaultEndpoint.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -14,6 +13,7 @@ import {
 } from "#lib/server/titleModel.ts";
 import { fallbackTitle } from "./titleFallback";
 import { sanitiseTitle } from "./titleSanitize";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Times a model is asked to title one chat: the first message, the first reply, one more turn. */
 export const MAX_TITLE_ATTEMPTS = 3;
@@ -54,7 +54,7 @@ export async function* generateTitleForConversation(
 		if (!userMessage || conv.titleSource === "user") return;
 
 		const prompt = userMessage.content;
-		const summarize = config.LLM_SUMMARIZATION === "true";
+		const summarize = appConfig.LLM_SUMMARIZATION;
 		// HACK: a conversation is new while it still has the placeholder title.
 		const fresh = conv.title === NEW_CHAT && !conv.titleSource;
 		const retry = summarize && conv.titleSource === "fallback";
@@ -116,7 +116,7 @@ export async function regenerateTitle(
 	if (conv.titleSource === "user") return { ok: false, reason: "user-title" };
 	const userMessage = conv.messages.find((m) => m.from === "user");
 	if (!userMessage) return { ok: false, reason: "no-messages" };
-	if (config.LLM_SUMMARIZATION !== "true") return { ok: false, reason: "unavailable" };
+	if (!appConfig.LLM_SUMMARIZATION) return { ok: false, reason: "unavailable" };
 
 	const generated = await attemptTitle(conv, userMessage.content, firstReply(conv), locals);
 	return generated ? { ok: true, title: generated } : { ok: false, reason: "unavailable" };
@@ -145,7 +145,7 @@ async function titleModelFor(conv: Conversation): Promise<string> {
 	const convModel = isCustomModelId(conv.model) ? await baseModelOf(conv) : conv.model;
 	return pickTitleModel({
 		stored: storedTitleModel(),
-		env: config.TASK_MODEL,
+		env: appConfig.TASK_MODEL,
 		convModel,
 		catalogue: await catalogue(),
 	});
@@ -154,7 +154,7 @@ async function titleModelFor(conv: Conversation): Promise<string> {
 /** Loaded on demand: only a custom model needs the database to name its base. */
 async function baseModelOf(conv: Conversation): Promise<string> {
 	const { baseModelIdFor, conversationOwnerFilter } = await import("#lib/server/customModels.ts");
-	return baseModelIdFor(conv.model, conversationOwnerFilter(conv));
+	return baseModelIdFor(conv.model, await conversationOwnerFilter(conv));
 }
 
 /** A model's title for the chat, or undefined when it gave none in time. */

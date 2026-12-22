@@ -1,0 +1,48 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 relay-pause {"ask":{"tool":"srv:strict","args":{"bad":1},"mcp":{"server":"srv","toolName":"strict"}},"paused":{"thread":[{"role":"user","content":"the brief"},{"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}],"iteration":0,"totalTokens":10,"spentTokens":10,"warned":false,"repetitionNudged":false,"lengthCutRetries":0,"callCounts":[["srv_strict|{\"bad\":1}",1],["srv_write|{\"v\":\"w\"}",1]],"activeMs":0,"round":{"done":[],"waiting":[{"id":"c1_0","name":"srv_strict","arguments":"{\"bad\":1}"},{"id":"c1_1","name":"srv_write","arguments":"{\"v\":\"w\"}"}],"repeatCounts":[["c1_0",1],["c1_1",1]]}}}
+#8 lease "own scope released"
+#9 result {"awaitingInput":true}
+#10 lease "own scope created"
+#11 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}
+#12 observer-calling [{"id":"c1_0","name":"srv_strict","arguments":"{\"bad\":1}"}]
+#13 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_strict {\"bad\":1}"}
+#14 observer-step {"id":"c1_0","name":"srv_strict","arguments":"{\"bad\":1}","outcome":"error","error":"strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+#15 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_strict","arguments":"{\"bad\":1}","repeatCount":1,"status":"error","error":"strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}]
+#16 relay-pause {"ask":{"tool":"srv:write","args":{"v":"w"},"mcp":{"server":"srv","toolName":"write"}},"paused":{"thread":[{"role":"user","content":"the brief"},{"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}],"iteration":0,"totalTokens":10,"spentTokens":10,"warned":false,"repetitionNudged":false,"lengthCutRetries":0,"callCounts":[["srv_strict|{\"bad\":1}",1],["srv_write|{\"v\":\"w\"}",1]],"activeMs":0,"round":{"done":[{"role":"tool","tool_call_id":"c1_0","content":"Error: strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}],"waiting":[{"id":"c1_1","name":"srv_write","arguments":"{\"v\":\"w\"}"}],"repeatCounts":[["c1_0",1],["c1_1",1]]}}}
+#17 lease "own scope released"
+#18 result {"awaitingInput":true}
+#19 lease "own scope created"
+#20 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}
+#21 observer-calling [{"id":"c1_1","name":"srv_write","arguments":"{\"v\":\"w\"}"}]
+#22 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_write {\"v\":\"w\"}"}
+#23 guard-before "srv_write"
+#24 observer-step {"id":"c1_1","name":"srv_write","arguments":"{\"v\":\"w\"}","outcome":"error","error":"guard says no"}
+#25 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_write","arguments":"{\"v\":\"w\"}","repeatCount":1,"status":"error","error":"guard says no"}]
+#26 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+  {"role":"tool","tool_call_id":"c1_1","content":"Error: guard says no"}
+#27 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}},{"id":"c1_1","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"w\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+  {"role":"tool","tool_call_id":"c1_1","content":"Error: guard says no"}
+#28 usage {"inputTokens":9,"outputTokens":1}
+#29 observer-activity "finished"
+#30 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#31 lease "own scope released"
+#32 result {"resultText":"the answer"}

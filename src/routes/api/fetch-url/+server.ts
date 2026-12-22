@@ -2,7 +2,7 @@ import { error } from "@sveltejs/kit";
 import { MAX_ATTACHMENT_BYTES } from "#lib/constants/mime.ts";
 import { logger } from "#lib/server/logger.ts";
 import { contentFetch, isValidUrl } from "#lib/server/urlSafety.ts";
-import { configuredBackend, fetchPage } from "#lib/server/fetching/index.ts";
+import { fetchPage, rendererConfigured } from "#lib/server/fetching/index.ts";
 
 // The attachment limit: this endpoint fetches a URL into the composer as an attachment.
 const MAX_FILE_SIZE = MAX_ATTACHMENT_BYTES;
@@ -96,16 +96,19 @@ export async function GET({ url }) {
 	// Stream the response back
 	const originalContentType = response.headers.get("content-type") || "application/octet-stream";
 
-	// If an administrator has chosen a renderer, use it — but **only for HTML**.
+	// With a renderer deployed (ADR 0167) HTML goes through `fetchPage`, the same
+	// direct-first rule `web_fetch` follows — but **only HTML**.
 	// This endpoint fetches attachments of every kind, and a PDF or a .docx put
 	// through a browser is at best a waste and at worst a different file. The
 	// byte-streaming path below is therefore untouched; the renderer is an
 	// alternative for the one content type where "what the server sent" and
 	// "what a person would see" differ.
-	if (originalContentType.includes("text/html") && configuredBackend() !== "direct") {
+	if (originalContentType.includes("text/html") && rendererConfigured()) {
 		try {
 			const rendered = await fetchPage(currentUrl);
 			logger.info({ url: currentUrl, backend: rendered.backend }, "fetch_url_rendered");
+			// The first response is not used: release its connection.
+			await response.body?.cancel().catch(() => {});
 			return new Response(rendered.content, {
 				headers: {
 					"Content-Type": "text/plain; charset=utf-8",

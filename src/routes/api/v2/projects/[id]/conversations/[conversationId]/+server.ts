@@ -12,6 +12,7 @@
  * list, not theirs. Another member cannot remove a chat they did not start.
  */
 
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -28,7 +29,7 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 		{ projection: { userId: 1 } }
 	);
 	if (!conversation) error(404, "No such conversation in this project.");
-	const theirs = conversation.userId?.equals(user._id) === true;
+	const theirs = isKeyOfUser(conversation.userId, user);
 	if (!theirs && !owned) {
 		error(403, "Only the person who started a chat, or the project's owner, can remove it.");
 	}

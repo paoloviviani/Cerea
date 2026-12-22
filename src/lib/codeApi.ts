@@ -38,6 +38,80 @@ import {
 	type CodeStatus,
 } from "#lib/stores/codeReauth.svelte.ts";
 import type { CodeDeviceView } from "#lib/server/codeDevices.ts";
+import {
+	agentsArchive,
+	agentsCancel,
+	agentsChanges,
+	agentsCommand,
+	agentsCommands,
+	agentsCompact,
+	agentsCreate,
+	agentsDelete,
+	agentsDequeue,
+	agentsDiff,
+	agentsEffort,
+	agentsGet,
+	agentsHandoff,
+	agentsHistory,
+	agentsList,
+	agentsMessages,
+	agentsMode,
+	agentsModel,
+	agentsName,
+	agentsPermissionMode,
+	agentsPermissionReply,
+	agentsPermissionRules,
+	agentsQuestionReply,
+	agentsRemoveApproval,
+	agentsReviewMarks,
+	agentsRevert,
+	agentsSaveReviewMark,
+	agentsSubagentTimeline,
+	agentsSubagents,
+	agentsUnrevert,
+	filesContent,
+	filesDelete,
+	filesDownload,
+	filesFind,
+	filesGrep,
+	filesList,
+	filesRaw,
+	filesStat,
+	filesStatus,
+	filesUploadAbort,
+	filesUploadBegin,
+	filesUploadChunk,
+	filesUploadCommit,
+	filesWrite,
+	filesZip,
+	gitBranch as gitBranchEntry,
+	gitBranches as gitBranchesEntry,
+	gitCommit as gitCommitEntry,
+	gitDiff as gitDiffEntry,
+	gitStage as gitStageEntry,
+	gitStatus as gitStatusEntry,
+	gitUnstage as gitUnstageEntry,
+	permissionsPending,
+	profilesGet,
+	profilesSet,
+	providersList,
+	providersModels,
+	providersModes,
+	terminalsClose,
+	terminalsList,
+	terminalsOpen,
+	terminalsRename,
+	terminalsTicket,
+	workspacesAgents,
+	workspacesArchive,
+	workspacesCreate,
+	workspacesList,
+	workspacesSuggest,
+	workspacesTitle,
+	type CodeEndpoint,
+	type CodeInput,
+	type CodeResponse,
+} from "#lib/codeContract.ts";
 import type { DelegateProfiles } from "#lib/types/machineProtocol.ts";
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { type GatewayUsageResponse, type TurnSpan, turnQuery } from "#lib/utils/gatewayUsage.ts";
@@ -134,6 +208,80 @@ async function unwrap<T>(response: Response): Promise<T> {
 }
 
 const root = () => `${base}/api/v2/code`;
+
+// -- the contract's client (ADR 0165) -------------------------------------------------------------
+//
+// Every `/v1/` call below is `call(entry, input)`: the path, the query and the body are the
+// contract entry's (`#lib/codeContract.ts`), so a route that changes its shape fails type checking
+// here as well as in its own file. `request` answers the `Response` for the few callers that read
+// a status themselves (a save's 409, a commit's refused hook); `urlFor` is the URL of an answer
+// that is bytes (a download, an image) and is used as a link.
+
+type CallInput<E extends CodeEndpoint> =
+	// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+	({} extends CodeInput<E>["params"]
+		? { params?: undefined }
+		: { params: CodeInput<E>["params"] }) & {
+		query: CodeInput<E>["query"];
+	} & (E["body"] extends undefined ? { body?: undefined } : { body: CodeInput<E>["body"] });
+
+interface CallOptions {
+	signal?: AbortSignal;
+	/** The raw bytes of an upload chunk. */
+	bytes?: Blob;
+}
+
+/** The URL of an endpoint for these inputs, under this app's base. */
+function urlFor<E extends CodeEndpoint>(entry: E, input: CallInput<E>): string {
+	const query = new URLSearchParams();
+	for (const [key, value] of Object.entries(input.query as Record<string, unknown>)) {
+		if (value !== undefined && value !== null) query.append(key, String(value));
+	}
+	return `${root()}/${entry.path((input.params ?? {}) as never)}?${query}`;
+}
+
+/** Send the request and answer the response, whatever its status. */
+function request<E extends CodeEndpoint>(
+	entry: E,
+	input: CallInput<E>,
+	options: CallOptions = {}
+): Promise<Response> {
+	const url = urlFor(entry, input);
+	if (entry.method === "GET")
+		return options.signal ? fetch(url, { signal: options.signal }) : fetch(url);
+	const init: RequestInit = { method: entry.method };
+	if (entry.method === "POST") {
+		init.headers = {
+			"content-type": entry.raw ? "application/octet-stream" : "application/json",
+		};
+		if (entry.raw) init.body = options.bytes;
+		else if (input.body !== undefined) init.body = JSON.stringify(input.body);
+	}
+	if (options.signal) init.signal = options.signal;
+	return fetch(url, init);
+}
+
+/** In a development build the answer is checked against the contract and a mismatch is logged;
+ * tests check every route's answer on the server, and a production build never checks. */
+const CHECK_RESPONSES = import.meta.env.DEV && import.meta.env.MODE !== "test";
+
+async function call<E extends CodeEndpoint>(
+	entry: E,
+	input: CallInput<E>,
+	options?: CallOptions
+): Promise<CodeResponse<E>> {
+	const data = await unwrap<CodeResponse<E>>(await request(entry, input, options));
+	if (CHECK_RESPONSES) {
+		const checked = entry.response.safeParse(data);
+		if (!checked.success) {
+			console.error(
+				`The ${entry.name} answer is not what its contract says.`,
+				checked.error.issues
+			);
+		}
+	}
+	return data;
+}
 
 /** Device calls give up after this long, so a hung request surfaces as an
  * error instead of leaving a button busy until the page is reloaded. */
@@ -272,7 +420,7 @@ export async function revokeDevice(id: string): Promise<{ revoked: boolean }> {
 
 /** Working directories the daemon serves agents from. */
 export async function listWorkspaces(deviceId: string): Promise<{ workspaces: CodeWorkspace[] }> {
-	return unwrap(await fetch(`${root()}/v1/workspaces?device=${encodeURIComponent(deviceId)}`));
+	return call(workspacesList, { query: { device: deviceId } });
 }
 
 /** Directory autocomplete for the "Add workspace" dialog's path field, as
@@ -281,11 +429,7 @@ export async function suggestWorkspaceDirectories(
 	deviceId: string,
 	prefix: string
 ): Promise<{ directories: CodeDirectory[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/suggest?prefix=${encodeURIComponent(prefix)}&device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(workspacesSuggest, { query: { prefix, device: deviceId } });
 }
 
 /** A workspace backed by an existing directory on the daemon's machine, or
@@ -296,19 +440,13 @@ export async function createWorkspace(
 		| { path: string; title?: string }
 		| { worktree: { from: string; branch: string; base?: string }; title?: string }
 ): Promise<{ workspace: CodeWorkspace }> {
-	return unwrap(
-		await fetch(`${root()}/v1/workspaces?device=${encodeURIComponent(deviceId)}`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(input),
-		})
-	);
+	return call(workspacesCreate, { query: { device: deviceId }, body: input });
 }
 
 /** Every session on the device, across its workspaces — the daemon groups
  * them by `workspaceId`, which is what the tree needs in one call. */
 export async function listAgents(deviceId: string): Promise<{ agents: CodeAgentSession[] }> {
-	return unwrap(await fetch(`${root()}/v1/agents?device=${encodeURIComponent(deviceId)}`));
+	return call(agentsList, { query: { device: deviceId } });
 }
 
 /** Coding sessions in one workspace. Live on the daemon; never cached here. */
@@ -316,11 +454,7 @@ export async function listWorkspaceAgents(
 	deviceId: string,
 	workspaceId: string
 ): Promise<{ agents: CodeAgentSession[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/agents?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(workspacesAgents, { params: { id: workspaceId }, query: { device: deviceId } });
 }
 
 /** The backend ids this machine actually runs, from `hello` (spec §5).
@@ -328,7 +462,7 @@ export async function listWorkspaceAgents(
 export async function listProviders(
 	deviceId: string
 ): Promise<{ providers: Array<{ id: string; available: boolean; enrollmentExpired: boolean }> }> {
-	return unwrap(await fetch(`${root()}/v1/providers?device=${encodeURIComponent(deviceId)}`));
+	return call(providersList, { query: { device: deviceId } });
 }
 
 /** Whether a device's credential is answering as good: `"ok"` when the
@@ -341,22 +475,17 @@ export type EnrollmentCheck = "ok" | "expired" | "unreachable";
 
 /** The backend's modes — its own permission vocabulary (opencode: plan,
  * build, …), as the machine lists it. */
-/** `&workspace=<id>` when a workspace is named: an engine lists what it knows for
- * that folder first (ACP engines answer per folder), and none otherwise. */
-function workspaceQuery(workspaceId?: string): string {
-	return workspaceId ? `&workspace=${encodeURIComponent(workspaceId)}` : "";
-}
-
+/** The backend's modes, as the machine lists them. With a workspace named, an engine lists what
+ * it knows for that folder first (ACP engines answer per folder); none otherwise. */
 export async function listProviderModes(
 	deviceId: string,
 	provider: string,
 	workspaceId?: string
 ): Promise<{ modes: CodeProviderMode[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/providers/${encodeURIComponent(provider)}/modes?device=${encodeURIComponent(deviceId)}${workspaceQuery(workspaceId)}`
-		)
-	);
+	return call(providersModes, {
+		params: { provider },
+		query: { device: deviceId, workspace: workspaceId || undefined },
+	});
 }
 
 /** The provider's models, as the daemon reports them (selectable only). */
@@ -365,17 +494,16 @@ export async function listProviderModels(
 	provider: string,
 	workspaceId?: string
 ): Promise<{ models: CodeProviderModel[]; hidden?: number }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/providers/${encodeURIComponent(provider)}/models?device=${encodeURIComponent(deviceId)}${workspaceQuery(workspaceId)}`
-		)
-	);
+	return call(providersModels, {
+		params: { provider },
+		query: { device: deviceId, workspace: workspaceId || undefined },
+	});
 }
 
 /** The machine's delegate profiles (a name and a model each, one default). A
  * galopin that predates them answers 404, an offline one 502. */
 export async function getDelegateProfiles(deviceId: string): Promise<DelegateProfiles> {
-	return unwrap(await fetch(`${root()}/v1/profiles?device=${encodeURIComponent(deviceId)}`));
+	return call(profilesGet, { query: { device: deviceId } });
 }
 
 /** Replace the machine's delegate profiles, whole; the machine validates and
@@ -384,13 +512,7 @@ export async function setDelegateProfiles(
 	deviceId: string,
 	set: DelegateProfiles
 ): Promise<DelegateProfiles> {
-	return unwrap(
-		await fetch(`${root()}/v1/profiles?device=${encodeURIComponent(deviceId)}`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(set),
-		})
-	);
+	return call(profilesSet, { query: { device: deviceId }, body: set });
 }
 
 /** A new coding session on the daemon, scoped to one of its workspaces. */
@@ -403,13 +525,7 @@ export async function createAgent(
 		workspaceId: string;
 	}
 ): Promise<{ agent: CodeAgentSession }> {
-	return unwrap(
-		await fetch(`${root()}/v1/agents?device=${encodeURIComponent(deviceId)}`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(input),
-		})
-	);
+	return call(agentsCreate, { query: { device: deviceId }, body: input });
 }
 
 /** One agent's current record (title, provider, state, the session's
@@ -424,22 +540,7 @@ export async function getAgent(
 	 * read fresh alongside this snapshot. */
 	enrollmentExpired: boolean;
 }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}?device=${encodeURIComponent(deviceId)}`
-		)
-	);
-}
-
-/** The files one agent has changed, as before/after pairs for the diff viewer. */
-function filesUrl(
-	deviceId: string,
-	workspaceId: string,
-	sub: string,
-	params: Record<string, string>
-) {
-	const query = new URLSearchParams({ device: deviceId, ...params });
-	return `${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/files${sub}?${query}`;
+	return call(agentsGet, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** One directory of a workspace, read-only (the /code explorer, ADR 0090). */
@@ -448,7 +549,7 @@ export async function listWorkspaceFiles(
 	workspaceId: string,
 	path: string
 ): Promise<FilesListResult> {
-	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "", { path })));
+	return call(filesList, { params: { id: workspaceId }, query: { device: deviceId, path } });
 }
 
 /** A range of one file; an image's bytes come from `workspaceFileRawUrl`. */
@@ -458,9 +559,10 @@ export async function readWorkspaceFile(
 	path: string,
 	offset = 0
 ): Promise<FilesReadResult> {
-	return unwrap(
-		await fetch(filesUrl(deviceId, workspaceId, "/content", { path, offset: String(offset) }))
-	);
+	return call(filesContent, {
+		params: { id: workspaceId },
+		query: { device: deviceId, path, offset: String(offset) },
+	});
 }
 
 /** files.write's conflict (409): the file changed on disk since it was read
@@ -486,10 +588,10 @@ export async function writeWorkspaceFile(
 	content: string,
 	baseRevision: string | null
 ): Promise<{ entry: FileEntry }> {
-	const response = await fetch(filesUrl(deviceId, workspaceId, "/content", {}), {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ path, content, encoding: "utf-8", baseRevision }),
+	const response = await request(filesWrite, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { path, content, encoding: "utf-8", baseRevision },
 	});
 	if (response.status === 409) {
 		let body: { message?: string; revision?: string | null } = {};
@@ -527,26 +629,22 @@ export async function uploadWorkspaceFile(
 		onProgress?: (sent: number, total: number) => void;
 	} = {}
 ): Promise<{ entry: FileEntry }> {
-	const phase = (name: string, query: Record<string, string> = {}) =>
-		filesUrl(deviceId, workspaceId, `/upload/${name}`, query);
-	const json = (body: unknown, signal?: AbortSignal) => ({
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(body),
-		signal,
-	});
-	const begin = await fetch(
-		phase("begin"),
-		json(
-			{
+	const params = { id: workspaceId };
+	const query = { device: deviceId };
+	const begin = await request(
+		filesUploadBegin,
+		{
+			params,
+			query,
+			body: {
 				dir,
 				path: relPath,
 				size: file.size,
 				overwrite: opts.overwrite === true,
 				mkdirs: opts.mkdirs === true,
 			},
-			opts.signal
-		)
+		},
+		{ signal: opts.signal }
 	);
 	if (begin.status === 409) throw new FileConflictError("The file already exists.", null);
 	const { uploadId } = await unwrap<{ uploadId: string }>(begin);
@@ -555,22 +653,25 @@ export async function uploadWorkspaceFile(
 		opts.onProgress?.(0, file.size);
 		while (sent < file.size) {
 			const end = Math.min(sent + UPLOAD_CHUNK_BYTES, file.size);
-			const res = await fetch(phase("chunk", { uploadId, offset: String(sent) }), {
-				method: "POST",
-				headers: { "content-type": "application/octet-stream" },
-				body: file.slice(sent, end),
-				signal: opts.signal,
-			});
+			const res = await request(
+				filesUploadChunk,
+				{ params, query: { ...query, uploadId, offset: String(sent) } },
+				{ signal: opts.signal, bytes: file.slice(sent, end) }
+			);
 			await unwrap(res);
 			sent = end;
 			opts.onProgress?.(sent, file.size);
 		}
-		const commit = await fetch(phase("commit"), json({ uploadId, path: relPath }, opts.signal));
+		const commit = await request(
+			filesUploadCommit,
+			{ params, query, body: { uploadId, path: relPath } },
+			{ signal: opts.signal }
+		);
 		if (commit.status === 409) throw new FileConflictError("The file already exists.", null);
 		return await unwrap<{ entry: FileEntry }>(commit);
 	} catch (err) {
 		// Best effort, and never cancelled by the signal that stopped us.
-		void fetch(phase("abort"), json({ uploadId })).catch(() => undefined);
+		void request(filesUploadAbort, { params, query, body: { uploadId } }).catch(() => undefined);
 		throw err;
 	}
 }
@@ -578,7 +679,7 @@ export async function uploadWorkspaceFile(
 /** A folder as a zip (files.zip.*, §9.3): an attachment, streamed. Use as an
  * `<a href download>`. */
 export function workspaceFileZipUrl(deviceId: string, workspaceId: string, path: string): string {
-	return filesUrl(deviceId, workspaceId, "/zip", { path });
+	return urlFor(filesZip, { params: { id: workspaceId }, query: { device: deviceId, path } });
 }
 
 /** The workspace's git status, for the tree's badges. */
@@ -586,7 +687,7 @@ export async function workspaceFileStatus(
 	deviceId: string,
 	workspaceId: string
 ): Promise<FilesStatusResult> {
-	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/status", {})));
+	return call(filesStatus, { params: { id: workspaceId }, query: { device: deviceId } });
 }
 
 /** One file's entry (its `revision` among it): what the editor compares to
@@ -596,7 +697,7 @@ export async function statWorkspaceFile(
 	workspaceId: string,
 	path: string
 ): Promise<{ entry: FileEntry }> {
-	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/stat", { path })));
+	return call(filesStat, { params: { id: workspaceId }, query: { device: deviceId, path } });
 }
 
 /** Quick open (files.find, ADR 0135): paths best match first. A galopin that
@@ -607,7 +708,11 @@ export async function findWorkspaceFiles(
 	query: string,
 	signal?: AbortSignal
 ): Promise<FilesFindResult> {
-	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/find", { q: query }), { signal }));
+	return call(
+		filesFind,
+		{ params: { id: workspaceId }, query: { device: deviceId, q: query } },
+		{ signal }
+	);
 }
 
 export interface GrepOptions {
@@ -625,11 +730,20 @@ export async function grepWorkspaceFiles(
 	options: GrepOptions = {},
 	signal?: AbortSignal
 ): Promise<FilesGrepResult> {
-	const params: Record<string, string> = { q: query };
-	if (options.regex) params.regex = "true";
-	if (options.caseSensitive) params.case = "true";
-	if (options.glob) params.glob = options.glob;
-	return unwrap(await fetch(filesUrl(deviceId, workspaceId, "/grep", params), { signal }));
+	return call(
+		filesGrep,
+		{
+			params: { id: workspaceId },
+			query: {
+				device: deviceId,
+				q: query,
+				regex: options.regex ? "true" : undefined,
+				case: options.caseSensitive ? "true" : undefined,
+				glob: options.glob || undefined,
+			},
+		},
+		{ signal }
+	);
 }
 
 /** The live-refresh stream (ADR 0135): server-sent `changed` events naming
@@ -653,10 +767,10 @@ export async function deleteWorkspaceFile(
 	path: string,
 	baseRevision: string
 ): Promise<void> {
-	const response = await fetch(filesUrl(deviceId, workspaceId, "/delete", {}), {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ path, baseRevision }),
+	const response = await request(filesDelete, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { path, baseRevision },
 	});
 	if (response.status === 409) {
 		throw new FileConflictError("The file changed on disk.", null);
@@ -666,31 +780,11 @@ export async function deleteWorkspaceFile(
 
 // -- The small git panel (git.*, §9.3, ADR 0135) ----------------------------------
 
-function gitUrl(
-	deviceId: string,
-	workspaceId: string,
-	sub: string,
-	params: Record<string, string> = {}
-) {
-	const query = new URLSearchParams({ device: deviceId, ...params });
-	return `${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/git/${sub}?${query}`;
-}
-
-async function gitPost<T>(url: string, body: unknown): Promise<T> {
-	return unwrap(
-		await fetch(url, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(body),
-		})
-	);
-}
-
 /** Changed, staged and untracked files plus the branch. A folder that is not a
  * git repository answers 400 with a plain message; a galopin without the `git`
  * capability answers 403 (`CodeApiError.status`). */
 export async function gitStatus(deviceId: string, workspaceId: string): Promise<GitStatusResult> {
-	return unwrap(await fetch(gitUrl(deviceId, workspaceId, "status")));
+	return call(gitStatusEntry, { params: { id: workspaceId }, query: { device: deviceId } });
 }
 
 /** The two sides of one file as text: the index against the working file, or
@@ -701,21 +795,30 @@ export async function gitDiff(
 	path: string,
 	staged: boolean
 ): Promise<GitDiffResult> {
-	return unwrap(
-		await fetch(gitUrl(deviceId, workspaceId, "diff", { path, staged: String(staged) }))
-	);
+	return call(gitDiffEntry, {
+		params: { id: workspaceId },
+		query: { device: deviceId, path, staged: String(staged) },
+	});
 }
 
 export async function gitBranches(deviceId: string, workspaceId: string): Promise<GitBranchResult> {
-	return unwrap(await fetch(gitUrl(deviceId, workspaceId, "branches")));
+	return call(gitBranchesEntry, { params: { id: workspaceId }, query: { device: deviceId } });
 }
 
 export async function gitStage(deviceId: string, workspaceId: string, paths: string[]) {
-	return gitPost<Record<string, never>>(gitUrl(deviceId, workspaceId, "stage"), { paths });
+	return call(gitStageEntry, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { paths },
+	});
 }
 
 export async function gitUnstage(deviceId: string, workspaceId: string, paths: string[]) {
-	return gitPost<Record<string, never>>(gitUrl(deviceId, workspaceId, "unstage"), { paths });
+	return call(gitUnstageEntry, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { paths },
+	});
 }
 
 /** A commit that did not happen because a hook failed or ran too long:
@@ -737,10 +840,10 @@ export async function gitCommit(
 	workspaceId: string,
 	message: string
 ): Promise<GitCommitResult> {
-	const response = await fetch(gitUrl(deviceId, workspaceId, "commit"), {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ message }),
+	const response = await request(gitCommitEntry, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { message },
 	});
 	if (response.status === 400) {
 		const text = await response.clone().text();
@@ -768,12 +871,16 @@ export async function gitSwitchBranch(
 	action: "create" | "switch",
 	name: string
 ): Promise<GitBranchResult> {
-	return gitPost(gitUrl(deviceId, workspaceId, "branch"), { action, name });
+	return call(gitBranchEntry, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { action, name },
+	});
 }
 
 /** An image served as itself (raster types only, sandboxed). */
 export function workspaceFileRawUrl(deviceId: string, workspaceId: string, path: string): string {
-	return filesUrl(deviceId, workspaceId, "/raw", { path });
+	return urlFor(filesRaw, { params: { id: workspaceId }, query: { device: deviceId, path } });
 }
 
 /** A file as a download (files.download, §9.3): any type, served as an
@@ -783,18 +890,14 @@ export function workspaceFileDownloadUrl(
 	workspaceId: string,
 	path: string
 ): string {
-	return filesUrl(deviceId, workspaceId, "/download", { path });
+	return urlFor(filesDownload, { params: { id: workspaceId }, query: { device: deviceId, path } });
 }
 
 export async function getAgentDiff(
 	deviceId: string,
 	agentId: string
 ): Promise<{ files: CodeFileChange[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/diff?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(agentsDiff, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** One file's Keep/Revert marks (stored per user by Cerea, so they follow the user). */
@@ -812,11 +915,7 @@ export async function getReviewMarks(
 	agentId: string,
 	turn: string
 ): Promise<{ marks: Record<string, CodeReviewMark> }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}&turn=${encodeURIComponent(turn)}`
-		)
-	);
+	return call(agentsReviewMarks, { params: { id: agentId }, query: { device: deviceId, turn } });
 }
 
 export async function saveReviewMark(
@@ -826,16 +925,11 @@ export async function saveReviewMark(
 	path: string,
 	mark: CodeReviewMark
 ): Promise<void> {
-	await unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/review-marks?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ turn, path, ...mark }),
-			}
-		)
-	);
+	await call(agentsSaveReviewMark, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { turn, path, ...mark },
+	});
 }
 
 /** What the agent changed in one turn (the turn holding `messageId`), or, with none, since the
@@ -845,12 +939,10 @@ export async function getAgentChanges(
 	agentId: string,
 	messageId?: string
 ): Promise<CodeChanges> {
-	const q = messageId ? `&messageId=${encodeURIComponent(messageId)}` : "";
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/changes?device=${encodeURIComponent(deviceId)}${q}`
-		)
-	);
+	return call(agentsChanges, {
+		params: { id: agentId },
+		query: { device: deviceId, messageId },
+	});
 }
 
 /**
@@ -862,11 +954,7 @@ export async function listSubagents(
 	deviceId: string,
 	agentId: string
 ): Promise<{ subagents: CodeSubagent[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/subagents?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(agentsSubagents, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** The open agent's slash commands from the machine (PROTOCOL.md §6
@@ -877,11 +965,7 @@ export async function listAgentCommands(
 	deviceId: string,
 	agentId: string
 ): Promise<{ commands: CodeCommand[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/commands?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(agentsCommands, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** Run one slash command in the open agent (PROTOCOL.md §6
@@ -894,16 +978,7 @@ export async function runAgentCommand(
 	agentId: string,
 	input: { name: string; arguments: string; messageId?: string; templateHash?: string }
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/command?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(input),
-			}
-		)
-	);
+	return call(agentsCommand, { params: { id: agentId }, query: { device: deviceId }, body: input });
 }
 
 /**
@@ -916,9 +991,7 @@ export async function runAgentCommand(
 export async function listPendingApprovals(
 	deviceId: string
 ): Promise<{ permissions: PendingPermission[]; questions: PendingQuestion[] }> {
-	return unwrap(
-		await fetch(`${root()}/v1/permissions/pending?device=${encodeURIComponent(deviceId)}`)
-	);
+	return call(permissionsPending, { query: { device: deviceId } });
 }
 
 export type { PendingPermission, PendingQuestion };
@@ -929,11 +1002,10 @@ export async function fetchSubagentTimeline(
 	agentId: string,
 	subagentId: string
 ): Promise<{ updates: AgentStreamUpdate[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/subagents/${encodeURIComponent(subagentId)}/timeline?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(agentsSubagentTimeline, {
+		params: { id: agentId, subId: subagentId },
+		query: { device: deviceId },
+	});
 }
 
 /** One older page of a session's transcript (§6 `session.history`), as
@@ -946,11 +1018,10 @@ export async function fetchAgentHistory(
 	before: string,
 	limit: number
 ): Promise<{ updates: AgentStreamUpdate[]; hasMore: boolean; before?: string }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/history?device=${encodeURIComponent(deviceId)}&before=${encodeURIComponent(before)}&limit=${limit}`
-		)
-	);
+	return call(agentsHistory, {
+		params: { id: agentId },
+		query: { device: deviceId, before, limit: String(limit) },
+	});
 }
 
 // -- control: follow-ups and approvals (Phase 3) ----------------------------
@@ -979,16 +1050,11 @@ export async function sendFollowUp(
 	 * lands. Left unset, the server mints one. */
 	messageId?: string
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/messages?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ text, ...(messageId ? { messageId } : {}) }),
-			}
-		)
-	);
+	return call(agentsMessages, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { text, ...(messageId ? { messageId } : {}) },
+	});
 }
 
 /** Switch the open agent's mode. A provider refusal comes back as the
@@ -998,16 +1064,11 @@ export async function setAgentMode(
 	agentId: string,
 	modeId: string
 ): Promise<{ ok: boolean; notice: string | null }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/mode?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ modeId }),
-			}
-		)
-	);
+	return call(agentsMode, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { modeId },
+	});
 }
 
 /** Switch the open agent's model (`null` resets to the provider's default). */
@@ -1016,16 +1077,11 @@ export async function setAgentModel(
 	agentId: string,
 	modelId: string | null
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/model?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ modelId }),
-			}
-		)
-	);
+	return call(agentsModel, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { modelId },
+	});
 }
 
 /** Set the session's blanket Deny / Ask / Allow, until changed. The machine
@@ -1040,16 +1096,11 @@ export async function setPermissionMode(
 	/** ADR 0109: `ask` with `auto` is the Auto step (Cerea adds the user's per-class map). */
 	opts: { auto?: boolean } = {}
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/permission-mode?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(opts.auto ? { mode, auto: true } : { mode }),
-			}
-		)
-	);
+	return call(agentsPermissionMode, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: opts.auto ? { mode, auto: true } : { mode },
+	});
 }
 
 /** Stop the agent's live turn — the way out of a runaway run and of a
@@ -1058,16 +1109,7 @@ export async function setPermissionMode(
  * resolutions of any outstanding permission requests arrive on the
  * transcript stream, which is the source of truth. */
 export async function cancelAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/cancel?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({}),
-			}
-		)
-	);
+	return call(agentsCancel, { params: { id: agentId }, query: { device: deviceId }, body: {} });
 }
 
 /** Withdraw a follow-up the machine is still holding for the running turn
@@ -1079,16 +1121,11 @@ export async function dequeueAgentMessage(
 	agentId: string,
 	id: string
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/dequeue?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ id }),
-			}
-		)
-	);
+	return call(agentsDequeue, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { id },
+	});
 }
 
 /** Manual context compaction ("Compact now", M3). The transcript records the
@@ -1097,16 +1134,7 @@ export async function dequeueAgentMessage(
  * the backend has no `compact` capability — the meter hides the button in
  * that case, so a caller reaching this without checking is the exception. */
 export async function compactAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/compact?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({}),
-			}
-		)
-	);
+	return call(agentsCompact, { params: { id: agentId }, query: { device: deviceId }, body: {} });
 }
 
 /** Set the thinking effort sent with the agent's prompts; null = the model's default. */
@@ -1115,16 +1143,11 @@ export async function setAgentEffort(
 	agentId: string,
 	effort: string | null
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/effort?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ effort }),
-			}
-		)
-	);
+	return call(agentsEffort, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { effort },
+	});
 }
 
 /** Roll the agent back to just before one of its user messages (retry and
@@ -1134,30 +1157,16 @@ export async function revertAgent(
 	agentId: string,
 	messageId: string
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/revert?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ messageId }),
-			}
-		)
-	);
+	return call(agentsRevert, {
+		params: { id: agentId },
+		query: { device: deviceId },
+		body: { messageId },
+	});
 }
 
 /** Undo the last rollback, before any new prompt. */
 export async function unrevertAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/unrevert?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({}),
-			}
-		)
-	);
+	return call(agentsUnrevert, { params: { id: agentId }, query: { device: deviceId }, body: {} });
 }
 
 /** Answer a waiting permission request. Blocking: the agent holds until this lands.
@@ -1172,20 +1181,15 @@ export async function respondPermission(
 	/** A relay card's ticket (ADR 0121): binds the answer to the card the user saw. */
 	ticket?: string
 ): Promise<{ ok: boolean; alreadyResolved?: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/permissions/${encodeURIComponent(requestId)}?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					decision,
-					...(childSessionId ? { childSessionId } : {}),
-					...(ticket ? { ticket } : {}),
-				}),
-			}
-		)
-	);
+	return call(agentsPermissionReply, {
+		params: { id: agentId, requestId },
+		query: { device: deviceId },
+		body: {
+			decision,
+			...(childSessionId ? { childSessionId } : {}),
+			...(ticket ? { ticket } : {}),
+		},
+	});
 }
 
 /** The opencode rules in force for this agent's session, its mode, its
@@ -1196,11 +1200,7 @@ export async function getPermissionRules(
 	deviceId: string,
 	agentId: string
 ): Promise<PermissionRulesResult> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/permission-rules?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(agentsPermissionRules, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** Forget one exception (an "Always allow" on a card), so that command asks
@@ -1210,12 +1210,10 @@ export async function removeSavedApproval(
 	agentId: string,
 	approvalId: string
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/permission-approvals/${encodeURIComponent(approvalId)}?device=${encodeURIComponent(deviceId)}`,
-			{ method: "DELETE" }
-		)
-	);
+	return call(agentsRemoveApproval, {
+		params: { id: agentId, approvalId },
+		query: { device: deviceId },
+	});
 }
 
 /** The user-question tool design's own approval — the SAME "accept"/
@@ -1230,20 +1228,15 @@ export async function respondQuestion(
 	answers?: string[][],
 	childSessionId?: string
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/questions/${encodeURIComponent(requestId)}?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					decision,
-					...(answers ? { answers } : {}),
-					...(childSessionId ? { childSessionId } : {}),
-				}),
-			}
-		)
-	);
+	return call(agentsQuestionReply, {
+		params: { id: agentId, requestId },
+		query: { device: deviceId },
+		body: {
+			decision,
+			...(answers ? { answers } : {}),
+			...(childSessionId ? { childSessionId } : {}),
+		},
+	});
 }
 
 // -- archival: leaving the daemon's active lists ------------------------------
@@ -1257,25 +1250,13 @@ export async function respondQuestion(
 
 /** Archive one session. The row leaves the tree when the daemon is re-read. */
 export async function archiveAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/archive?device=${encodeURIComponent(deviceId)}`,
-			{ method: "POST", headers: { "content-type": "application/json" } }
-		)
-	);
+	return call(agentsArchive, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** Delete a session for good: unlike archive, its attachments go with it.
  * The row leaves the tree when the daemon is re-read. */
 export async function deleteAgent(deviceId: string, agentId: string): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "DELETE",
-			}
-		)
-	);
+	return call(agentsDelete, { params: { id: agentId }, query: { device: deviceId } });
 }
 
 /** Delete (archive) a workspace: its sessions go with it, local files stay.
@@ -1287,16 +1268,11 @@ export async function archiveWorkspace(
 	workspaceId: string,
 	options?: { removeWorktree?: boolean; force?: boolean }
 ): Promise<{ ok: boolean }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/archive?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(options ?? {}),
-			}
-		)
-	);
+	return call(workspacesArchive, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: options ?? {},
+	});
 }
 
 /** Rename a workspace: the daemon's setWorkspaceTitle, answering the title
@@ -1306,16 +1282,11 @@ export async function renameWorkspace(
 	workspaceId: string,
 	title: string | null
 ): Promise<{ title: string | null }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/title?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ title }),
-			}
-		)
-	);
+	return call(workspacesTitle, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: { title },
+	});
 }
 
 /**
@@ -1341,16 +1312,7 @@ export async function handoffAgent(
 		native?: boolean;
 	}
 ): Promise<{ agent: CodeAgentSession; deviceId: string }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/handoff?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(input),
-			}
-		)
-	);
+	return call(agentsHandoff, { params: { id: agentId }, query: { device: deviceId }, body: input });
 }
 
 /** Rename an agent: the daemon's updateAgent name. */
@@ -1359,16 +1321,7 @@ export async function renameAgent(
 	agentId: string,
 	name: string
 ): Promise<{ ok: true }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/agents/${encodeURIComponent(agentId)}/name?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ name }),
-			}
-		)
-	);
+	return call(agentsName, { params: { id: agentId }, query: { device: deviceId }, body: { name } });
 }
 
 // -- the terminal (ADR 0090, PROTOCOL.md §9) ----------------------------------
@@ -1388,11 +1341,7 @@ export async function listWorkspaceTerminals(
 	deviceId: string,
 	workspaceId: string
 ): Promise<{ terminals: Terminal[] }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/terminals?device=${encodeURIComponent(deviceId)}`
-		)
-	);
+	return call(terminalsList, { params: { id: workspaceId }, query: { device: deviceId } });
 }
 
 export async function openTerminal(
@@ -1400,16 +1349,11 @@ export async function openTerminal(
 	workspaceId: string,
 	input: { cols: number; rows: number; cwd?: string; title?: string }
 ): Promise<{ terminal: Terminal }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/workspaces/${encodeURIComponent(workspaceId)}/terminals?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(input),
-			}
-		)
-	);
+	return call(terminalsOpen, {
+		params: { id: workspaceId },
+		query: { device: deviceId },
+		body: input,
+	});
 }
 
 export async function renameTerminal(
@@ -1417,16 +1361,11 @@ export async function renameTerminal(
 	terminalId: string,
 	title: string
 ): Promise<{ terminal: Terminal }> {
-	return unwrap(
-		await fetch(
-			`${root()}/v1/terminals/${encodeURIComponent(terminalId)}/name?device=${encodeURIComponent(deviceId)}`,
-			{
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ title }),
-			}
-		)
-	);
+	return call(terminalsRename, {
+		params: { id: terminalId },
+		query: { device: deviceId },
+		body: { title },
+	});
 }
 
 export async function closeTerminal(
@@ -1434,12 +1373,10 @@ export async function closeTerminal(
 	terminalId: string,
 	force = false
 ): Promise<{ ok: true }> {
-	const query = new URLSearchParams({ device: deviceId, ...(force ? { force: "true" } : {}) });
-	return unwrap(
-		await fetch(`${root()}/v1/terminals/${encodeURIComponent(terminalId)}?${query}`, {
-			method: "DELETE",
-		})
-	);
+	return call(terminalsClose, {
+		params: { id: terminalId },
+		query: { device: deviceId, force: force ? "true" : undefined },
+	});
 }
 
 /**
@@ -1449,10 +1386,11 @@ export async function closeTerminal(
  * once they're back, rather than showing this as an ordinary failure.
  */
 export async function mintTerminalTicket(deviceId: string, terminalId: string): Promise<string> {
-	const response = await fetch(
-		`${root()}/v1/terminals/${encodeURIComponent(terminalId)}/ticket?device=${encodeURIComponent(deviceId)}`,
-		{ method: "POST", headers: { "content-type": "application/json" }, body: "{}" }
-	);
+	const response = await request(terminalsTicket, {
+		params: { id: terminalId },
+		query: { device: deviceId },
+		body: {},
+	});
 	// A body's response stream can only be read once — `response.text()`
 	// below is the one read for this whole function, branch-independent, so
 	// a 401 that isn't the reauth shape still falls through to a normal

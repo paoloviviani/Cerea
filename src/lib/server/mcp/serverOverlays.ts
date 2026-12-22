@@ -8,12 +8,12 @@
  * a listing made with somebody's credential.
  */
 
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isValidUrl } from "#lib/server/urlSafety.ts";
 import { isLocalServerUrl } from "./localUrl";
 import { hasAuthHeader, isStrictHfMcpLogin, hasNonEmptyToken, isExaMcpServer } from "./hf";
 import type { McpServerConfig } from "./httpClient";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export function callableServers(input: McpServerConfig[], token?: string): McpServerConfig[] {
 	let list: McpServerConfig[] = input.map((s) => ({ ...s }));
@@ -42,7 +42,7 @@ export function callableServers(input: McpServerConfig[], token?: string): McpSe
 	// Optionally attach the logged-in user's HF token to the official HF MCP server only.
 	// Never override an explicit Authorization header, and require token to look like an HF token.
 	try {
-		const shouldForward = config.MCP_FORWARD_HF_USER_TOKEN === "true";
+		const shouldForward = appConfig.MCP_FORWARD_HF_USER_TOKEN;
 		const userToken = token;
 		if (shouldForward && hasNonEmptyToken(userToken)) {
 			list = list.map((s) => {
@@ -64,7 +64,7 @@ export function callableServers(input: McpServerConfig[], token?: string): McpSe
 	}
 	// Inject Exa API key for mcp.exa.ai servers via URL param (mcp.exa.ai doesn't support headers)
 	try {
-		const exaApiKey = config.EXA_API_KEY;
+		const exaApiKey = appConfig.EXA_API_KEY;
 		if (hasNonEmptyToken(exaApiKey)) {
 			list = list.map((s) => {
 				try {

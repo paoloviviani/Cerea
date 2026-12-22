@@ -1,8 +1,8 @@
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { McpServerConfig } from "./httpClient";
 import { resetMcpToolsCache } from "./tools";
 import { connectorNameKey } from "#lib/utils/connectorName.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 let cachedRaw: string | null = null;
 let cachedServers: McpServerConfig[] = [];
@@ -80,7 +80,7 @@ function setServers(raw: string) {
 }
 
 export function loadMcpServersOnStartup(): McpServerConfig[] {
-	const raw = config.MCP_SERVERS || "[]";
+	const raw = appConfig.MCP_SERVERS || "[]";
 	setServers(raw);
 	return cachedServers;
 }

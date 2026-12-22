@@ -18,6 +18,7 @@ import {
 	type DelegateModel,
 } from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
 import { createTask, TaskLimitError } from "./store";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { startRun } from "./runner";
 import { maxRunningTasksPerUser } from "./limits";
 import { collections } from "#lib/server/database.ts";
@@ -88,7 +89,10 @@ export const movedText = (id: string, title: string) =>
 
 /** Whether the user may have one more task running now: the check before a sub-agent is stopped to move. */
 export async function hasRoomForTask(userId: ObjectId): Promise<boolean> {
-	const running = await collections.backgroundTasks.countDocuments({ userId, state: "running" });
+	const running = await collections.backgroundTasks.countDocuments({
+		userId: await ownerFilterValue(userId),
+		state: "running",
+	});
 	return running < maxRunningTasksPerUser();
 }
 

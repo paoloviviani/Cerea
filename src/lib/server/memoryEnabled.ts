@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The deployment switch for user memory (`CHAT_MEMORY_ENABLED`).
@@ -19,5 +19,5 @@ import { config } from "#lib/server/config.ts";
  * somebody in.
  */
 export function memoryEnabled(): boolean {
-	return config.CHAT_MEMORY_ENABLED !== "false";
+	return appConfig.CHAT_MEMORY_ENABLED;
 }

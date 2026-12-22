@@ -1,10 +1,10 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const DEFAULT_TIMEOUT_MS = 60 * 60_000;
 
 /** Split from `elicitation.ts` so `client.ts` can read it without pulling in the database. */
 export function isElicitationEnabled(): boolean {
-	return config.MCP_DISABLE_ELICITATION !== "true";
+	return !appConfig.MCP_DISABLE_ELICITATION;
 }
 
 /**
@@ -12,7 +12,7 @@ export function isElicitationEnabled(): boolean {
  * with `input_required` and is no longer waiting on anything.
  */
 export function getElicitationTimeoutMs(): number {
-	const raw = config.MCP_ELICITATION_TIMEOUT_MS;
+	const raw = appConfig.MCP_ELICITATION_TIMEOUT_MS;
 	if (raw) {
 		const parsed = parseInt(raw, 10);
 		if (!isNaN(parsed) && parsed > 0) return parsed;

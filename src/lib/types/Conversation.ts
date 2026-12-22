@@ -3,14 +3,15 @@ import type { ObjectId } from "mongodb";
 import type { Message } from "./Message";
 import type { PlanState } from "./Plan";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "./OwnerKey";
 import type { Project } from "./Project";
 
 export interface Conversation extends Timestamps {
 	_id: ObjectId;
 
 	sessionId?: string;
-	userId?: User["_id"];
+	/** Owner: the `ObjectId` of a user, or their person key (ADR 0161). Compare with `isKeyOfUser`. */
+	userId?: OwnerKey;
 
 	model: string;
 

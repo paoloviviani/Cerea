@@ -9,6 +9,8 @@
 
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export const LEASE_TTL_MS = 60_000;
 const RENEW_EVERY_MS = 20_000;
@@ -26,58 +28,46 @@ export interface LeaseStore {
 	acquire(deviceId: string, userId: ObjectId, holder: string): Promise<Lease | null>;
 }
 
+/** The lease on the device row: gone when released, so `browserLease` is absent, never empty. */
+const LEASE: JobFields = {
+	until: "browserLease.until",
+	owner: "browserLease.holder",
+	unset: "browserLease",
+};
+
 export const mongoLeaseStore: LeaseStore = {
 	async acquire(deviceId, userId, holder) {
 		const _id = new ObjectId(deviceId);
-		const now = Date.now();
+		const now = new Date();
+		// Under either key (ADR 0161); the `ObjectId` itself while the re-key is off.
+		const owner = await ownerFilterValue(userId);
 		const taken = await collections.codeDevices.updateOne(
-			{
-				_id,
-				userId,
-				$or: [
-					{ browserLease: { $exists: false } },
-					{ "browserLease.until": { $lt: new Date(now) } },
-				],
-			},
-			{ $set: { browserLease: { holder, until: new Date(now + LEASE_TTL_MS) } } }
+			{ _id, userId: owner, ...lease.free(LEASE, now) },
+			lease.take(LEASE, holder, now, LEASE_TTL_MS)
 		);
 		if (taken.modifiedCount !== 1) return null;
-		let renewedAt = now;
-		const timer = setInterval(() => {
-			void collections.codeDevices
-				.updateOne(
-					{ _id, userId, "browserLease.holder": holder },
-					{ $set: { "browserLease.until": new Date(Date.now() + LEASE_TTL_MS) } }
-				)
-				.then((r) => {
-					if (r.modifiedCount === 1) renewedAt = Date.now();
-				})
-				.catch(() => undefined);
-		}, RENEW_EVERY_MS);
-		timer.unref?.();
+		let renewedAt = now.getTime();
+		const stopRenewing = keepAlive(RENEW_EVERY_MS, async () => {
+			const held = await lease.renew(
+				collections.codeDevices,
+				LEASE,
+				{ _id, userId: owner },
+				{ owner: holder, ttlMs: LEASE_TTL_MS }
+			);
+			if (held) renewedAt = Date.now();
+			return held;
+		});
 		return {
 			async check() {
 				if (Date.now() - renewedAt >= LEASE_TTL_MS) return false;
-				const row = await collections.codeDevices
-					.findOne(
-						{
-							_id,
-							userId,
-							"browserLease.holder": holder,
-							"browserLease.until": { $gt: new Date() },
-						},
-						{ projection: { _id: 1 } }
-					)
-					.catch(() => null);
-				return row !== null;
+				return lease
+					.stillMine(collections.codeDevices, LEASE, { _id, userId: owner }, holder)
+					.catch(() => false);
 			},
 			async release() {
-				clearInterval(timer);
-				await collections.codeDevices
-					.updateOne(
-						{ _id, userId, "browserLease.holder": holder },
-						{ $unset: { browserLease: "" } }
-					)
+				stopRenewing();
+				await lease
+					.release(collections.codeDevices, LEASE, { _id, userId: owner }, { owner: holder })
 					.catch(() => undefined);
 			},
 		};

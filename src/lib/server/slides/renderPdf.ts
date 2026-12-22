@@ -14,9 +14,9 @@
  *     cap on how many renders run at once.
  */
 import type { Browser } from "playwright";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { probePlaywrightHealth } from "#lib/server/fetching/playwright.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The address the deck is served from inside the browser: nothing real answers there. */
 const DECK_URL = "https://deck.invalid/?print-pdf";
@@ -44,7 +44,7 @@ export async function serverPdfAvailable(): Promise<boolean> {
 }
 
 async function connectToRenderer(): Promise<Browser> {
-	const endpoint = (config.PLAYWRIGHT_WS_ENDPOINT || "").trim();
+	const endpoint = (appConfig.PLAYWRIGHT_WS_ENDPOINT || "").trim();
 	if (!endpoint) throw new PdfUnavailableError("No page renderer is configured");
 	// Same pin as the fetch tool: connect() refuses a client of another minor version
 	const { chromium } = await import("playwright");

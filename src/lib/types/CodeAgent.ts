@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { MessageFile } from "#lib/types/Message.ts";
 import type { GalopinUpgradeCapability, UpgradeRun } from "#lib/galopinUpgrade.ts";
 import type { Backend, CredentialState, Machine, Policy } from "#lib/types/machineProtocol.ts";
@@ -390,7 +391,7 @@ export interface CodeDevice {
 	browserDefaultAt?: Date;
 	/** Agent-schedule creates in flight on this machine (`server/code/deviceScheduleSlots.ts`). */
 	scheduleClaims?: { count: number; movedAt: Date };
-	userId: ObjectId;
+	userId: OwnerKey;
 	/** Set on the machine of a cloud environment (ADR 0130): it was paired by Cerea itself, at enrolment. */
 	cloudEnvironmentId?: ObjectId;
 	/** The machine's own generated id (`X-Pystino-Machine-Id`); stable across
@@ -431,6 +432,10 @@ export interface CodeDevice {
 	createdAt: Date;
 	updatedAt: Date;
 	pairedAt?: Date;
+	/** How the row came to be paired. `hello`: a connectors machine paired itself at its first hello
+	 * and nobody looked at it, so its shared folders and browser start off in the chat. A row
+	 * without the field was paired by a human act before this existed and counts as human-paired. */
+	pairedVia?: "hello" | "app" | "approve" | "cloud";
 	/** The issuer this device last enrolled against (ADR 0093 §4.7, §12),
 	 * recorded on every successful machine auth. A device whose enrolledIssuer
 	 * no longer matches the configured issuer shows "re-enroll". */
@@ -559,7 +564,7 @@ export interface CodeAgentSession {
 /** One audited /code action (ADR 0090): who did what, where, never content. */
 export interface CodeAuditEntry {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	/** Absent on a row about the user and no computer (`coord.switch`). */
 	deviceId?: ObjectId;
 	/** e.g. "files.raw", "files.refused", "terminal.open", "terminal.attach",

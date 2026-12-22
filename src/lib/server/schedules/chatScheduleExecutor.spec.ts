@@ -67,6 +67,7 @@ import { getExecutor } from "./executors";
 import { runNow } from "./scheduler";
 import { createSchedule, deleteSchedule, getSchedule, scheduleView, updateSchedule } from "./store";
 import type { Schedule } from "#lib/types/Schedule.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 await ready;
 
@@ -246,18 +247,52 @@ describe("the permission mode", () => {
 		).rejects.toMatchObject({ status: 400 });
 	});
 
+	it("labels the message as a schedule's only when a person wrote the prompt (ADR 0156)", async () => {
+		const run = async (stamp: Partial<Schedule> | null) => {
+			const schedule = await make(asks());
+			if (stamp) {
+				await collections.schedules.updateOne({ _id: schedule._id }, { $set: stamp });
+			} else {
+				await collections.schedules.updateOne(
+					{ _id: schedule._id },
+					{ $unset: { promptWrittenBy: "" } }
+				);
+			}
+			flags.turn.mockClear();
+			flags.turn.mockImplementation(async () => turnResponse([finished]));
+			await runNow(person.user._id, schedule._id.toString());
+			return (flags.turn.mock.calls[0][0] as { locals: App.Locals }).locals.scheduledRun;
+		};
+		const kindOf = async (stamp: Partial<Schedule> | null) => (await run(stamp))?.turnKind;
+		const writerOf = async (stamp: Partial<Schedule> | null) => (await run(stamp))?.promptWriter;
+		expect(await kindOf({ promptWrittenBy: "person" })).toBe("schedule");
+		expect(await writerOf({ promptWrittenBy: "person" })).toBeUndefined();
+		expect(await kindOf({ promptWrittenBy: "chat" })).toBeUndefined();
+		expect(await kindOf({ promptWrittenBy: "agent" })).toBeUndefined();
+		// Before the field existed: a chat schedule nobody but the person (or the assistant at creation) wrote.
+		expect(await kindOf(null)).toBe("schedule");
+		const byAssistant = { createdBy: { kind: "chat" as const, conversationId: "c", title: "t" } };
+		expect(await kindOf(byAssistant)).toBeUndefined();
+		// A prompt no person wrote is handed on with its writer, for the reviewer's part 2.
+		expect(await writerOf({ promptWrittenBy: "chat" })).toBe("chat");
+		expect(await writerOf({ promptWrittenBy: "agent" })).toBe("agent");
+		expect(await writerOf(byAssistant)).toBe("chat");
+	});
+
 	it("runs in the stored mode, but never looser than the person's policy now", async () => {
 		await setPolicy("always-allow");
 		const schedule = await make({ ...asks(), permissionMode: "allow" });
 		await runNow(person.user._id, schedule._id.toString());
 		expect((flags.turn.mock.calls[0][0] as { locals: App.Locals }).locals.scheduledRun).toEqual({
 			permissionMode: "allow",
+			turnKind: "schedule",
 		});
 
 		await setPolicy("manual");
 		await runNow(person.user._id, schedule._id.toString());
 		expect((flags.turn.mock.calls[1][0] as { locals: App.Locals }).locals.scheduledRun).toEqual({
 			permissionMode: "ask",
+			turnKind: "schedule",
 		});
 	});
 
@@ -358,7 +393,7 @@ describe("a run in the same chat", () => {
 		expect(event.params.id).toBe(conversationId.toString());
 
 		expect(event.locals.token).toBe(ACCESS);
-		expect(event.locals.scheduledRun).toEqual({ permissionMode: "ask" });
+		expect(event.locals.scheduledRun).toEqual({ permissionMode: "ask", turnKind: "schedule" });
 		expect(event.locals.user?._id.equals(person.user._id)).toBe(true);
 		const data = JSON.parse(String((await event.request.formData()).get("data")));
 		expect(data.id).toBe("a1");
@@ -375,7 +410,7 @@ describe("a run in the same chat", () => {
 			(await collections.conversations.findOne({ _id: conversationId }))?.scheduledUnread
 		).toBe(true);
 		expect(flags.notify).toHaveBeenCalledWith(
-			person.user._id,
+			await writeOwnerKey(person.user._id),
 			"scheduleRun",
 			expect.objectContaining({
 				title: "Scheduled chat answered",
@@ -1066,7 +1101,7 @@ describe("when an account goes", () => {
 
 		expect(await hasGrant(person.user._id)).toBe(false);
 		const row = await collections.schedules.findOne({ _id: schedule._id });
-		expect(row?.userId.equals(target.user._id)).toBe(true);
+		expect(String(row?.userId)).toBe(String(await writeOwnerKey(target.user._id)));
 		expect(row?.enabled).toBe(true);
 		expect(row?.disabledReason).toBeUndefined();
 	});

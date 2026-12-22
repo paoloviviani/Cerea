@@ -3,7 +3,7 @@ import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import type { RequestHandler } from "./$types";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { attachmentDisposition } from "#lib/server/files/contentDisposition.ts";
 import { openWithheldFile } from "#lib/server/files/downloadFile.ts";
@@ -26,7 +26,7 @@ async function ownedConversation(params: { id: string }, locals: App.Locals) {
 	if (!ObjectId.isValid(params.id)) error(404, "Conversation not found");
 	const _id = new ObjectId(params.id);
 	const conversation = await collections.conversations.findOne(
-		{ _id, ...authCondition(locals) },
+		{ _id, ...ownerCondition(locals) },
 		{ projection: { messages: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

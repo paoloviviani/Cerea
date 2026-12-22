@@ -46,11 +46,9 @@ test("each computer is a section with its connectors and its Revoke", async ({
 	try {
 		await page.goto(`${E2E_APP_BASE}/resources?tab=mcp`);
 		const json = { "content-type": "application/json" };
-		const approve = await page.request.patch(
-			`${E2E_APP_BASE}/api/v2/local-connectors/machines/${studio.hello.deviceId}`,
-			{ data: { action: "confirm" }, headers: json }
-		);
-		expect(approve.ok()).toBe(true);
+		// A connectors-only computer pairs itself at its first hello; the agent computer waits.
+		expect(studio.hello.status).toBe("paired");
+		expect(dev.hello.status).toBe("pending");
 		const pair = await page.request.patch(
 			`${E2E_APP_BASE}/api/v2/code/devices?id=${dev.hello.deviceId}`,
 			{ data: { action: "confirm" }, headers: json }

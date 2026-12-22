@@ -1,0 +1,28 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 observer-calling [{"id":"c1_0","name":"browser_click","arguments":"{}"}]
+#8 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ browser_click {}"}
+#9 lease "own scope ensure https://pw.test/mcp"
+#10 observer-step {"id":"c1_0","name":"browser_click","arguments":"{}","outcome":"error","error":"the browser is busy"}
+#11 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"browser_click","arguments":"{}","repeatCount":1,"status":"error","error":"the browser is busy"}]
+#12 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: the browser is busy"}
+#13 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: the browser is busy"}
+#14 usage {"inputTokens":9,"outputTokens":1}
+#15 observer-activity "finished"
+#16 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#17 lease "own scope released"
+#18 result {"resultText":"the answer"}

@@ -15,16 +15,19 @@
  * the sign-in.
  */
 
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import type { ObjectId } from "mongodb";
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { pushEventEnabled, type PushEvent } from "#lib/utils/pushEvents.ts";
 import { pushFetch } from "./guard";
 import { removeByEndpoint, listSubscriptions } from "./store";
 import { vapidKeys } from "./vapid";
 import { sendWebPush, type PushFetch, type PushUrgency, type SendOutcome } from "./webpush";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 export interface PushMessage {
 	title: string;
@@ -59,7 +62,7 @@ export function buildPayload(
 	event: PushEvent | "test",
 	message: PushMessage,
 	appBase: string = base,
-	assetDir: string = config.PUBLIC_APP_ASSETS || "chatui"
+	assetDir: string = appConfig.PUBLIC_APP_ASSETS || "chatui"
 ): PushPayload {
 	// A path, never a URL: a click cannot be made to open somewhere else.
 	const path = message.path.startsWith("/") && !message.path.startsWith("//") ? message.path : "/";
@@ -199,17 +202,16 @@ function hostOf(endpoint: string): string {
  * throws: a notification is never worth failing the thing it reports on.
  */
 export async function notifyUser(
-	userId: ObjectId,
+	owner: OwnerKey,
 	event: PushEvent,
 	message: PushMessage,
 	deps: NotifyDeps = {}
 ): Promise<NotifyResult> {
 	try {
 		if (!vapidKeys()) return { ...NOTHING, skipped: "off" };
-		const settings = await collections.settings.findOne(
-			{ userId },
-			{ projection: { pushEvents: 1 } }
-		);
+		const userId = await userIdOfOwner(owner);
+		if (!userId) return NOTHING;
+		const settings = await findSettings({ userId }, { projection: { pushEvents: 1 } });
 		if (!pushEventEnabled(settings?.pushEvents, event)) {
 			return { ...NOTHING, skipped: "event-disabled" };
 		}

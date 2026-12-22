@@ -1,0 +1,263 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-bill-to": "org-1",
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] helper bound {
+  "completionBase": {
+    "model": "test/model",
+    "stream": true,
+    "temperature": "«undefined»",
+    "top_p": "«undefined»",
+    "frequency_penalty": "«undefined»",
+    "presence_penalty": "«undefined»",
+    "stop": "«undefined»",
+    "max_tokens": "«undefined»",
+    "tools": [
+      "update_plan",
+      "ask_user_question",
+      "execute_code",
+      "helper",
+      "load_skill",
+      "load_skill_file",
+      "do_thing",
+      "other_thing"
+    ],
+    "tool_choice": "auto"
+  },
+  "requestHeaders": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "x-bill-to": "org-1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1",
+    "Authorization": "Bearer user-token"
+  },
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "connectors": true,
+  "mcpTools": [
+    "do_thing",
+    "other_thing"
+  ],
+  "hostBuiltinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "helper",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "contextLengthTokens": 32000,
+  "reviewUserMessages": [
+    {
+      "text": "Do the job.",
+      "at": "2026-12-21T12:00:00.000Z"
+    }
+  ],
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "relay": true,
+    "reviewer": false
+  },
+  "browserLeases": true
+}
+[3] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "helper",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "Authorization": "Bearer user-token"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[4] update {"type":"toolDraft","toolCallId":"index-0","name":"helper","bytes":2}
+[5] stream 1 closed {"at":0,"how":"read to the end"}
+[6] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[7] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "helper",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "user-token",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "helper",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[8] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 1>",
+  "call": {
+    "name": "helper",
+    "parameters": {}
+  },
+  "originalId": "c1",
+  "argumentsRaw": "{}"
+}
+[9] update {"type":"tool","subtype":"eta","uuid":"<uuid 1>","eta":10}
+[10] update {
+  "type": "turnStats",
+  "stats": {
+    "model": "Test model",
+    "inputTokens": 1000,
+    "outputTokens": 100,
+    "subAgentCalls": 1,
+    "subAgentInputTokens": 1000,
+    "subAgentOutputTokens": 100,
+    "firstTokenMs": 0,
+    "at": 1797854400000
+  }
+}
+[11] update {
+  "type": "tool",
+  "subtype": "result",
+  "uuid": "<uuid 1>",
+  "result": {
+    "status": "success",
+    "call": {
+      "name": "helper",
+      "parameters": {}
+    },
+    "outputs": [
+      {
+        "text": "helped"
+      }
+    ],
+    "display": true,
+    "external": false
+  }
+}
+[12] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "helper",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "helped"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[13] update {"type":"stream","token":"done"}
+[14] stream 2 closed {"at":0,"how":"read to the end"}
+[15] update {
+  "type": "turnStats",
+  "stats": {
+    "model": "Test model",
+    "inputTokens": 1010,
+    "outputTokens": 101,
+    "subAgentCalls": 1,
+    "subAgentInputTokens": 1000,
+    "subAgentOutputTokens": 100,
+    "firstTokenMs": 0,
+    "at": 1797854400000
+  }
+}
+[16] update {"type":"finalAnswer","text":"done","interrupted":false}
+[17] browser leases released null
+[18] returned "completed"

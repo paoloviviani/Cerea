@@ -1,7 +1,7 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import { config } from "#lib/server/config.ts";
 import { fetchTrackioSpaceStatus } from "#lib/server/trackioSpace.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** `owner/name`, the only shape a Space id takes. */
 const SPACE_ID = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
@@ -17,6 +17,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	const spaceId = url.searchParams.get("space") ?? "";
 	if (!SPACE_ID.test(spaceId)) error(400, "Bad Space id");
 
-	const token = config.USE_USER_TOKEN === "true" ? locals.token : undefined;
+	const token = appConfig.USE_USER_TOKEN ? locals.token : undefined;
 	return superjsonResponse({ status: await fetchTrackioSpaceStatus(spaceId, token) });
 };

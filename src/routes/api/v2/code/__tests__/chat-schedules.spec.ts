@@ -22,16 +22,34 @@ vi.mock("#lib/server/identity/gatewayLogin.ts", async (original) => ({
 	isGatewayPreset: () => true,
 }));
 // The IdP is only asked to revoke here: a grant's cached access token is good for the hour.
+// `discovery` is faked below, but it is still asked for an issuer URL and a client id.
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...real,
+		appConfig: new Proxy(real.appConfig, {
+			get: (target, key) =>
+				key === "OPENID_PROVIDER_URL"
+					? "https://idp.invalid"
+					: key === "OPENID_CLIENT_ID"
+						? "test-client"
+						: Reflect.get(target, key),
+		}),
+	};
+});
 vi.mock("openid-client", async (original) => {
 	const real = await original<typeof import("openid-client")>();
-	class FakeClient {
-		issuer = { metadata: { revocation_endpoint: "https://idp.invalid/revoke" } };
-		async revoke(token: string) {
+	return {
+		...real,
+		discovery: async () =>
+			new real.Configuration(
+				{ issuer: "https://idp.invalid", revocation_endpoint: "https://idp.invalid/revoke" },
+				"client"
+			),
+		tokenRevocation: async (_config: unknown, token: string) => {
 			flags.revoke(token);
-		}
-	}
-	const issuer = { metadata: {}, Client: FakeClient };
-	return { ...real, Issuer: Object.assign(function () {}, { discover: async () => issuer }) };
+		},
+	};
 });
 vi.mock("#lib/server/schedules/limits.ts", async (original) => ({
 	...(await original<typeof import("#lib/server/schedules/limits.ts")>()),

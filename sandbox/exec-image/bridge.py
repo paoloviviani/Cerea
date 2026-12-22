@@ -3,6 +3,9 @@
     python bridge.py wait RUN N SECONDS
 
 Waits up to SECONDS for the run's Nth request file, prints its contents on one line and exits 0.
+The file holds one MCP JSON-RPC request (`tools/list` or `tools/call`, ADR 0166); this script only
+frames it (newlines become spaces, which JSON allows between tokens) and never reads it, so the
+protocol is the chat's and the module's, and the sandbox has nothing to parse or forge.
 Exits 3 when none came in time and 4 when the run is no longer the active one (it has ended), so a
 waiting chat never outlives the run by more than a poll.
 """

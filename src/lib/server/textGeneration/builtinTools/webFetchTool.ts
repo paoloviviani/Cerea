@@ -1,3 +1,4 @@
+import { clearedToUse } from "#lib/server/approval/decide.ts";
 import { fetchPage } from "#lib/server/fetching/index.ts";
 import { readablePageText } from "#lib/server/fetching/readable.ts";
 import { detectGate, type GateKind } from "#lib/server/fetching/pageQuality.ts";
@@ -386,9 +387,10 @@ export function createWebFetchBuiltin(
 				// always-allow, or a standing "approve for the conversation" grant.
 				// Never looser: a call reaching here any other way is refused, not
 				// silently allowed through.
-				const cleared =
-					params.toolApprovalPolicy === "always-allow" ||
-					(params.approvedTools?.has(WEB_FETCH_TOOL_NAME) ?? false);
+				const cleared = clearedToUse(
+					params.toolApprovalPolicy,
+					params.approvedTools?.has(WEB_FETCH_TOOL_NAME) ?? false
+				);
 				if (!cleared) {
 					return {
 						error:

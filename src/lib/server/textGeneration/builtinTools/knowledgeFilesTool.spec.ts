@@ -51,6 +51,11 @@ import {
 	normalizeFileName,
 	settleWait,
 } from "./knowledgeFilesTool";
+import {
+	writeOwnerKey,
+	ownerKeysFor,
+	setPersonKeyMigrationEnabledForTests,
+} from "#lib/server/identity/personKey.ts";
 
 beforeAll(async () => {
 	await ready;
@@ -242,6 +247,26 @@ describe("which tools are offered", () => {
 	});
 });
 
+describe("the caller's keys", () => {
+	afterEach(() => {
+		setPersonKeyMigrationEnabledForTests(undefined);
+		vi.restoreAllMocks();
+	});
+
+	it("are read again after a read that failed", async () => {
+		const { projectId, member } = await setup();
+		const { run } = await toolsFor(projectId, member.user._id);
+		await run(ADD_KNOWLEDGE_FILE_TOOL_NAME, { name: "Mine", text: "first" });
+		setPersonKeyMigrationEnabledForTests(true);
+		const spy = vi
+			.spyOn(collections.users, "findOne")
+			.mockRejectedValueOnce(new Error("database away"));
+		await expect(run(LIST_KNOWLEDGE_FILES_TOOL_NAME, {})).rejects.toThrow("database away");
+		await expect(run(LIST_KNOWLEDGE_FILES_TOOL_NAME, {})).resolves.toBeDefined();
+		expect(spy.mock.calls.length).toBeGreaterThan(1);
+	});
+});
+
 describe("add_knowledge_file", () => {
 	it("stores text in the project space, as the assistant's, never pinned, and says what it did", async () => {
 		const { projectId, owner } = await setup();
@@ -265,7 +290,7 @@ describe("add_knowledge_file", () => {
 		expect(row.projectFile).toMatchObject({
 			origin: "assistant",
 			pinned: false,
-			addedByUserId: owner.user._id,
+			addedByUserId: await writeOwnerKey(owner.user._id),
 			conversationId,
 		});
 		// In the project's own space, which is owned by the project's owner.
@@ -281,14 +306,14 @@ describe("add_knowledge_file", () => {
 		const { run } = await toolsFor(projectId, member.user._id);
 		await run(ADD_KNOWLEDGE_FILE_TOOL_NAME, { name: "Mine", text: "from a member's chat" });
 		const [row] = await rowsOf(projectId);
-		expect(row.projectFile?.addedByUserId).toEqual(member.user._id);
+		expect(row.projectFile?.addedByUserId).toEqual(await writeOwnerKey(member.user._id));
 		// The reading was started with that member's token.
 		expect(startMock).toHaveBeenCalledWith(row._id, "tok");
 		const { removeProjectFile, mayManageFile } = await import("#lib/server/projectFiles.ts");
 		const project = await projectOf(projectId);
 		const stranger = new ObjectId();
-		expect(mayManageFile(row, member.user._id, false)).toBe(true);
-		expect(mayManageFile(row, project.userId, true)).toBe(true);
+		expect(mayManageFile(row, await ownerKeysFor(member.user._id), false)).toBe(true);
+		expect(mayManageFile(row, [project.userId], true)).toBe(true);
 		await expect(
 			removeProjectFile({ project, id: row._id.toString(), userId: stranger, owned: false })
 		).rejects.toMatchObject({ status: 403 });

@@ -18,6 +18,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { parseLocalServerUrl } from "#lib/server/mcp/localUrl.ts";
 import { mongoLeaseStore, type Lease, type LeaseStore } from "./lease";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface BrowserLeaseScope {
 	/**
@@ -25,6 +26,11 @@ export interface BrowserLeaseScope {
 	 * `undefined` when it does, else to the sentence the model reads (a refusal, never a throw).
 	 */
 	ensure(serverUrl: string): Promise<string | undefined>;
+	/**
+	 * What the user chose to "Allow again in this task" (`siteScope.ts`, `taskKey`): the run's own,
+	 * in memory only, gone when the run ends.
+	 */
+	readonly grants: Set<string>;
 	/** Gives back every lease the run holds, and refuses any later `ensure`. */
 	releaseAll(): Promise<void>;
 }
@@ -42,7 +48,7 @@ export interface LeaseScopeOptions {
 async function deviceName(deviceId: string, userId: string): Promise<string | undefined> {
 	try {
 		const row = await collections.codeDevices.findOne(
-			{ _id: new ObjectId(deviceId), userId: new ObjectId(userId) },
+			{ _id: new ObjectId(deviceId), userId: await ownerFilterValue(new ObjectId(userId)) },
 			{ projection: { name: 1 } }
 		);
 		return row?.name;
@@ -83,7 +89,10 @@ export function createBrowserLeaseScope(options: LeaseScopeOptions = {}): Browse
 		return undefined;
 	}
 
+	const grants = new Set<string>();
+
 	return {
+		grants,
 		async ensure(serverUrl) {
 			if (closed) return "This task has ended, so it cannot use the browser any more.";
 			const ref = parseLocalServerUrl(serverUrl);
@@ -98,6 +107,7 @@ export function createBrowserLeaseScope(options: LeaseScopeOptions = {}): Browse
 		},
 		async releaseAll() {
 			closed = true;
+			grants.clear();
 			const leases = [...held.values()];
 			held.clear();
 			await Promise.all(leases.map((l) => l.release().catch(() => undefined)));

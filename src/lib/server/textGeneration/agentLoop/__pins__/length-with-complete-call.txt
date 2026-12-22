@@ -1,0 +1,141 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[4] stream 1 closed {"at":0,"how":"read to the end"}
+[5] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[6] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[7] update {"type":"tool","subtype":"call","uuid":"c1","call":{"name":"do_thing","parameters":{}}}
+[8] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "output of c1"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[9] update {"type":"stream","token":"done"}
+[10] stream 2 closed {"at":0,"how":"read to the end"}
+[11] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[12] update {"type":"finalAnswer","text":"done","interrupted":false}
+[13] browser leases released null
+[14] returned "completed"

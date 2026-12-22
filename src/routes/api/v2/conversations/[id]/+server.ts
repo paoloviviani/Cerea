@@ -1,3 +1,4 @@
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { reconcileWithTurnState } from "#lib/utils/generationState.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
@@ -5,7 +6,7 @@ import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { resolveConversation } from "#lib/server/api/utils/resolveConversation.ts";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { ObjectId } from "mongodb";
 import { validModelIdSchema } from "#lib/server/models.ts";
 import { isSelectableCatalogueId } from "#lib/server/visibleModels.ts";
@@ -32,7 +33,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	if (locals.user && "scheduledUnread" in conversation) {
 		await collections.conversations
 			.updateOne(
-				{ _id: new ObjectId(conversation._id), userId: locals.user._id },
+				{ _id: new ObjectId(conversation._id), ...ownerCondition(locals) },
 				{ $unset: { scheduledUnread: "" } }
 			)
 			.catch(() => undefined);
@@ -76,7 +77,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 			// The owner needs no group lookup; anyone else is checked against the shares.
 			const access = !found
 				? null
-				: found.userId.equals(locals.user._id)
+				: isKeyOfUser(found.userId, locals.user)
 					? { project: found }
 					: await projectAccess(
 							conversation.projectId.toString(),
@@ -145,7 +146,7 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 	}
 	const res = await collections.conversations.deleteOne({
 		_id: new ObjectId(id),
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (res.deletedCount === 0) {
@@ -203,7 +204,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		model !== undefined && ObjectId.isValid(params.id ?? "")
 			? (
 					await collections.conversations.findOne(
-						{ _id: new ObjectId(params.id), ...authCondition(locals) },
+						{ _id: new ObjectId(params.id), ...ownerCondition(locals) },
 						{ projection: { model: 1 } }
 					)
 				)?.model
@@ -214,7 +215,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		model !== currentModel &&
 		!(await isSelectableModel(
 			model,
-			conversationOwnerFilter({ userId: locals.user?._id, sessionId: locals.sessionId }),
+			await conversationOwnerFilter({ userId: locals.user?._id, sessionId: locals.sessionId }),
 			(id) => isSelectableCatalogueId(locals, id, (i) => validModelIdSchema.safeParse(i).success)
 		))
 	) {
@@ -247,7 +248,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	// model without recording who produced the existing turns, and the next
 	// request would replay one model's reasoning onto another.
 	const res = await applyConversationSettings(
-		{ _id: new ObjectId(id), ...authCondition(locals) },
+		{ _id: new ObjectId(id), ...ownerCondition(locals) },
 		{
 			title,
 			model,
@@ -265,7 +266,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		const patch: Record<string, unknown> = { updatedAt: new Date() };
 		patch.model = model;
 		await collections.conversations.updateOne(
-			{ _id: new ObjectId(id), ...authCondition(locals) },
+			{ _id: new ObjectId(id), ...ownerCondition(locals) },
 			{ $set: patch }
 		);
 	}

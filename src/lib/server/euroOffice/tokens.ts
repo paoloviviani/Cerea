@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { signJwt, verifyJwt } from "./jwt";
 import { euroOfficeConfig } from "./config";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Links handed to the Document Server. Each is a JWT Cerea signs with a key only Cerea holds
@@ -34,7 +35,7 @@ export interface FileScope {
 type Purpose = "eo-file" | "eo-callback";
 
 function signingKey(secret: string): string {
-	const base = process.env.CHAT_SECRET_KEY || secret;
+	const base = appConfig.CHAT_SECRET_KEY || secret;
 	return createHmac("sha256", base).update("cerea:euro-office:link:v1").digest("hex");
 }
 

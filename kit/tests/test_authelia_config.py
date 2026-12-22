@@ -128,6 +128,18 @@ class AutheliaConfigTests(unittest.TestCase):
         self.assertNotIn("smtp:", out)
         self.assertIn("disable: true", out)
 
+    def test_smtp_host_without_the_reset_secret_keeps_reset_off_and_the_file_valid(self) -> None:
+        """An older .env can set SMTP_HOST and have no reset secret; Authelia would refuse an empty
+        jwt_secret with reset on. Both must be set to switch the SMTP block on."""
+        env = {**BASE_ENV, **SMTP_ENV, "X_PYSTINO_RESET_PASSWORD_JWT_SECRET": ""}
+        proc = self._authelia("template", env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("filesystem:", proc.stdout)
+        self.assertNotIn("smtp:", proc.stdout)
+        self.assertIn("disable: true", proc.stdout)
+        del env["X_PYSTINO_RESET_PASSWORD_JWT_SECRET"]
+        self.assertIn("filesystem:", self._authelia("template", env).stdout)
+
     def test_with_smtp_uses_the_smtp_notifier_and_enables_reset(self) -> None:
         out = self._authelia("template", {**BASE_ENV, **SMTP_ENV}).stdout
         self.assertIn("smtp:", out)

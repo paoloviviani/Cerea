@@ -29,6 +29,7 @@ import {
 	deliverableStorageSummary,
 	fileRetentionDays,
 } from "#lib/server/execution/deliverables.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const days = z.coerce.number().int().min(0).max(MAX_RETENTION_DAYS);
 const body = z
@@ -58,7 +59,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		retentionDays: current,
 		defaultDays: DEFAULT_RETENTION_DAYS,
 		maxDays: MAX_RETENTION_DAYS,
-		configurable: config.ENABLE_CONFIG_MANAGER === "true",
+		configurable: appConfig.ENABLE_CONFIG_MANAGER,
 		maxArtifactVersions: await maxArtifactVersions(),
 		maxArtifactVersionsEnv: maxVersionsEnvDefault(),
 		maxArtifactVersionsOverridden: await maxVersionsOverridden(),
@@ -87,7 +88,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 		);
 	}
 	if (parsed.data.retentionDays !== undefined) {
-		if (config.ENABLE_CONFIG_MANAGER !== "true") {
+		if (!appConfig.ENABLE_CONFIG_MANAGER) {
 			error(
 				409,
 				"This deployment stores configuration in the environment only " +

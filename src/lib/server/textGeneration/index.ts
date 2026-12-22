@@ -23,6 +23,7 @@ import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** Updates that mean the user has already been shown something for this turn. */
 function isVisibleWork(update: MessageUpdate): boolean {
@@ -115,6 +116,7 @@ export async function* resumeSubAgents(
 		generationId: ctx.generationId,
 		messageId: ctx.messageId,
 		resumeSubAgentsOnly: true,
+		reviewMessages: messages,
 	});
 }
 
@@ -209,7 +211,7 @@ async function* textGenerationWithoutTitle(
 		if (memoryUserId) {
 			const { memoryEnabled } = await import("#lib/server/memoryEnabled.ts");
 			if (memoryEnabled()) {
-				const settings = await collections.settings.findOne({ userId: memoryUserId as never });
+				const settings = await findSettings({ userId: memoryUserId });
 				if (settings?.memoryEnabled === true) {
 					const { memoryContext } = await import("#lib/server/memory/service.ts");
 					const block = await memoryContext(memoryUserId);
@@ -296,6 +298,9 @@ async function* textGenerationWithoutTitle(
 			promptedAt: ctx.promptedAt,
 			generationId: ctx.generationId,
 			messageId: ctx.messageId,
+			// What the user wrote, as stored: the reviewer's view is built from this, not from the
+			// preprocessed copy, where a clipboard paste sits ahead of the typed text.
+			reviewMessages: messages,
 		});
 
 		let step = await mcpGen.next();

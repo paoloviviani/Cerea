@@ -24,6 +24,7 @@
 		BACKGROUNDS,
 		DEFAULT_SIDEBAR,
 		DEFAULT_BACKGROUND,
+		PATTERN_OFF_QUERY,
 		type Sidebar,
 		type Background,
 		type Accent,
@@ -51,9 +52,7 @@
 	import SkeletonFormRow from "#lib/components/skeleton/SkeletonFormRow.svelte";
 
 	// The pattern is off under these system settings (appearance.css); say so.
-	const patternOff = new MediaQuery(
-		"(prefers-reduced-transparency: reduce), (prefers-contrast: more)"
-	);
+	const patternOff = new MediaQuery(PATTERN_OFF_QUERY);
 
 	const publicConfig = usePublicConfig();
 
@@ -75,6 +74,7 @@
 		none: m["settings.application.background.option.none"],
 		glow: m["settings.application.background.option.glow"],
 		bold: m["settings.application.background.option.bold"],
+		starlight: m["settings.application.background.option.starlight"],
 	};
 
 	// The product's own name is not a word to translate. i18n: literal

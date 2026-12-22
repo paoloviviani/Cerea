@@ -14,10 +14,10 @@
  * an administrator's saved settings can turn the feature off but never on, and can never repoint
  * the manager or the addresses a container is told.
  */
-import { env } from "$env/dynamic/private";
 import { base } from "#lib/utils/base.ts";
 import { config } from "#lib/server/config.ts";
 import { cloudSettings } from "#lib/server/sandbox/cloudBoot.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The operator's switch: `CLOUD_ENVIRONMENTS` local or remote with a manager address and token (or the pre-0134 SANDBOX_MACHINES_ENABLED on a working SANDBOX manager). */
 export function machinesDeployed(): boolean {
@@ -47,22 +47,22 @@ function trimUrl(raw: string | undefined): string {
 
 /** Cerea's address for a container, with the app's base path: what `galopin cloud-enroll --cerea` takes. */
 export function cloudCereaUrl(): string {
-	const origin = trimUrl(env.CLOUD_ENV_CEREA_URL) || trimUrl(config.PUBLIC_ORIGIN);
+	const origin = trimUrl(appConfig.CLOUD_ENV_CEREA_URL) || trimUrl(appConfig.PUBLIC_ORIGIN);
 	return origin ? `${origin}${base}` : "";
 }
 
 /** The gateway's /v1 base for a container, or "" when none is configured. */
 export function cloudGatewayUrl(): string {
 	const raw =
-		trimUrl(env.CLOUD_ENV_GATEWAY_URL) ||
-		trimUrl(config.CODE_GATEWAY_ORIGIN) ||
-		trimUrl(config.OPENAI_BASE_URL);
+		trimUrl(appConfig.CLOUD_ENV_GATEWAY_URL) ||
+		trimUrl(appConfig.CODE_GATEWAY_ORIGIN) ||
+		trimUrl(appConfig.OPENAI_BASE_URL);
 	if (!raw) return "";
 	return /\/v1$/.test(raw) ? raw : `${raw}/v1`;
 }
 
 /** Environments one user may have: `SANDBOX_MACHINES_PER_USER`, default 3, a whole number from 1. */
 export function cloudEnvironmentsPerUser(): number {
-	const n = Number((env.SANDBOX_MACHINES_PER_USER ?? "").trim());
+	const n = Number((appConfig.SANDBOX_MACHINES_PER_USER ?? "").trim());
 	return Number.isInteger(n) && n >= 1 ? n : 3;
 }

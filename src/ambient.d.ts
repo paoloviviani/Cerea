@@ -93,3 +93,8 @@ declare module "$env/dynamic/private" {
 declare module "$env/dynamic/public" {
 	export const env: Record<string, string | undefined>;
 }
+
+declare module "*?nodeWorkerSource" {
+	const source: string;
+	export default source;
+}

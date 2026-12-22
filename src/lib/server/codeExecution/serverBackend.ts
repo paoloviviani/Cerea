@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import mimeTypes from "mime-types";
 import type { ObjectId } from "mongodb";
 import { logger } from "#lib/server/logger.ts";
-import { config } from "#lib/server/config.ts";
 import { submitCodeExecutionResult } from "#lib/server/generation/codeExecution.ts";
 import type { storeDeliverable } from "#lib/server/execution/deliverables.ts";
 import { sandboxSettings } from "#lib/server/sandbox/boot.ts";
@@ -24,6 +23,7 @@ import {
 	type SessionRunResult,
 } from "./sandboxSessions";
 import type { attachmentsToStage } from "./sandboxStage";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The `server` execution backend (ADR 0115, class E): `execute_code` runs in a gVisor sandbox the
@@ -257,7 +257,7 @@ export function createServerBackend(deps: ServerBackendDeps = defaultDeps): Exec
 	return {
 		kind: "server",
 		enabled: true,
-		toolOffered: () => config.CHAT_CODE_TOOL_ENABLED === "true",
+		toolOffered: () => appConfig.CHAT_CODE_TOOL_ENABLED,
 		// Nothing needs the person's page: a scheduled run can use it.
 		supportsUnattended: true,
 		supportsPause: false,

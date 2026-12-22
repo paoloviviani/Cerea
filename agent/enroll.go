@@ -42,8 +42,9 @@ Usage:
                Recorded in the credential file, used by 'run', and kept when
                you re-enroll without the flag. With goose, enroll writes
                galopin's own goose config (never ~/.config/goose) instead of
-               opencode.json; --allow-opencode-provider, --allow-project-config
-               and --no-background-subagents are opencode's and do nothing.
+               opencode.json; --allow-opencode-provider (which also applies to
+               vibe, below), --allow-project-config and
+               --no-background-subagents are opencode's and do nothing.
 
   --connectors-only  This machine only offers its local MCP servers (mcp.json)
                to the chat, with no coding agent. It signs in the same way but
@@ -86,6 +87,24 @@ Usage:
                enabled_providers, so the gateway's models are the only
                ones opencode offers; this flag omits that allowlist for
                operators who want the built-ins too.
+               With --engine vibe it keeps Vibe's own built-in provider
+               (Mistral, with its two default models) next to the gateway's.
+               Sign in with Vibe itself ('vibe --setup'): galopin has no login
+               of its own. Only the system keyring is used: galopin never
+               passes on MISTRAL_API_KEY or your ~/.vibe/.env, so the key is
+               never in the environment of the commands the agent runs. A
+               command can still ask an unlocked keyring for it (Bash asks
+               first by default). After signing in, restart 'galopin run':
+               Vibe keeps a missing, rotated or signed-out key until then. A
+               computer with no system keyring (some headless Linux) cannot
+               use this.
+               Cerea lists those models only with --allow-free-models. Usage
+               is billed to your own Mistral account, not tracked by this
+               deployment; personal use under Mistral's terms: do not share
+               the account. Like opencode's, the flag is read on every enroll:
+               a re-enroll without it turns this off. Vibe's web_search
+               tool (which spends on Mistral) is off unless this and
+               --allow-free-models are both on.
    --allow-project-config  Load a repo's own opencode config (default: ignored).
                 By default opencode starts with OPENCODE_DISABLE_PROJECT_CONFIG=1:
                 a workspace's opencode.json, .opencode/ (plugins, tools,
@@ -197,7 +216,8 @@ recorded issuer, gateway, Cerea origin, client id, billing group, port
 and opencode.json path are the defaults, so only the login is asked again;
 a flag you pass still wins. The group is asked only when the recorded one is
 no longer billable. A new machine id is minted, so Cerea shows the machine as
-a new pending device. To pick up models added to the gateway, do NOT
+a new device (a coding-agent machine waits for your Confirm in the chat; a
+connectors-only one is paired by itself). To pick up models added to the gateway, do NOT
 re-enroll: run 'galopin models refresh'.
 `
 
@@ -842,6 +862,29 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 	if vibe {
 		creds.Engine = engineVibe
 	}
+	// The machine's own veto (PROTOCOL.md §4): written once here, never
+	// writable over the link. `run` loads it from the same directory as
+	// the credential file.
+	// Re-enrolling keeps every setting already on this machine except the
+	// options passed (policy.json is read, not rebuilt). Computed before anything is
+	// written: the engine's config depends on it (--allow-opencode-provider on Vibe).
+	if opts.set != nil && opts.base == nil {
+		switch existing, err := policy.Load(policyPathFor(opts.creds)); {
+		case err != nil:
+			return fmt.Errorf("the policy already on this machine cannot be read (%v): fix it, or run 'galopin reset' first", err)
+		case fileExists(policyPathFor(opts.creds)):
+			opts.base = &existing
+		}
+	}
+	pol, err := enrollPolicy(opts)
+	if err != nil {
+		return err
+	}
+	// Only a Vibe machine records the choice (opencode keeps it in its opencode.json, and
+	// the other engines have no built-in providers to keep).
+	if !vibe {
+		pol.AllowEngineProviders = false
+	}
 	// Read before the file is overwritten: adding coding agents to a connectors-only pairing keeps
 	// the machine id (see keepsMachineID).
 	keepID := !connectors && opts.cloud == nil && keepsMachineID(opts.creds, creds)
@@ -856,7 +899,7 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 			return err
 		}
 	} else if vibe {
-		if err := writeVibeEngineConfig(vibeHomeFor(opts.creds), creds, models); err != nil {
+		if err := writeVibeEngineConfigWith(vibeHomeFor(opts.creds), creds, models, pol.AllowEngineProviders, pol.AllowFreeModels); err != nil {
 			return err
 		}
 	} else {
@@ -867,23 +910,6 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 		}
 	}
 
-	// The machine's own veto (PROTOCOL.md §4): written once here, never
-	// writable over the link. `run` loads it from the same directory as
-	// the credential file.
-	// Re-enrolling keeps every setting already on this machine except the
-	// options passed (policy.json is read, not rebuilt).
-	if opts.set != nil && opts.base == nil {
-		switch existing, err := policy.Load(policyPathFor(opts.creds)); {
-		case err != nil:
-			return fmt.Errorf("the policy already on this machine cannot be read (%v): fix it, or run 'galopin reset' first", err)
-		case fileExists(policyPathFor(opts.creds)):
-			opts.base = &existing
-		}
-	}
-	pol, err := enrollPolicy(opts)
-	if err != nil {
-		return err
-	}
 	if pol.Terminal == policy.TerminalAllowed {
 		fmt.Fprintln(os.Stderr, "warning: terminals are on: the /code panel can open a remote shell here, outside every permission rule (--no-terminal turns them off).")
 	}
@@ -942,6 +968,9 @@ func finishEnroll(ctx context.Context, opts *enrollOptions, issuer, gateway stri
 	} else if vibe {
 		fmt.Fprintf(os.Stderr, "wrote galopin's Mistral Vibe config under %s (provider galopin via local proxy %s; never ~/.vibe) and credentials %s\n", vibeHomeFor(opts.creds), shimAddr, opts.creds)
 		fmt.Fprintf(os.Stderr, "engine: Mistral Vibe %s. %s\n", packaging.VibeVersion(), vibeInstalledNote())
+		if pol.AllowEngineProviders {
+			fmt.Fprintln(os.Stderr, "Vibe's own providers: kept. Vibe's built-in Mistral models are listed next to the gateway's (Cerea shows them only with --allow-free-models). Sign in with Vibe itself ('vibe --setup'; it needs a system keyring), then restart 'galopin run'; usage is billed to your own Mistral account, not to this deployment (personal use under Mistral's terms: do not share the account).")
+		}
 	} else {
 		fmt.Fprintf(os.Stderr, "wrote opencode config %s (provider pystino via local proxy %s) and credentials %s\n", opts.output, shimAddr, opts.creds)
 		fmt.Fprintf(os.Stderr, "'galopin run' finds the opencode config through the credentials, from any directory.\n")
@@ -1368,6 +1397,9 @@ func enrollPolicy(opts *enrollOptions) (policy.Policy, error) {
 	if given("allow-free-models") && (opts.set == nil || opts.allowFreeModels) {
 		pol.AllowFreeModels = opts.allowFreeModels
 	}
+	// Rebuilt from the flag on every enroll, exactly as opencode rebuilds its opencode.json
+	// (enabled_providers) from it: a re-enroll without --allow-opencode-provider turns it off.
+	pol.AllowEngineProviders = opts.allowOpencodeProviders
 	if given("no-files") && opts.noFiles {
 		pol.Files = policy.FilesOff
 	}
@@ -1491,7 +1523,8 @@ func enrollSafeDirs(opts *enrollOptions) (*[]string, error) {
 const modeConnectors = "connectors"
 
 // finishConnectorsEnroll is the end of enroll for a connectors machine: a new
-// machine id (a new pending device in the chat) and the next steps.
+// machine id and the next steps. Cerea pairs a connectors machine at its first
+// hello, so there is nothing to confirm in the chat.
 func finishConnectorsEnroll(opts *enrollOptions) error {
 	if _, err := rotateMachineID(filepath.Dir(opts.creds)); err != nil {
 		return fmt.Errorf("minting a new machine id: %w", err)
@@ -1499,7 +1532,7 @@ func finishConnectorsEnroll(opts *enrollOptions) error {
 	dir := filepath.Dir(opts.creds)
 	fmt.Fprintf(os.Stderr, "enrolled as a connectors machine: credentials %s; no opencode config was written.\n", opts.creds)
 	fmt.Fprintf(os.Stderr, "next: put your MCP servers in %s (the format Claude Desktop and Claude Code use),\n", filepath.Join(dir, mcpConfigFileName))
-	fmt.Fprintf(os.Stderr, "      run 'galopin run', then approve this machine under Local connectors in the chat.\n")
+	fmt.Fprintf(os.Stderr, "      run 'galopin run'. There is nothing to confirm: this machine appears under Resources > Connectors in the chat once galopin runs.\n")
 	return nil
 }
 

@@ -120,6 +120,18 @@ describe("parseEffortRefusal", () => {
 			)
 		).toEqual({ rejected: undefined, expected: ["low", "medium", "high"] });
 	});
+	it("reads Mistral 5 Nano's vLLM body as the server guard sees it", () => {
+		expect(
+			parseEffortRefusal(
+				`{"error":{"message":"reasoning_effort should be one of ['low', 'high', 'max'].","type":"BadRequestError","param":null,"code":400}}`
+			)
+		).toEqual({ rejected: undefined, expected: ["low", "high", "max"] });
+	});
+	it("reads Mistral 5 Nano's message as the SDK reports it", () => {
+		expect(
+			parseEffortRefusal("400 reasoning_effort should be one of ['low', 'high', 'max'].")
+		).toEqual({ rejected: undefined, expected: ["low", "high", "max"] });
+	});
 	it("is a refusal even when it lists nothing", () => {
 		expect(parseEffortRefusal('400 unsupported reasoning_effort "medium"')).toEqual({
 			rejected: "medium",

@@ -23,18 +23,42 @@ const idp = vi.hoisted(() => ({
 	revoked: [] as string[],
 }));
 
-// The IdP is faked below the app's own OIDC code (`openid-client`'s issuer and client), so the
-// real `getOIDCClient`, `refreshOAuthToken` and `revokeOAuthToken` run.
+// `discovery` is faked below, but it is still asked for an issuer URL and a client id.
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...real,
+		appConfig: new Proxy(real.appConfig, {
+			get: (target, key) =>
+				key === "OPENID_PROVIDER_URL"
+					? "https://idp.invalid"
+					: key === "OPENID_CLIENT_ID"
+						? "test-client"
+						: Reflect.get(target, key),
+		}),
+	};
+});
+// The IdP is faked below the app's own OIDC code (`openid-client`'s discovery, refresh and
+// revocation calls), so the real `getOIDCClient`, `refreshOAuthToken` and `revokeOAuthToken` run.
 vi.mock("openid-client", async (original) => {
 	const real = await original<typeof import("openid-client")>();
-	class FakeClient {
-		issuer = { metadata: { revocation_endpoint: "https://idp.invalid/revoke" } };
-		async refresh(presented: string) {
+	return {
+		...real,
+		discovery: async () =>
+			new real.Configuration(
+				{
+					issuer: "https://idp.invalid",
+					revocation_endpoint: "https://idp.invalid/revoke",
+					scopes_supported: [],
+				},
+				"client"
+			),
+		refreshTokenGrant: async (_config: unknown, presented: string) => {
 			idp.calls.push(presented);
 			await new Promise((r) => setTimeout(r, 40));
 			if (idp.refuse || presented !== idp.current) {
 				throw Object.assign(new Error(idp.refuseWith), {
-					name: "OPError",
+					name: "ResponseBodyError",
 					error: idp.refuseWith,
 				});
 			}
@@ -42,20 +66,19 @@ vi.mock("openid-client", async (original) => {
 			idp.current = `rt-${idp.n + 1}`;
 			return {
 				access_token: `at-${idp.n}`,
+				token_type: "bearer",
 				refresh_token: idp.current,
-				expires_at: Math.floor((Date.now() + 3600_000) / 1000),
-				...(idp.sub ? { id_token: "x.y.z", claims: () => ({ sub: idp.sub }) } : {}),
+				expires_in: 3600,
+				expiresIn: () => 3600,
+				...(idp.sub
+					? { id_token: "x.y.z", claims: () => ({ sub: idp.sub }) }
+					: { claims: () => undefined }),
 			};
-		}
-		async revoke(token: string) {
+		},
+		tokenRevocation: async (_config: unknown, token: string) => {
 			idp.revoked.push(token);
-		}
-	}
-	const issuer = {
-		metadata: { revocation_endpoint: "https://idp.invalid/revoke", scopes_supported: [] },
-		Client: FakeClient,
+		},
 	};
-	return { ...real, Issuer: Object.assign(function () {}, { discover: async () => issuer }) };
 });
 
 import { findUser } from "#lib/server/auth.ts";

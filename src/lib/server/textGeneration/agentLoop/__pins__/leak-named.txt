@@ -1,0 +1,79 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"stream","token":"«think»r"}
+[4] update {"type":"stream","token":"«/think»Here: <do_thing q=\"x\"/>"}
+[5] stream 1 closed {"at":0,"how":"read to the end"}
+[6] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[7] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "content": "«think»r«/think»Here: <do_thing q=\"x\"/>"
+      },
+      {
+        "role": "user",
+        "content": "[SYSTEM: Your previous response wrote a tool call as text markup (<do_thing> tags). That text called nothing — no tool ran, and the user saw broken markup instead of a working control. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.]"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[8] update {"type":"stream","token":"Done properly."}
+[9] stream 2 closed {"at":0,"how":"read to the end"}
+[10] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[11] update {"type":"finalAnswer","text":"Done properly.","interrupted":false}
+[12] browser leases released null
+[13] returned "completed"

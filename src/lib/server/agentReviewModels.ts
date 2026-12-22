@@ -1,12 +1,13 @@
-import { config } from "#lib/server/config.ts";
 import { gateway } from "#lib/server/gatewayServer.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The `kind: decision` models this token may use, straight from the gateway's catalogue. */
 export async function probeDecisionModels(
 	token: string | undefined
 ): Promise<{ models: string[]; reachable: boolean; configured: boolean }> {
-	if (!config.OPENAI_BASE_URL || !token) return { models: [], reachable: false, configured: false };
+	if (!appConfig.OPENAI_BASE_URL || !token)
+		return { models: [], reachable: false, configured: false };
 	try {
 		const answer = await gateway.get<{ data: { id: string; kind?: string }[] }>(
 			token,

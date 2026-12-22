@@ -142,6 +142,20 @@ class SidePaneStore {
 	 */
 	filesLeaveGuard: (() => boolean) | null = null;
 
+	/**
+	 * Set by the artifact panel while an editor of a file on the user's computer holds unsaved
+	 * changes (a file an agent showed: nothing is saved behind the user's back). Showing another
+	 * artifact, another view, or closing the pane asks first (`confirm`) and stays put when it
+	 * answers false; the pane's own auto-open does not ask, it just does not switch away.
+	 */
+	artifactEditGuard: { dirty: () => boolean; confirm: () => boolean } | null = null;
+
+	/** Whether the pane may leave the artifact open now (see `artifactEditGuard`). */
+	private mayLeaveArtifact(): boolean {
+		if (!this.open || this.view !== "artifact" || !this.artifactEditGuard) return true;
+		return !this.artifactEditGuard.dirty() || this.artifactEditGuard.confirm();
+	}
+
 	/** Whether the pane may leave the Files view now (see `filesLeaveGuard`). */
 	private mayLeaveFiles(next?: SidePaneView): boolean {
 		if (!this.open || this.view !== "files" || next === "files") return true;
@@ -207,6 +221,8 @@ class SidePaneStore {
 	}
 
 	openArtifact(identifier: string, version: number | null = null) {
+		if ((this.identifier !== identifier || this.version !== version) && !this.mayLeaveArtifact())
+			return;
 		if (this.identifier !== identifier) {
 			this.tab = "preview";
 			this.userPinnedTab = false;
@@ -231,6 +247,8 @@ class SidePaneStore {
 		if (this.autoOpenedKeys.has(key)) return;
 		this.autoOpenedKeys.add(key);
 		if (!allowed) return;
+		// An editor with unsaved changes is never switched away from by the pane itself.
+		if (this.open && this.artifactEditGuard?.dirty()) return;
 		this.openArtifact(identifier, null);
 	}
 
@@ -239,6 +257,7 @@ class SidePaneStore {
 	 * like an artifact opened from it.
 	 */
 	openBackgroundTask(taskId: string) {
+		if (!this.mayLeaveArtifact()) return;
 		this.noteOpening("backgroundTask");
 		this.view = "backgroundTask";
 		this.backgroundTaskId = taskId;
@@ -247,6 +266,7 @@ class SidePaneStore {
 	}
 
 	openTrackio(url: string, label: string) {
+		if (!this.mayLeaveArtifact()) return;
 		this.noteOpening("trackio");
 		this.view = "trackio";
 		this.trackio = { url, label };
@@ -260,6 +280,7 @@ class SidePaneStore {
 	 * on the same block twice still brings the pane back.
 	 */
 	openPreview(preview: FencePreview) {
+		if (!this.mayLeaveArtifact()) return;
 		this.noteOpening("preview");
 		this.view = "preview";
 		this.preview = preview;
@@ -274,6 +295,7 @@ class SidePaneStore {
 	 * selection of its own.
 	 */
 	openLibrary() {
+		if (!this.mayLeaveArtifact()) return;
 		this.noteOpening("library");
 		this.view = "library";
 		this.open = true;
@@ -286,7 +308,7 @@ class SidePaneStore {
 	 * itself (`getAgentDiff`), so there is no selection to hold.
 	 */
 	openDiff() {
-		if (!this.mayLeaveFiles("diff")) return;
+		if (!this.mayLeaveFiles("diff") || !this.mayLeaveArtifact()) return;
 		this.noteOpening("diff");
 		this.view = "diff";
 		this.open = true;
@@ -295,6 +317,7 @@ class SidePaneStore {
 
 	/** The /code explorer: the workspace's files, read-only (ADR 0090). */
 	openFiles() {
+		if (!this.mayLeaveArtifact()) return;
 		this.noteOpening("files");
 		this.view = "files";
 		this.open = true;
@@ -314,7 +337,7 @@ class SidePaneStore {
 	 * double veto (ADR 0090). Like Files, this is per-workspace state the
 	 * panel itself (CodeTerminals.svelte) owns, not this store. */
 	openTerminal() {
-		if (!this.mayLeaveFiles("terminal")) return;
+		if (!this.mayLeaveFiles("terminal") || !this.mayLeaveArtifact()) return;
 		this.noteOpening("terminal");
 		this.view = "terminal";
 		this.open = true;
@@ -333,7 +356,7 @@ class SidePaneStore {
 	/** The /code Tasks view: the session's current todo list. Like Changes it
 	 * holds no selection; the list is derived from the timeline by the caller. */
 	openTasks() {
-		if (!this.mayLeaveFiles("tasks")) return;
+		if (!this.mayLeaveFiles("tasks") || !this.mayLeaveArtifact()) return;
 		this.noteOpening("tasks");
 		this.view = "tasks";
 		this.open = true;
@@ -415,7 +438,7 @@ class SidePaneStore {
 	}
 
 	close() {
-		if (!this.mayLeaveFiles()) return;
+		if (!this.mayLeaveFiles() || !this.mayLeaveArtifact()) return;
 		this.open = false;
 		this.returnTo = null;
 	}
@@ -437,6 +460,8 @@ class SidePaneStore {
 		this.widthPx = null;
 		this.expanded = {};
 		this.autoOpenedKeys.clear();
+		this.artifactEditGuard = null;
+		this.filesLeaveGuard = null;
 	}
 }
 

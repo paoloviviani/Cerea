@@ -9,13 +9,13 @@
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { turnGatewayCost, type TurnCostResult } from "#lib/server/turnCost.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The credential the turn's own requests used: the user's token, or the deployment's key. */
 export function turnGatewayToken(locals: { token?: string } | undefined): string | undefined {
-	return (config.USE_USER_TOKEN === "true" ? locals?.token : config.OPENAI_API_KEY) || undefined;
+	return (appConfig.USE_USER_TOKEN ? locals?.token : appConfig.OPENAI_API_KEY) || undefined;
 }
 
 /**

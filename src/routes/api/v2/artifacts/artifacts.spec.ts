@@ -1,5 +1,16 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
+
+const agents = vi.hoisted(() => ({ on: true }));
+vi.mock("#lib/server/config.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("#lib/server/config.ts")>();
+	return {
+		...actual,
+		config: new Proxy(actual.config, {
+			get: (t, k) => (k === "CODE_AGENTS_ENABLED" ? String(agents.on) : Reflect.get(t, k)),
+		}),
+	};
+});
 
 import { collections, ready } from "#lib/server/database.ts";
 import {
@@ -8,6 +19,7 @@ import {
 	createTestUser,
 } from "#lib/server/api/__tests__/testHelpers.ts";
 import { testRequest } from "#lib/server/__tests__/testRequest.ts";
+import { registerVersion } from "#lib/server/transfer/fileRegistry.ts";
 import { GET } from "./+server";
 import { GET as DOWNLOAD } from "./download/+server";
 
@@ -247,5 +259,146 @@ describe("GET /api/v2/artifacts/download", () => {
 		expect(ok.headers.get("content-disposition")).toContain("page.html");
 		const stranger = await createTestUser();
 		expect((await get(stranger.locals)).status).toBe(404);
+	});
+});
+
+describe("GET /api/v2/artifacts: files an agent showed (ADR 0150 item 3)", () => {
+	afterEach(async () => {
+		await Promise.all([
+			collections.fileRegistry.deleteMany({}),
+			collections.agentSessionChats.deleteMany({}),
+			collections.codeDevices.deleteMany({}),
+		]);
+	});
+
+	const device = new ObjectId();
+
+	async function kept(
+		owner: ObjectId,
+		path: string,
+		over: { sessionId?: string; deviceId?: string; versions?: number } = {}
+	) {
+		const sessionId = over.sessionId ?? "s1";
+		const deviceId = over.deviceId ?? device.toHexString();
+		for (let i = 0; i < (over.versions ?? 1); i++) {
+			await registerVersion({
+				userId: owner,
+				scope: { kind: "agentSession", deviceId, sessionId },
+				path,
+				provenance: { kind: "machine", deviceId, sessionId, workspaceId: "w1", path },
+				version: {
+					sha256: `${path}-${i}`.padEnd(64, "0"),
+					size: 12,
+					mime: "text/html",
+					author: "agent",
+					at: new Date(Date.UTC(2026, 11, 10 + i)),
+				},
+			});
+		}
+	}
+	async function startedFrom(owner: ObjectId, conversationId: ObjectId, sessionId = "s1") {
+		await collections.agentSessionChats.insertOne({
+			_id: new ObjectId(),
+			userId: owner,
+			deviceId: device.toHexString(),
+			sessionId,
+			conversationId,
+			title: "Fix the build",
+			machine: "Studio",
+			workspaceId: "w1",
+			workspace: "app",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+	}
+	const pairDevice = (userId: ObjectId) =>
+		collections.codeDevices.insertOne({
+			_id: device,
+			userId,
+			machineId: "m1",
+			name: "Studio",
+			status: "paired",
+		} as never);
+
+	it("lists them under the project of the chat that started the session, naming the computer and session", async () => {
+		const { owner, projectId } = await setup();
+		await pairDevice(owner.user._id);
+		const chat = await createTestConversation(owner.locals, { projectId, title: "Build chat" });
+		await startedFrom(owner.user._id, chat._id);
+		await kept(owner.user._id, "out/report.html", { versions: 2 });
+		const body = await (await list(owner.locals, `project=${projectId}`)).json();
+		expect(body.data).toHaveLength(1);
+		expect(body.data[0]).toMatchObject({
+			kind: "agent",
+			name: "report.html",
+			version: 2,
+			versionCount: 2,
+			conversationId: chat._id.toString(),
+			conversationTitle: "Build chat",
+			agent: {
+				deviceId: device.toHexString(),
+				workspaceId: "w1",
+				sessionId: "s1",
+				machine: "Studio",
+				sessionTitle: "Fix the build",
+				fileId: expect.any(String),
+			},
+		});
+		// not with the chats in no project
+		expect((await (await list(owner.locals, "project=none")).json()).data).toEqual([]);
+	});
+
+	it("lists them with the chats in no project when the chat is in none, or there is no chat", async () => {
+		const { owner } = await setup();
+		await pairDevice(owner.user._id);
+		const chat = await createTestConversation(owner.locals, { title: "Free chat" });
+		await startedFrom(owner.user._id, chat._id, "s1");
+		await kept(owner.user._id, "out/a.html", { sessionId: "s1" });
+		await kept(owner.user._id, "out/b.html", { sessionId: "s2" });
+		const body = await (await list(owner.locals, "project=none")).json();
+		expect(body.data.map((i: { name: string }) => i.name).sort()).toEqual(["a.html", "b.html"]);
+		const bItem = body.data.find((i: { name: string }) => i.name === "b.html");
+		expect(bItem.conversationId).toBe("");
+		expect(bItem.agent.sessionTitle).toBe("");
+	});
+
+	it("lists none when coding agents are off here, like the download route", async () => {
+		const { owner } = await setup();
+		await pairDevice(owner.user._id);
+		await kept(owner.user._id, "out/a.html");
+		expect((await (await list(owner.locals, "project=none")).json()).data).toHaveLength(1);
+		agents.on = false;
+		try {
+			expect((await (await list(owner.locals, "project=none")).json()).data).toEqual([]);
+		} finally {
+			agents.on = true;
+		}
+	});
+
+	it("is the caller's own: another user, and a colleague in a shared project, see none", async () => {
+		const { owner, memberLocals, projectId } = await setup();
+		await pairDevice(owner.user._id);
+		const chat = await createTestConversation(owner.locals, { projectId });
+		await startedFrom(owner.user._id, chat._id);
+		await kept(owner.user._id, "out/report.html");
+		expect((await (await list(memberLocals, `project=${projectId}`)).json()).data).toEqual([]);
+		const stranger = await createTestUser();
+		expect((await (await list(stranger.locals, "project=none")).json()).data).toEqual([]);
+	});
+
+	it("leaves out an archived chat's, like its other files, and filters by name", async () => {
+		const { owner } = await setup();
+		await pairDevice(owner.user._id);
+		const archived = await createTestConversation(owner.locals, { archivedAt: new Date() });
+		await startedFrom(owner.user._id, archived._id, "s1");
+		await kept(owner.user._id, "out/gone.html", { sessionId: "s1" });
+		await kept(owner.user._id, "out/keep.html", { sessionId: "s2" });
+		await kept(owner.user._id, "out/other.md", { sessionId: "s2" });
+		const names = async (q: string) =>
+			(await (await list(owner.locals, `project=none${q}`)).json()).data.map(
+				(i: { name: string }) => i.name
+			);
+		expect((await names("")).sort()).toEqual(["keep.html", "other.md"]);
+		expect(await names("&q=KEEP")).toEqual(["keep.html"]);
 	});
 });

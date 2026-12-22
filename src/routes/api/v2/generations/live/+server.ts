@@ -1,7 +1,10 @@
 import type { RequestHandler } from "./$types";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { sseResponse } from "#lib/server/sse.ts";
+import { doorbellWaiter, pollInterval } from "#lib/server/bus/index.ts";
+import { liveChannelsFor } from "#lib/server/bus/channels.ts";
 
 /**
  * Cross-conversation liveness feed. Reports the user's own running generations —
@@ -17,34 +20,32 @@ import { authCondition } from "#lib/server/auth.ts";
  * holds the feed open: its resume happens server-side with no client action, so
  * only a live feed can ever report it.
  */
-const TICK_MS = 2_000;
+// Valkey down or unset: sweep every 2 s; with it up a doorbell wakes the sweep and 10 s is the safety poll.
 const MAX_LIFETIME_MS = 5 * 60_000;
-// Release the connection once nothing is running; the client reopens on the next run.
-const IDLE_TICKS_BEFORE_CLOSE = 2;
+// Release the connection once nothing has been running for this long; the client reopens on the next run.
+// Measured in time, not ticks: with a doorbell the ticks come at no fixed pace.
+const IDLE_MS_BEFORE_CLOSE = 4_000;
+// Doorbells may not drive sweeps closer together than this (a burst of rings is one sweep).
+const MIN_TICK_GAP_MS = 1_000;
 // How long a failed turn keeps its sidebar flag (the state doc itself lives a week).
 const FAILED_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export const GET: RequestHandler = async ({ locals, request, url }) => {
-	let auth: ReturnType<typeof authCondition>;
+	let auth: ReturnType<typeof ownerCondition>;
 	try {
-		auth = authCondition(locals);
+		auth = ownerCondition(locals);
 	} catch {
 		return new Response("Unauthorized", { status: 401 });
 	}
 
-	const encoder = new TextEncoder();
-
-	const stream = new ReadableStream({
-		async start(controller) {
-			const signal = request.signal;
-			const deadline = Date.now() + MAX_LIFETIME_MS;
-
-			const send = (event: string, data: unknown) =>
-				controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-
+	return sseResponse(
+		request.signal,
+		async (sse) => {
 			// generationIds seen running on the previous tick, to detect endings.
 			let prevRunning = new Set<string>();
-			let idleTicks = 0;
+			// When nothing started running (and nothing is parked): the idle close is measured from here.
+			let idleSince: number | null = null;
+			const owner = locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId };
 
 			// A client that looks in on the chat it shows (see GenerationLiveWatcher) names it with
 			// `conv`; each sync then says which message the conversation's latest turn answers in, so
@@ -136,7 +137,7 @@ export const GET: RequestHandler = async ({ locals, request, url }) => {
 						)
 					: null;
 
-				send("sync", {
+				sse.send("sync", {
 					running: runningPayload,
 					ended: endedPayload,
 					parked: parkedPayload,
@@ -149,51 +150,44 @@ export const GET: RequestHandler = async ({ locals, request, url }) => {
 				// the parked states they must not hold the feed open. The last sync
 				// before the idle close already delivered them.
 				const liveParked = parked.some((turn) => turn.status !== "failed");
-				idleTicks = currentIds.size === 0 && !liveParked ? idleTicks + 1 : 0;
-				return idleTicks < IDLE_TICKS_BEFORE_CLOSE;
+				if (currentIds.size === 0 && !liveParked) idleSince ??= Date.now();
+				else idleSince = null;
+				return idleSince === null || Date.now() - idleSince < IDLE_MS_BEFORE_CLOSE;
 			};
 
-			const sleep = () =>
-				new Promise<void>((resolve) => {
-					// Remove the listener when the timer wins, or one accumulates per tick for
-					// the whole connection (only {once} cleans up, and only on abort).
-					const onAbort = () => {
-						clearTimeout(t);
-						resolve();
-					};
-					const t = setTimeout(() => {
-						signal.removeEventListener("abort", onAbort);
-						resolve();
-					}, TICK_MS);
-					signal.addEventListener("abort", onAbort, { once: true });
-				});
-
+			const bell = doorbellWaiter(liveChannelsFor(owner), sse);
 			try {
+				let lastTick = Date.now();
 				let alive = await tick();
-				while (alive && !signal.aborted && Date.now() < deadline) {
-					await sleep();
-					if (signal.aborted) break;
+				while (alive && !sse.closed) {
+					// The safety poll, but never past the moment the idle close is due.
+					await bell.wait(() => {
+						const poll = pollInterval("liveFeed");
+						return idleSince === null
+							? poll
+							: Math.min(poll, Math.max(0, idleSince + IDLE_MS_BEFORE_CLOSE - Date.now()));
+					});
+					if (sse.closed) break;
+					// A doorbell storm is one sweep per gap, not one per ring.
+					const wait = lastTick + MIN_TICK_GAP_MS - Date.now();
+					if (wait > 0) {
+						await new Promise<void>((resolve) => {
+							const cancel = sse.timeout(wait, resolve);
+							sse.onClose(() => {
+								cancel();
+								resolve();
+							});
+						});
+						if (sse.closed) break;
+					}
+					lastTick = Date.now();
 					alive = await tick();
 				}
-				if (!alive) send("idle", {});
+				if (!alive) sse.send("idle", {});
 			} catch {
 				// Transient — fall through to a plain close so the client reconnects.
 			}
-
-			try {
-				controller.close();
-			} catch {
-				// already closed
-			}
 		},
-	});
-
-	return new Response(stream, {
-		headers: {
-			"Content-Type": "text/event-stream",
-			"Cache-Control": "no-cache, no-transform",
-			Connection: "keep-alive",
-			"X-Accel-Buffering": "no",
-		},
-	});
+		{ lifetimeMs: MAX_LIFETIME_MS }
+	);
 };

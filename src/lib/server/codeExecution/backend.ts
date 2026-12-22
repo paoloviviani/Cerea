@@ -1,13 +1,13 @@
 import type { ObjectId } from "mongodb";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { CodeExecutionOutcome } from "#lib/types/ParkedCall.ts";
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import { browserBackend } from "./browserBackend";
 import { serverBackend } from "./serverBackend";
 import { sandboxSettings } from "#lib/server/sandbox/boot.ts";
-import type { BridgeHandler } from "./toolBridge";
+import type { RunToolServer } from "#lib/server/runTools/server.ts";
 import { sandboxHealthKnown, sandboxUsable } from "./sandboxHealth";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Where model-written code runs. One setting, read in this module only:
@@ -123,7 +123,7 @@ export interface ExecutionBackend {
 	 */
 	runWithTools?(
 		request: BackendRunRequest,
-		bridge: BridgeHandler,
+		bridge: RunToolServer,
 		emit: (update: MessageUpdate) => void,
 		executionId?: string
 	): Promise<{ executionId: string; outcome: CodeExecutionOutcome } | null>;
@@ -188,7 +188,7 @@ export function resetExecutionBackendWarning(): void {
 
 /** The backend this deployment runs code on, read from the configuration each call. */
 export function executionBackend(): ExecutionBackend {
-	const setting = parseExecutionSetting(config.CHAT_CODE_EXECUTION);
+	const setting = parseExecutionSetting(appConfig.CHAT_CODE_EXECUTION);
 	if (setting === "off") return offBackend;
 	if (setting === "server") {
 		// Forced to the browser when sandboxes are off or the manager is not answering.
@@ -218,7 +218,7 @@ export function executionBackend(): ExecutionBackend {
  * browser) should not make settings that only apply to the browser runner appear and disappear.
  */
 export function serverExecutionConfigured(): boolean {
-	return parseExecutionSetting(config.CHAT_CODE_EXECUTION) === "server";
+	return parseExecutionSetting(appConfig.CHAT_CODE_EXECUTION) === "server";
 }
 
 /** Logged at boot so a misconfiguration shows once at start, not on someone's first turn. */
@@ -226,7 +226,7 @@ export function logExecutionBackendAtBoot(): void {
 	// With the server backend and a manager configured, the answer is not known until the first
 	// probe finishes: say so now and log the decision after it (`logExecutionBackendDecision`).
 	if (
-		parseExecutionSetting(config.CHAT_CODE_EXECUTION) === "server" &&
+		parseExecutionSetting(appConfig.CHAT_CODE_EXECUTION) === "server" &&
 		sandboxSettings().config &&
 		!sandboxHealthKnown()
 	) {

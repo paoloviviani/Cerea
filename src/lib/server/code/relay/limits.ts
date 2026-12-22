@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { CallError } from "#lib/server/code/machineCallError.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /**
  * The limits of relayed coordination (ADR 0121 section 10), counted in Mongo so they hold across
@@ -75,7 +76,7 @@ export function takeCall(
 		}
 		if (op === "spawn") {
 			const spawns = await collections.codeRelayEvents.countDocuments({
-				userId,
+				userId: await ownerFilterValue(userId),
 				kind: "call",
 				op: "spawn",
 				at: { $gte: since(HOUR, now) },
@@ -88,7 +89,7 @@ export function takeCall(
 			}
 		} else {
 			const calls = await collections.codeRelayEvents.countDocuments({
-				userId,
+				userId: await ownerFilterValue(userId),
 				kind: "call",
 				op: { $in: ["send", "read"] },
 				at: { $gte: since(HOUR, now) },
@@ -104,7 +105,7 @@ export function takeCall(
 			_id: new ObjectId(),
 			kind: "call",
 			op,
-			userId,
+			userId: await writeOwnerKey(userId),
 			deviceId,
 			at: new Date(now),
 		});
@@ -128,7 +129,7 @@ export function takeList(userId: ObjectId, deviceId: string, now = Date.now()): 
 		await collections.codeRelayEvents.insertOne({
 			_id: new ObjectId(),
 			kind: "list",
-			userId,
+			userId: await writeOwnerKey(userId),
 			deviceId,
 			at: new Date(now),
 		});
@@ -141,11 +142,12 @@ export async function askCapReason(
 	deviceId: string,
 	now = Date.now()
 ): Promise<string | null> {
-	const [device, owner, hour] = await Promise.all([
+	const owner = await ownerFilterValue(userId);
+	const [device, asked, hour] = await Promise.all([
 		collections.codeRelayTickets.countDocuments({ deviceId, state: "asked" }),
-		collections.codeRelayTickets.countDocuments({ userId, state: "asked" }),
+		collections.codeRelayTickets.countDocuments({ userId: owner, state: "asked" }),
 		collections.codeRelayEvents.countDocuments({
-			userId,
+			userId: owner,
 			kind: "ask",
 			at: { $gte: since(HOUR, now) },
 		}),
@@ -153,7 +155,7 @@ export async function askCapReason(
 	if (device >= LIMITS.pendingAsksPerDevice) {
 		return `${LIMITS.pendingAsksPerDevice} requests from this computer are already waiting for approval. Answer or reject some first.`;
 	}
-	if (owner >= LIMITS.pendingAsksPerOwner) {
+	if (asked >= LIMITS.pendingAsksPerOwner) {
 		return `${LIMITS.pendingAsksPerOwner} requests across your computers are already waiting for approval. Answer or reject some first.`;
 	}
 	if (hour >= LIMITS.asksPerOwnerPerHour) {
@@ -167,7 +169,7 @@ export async function noteAsk(userId: ObjectId, deviceId: string, now = Date.now
 	await collections.codeRelayEvents.insertOne({
 		_id: new ObjectId(),
 		kind: "ask",
-		userId,
+		userId: await writeOwnerKey(userId),
 		deviceId,
 		at: new Date(now),
 	});
@@ -225,7 +227,7 @@ export async function writeLedger(
 		{ _id },
 		{
 			$max: { hop, depth },
-			$set: { userId, deviceId, sessionId, at: new Date() },
+			$set: { userId: await writeOwnerKey(userId), deviceId, sessionId, at: new Date() },
 		},
 		{ upsert: true }
 	);

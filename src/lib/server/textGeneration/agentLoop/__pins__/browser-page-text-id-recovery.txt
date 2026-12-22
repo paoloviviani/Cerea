@@ -1,0 +1,377 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "browser_snapshot"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"toolDraft","toolCallId":"index-0","name":"browser_snapshot","bytes":2}
+[4] stream 1 closed {"at":0,"how":"read to the end"}
+[5] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[6] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "browser_snapshot",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "cerea-playwright"
+  ],
+  "mapping": [
+    "browser_snapshot"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[7] update {"type":"tool","subtype":"call","uuid":"c1","call":{"name":"browser_snapshot","parameters":{}}}
+[8] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "browser_snapshot",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "### Snapshot\n```yaml\n- heading \"page c1\"\n```\n"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[9] update {"type":"toolDraft","toolCallId":"index-0","name":"browser_snapshot","bytes":2}
+[10] stream 2 closed {"at":0,"how":"read to the end"}
+[11] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[12] executeToolCalls {
+  "calls": [
+    {
+      "id": "c2",
+      "name": "browser_snapshot",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": "=",
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[13] update {"type":"tool","subtype":"call","uuid":"c2","call":{"name":"browser_snapshot","parameters":{}}}
+[14] request {
+  "n": 3,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 4,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "browser_snapshot",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "### Snapshot\n```yaml\n- heading \"page c2\"\n```\n"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[15] update {"type":"toolDraft","toolCallId":"index-0","name":"browser_snapshot","bytes":2}
+[16] stream 3 closed {"at":0,"how":"read to the end"}
+[17] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[18] executeToolCalls {
+  "calls": [
+    {
+      "id": "c3",
+      "name": "browser_snapshot",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": "=",
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[19] update {"type":"tool","subtype":"call","uuid":"c3","call":{"name":"browser_snapshot","parameters":{}}}
+[20] request {
+  "n": 4,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 3,
+    "then": [
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "### Snapshot\n[older page snapshot removed; take a new browser_snapshot if needed]\n"
+      },
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "browser_snapshot",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "### Snapshot\n[older page snapshot removed; take a new browser_snapshot if needed]\n"
+      },
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c3",
+            "type": "function",
+            "function": {
+              "name": "browser_snapshot",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c3",
+        "content": "### Snapshot\n```yaml\n- heading \"page c3\"\n```\n"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[21] update {"type":"toolDraft","toolCallId":"index-0","name":"browser_snapshot","bytes":2}
+[22] stream 4 closed {"at":0,"how":"read to the end"}
+[23] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[24] request {
+  "n": 5,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": false,
+    "tool_choice": "auto"
+  },
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 8,
+    "then": []
+  },
+  "headers": "=",
+  "signal": "none",
+  "abortedAlready": false
+}
+[25] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[26] executeToolCalls {
+  "calls": [
+    {
+      "id": "r1",
+      "name": "browser_snapshot",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": "=",
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[27] update {"type":"tool","subtype":"call","uuid":"r1","call":{"name":"browser_snapshot","parameters":{}}}
+[28] request {
+  "n": 6,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 8,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "r1",
+            "type": "function",
+            "function": {
+              "name": "browser_snapshot",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "r1",
+        "content": "### Snapshot\n```yaml\n- heading \"page r1\"\n```\n"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[29] update {"type":"stream","token":"done"}
+[30] stream 6 closed {"at":0,"how":"read to the end"}
+[31] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[32] update {"type":"finalAnswer","text":"done","interrupted":false}
+[33] browser leases released null
+[34] returned "completed"

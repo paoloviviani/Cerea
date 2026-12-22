@@ -1,6 +1,6 @@
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { b64urlDecode, derivePublicKey, type VapidKeys } from "./webpush";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 let warnedFor = "";
 
@@ -14,9 +14,9 @@ let warnedFor = "";
  * a hot reload sees a change; the checks are a few microseconds.
  */
 export function vapidKeys(): VapidKeys | null {
-	const publicKey = (config.CHAT_VAPID_PUBLIC_KEY ?? "").trim();
-	const privateKey = (config.CHAT_VAPID_PRIVATE_KEY ?? "").trim();
-	const subject = (config.CHAT_VAPID_SUBJECT ?? "").trim();
+	const publicKey = (appConfig.CHAT_VAPID_PUBLIC_KEY ?? "").trim();
+	const privateKey = (appConfig.CHAT_VAPID_PRIVATE_KEY ?? "").trim();
+	const subject = (appConfig.CHAT_VAPID_SUBJECT ?? "").trim();
 	if (!publicKey || !privateKey) return null;
 
 	const problem = keyProblem(publicKey, privateKey, subject);

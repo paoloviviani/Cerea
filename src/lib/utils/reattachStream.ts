@@ -1,4 +1,5 @@
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
+import { createPushQueue } from "./pushQueue.ts";
 
 /**
  * Adapt the reattach SSE endpoint to an async iterator of MessageUpdates for
@@ -10,13 +11,7 @@ export async function* reattachStream(
 	signal: AbortSignal
 ): AsyncGenerator<MessageUpdate> {
 	const source = new EventSource(url);
-	const queue: MessageUpdate[] = [];
-	let done = false;
-	let wake: (() => void) | null = null;
-	const notify = () => {
-		wake?.();
-		wake = null;
-	};
+	const queue = createPushQueue<MessageUpdate>();
 
 	source.addEventListener("update", (event) => {
 		try {
@@ -24,28 +19,18 @@ export async function* reattachStream(
 		} catch {
 			// ignore a malformed frame rather than tear down the stream
 		}
-		notify();
 	});
 
 	// Close ourselves so EventSource does not auto-reconnect after a deliberate end.
 	const finish = () => {
-		done = true;
 		source.close();
-		notify();
+		queue.end();
 	};
 	source.addEventListener("end", finish);
 	signal.addEventListener("abort", finish, { once: true });
 
 	try {
-		for (;;) {
-			const next = queue.shift();
-			if (next !== undefined) {
-				yield next;
-				continue;
-			}
-			if (done) return;
-			await new Promise<void>((resolve) => (wake = resolve));
-		}
+		yield* queue.drain();
 	} finally {
 		source.close();
 	}

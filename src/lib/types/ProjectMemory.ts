@@ -1,6 +1,6 @@
+import type { OwnerKey } from "./OwnerKey";
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 /**
  * One note a project's members keep for the project, carried into every
@@ -44,7 +44,7 @@ export interface ProjectMemory extends Timestamps {
 	source: "model" | "user";
 
 	/** Who wrote it, or in whose turn the model did. */
-	authorUserId: User["_id"];
+	authorUserId: OwnerKey;
 
 	/** The chat a `model`-written note came from, when there was one. */
 	conversationId?: ObjectId;

@@ -4,6 +4,7 @@ import { euroOfficeConfig } from "#lib/server/euroOffice/config.ts";
 import { syncOpenEditor } from "#lib/server/euroOffice/commandService.ts";
 import type { LiveDocument } from "#lib/types/LiveDocument.ts";
 import { collections } from "#lib/server/database.ts";
+import { keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { getLive } from "./liveDocumentStore";
 
 /**
@@ -84,7 +85,7 @@ type Held = {
 	conversationId: ObjectId;
 	name: string;
 	messageId: string;
-	timer: ReturnType<typeof setInterval>;
+	stop: () => void;
 };
 /** The locks this server holds for running turns, by `kind:conversation:name:message`. */
 const held = new Map<string, Held>();
@@ -109,23 +110,18 @@ function keepHolding(
 ) {
 	const key = keyOf(target, conversationId, name, messageId);
 	if (held.has(key)) return;
-	const timer = setInterval(() => {
-		void target
-			.renew(conversationId, name, messageId)
-			.then((still) => {
-				// Taken away (released by the turn's end, or by another turn): stop renewing.
-				if (!still) stopHolding(key);
-			})
-			.catch((err) => logger.warn({ err: (err as Error)?.message }, "turn_lock_renew_failed"));
-	}, timing.heartbeatMs);
-	timer.unref?.();
-	held.set(key, { target, conversationId, name, messageId, timer });
+	const stop = keepAlive(timing.heartbeatMs, () => target.renew(conversationId, name, messageId), {
+		// Taken away (released by the turn's end, or by another turn): stop renewing.
+		onLost: () => stopHolding(key),
+		onError: (err) => logger.warn({ err: (err as Error)?.message }, "turn_lock_renew_failed"),
+	});
+	held.set(key, { target, conversationId, name, messageId, stop });
 }
 
 function stopHolding(key: string) {
 	const entry = held.get(key);
 	if (!entry) return;
-	clearInterval(entry.timer);
+	entry.stop();
 	held.delete(key);
 }
 
@@ -170,16 +166,25 @@ export async function lockForAssistantTurn(
 	return run;
 }
 
+/**
+ * The lease inside the live document's `turnLock` (ADR 0153): the turn's message id owns it. Only
+ * the renewal is the lease primitive's. Taking is not an acquire (`takeOffice` writes the lock
+ * over whatever the row had, once the editors have been asked to save), and the release removes
+ * the locks of every file of the turn in one `updateMany`: neither matches `lease.free`/`release`.
+ */
+export const TURN_LOCK: JobFields = { until: "turnLock.leaseUntil", owner: "turnLock.messageId" };
+
 async function renewOffice(
 	conversationId: ObjectId,
 	name: string,
 	messageId: string
 ): Promise<boolean> {
-	const res = await collections.liveDocuments.updateOne(
-		{ conversationId, name, "turnLock.messageId": messageId },
-		{ $set: { "turnLock.leaseUntil": new Date(Date.now() + timing.leaseMs) } }
+	return lease.renew(
+		collections.liveDocuments,
+		TURN_LOCK,
+		{ conversationId, name },
+		{ owner: messageId, ttlMs: timing.leaseMs }
 	);
-	return res.matchedCount > 0;
 }
 
 async function takeOffice(

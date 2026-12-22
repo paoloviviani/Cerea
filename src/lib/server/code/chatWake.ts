@@ -30,10 +30,20 @@
  */
 
 import { ObjectId } from "mongodb";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
-import { onExit } from "#lib/server/exitHandler.ts";
+import {
+	ownerFilterValue,
+	ownerKeysFor,
+	ownerMatch,
+	ownerToStore,
+	personKeyMigrationEnabled,
+	userIdOfOwner,
+	withUsableFormerIds,
+	writeOwnerKey,
+} from "#lib/server/identity/personKey.ts";
+import { claim, every, giveUp, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
@@ -59,6 +69,7 @@ import {
 } from "#lib/types/AgentWake.ts";
 import type { BackgroundTask, BackgroundTaskOutcome } from "#lib/types/BackgroundTask.ts";
 import { backgroundTasksEnabled } from "#lib/server/backgroundTasks/limits.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** A test-only override (ms) from the environment; anything but a positive number is the default. */
 function testMs(raw: string | undefined, fallback: number): number {
@@ -68,7 +79,7 @@ function testMs(raw: string | undefined, fallback: number): number {
 
 export const wakeConfig = {
 	/** Sessions ending within this of each other make one wake. */
-	debounceMs: testMs(config.CHAT_WAKE_DEBOUNCE_MS, 20_000),
+	debounceMs: testMs(appConfig.CHAT_WAKE_DEBOUNCE_MS, 20_000),
 	/** A burst of ends never delays the wake longer than this after the first. */
 	maxDebounceMs: 60_000,
 	/** How long a wake waits before looking again at a chat whose turn is still generating. */
@@ -78,7 +89,7 @@ export const wakeConfig = {
 	/** Automatic wakes (turns) per chat per hour; past it an end only pushes. */
 	maxPerHour: WAKE_MAX_PER_HOUR,
 	leaseMs: 2 * 60_000,
-	tickMs: testMs(config.CHAT_WAKE_TICK_MS, 10_000),
+	tickMs: testMs(appConfig.CHAT_WAKE_TICK_MS, 10_000),
 	maxAttempts: 3,
 	maxPerTick: 10,
 };
@@ -91,9 +102,11 @@ const instanceId = new ObjectId().toHexString();
  * starts with this prefix are never picked up, so a spec that scripts every turn itself is not
  * raced by a wake. Unset (the default) the check costs nothing.
  */
-async function skippedForTest(userId: ObjectId): Promise<boolean> {
-	const prefix = config.CHAT_WAKE_TEST_SKIP_SUB_PREFIX;
+async function skippedForTest(owner: OwnerKey): Promise<boolean> {
+	const prefix = appConfig.CHAT_WAKE_TEST_SKIP_SUB_PREFIX;
 	if (!prefix) return false;
+	const userId = await userIdOfOwner(owner);
+	if (!userId) return false;
 	const user = await collections.users.findOne({ _id: userId }, { projection: { hfUserId: 1 } });
 	return !!user?.hfUserId?.startsWith(prefix);
 }
@@ -112,7 +125,7 @@ function rowAvailable(row: Pick<ChatWake, "sessions" | "tasks">): boolean {
 // -- remember ----------------------------------------------------------------------------------
 
 export async function rememberChat(
-	userId: ObjectId,
+	userId: OwnerKey,
 	input: {
 		deviceId: string;
 		sessionId: string;
@@ -125,22 +138,48 @@ export async function rememberChat(
 ): Promise<void> {
 	const now = new Date();
 	try {
-		await collections.agentSessionChats.updateOne(
-			{ userId, deviceId: input.deviceId, sessionId: input.sessionId },
-			{
-				// The latest prompt's chat is the one picked up.
-				$set: { conversationId: input.conversationId, updatedAt: now },
-				// The name the chat knew the session by; a rename on the machine (the agent's own words) never gets in.
-				$setOnInsert: {
-					workspaceId: input.workspaceId,
-					title: input.title,
-					machine: input.machine,
-					workspace: input.workspace,
-					createdAt: now,
+		// A person whose rows may sit under two keys matches both and takes the person key by being
+		// written (ADR 0161); with the re-key off the owner is kept as given and never re-keyed.
+		const keys = await ownerKeysFor(userId);
+		const rekey = personKeyMigrationEnabled();
+		const owner = await ownerToStore(userId);
+		const where = { deviceId: input.deviceId, sessionId: input.sessionId };
+		// The latest prompt's chat is the one picked up.
+		const touch = { conversationId: input.conversationId, updatedAt: now };
+		if (rekey) {
+			// Prefer the row already under the person key: re-keying an old-key row beside it would
+			// raise E11000 on the unique (owner, device, session).
+			const mine = await collections.agentSessionChats.updateOne(
+				{ userId: owner, ...where },
+				{ $set: touch }
+			);
+			if (mine.matchedCount > 0) return;
+		}
+		const upsert = () =>
+			collections.agentSessionChats.updateOne(
+				{ userId: ownerMatch(keys), ...where },
+				{
+					$set: { ...touch, ...(rekey ? { userId: owner } : {}) },
+					// The name the chat knew the session by; a rename on the machine (the agent's own words) never gets in.
+					$setOnInsert: {
+						...(rekey ? {} : { userId: owner }),
+						workspaceId: input.workspaceId,
+						title: input.title,
+						machine: input.machine,
+						workspace: input.workspace,
+						createdAt: now,
+					},
 				},
-			},
-			{ upsert: true }
-		);
+				{ upsert: true }
+			);
+		try {
+			await upsert();
+		} catch (err) {
+			if ((err as { code?: number })?.code !== 11000) throw err;
+			// A row under the person key appeared (or the old-key one would collide with it): fold
+			// into that one.
+			await collections.agentSessionChats.updateOne({ userId: owner, ...where }, { $set: touch });
+		}
 	} catch (err) {
 		// A wake that cannot be remembered must not fail the session the user asked for.
 		logger.warn({ err: String(err) }, "chat_wake_remember_failed");
@@ -151,7 +190,7 @@ export async function rememberChat(
 
 /** One chat's queued row gets this session; the row is made when there is none. */
 async function addToQueue(
-	userId: ObjectId,
+	userId: OwnerKey,
 	conversationId: ObjectId,
 	sessions: WakeSession[],
 	now: Date,
@@ -207,7 +246,7 @@ async function addToQueue(
 	try {
 		await collections.chatWakes.insertOne({
 			_id: new ObjectId(),
-			userId,
+			userId: await writeOwnerKey(userId),
 			conversationId,
 			sessions,
 			tasks,
@@ -231,7 +270,7 @@ async function addToQueue(
  * machine's own user.
  */
 export async function onAgentSessionEnded(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string,
 	outcome: WakeOutcome,
@@ -239,10 +278,14 @@ export async function onAgentSessionEnded(
 ): Promise<boolean> {
 	if (!wakesAvailable()) return false;
 	if (await skippedForTest(userId)) return false;
-	const remembered = await collections.agentSessionChats.findOne({ userId, deviceId, sessionId });
+	const remembered = await collections.agentSessionChats.findOne({
+		userId: await ownerFilterValue(userId),
+		deviceId,
+		sessionId,
+	});
 	if (!remembered) return false;
 	const conversation = await collections.conversations.findOne(
-		{ _id: remembered.conversationId, userId },
+		{ _id: remembered.conversationId, userId: await ownerFilterValue(userId) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) return false;
@@ -278,7 +321,7 @@ export async function onBackgroundTaskEnded(
 	if (!schedulesEnabled() || !backgroundTasksEnabled()) return false;
 	if (await skippedForTest(task.userId)) return false;
 	const conversation = await collections.conversations.findOne(
-		{ _id: task.conversationId, userId: task.userId },
+		{ _id: task.conversationId, userId: await ownerFilterValue(task.userId) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) return false;
@@ -479,46 +522,43 @@ async function announceTurn(
 
 // -- the runner --------------------------------------------------------------------------------
 
+/** Where a wake keeps its lease and attempts (ADR 0153); a released one is null, not removed. */
+const WAKE = { until: "leaseUntil", owner: "leaseOwner", attempts: "attempts" } satisfies JobFields;
+
 async function claimDue(now: Date, owner: string): Promise<ChatWake | null> {
 	// Rows whose runner died (lease out) too many times are given up, not run again.
-	await collections.chatWakes.updateMany(
-		{ state: "running", leaseUntil: { $lte: now }, attempts: { $gte: wakeConfig.maxAttempts } },
-		{
-			$set: { state: "done", result: "failed", leaseUntil: null, leaseOwner: null, updatedAt: now },
-		}
-	);
-	const claimed = await collections.chatWakes.findOneAndUpdate(
-		{
+	await giveUp(collections.chatWakes, WAKE, {
+		filter: { state: "running" },
+		maxAttempts: wakeConfig.maxAttempts,
+		now,
+		set: { state: "done", result: "failed", updatedAt: now },
+	});
+	return claim(collections.chatWakes, WAKE, {
+		filter: {
 			$or: [
 				{ state: "queued", dueAt: { $lte: now } },
-				{ state: "running", leaseUntil: { $lte: now }, attempts: { $lt: wakeConfig.maxAttempts } },
+				{
+					state: "running",
+					...lease.expired(WAKE, now),
+					attempts: { $lt: wakeConfig.maxAttempts },
+				},
 			],
 		},
-		{
-			$set: {
-				state: "running",
-				leaseUntil: new Date(now.getTime() + wakeConfig.leaseMs),
-				leaseOwner: owner,
-				updatedAt: now,
-			},
-			$inc: { attempts: 1 },
-		},
-		{ sort: { dueAt: 1 }, returnDocument: "after" }
-	);
-	return claimed ?? null;
+		owner,
+		ttlMs: wakeConfig.leaseMs,
+		now,
+		set: { state: "running", updatedAt: now },
+		sort: { dueAt: 1 },
+	});
 }
 
 async function finish(row: ChatWake, result: NonNullable<ChatWake["result"]>): Promise<void> {
-	await collections.chatWakes.updateOne(
+	await lease.release(
+		collections.chatWakes,
+		WAKE,
 		{ _id: row._id },
 		{
-			$set: {
-				state: "done",
-				result,
-				leaseUntil: null,
-				leaseOwner: null,
-				updatedAt: new Date(),
-			},
+			set: { state: "done", result, updatedAt: new Date() },
 		}
 	);
 }
@@ -526,10 +566,12 @@ async function finish(row: ChatWake, result: NonNullable<ChatWake["result"]>): P
 /** Back in the queue, due later. The sessions join the chat's queued row when it has one. */
 async function requeue(row: ChatWake, dueAt: Date): Promise<void> {
 	try {
-		await collections.chatWakes.updateOne(
+		await lease.release(
+			collections.chatWakes,
+			WAKE,
 			{ _id: row._id },
 			{
-				$set: { state: "queued", dueAt, leaseUntil: null, leaseOwner: null, updatedAt: new Date() },
+				set: { state: "queued", dueAt, updatedAt: new Date() },
 			}
 		);
 	} catch (err) {
@@ -561,13 +603,13 @@ async function stillEnded(sessions: WakeSession[]): Promise<WakeSession[]> {
 }
 
 /** The tasks that are still ended: one that was resumed (or removed) meanwhile is dropped. */
-async function stillEndedTasks(userId: ObjectId, tasks: WakeTask[]): Promise<WakeTask[]> {
+async function stillEndedTasks(userId: OwnerKey, tasks: WakeTask[]): Promise<WakeTask[]> {
 	const kept: WakeTask[] = [];
 	for (const t of tasks) {
 		try {
 			if (!ObjectId.isValid(t.taskId)) continue;
 			const row = await collections.backgroundTasks.findOne(
-				{ _id: new ObjectId(t.taskId), userId },
+				{ _id: new ObjectId(t.taskId), userId: await ownerFilterValue(userId) },
 				{ projection: { state: 1 } }
 			);
 			// Gone, cancelled by the user, or working again: nothing to tell.
@@ -601,22 +643,25 @@ export function wakeParent(
 }
 
 async function processWake(row: ChatWake, now: Date, owner: string): Promise<void> {
-	const { userId, conversationId } = row;
-	const user = await collections.users.findOne({ _id: userId });
+	const { userId: rowOwner, conversationId } = row;
+	// The row may carry the person key (ADR 0161); the turn and the pushes are the Cerea user's.
+	const userId = await userIdOfOwner(rowOwner);
+	const account = userId ? await collections.users.findOne({ _id: userId }) : null;
+	const user = account && (await withUsableFormerIds(account));
 	const hasTasks = (row.tasks?.length ?? 0) > 0;
 	const conv = await collections.conversations.findOne(
-		{ _id: conversationId, userId },
+		{ _id: conversationId, userId: await ownerFilterValue(rowOwner) },
 		{
 			projection: hasTasks
 				? { title: 1, "messages.id": 1, "messages.children": 1 }
 				: { title: 1, messages: { $slice: -1 } },
 		}
 	);
-	if (!user || !conv) return finish(row, "gone");
+	if (!userId || !user || !conv) return finish(row, "gone");
 	if (!rowAvailable(row)) return finish(row, "switched-off");
 
 	const sessions = await stillEnded(row.sessions);
-	const tasks = await stillEndedTasks(userId, row.tasks ?? []);
+	const tasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
 	if (sessions.length === 0 && tasks.length === 0) return finish(row, "nothing");
 
 	// A turn of this chat still generating: wait for it to end, then wake.
@@ -656,18 +701,9 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 		{ $set: { ranAt: now, sessions, tasks } }
 	);
 	// The lease is kept while the turn runs.
-	const beat = setInterval(
-		() => {
-			collections.chatWakes
-				.updateOne(
-					{ _id: row._id, leaseOwner: owner },
-					{ $set: { leaseUntil: new Date(Date.now() + wakeConfig.leaseMs) } }
-				)
-				.catch(() => undefined);
-		},
-		Math.floor(wakeConfig.leaseMs / 3)
+	const stopBeating = keepAlive(Math.floor(wakeConfig.leaseMs / 3), () =>
+		lease.renew(collections.chatWakes, WAKE, { _id: row._id }, { owner, ttlMs: wakeConfig.leaseMs })
 	);
-	beat.unref?.();
 	let report: TurnReport;
 	try {
 		const response = await driveTurn({
@@ -679,13 +715,13 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 			text: wakeHeader(sessions, tasks),
 			timezone: "UTC",
 			// The chat's own approval setting, as for any turn: on manual a tool that needs one is parked.
-			scheduledRun: { permissionMode: "allow", parkApprovals: true },
+			scheduledRun: { permissionMode: "allow", parkApprovals: true, turnKind: "wake" },
 		});
 		report = await readTurn(response);
 	} catch (err) {
 		report = { finished: false, error: { message: httpMessage(err).message } };
 	} finally {
-		clearInterval(beat);
+		stopBeating();
 		releaseTurnSlot();
 	}
 	await announceTurn(
@@ -723,12 +759,8 @@ export class ChatWakeRunner {
 	private static instance: ChatWakeRunner;
 
 	private constructor() {
-		const interval = setInterval(() => {
-			// A turn can take minutes: a pass does not wait for the one before. Claiming is atomic.
-			runDueWakes().catch((err) => logger.error({ err }, "[chat-wake] tick failed"));
-		}, wakeConfig.tickMs);
-		interval.unref?.();
-		onExit(() => clearInterval(interval));
+		// A turn can take minutes: a pass does not wait for the one before. Claiming is atomic.
+		every(wakeConfig.tickMs, () => runDueWakes(), "[chat-wake] tick failed");
 	}
 
 	public static getInstance(): ChatWakeRunner {

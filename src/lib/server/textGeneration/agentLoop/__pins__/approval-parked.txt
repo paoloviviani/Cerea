@@ -1,0 +1,247 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "schedule",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"stream","token":"I will ask."}
+[4] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[5] update {"type":"toolDraft","toolCallId":"index-1","name":"other_thing","bytes":2}
+[6] stream 1 closed {"at":0,"how":"read to the end"}
+[7] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[8] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"1\"}"
+    },
+    {
+      "id": "c2",
+      "name": "other_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "I will ask.",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "d1d1d1d1d1d1d1d1d1d1d1d1",
+    "sessionId": "s-1"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "schedule",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[9] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 1>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "1"
+    }
+  },
+  "originalId": "c1",
+  "argumentsRaw": "{\"q\":\"1\"}",
+  "content": "I will ask."
+}
+[10] update {"type":"tool","subtype":"eta","uuid":"<uuid 1>","eta":10}
+[11] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 2>",
+  "call": {
+    "name": "other_thing",
+    "parameters": {}
+  },
+  "originalId": "c2",
+  "argumentsRaw": "{}"
+}
+[12] update {"type":"tool","subtype":"eta","uuid":"<uuid 2>","eta":10}
+[13] update {
+  "type": "elicitation",
+  "subtype": "request",
+  "request": {
+    "elicitationId": "<uuid 3>",
+    "server": "hf:do_thing",
+    "mode": "form",
+    "message": "The assistant wants to call hf:do_thing.",
+    "fields": [
+      {
+        "kind": "select",
+        "name": "scope",
+        "title": "Allow this call?",
+        "required": true,
+        "multiple": false,
+        "options": [
+          {
+            "value": "once",
+            "label": "Allow this one call"
+          },
+          {
+            "value": "conversation",
+            "label": "Allow this tool for the rest of the conversation"
+          }
+        ]
+      }
+    ],
+    "toolApproval": {
+      "tool": "hf:do_thing",
+      "args": {
+        "q": "1"
+      }
+    }
+  },
+  "expiresAt": 1797858000000,
+  "toolUuid": "<uuid 1>"
+}
+[14] update {"type":"turnState","state":"awaiting_input","serverNow":1797854400000}
+[15] browser leases released null
+[16] returned "awaiting_input"
+[17] approval cards [
+  {
+    "elicitationId": "<uuid 3>",
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "status": "pending",
+    "request": {
+      "elicitationId": "<uuid 3>",
+      "server": "hf:do_thing",
+      "mode": "form",
+      "message": "The assistant wants to call hf:do_thing.",
+      "fields": [
+        {
+          "kind": "select",
+          "name": "scope",
+          "title": "Allow this call?",
+          "required": true,
+          "multiple": false,
+          "options": [
+            {
+              "value": "once",
+              "label": "Allow this one call"
+            },
+            {
+              "value": "conversation",
+              "label": "Allow this tool for the rest of the conversation"
+            }
+          ]
+        }
+      ],
+      "toolApproval": {
+        "tool": "hf:do_thing",
+        "args": {
+          "q": "1"
+        }
+      }
+    },
+    "expiresAt": "2026-12-21T13:00:00.000Z",
+    "pending": {
+      "kind": "tool-approval",
+      "tool": "hf:do_thing",
+      "args": {
+        "q": "1"
+      },
+      "messageId": "m-1",
+      "toolCallId": "c1",
+      "toolUuid": "<uuid 1>",
+      "queue": [
+        {
+          "toolUuid": "<uuid 2>",
+          "toolCallId": "c2",
+          "tool": "hf:other_thing",
+          "args": {},
+          "mcp": {
+            "server": "hf",
+            "toolName": "other_thing"
+          }
+        }
+      ],
+      "mcp": {
+        "server": "hf",
+        "toolName": "do_thing"
+      },
+      "userId": "d1d1d1d1d1d1d1d1d1d1d1d1",
+      "sessionId": "s-1"
+    },
+    "createdAt": "2026-12-21T12:00:00.000Z",
+    "updatedAt": "2026-12-21T12:00:00.000Z"
+  }
+]

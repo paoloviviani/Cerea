@@ -1,3 +1,4 @@
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { codeAgentsAccessFor } from "#lib/server/codeEnabled.ts";
 import { randomUUID } from "node:crypto";
 import type { ObjectId } from "mongodb";
@@ -56,6 +57,7 @@ import {
 	SCHEDULE_TOOL_NAME,
 	createScheduleFromApproval,
 } from "#lib/server/textGeneration/builtinTools/scheduleTool.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** One queued (or originally parked) tool-approval call, ready to run or to be denied. */
 type ApprovableCall = Pick<QueuedApprovalCall, "tool" | "args" | "mcp">;
@@ -124,9 +126,10 @@ async function generateApprovedImages(
 		};
 	}
 	const settings = owner.userId
-		? await collections.settings
-				.findOne({ userId: owner.userId }, { projection: { billingOrganization: 1 } })
-				.catch(() => null)
+		? await findSettings(
+				{ userId: owner.userId },
+				{ projection: { billingOrganization: 1 } }
+			).catch(() => null)
 		: null;
 	const result = await generateImages({
 		token,
@@ -681,9 +684,11 @@ export async function resumeParkedToolCall({
 
 	let update: MessageUpdate;
 	let filesUpdate: MessageUpdate | undefined;
-	const ownerUserId = (
+	const ownerKey = (
 		await collections.conversations.findOne({ _id: conversationId }, { projection: { userId: 1 } })
 	)?.userId;
+	// The tools below keep their per-user state by Cerea user id, not by the person key.
+	const ownerUserId = ownerKey ? ((await userIdOfOwner(ownerKey)) ?? undefined) : undefined;
 	try {
 		const raw = await callMcpTool(server, pending.tool, fileRefs.args, {
 			signal,

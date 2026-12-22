@@ -14,6 +14,8 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { deleteConversationAttachments } from "#lib/server/files/deleteConversationAttachments.ts";
 import { logger } from "#lib/server/logger.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type {
 	ToolRun,
 	ToolRunKind,
@@ -91,7 +93,7 @@ function resultFilename(id: ObjectId, key: string): string {
 
 /** Store a new entry: the file and its first result. Returns the entry. */
 export async function createToolRun(input: {
-	userId: ObjectId;
+	userId: OwnerKey;
 	tool: ToolRunKind;
 	name: string;
 	mime: string;
@@ -113,7 +115,7 @@ export async function createToolRun(input: {
 		await putBlob(_id, resultFilename(_id, key), body, { kind: "result", resultKey: key });
 		const run: ToolRun = {
 			_id,
-			userId: input.userId,
+			userId: await writeOwnerKey(input.userId),
 			tool: input.tool,
 			name: input.name.slice(0, 255),
 			mime: input.mime,
@@ -181,21 +183,21 @@ export async function addToolRunResult(
 
 /** An entry of this user, or null (also for somebody else's, or a malformed id). */
 export async function getToolRun(
-	userId: ObjectId,
+	userId: OwnerKey,
 	id: string,
 	tool?: ToolRunKind
 ): Promise<ToolRun | null> {
 	if (!/^[0-9a-f]{24}$/.test(id)) return null;
 	return collections.toolRuns.findOne({
 		_id: new ObjectId(id),
-		userId,
+		userId: await ownerFilterValue(userId),
 		...(tool ? { tool } : {}),
 	});
 }
 
 /** The user's entries of one tool, newest first; `before` is the id of the last one already shown. */
 export async function listToolRuns(
-	userId: ObjectId,
+	userId: OwnerKey,
 	tool: ToolRunKind,
 	options: { before?: string; limit?: number } = {}
 ): Promise<{ runs: ToolRunView[]; hasMore: boolean }> {
@@ -203,7 +205,11 @@ export async function listToolRuns(
 	const before =
 		options.before && /^[0-9a-f]{24}$/.test(options.before) ? new ObjectId(options.before) : null;
 	const rows = await collections.toolRuns
-		.find({ userId, tool, ...(before ? { _id: { $lt: before } } : {}) })
+		.find({
+			userId: await ownerFilterValue(userId),
+			tool,
+			...(before ? { _id: { $lt: before } } : {}),
+		})
 		.sort({ _id: -1 })
 		.limit(limit + 1)
 		.toArray();
@@ -253,7 +259,7 @@ export async function deleteToolRunsById(ids: ObjectId[]): Promise<number> {
 }
 
 /** Delete one entry of this user. False when there is no such entry of theirs. */
-export async function deleteToolRun(userId: ObjectId, id: string): Promise<boolean> {
+export async function deleteToolRun(userId: OwnerKey, id: string): Promise<boolean> {
 	const run = await getToolRun(userId, id);
 	if (!run) return false;
 	await deleteToolRunsById([run._id]);
@@ -261,9 +267,12 @@ export async function deleteToolRun(userId: ObjectId, id: string): Promise<boole
 }
 
 /** Every entry of a user, with its files: account erasure. Returns how many entries went. */
-export async function deleteToolRunsOfUser(userId: ObjectId): Promise<number> {
+export async function deleteToolRunsOfUser(userId: OwnerKey): Promise<number> {
 	const ids = (
-		await collections.toolRuns.find({ userId }).project<{ _id: ObjectId }>({ _id: 1 }).toArray()
+		await collections.toolRuns
+			.find({ userId: await ownerFilterValue(userId) })
+			.project<{ _id: ObjectId }>({ _id: 1 })
+			.toArray()
 	).map((row) => row._id);
 	return deleteToolRunsById(ids);
 }

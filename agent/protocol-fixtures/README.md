@@ -50,5 +50,7 @@ answer `unsupported`.
 
 A protocol change updates the fixtures, in the same commit: a new op, event kind, frame
 type, error code or field needs a fixture on both sides' checks before it merges, and the
-completeness tests fail until it has one. The files are written by hand from PROTOCOL.md
+completeness tests fail until it has one. It also updates the zod schema and the JSON Schema
+generated from it (`agent/protocol-schema/`, `npm run protocol-schema`): galopin's
+`protocol_schema_test.go` validates every fixture against that schema. The files are written by hand from PROTOCOL.md
 and the code, not generated from either implementation.

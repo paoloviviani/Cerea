@@ -15,6 +15,9 @@ import {
 	sidebarContrastDefault,
 } from "./sidebarContrastDefault";
 
+import { MIGRATION_PERSON_KEY, personKeyMigrationUp } from "./rekeyPersonKey";
+import { personKeyMigrationEnabled } from "#lib/server/identity/personKey.ts";
+
 export interface Migration {
 	_id: ObjectId;
 	name: string;
@@ -24,7 +27,7 @@ export interface Migration {
 	runEveryTime?: boolean;
 }
 
-export const migrations: Migration[] = [
+const baseMigrations: Migration[] = [
 	{
 		_id: MIGRATION_REENABLE_GRANT_EXPIRED,
 		name: "Re-enable chat schedules switched off for an expired background grant",
@@ -80,3 +83,20 @@ export const migrations: Migration[] = [
 		runForFreshInstall: "never",
 	},
 ];
+
+const personKeyMigration: Migration = {
+	// Last: it rewrites the owner field of every per-user collection, and no other migration
+	// may touch those in the same release (ADR 0161 decision 7).
+	_id: MIGRATION_PERSON_KEY,
+	name: "Key per-user data on the gateway person id (ADR 0161; its own progress record, resumable)",
+	up: async () => personKeyMigrationUp(),
+	runEveryTime: true,
+};
+
+/**
+ * The migrations to run now. The person-key re-key is registered only while
+ * `PERSON_KEY_MIGRATION_ENABLED` is on, so no `migrationResults` row is written for it while it is off.
+ */
+export function activeMigrations(): Migration[] {
+	return personKeyMigrationEnabled() ? [...baseMigrations, personKeyMigration] : baseMigrations;
+}

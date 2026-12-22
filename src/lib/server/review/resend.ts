@@ -4,11 +4,13 @@
  * effect without re-selecting Auto. An offline machine's sessions keep the old map until Auto is
  * next applied to them (the map is the session's, held by galopin).
  */
+import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { autoClassesFor } from "#lib/server/agentReview.ts";
 import { autoClassesForMachine, isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface ResendDeps {
 	devices: (userId: ObjectId) => Promise<string[]>;
@@ -18,9 +20,11 @@ export interface ResendDeps {
 
 const realDeps: ResendDeps = {
 	devices: async (userId) =>
-		(await collections.codeDevices.find({ userId, status: "paired" }).toArray()).map((d) =>
-			String(d._id)
-		),
+		(
+			await collections.codeDevices
+				.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
+				.toArray()
+		).map((d) => String(d._id)),
 	online: isMachineOnline,
 	link: (id) => new MachineLink(id),
 };

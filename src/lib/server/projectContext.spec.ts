@@ -22,6 +22,7 @@ vi.mock("#lib/server/knowledge/service.ts", () => ({
 	searchBase: searchBaseMock,
 	callerFrom: callerFromMock,
 	reachableStores: vi.fn(),
+	ownerCaller: async (userId: unknown) => ({ userId, email: null, groups: [], isAdmin: false }),
 }));
 
 // The deployment switch, controllable per test while everything else resolves

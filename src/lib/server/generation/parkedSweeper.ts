@@ -1,11 +1,15 @@
+import {
+	ownerFilterValue,
+	userIdOfOwner,
+	withUsableFormerIds,
+} from "#lib/server/identity/personKey.ts";
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
-import { onExit } from "#lib/server/exitHandler.ts";
+import { claim, every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { resumeSubAgents, textGeneration } from "#lib/server/textGeneration/index.ts";
 import {
@@ -41,13 +45,15 @@ import {
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
 import { compressUpdatesForStorage } from "./compressUpdates";
 import { deferDelayMs, liveProducerCount, otherParkedRows, roundBlocker } from "./roundJoin";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 const SWEEP_BATCH = 5;
 /** A row this many attempts deep is not going to resume; stop burning turns on it. */
 const MAX_ATTEMPTS = 3;
 
 function sweepIntervalMs(): number {
-	const raw = config.PARKED_SWEEP_INTERVAL_MS;
+	const raw = appConfig.PARKED_SWEEP_INTERVAL_MS;
 	const parsed = raw ? parseInt(raw, 10) : NaN;
 	return !isNaN(parsed) && parsed > 0 ? parsed : 10_000;
 }
@@ -69,17 +75,28 @@ const CLAIM_LEASE_MS = 5 * 60_000;
 const LEASE_RENEW_MS = 60_000;
 
 /**
+ * Where a parked call keeps its claim (ADR 0153): `takenAt` is the clock (the lease has run out
+ * CLAIM_LEASE_MS after it), `attempts` counts the claims. No owner: the row's status guards it.
+ */
+const CLAIM: JobFields = { beat: "takenAt", attempts: "attempts", unset: true };
+
+/**
  * Bump the claim's lease while the resume is still working. Guarded on the
  * status so a renewal racing the finally's `resumed` write can never revive a
  * finished row.
  */
-export async function renewClaim(park: ParkedCall): Promise<void> {
-	const now = new Date();
-	await collections.parkedCalls
-		.updateOne({ _id: park._id, status: "resuming" }, { $set: { takenAt: now, updatedAt: now } })
-		.catch((err) =>
-			logger.warn({ err, parkedCallId: park.parkedCallId }, "[parked] failed to renew claim lease")
-		);
+export async function renewClaim(park: ParkedCall): Promise<boolean> {
+	return lease
+		.renew(
+			collections.parkedCalls,
+			CLAIM,
+			{ _id: park._id, status: "resuming" },
+			{ ttlMs: CLAIM_LEASE_MS, set: { updatedAt: new Date() } }
+		)
+		.catch((err) => {
+			logger.warn({ err, parkedCallId: park.parkedCallId }, "[parked] failed to renew claim lease");
+			return true;
+		});
 }
 
 /**
@@ -89,18 +106,19 @@ export async function renewClaim(park: ParkedCall): Promise<void> {
  * attempt counter meaningful.
  */
 async function claimDueCall(now: Date): Promise<ParkedCall | null> {
-	const claimed = await collections.parkedCalls.findOneAndUpdate(
-		{
+	return claim(collections.parkedCalls, CLAIM, {
+		filter: {
 			resumeAt: { $lte: now },
 			$or: [
 				{ status: "waiting" },
-				{ status: "resuming", takenAt: { $lt: new Date(now.getTime() - CLAIM_LEASE_MS) } },
+				{ status: "resuming", ...lease.expired(CLAIM, now, CLAIM_LEASE_MS) },
 			],
 		},
-		{ $set: { status: "resuming", takenAt: now, updatedAt: now }, $inc: { attempts: 1 } },
-		{ sort: { resumeAt: 1 }, returnDocument: "after" }
-	);
-	return claimed ?? null;
+		ttlMs: CLAIM_LEASE_MS,
+		now,
+		set: { status: "resuming", updatedAt: now },
+		sort: { resumeAt: 1 },
+	});
 }
 
 /**
@@ -170,20 +188,24 @@ export async function abandon(park: ParkedCall, reason: string): Promise<void> {
  * An expired token is not a reason to drop the turn: the model is told, in the
  * tool result, so it can say so rather than failing opaquely on the first call.
  */
-async function rebuildIdentity(park: ParkedCall) {
-	const user = park.userId
-		? ((await collections.users.findOne({ _id: park.userId })) ?? undefined)
-		: undefined;
+export async function rebuildIdentity(park: ParkedCall) {
+	// The row holds the owner's key; everything below acts as the account behind it.
+	const accountId = park.userId ? await userIdOfOwner(park.userId) : null;
+	const account = accountId ? await collections.users.findOne({ _id: accountId }) : null;
+	const user = account ? await withUsableFormerIds(account) : undefined;
 
 	const session = park.userId
-		? await collections.sessions.find({ userId: park.userId }).sort({ updatedAt: -1 }).next()
+		? await collections.sessions
+				.find({ userId: await ownerFilterValue(park.userId) })
+				.sort({ updatedAt: -1 })
+				.next()
 		: park.sessionId
 			? await collections.sessions.findOne({ sessionId: park.sessionId })
 			: null;
 
 	const token = session?.oauth?.token;
 	const tokenExpired = Boolean(token?.expiresAt && token.expiresAt.getTime() <= Date.now());
-	const settings = await collections.settings.findOne(
+	const settings = await findSettings(
 		park.userId ? { userId: park.userId } : { sessionId: park.sessionId ?? "" }
 	);
 
@@ -195,6 +217,7 @@ async function rebuildIdentity(park: ParkedCall) {
 		...(settings?.billingOrganization ? { billingOrganization: settings.billingOrganization } : {}),
 	};
 	return {
+		accountId: accountId ?? undefined,
 		locals,
 		settings,
 		tokenExpired: tokenExpired || !token?.value,
@@ -210,8 +233,7 @@ export async function resumeParkedCall(park: ParkedCall): Promise<void> {
 	// dueling writers over one seq range, interleaved turn states (a stale
 	// `waiting` landing after the live `running` is the stuck wait banner),
 	// and after MAX_ATTEMPTS the row is abandoned mid-run.
-	const leaseRenewer = setInterval(() => void renewClaim(park), LEASE_RENEW_MS);
-	leaseRenewer.unref?.();
+	const stopRenewing = keepAlive(LEASE_RENEW_MS, () => renewClaim(park));
 	try {
 		// Stopped between the claim and here: the row is abandoned, so there is nothing to start.
 		const stillClaimed = await collections.parkedCalls.countDocuments({
@@ -221,7 +243,7 @@ export async function resumeParkedCall(park: ParkedCall): Promise<void> {
 		if (stillClaimed === 0) return;
 		await resumeParkedCallInner(park);
 	} finally {
-		clearInterval(leaseRenewer);
+		stopRenewing();
 	}
 }
 
@@ -235,7 +257,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	}
 
 	// A custom model resumes on its base, like a fresh turn (`resolveConversationModel`).
-	const model = (await resolveConversationModel(conv.model, conversationOwnerFilter(conv)))?.model;
+	const model = (await resolveConversationModel(conv.model, await conversationOwnerFilter(conv)))
+		?.model;
 	if (!model) return abandon(park, `model ${conv.model} is no longer available`);
 
 	// A turn that already ended (the user stopped it, or it failed) is never resumed by a late
@@ -246,7 +269,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	);
 	if (ended) return abandon(park, "the turn already ended");
 
-	const { locals, settings, tokenExpired } = await rebuildIdentity(park);
+	const { accountId, locals, settings, tokenExpired } = await rebuildIdentity(park);
 
 	// The connectors this turn may use. A resume has no request to read them from, and without
 	// this every round after the park ran with the built-in tools only (the model then hunted
@@ -254,7 +277,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	// deployment's policies, the person's switches and what the conversation has loaded
 	// (ADR 0104). Best effort: a failure leaves the built-in tools, as a fresh turn's does.
 	try {
-		locals.mcp = await mcpLocalsFor(conv, park.userId);
+		locals.mcp = await mcpLocalsFor(conv, accountId);
 	} catch (err) {
 		logger.warn({ err }, "[parked] could not restore the turn's MCP selection");
 	}
@@ -278,7 +301,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		continueFromSeq: message.materializedSeq,
-		...(park.userId ? { userId: park.userId } : {}),
+		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 		snapshot: () => ({
 			content: message.content,
@@ -323,11 +346,18 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		conversationId: conv._id,
 		messageId: message.id,
 		producerId: generationId,
-		...(park.userId ? { userId: park.userId } : {}),
+		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
 	};
 
 	let hasError = false;
+	// How the turn ends is recorded here and written in `finally`, after the content is
+	// saved: whoever sees the turn end must find the answer already persisted.
+	// Failed until the end of the try says otherwise: a throw from the catch must not end the turn done.
+	let outcome: { failed: boolean; error?: string } = {
+		failed: true,
+		error: "The resumed turn failed.",
+	};
 	try {
 		apply(await turnRunning(turnKey, { keepEnded: true }));
 
@@ -446,9 +476,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		// made a reloading client reattach to the already-ended generation in a
 		// refresh loop.
 		apply({ type: MessageUpdateType.Status, status: MessageUpdateStatus.Finished });
-		// CAS: misses when the resumed run parked again, and that state stands.
-		const endedUpdate = await turnEnded(turnKey, { failed: false });
-		if (endedUpdate) apply(endedUpdate);
+		outcome = { failed: false };
 	} catch (err) {
 		hasError = true;
 		logger.error({ err, parkedCallId: park.parkedCallId }, "[parked] resumed turn failed");
@@ -458,21 +486,46 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			status: MessageUpdateStatus.Error,
 			message: errorMessage,
 		});
-		const failedUpdate = await turnEnded(turnKey, { failed: true, error: errorMessage });
-		if (failedUpdate) apply(failedUpdate);
+		outcome = { failed: true, error: errorMessage };
 	} finally {
-		await persist();
-		await writer.finish({ status: hasError ? "error" : "completed" });
+		// Content first, then the end (a CAS: it misses when the resumed run parked again,
+		// and that state stands), then the save again so the message carries the end.
+		try {
+			await persist();
+		} catch (err) {
+			// Never end the turn done without its answer saved.
+			logger.error(
+				{ err, parkedCallId: park.parkedCallId },
+				"[parked] saving the resumed turn failed"
+			);
+			hasError = true;
+			outcome = { failed: true, error: "The answer could not be saved." };
+		}
+		try {
+			const endedUpdate = await turnEnded(turnKey, outcome);
+			if (endedUpdate) {
+				apply(endedUpdate);
+				await persist().catch((err) =>
+					logger.error(
+						{ err, parkedCallId: park.parkedCallId },
+						"[parked] re-saving the end failed"
+					)
+				);
+			}
+		} finally {
+			await writer.finish({ status: hasError ? "error" : "completed" });
+			// The park leaves `resuming` whatever happened above.
+			await collections.parkedCalls.updateOne(
+				{ _id: park._id, status: "resuming" },
+				{ $set: { status: "resumed", resumedAt: new Date(), updatedAt: new Date() } }
+			);
+		}
 		settleTurnCost({
 			conversationId: conv._id,
 			messageId: message.id,
 			scopedTag: message.turnTagVersion === 2,
 			token: turnGatewayToken(locals),
 		});
-		await collections.parkedCalls.updateOne(
-			{ _id: park._id, status: "resuming" },
-			{ $set: { status: "resumed", resumedAt: new Date(), updatedAt: new Date() } }
-		);
 		// The approval's result is in the turn now: it no longer holds the round open.
 		if (park.kind === "approval") {
 			await collections.mcpElicitations
@@ -591,16 +644,17 @@ export async function endRoundOnStop(
  */
 async function deferClaim(park: ParkedCall): Promise<void> {
 	const now = new Date();
-	await collections.parkedCalls.updateOne(
+	await lease.release(
+		collections.parkedCalls,
+		CLAIM,
 		{ _id: park._id, status: "resuming" },
 		{
-			$set: {
+			set: {
 				status: "waiting",
 				resumeAt: new Date(now.getTime() + deferDelayMs(park.deferrals ?? 0)),
 				updatedAt: now,
 			},
-			$inc: { attempts: -1, deferrals: 1 },
-			$unset: { takenAt: "" },
+			inc: { attempts: -1, deferrals: 1 },
 		}
 	);
 }
@@ -641,11 +695,7 @@ export class ParkedCallSweeper {
 	private static instance: ParkedCallSweeper;
 
 	private constructor() {
-		const interval = setInterval(() => {
-			sweepParkedCalls().catch((err) => logger.error({ err }, "[parked] sweep failed"));
-		}, sweepIntervalMs());
-		interval.unref?.();
-		onExit(() => clearInterval(interval));
+		every(sweepIntervalMs(), sweepParkedCalls, "[parked] sweep failed");
 	}
 
 	public static getInstance(): ParkedCallSweeper {

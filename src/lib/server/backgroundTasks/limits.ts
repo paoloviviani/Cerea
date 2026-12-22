@@ -6,13 +6,13 @@
  * `CHAT_SCHEDULES_ENABLED=false` (the background-work kill switch) also stops tasks being offered.
  */
 
-import { config } from "#lib/server/config.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const DEFAULT_MAX_RUNNING_TASKS_PER_USER = 3;
 
 export function maxRunningTasksPerUser(): number {
-	const raw = (config.BACKGROUND_TASKS_MAX_PER_USER ?? "").trim();
+	const raw = (appConfig.BACKGROUND_TASKS_MAX_PER_USER ?? "").trim();
 	const parsed = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : 0;
 	return parsed > 0 ? parsed : DEFAULT_MAX_RUNNING_TASKS_PER_USER;
 }

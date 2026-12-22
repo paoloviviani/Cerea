@@ -1,5 +1,6 @@
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { ObjectId } from "mongodb";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
 import { artifactFileName, collectArtifacts } from "#lib/utils/artifacts.ts";
 import type { Message } from "#lib/types/Message.ts";
@@ -25,7 +26,7 @@ import type { Message } from "#lib/types/Message.ts";
  * titles never leave the server.
  */
 
-export type ArtifactListKind = "file" | "artifact";
+export type ArtifactListKind = "file" | "artifact" | "agent";
 
 export interface ArtifactListItem {
 	kind: ArtifactListKind;
@@ -44,6 +45,21 @@ export interface ArtifactListItem {
 	/** Files only: for the download link and the size label. */
 	sha256?: string;
 	size?: number;
+	/**
+	 * `kind: "agent"` (ADR 0150 item 3): a file an agent showed, kept in Cerea. `conversationId` and
+	 * `conversationTitle` are the chat that started the session when there is one, else empty; the
+	 * row opens the session (`/code?device=&ws=&agent=`).
+	 */
+	agent?: {
+		fileId: string;
+		deviceId: string;
+		workspaceId: string;
+		sessionId: string;
+		/** The computer's name. */
+		machine: string;
+		/** The session's title as the chat knew it, or empty. */
+		sessionTitle: string;
+	};
 }
 
 export interface ArtifactListScope {
@@ -51,6 +67,10 @@ export interface ArtifactListScope {
 	owner: Record<string, unknown>;
 	/** A project's chats, or null for the chats that are in no project. */
 	projectId: ObjectId | null;
+	/** The signed-in user, who owns agent artifacts (a session with no account has none). */
+	userId?: ObjectId;
+	/** The user may use code agents (the same gate as the copies' download route): without it no agent files are listed. */
+	agents?: boolean;
 }
 
 const fold = (text: string) =>
@@ -223,6 +243,123 @@ async function textItems(scope: ArtifactListScope): Promise<ArtifactListItem[]> 
 	return items;
 }
 
+/**
+ * The files agents showed and Cerea kept (the registry's agent-session scope), owner-scoped, in one
+ * query on the registry. A session belongs to the project of the chat that started it
+ * (`agentSessionChats`) and otherwise to the chats in no project; an archived chat's are left out
+ * like its other files. Names the computer and the session.
+ */
+interface AgentRow {
+	_id: ObjectId;
+	path: string;
+	scope: { deviceId: string; sessionId: string };
+	provenance: { kind: string; workspaceId?: string };
+	versionCount: number;
+	latest: { sha256: string; size: number; mime: string; at: Date } | null;
+}
+
+async function agentItems(scope: ArtifactListScope): Promise<ArtifactListItem[]> {
+	if (!scope.userId || !scope.agents) return [];
+	// Only what a row of the list shows: the path, scope, provenance, the latest version's digest,
+	// size, type and date, and how many versions there are (never the versions themselves).
+	const rows = await collections.fileRegistry
+		.aggregate<AgentRow>([
+			{
+				$match: {
+					userId: await ownerFilterValue(scope.userId),
+					"scope.kind": "agentSession",
+				},
+			},
+			{
+				$project: {
+					path: 1,
+					scope: 1,
+					provenance: 1,
+					versionCount: { $size: "$versions" },
+					latest: {
+						$let: {
+							vars: { v: { $arrayElemAt: ["$versions", -1] } },
+							in: { sha256: "$$v.sha256", size: "$$v.size", mime: "$$v.mime", at: "$$v.at" },
+						},
+					},
+				},
+			},
+		])
+		.toArray();
+	if (rows.length === 0) return [];
+	const links = await collections.agentSessionChats
+		.find({ userId: await ownerFilterValue(scope.userId) })
+		.project<{ deviceId: string; sessionId: string; conversationId: ObjectId; title: string }>({
+			deviceId: 1,
+			sessionId: 1,
+			conversationId: 1,
+			title: 1,
+		})
+		.toArray();
+	const linkOf = new Map(links.map((l) => [`${l.deviceId}:${l.sessionId}`, l]));
+	const chatIds = [...new Set(links.map((l) => String(l.conversationId)))].map(
+		(id) => new ObjectId(id)
+	);
+	const chats = chatIds.length
+		? await collections.conversations
+				.find({ _id: { $in: chatIds }, ...scope.owner } as never)
+				.project<{
+					_id: ObjectId;
+					title: string;
+					projectId?: ObjectId | null;
+					archivedAt?: Date | null;
+				}>({ title: 1, projectId: 1, archivedAt: 1 })
+				.toArray()
+		: [];
+	const chatOf = new Map(chats.map((c) => [String(c._id), c]));
+	const devices = await collections.codeDevices
+		.find({
+			userId: await ownerFilterValue(scope.userId),
+			_id: {
+				$in: [...new Set(rows.map((r) => r.scope.deviceId))]
+					.filter(ObjectId.isValid)
+					.map((id) => new ObjectId(id)),
+			},
+		})
+		.project<{ _id: ObjectId; name: string }>({ name: 1 })
+		.toArray();
+	const machineOf = new Map(devices.map((d) => [String(d._id), d.name]));
+	const items: ArtifactListItem[] = [];
+	for (const row of rows) {
+		const latest = row.latest;
+		if (!latest?.sha256) continue;
+		const link = linkOf.get(`${row.scope.deviceId}:${row.scope.sessionId}`);
+		const chat = link ? chatOf.get(String(link.conversationId)) : undefined;
+		// A chat that is not the caller's does not place the session: it is then in no project. The
+		// sessions of an archived chat are left out, like that chat's other files.
+		const projectId = chat && !chat.archivedAt ? (chat.projectId ?? null) : null;
+		if (chat?.archivedAt) continue;
+		if ((projectId?.toString() ?? null) !== (scope.projectId?.toString() ?? null)) continue;
+		items.push({
+			kind: "agent",
+			name: row.path.split("/").pop() ?? row.path,
+			identifier: row.path,
+			type: latest.mime,
+			version: row.versionCount,
+			versionCount: row.versionCount,
+			conversationId: chat ? String(chat._id) : "",
+			conversationTitle: chat?.title ?? "",
+			at: latest.at.toISOString(),
+			sha256: latest.sha256,
+			size: latest.size,
+			agent: {
+				fileId: row._id.toHexString(),
+				deviceId: row.scope.deviceId,
+				workspaceId: row.provenance.workspaceId ?? "",
+				sessionId: row.scope.sessionId,
+				machine: machineOf.get(row.scope.deviceId) ?? "",
+				sessionTitle: link?.title ?? "",
+			},
+		});
+	}
+	return items;
+}
+
 export interface ArtifactListPage {
 	data: ArtifactListItem[];
 	hasMore: boolean;
@@ -234,10 +371,13 @@ export async function listArtifacts(
 	{ q = "", page = 0, pageSize }: { q?: string; page?: number; pageSize: number }
 ): Promise<ArtifactListPage> {
 	const chats = await ownChats(scope);
-	if (chats.size === 0) return { data: [], hasMore: false };
-	const [files, texts] = await Promise.all([fileItems(chats), textItems(scope)]);
+	const [files, texts, agents] = await Promise.all([
+		fileItems(chats),
+		chats.size === 0 ? [] : textItems(scope),
+		agentItems(scope),
+	]);
 	const wanted = fold(q.trim());
-	const all = [...files, ...texts]
+	const all = [...files, ...texts, ...agents]
 		.filter((item) => !wanted || fold(item.name).includes(wanted))
 		.sort((a, b) => b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
 	const start = page * pageSize;

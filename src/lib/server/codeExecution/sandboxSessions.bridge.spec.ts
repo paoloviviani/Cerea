@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { SandboxError } from "#lib/server/sandbox/client.ts";
 import { SandboxSessions, type SandboxApi } from "./sandboxSessions";
 import { BRIDGE_EXEC_EXTRA_SECONDS, type BridgeHandler } from "./toolBridge";
+import { createRunToolServer } from "#lib/server/runTools/server.ts";
+import { codeRunGrant } from "#lib/server/runTools/grant.ts";
+
+const serverFor = (handler: BridgeHandler) =>
+	createRunToolServer({
+		grant: codeRunGrant({ userId: "u1", conversationId: "c1" }),
+		source: handler,
+	});
 
 const okReply = {
 	ok: true,
@@ -96,7 +104,7 @@ function sandbox(
 	};
 }
 
-const request = (bridge?: BridgeHandler) => ({
+const request = (bridge?: ReturnType<typeof serverFor>) => ({
 	conversationId: "c1",
 	owner: "u1",
 	code: "tools.call('a')",
@@ -114,12 +122,16 @@ describe("a run with the tools bridge (ADR 0141)", () => {
 		};
 		let answered: Record<string, unknown> = {};
 		const sb = sandbox(async ({ post, answer }) => {
-			post(1, { op: "call", name: "a", arguments: {} });
+			post(1, { jsonrpc: "2.0", method: "tools/call", params: { name: "a", arguments: {} } });
 			answered = await answer(1);
 		});
-		const result = await sb.sessions.run(request(handler));
+		const result = await sb.sessions.run(request(serverFor(handler)));
 		expect(result.reply.ok).toBe(true);
-		expect(answered).toEqual({ ok: true, text: "result of a" });
+		expect(answered).toEqual({
+			jsonrpc: "2.0",
+			id: 1,
+			result: { content: [{ type: "text", text: "result of a" }] },
+		});
 		expect(sb.runs[0].timeoutSeconds).toBe(60 + 30 + BRIDGE_EXEC_EXTRA_SECONDS);
 		// The chat made the run's id and told the daemon; the marker is gone once the run is over.
 		expect(sb.runs[0].stdin.bridge).toEqual({ run: expect.stringMatching(/^[0-9a-f]{32}$/) });
@@ -140,7 +152,7 @@ describe("a run with the tools bridge (ADR 0141)", () => {
 			call: async () => ({ ok: true, text: "" }),
 		};
 		const sb = sandbox(async () => undefined, true);
-		const result = await sb.sessions.run(request(handler));
+		const result = await sb.sessions.run(request(serverFor(handler)));
 		expect(result.reply.ok).toBe(true);
 		expect(sb.runs.map((r) => r.timeoutSeconds)).toEqual([90 + BRIDGE_EXEC_EXTRA_SECONDS, 90]);
 	});

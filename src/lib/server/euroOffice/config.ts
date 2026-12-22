@@ -1,5 +1,5 @@
 import { base } from "#lib/utils/base.ts";
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The Euro-Office (ONLYOFFICE-compatible) Document Server Cerea is connected to, or null.
@@ -144,11 +144,11 @@ export function readEuroOfficeEnv(env: EuroOfficeEnv): EuroOfficeState {
 /** The settings from this process's environment. The secret is never read from the config store: a secret the database could change would not protect anything. */
 export function euroOfficeState(): EuroOfficeState {
 	return readEuroOfficeEnv({
-		url: config.CHAT_EURO_OFFICE_URL,
-		secret: process.env.CHAT_EURO_OFFICE_JWT_SECRET,
-		internalUrl: config.CHAT_EURO_OFFICE_INTERNAL_URL,
-		callbackUrl: config.CHAT_EURO_OFFICE_CALLBACK_URL,
-		publicOrigin: config.PUBLIC_ORIGIN,
+		url: appConfig.CHAT_EURO_OFFICE_URL,
+		secret: appConfig.CHAT_EURO_OFFICE_JWT_SECRET,
+		internalUrl: appConfig.CHAT_EURO_OFFICE_INTERNAL_URL,
+		callbackUrl: appConfig.CHAT_EURO_OFFICE_CALLBACK_URL,
+		publicOrigin: appConfig.PUBLIC_ORIGIN,
 		basePath: base,
 	});
 }

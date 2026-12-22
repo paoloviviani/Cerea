@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { GridFSBucket, type Collection, type Db, type Document, ObjectId } from "mongodb";
 
 import { logger } from "#lib/server/logger.ts";
+import { CAS_INDEX_KEYS, CAS_INDEX_OPTIONS } from "./casIndex";
 import { IndexedBlobStore } from "./indexed";
 import {
 	BlobNotFoundError,
@@ -118,6 +119,9 @@ export class GridFsBlobStore extends IndexedBlobStore {
 			{ partialFilterExpression: { "metadata.preview": true } },
 			"office preview owners"
 		);
+		// Content-addressed blobs (ADR 0152): one per owner and digest, so two uploads of the same
+		// bytes converge (`contentAddressed.ts`). Rows still being written carry no `metadata.cas`.
+		await index(CAS_INDEX_KEYS, CAS_INDEX_OPTIONS, "content-addressed blobs");
 	}
 
 	async selfCheck(): Promise<void> {

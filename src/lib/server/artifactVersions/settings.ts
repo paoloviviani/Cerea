@@ -1,5 +1,5 @@
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * How many versions of one artifact the deployment keeps (C122). 0 is unlimited.
@@ -18,7 +18,7 @@ export function parseMaxVersions(value: string | number | null | undefined): num
 }
 
 export function maxVersionsEnvDefault(): number {
-	return parseMaxVersions(config.ARTIFACT_MAX_VERSIONS);
+	return parseMaxVersions(appConfig.ARTIFACT_MAX_VERSIONS);
 }
 
 const CACHE_MS = 3000;

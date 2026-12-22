@@ -1,6 +1,6 @@
 import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 import { ObjectId } from "mongodb";
-import { migrations } from "./routines";
+import { activeMigrations } from "./routines";
 import { acquireLock, isDBLocked, refreshLock, releaseLock } from "./lock";
 import { Semaphores } from "#lib/types/Semaphore.ts";
 import { collections, ready } from "#lib/server/database.ts";
@@ -21,7 +21,7 @@ describe(
 		}, 20000);
 
 		it("should not have duplicates guid", async () => {
-			const guids = migrations.map((m) => m._id.toString());
+			const guids = activeMigrations().map((m) => m._id.toString());
 			const uniqueGuids = [...new Set(guids)];
 			expect(uniqueGuids.length).toBe(guids.length);
 		});

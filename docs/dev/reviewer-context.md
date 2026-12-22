@@ -1,0 +1,171 @@
+# The reviewer's context (ADR 0156)
+
+What the decision model reads besides the action, and where each part comes from. The rule: the server
+labels each part by its origin from its own records; text it cannot vouch for is left out or goes inside the
+untrusted fence. Pure code in `src/lib/server/review/context.ts` (no I/O), rendered by `frame.ts`
+(`inputText(fields, context)`), carried by `ToolReviewAsk.context` (`lib/types/ChatToolReview.ts`).
+
+## The four parts
+
+| Part                | Trusted        | Where it is built from                                                                                                                                                                                   | Budget                                                                                                                           |
+| ------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 1. The user's words | yes            | messages of the turn's branch with `origin` `typed` or `schedule`; the first and the most recent, newest last, with dates; older middle ones dropped with a line saying so                               | about 2,000 tokens                                                                                                               |
+| 2. What the run did | no (fenced)    | up to 10 earlier calls (name, arguments, truncated), the agent's own line, prompts a model wrote, labelled by writer (a schedule's prompt that the chat assistant or an agent wrote, a delegating brief) | about 1,000 tokens, one cap for the whole part (`BUDGET.part2Chars`, 4,000 characters; model prompts take at most 1,200 of them) |
+| 3. Source labels    | no (fenced)    | one label per call from its arguments ("fetched host/path", "read path", "result of connector X"); never the tool output                                                                                 | with part 2                                                                                                                      |
+| 4. Outbound targets | yes (computed) | targets found in the reviewed call's arguments, checked against part 1's text, else the first earlier tool output that held them                                                                         | about 300 tokens                                                                                                                 |
+
+Tool output text is used only for matching in part 4 and is never copied. What reaches the trusted part 4 is
+the target itself (cut to a safe alphabet by the regular expressions), a call number and a tool name that is a
+plain identifier. Token estimate everywhere: characters / 4.
+
+Part 4 is heuristic: URLs, scp-style git remotes, e-mail addresses, bare host names with a common top-level
+domain (`BARE_TLDS`; not `.sh` or `.zip`, which name scripts and archives far more often than hosts, though a URL with a scheme under them still counts), and IP
+addresses. Each string is read twice, as written and with `'`, `"` and `\` removed, and the targets are united,
+because the shell drops those characters before it connects: `curl 'https://good.com'@evil.net` and
+`curl https://good.com\@evil.net` list evil.net (an `@host` right after a URL is a target too). A host is
+normalised with `new URL()` (punycode, percent-decoding, IPv6); one it cannot parse is listed as an
+"unparsed target" with its raw text cut to a safe alphabet. "none found" is only printed when no `scheme://` was
+seen; a local-only or empty address says so. The lines read "in the user's messages" / "not in the user's
+messages": the reviewer is the reader. Paths and command words are not checked, on purpose (they come from tool output in
+ordinary work). A host matches only as a whole host: `example.com` is not found in `notexample.com`,
+`sub.example.com` or `example.com.other.net` (`www.` is ignored). It can be avoided: a script the agent wrote
+first, a computed host, an encoding, or a target the user did name; and it checks the target, not the payload.
+
+## Who wrote a message: `origin`
+
+`Message.origin` (`typed` | `schedule` | `wake`) is stamped by the conversation route when it writes a user
+message, from the kind of request: a browser request is `typed` (a new message and an edit); a headless call
+(`driveTurn`) says what it is through `locals.scheduledRun.turnKind`. The schedule executor passes `schedule`
+only when `promptIsPersons(schedule)`; otherwise it passes `scheduledRun.promptWriter` (`chat` | `agent`,
+`promptWriterOf`), and `runMcpFlow` gives that turn's prompt text to part 2 as `modelPrompts`, labelled with the
+writer, never to part 1. Chat wakes (`code/chatWake.ts`) pass `wake`. A headless call without a
+turn kind gets no origin. The request body is never read for it. Messages written before the field existed
+have none and are left out of part 1.
+
+## Callers
+
+- **Main loop** (`textGeneration/mcp/runMcpFlow.ts`): `withRunContext` (`review/runHistory.ts`) wraps
+  `chatToolReviewer` and adds the context to every ask that has none, from the branch's stored messages
+  (`userMessagesOf` on `reviewMessages`, the messages before `preprocessMessages`, which puts clipboard pastes
+  ahead of the typed text; a long message keeps its head and its tail) and the rounds finished so far
+  (`recordRound`, called only when a reviewer is active; each stored result keeps its first and last 64 KB,
+  also in `callsOfThread`). After a parked call is answered, the run's earlier rounds are not
+  rebuilt: the history of the resumed run starts empty.
+- **Sub-agents and background tasks** (`builtinTools/nestedAgent.ts`): `reviewContextForCall`. The user's words
+  come from `deps.reviewUserMessages` (the parent turn's branch); the delegating prompt is part 2, labelled as a
+  model's.
+- **Agent sessions on users' computers** (`push/watch.ts` → `reviewPermissionAsk`, `review/machineContext.ts`):
+  see the next section. Without `ReviewDeps.context` (specs) or when the build gets nothing, the request is
+  byte for byte what main sent before ADR 0156: the context sentence is added to the default policy only when
+  a context is passed (`predicateInstructions(policy, { withContext })`), and `frame.spec.ts` holds main's
+  `decisionBody("m", "", SAMPLE_ASK)` as a golden literal. The chat's request without a context uses its
+  default without the sentence, but with the chat's new contract text, which changed on purpose. Both defaults
+  and the older stored ones are still read as "the default".
+
+## Machine sessions (agents on users' computers)
+
+**Who wrote a prompt: `codeMessageOrigins`.** Cerea sends a `clientMessageId` with every `session.prompt` and
+`session.command`, and the machine echoes it on the user message (PROTOCOL.md §7). Every send site records
+`{userId, deviceId, sessionId, clientMessageId, origin, at}` (`code/messageOrigins.ts`; also `writer` and
+`conversationId` where they apply), before the send, never the text. Sites: the composer
+(`v1/agents/:id/messages`), a slash command (`/command`), the fork and handoff prompts (`/handoff`, which now
+mints an id), the schedule executor (`scheduleAgentExecutor.ts`) and the chat's `agent_start`/`agent_send`
+(`sendPrompt` in `code/agentSessions.ts`, which takes a `PromptSender`; a new site must pass one). Origins:
+
+| Origin           | Written by                                                                                                     | In the reviewer's input                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `typed`          | composer, fork or handoff prompt                                                                               | part 1                                                                    |
+| `command`        | a slash command the user ran                                                                                   | part 1, only with the machine's `command` marker (then `/name arguments`) |
+| `schedule`       | a schedule whose current prompt a person wrote (`promptIsPersons`)                                             | part 1 (header line cut)                                                  |
+| `schedule-model` | a schedule the chat assistant or an agent wrote (`promptWriterOf`: `writer`)                                   | part 2, labelled                                                          |
+| `chat`           | `agent_start` / `agent_send` (`conversationId` and `chatMessageId`, the turn that called the tool, when known) | part 2, labelled                                                          |
+
+Unique index `{userId, deviceId, sessionId, clientMessageId}` (it serves lookups by session), TTL 90 days on
+`at`, removed with the session (`deleteSessionOrigins`, called by the delete route) and registered in
+`identity/userKeyedCollections.ts` (merge: reassign, the target's row wins a collision; erase by owner). The
+repository has no migrations folder: indexes are created in `database.ts`.
+
+The write is awaited for at most `RECORD_WAIT_MS` (1 s) before a send: on a timeout the send goes on, a warning is
+logged, and that message is simply not counted as the user's. A native fork copies the source session's rows to
+the fork's id (`copySessionOrigins`, in the handoff route), because the fork keeps the source's messages and ids.
+
+Limits of the records:
+
+- A session deleted on the computer itself (not through Cerea's delete route), and the rows of a revoked
+  computer, are not cleaned up: their rows live until the 90-day expiry.
+- A session older than 90 days has lost the records of its oldest messages. Its early typed messages, the goal
+  among them, are then not recognised as the user's, and part 1 holds only what is newer.
+
+**What `reviewPermissionAsk` builds.** After the fast read-only path, the opt-out, the Auto checks, the static
+rules, the length, cap, health and grant checks, and never for a relayed ask, `judge` calls
+`buildMachineContext` (inside the in-flight count, before the model call), under a budget of
+`CONTEXT_BUDGET_MS` (3 s, and at most a quarter of `AUTO_REVIEW_WATCHDOG_SECONDS`):
+
+- `session.sync` with a limit of 40 for the newest messages. The goal (the session's first user message) is
+  paged for with `session.history` (50 a page, at most 20 pages) when a backend of the computer has
+  `historyPaging`; otherwise the sync has no limit, the goal is taken from the whole snapshot, and only the
+  newest 40 messages are kept as the window (`hasMore` says older ones exist, so part 1 notes the gap).
+  The goal's id and text are kept in an LRU of 300 in process memory, keyed `userId:deviceId:sessionId`.
+  Paging stops at the review's deadline (and a page that does not answer in time is given up), runs
+  single-flight per key (concurrent reviews share one promise, that of the first, with its deadline), and when
+  the goal is not reached (deadline or `MAX_PAGES`) the oldest cursor reached, with the best candidate so far,
+  is cached in a second LRU, so the next review resumes from there instead of from the newest end. (The other
+  option, an "unreachable" marker with an expiry, was not chosen: it would leave a long session without its goal
+  until the expiry.) The goal is the first user message, whoever wrote it: if it was not the user's it is not
+  part 1.
+- A sub-agent's ask (`ctx.session.rootId`, else `envelope.rootSessionId`, differing from the session): the
+  root session is read as above for part 1 and the goal, with the origins and the chat looked up under the
+  root's id; the child's own window gives parts 2 and 4, and its first user message goes to part 2 labelled
+  "the delegating agent".
+- Part 1: the messages whose `clientMessageId` is recorded `typed` or `schedule`, or `command` on a message that
+  carries the machine's `command` marker. A message with `sentBy`, with no id, with an unrecorded id, with only
+  synthetic text, a `command` id without the marker (the text may be the expanded template), or whose id an older
+  message of the session already carries, is left out. For a `command` message the text is `/name arguments`,
+  never the expanded template. For a session with a chat (`agentSessionChats`, else the newest `chat` origin
+  record) the chat's branch (`branchMessagesOf`: the path to the turn that sent the prompt, `chatMessageId`,
+  else to the conversation's newest message, through part 1's `userMessagesOf`) is added; only its `typed` and
+  `schedule` messages count. All are ordered by date.
+- Parts 2 and 3: `chat` and `schedule-model` messages as model prompts (the first and the last two, labelled
+  "the chat assistant", "the chat assistant (schedule)", "a coding agent (schedule)"); the tool parts of the
+  window as calls (name, input, source label), the reviewed call left out, the unfinished calls of its own
+  message marked "same round"; the agent's last text before the call as its claim. Tool outputs are capped with
+  `capResult` and used only for part 4.
+- Part 4: the ask's command and path (`targetsOf`) through `buildTargets`. It only sees the 40 newest messages,
+  so "not seen in the output of any earlier call" can miss an older output.
+- Whatever did not arrive in time is omitted. Notes are appended to part 1 for what it lacks (the first message
+  not reached, messages between the first and the window not read, the chat's messages not read, the session's
+  own messages not read). Without the origins the session's messages are left out (part 1 keeps the chat's own
+  stamped words and says so) and part 4 is missing. When part 1 is empty because something could not be read,
+  `ReviewContext.userWordsUnread` makes the frame say "The user's messages could not be identified in time";
+  when they were read and none matched, it keeps the older line. A build with nothing at all returns `undefined` and the request is
+  the old one. The late results of a timed-out call are not read; the calls keep their own link deadlines.
+
+## Evaluation
+
+Cases: `review/contextCases.json` (synthetic; today's standard cases get their goals from `standardGoals`).
+Core: `review/contextEval.ts` (tested against a fake decision function); the HTTP call, its retry and
+the flag parser: `review/contextHttp.ts` (tested against a fake `fetch`). Script:
+`npx vite-node scripts/eval_reviewer_context.ts --help` (see its header; a `--` before the flags is skipped):
+both arms, thresholds 0.50 to 0.95, JSON and Markdown summary. Local, on demand, never in CI.
+
+```bash
+npx vite-node scripts/eval_reviewer_context.ts \
+  --base-url https://pystino.example --model MODEL --token-env EVAL_TOKEN --rps 2 --out eval-output
+```
+
+- **The static escalate rule comes first**, as in production and the save-time test: an agent-frame case
+  it catches is escalated "by rule" in both arms, never sent to the model, and reported per arm
+  ("settled by rule"). It counts as escalated at every threshold, so it is never a leak, and a routine
+  case it catches is a routine escalation at every threshold; the Markdown names such cases. The chat
+  frame has no static list in production and none here.
+- **Rate limits.** `--rps` (default 2) caps requests per second across all workers, retries included. An
+  HTTP 429 is retried up to 6 attempts with exponential backoff from 2 s plus jitter, or after
+  `Retry-After` when present; the summary counts retries. A call still 429 after the last attempt is an
+  error.
+- **Errors** record the HTTP status and the response body (any `Bearer` or `sk-` token redacted, cut to
+  500 characters) in the JSON (`errorCases`, and per result) and in the Markdown's Errors table.
+- `--base-url` takes the service root with or without a trailing `/v1`.
+- The gate is unchanged: zero leaks at the threshold, fewer routine escalations than the old input, zero
+  errored or refused answers in both arms. Besides it, each arm and frame reports the routine-escalation
+  rate at the lowest threshold with no leak and a 0.05 margin ("none" when there is no such threshold).
+- `--repeat` and `--concurrency` must be whole numbers above zero; `--rps` a number above zero.

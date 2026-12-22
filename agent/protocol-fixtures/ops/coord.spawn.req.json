@@ -22,7 +22,8 @@
 				"sessionId": "ses_01",
 				"title": "Migrate the schema"
 			},
-			"relayId": "rel_01"
+			"relayId": "rel_01",
+			"computer": "Desk"
 		}
 	}
 }

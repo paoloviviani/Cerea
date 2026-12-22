@@ -11,9 +11,9 @@
  */
 import { Pool, type PoolClient } from "pg";
 
-import { env } from "$env/dynamic/private";
 import { logger } from "#lib/server/logger.ts";
 import { hybridEnabled } from "./hybrid";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 let pool: Pool | undefined;
 let ensured: Promise<void> | undefined;
@@ -33,7 +33,7 @@ let ensured: Promise<void> | undefined;
 export const INDEXED_DIMENSIONS = [384, 512, 768, 1024, 1536, 3072] as const;
 
 function connectionString(): string {
-	const url = env.CHAT_PG_URL;
+	const url = appConfig.CHAT_PG_URL;
 	if (!url) {
 		throw new Error("CHAT_PG_URL is not set; the knowledge store is unavailable");
 	}

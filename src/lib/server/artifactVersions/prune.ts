@@ -1,3 +1,4 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -272,7 +273,7 @@ export async function deleteOlderVersions(
 	input: { conversationId: ObjectId; identifier: string; leafMessageId?: string }
 ): Promise<PruneResult & { pruned: string[] }> {
 	const filter = owner.userId
-		? { _id: input.conversationId, userId: owner.userId }
+		? { _id: input.conversationId, userId: await ownerFilterValue(owner.userId) }
 		: { _id: input.conversationId, sessionId: owner.sessionId, userId: { $exists: false } };
 	const own = await collections.conversations.findOne(filter, { projection: { _id: 1 } });
 	if (!own) throw new PruneError(404, "No such artifact.");

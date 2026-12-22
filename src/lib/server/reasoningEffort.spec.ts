@@ -94,6 +94,28 @@ describe("guardReasoningEffort on the wire", () => {
 		expect(sent[0].reasoning_effort).toBe("high");
 	});
 
+	it("learns Mistral 5 Nano's levels from its 'should be one of' refusal", async () => {
+		const refusal = () =>
+			new Response(
+				JSON.stringify({
+					error: {
+						message: "reasoning_effort should be one of ['low', 'high', 'max'].",
+						type: "BadRequestError",
+						param: null,
+						code: 400,
+					},
+				}),
+				{ status: 400, headers: { "content-type": "application/json" } }
+			);
+		await expect(
+			call(client(refusal), { reasoning_effort: "medium" }, "mistral/nano")
+		).rejects.toThrow(/reasoning_effort/);
+		expect(learnedEfforts("mistral/nano")).toEqual(["low", "high", "max"]);
+		const ok = client();
+		await call(ok, { reasoning_effort: "medium" }, "mistral/nano");
+		expect(sent[0].reasoning_effort).toBe("high");
+	});
+
 	it("covers a sub-agent or side call that carries no level of its own", async () => {
 		// A delegate or browse sub-agent on another model sends `{ model }` and nothing else;
 		// the gateway would then apply its default, which this model refuses.

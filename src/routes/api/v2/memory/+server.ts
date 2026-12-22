@@ -13,7 +13,6 @@
  */
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
 import {
@@ -24,6 +23,7 @@ import {
 	MEMORY_TEXT_MAX_CHARS,
 } from "#lib/server/memory/service.ts";
 import { z } from "zod";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 const create = z.object({
 	text: z.string().trim().min(1).max(MEMORY_TEXT_MAX_CHARS),
@@ -56,7 +56,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 	const user = requireUser(locals);
 	const [memories, settings] = await Promise.all([
 		listMemories(user._id),
-		collections.settings.findOne(authCondition(locals)),
+		findSettings(authCondition(locals)),
 	]);
 	return json({
 		data: {

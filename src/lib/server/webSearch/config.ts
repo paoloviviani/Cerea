@@ -8,15 +8,15 @@
 import { createHash } from "node:crypto";
 
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import {
 	findSearchBackends,
 	type SearchBackend,
 } from "#lib/server/textGeneration/builtinTools/gatewaySearchTool.ts";
 import { resolveWebSearch, type WebSearchResolution } from "./resolution";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export function envWebSearchModel(): string | null {
-	return config.WEB_SEARCH_MODEL?.trim() || null;
+	return appConfig.WEB_SEARCH_MODEL?.trim() || null;
 }
 
 export async function storedWebSearchModel(): Promise<string | null> {

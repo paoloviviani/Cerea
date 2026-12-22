@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The deployment switch for code mode (ADR 0141, `CHAT_CODE_MODE`): whether code the model runs in
@@ -11,5 +11,5 @@ import { config } from "#lib/server/config.ts";
  * `tools`.
  */
 export function codeModeSwitchOn(): boolean {
-	return config.CHAT_CODE_MODE !== "false";
+	return appConfig.CHAT_CODE_MODE;
 }

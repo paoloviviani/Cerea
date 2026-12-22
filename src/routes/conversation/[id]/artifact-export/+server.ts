@@ -1,4 +1,4 @@
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { DocumentExportError, makeDocumentFile } from "#lib/server/artifactEdits/exportDocument.ts";
@@ -31,7 +31,7 @@ async function documentOf(
 	if (!ObjectId.isValid(req.params.id)) error(404, "Conversation not found");
 	const conversationId = new ObjectId(req.params.id);
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(req.locals) },
+		{ _id: conversationId, ...ownerCondition(req.locals) },
 		{
 			projection: {
 				messages: { id: 1, from: 1, content: 1, oneVersionPerTurn: 1 },

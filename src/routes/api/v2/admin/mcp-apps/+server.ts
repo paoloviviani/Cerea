@@ -10,6 +10,7 @@ import { logger } from "#lib/server/logger.ts";
 import { requireAdmin } from "#lib/server/admin.ts";
 import { appsMode } from "#lib/server/mcp/appsMode.ts";
 import { APPS_MODES } from "#lib/server/mcp/appsMode.parse.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const body = z.object({ mode: z.enum(APPS_MODES) });
 
@@ -18,13 +19,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 	return json({
 		mode: appsMode(),
 		available: APPS_MODES,
-		configurable: config.ENABLE_CONFIG_MANAGER === "true",
+		configurable: appConfig.ENABLE_CONFIG_MANAGER,
 	});
 };
 
 export const PATCH: RequestHandler = async ({ locals, request }) => {
 	const admin = await requireAdmin(locals);
-	if (config.ENABLE_CONFIG_MANAGER !== "true") {
+	if (!appConfig.ENABLE_CONFIG_MANAGER) {
 		error(
 			409,
 			"This deployment stores configuration in the environment only " +

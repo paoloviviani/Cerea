@@ -1,27 +1,30 @@
 /**
- * The desktop app pairs its own galopin without a second approval (ADR 0138; desktop-app.md,
- * "Pairing at first sign-in").
+ * The desktop app's one-time expectation of its own galopin (ADR 0138; desktop-app.md, "Pairing at
+ * first sign-in"). It no longer decides anything.
  *
- * A machine that connects with a valid bearer only reaches `pending`; a person confirms it in
- * the browser, because a device-code phish would otherwise hand an attacker's computer to the
- * victim's account. The desktop app's own galopin does not need that second look: the app is
- * signed in in its own window, and asks Cerea, over that session, to expect one named machine.
+ * A connectors machine (`hello.machine.mode === "connectors"`) now arrives `paired` at its first
+ * hello with no Confirm, whoever enrolled it (the CLI or the app): it can only offer local MCP
+ * servers, and the server holds it to that (`MachineLink.call`, `deviceMode.ts`). A coding-agent
+ * machine still waits for the user's Confirm, because a device-code phish would otherwise hand an
+ * attacker's computer to the victim's account with a coding agent on it.
  *
- * The expectation is a one-time record for (this user, this machine id). It is bound to the
- * signed-in session (the user comes from the session, never from the request body), lives ten
- * minutes, and is consumed by the first connection of that machine under that same user, which
- * then arrives already `paired`. A machine id the app did not name (an attacker's galopin
- * enrolled with the victim's account) never matches, so it stays `pending` for the usual
- * confirmation. Connectors machines only: coding agents stay a separate, explicit Confirm.
+ * What is left here is the record the app's `POST /api/v2/local-connectors/own-machine` mints for
+ * (this user, this machine id), valid ten minutes. The first hello of a connectors machine under
+ * that user consumes it (`onHello`), so a stale record does not linger; whether it existed changes
+ * nothing. The endpoint also still pairs a row that is waiting from before connectors machines
+ * paired themselves.
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export const APP_PAIRING_TTL_MS = 10 * 60_000;
 
 export interface CodeAppPairing {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	machineId: string;
 	createdAt: Date;
 	expiresAt: Date;
@@ -38,10 +41,12 @@ export async function mintAppPairing(
 	now: Date = new Date()
 ): Promise<Date> {
 	const expiresAt = new Date(now.getTime() + APP_PAIRING_TTL_MS);
-	await collections.codeAppPairings.updateOne(
-		{ userId, machineId },
-		{ $set: { createdAt: now, expiresAt } },
-		{ upsert: true }
+	await writeOwnedRow(collections.codeAppPairings, userId, { machineId }, (filter, set) =>
+		collections.codeAppPairings.updateOne(
+			filter,
+			{ $set: { createdAt: now, expiresAt, ...set } },
+			{ upsert: true }
+		)
 	);
 	return expiresAt;
 }
@@ -53,7 +58,7 @@ export async function consumeAppPairing(
 	now: Date = new Date()
 ): Promise<boolean> {
 	const taken = await collections.codeAppPairings.findOneAndDelete(
-		{ userId, machineId, expiresAt: { $gt: now } },
+		{ userId: await ownerFilterValue(userId), machineId, expiresAt: { $gt: now } },
 		{ includeResultMetadata: false }
 	);
 	return !!taken;

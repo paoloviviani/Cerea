@@ -29,11 +29,7 @@ import { acceptMachineConnection } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { FakeMachine, type FakeMachineOptions } from "../../../../../../tests/fake-machine";
-import {
-	DELETE as forwarderDELETE,
-	GET as forwarderGET,
-	POST as forwarderPOST,
-} from "../[...path]/+server";
+import { DELETE as forwarderDELETE, GET as forwarderGET, POST as forwarderPOST } from "./forwarder";
 import { PATCH as devicesPATCH } from "../devices/+server";
 
 let httpServer: Server;
@@ -601,9 +597,13 @@ describe("what the panel can reach, and no more", () => {
 	});
 
 	it("nothing in the forwarder sends session.setAutoAccept or session.setRules any more", async () => {
-		const source = await import("node:fs").then((fs) =>
-			fs.readFileSync(new URL("../[...path]/+server.ts", import.meta.url), "utf8")
+		// The forwarder is a route per resource now: read every one of them, and the shared helpers.
+		const sources = import.meta.glob(
+			["../v1/**/+server.ts", "../../../../../lib/server/code/panel/*.ts"],
+			{ query: "?raw", import: "default", eager: true }
 		);
+		expect(Object.keys(sources).length).toBeGreaterThan(50);
+		const source = Object.values(sources).join("\n");
 		expect(source).not.toMatch(/setAutoAccept|setRules|auto_accept|responders/i);
 	});
 });

@@ -71,4 +71,41 @@ describe("Projects list selection", () => {
 		await vi.waitFor(() => expect(text()).not.toContain("Alpha"));
 		expect(text()).toContain("Beta");
 	});
+
+	it("draws each project card as one box, with its border around the whole body", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ data: [project("p1", "Alpha", true)] }))
+		);
+		await renderWithApp(ProjectsManager, {} as never);
+		await vi.waitFor(() => expect(text()).toContain("Alpha"));
+		const card = document.body.querySelector('a[href$="/projects/p1"]') as HTMLElement;
+		// An inline link splits its border into fragments around the block body (the broken layout).
+		expect(getComputedStyle(card).display).toBe("block");
+		expect(card.getClientRects()).toHaveLength(1);
+	});
+
+	it("outlines a ticked card in the accent colour", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({ data: [project("p1", "Alpha", true), project("p2", "Beta", true)] })
+			)
+		);
+		await renderWithApp(ProjectsManager, {} as never);
+		await vi.waitFor(() => expect(text()).toContain("Alpha"));
+		byTestId("projects-select").click();
+		await vi.waitFor(() =>
+			expect(document.body.querySelectorAll('[data-testid="projects-row-check"]')).toHaveLength(2)
+		);
+		const cardOf = (id: string) =>
+			document.body.querySelector(`a[href$="/projects/${id}"]`) as HTMLElement;
+		const before = getComputedStyle(cardOf("p1")).borderTopColor;
+		(
+			document.body.querySelectorAll('[data-testid="projects-row-check"]')[0] as HTMLInputElement
+		).click();
+		await vi.waitFor(() => expect(text()).toContain("1 selected"));
+		expect(getComputedStyle(cardOf("p1")).borderTopColor).not.toBe(before);
+		expect(getComputedStyle(cardOf("p2")).borderTopColor).toBe(before);
+	});
 });

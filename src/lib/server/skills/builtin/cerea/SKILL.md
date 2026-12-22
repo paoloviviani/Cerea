@@ -128,7 +128,7 @@ who is not an administrator will not see them. Administrators decide:
 - **Models, prices, quotas, redaction, users and groups:** in the Pystino
   console, not in the chat.
 - **Admin in the chat:** Knowledge (embedding and document-reading models), Web
-  (search and fetch backends), Connectors offered to everybody, Skills
+  (web search, and the status of the browser used for fetching), Connectors offered to everybody, Skills
   (deployment-wide, with the bundled ones switchable by name), Assistant
   (instructions for every chat, sub-agents, voice, images), Agents
   (auto-approval of coding-agent requests, and its review log) and Storage (how

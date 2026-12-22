@@ -90,6 +90,12 @@ type agentTools struct {
 	// mu). The id is all a call names; the name is for the person reading.
 	connectorNames map[string]map[string]string
 
+	// runTokens is, per session, the held token of its run tool endpoint
+	// (under mu; agenttools_runtools.go). Never logged, never persisted.
+	runTokens map[string]runToken
+	// runTokenLocks is, per session, the lock one renewal is done under.
+	runTokenLocks map[string]*sync.Mutex
+
 	// gatewayCache holds recent transcribe and extract_document results, keyed by
 	// session, tool, file revision and arguments, so the next part of a long text
 	// is read without a second, billed call (under mu; agenttools_gateway.go).

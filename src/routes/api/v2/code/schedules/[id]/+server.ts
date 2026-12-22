@@ -27,7 +27,10 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	assertKindVisible(await answering(() => getSchedule(access.userId, params.id ?? "")), access);
 	// Switching a chat schedule on may need a new key, made with this session's token.
 	const schedule = await answering(() =>
-		updateSchedule(access.userId, params.id ?? "", body, { token: locals.token })
+		updateSchedule(access.userId, params.id ?? "", body, {
+			token: locals.token,
+			promptWrittenBy: "person",
+		})
 	);
 	return superjsonResponse({ schedule: await scheduleView(schedule) });
 };

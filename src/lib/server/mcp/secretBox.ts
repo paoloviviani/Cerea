@@ -21,6 +21,7 @@
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const VERSION = "v1";
 const ALGORITHM = "aes-256-gcm";
@@ -37,7 +38,7 @@ const IV_BYTES = 12;
  * key the encrypted store can change protects nothing.
  */
 function passphrase(): string {
-	return process.env.CHAT_SECRET_KEY ?? "";
+	return appConfig.CHAT_SECRET_KEY ?? "";
 }
 
 function key(): Buffer {

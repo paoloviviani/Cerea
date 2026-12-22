@@ -1,11 +1,11 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { authenticateRequest } from "#lib/server/auth.ts";
-import { config } from "#lib/server/config.ts";
 import { resolveLocale } from "#lib/i18n/resolve.ts";
 import { runWithLocale } from "#lib/server/requestLocale.ts";
 import { publicHeaders } from "./pages";
 import { shareRateLimited } from "./rateLimit";
 import { clientIp, onShareHost } from "./serve";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The routes that answer the public (ADR 0120). They run before the login wall,
@@ -44,7 +44,7 @@ export async function handlePublicShare(event: RequestEvent, resolve: Resolve): 
 		}
 		// A signed-in link uses the visitor's session on the app's own origin: read, never
 		// created or refreshed. The share host reads no cookies at all.
-		if (!onShareHost(event) && event.cookies.get(config.COOKIE_NAME)) {
+		if (!onShareHost(event) && event.cookies.get(appConfig.COOKIE_NAME)) {
 			const auth = await authenticateRequest(event.cookies, event.url).catch(() => undefined);
 			if (auth?.user) event.locals.user = auth.user;
 		}

@@ -1,3 +1,5 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { clampSchedulePermission } from "#lib/server/approval/decide.ts";
 import { z } from "zod";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -170,7 +172,7 @@ export async function createScheduleFromApproval(input: {
 	// The same gates as the schedules API: the switch, and a sign-in within the 7-day window.
 	if (!schedulesEnabled()) return { error: "Scheduled actions are switched off here." };
 	const session = await collections.sessions
-		.find({ userId: input.userId })
+		.find({ userId: await ownerFilterValue(input.userId) })
 		.sort({ updatedAt: -1 })
 		.next();
 	if (!authTimeFresh(session?.authTime)) {
@@ -183,7 +185,7 @@ export async function createScheduleFromApproval(input: {
 	if (!proposal.ok) return { error: proposal.error };
 	const { value } = proposal;
 	const conversation = await collections.conversations.findOne(
-		{ _id: input.conversationId, userId: input.userId },
+		{ _id: input.conversationId, userId: await ownerFilterValue(input.userId) },
 		{ projection: { title: 1, toolApprovalOverride: 1 } }
 	);
 	if (!conversation) return { error: "The conversation this was proposed in is gone." };
@@ -191,14 +193,12 @@ export async function createScheduleFromApproval(input: {
 	// Never looser than the person's setting, nor than this conversation's own policy.
 	const userPolicy = await userApprovalPolicy(input.userId);
 	const conversationPolicy = conversation.toolApprovalOverride ?? userPolicy;
-	const permissionMode =
-		value.permissionMode === "allow" &&
-		userPolicy === "always-allow" &&
-		conversationPolicy === "always-allow"
-			? "allow"
-			: "ask";
+	const permissionMode = clampSchedulePermission(
+		clampSchedulePermission(value.permissionMode ?? "ask", userPolicy),
+		conversationPolicy
+	);
 	const active = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		enabled: true,
 		"createdBy.kind": "chat",
 		"createdBy.conversationId": input.conversationId.toString(),
@@ -209,7 +209,7 @@ export async function createScheduleFromApproval(input: {
 		};
 	}
 	const lately = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		"createdBy.kind": "chat",
 		createdAt: { $gte: new Date(Date.now() - 3600_000) },
 	});
@@ -239,6 +239,8 @@ export async function createScheduleFromApproval(input: {
 					title: conversation.title,
 				},
 				token: input.token,
+				// The assistant wrote the text; the person only confirmed it.
+				promptWrittenBy: "chat",
 			}
 		);
 		const next = schedule.nextRunAt ? runStamp(schedule.nextRunAt, schedule.timezone) : null;

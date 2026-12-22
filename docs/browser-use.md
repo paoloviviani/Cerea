@@ -26,8 +26,29 @@ address. Browser use _acts_.
 - **You are asked before anything that commits.** An approval card appears with a plain sentence
   ("Click 'Pay €120' on shop.example.com"), the site, why you are asked and a picture of the page.
   **Allow this action** lets that one action run. **Deny** tells the assistant it was refused; it
-  must choose another path or stop. A script the assistant writes for the page asks too, and offers
+  must choose another path or stop. Some cards also offer **Allow again in this task** (below). A script the assistant writes for the page asks too, and offers
   **Allow scripts in this chat** (on any site, so one card per chat at most; it lapses after an hour without use). A site on the deny list still refuses scripts.
+- **Allow again in this task** lets the same kind of action run again without a card until the task
+  ends. A task is one reply of the assistant (the helpers it starts included) or one background task,
+  on one computer. If a reply pauses for another approval or a question and then continues, you are
+  asked again. It is offered for:
+  - a button or link that submits a form, has a commit word in its name, downloads or leads to
+    another site: the same button (name, form and destination) on the same kind of page of the same
+    site, even for another item. `/entries/12/edit` and `/entries/13/edit` are the same kind of page;
+    `/admin/users/new` is not, and neither is a page whose address says something else after the `?`
+    (`?action=delete` rather than `?action=edit`). It asks again when the form itself has changed
+    what it would do (another choice in an **Action** list, another button value) or has other fields;
+  - opening another site: that site's address (scheme, name and port), from the site you were on;
+  - accepting a page's question: the same question on the same site.
+
+  It isn't offered when the button, question or page looks like it is about money (a name, title, form
+  or question such as "Pay", "Buy", "Order", "Book", "Subscribe", "Upgrade", "Payment" or an amount
+  like "€20", a checkout, payment, billing or booking page, or a payment service's address). It also
+  isn't offered for uploads, drags, key presses, typing followed by Enter,
+  a button with no name, a button inside a frame within the page, your own tabs, or an element the
+  browser could not read. A site on the deny list still refuses, and nothing is remembered after the
+  task.
+
 - **Approvals reach you wherever you are.** An ask also appears in the **Needs you** bar (the same one
   agent asks use, on every page, on a phone too) and sends the usual push notification ("Permission"
   events), so you can answer from your phone with the chat closed.
@@ -48,11 +69,19 @@ address. Browser use _acts_.
 
 Each call is sorted into one of three classes before it runs:
 
-| Class      | Examples                                                                                                                                                                                                                                                                   | What happens |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| **Read**   | Scrolling, waiting, taking a screenshot, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                         | Runs         |
-| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                    | Runs         |
-| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, confirm, publish or sign (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
+| Class      | Examples                                                                                                                                                                                                                                                                                                                                                                                              | What happens |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| **Read**   | Scrolling, waiting, taking a screenshot, opening a page on the same site, following a link on the site, submitting a search form that only fetches                                                                                                                                                                                                                                                    | Runs         |
+| **Input**  | Typing into a field, choosing an option                                                                                                                                                                                                                                                                                                                                                               | Runs         |
+| **Commit** | Submitting a form, a button that means pay, buy, order, send, delete, remove, save, confirm, approve, accept, post, share, reply, upload, publish or sign, cancelling something you have such as a subscription, order or booking (in English, Italian, Spanish, French and German: "Paga", "Invia", "Elimina", "Conferma", "Acquista"), starting a download, uploading a file, going to another site | **Asks you** |
+
+**Post**, **Share**, **Reply** and **Accept** (and their Italian forms) ask by name wherever they are,
+in a form or not. **Cancel** and **Apply** (and their Italian forms) ask only when they could submit a
+form, whatever the form does with it: **Apply filters** asks too, because the same kind of button can
+act (WordPress's bulk **Apply** moves posts to the trash). Outside a form they run. Pressing Enter in a
+field also asks when the button it would press has one of these words or a commit word, except in a
+search box (`type="search"` or a search region) and in a form that says it only fetches
+(`method="get"`).
 
 Every click target's name is checked, whatever its kind (a plain `div` named "Delete" is still
 Delete). A button that is only a symbol (an expand chevron, an arrow, a menu `⋯`) does not ask: it
@@ -102,7 +131,7 @@ or on Linux, including a computer with no screen: `galopin browser enable --head
 1. Open Resources, Connectors. The **Use the browser on your computer** card shows the commands for this
    deployment (it appears when browser use is on and local connectors are allowed). Copy them in order:
    install galopin, enroll it with `--connectors-only`, set up and enable the browser, run galopin.
-2. Approve the computer under **On your computers** (sign in to Cerea once in the browser first).
+2. Sign in to Cerea once in the browser first. The computer appears under **On your computers** by itself; there is nothing to approve.
 
 ```sh
 curl -fsSL 'https://cerea.example.org/galopin/install.sh' | sh
@@ -141,6 +170,8 @@ Site entries are a host (`shop.example.com`), a wildcard (`*.example.com`) or a 
 it would cover unrelated sites. Sites are told apart by the public suffix list, so two users' pages on a
 shared host such as `github.io` are different sites; an IP address matches only itself. The deny list wins
 over the allow list. An allow-listed site covers commits on it, not a commit that leaves for another site.
+A download link, or a link with a commit word, that leads to another site, and a button that may
+submit a form on its way to another site, need both sites on the allow list to run without asking.
 
 `CHAT_BROWSER_MODEL`, `CHAT_BROWSER_MAX_STEPS`, `CHAT_BROWSER_MAX_TOKENS` and `CHAT_BROWSER_MAX_SECONDS`
 belonged to the retired browsing agent and are ignored: the chat's own model drives the browser, inside

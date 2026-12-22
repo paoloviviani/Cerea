@@ -1,0 +1,9 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1"
+  }
+}
+[2] browser leases released null
+[3] returned "completed"

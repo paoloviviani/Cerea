@@ -87,20 +87,20 @@ test.describe("loading a local connector from the chat", () => {
 				.not.toBeNull();
 			const device = await db.collection("codeDevices").findOne({ name: machine?.name });
 			const deviceId = String(device?._id);
-			const confirm = await page.request.patch(
-				`${E2E_APP_URL}/api/v2/code/devices?id=${deviceId}`,
-				{
-					headers: { origin: E2E_APP_URL, "content-type": "application/json" },
-					data: { action: "confirm" },
-				}
-			);
-			expect(confirm.ok(), await confirm.text()).toBe(true);
-			// The built-in connector is on by default; a server of mcp.json is off until switched on.
-			if (!files) {
-				await db
-					.collection("connectorSwitches")
-					.insertOne({ userId, on: [`local:${deviceId}:demo`], off: [] } as never);
-			}
+			// A connectors-only computer pairs itself at its first hello: there is nothing to confirm.
+			await expect
+				.poll(
+					async () => (await db.collection("codeDevices").findOne({ name: machine?.name }))?.status,
+					{
+						timeout: 30_000,
+					}
+				)
+				.toBe("paired");
+			// A server of mcp.json is off until switched on, and so is the built-in connector on a
+			// computer that paired itself.
+			await db
+				.collection("connectorSwitches")
+				.insertOne({ userId, on: [`local:${deviceId}:${name}`], off: [] } as never);
 			const res = await page.request.post(`${E2E_APP_URL}/conversation`, {
 				headers: { origin: E2E_APP_URL, "content-type": "application/json" },
 				data: { model: "test-org/test-model" },
@@ -166,11 +166,15 @@ test.describe("loading a local connector from the chat", () => {
 			.not.toBeNull();
 		const device = await db.collection("codeDevices").findOne({ name: machine?.name });
 		const deviceId = String(device?._id);
-		const confirm = await page.request.patch(`${E2E_APP_URL}/api/v2/code/devices?id=${deviceId}`, {
-			headers: { origin: E2E_APP_URL, "content-type": "application/json" },
-			data: { action: "confirm" },
-		});
-		expect(confirm.ok(), await confirm.text()).toBe(true);
+		// A connectors-only computer pairs itself at its first hello: there is nothing to confirm.
+		await expect
+			.poll(
+				async () => (await db.collection("codeDevices").findOne({ name: machine?.name }))?.status,
+				{
+					timeout: 30_000,
+				}
+			)
+			.toBe("paired");
 		await db
 			.collection("connectorSwitches")
 			.insertOne({ userId, on: [`local:${deviceId}:demo`], off: [] } as never);

@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The deployment switch for sub-agents (`CHAT_DELEGATION`): the `delegate` tool
@@ -12,7 +12,7 @@ import { config } from "#lib/server/config.ts";
  * wanted on this deployment.
  */
 export function delegationEnabled(): boolean {
-	return config.CHAT_DELEGATION !== "false";
+	return appConfig.CHAT_DELEGATION;
 }
 
 /** A model a person may pick for a sub-agent, as `delegate` validates against. */

@@ -236,6 +236,7 @@ const SAME_AS_ENGLISH = new Set(
 		"Mistral Vibe",
 		"OK",
 		"Email",
+		"Password",
 		"Web",
 		"Console",
 		"Auto",
@@ -335,6 +336,7 @@ const SAME_AS_ENGLISH = new Set(
 		"File, {type}",
 		"Link",
 		"Gateway",
+		"Desktop app",
 	].map((value) => value.toLowerCase())
 );
 

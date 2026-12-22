@@ -5,6 +5,7 @@
 	import type { ArtifactEdit } from "#lib/types/Message.ts";
 	import type { ImageProblem, MarkdownEditor } from "#lib/utils/markdownEditor.ts";
 	import { fileUrl, parseFileRef } from "#lib/utils/documentFiles.ts";
+	import { AgentEditRefused, agentEditMessage } from "#lib/utils/agentEdit.ts";
 	import LucideLoaderCircle from "~icons/lucide/loader-circle";
 
 	/**
@@ -13,21 +14,31 @@
 	 * makes a `user` version and later saves of the session change that version. While the
 	 * assistant's turn holds the document the editor saves, goes read-only and says so; when the
 	 * turn ends the parent opens a new session on the result (`onreopen`).
+	 *
+	 * For a file an agent showed (`agentSave`, ADR 0150 item 4) the same editor saves through the
+	 * agent view instead: no conversation, no heartbeat or lock (the guard is the file's revision on
+	 * the computer, checked by the write), no pictures uploaded to a chat, and nothing is saved
+	 * behind the user's back: leaving the document without Done discards the changes.
 	 */
 	interface Props {
-		conversationId: string;
+		conversationId?: string;
 		identifier: string;
 		/** The answer the edited version belongs to (where the edit is recorded). */
-		messageId: string;
+		messageId?: string;
 		/** The version number the session opens on. */
-		baseVersion: number;
+		baseVersion?: number;
 		content: string;
 		/** The assistant's turn is running: a lock is released only once it has ended. */
 		loading?: boolean;
 		onclose: () => void;
-		onsaved: (messageId: string, edit: ArtifactEdit) => void;
+		onsaved?: (messageId: string, edit: ArtifactEdit) => void;
 		/** The assistant is done with the document: open the editor again on the result. */
-		onreopen: () => void;
+		onreopen?: () => void;
+		/**
+		 * A file an agent showed: write the whole document back to the computer (throws
+		 * `AgentEditRefused` when it did not land). `session` is the same for every save of this editor.
+		 */
+		agentSave?: (markdown: string, session: string) => Promise<void>;
 		/**
 		 * The assistant's turn ran in another window: fetch the conversation so this window has its
 		 * answer before the document opens again.
@@ -36,15 +47,16 @@
 	}
 
 	let {
-		conversationId,
+		conversationId = "",
 		identifier,
-		messageId,
-		baseVersion,
+		messageId = "",
+		baseVersion = 0,
 		content,
 		loading = false,
 		onclose,
 		onsaved,
 		onreopen,
+		agentSave,
 		onrefresh,
 	}: Props = $props();
 
@@ -57,31 +69,39 @@
 	let released = $state(false);
 	let saving = $state(false);
 	let note = $state<"conflict" | "save-failed" | ImageProblem | null>(null);
+	/** A refused write to the computer, in words (agent files). */
+	let agentNote = $state<string | null>(null);
 	let reopening = $state(false);
 	let askDiscard = $state(false);
 	let baseline = "";
 	let destroyed = false;
 	// Every decision asks the document itself (the editor reports changes only after a short pause).
 	const message = $derived(
-		note === "conflict"
-			? m["chat.panel.edit.version_conflict"]()
-			: note === "too_large"
-				? m["chat.panel.edit.image_too_large"]({ size: 30 })
-				: note === "unsupported"
-					? m["chat.panel.edit.image_unsupported"]()
-					: note === "failed"
-						? m["chat.panel.edit.image_failed"]()
-						: note === "save-failed"
-							? m["chat.panel.edit.failed"]()
-							: status === "loading"
-								? m["chat.panel.edit.loading"]()
-								: status === "failed"
-									? m["chat.panel.edit.load_failed"]()
-									: saving
-										? m["chat.panel.edit.saving"]()
-										: ""
+		agentNote !== null
+			? agentNote
+			: note === "conflict"
+				? m["chat.panel.edit.version_conflict"]()
+				: note === "too_large"
+					? m["chat.panel.edit.image_too_large"]({ size: 30 })
+					: note === "unsupported"
+						? m["chat.panel.edit.image_unsupported"]()
+						: note === "failed"
+							? m["chat.panel.edit.image_failed"]()
+							: note === "save-failed"
+								? m["chat.panel.edit.failed"]()
+								: status === "loading"
+									? m["chat.panel.edit.loading"]()
+									: status === "failed"
+										? m["chat.panel.edit.load_failed"]()
+										: saving
+											? m["chat.panel.edit.saving"]()
+											: ""
 	);
 	const isDirty = () => !!editor && editor.getMarkdown() !== baseline;
+	/** Words typed and not saved: the panel asks before it switches away from them. */
+	export function hasUnsaved(): boolean {
+		return isDirty() && !locked;
+	}
 	let beatTimer: ReturnType<typeof setInterval> | undefined;
 
 	async function post(body: Record<string, unknown>, keepalive = false) {
@@ -159,11 +179,18 @@
 			try {
 				const { createMarkdownEditor } = await import("#lib/utils/markdownEditor.ts");
 				if (destroyed || !host) return;
-				const made = await createMarkdownEditor(host, content, labels(), {
-					uploadImage,
-					showImage,
-					onImageProblem: (problem) => (note = problem),
-				});
+				const made = await createMarkdownEditor(
+					host,
+					content,
+					labels(),
+					agentSave
+						? {}
+						: {
+								uploadImage,
+								showImage,
+								onImageProblem: (problem) => (note = problem),
+							}
+				);
 				if (destroyed) {
 					await made.destroy();
 					return;
@@ -171,8 +198,10 @@
 				editor = made;
 				baseline = made.getMarkdown();
 				status = "ready";
-				void post({ action: "beat" });
-				beatTimer = setInterval(() => void beat(), 1500);
+				if (!agentSave) {
+					void post({ action: "beat" });
+					beatTimer = setInterval(() => void beat(), 1500);
+				}
 			} catch {
 				status = "failed";
 			}
@@ -213,6 +242,21 @@
 		}
 	}
 
+	/** A file an agent showed: write it to the computer. True when it landed (or nothing changed). */
+	async function saveToComputer(): Promise<boolean> {
+		if (!editor || !agentSave) return true;
+		const markdown = editor.getMarkdown();
+		if (markdown === baseline) return true;
+		try {
+			await agentSave(markdown, key);
+		} catch (err) {
+			agentNote = agentEditMessage(err instanceof AgentEditRefused ? err.reason : "failed");
+			return false;
+		}
+		baseline = markdown;
+		return true;
+	}
+
 	/** Saves the document as this session's version. Returns the edit, or null when nothing changed or it failed. */
 	async function save(beforeAssistant = false): Promise<ArtifactEdit | null> {
 		if (!editor) return null;
@@ -236,7 +280,7 @@
 		const body = (await res.json()) as { unchanged: boolean; edit: ArtifactEdit };
 		if (body.unchanged) return null;
 		baseline = markdown;
-		onsaved(messageId, body.edit);
+		onsaved?.(messageId, body.edit);
 		return body.edit;
 	}
 
@@ -244,8 +288,11 @@
 		if (saving || locked) return;
 		saving = true;
 		note = null;
+		agentNote = null;
 		try {
-			if (isDirty()) {
+			if (agentSave) {
+				if (!(await saveToComputer())) return;
+			} else if (isDirty()) {
 				const edit = await save();
 				if (!edit && note) return;
 			}
@@ -259,7 +306,7 @@
 
 	async function finish() {
 		clearInterval(beatTimer);
-		await post({ action: "close" }).catch(() => undefined);
+		if (!agentSave) await post({ action: "close" }).catch(() => undefined);
 		onclose();
 	}
 
@@ -290,7 +337,7 @@
 			void post({ action: "close" }).catch(() => undefined);
 			void (async () => {
 				if (!sawTurn) await onrefresh?.().catch(() => undefined);
-				if (!destroyed) onreopen();
+				if (!destroyed) onreopen?.();
 			})();
 		}
 	});
@@ -299,14 +346,18 @@
 		destroyed = true;
 		clearInterval(beatTimer);
 		window.removeEventListener("beforeunload", onBeforeUnload);
-		// Leaving with unsaved words (another document, the pane closed) keeps them as the session's version.
-		if (editor && isDirty() && !locked && !released) {
-			void post(
-				{ action: "save", messageId, baseVersion, content: editor.getMarkdown() },
-				true
-			).catch(() => undefined);
-		} else {
-			void post({ action: "close" }, true).catch(() => undefined);
+		// A file on the user's computer is never written behind their back: leaving without Done
+		// discards (the page asks before it unloads with unsaved words).
+		if (!agentSave) {
+			if (editor && isDirty() && !locked && !released) {
+				// Leaving with unsaved words (another document, the pane closed) keeps them as the session's version.
+				void post(
+					{ action: "save", messageId, baseVersion, content: editor.getMarkdown() },
+					true
+				).catch(() => undefined);
+			} else {
+				void post({ action: "close" }, true).catch(() => undefined);
+			}
 		}
 		void editor?.destroy();
 	});

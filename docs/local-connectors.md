@@ -54,8 +54,12 @@ device), stores the refresh credential in `<config-dir>/galopin/credentials.json
 and writes nothing else: no opencode config, no gateway, no policy file. It
 records that this is a connectors computer, so a plain `galopin run` starts no
 backend. The computer then appears under
-**On your computers** (Resources → Connectors), where you approve it
-(a connectors computer is never listed in the Agents panel).
+**On your computers** (Resources → Connectors) as soon as `galopin run` connects, with nothing to
+approve (a connectors computer can offer connectors and nothing else, and is never listed in the
+Agents panel). A computer that was waiting for approval before this change is paired the next time it connects.
+A computer paired this way, from the command line, starts with its shared folders and its browser
+connector off in the chat: switch them on in the MCP panel when you want them. Nobody has looked at that
+computer yet, and these two would otherwise reach the model without a click.
 
 ### Node.js for the browser
 

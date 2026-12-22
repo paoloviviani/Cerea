@@ -54,7 +54,8 @@ import { SCHEDULE_TOOL_NAME, parseScheduleToolArgs } from "../builtinTools/sched
 import { AGENT_ACTING_TOOLS } from "../builtinTools/agentSessionTools";
 import type { QueuedApprovalCall } from "#lib/types/McpElicitation.ts";
 import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
-import { unattendedRefusalText } from "../builtinTools/unattendedRefusal";
+import { clampSchedulePermission, decide, type RunKind } from "#lib/server/approval/decide.ts";
+import { settleReview } from "#lib/server/approval/settle.ts";
 import {
 	enterPlaywright,
 	isPlaywrightConfig,
@@ -654,62 +655,76 @@ export async function* executeToolCalls({
 				alwaysConfirm: true,
 				args: {
 					...p.argsObj,
-					permissionMode:
-						proposed === "allow" && toolApproval?.policy === "always-allow" ? "allow" : "ask",
+					permissionMode: clampSchedulePermission(
+						proposed === "allow" ? "allow" : "ask",
+						toolApproval?.policy ?? "manual"
+					),
 				},
 			};
 		}
 		return null;
 	}
 
-	// Every gated call not yet approved queues up, in call order; only the
-	// first opens a prompt this round (ADR 0075: "several calls are approved
-	// one at a time" — the old one-park refusal for a second gated call is
-	// gone). Precomputed up front, like `parkingCalls` above, so which call is
-	// "first" cannot depend on a race between concurrent tasks.
-	let approvalQueue: Array<{ p: (typeof prepared)[number]; target: ApprovalTarget }> = toolApproval
-		? prepared.flatMap((p) => {
+	// Every call that needs the person's answer and is not settled otherwise queues up, in call order;
+	// only the first opens a prompt this round (ADR 0075: "several calls are approved one at a time" —
+	// the old one-park refusal for a second gated call is gone). Precomputed up front, like
+	// `parkingCalls` above, so which call is "first" cannot depend on a race between concurrent tasks.
+	// What a call comes to (run, card, review, refuse) is the one decision of `approval/decide.ts`
+	// (ADR 0154); this loop does what it says. Auto (ADR 0147): a call it sends to `review` goes to the
+	// reviewer, all at once, and the ones it is sure of run; the rest stay in the queue for the card, or
+	// (nobody to ask, a scheduled run) are refused and the model told so, in words it can act on: the
+	// call can't be used here, carry on without it. Cards that always confirm never reach the reviewer.
+	const approvalRunKind: RunKind = toolApproval?.unattended
+		? "scheduled"
+		: nested
+			? "nestedCode"
+			: "interactive";
+	const refusedUnattended = new Map<(typeof prepared)[number], string>();
+	const approvalQueue: Array<{ p: (typeof prepared)[number]; target: ApprovalTarget }> = [];
+	if (toolApproval) {
+		const gate = toolApproval;
+		const decided = await Promise.all(
+			prepared.map(async (p) => {
 				const target = approvalTargetFor(p);
-				if (!target) return [];
-				if (target.alwaysConfirm) return [{ p, target }];
-				const manual = toolApproval.policy === "manual";
-				const granted = toolApproval.approvedTools.has(target.qualifiedName);
-				// A connector's read-only tool runs without a card (ADR 0075); see `ranAsReadOnly`.
-				return manual && !granted && !ranAsReadOnly(p) ? [{ p, target }] : [];
-			})
-		: [];
-	// Auto (ADR 0147): the reviewer sees each call that would open a card, all at once, and lets the
-	// ones it is sure of run. The rest stay in the queue, in call order, for the card (or the
-	// refusal below). Cards that always confirm never go to it.
-	if (toolApproval?.reviewer && approvalQueue.some((c) => !c.target.alwaysConfirm)) {
-		const reviewer = toolApproval.reviewer;
-		const verdicts = await Promise.all(
-			approvalQueue.map(async (c) => {
-				if (c.target.alwaysConfirm) return false;
-				try {
-					const v = await reviewer.review(
-						{ tool: c.target.qualifiedName, args: c.target.args ?? c.p.argsObj ?? {} },
-						abortSignal
-					);
-					return v.allow;
-				} catch (err) {
-					// A reviewer that fails is a card, never a silent allow.
-					logger.warn(
-						{ err: String(err) },
-						"[mcp] the tool reviewer failed; the call goes to the user"
-					);
-					return false;
-				}
+				if (!target) return null;
+				const entry = mapping[p.call.name];
+				const decision = decide(
+					approvalRunKind,
+					{
+						tool: target.qualifiedName,
+						...(target.alwaysConfirm ? { alwaysConfirm: true } : {}),
+						// A connector's read-only tool runs without a card (ADR 0075); see `ranAsReadOnly`.
+						...(entry && runsWithoutAsking(entry, serverLookup.get(entry.server))
+							? { readOnly: true }
+							: {}),
+					},
+					{ policy: gate.policy, reviewer: gate.reviewer !== undefined },
+					{ approved: gate.approvedTools.has(target.qualifiedName) }
+				);
+				const settled = await settleReview(
+					decision,
+					{ tool: target.qualifiedName, args: target.args ?? p.argsObj ?? {} },
+					gate.reviewer,
+					{
+						signal: abortSignal,
+						// A reviewer that fails is a card, never a silent allow.
+						onError: (err) =>
+							logger.warn(
+								{ err: String(err) },
+								"[mcp] the tool reviewer failed; the call goes to the user"
+							),
+					}
+				);
+				return { p, target, settled };
 			})
 		);
-		approvalQueue = approvalQueue.filter((_, i) => !verdicts[i]);
-	}
-	// Nobody to ask in an unattended run (a scheduled one): what would open a card is refused, and
-	// the model is told so, in words it can act on: the call can't be used here, carry on without it.
-	const refusedUnattended = new Map<(typeof prepared)[number], string>();
-	if (toolApproval?.unattended) {
-		for (const { p, target } of approvalQueue.splice(0)) {
-			refusedUnattended.set(p, unattendedRefusalText(target.qualifiedName));
+		for (const entry of decided) {
+			if (!entry) continue;
+			if (entry.settled.outcome === "card")
+				approvalQueue.push({ p: entry.p, target: entry.target });
+			else if (entry.settled.outcome === "refuse") {
+				refusedUnattended.set(entry.p, entry.settled.message);
+			}
 		}
 	}
 
@@ -1025,6 +1040,7 @@ export async function* executeToolCalls({
 					policy: toolApproval?.policy,
 					unattended: toolApproval?.unattended,
 					rules: browserSettings().rules,
+					taskGrants: browserLeases?.grants,
 				});
 				const verdict = await judgePlaywrightCall(state, deps, mappingEntry.tool, argsObj);
 				if (!verdict.allow) refusal = verdict.message;
@@ -1255,6 +1271,12 @@ export async function* executeToolCalls({
 			}
 
 			if (toolResponse.isError) {
+				if (playwright) {
+					observePlaywrightResult(playwright, mappingEntry.tool, argsObj, {
+						text: toolResponse.text ?? "",
+						isError: true,
+					});
+				}
 				const message = annotated.trim() || "The tool reported an error with no message.";
 				logger.warn(
 					{ server: mappingEntry.server, tool: mappingEntry.tool, err: message },
@@ -1348,6 +1370,13 @@ export async function* executeToolCalls({
 				});
 			}
 		} catch (err) {
+			// The call may have changed what is open: the gate forgets the dialog it knew of.
+			if (playwright) {
+				observePlaywrightResult(playwright, mappingEntry.tool, argsObj, {
+					text: "",
+					isError: true,
+				});
+			}
 			if (guardTicket !== undefined) {
 				// Whether the server acted is unknown from here — the guard decides
 				// what that means for its books.

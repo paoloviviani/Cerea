@@ -1,0 +1,28 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":2,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","content":"a"}
+  {"role":"user","content":"[SYSTEM: Your previous response hit the output limit before it finished. Continue: finish the step or produce the summary now, with minimal further reasoning.]"}
+#8 usage {"inputTokens":9,"outputTokens":1}
+#9 observer-activity "Iteration limit reached — extracting summary"
+#10 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":2,"message":"Iteration limit reached — extracting summary"}
+#11 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","content":"a"}
+  {"role":"user","content":"[SYSTEM: Your previous response hit the output limit before it finished. Continue: finish the step or produce the summary now, with minimal further reasoning.]"}
+  {"role":"assistant","content":"b"}
+  {"role":"user","content":"[SYSTEM: Your previous response hit the output limit before it finished. Continue: finish the step or produce the summary now, with minimal further reasoning.]"}
+  {"role":"user","content":"STOP:iterations"}
+#12 usage {"inputTokens":9,"outputTokens":1}
+#13 lease "own scope released"
+#14 result {"resultText":"the answer"}

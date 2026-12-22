@@ -1,5 +1,5 @@
 import type { RequestHandler } from "./$types";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { openAppPage } from "#lib/server/execution/deliverables.ts";
 import { appsAllowedFor } from "#lib/server/mcp/appsPolicy.ts";
@@ -25,7 +25,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	if (!sha256.success) error(404, "Not found");
 
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

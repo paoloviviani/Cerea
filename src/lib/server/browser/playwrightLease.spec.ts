@@ -101,3 +101,15 @@ describe("one browser per computer (the Playwright lease)", () => {
 		void ObjectId;
 	});
 });
+
+describe("what a run allowed again", () => {
+	it("is the run's own and goes when the run ends", async () => {
+		const store = memoryLeaseStore();
+		const turn = createBrowserLeaseScope({ store, nameOf });
+		const task = createBrowserLeaseScope({ store, nameOf });
+		turn.grants.add("k");
+		expect(task.grants.has("k")).toBe(false);
+		await turn.releaseAll();
+		expect(turn.grants.size).toBe(0);
+	});
+});

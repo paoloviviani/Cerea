@@ -1,6 +1,6 @@
 import { attachmentDisposition } from "#lib/server/files/contentDisposition.ts";
 import type { RequestHandler } from "./$types";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { WithheldDeliverableError, openDeliverable } from "#lib/server/execution/deliverables.ts";
 import { Readable } from "node:stream";
@@ -23,7 +23,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	const sha256 = z.string().parse(params.sha256);
 
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

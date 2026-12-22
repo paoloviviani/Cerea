@@ -77,8 +77,19 @@ func (b *Backend) resolveClientMessageID(sessionID string, msg *backend.Message)
 	if msg.Role != "user" {
 		return
 	}
+	// Another session wrote this message (session_send): the prompt the claim
+	// waits for is a different message, and tagging this one would hand the
+	// reviewer another session's text as the user's own.
+	if msg.SentBy != nil {
+		return
+	}
 	b.pendingMu.Lock()
 	pending, ok := b.pendingClientMsg[sessionID]
+	if ok && !msg.CreatedAt.IsZero() && msg.CreatedAt.Before(pending.at.Add(-2*time.Second)) {
+		// An older message re-listed by a transcript read, as claimCommandMarker
+		// guards: it was not created by the prompt the claim waits for.
+		ok = false
+	}
 	if ok {
 		delete(b.pendingClientMsg, sessionID)
 	}
@@ -157,6 +168,9 @@ func (b *Backend) spendPendingClaim(sessionID, messageID string) {
 type pendingClaim struct {
 	clientMessageID string
 	mintedID        string
+	// at is when the prompt was sent: a message created well before it is
+	// never the one the claim waits for.
+	at time.Time
 }
 
 // recordExactClientMessageID persists the primary mapping: the messageID
@@ -179,7 +193,7 @@ func (b *Backend) claimPendingClientMessageID(sessionID, mintedID, clientMessage
 		return
 	}
 	b.pendingMu.Lock()
-	b.pendingClientMsg[sessionID] = pendingClaim{clientMessageID: clientMessageID, mintedID: mintedID}
+	b.pendingClientMsg[sessionID] = pendingClaim{clientMessageID: clientMessageID, mintedID: mintedID, at: time.Now()}
 	b.pendingMu.Unlock()
 }
 

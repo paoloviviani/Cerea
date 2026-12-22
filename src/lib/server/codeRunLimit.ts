@@ -1,5 +1,5 @@
-import { config } from "#lib/server/config.ts";
 import { runTimeoutMsFromSeconds } from "#lib/utils/execution/protocol.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The wall-clock limit of one sandbox code run, in milliseconds: the
@@ -9,5 +9,5 @@ import { runTimeoutMsFromSeconds } from "#lib/utils/execution/protocol.ts";
  * enforces and the deadline the parked turn waits for come from one place.
  */
 export function codeRunTimeoutMs(): number {
-	return runTimeoutMsFromSeconds(config.CHAT_CODE_RUN_TIMEOUT_SECONDS);
+	return runTimeoutMsFromSeconds(appConfig.CHAT_CODE_RUN_TIMEOUT_SECONDS);
 }

@@ -11,6 +11,7 @@ import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { requireAdmin } from "#lib/server/admin.ts";
 import { hiddenModelIds } from "#lib/server/hiddenModels.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 async function registry() {
 	const { models, defaultModel } = await import("#lib/server/models.ts");
@@ -21,7 +22,7 @@ async function status() {
 	const { models, defaultId } = await registry();
 	const hidden = new Set(hiddenModelIds());
 	return {
-		configurable: config.ENABLE_CONFIG_MANAGER === "true",
+		configurable: appConfig.ENABLE_CONFIG_MANAGER,
 		models: models.map((m) => ({
 			id: m.id,
 			name: m.displayName || m.name || m.id,
@@ -41,7 +42,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 export const PUT: RequestHandler = async ({ locals, request }) => {
 	const admin = await requireAdmin(locals);
-	if (config.ENABLE_CONFIG_MANAGER !== "true") {
+	if (!appConfig.ENABLE_CONFIG_MANAGER) {
 		error(
 			409,
 			"This deployment stores configuration in the environment only " +

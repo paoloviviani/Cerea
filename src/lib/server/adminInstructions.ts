@@ -1,4 +1,5 @@
 import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The longest the administrator's instructions may be, in characters. */
 export const ADMIN_INSTRUCTIONS_MAX = 4000;
@@ -17,13 +18,13 @@ export const ADMIN_INSTRUCTIONS_MAX = 4000;
 export function adminInstructions(): string {
 	// A saved value wins even when empty (clearing sticks); the environment is
 	// only the default for a deployment that never saved one.
-	const raw = config.getSaved("ADMIN_INSTRUCTIONS") ?? config.ADMIN_INSTRUCTIONS ?? "";
+	const raw = config.getSaved("ADMIN_INSTRUCTIONS") ?? appConfig.ADMIN_INSTRUCTIONS ?? "";
 	return raw.trim().slice(0, ADMIN_INSTRUCTIONS_MAX);
 }
 
 /** Whether users may read the instructions in Settings. On unless explicitly `"false"`. */
 export function adminInstructionsVisible(): boolean {
-	const raw = config.getSaved("ADMIN_INSTRUCTIONS_VISIBLE") ?? config.ADMIN_INSTRUCTIONS_VISIBLE;
+	const raw = config.getSaved("ADMIN_INSTRUCTIONS_VISIBLE") ?? appConfig.ADMIN_INSTRUCTIONS_VISIBLE;
 	return raw !== "false";
 }
 

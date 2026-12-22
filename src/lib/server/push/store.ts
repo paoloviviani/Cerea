@@ -4,6 +4,8 @@ import { collections } from "#lib/server/database.ts";
 import { isPushEndpointAllowed } from "./guard";
 import type { PushSubscriptionRow } from "#lib/types/PushSubscription.ts";
 import { b64urlDecode } from "./webpush";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /** A person's browsers beyond this are the oldest dropped: a bound on what one
  * account can make this server send to. */
@@ -89,7 +91,7 @@ export async function saveSubscription(
 		{ endpoint: input.endpoint },
 		{
 			$set: {
-				userId,
+				userId: await writeOwnerKey(userId),
 				p256dh: input.p256dh,
 				auth: input.auth,
 				label: deviceLabel(input.userAgent),
@@ -102,7 +104,7 @@ export async function saveSubscription(
 	if (!row) throw new SubscriptionError("The subscription could not be saved.");
 
 	const mine = await collections.pushSubscriptions
-		.find({ userId })
+		.find({ userId: await ownerFilterValue(userId) })
 		.sort({ createdAt: 1 })
 		.project<{ _id: ObjectId }>({ _id: 1 })
 		.toArray();
@@ -117,8 +119,11 @@ export async function saveSubscription(
 	return row;
 }
 
-export function listSubscriptions(userId: ObjectId): Promise<PushSubscriptionRow[]> {
-	return collections.pushSubscriptions.find({ userId }).sort({ createdAt: 1 }).toArray();
+export async function listSubscriptions(userId: OwnerKey): Promise<PushSubscriptionRow[]> {
+	return collections.pushSubscriptions
+		.find({ userId: await ownerFilterValue(userId) })
+		.sort({ createdAt: 1 })
+		.toArray();
 }
 
 /** Owner-scoped: another person's id removes nothing and says so. */
@@ -126,7 +131,7 @@ export async function removeSubscription(userId: ObjectId, id: string): Promise<
 	if (!ObjectId.isValid(id)) return false;
 	const { deletedCount } = await collections.pushSubscriptions.deleteOne({
 		_id: new ObjectId(id),
-		userId,
+		userId: await ownerFilterValue(userId),
 	});
 	return deletedCount === 1;
 }

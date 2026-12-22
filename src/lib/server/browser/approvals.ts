@@ -13,6 +13,7 @@
  * closed (`cancel`) and the card settles as expired.
  */
 
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -58,10 +59,12 @@ export interface ApprovalAsk {
 	screenshot?: { mime: string; base64: string };
 	/** Also offer "Allow on this site for this chat" (see `siteScope.ts`); never for a hard commit. */
 	siteScope?: boolean;
+	/** Also offer "Allow again in this task" (see `taskKey` in `siteScope.ts`). */
+	taskScope?: boolean;
 }
 
 export type ApprovalOutcome =
-	| { verdict: "approved"; id: string; scope?: "site" }
+	| { verdict: "approved"; id: string; scope?: "site" | "task" }
 	| { verdict: "denied" }
 	| { verdict: "expired" }
 	| { verdict: "aborted" };
@@ -88,6 +91,7 @@ export function createElicitationApprover(options: {
 			...(ask.reason ? { reason: ask.reason } : {}),
 			...(ask.challenge ? { challenge: true } : {}),
 			...(ask.siteScope && !ask.challenge ? { siteScope: true } : {}),
+			...(ask.taskScope && !ask.challenge ? { taskScope: true } : {}),
 			...(safeScreenshot(ask.screenshot) ? { screenshot: safeScreenshot(ask.screenshot) } : {}),
 		};
 		const request: ElicitationRequestPayload = {
@@ -115,6 +119,9 @@ export function createElicitationApprover(options: {
 									},
 								]
 							: []),
+						...(ask.taskScope && !ask.challenge
+							? [{ value: "task", label: "Allow again in this task" }]
+							: []),
 					],
 				},
 			],
@@ -131,7 +138,7 @@ export function createElicitationApprover(options: {
 				elicitationId,
 				conversationId: sink.conversationId,
 				...(sink.generationId ? { generationId: sink.generationId } : {}),
-				...(options.userId ? { userId: options.userId } : {}),
+				...(options.userId ? { userId: await writeOwnerKey(options.userId) } : {}),
 				status: "pending",
 				request,
 				expiresAt,
@@ -179,6 +186,9 @@ export function createElicitationApprover(options: {
 				verdict: "approved",
 				id: elicitationId,
 				...(ask.siteScope && outcome.content?.scope === "site" ? { scope: "site" as const } : {}),
+				...(ask.taskScope && !ask.challenge && outcome.content?.scope === "task"
+					? { scope: "task" as const }
+					: {}),
 			};
 		}
 		if (outcome.resolution === "expired") return { verdict: "expired" };

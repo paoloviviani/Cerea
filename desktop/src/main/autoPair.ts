@@ -9,14 +9,16 @@
  *    page's address; the app opens that address in the profile's own window session, where the
  *    identity provider already knows the user, so there is normally nothing to click.
  * 2. The app then tells the server, over the profile's signed-in web session, which machine it is
- *    (the id galopin just wrote), and starts galopin. The server lets exactly that machine in once.
+ *    (the id galopin just wrote), and starts galopin. The server no longer needs this to pair a
+ *    connectors machine (it pairs itself at its first hello and holds it to connectors only); the
+ *    ask still answers `paired` and pairs a row that was waiting from before.
  *
- * What stops a third party: nothing here can be started from outside. The sign-in address comes
- * from the app's own galopin child and is opened only if it is on the profile's own identity
- * provider and returns to this computer's loopback; the pairing ask rides the user's own session
- * cookie and names the machine id read from this computer's own galopin directory. A computer
- * somebody else enrols into the user's account (a device-code phish) has another machine id, so it
- * keeps waiting for the user's own confirmation. The CLI's `galopin enroll` keeps that step.
+ * What stops a third party from starting this: nothing here can be started from outside. The
+ * sign-in address comes from the app's own galopin child and is opened only if it is on the
+ * profile's own identity provider and returns to this computer's loopback; the pairing ask rides
+ * the user's own session cookie and names the machine id read from this computer's own galopin
+ * directory. A coding-agent computer somebody else enrols into the user's account (a device-code
+ * phish) still waits for the user's own Confirm.
  */
 import { enrollArgs } from "./galopinArgs.ts";
 

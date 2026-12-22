@@ -1,5 +1,6 @@
 import { config, ready } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig, validateConfigAtBoot } from "#lib/server/appConfig.ts";
 import { registerMachineUpgrade } from "#lib/server/code/machineServer.ts";
 import { startMachineRevalidationLoop } from "#lib/server/code/machines.ts";
 import { startRelaySweepLoop } from "#lib/server/code/relay/tickets.ts";
@@ -14,7 +15,7 @@ import { ChatWakeRunner } from "#lib/server/code/chatWake.ts";
 import { initExitHandler } from "#lib/server/exitHandler.ts";
 import { assertModelModeValid } from "#lib/server/modelMode.ts";
 import { assertOcrConfigValid } from "#lib/server/files/extractDocument.ts";
-import { configuredBackend } from "#lib/server/fetching/index.ts";
+import { rendererConfigured, warnIfRetiredFetchBackendSet } from "#lib/server/fetching/index.ts";
 import { checkAndRunMigrations } from "#lib/migrations/migrations.ts";
 import { refreshConversationStats } from "#lib/jobs/refresh-conversation-stats.ts";
 import { loadMcpServersOnStartup } from "#lib/server/mcp/registry.ts";
@@ -41,6 +42,12 @@ export async function initServer(): Promise<void> {
 	// Wait for config to be fully loaded
 	await ready;
 	const bootedAt = new Date();
+
+	// The environment, parsed once against the schema (ADR 0155). Warnings only: a value the
+	// schema dislikes keeps the meaning it always had; the key names are logged, never the values.
+	for (const w of validateConfigAtBoot()) {
+		logger.warn({ key: w.key }, `[config] ${w.key} ${w.message}`);
+	}
 
 	// A direct OCR endpoint with no model named would otherwise surface as a
 	// 503 on somebody's first attachment; this fails the boot instead.
@@ -83,11 +90,11 @@ export async function initServer(): Promise<void> {
 	// The reviewer's save-time test: the admin route refuses an untested change once this is set.
 	registerReviewTester(makeReviewTester());
 
-	if (config.METRICS_ENABLED === "true") {
+	if (appConfig.METRICS_ENABLED) {
 		MetricsServer.getInstance();
 	}
 
-	checkAndRunMigrations();
+	checkAndRunMigrations().catch((err) => logger.error(err, "[MIGRATIONS] The check failed"));
 	refreshConversationStats();
 
 	// Load MCP servers at startup
@@ -139,7 +146,9 @@ export async function initServer(): Promise<void> {
 	// decided per-turn instead, against a short-lived cache
 	// (`probePlaywrightHealth`), never against this snapshot. Not awaited:
 	// a slow or absent renderer must not hold up the rest of boot.
-	if (configuredBackend() === "playwright") {
+	// Name only, never the value. Once per boot: this runs once.
+	warnIfRetiredFetchBackendSet();
+	if (rendererConfigured()) {
 		import("#lib/server/fetching/playwright.ts")
 			.then((m) => m.probePlaywrightHealth())
 			.then((health) =>

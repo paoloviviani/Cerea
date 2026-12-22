@@ -37,6 +37,8 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { legacyShares } from "#lib/server/legacyShares.ts";
 import { logger } from "#lib/server/logger.ts";
+import { existingOwnerKeys, ownerIdentity } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { parseCodeAttachmentKey } from "#lib/server/codeAttachments.ts";
 import { parseProjectOwnerKey } from "#lib/server/projectDocuments.ts";
 import { deleteToolRunsById, parseToolRunOwnerKey } from "#lib/server/tools/runs.ts";
@@ -170,21 +172,15 @@ async function sweepOrphanToolRuns(cutoff: Date): Promise<number> {
 	let removed = 0;
 	const owners = (await collections.toolRuns.distinct("userId", {
 		createdAt: { $lt: cutoff },
-	})) as ObjectId[];
+	})) as OwnerKey[];
 	for (const batch of batches(owners)) {
-		const live = new Set(
-			(
-				await collections.users
-					.find({ _id: { $in: batch } })
-					.project<{ _id: ObjectId }>({ _id: 1 })
-					.toArray()
-			).map((row) => row._id.toString())
-		);
-		const gone = batch.filter((id) => !live.has(id.toString()));
+		// An owner is an `ObjectId` or a person key once the re-key has run: a user is live under either.
+		const live = await existingOwnerKeys(batch);
+		const gone = batch.filter((id) => !live.has(ownerIdentity(id)));
 		if (gone.length === 0) continue;
 		const ids = (
 			await collections.toolRuns
-				.find({ userId: { $in: gone }, createdAt: { $lt: cutoff } })
+				.find({ userId: { $in: gone as never[] }, createdAt: { $lt: cutoff } })
 				.project<{ _id: ObjectId }>({ _id: 1 })
 				.toArray()
 		).map((row) => row._id);

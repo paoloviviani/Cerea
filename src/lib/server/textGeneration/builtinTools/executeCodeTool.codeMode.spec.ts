@@ -89,9 +89,14 @@ describe("inline run with tools", () => {
 	it("serves a run that uses tools live and fences the result when calls were made", async () => {
 		state.runWithTools = async (
 			_req,
-			bridge: { call: (n: string, a: unknown, s: AbortSignal) => Promise<unknown> }
+			bridge: { handle: (message: unknown) => Promise<unknown> }
 		) => {
-			await bridge.call("t1", {}, new AbortController().signal);
+			await bridge.handle({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "t1", arguments: {} },
+			});
 			return { executionId: "e1", outcome: OUTCOME };
 		};
 		state.startRun = async () => {

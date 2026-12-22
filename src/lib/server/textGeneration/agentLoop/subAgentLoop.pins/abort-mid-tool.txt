@@ -1,0 +1,23 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 observer-calling [{"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}"},{"id":"c1_1","name":"srv_get","arguments":"{\"v\":\"b\"}"}]
+#8 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_write {\"v\":\"a\"}\n▸ srv_get {\"v\":\"b\"}"}
+#9 mcp-call {"server":"srv","tool":"write","args":{"v":"a"},"signal":"user","timeoutMs":5000}
+#10 mcp-call {"server":"srv","tool":"get","args":{"v":"b"},"signal":"user (aborted)","timeoutMs":5000}
+#11 observer-step {"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}","outcome":"error","error":"Aborted by user"}
+#12 observer-step {"id":"c1_1","name":"srv_get","arguments":"{\"v\":\"b\"}","outcome":"error","error":"Aborted by user"}
+#13 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_write","arguments":"{\"v\":\"a\"}","repeatCount":1,"status":"error","error":"Aborted by user"},{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_get","arguments":"{\"v\":\"b\"}","repeatCount":1,"status":"error","error":"Aborted by user"}]
+#14 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}},{"id":"c1_1","type":"function","function":{"name":"srv_get","arguments":"{\"v\":\"b\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: Aborted by user"}
+  {"role":"tool","tool_call_id":"c1_1","content":"Error: Aborted by user"}
+#15 lease "own scope released"
+#16 result {"error":"Aborted by user"}

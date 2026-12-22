@@ -40,7 +40,9 @@ func promptFake(t *testing.T, honour bool) (*Backend, *map[string]any) {
 			if honour {
 				id, _ = lastPrompt["id"].(string)
 			}
-			_, _ = io.WriteString(w, `{"data":[{"id":"`+id+`","type":"user","text":"go","time":{"created":1}}],"cursor":{}}`)
+			// Created just now, as a message the prompt makes is (the fallback claim ignores older ones).
+			created := strconv.FormatInt(time.Now().UnixMilli(), 10)
+			_, _ = io.WriteString(w, `{"data":[{"id":"`+id+`","type":"user","text":"go","time":{"created":`+created+`}}],"cursor":{}}`)
 		case r.URL.Path == "/api/session/ses_1":
 			_, _ = io.WriteString(w, `{"data":{"id":"ses_1","title":"t"}}`)
 		default:

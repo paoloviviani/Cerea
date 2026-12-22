@@ -10,8 +10,9 @@
  */
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { listArtifacts } from "#lib/server/artifactsList.ts";
+import { codeAgentsAllowedFor, codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 import { CONV_NUM_PER_PAGE, MAX_TITLE_QUERY_LENGTH } from "#lib/constants/pagination.ts";
 
@@ -29,7 +30,13 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		error(400, "Say which: ?project=<id> or ?project=none");
 	}
 	const result = await listArtifacts(
-		{ owner: authCondition(locals), projectId },
+		{
+			owner: ownerCondition(locals),
+			projectId,
+			...(locals.user ? { userId: locals.user._id } : {}),
+			// The files of agent sessions follow the same gate as their download route.
+			agents: Boolean(locals.user) && codeAgentsEnabled() && (await codeAgentsAllowedFor(locals)),
+		},
 		{
 			q: (url.searchParams.get("q") ?? "").slice(0, MAX_TITLE_QUERY_LENGTH),
 			page: Math.max(0, parseInt(url.searchParams.get("p") ?? "0") || 0),

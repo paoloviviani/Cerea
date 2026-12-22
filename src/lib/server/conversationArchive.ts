@@ -16,7 +16,7 @@
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { detachConversation } from "#lib/server/conversationProject.ts";
 
 export interface ArchiveResult {
@@ -35,7 +35,7 @@ export async function setConversationArchived(options: {
 	if (!ObjectId.isValid(conversationId)) error(400, "Invalid conversation ID");
 	const _id = new ObjectId(conversationId);
 	const conversation = await collections.conversations.findOne(
-		{ _id, ...authCondition(locals) },
+		{ _id, ...ownerCondition(locals) },
 		{ projection: { projectId: 1, archivedAt: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

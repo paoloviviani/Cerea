@@ -75,7 +75,7 @@
 		runAgentCommand,
 		CodeApiError,
 	} from "#lib/codeApi.ts";
-	import { stepOf, stepToWire, type PermissionStep } from "#lib/types/machineProtocol.ts";
+	import { stepOf, stepToWire, type PermissionStep } from "#lib/types/machineProtocolConstants.ts";
 	import type { CodeDeviceView } from "#lib/codeApi.ts";
 	import { codeReauth } from "#lib/stores/codeReauth.svelte.ts";
 	import { appendQuote, composerQuotes } from "#lib/stores/composerQuote.svelte.ts";

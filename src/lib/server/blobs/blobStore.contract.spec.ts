@@ -5,7 +5,7 @@
  * except the cases labelled so.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { MongoClient, ObjectId, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -110,6 +110,20 @@ function contract(name: string, make: () => BlobStore, enabled: boolean) {
 			).rejects.toThrow();
 			expect((await store.read("files", id)).toString()).toBe("a");
 		});
+
+		it("rejects, rather than hangs, when the body failed before the put could attach to it", async () => {
+			// What `putContentBlob` hands over on an oversize stream: a tap that errors on its first
+			// chunk, while the store is still on its pre-checks (`id` given: an index lookup first).
+			const tap = new Transform({
+				transform: (_chunk, _enc, cb) => cb(new Error("too large")),
+			});
+			tap.on("error", () => undefined);
+			Readable.from([Buffer.alloc(100)]).pipe(tap);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			const id = new ObjectId();
+			await expect(store.put("files", { id, filename: "failed-body" }, tap)).rejects.toThrow();
+			expect(await store.stat("files", id)).toBeNull();
+		}, 15_000);
 
 		it("streams a multi-chunk body in without collecting it", async () => {
 			const body = Buffer.concat([randomBytes(300_000), randomBytes(300_000)]);

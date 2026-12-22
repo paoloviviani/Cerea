@@ -8,6 +8,7 @@
  * stored connector check) it is reused rather than asked again.
  */
 
+import { gatewayRequestHeaders } from "#lib/server/gatewayFetch.ts";
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import net from "node:net";
@@ -28,8 +29,8 @@ import { getCapabilities, isDocumentsConfigured } from "#lib/server/documents/cl
 import { euroOfficeState } from "#lib/server/euroOffice/config.ts";
 import { euroOfficeHealth } from "#lib/server/euroOffice/health.ts";
 import { gotenbergUrl } from "#lib/server/office/gotenberg.ts";
-import { configuredBackend } from "#lib/server/fetching/index.ts";
 import { probePlaywrightHealth } from "#lib/server/fetching/playwright.ts";
+import { rendererConfigured } from "#lib/server/fetching/index.ts";
 import { getMcpServers } from "#lib/server/mcp/registry.ts";
 import { sealingAvailable } from "#lib/server/mcp/secretBox.ts";
 import { OPENCODE_VERSION } from "#lib/codeEnrollCommand.ts";
@@ -42,6 +43,7 @@ import { isMachineOnline } from "#lib/server/code/machines.ts";
 import { galopinNeedsUpgrade } from "#lib/galopinUpgrade.ts";
 import { GALOPIN_LAST_CHANGED } from "#lib/utils/appVersion.ts";
 import { shortParam, type ProbeResult } from "./types";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export interface Card {
 	id: string;
@@ -103,21 +105,21 @@ export interface GatewayHealth extends ProbeResult {
 
 /** The gateway's origin: the `/v1` base without `/v1`, where `/readyz` lives. */
 function gatewayOrigin(): string {
-	return trimSlash(config.OPENAI_BASE_URL ?? "").replace(/\/v1$/, "");
+	return trimSlash(appConfig.OPENAI_BASE_URL ?? "").replace(/\/v1$/, "");
 }
 
 export async function probeGateway(token: string | undefined): Promise<GatewayHealth> {
-	if (!config.OPENAI_BASE_URL) return { ...off(), version: null };
+	if (!appConfig.OPENAI_BASE_URL) return { ...off(), version: null };
 	let answer: Answer | null = null;
 	try {
-		answer = await get(`${gatewayOrigin()}/readyz`);
+		answer = await get(`${gatewayOrigin()}/readyz`, gatewayRequestHeaders());
 	} catch {
 		answer = null;
 	}
 	const version =
 		shortParam(field(answer?.body, "version")) ??
 		shortParam(answer?.headers.get("x-pystino-version")) ??
-		shortParam(config.PYSTINO_VERSION) ??
+		shortParam(appConfig.PYSTINO_VERSION) ??
 		null;
 	const status = field(answer?.body, "status");
 	if (answer && (answer.status === 200 || answer.status === 503) && typeof status === "string") {
@@ -130,8 +132,9 @@ export async function probeGateway(token: string | undefined): Promise<GatewayHe
 	// ask the one route that always is, as the signed-in administrator.
 	if (token) {
 		try {
-			const me = await get(trimSlash(config.OPENAI_BASE_URL) + "/me", {
+			const me = await get(trimSlash(appConfig.OPENAI_BASE_URL) + "/me", {
 				authorization: `Bearer ${token}`,
+				...gatewayRequestHeaders(),
 			});
 			if (me.status === 200) return { health: "ok", note: "gateway_ok", version };
 		} catch {
@@ -144,11 +147,11 @@ export async function probeGateway(token: string | undefined): Promise<GatewayHe
 // -- the model catalogue ---------------------------------------------------------
 
 export async function fetchCatalogue(token: string | undefined): Promise<Card[] | null> {
-	if (!token || !config.OPENAI_BASE_URL) return null;
+	if (!token || !appConfig.OPENAI_BASE_URL) return null;
 	try {
 		const answer = await get(
-			`${trimSlash(config.OPENAI_BASE_URL)}/models?include=chat,embedding,image,ocr,transcription,search`,
-			{ authorization: `Bearer ${token}` }
+			`${trimSlash(appConfig.OPENAI_BASE_URL)}/models?include=chat,embedding,image,ocr,transcription,search`,
+			{ authorization: `Bearer ${token}`, ...gatewayRequestHeaders() }
 		);
 		if (answer.status !== 200) return null;
 		const data = field(answer.body, "data");
@@ -173,12 +176,12 @@ async function knowledgeRow() {
 }
 
 export async function probeExtractor(ctx: ProbeContext): Promise<ProbeResult> {
-	if (config.CHAT_OCR_BASE_URL?.trim()) return { health: "unknown", note: "extractor_direct" };
+	if (appConfig.CHAT_OCR_BASE_URL?.trim()) return { health: "unknown", note: "extractor_direct" };
 	const cards = await ctx.catalogue();
 	if (!cards) return { health: "degraded", note: "catalogue_down" };
 	const row = await knowledgeRow();
 	const resolved = resolveExtractor({
-		envModel: config.CHAT_OCR_MODEL?.trim() || null,
+		envModel: appConfig.CHAT_OCR_MODEL?.trim() || null,
 		storedModel: row?.extractorModel?.trim() || null,
 		candidates: cards.filter((c) => c.kind === "ocr").map((c) => ({ id: c.id, local: c.local })),
 	});
@@ -209,7 +212,7 @@ export async function probeEmbedding(ctx: ProbeContext): Promise<ProbeResult> {
 const DEFAULT_REDACTION = "http://redaction:8080";
 
 export async function probeRedaction(): Promise<ProbeResult> {
-	const named = config.CHAT_REDACTION_URL?.trim();
+	const named = appConfig.CHAT_REDACTION_URL?.trim();
 	const url = trimSlash(named || DEFAULT_REDACTION);
 	let answer: Answer;
 	try {
@@ -271,20 +274,13 @@ export async function probeEditor(): Promise<ProbeResult> {
 // -- fetching and search ---------------------------------------------------------
 
 export async function probeFetch(): Promise<ProbeResult> {
-	const backend = configuredBackend();
-	if (!config.PLAYWRIGHT_WS_ENDPOINT?.trim()) {
-		return backend === "playwright"
-			? { health: "down", note: "fetch_down" }
-			: { health: "off", note: "fetch_direct" };
-	}
+	// No renderer: every page is read directly. Not a fault.
+	if (!rendererConfigured()) return { health: "off", note: "fetch_direct" };
 	const health = await probePlaywrightHealth();
-	if (!health.reachable) {
-		// Only a fault when pages are actually sent there.
-		return backend === "playwright"
-			? { health: "down", note: "fetch_down" }
-			: { health: "degraded", note: "fetch_down" };
-	}
-	return { health: "ok", note: backend === "playwright" ? "fetch_browser" : "fetch_standby" };
+	// Pages are read directly first, so an unreachable renderer costs only the
+	// pages that need a browser: degraded, not down.
+	if (!health.reachable) return { health: "degraded", note: "fetch_down" };
+	return { health: "ok", note: "fetch_browser" };
 }
 
 export async function probeSearch(ctx: ProbeContext): Promise<ProbeResult> {

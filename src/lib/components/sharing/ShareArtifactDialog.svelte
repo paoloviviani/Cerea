@@ -55,14 +55,22 @@
 	} from "#lib/utils/shareLinks.ts";
 
 	interface Props {
-		conversationId: string;
+		/** The chat the artifact is from; absent for a file an agent showed (`agent`). */
+		conversationId?: string;
+		/**
+		 * A file an agent showed and Cerea kept a copy of (ADR 0150 item 3): its registry entry and
+		 * the version shown. The link is made to that version of the copy, by the same route.
+		 */
+		agent?: { fileId: string; sha256: string };
 		artifact: SharedArtifact;
 		onclose?: () => void;
 	}
 
-	let { conversationId, artifact, onclose }: Props = $props();
+	let { conversationId, agent, artifact, onclose }: Props = $props();
 
-	const artifactId = $derived(artifact.kind === "text" ? artifact.identifier : artifact.name);
+	const artifactId = $derived(
+		agent ? agent.fileId : artifact.kind === "text" ? artifact.identifier : artifact.name
+	);
 	const KIND_LABELS: Record<string, () => string> = {
 		html: m["chat.artifact.kind.html"],
 		react: m["chat.artifact.kind.react"],
@@ -98,7 +106,7 @@
 				data.find(
 					(link) =>
 						link.status === "active" &&
-						link.conversationId === conversationId &&
+						(agent ? link.source === "agent" : link.conversationId === conversationId) &&
 						link.artifactId === artifactId
 				) ?? null;
 			if (existing) audience = existing.audience;
@@ -124,11 +132,31 @@
 
 	const create = () =>
 		run(async () => {
-			const common = { conversationId, audience, expiryDays: expiry };
+			const common = { audience, expiryDays: expiry };
 			const made = await createShare(
-				artifact.kind === "text"
-					? { ...common, kind: "text", identifier: artifact.identifier, version: artifact.version }
-					: { ...common, kind: "file", name: artifact.name, sha256: artifact.sha256 }
+				agent
+					? {
+							...common,
+							kind: "agent",
+							fileId: agent.fileId,
+							sha256: agent.sha256,
+							type: artifact.kind === "text" ? artifact.type : "file",
+						}
+					: artifact.kind === "text"
+						? {
+								...common,
+								conversationId,
+								kind: "text",
+								identifier: artifact.identifier,
+								version: artifact.version,
+							}
+						: {
+								...common,
+								conversationId,
+								kind: "file",
+								name: artifact.name,
+								sha256: artifact.sha256,
+							}
 			);
 			existing = made.share;
 			url = made.url;
@@ -254,7 +282,7 @@
 				{shownAudience === "anyone"
 					? m["share.dialog.notice_anyone"]()
 					: m["share.dialog.notice_signed_in"]()}
-				{m["share.dialog.notice_frozen"]()}
+				{agent ? m["share.dialog.notice_frozen_agent"]() : m["share.dialog.notice_frozen"]()}
 			</p>
 
 			{#if url}

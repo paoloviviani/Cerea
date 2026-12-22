@@ -70,6 +70,15 @@ caller's own, paired. Things that bite:
   the owner). A stored `canMessage`/`canSpawn` of an older schedule is read and
   dropped on the next normalisation; the agent tools' retired `coordination`
   argument is accepted and ignored;
+- **who wrote the prompt** (ADR 0156): `promptWrittenBy` (`person` | `chat` | `agent`) is stamped by the
+  caller of `createSchedule`/`updateSchedule` through `options.promptWrittenBy`, never from the body, on
+  every create and every update that changes the prompt (the person's API routes say `person`, the chat's
+  schedule tool `chat`, `machineCalls.ts` `agent`). A caller that does not say leaves it unset on a changed
+  prompt, which reads as not the user's words; saving the same text again keeps the stamp. A scheduled chat's
+  message gets `origin: "schedule"` only when `promptIsPersons` (`schedules/promptAuthor.ts`) says a person
+  wrote the current text; a row from before the field counts only if it is a `chat` schedule whose creator is
+  absent or a person (an agent can rewrite any `agent` schedule's prompt on its machine), so old `agent`
+  rows are never trusted;
 - **agents make schedules too**: `server/code/machineCalls.ts` answers the
   machine's `call` frames (`schedule.context|list|create|update|delete`) as the
   device's owner, through `createSchedule`/`updateSchedule` and this executor's

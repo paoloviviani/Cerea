@@ -77,3 +77,30 @@ describe("sidePane Back", () => {
 		expect(sidePane.open).toBe(true);
 	});
 });
+
+describe("sidePane edit guards", () => {
+	it("does not auto-open over an editor with unsaved changes, whatever the artifact", () => {
+		sidePane.openArtifact("a", 1);
+		let asked = 0;
+		sidePane.artifactEditGuard = {
+			dirty: () => true,
+			confirm: () => {
+				asked += 1;
+				return true;
+			},
+		};
+		sidePane.maybeAutoOpen("a", 2);
+		sidePane.maybeAutoOpen("b", 1);
+		expect(sidePane.identifier).toBe("a");
+		expect(sidePane.version).toBe(1);
+		expect(asked).toBe(0);
+	});
+
+	it("clears both leave guards on reset", () => {
+		sidePane.artifactEditGuard = { dirty: () => true, confirm: () => false };
+		sidePane.filesLeaveGuard = () => false;
+		sidePane.reset();
+		expect(sidePane.artifactEditGuard).toBeNull();
+		expect(sidePane.filesLeaveGuard).toBeNull();
+	});
+});

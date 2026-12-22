@@ -18,11 +18,33 @@ export interface ChatToolAutoConfig {
 	instructions: string;
 }
 
+/**
+ * What the reviewer is told besides the call (ADR 0156), already rendered and budgeted by
+ * `review/context.ts`. Each part is `null` when it could not be built; the frame then says so.
+ */
+export interface ReviewContext {
+	/** Part 1, trusted: the user's own messages (first and most recent, with dates). */
+	userWords: string | null;
+	/**
+	 * `userWords` is empty because the user's messages could not be read or identified in time,
+	 * not because none of them matched. The frame says which.
+	 */
+	userWordsUnread?: boolean;
+	/** Part 4, trusted and computed: where the call's outbound targets came from. */
+	targets: string | null;
+	/** Parts 2 and 3, untrusted: the run's earlier calls with source labels, the agent's own line. */
+	agentDid: string | null;
+	/** Part 2, untrusted: prompts a model wrote (delegating prompts), labelled by writer. */
+	modelPrompts: string | null;
+}
+
 /** One writing tool call, as the reviewer is asked about it. */
 export interface ToolReviewAsk {
 	/** `server:tool` for a connector, the builtin's name otherwise. */
 	tool: string;
 	args: Record<string, unknown>;
+	/** What the user asked and what the run did so far; absent where the caller holds no history. */
+	context?: ReviewContext;
 }
 
 /** What a review decided: let it run, or send it to the person as a card. Never a refusal. */

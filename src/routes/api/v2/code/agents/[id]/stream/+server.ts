@@ -49,6 +49,7 @@ import {
 import type { AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 import { OpError, type Envelope, type PermissionRequest } from "#lib/types/machineProtocol.ts";
 import { logger } from "#lib/server/logger.ts";
+import { sseResponse } from "#lib/server/sse.ts";
 import { onAskReleased, onReviewNote, reviewNoteFor } from "#lib/server/review/wording.ts";
 import { toolImageUrl } from "#lib/server/code/toolImages.ts";
 import { primeRelayCards } from "#lib/server/code/relay/cards.ts";
@@ -72,7 +73,7 @@ const RESET_MIN_INTERVAL_MS = 5000;
 /** What the stream sends, then closes, when the sign-in behind it lapses:
  * a distinct SSE event, so the client can tell "sign in again" from an
  * ordinary end. */
-const REAUTH_FRAME = `event: reauth_required\ndata: ${JSON.stringify({ code: "reauth_required" })}\n\n`;
+const REAUTH_PAYLOAD = { code: "reauth_required" };
 
 export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 	await requireCodeAgents(locals);
@@ -311,96 +312,49 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 		return found.length ? { ...update, files: found } : update;
 	};
 
-	const encoder = new TextEncoder();
-
-	const stream = new ReadableStream({
-		async start(controller) {
-			const signal = request.signal;
-			let closed = false;
-			let lastEmit = Date.now();
+	return sseResponse(
+		request.signal,
+		async (sse) => {
 			let onClose: (() => void) | undefined;
 			let currentEpoch = sync.epoch;
-			const enc = (s: string) => controller.enqueue(encoder.encode(s));
 			// `id` is the watched session's own (epoch, seq) cursor, which the
 			// client echoes back as Last-Event-ID to resume. A subagent's
 			// frames are ordered on the subagent's sequence, not this one, so
 			// they go out with no id: an SSE event without one leaves the
 			// client's last event id where the parent's last frame put it.
-			const emit = (id: string | null, update: AgentStreamUpdate) => {
-				const idLine = id === null ? "" : `id: ${id}\n`;
-				enc(`${idLine}event: update\ndata: ${JSON.stringify(update)}\n\n`);
-				lastEmit = Date.now();
-			};
+			const emit = (id: string | null, update: AgentStreamUpdate) =>
+				sse.send("update", update, id ?? undefined);
 			// A reset travels the ordinary `update` channel (a frame the
 			// client already knows how to route to `consumeAgentUpdates`'s
 			// fold), not a distinct SSE event type — one fewer thing the
 			// client has to know how to parse.
 			const emitReset = (id: string) => emit(id, { type: "reset" });
 
+			sse.onClose(() => {
+				onClose?.();
+				unsubscribe();
+				notify();
+			});
 			// The hook's /code guard looked at this request once, when it
 			// opened. A stream opened while the sign-in was fresh outlives that
 			// look, so it ends itself at `authTime + 7d` with a `reauth_required`
 			// frame (the guard then refuses its reconnect). Scheduled once, here.
-			let reauthTimer: ReturnType<typeof setTimeout> | undefined;
-
-			let unsubscribeNotes: (() => void) | undefined;
-			let unsubscribeReleases: (() => void) | undefined;
-			const finish = () => {
-				if (closed) return;
-				closed = true;
-				unsubscribeNotes?.();
-				unsubscribeReleases?.();
-				clearInterval(heartbeat);
-				onClose?.();
-				clearTimeout(lifetime);
-				clearTimeout(reauthTimer);
-				signal.removeEventListener("abort", onAbort);
-				unsubscribe();
-				notify();
-				try {
-					controller.close();
-				} catch {
-					// already closed
-				}
-			};
-			const onAbort = () => finish();
-			signal.addEventListener("abort", onAbort, { once: true });
-			const lifetime = setTimeout(finish, MAX_LIFETIME_MS);
 			if (locals.authTime) {
-				reauthTimer = setTimeout(
-					() => {
-						if (closed) return;
-						try {
-							enc(REAUTH_FRAME);
-						} catch {
-							/* already going away */
-						}
-						finish();
-					},
-					Math.min(2 ** 31 - 1, Math.max(0, freshUntil(locals.authTime).getTime() - Date.now()))
-				);
+				sse.timeout(freshUntil(locals.authTime).getTime() - Date.now(), () => {
+					sse.send("reauth_required", REAUTH_PAYLOAD);
+					sse.close();
+				});
 			}
-			const heartbeat = setInterval(() => {
-				if (closed) return;
-				if (Date.now() - lastEmit >= HEARTBEAT_AFTER_MS) {
-					try {
-						enc(": heartbeat\n\n");
-						lastEmit = Date.now();
-					} catch {
-						finish();
-					}
-				}
-			}, 1000);
 
 			try {
 				const openId = `${sync.epoch}:${sync.seq}`;
 				if (epochChangedAtOpen) emitReset(openId);
 				for (const update of initial) {
-					if (closed) return;
+					if (sse.closed) return;
 					emit(openId, await withFiles(update));
 				}
 				for (const update of drainedFolded.updates) {
-					if (closed) return;
+					if (sse.closed) return;
 					emit(openId, await withFiles(update));
 				}
 				// The history is fully out: everything above was this
@@ -422,19 +376,27 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 				// lands, the same request is emitted again with it; the client
 				// replaces the card's request in place.
 				const liveAsks = new Map<string, { request: PermissionRequest; child?: ChildContext }>();
-				unsubscribeNotes = onReviewNote((requestId, note) => {
-					const ask = liveAsks.get(requestId);
-					if (closed || !ask || note.allowed) return;
-					emit(null, permissionRequestToUpdate(ask.request, ask.child));
-				});
+				// Each teardown is registered where its subscription is made: `onClose`
+				// runs at once on a stream that closed during the awaits above, so
+				// neither can outlive it.
+				if (sse.closed) return;
+				sse.onClose(
+					onReviewNote((requestId, note) => {
+						const ask = liveAsks.get(requestId);
+						if (sse.closed || !ask || note.allowed) return;
+						emit(null, permissionRequestToUpdate(ask.request, ask.child));
+					})
+				);
 				// A held ask went out as a quiet "checking" line; released, it is the user's to
 				// answer, so the same request goes again without the hold. Not when the reviewer
 				// allowed it: the machine's reply settles the line, and a fresh card would undo that.
-				unsubscribeReleases = onAskReleased((requestId) => {
-					const ask = liveAsks.get(requestId);
-					if (closed || !ask || reviewNoteFor(requestId)?.allowed) return;
-					emit(null, permissionRequestToUpdate(ask.request, ask.child));
-				});
+				sse.onClose(
+					onAskReleased((requestId) => {
+						const ask = liveAsks.get(requestId);
+						if (sse.closed || !ask || reviewNoteFor(requestId)?.allowed) return;
+						emit(null, permissionRequestToUpdate(ask.request, ask.child));
+					})
+				);
 				// A re-sync (below) covers every envelope up to its own cursor.
 				let coveredEpoch: string | null = null;
 				let coveredSeq = -1;
@@ -456,7 +418,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					} catch {
 						return false;
 					}
-					if (closed || !("snapshot" in fresh)) return false;
+					if (sse.closed || !("snapshot" in fresh)) return false;
 					await primeRelayCards(deviceId, fresh.snapshot.permissions ?? []);
 					const freshId = `${fresh.epoch}:${fresh.seq}`;
 					const freshThinking = newThinkingState();
@@ -474,7 +436,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 					updates.push(...(await seedChildAsks()));
 					const framed: AgentStreamUpdate[] = [];
 					for (const update of updates) framed.push(await withFiles(update));
-					if (closed) return false;
+					if (sse.closed) return false;
 					currentEpoch = fresh.epoch;
 					coveredEpoch = fresh.epoch;
 					coveredSeq = fresh.seq;
@@ -489,9 +451,9 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 				};
 				onClose = () => clearTimeout(resetTimer);
 				for (;;) {
-					if (closed) return;
+					if (sse.closed) return;
 					if (resetDue) await resync();
-					if (closed) return;
+					if (sse.closed) return;
 					const next = buffered.shift();
 					if (next !== undefined) {
 						if (
@@ -526,7 +488,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 							const wait = lastResetAt + RESET_MIN_INTERVAL_MS - Date.now();
 							if (wait <= 0) {
 								if (await resync()) continue;
-								if (closed) return;
+								if (sse.closed) return;
 							} else if (!resetTimer) {
 								resetTimer = setTimeout(() => {
 									resetTimer = undefined;
@@ -585,16 +547,10 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
 			} catch (err) {
 				logger.warn({ err, deviceId, sessionId }, "agent stream: bridge ended");
 			}
-			finish();
 		},
-	});
-
-	return new Response(stream, {
-		headers: {
-			"Content-Type": "text/event-stream",
-			"Cache-Control": "no-cache, no-transform",
-			Connection: "keep-alive",
-			"X-Accel-Buffering": "no",
-		},
-	});
+		{
+			lifetimeMs: MAX_LIFETIME_MS,
+			idleHeartbeat: { afterMs: HEARTBEAT_AFTER_MS },
+		}
+	);
 };

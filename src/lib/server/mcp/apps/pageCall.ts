@@ -7,6 +7,7 @@ import type { Settings } from "#lib/types/Settings.ts";
 import { visibleToApp, visibleToModel } from "#lib/utils/mcpApp.ts";
 import { callMcpTool, getMcpToolTimeoutMs } from "../httpClient";
 import { getToolUiMeta } from "../tools";
+import { decide } from "#lib/server/approval/decide.ts";
 import { runsWithoutAsking } from "../readOnlyTool";
 import { McpAppError, resolveAppServer } from "./resource";
 import { pageCallAllowed } from "./pageCallLimit";
@@ -132,7 +133,18 @@ export async function callToolFromPage(input: PageCallInput): Promise<PageCallOu
 	const qualified = `${server.name}:${tool}`;
 	const policy = resolveToolApprovalPolicy(conversation, settings);
 	const granted = (conversation.approvedAppTools ?? []).includes(grantKey);
-	if (policy === "manual" && !granted && !pageOnly && !readOnly) {
+	// A page is an attended surface: what needs approval is a card (the 409 below), never a refusal.
+	const gate = decide(
+		"interactive",
+		{
+			tool: qualified,
+			...(pageOnly ? { pageOnly: true } : {}),
+			...(readOnly ? { readOnly: true } : {}),
+		},
+		{ policy },
+		{ approved: granted }
+	);
+	if (gate.outcome !== "run") {
 		const hash = approvalHash({ userId, connector, tool, args });
 		if (!approval) {
 			// The 409 path costs something too: asking is rate limited like calling.

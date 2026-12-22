@@ -206,6 +206,9 @@ describe("Continue in background", () => {
 		expect(done?.result).toBe("The sky is blue, from the search I had already made.");
 		// The task's own request carried the work done in the turn.
 		expect(JSON.stringify(requests.at(-1)?.messages)).toContain("found: the sky is blue");
+		// The runner marks the task done first and writes the chat wake after it
+		// (finishRun, then onBackgroundTaskEnded), so wait for the wake too.
+		await until(async () => (await collections.chatWakes.findOne({ conversationId })) !== null);
 		const wake = await collections.chatWakes.findOne({ conversationId });
 		expect(wake?.tasks?.[0]).toMatchObject({ outcome: "done", originMessageId: "a1" });
 	});

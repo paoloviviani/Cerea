@@ -19,7 +19,6 @@ const h = vi.hoisted(() => ({
 		gotenberg: "",
 		editor: { state: "off" } as { state: string },
 		editorHealth: null as null | { reachable: boolean; version?: string },
-		backend: "direct",
 		playwright: { reachable: true },
 		mcpBase: 0,
 		scheduleOn: true,
@@ -75,7 +74,6 @@ vi.mock("#lib/server/euroOffice/config.ts", () => ({ euroOfficeState: () => h.st
 vi.mock("#lib/server/euroOffice/health.ts", () => ({
 	euroOfficeHealth: async () => h.state.editorHealth,
 }));
-vi.mock("#lib/server/fetching/index.ts", () => ({ configuredBackend: () => h.state.backend }));
 vi.mock("#lib/server/fetching/playwright.ts", () => ({
 	probePlaywrightHealth: async () => h.state.playwright,
 }));
@@ -143,7 +141,6 @@ beforeEach(() => {
 		gotenberg: "",
 		editor: { state: "off" },
 		editorHealth: null,
-		backend: "direct",
 		playwright: { reachable: true },
 		mcpBase: 0,
 		scheduleOn: true,
@@ -380,21 +377,15 @@ describe("office editor", () => {
 });
 
 describe("fetch browser", () => {
-	it("direct without an endpoint is not configured; playwright without one is down", async () => {
+	it("without an endpoint pages are read directly: off, not a fault", async () => {
 		expect(await probes.probeFetch()).toMatchObject({ health: "off", note: "fetch_direct" });
-		h.state.backend = "playwright";
-		expect(await probes.probeFetch()).toMatchObject({ health: "down", note: "fetch_down" });
 	});
 
-	it("reachable is ok; unreachable is down only when pages are sent there", async () => {
+	it("with an endpoint, reachable is ok and unreachable is degraded (pages are read directly first)", async () => {
 		h.cfg.PLAYWRIGHT_WS_ENDPOINT = "ws://pw:3000/";
-		expect(await probes.probeFetch()).toMatchObject({ health: "ok", note: "fetch_standby" });
-		h.state.backend = "playwright";
 		expect(await probes.probeFetch()).toMatchObject({ health: "ok", note: "fetch_browser" });
 		h.state.playwright = { reachable: false };
-		expect(await probes.probeFetch()).toMatchObject({ health: "down" });
-		h.state.backend = "direct";
-		expect(await probes.probeFetch()).toMatchObject({ health: "degraded" });
+		expect(await probes.probeFetch()).toMatchObject({ health: "degraded", note: "fetch_down" });
 	});
 });
 

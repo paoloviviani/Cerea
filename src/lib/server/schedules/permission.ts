@@ -9,22 +9,24 @@
  */
 
 import type { ObjectId } from "mongodb";
-import { collections } from "#lib/server/database.ts";
+import {
+	clampSchedulePermission,
+	scheduleCeiling,
+	type SchedulePermission,
+} from "#lib/server/approval/decide.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
-export type SchedulePermission = "ask" | "allow";
+export type { SchedulePermission };
 
 /** The person's tool-approval policy as saved in their settings (default: manual). */
 export async function userApprovalPolicy(userId: ObjectId): Promise<"always-allow" | "manual"> {
-	const settings = await collections.settings.findOne(
-		{ userId },
-		{ projection: { toolApprovalPolicy: 1 } }
-	);
+	const settings = await findSettings({ userId }, { projection: { toolApprovalPolicy: 1 } });
 	return settings?.toolApprovalPolicy ?? "manual";
 }
 
-/** The loosest mode a policy allows. */
+/** The loosest mode a policy allows (the rule is in `approval/decide.ts`). */
 export function ceilingFor(policy: "always-allow" | "manual"): SchedulePermission {
-	return policy === "always-allow" ? "allow" : "ask";
+	return scheduleCeiling(policy);
 }
 
 /** `requested` no looser than the policy allows; absent takes the policy's own mode. */
@@ -32,7 +34,5 @@ export function clampPermission(
 	requested: SchedulePermission | undefined,
 	policy: "always-allow" | "manual"
 ): SchedulePermission {
-	const ceiling = ceilingFor(policy);
-	if (!requested) return ceiling;
-	return requested === "allow" && ceiling === "ask" ? "ask" : requested;
+	return clampSchedulePermission(requested, policy);
 }

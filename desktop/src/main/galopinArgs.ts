@@ -6,7 +6,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { PairOptions, Tool } from "../shared/ipc.ts";
+import type { OwnEngine, PairOptions, Tool } from "../shared/ipc.ts";
 
 /**
  * `replace` is a fresh enrolment over a pairing that exists (adding coding agents to a connectors-only
@@ -19,7 +19,8 @@ export function enrollArgs(address: string, o: PairOptions, replace = false): st
 	if (o.flow === "device") a.push("--device");
 	if (o.flow === "loopback") a.push("--loopback");
 	if (o.agent) {
-		if (o.engine && o.engine !== "opencode") a.push("--engine", o.engine);
+		// opencode is passed too: without --engine galopin keeps the engine the pairing records.
+		if (o.engine) a.push("--engine", o.engine);
 		if (o.defaultGroup) a.push("--default-group");
 		else if (o.group) a.push("--group", o.group);
 		if (o.noTerminal) a.push("--no-terminal");
@@ -54,7 +55,8 @@ export function withCreds(args: string[], creds: string | undefined): string[] {
 			: [...args.slice(0, at + 1), "--creds", creds, ...args.slice(at + 1)];
 	}
 	if (cmd === "setup" && !args.includes("--desktop")) return args;
-	if (cmd === "version" || cmd === "licenses") return args;
+	// these say nothing about a pairing and take no --creds
+	if (cmd === "version" || cmd === "licenses" || cmd === "engine") return args;
 	const at =
 		cmd === "browser" || cmd === "launch" || cmd === "setup" || cmd === "auth" || cmd === "files"
 			? 2
@@ -62,6 +64,7 @@ export function withCreds(args: string[], creds: string | undefined): string[] {
 	return [...args.slice(0, at), "--creds", creds, ...args.slice(at)];
 }
 
+export const engineInstallArgs = (engine: OwnEngine) => ["engine", "install", engine];
 export const launchArgs = (tool: Tool) => ["launch", tool];
 export const setupArgs = (tool: Tool, remove: boolean, makeDefault: boolean) => [
 	"setup",

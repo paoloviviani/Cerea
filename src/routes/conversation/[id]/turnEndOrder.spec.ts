@@ -1,0 +1,216 @@
+/**
+ * The turn's end is written after its content. A reader woken by the end (a page
+ * load, the bell) must find the answer already saved: in the other order, a read
+ * in the gap saw an empty message the turn state already called finished.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
+
+vi.mock("#lib/server/models.ts", () => ({
+	defaultModel: { id: "m" },
+	models: [],
+	validateModel: () => ({ safeParse: () => ({ success: true }) }),
+}));
+vi.mock("#lib/server/hiddenModels.ts", () => ({ isUnlistedForUsers: () => false }));
+vi.mock("#lib/server/customModels.ts", () => ({
+	conversationOwnerFilter: () => ({}),
+	isSelectableModel: async () => true,
+	resolveConversationModel: async () => ({
+		model: { id: "m", preprompt: "", getEndpoint: async () => ({}) },
+	}),
+}));
+vi.mock("#lib/server/visibleModels.ts", () => ({
+	isSelectableCatalogueId: () => true,
+	modelsFor: async () => [],
+}));
+
+const script = vi.hoisted(() => ({
+	async *run(): AsyncGenerator<unknown> {},
+	/** What a reader finds in the stored message at the instant the turn-end CAS runs. */
+	atEnd: [] as { content: string | undefined }[],
+	outcomes: [] as { failed: boolean }[],
+	parkFirst: false,
+	onEnd: undefined as undefined | (() => void),
+}));
+vi.mock("#lib/server/textGeneration/index.ts", () => ({
+	textGeneration: () => script.run(),
+}));
+
+vi.mock("#lib/server/generation/turnState.ts", async (orig) => {
+	const real = await orig<typeof import("#lib/server/generation/turnState.ts")>();
+	return {
+		...real,
+		turnEnded: async (key: Parameters<typeof real.turnEnded>[0], outcome: { failed: boolean }) => {
+			script.outcomes.push({ failed: outcome.failed });
+			const { collections } = await import("#lib/server/database.ts");
+			if (script.parkFirst) {
+				// A park written mid-run: the CAS below must miss and the park stand.
+				await collections.turnStates.updateOne(
+					{ conversationId: key.conversationId, messageId: key.messageId },
+					{ $set: { status: "waiting" } }
+				);
+			}
+			script.onEnd?.();
+			const conversation = await collections.conversations.findOne({ _id: key.conversationId });
+			const stored = conversation?.messages.find((m) => m.id === key.messageId);
+			script.atEnd.push({ content: stored?.content });
+			return real.turnEnded(key, outcome);
+		},
+	};
+});
+
+import { collections, ready } from "#lib/server/database.ts";
+import { cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
+import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
+import { POST } from "./+server";
+
+beforeAll(async () => {
+	await ready;
+}, 30000);
+afterEach(async () => {
+	script.atEnd.length = 0;
+	script.outcomes.length = 0;
+	script.parkFirst = false;
+	script.onEnd = undefined;
+	await cleanupTestData();
+	await Promise.all([
+		collections.generations.deleteMany({}),
+		collections.generationEvents.deleteMany({}),
+		collections.turnStates.deleteMany({}),
+		collections.parkedCalls.deleteMany({}),
+	]);
+});
+
+const t = new Date();
+const base = { createdAt: t, updatedAt: t };
+const U = "11111111-1111-4111-8111-111111111111";
+const A = "22222222-2222-4222-8222-222222222222";
+const NU = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const NA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+async function run(sessionId: string, onId?: (id: ObjectId) => void) {
+	const _id = new ObjectId();
+	onId?.(_id);
+	await collections.conversations.insertOne({
+		_id,
+		title: "New Chat",
+		rootMessageId: U,
+		model: "m",
+		messages: [
+			{ ...base, id: U, from: "user", content: "hi", ancestors: [], children: [A] },
+			{ ...base, id: A, from: "assistant", content: "hello", ancestors: [U], children: [] },
+		],
+		createdAt: t,
+		updatedAt: t,
+		sessionId,
+	} as never);
+	const id = _id.toString();
+	const form = new FormData();
+	form.append(
+		"data",
+		JSON.stringify({ inputs: "next", id: A, userMessageId: NU, assistantMessageId: NA })
+	);
+	const response = await POST({
+		locals: { sessionId },
+		params: { id },
+		getClientAddress: () => "127.0.0.1",
+		request: new Request("http://localhost/conversation/" + id, { method: "POST", body: form }),
+	} as never);
+	const reader = response.body?.getReader();
+	while (reader && !(await reader.read()).done);
+	return _id;
+}
+
+const stored = async (_id: ObjectId) =>
+	(await collections.conversations.findOne({ _id }))?.messages.find((m) => m.id === NA);
+
+describe("the turn's end follows its content", () => {
+	it("a read right at the turn-end CAS already finds the whole answer", async () => {
+		script.run = async function* () {
+			yield { type: MessageUpdateType.FinalAnswer, text: "the full answer", interrupted: false };
+		};
+		const _id = await run("order-1");
+
+		expect(script.atEnd).toEqual([{ content: "the full answer" }]);
+		expect((await stored(_id))?.content).toBe("the full answer");
+		const state = await collections.turnStates.findOne({ conversationId: _id });
+		expect(state?.status).toBe("done");
+	});
+
+	it("a failed turn still ends failed", async () => {
+		script.run = async function* () {
+			yield { type: MessageUpdateType.FinalAnswer, text: "partial", interrupted: false };
+			throw new Error("model fell over");
+		};
+		const _id = await run("order-2");
+
+		expect(script.outcomes).toEqual([{ failed: true }]);
+		const state = await collections.turnStates.findOne({ conversationId: _id });
+		expect(state?.status).toBe("failed");
+	});
+
+	it("a park mid-run leaves the park standing and writes nothing after the missed CAS", async () => {
+		script.parkFirst = true;
+		script.run = async function* () {
+			yield { type: MessageUpdateType.FinalAnswer, text: "before the park", interrupted: false };
+		};
+		const carrying = (calls: unknown[][], _id: ObjectId) =>
+			calls.filter(([filter, update]) => {
+				const messages = (update as { $set?: { messages?: { id: string; content: string }[] } })
+					.$set?.messages;
+				return (
+					String((filter as { _id: unknown })._id) === String(_id) &&
+					messages?.some((m) => m.id === NA && m.content === "before the park")
+				);
+			}).length;
+		const writes = vi.spyOn(collections.conversations, "updateOne");
+		let atCas = -1;
+		script.onEnd = () => {
+			atCas = carrying(writes.mock.calls, convId);
+		};
+		let convId = new ObjectId();
+		convId = await run("order-3", (id) => (convId = id));
+		const total = carrying(writes.mock.calls, convId);
+		writes.mockRestore();
+
+		const state = await collections.turnStates.findOne({ conversationId: convId });
+		expect(state?.status).toBe("waiting");
+		expect((await stored(convId))?.content).toBe("before the park");
+		// The answer was saved before the CAS, and the miss added no second save.
+		expect(atCas).toBeGreaterThanOrEqual(1);
+		expect(total).toBe(atCas);
+	});
+
+	it("a first save that rejects ends the turn failed, never done, and still finishes the writer", async () => {
+		script.run = async function* () {
+			yield { type: MessageUpdateType.FinalAnswer, text: "unsaved answer", interrupted: false };
+		};
+		const original = collections.conversations.updateOne.bind(collections.conversations);
+		let rejected = 0;
+		const writes = vi.spyOn(collections.conversations, "updateOne").mockImplementation(((
+			filter: unknown,
+			update: unknown,
+			...rest: unknown[]
+		) => {
+			const messages = (update as { $set?: { messages?: { content: string }[] } }).$set?.messages;
+			if (rejected === 0 && messages?.some((m) => m.content === "unsaved answer")) {
+				rejected++;
+				return Promise.reject(new Error("db down"));
+			}
+			return (original as (...a: unknown[]) => unknown)(filter, update, ...rest);
+		}) as never);
+		let _id: ObjectId;
+		try {
+			_id = await run("order-4");
+		} finally {
+			writes.mockRestore();
+		}
+
+		expect(rejected).toBe(1);
+		expect(script.outcomes).toEqual([{ failed: true }]);
+		const state = await collections.turnStates.findOne({ conversationId: _id });
+		expect(state?.status).toBe("failed");
+		// The writer was finished (not left running with a live heartbeat), as an error.
+		expect((await collections.generations.findOne({ conversationId: _id }))?.status).toBe("error");
+	});
+});

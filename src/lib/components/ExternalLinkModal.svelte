@@ -7,7 +7,10 @@
 	import LucideArrowUpRight from "~icons/lucide/arrow-up-right";
 
 	interface Props {
-		/** Must already be validated by the caller (parseExternalUrl): http(s) only, no userinfo */
+		/**
+		 * Must already be validated by the caller: http(s) without userinfo (parseExternalUrl),
+		 * or also mailto (parsePdfLink).
+		 */
 		url: URL;
 		onclose?: () => void;
 		/** Called when the user confirms, before the dialog closes (a caller that must answer someone). */
@@ -15,6 +18,8 @@
 	}
 
 	let { url, onclose, onconfirm }: Props = $props();
+
+	let mail = $derived(url.protocol === "mailto:");
 
 	function close() {
 		onclose?.();
@@ -48,7 +53,7 @@
 		</div>
 
 		<p class="text-sm text-ink-muted">
-			{m["app.external_link.body"]()}
+			{mail ? m["app.external_link.mail_body"]() : m["app.external_link.body"]()}
 		</p>
 
 		<!-- Built from URL components (host has no userinfo ambiguity) so the
@@ -56,9 +61,14 @@
 		<p
 			class="rounded-lg border border-line bg-sunken px-3.5 py-2.5 font-mono text-xs break-all text-ink-faint"
 		>
-			{url.protocol}//<span class="font-semibold text-ink">{url.host}</span>{url.pathname +
-				url.search +
-				url.hash}
+			{#if mail}
+				<!-- A mail address has no host: the whole link is what opens. -->
+				{url.href}
+			{:else}
+				{url.protocol}//<span class="font-semibold text-ink">{url.host}</span>{url.pathname +
+					url.search +
+					url.hash}
+			{/if}
 		</p>
 
 		<div class="flex items-center justify-end gap-2">

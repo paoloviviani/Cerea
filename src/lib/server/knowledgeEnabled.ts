@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The deployment switch for the knowledge pipeline (`CHAT_KNOWLEDGE_ENABLED`).
@@ -15,5 +15,5 @@ import { config } from "#lib/server/config.ts";
  * operator makes, and no console toggle can cross it.
  */
 export function knowledgeEnabled(): boolean {
-	return config.CHAT_KNOWLEDGE_ENABLED !== "false";
+	return appConfig.CHAT_KNOWLEDGE_ENABLED;
 }

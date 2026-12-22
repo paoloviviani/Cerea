@@ -1,7 +1,7 @@
+import type { OwnerKey } from "./OwnerKey";
 import type { ObjectId } from "mongodb";
 import type { ExtractionFailureKind } from "./Message";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 /**
  * LEGACY (ADR 0137). Context documents folded into the project's space as
@@ -59,5 +59,5 @@ export interface ProjectDocument extends Timestamps {
 	pages?: number;
 	status: "ready" | "failed";
 	failure?: { kind: ExtractionFailureKind; reason: string };
-	addedByUserId: User["_id"];
+	addedByUserId: OwnerKey;
 }

@@ -14,6 +14,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
+import { recordPromptOrigin, type PromptSource } from "#lib/server/code/messageOrigins.ts";
 import { allowsModel, isGatewayModel } from "#lib/server/code/modelPolicy.ts";
 import { isCustomModelId } from "#lib/utils/customModelId.ts";
 import {
@@ -23,7 +24,9 @@ import {
 	type PermissionStep,
 	type Session,
 } from "#lib/types/machineProtocol.ts";
+import { CONNECTORS_ONLY_REFUSAL, isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** A device of this user's, by its hex id. A malformed id or somebody else's row is `null`. */
 export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<CodeDevice | null> {
@@ -33,7 +36,7 @@ export async function ownedDevice(userId: ObjectId, deviceId: string): Promise<C
 	} catch {
 		return null;
 	}
-	return collections.codeDevices.findOne({ _id, userId });
+	return collections.codeDevices.findOne({ _id, userId: await ownerFilterValue(userId) });
 }
 
 /**
@@ -72,6 +75,7 @@ export async function checkOwnedTarget(
 	const device = await ownedDevice(userId, input.deviceId);
 	if (!device) return { ok: false, error: "That computer is not one of yours." };
 	if (device.status !== "paired") return { ok: false, error: "That machine is not paired." };
+	if (isConnectorsDevice(device)) return { ok: false, error: CONNECTORS_ONLY_REFUSAL };
 	if (input.modelId) {
 		const check = await modelDrivable(
 			new MachineLink(device._id.toString()),
@@ -243,9 +247,27 @@ export async function applyPermissionWord(
 	}
 }
 
-/** Send the prompt (a fresh client message id each time). */
-export async function sendPrompt(link: MachineLink, sessionId: string, text: string) {
-	await link.sessionPrompt({ sessionId, text, clientMessageId: randomUUID() });
+/** Who is sending a prompt, and what kind of sender it is (ADR 0156). */
+export interface PromptSender {
+	userId: ObjectId;
+	deviceId: string;
+	source: PromptSource;
+}
+
+/** Send the prompt (a fresh client message id each time), recording its origin first. */
+export async function sendPrompt(
+	link: MachineLink,
+	sessionId: string,
+	text: string,
+	sender: PromptSender
+) {
+	const clientMessageId = randomUUID();
+	await recordPromptOrigin(
+		{ userId: sender.userId, deviceId: sender.deviceId, sessionId },
+		clientMessageId,
+		sender.source
+	);
+	await link.sessionPrompt({ sessionId, text, clientMessageId });
 }
 
 /**
@@ -263,6 +285,8 @@ export async function startAgentSession(
 		/** The user's map, when `permissionMode` is "auto". */
 		autoClasses?: AutoClasses;
 		prompt: string;
+		/** Who is sending it: recorded with the prompt's message id (ADR 0156). */
+		sender: PromptSender;
 		/** Runs once the session exists and before the prompt goes (the project's connector default). */
 		afterCreate?: (session: Session) => Promise<void>;
 	}
@@ -285,7 +309,7 @@ export async function startAgentSession(
 		logger.warn({ err: String(err) }, "agent start: afterCreate failed");
 	}
 	try {
-		await sendPrompt(link, session.id, input.prompt);
+		await sendPrompt(link, session.id, input.prompt, input.sender);
 	} catch (err) {
 		throw new AgentStepError("prompt", err);
 	}

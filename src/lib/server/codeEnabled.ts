@@ -1,12 +1,14 @@
-import { config } from "#lib/server/config.ts";
+import type { ObjectId } from "mongodb";
 import {
 	gatewayServerTurnCheck,
 	gatewaySessionCheck,
 	recentValidGatewayOutcome,
+	recentEndedGatewayOutcomeForUser,
 	recentValidGatewayOutcomeForUser,
 } from "#lib/server/gatewaySession.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The deployment switch for the `/code` remote-agent panel
@@ -23,7 +25,7 @@ import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
  * `reports/2026-09-24-thin-agent-protocol.md`).
  */
 export function codeAgentsEnabled(): boolean {
-	return config.CODE_AGENTS_ENABLED === "true";
+	return appConfig.CODE_AGENTS_ENABLED;
 }
 
 /**
@@ -35,7 +37,7 @@ export function codeAgentsEnabled(): boolean {
  * connectors-mode machine, the Local connectors tab is hidden and nothing local reaches a turn.
  */
 export function localConnectorsEnabled(): boolean {
-	return config.LOCAL_CONNECTORS_ENABLED === "true";
+	return appConfig.LOCAL_CONNECTORS_ENABLED;
 }
 
 /**
@@ -68,6 +70,25 @@ export function localConnectorsEnabled(): boolean {
  */
 export async function codeAgentsAllowedFor(locals: App.Locals): Promise<boolean> {
 	return (await codeAgentsAccessFor(locals)) === "granted";
+}
+
+/**
+ * Whether an owner's agent files may still be served on a public link (ADR 0150 item 3): the
+ * deployment switch, always; and, with a gateway, the owner's own `code_agents` answer. A viewer
+ * has no owner session to ask the gateway with, so the answer is the one this process last got
+ * for the owner, within the grace: a known refusal closes the links, whether it is a
+ * `code_agents: false` answer or an `ended` one (a revoked token, or a token of a different
+ * person: `recentEndedGatewayOutcomeForUser`). An owner not heard from within the grace is
+ * *unknown*, and unknown is allowed: the links stay. The record is per process and in memory, so
+ * after a restart, or on another replica that has not heard from the owner, the links stay open
+ * until the owner's next gateway check.
+ */
+export function codeAgentsAllowedForOwner(ownerId: ObjectId): boolean {
+	if (!codeAgentsEnabled()) return false;
+	if (!isGatewayPreset()) return true;
+	if (recentEndedGatewayOutcomeForUser(ownerId)) return false;
+	const known = recentValidGatewayOutcomeForUser(ownerId);
+	return !known || known.capabilities === "absent" || known.capabilities.code_agents;
 }
 
 /**
@@ -185,7 +206,7 @@ export async function consoleAllowedFor(locals: App.Locals): Promise<boolean> {
  * deployment switches it off. Each machine can still veto it (--no-files).
  */
 export function codeFilesEnabled(): boolean {
-	return codeAgentsEnabled() && config.CODE_FILES_ENABLED !== "false";
+	return codeAgentsEnabled() && appConfig.CODE_FILES_ENABLED;
 }
 
 /**
@@ -197,7 +218,7 @@ export function codeFilesEnabled(): boolean {
  * forwarded (and again by galopin).
  */
 export function codeFileWriteEnabled(): boolean {
-	return codeFilesEnabled() && config.CODE_FILE_WRITE_ENABLED !== "false";
+	return codeFilesEnabled() && appConfig.CODE_FILE_WRITE_ENABLED;
 }
 
 /**
@@ -209,7 +230,7 @@ export function codeFileWriteEnabled(): boolean {
  * forwarded.
  */
 export function codeTerminalEnabled(): boolean {
-	return codeAgentsEnabled() && config.CODE_TERMINAL_ENABLED === "true";
+	return codeAgentsEnabled() && appConfig.CODE_TERMINAL_ENABLED;
 }
 
 /**
@@ -219,7 +240,7 @@ export function codeTerminalEnabled(): boolean {
  * (`policy.relayedCoordination`) is a third, per-computer switch.
  */
 export function codeRelayedCoordinationEnabled(): boolean {
-	return codeAgentsEnabled() && config.CODE_RELAYED_COORDINATION_ENABLED !== "false";
+	return codeAgentsEnabled() && appConfig.CODE_RELAYED_COORDINATION_ENABLED;
 }
 
 /**

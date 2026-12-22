@@ -1,0 +1,11 @@
+[1] Stop pressed "signal"
+[2] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[3] browser leases released null
+[4] returned "aborted"

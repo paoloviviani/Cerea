@@ -1,3 +1,5 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import type { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -105,6 +107,8 @@ const readSchema = z.object({
 export interface AgentToolContext {
 	userId: ObjectId | undefined;
 	conversationId?: ObjectId;
+	/** The assistant message this turn writes into: the leaf of the branch the reviewer reads (ADR 0156). */
+	messageId?: string;
 	sessionId?: string;
 	/**
 	 * Re-checks, at call time, that the gateway still grants this person coding agents. Absent
@@ -130,7 +134,10 @@ async function signInFresh(userId: ObjectId, sessionId: string | undefined): Pro
 	if (sessionId && (await collections.sessions.countDocuments({ sessionId }, { limit: 1 }))) {
 		return sessionAuthFresh(sessionId);
 	}
-	const newest = await collections.sessions.find({ userId }).sort({ updatedAt: -1 }).next();
+	const newest = await collections.sessions
+		.find({ userId: await ownerFilterValue(userId) })
+		.sort({ updatedAt: -1 })
+		.next();
 	return authTimeFresh(newest?.authTime);
 }
 
@@ -241,7 +248,7 @@ async function needsWakeAccess(userId: ObjectId, ctx: AgentToolContext): Promise
 
 async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: "paired" })
+		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.sort({ name: 1 })
 		.limit(MAX_LISTED_MACHINES)
 		.toArray();
@@ -300,7 +307,7 @@ async function singleTarget(
 	userId: ObjectId
 ): Promise<{ deviceId: string; workspaceId: string } | null> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: "paired" })
+		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.limit(MAX_LISTED_MACHINES)
 		.toArray();
 	const online = devices.filter((d) => isMachineOnline(d._id.toString()));
@@ -406,6 +413,16 @@ async function startSession(
 			permissionMode,
 			...(permissionMode === "auto" ? { autoClasses: await autoClassesFor(userId) } : {}),
 			prompt: input.prompt,
+			// The chat model wrote this prompt, not the user (ADR 0156).
+			sender: {
+				userId,
+				deviceId,
+				source: {
+					origin: "chat",
+					...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
+					...(ctx.messageId ? { chatMessageId: ctx.messageId } : {}),
+				},
+			},
 		});
 	} catch (err) {
 		const step = err instanceof AgentStepError ? err.step : "create";
@@ -512,7 +529,15 @@ async function sendToSession(
 		...(session.permissionMode ? { mode: session.permissionMode } : {}),
 	};
 	try {
-		await sendPrompt(link, session.id, prompt);
+		await sendPrompt(link, session.id, prompt, {
+			userId,
+			deviceId,
+			source: {
+				origin: "chat",
+				...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
+				...(ctx.messageId ? { chatMessageId: ctx.messageId } : {}),
+			},
+		});
 	} catch (err) {
 		await recordCodeAuditRow(userId, { action: "agent.send", ...audit, outcome: "failed:prompt" });
 		return { error: `${opMessage(err, "sending the prompt")} Nothing was sent.` };
@@ -698,7 +723,7 @@ export async function agentSessionsOffer(
 			return { reason: "this account does not have coding agents on this deployment" };
 		}
 		const paired = await collections.codeDevices.countDocuments(
-			{ userId: user._id, status: "paired" },
+			{ userId: await ownerFilterValue(user._id), status: "paired", ...AGENT_DEVICE_FILTER },
 			{ limit: 1 }
 		);
 		if (paired === 0) {
@@ -731,6 +756,7 @@ export function createAgentSessionBuiltins(
 				await runAgentSessionTool(name, args, {
 					userId: ctx.userId,
 					conversationId: ctx.conversationId,
+					messageId: ctx.messageId,
 					sessionId: ctx.sessionId,
 					access: options.access,
 				})

@@ -24,9 +24,8 @@
 
 import type { ObjectId } from "mongodb";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
-import { onExit } from "#lib/server/exitHandler.ts";
+import { every, keepAlive } from "#lib/server/jobs/index.ts";
 import { backgroundToken, type BackgroundToken } from "#lib/server/schedules/chatTurn.ts";
 import { NEEDS_GRANT } from "#lib/server/schedules/grants.ts";
 import {
@@ -48,6 +47,7 @@ import {
 } from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
 import { onBackgroundTaskEnded } from "#lib/server/code/chatWake.ts";
 import type { BackgroundTask, BackgroundTaskOutcome } from "#lib/types/BackgroundTask.ts";
+import { getRequestContext, runWithRequestContext } from "#lib/server/requestContext.ts";
 import { heartbeatIntervalMs } from "./heartbeatInterval";
 import { compactThread } from "./compact";
 import {
@@ -58,6 +58,8 @@ import {
 	saveThread,
 	takePending,
 } from "./store";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const TASK_SYSTEM_PROMPT = [
 	"You are a sub-agent working in the background for another assistant, which is talking with a user. You cannot see their conversation: the task below is everything you know, and you cannot ask questions.",
@@ -84,8 +86,8 @@ function testMs(raw: string | undefined, fallback: number): number {
 	return parsed > 0 ? parsed : fallback;
 }
 /** A running task with no heartbeat for this long lost its process (another instance died). */
-const STALE_MS = testMs(config.BACKGROUND_TASKS_STALE_MS, 2 * 60_000);
-const SWEEP_MS = testMs(config.BACKGROUND_TASKS_SWEEP_MS, 60_000);
+const STALE_MS = testMs(appConfig.BACKGROUND_TASKS_STALE_MS, 2 * 60_000);
+const SWEEP_MS = testMs(appConfig.BACKGROUND_TASKS_SWEEP_MS, 60_000);
 const HEARTBEAT_MS = heartbeatIntervalMs(STALE_MS);
 const PROGRESS_EVERY_MS = 2_000;
 
@@ -153,7 +155,21 @@ function depsFor(task: BackgroundTask, env: RunEnv): NestedAgentDeps {
  * once; the run goes on after the caller's turn has ended.
  */
 export function startRun(task: BackgroundTask, runId: string, env: RunEnv): void {
-	void executeRun(task, runId, env).catch((err) => {
+	// The run has no request of its own (it outlives the one that started it): its id stands
+	// in for one, so every gateway call it makes carries it as `x-request-id`. The turn's
+	// context (user, url, ip) is kept, so the run's log lines still say whose they are; the
+	// turn's own request id is logged once here, to tie the run to it.
+	const parent = getRequestContext();
+	if (parent?.requestId) {
+		logger.info(
+			{ taskId: task._id.toString(), parentRequestId: parent.requestId },
+			"background_task_run_started"
+		);
+	}
+	void runWithRequestContext(() => executeRun(task, runId, env), {
+		...parent,
+		requestId: runId,
+	}).catch((err) => {
 		logger.error({ err, taskId: task._id.toString() }, "background_task_run_crashed");
 	});
 }
@@ -178,11 +194,9 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 	const beat = async () => {
 		const owned = await heartbeat(task._id, runId, { steps, ...(activity ? { activity } : {}) });
 		if (!owned) lost();
+		return owned;
 	};
-	const timer = setInterval(() => {
-		beat().catch(() => undefined);
-	}, HEARTBEAT_MS);
-	timer.unref?.();
+	const stopBeating = keepAlive(HEARTBEAT_MS, beat);
 	const progress = () => {
 		const now = Date.now();
 		if (now - lastProgressAt < PROGRESS_EVERY_MS) return;
@@ -221,13 +235,14 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 	try {
 		// A fresh token for this run: the one the turn held may expire within it.
 		const deps = depsFor(task, env);
-		const access: BackgroundToken = await backgroundToken(task.userId).catch(
-			(err): BackgroundToken => ({
-				ok: false,
-				reason: "error",
-				message: err instanceof Error ? err.message : String(err),
-			})
-		);
+		// The task may be stored under the person key (ADR 0161); the turn acts as the Cerea user.
+		const userId = await userIdOfOwner(task.userId);
+		if (!userId) throw new Error("The user of this task no longer exists.");
+		const access: BackgroundToken = await backgroundToken(userId).catch((err): BackgroundToken => ({
+			ok: false,
+			reason: "error",
+			message: err instanceof Error ? err.message : String(err),
+		}));
 		if (!access.ok) {
 			// A refused grant ends the task. A missing one, or one that cannot be read now, is
 			// covered only while the turn that started the task is the one that holds the token.
@@ -250,7 +265,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 		// (the turn gave it back), it takes its own (ADR 0144).
 		const ownDeps: NestedAgentDeps = { ...deps, browserLeases: undefined };
 		const runDeps: NestedAgentDeps =
-			access.ok && access.token && config.USE_USER_TOKEN === "true"
+			access.ok && access.token && appConfig.USE_USER_TOKEN
 				? {
 						...ownDeps,
 						requestHeaders: { ...deps.requestHeaders, Authorization: `Bearer ${access.token}` },
@@ -286,7 +301,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			{
 				uuid: key,
 				conversationId: task.conversationId,
-				userId: task.userId,
+				userId,
 				toolCallId: `task:${key}`,
 				...(task.originMessageId ? { messageId: task.originMessageId } : {}),
 				abortSignal: abort.signal,
@@ -348,7 +363,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 		}).catch(() => null);
 		if (ended) await onBackgroundTaskEnded(ended, "failed").catch(() => undefined);
 	} finally {
-		clearInterval(timer);
+		stopBeating();
 		if (live.get(key)?.runId === runId) live.delete(key);
 	}
 }
@@ -376,11 +391,7 @@ export class BackgroundTaskRunner {
 				if (n > 0) logger.info({ interrupted: n }, "background_tasks_interrupted_by_restart");
 			})
 			.catch((err) => logger.error({ err }, "background_tasks_recover_failed"));
-		const interval = setInterval(() => {
-			recoverTasks(false).catch((err) => logger.error({ err }, "background_tasks_sweep_failed"));
-		}, SWEEP_MS);
-		interval.unref?.();
-		onExit(() => clearInterval(interval));
+		every(SWEEP_MS, () => recoverTasks(false), "background_tasks_sweep_failed");
 	}
 
 	public static getInstance(): BackgroundTaskRunner {

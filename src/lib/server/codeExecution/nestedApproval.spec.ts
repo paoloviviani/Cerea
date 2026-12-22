@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { collections, ready } from "#lib/server/database.ts";
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
@@ -14,12 +14,20 @@ const { sweepExpiredToolApprovals } = await import("#lib/server/generation/toolA
 function setup() {
 	const conversationId = new ObjectId();
 	const updates: MessageUpdate[] = [];
+	let cardShown!: () => void;
+	const shown = new Promise<void>((r) => (cardShown = r));
 	const ctx = {
 		uuid: "run-uuid",
 		toolCallId: "tc",
 		conversationId,
 		messageId: "m1",
-		elicitationSink: { conversationId, emit: (u: MessageUpdate) => updates.push(u) },
+		elicitationSink: {
+			conversationId,
+			emit: (u: MessageUpdate) => {
+				updates.push(u);
+				if (isMessageElicitationRequestUpdate(u)) cardShown();
+			},
+		},
 	} as unknown as BuiltinToolContext;
 	const target = {
 		toolUuid: "call-uuid",
@@ -28,12 +36,10 @@ function setup() {
 		mcp: { server: "hf", toolName: "do_thing" },
 	};
 	const idOf = async () => {
-		for (let i = 0; i < 100; i++) {
-			const card = updates.find(isMessageElicitationRequestUpdate);
-			if (card) return card.request.elicitationId;
-			await new Promise((r) => setTimeout(r, 5));
-		}
-		throw new Error("no card");
+		await shown;
+		const card = updates.find(isMessageElicitationRequestUpdate);
+		if (!card) throw new Error("no card");
+		return card.request.elicitationId;
 	};
 	return { conversationId, updates, ctx, target, idOf };
 }
@@ -139,7 +145,7 @@ describe("a code run's call that needs approval (ADR 0141, option b)", () => {
 	});
 
 	it("is declined when the run ends first", async () => {
-		const { ctx, target } = setup();
+		const { ctx, target, idOf } = setup();
 		const abort = new AbortController();
 		const pending = askNestedApproval({
 			ctx,
@@ -148,20 +154,36 @@ describe("a code run's call that needs approval (ADR 0141, option b)", () => {
 			signal: abort.signal,
 			pollMs: 10,
 		});
-		setTimeout(() => abort.abort(), 40);
+		await idOf();
+		abort.abort();
 		expect(await pending).toMatchObject({ allow: false });
 	});
 
 	it("is left alone by the deny-timeout sweep, which would queue a turn resume for it", async () => {
-		const { conversationId, ctx, target, idOf } = setup();
+		const { ctx, target, idOf } = setup();
+		const abort = new AbortController();
+		// The waiting run closes a card past its expiry itself, so it must not read the row between
+		// the expiry below and the sweep. It polls every minute, and the test waits for its first read.
+		const realFindOne = collections.mcpElicitations.findOne.bind(collections.mcpElicitations);
+		let firstRead!: () => void;
+		const firstReadDone = new Promise<void>((r) => (firstRead = r));
+		const spy = vi
+			.spyOn(collections.mcpElicitations, "findOne")
+			.mockImplementation(async (...args: unknown[]) => {
+				const row = await (realFindOne as (...a: unknown[]) => Promise<unknown>)(...args);
+				firstRead();
+				return row as never;
+			});
 		const pending = askNestedApproval({
 			ctx,
 			executionId: "e",
 			target,
-			signal: new AbortController().signal,
-			pollMs: 10,
+			signal: abort.signal,
+			pollMs: 60_000,
 		});
 		const id = await idOf();
+		await firstReadDone;
+		spy.mockRestore();
 		await collections.mcpElicitations.updateOne(
 			{ elicitationId: id },
 			{ $set: { expiresAt: new Date(Date.now() - 1000) } }
@@ -171,9 +193,7 @@ describe("a code run's call that needs approval (ADR 0141, option b)", () => {
 			"pending"
 		);
 		expect(await collections.parkedCalls.countDocuments({ parkedCallId: id })).toBe(0);
-		await submitElicitationAnswer({ elicitationId: id, conversationId, action: "decline" }).catch(
-			() => undefined
-		);
-		await pending;
+		abort.abort();
+		expect(await pending).toMatchObject({ allow: false });
 	});
 });

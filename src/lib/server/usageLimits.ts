@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { config } from "#lib/server/config.ts";
 import JSON5 from "json5";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const sanitizeJSONEnv = (val: string, fallback: string) => {
 	const raw = (val ?? "").trim();
@@ -17,7 +17,7 @@ const usageLimitsSchema = z
 		messagesPerMinute: z
 			.preprocess((val) => {
 				if (val === undefined) {
-					return config.RATE_LIMIT;
+					return appConfig.RATE_LIMIT;
 				}
 				return val;
 			}, z.coerce.number().optional())
@@ -26,5 +26,5 @@ const usageLimitsSchema = z
 	.optional();
 
 export const usageLimits = usageLimitsSchema.parse(
-	JSON5.parse(sanitizeJSONEnv(config.USAGE_LIMITS, "{}"))
+	JSON5.parse(sanitizeJSONEnv(appConfig.USAGE_LIMITS, "{}"))
 );

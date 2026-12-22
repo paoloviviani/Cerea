@@ -1,5 +1,5 @@
 import { buildPrompt } from "#lib/buildPrompt.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { modelsFor } from "#lib/server/visibleModels.ts";
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
@@ -11,7 +11,7 @@ import { ObjectId } from "mongodb";
 export async function GET({ params, locals }) {
 	const conv = await collections.conversations.findOne({
 		_id: new ObjectId(params.id),
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (conv === null) {
@@ -29,7 +29,7 @@ export async function GET({ params, locals }) {
 	const model = (
 		await resolveConversationModel(
 			conv.model,
-			conversationOwnerFilter(conv),
+			await conversationOwnerFilter(conv),
 			await modelsFor(locals, conv.model)
 		)
 	)?.model;

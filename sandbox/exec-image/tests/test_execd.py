@@ -161,7 +161,7 @@ class Client(unittest.TestCase):
                     break
                 time.sleep(0.02)
             time.sleep(4)  # well past the run's 1 s limit, its watchdog grace and the client's grace
-            Path(bridge, "res-r1-1.json").write_text(json.dumps({"ok": True, "text": "done"}))
+            Path(bridge, "res-r1-1.json").write_text(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "done"}]}}))
 
         import threading
 

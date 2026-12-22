@@ -63,11 +63,22 @@ func newVibeRig(t *testing.T) *vibeRig {
 // newVibeRigPolicy is newVibeRig on a machine with this policy.
 func newVibeRigPolicy(t *testing.T, pol policy.Policy) *vibeRig {
 	t.Helper()
+	return newVibeRigWith(t, pol, false)
+}
+
+// newVibeRigWith is newVibeRigPolicy with Vibe's own Mistral provider in the config when
+// pol keeps the engine's own providers.
+func newVibeRigWith(t *testing.T, pol policy.Policy, mistral bool) *vibeRig {
+	t.Helper()
 	vibeITBin(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("VIBE_HOME", "")
 	t.Setenv("TMPDIR", t.TempDir())
+	// Never reach a developer's real keyring (a Mistral key in it could spend money):
+	// Vibe gets a keyring that holds and returns nothing. Not stripped by the manifest
+	// (only VIBE_, MISTRAL_ and the other provider prefixes are).
+	t.Setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
 
 	mock := httptest.NewServer(mockllm.New())
 	t.Cleanup(mock.Close)
@@ -89,7 +100,7 @@ func newVibeRigPolicy(t *testing.T, pol policy.Policy) *vibeRig {
 	srv := &httptest.Server{Listener: ln, Config: &http.Server{Handler: http.HandlerFunc(proxy.requireLocalAuth(proxy.handler))}}
 	srv.Start()
 	t.Cleanup(srv.Close)
-	if err := writeVibeEngineConfig(vibeHomeFor(credsPath), creds, []gatewayModel{{ID: "mock-model", ContextWindow: 32000, SupportedFeatures: []string{"reasoning"}}}); err != nil {
+	if err := writeVibeEngineConfigWith(vibeHomeFor(credsPath), creds, []gatewayModel{{ID: "mock-model", ContextWindow: 32000, SupportedFeatures: []string{"reasoning"}}}, mistral, pol.AllowFreeModels); err != nil {
 		t.Fatal(err)
 	}
 	r := &vibeRig{t: t, pol: pol, proxy: proxy, work: t.TempDir(), home: vibeHomeFor(credsPath), credsPath: credsPath, stateDir: stateDir, mockURL: mock.URL}
@@ -1201,4 +1212,105 @@ func TestVibeEngineForkSupportsRevertAndForkOnCopiedMessages(t *testing.T) {
 	if u, _, _ := transcriptIDs(t, r, grand.ID); len(u) != 2 {
 		t.Fatalf("grandchild = %v", u)
 	}
+}
+
+// Vibe's own Mistral provider (`--allow-opencode-provider` on a Vibe machine): the real Vibe
+// accepts the generated provider and models, offers them under Vibe's own names as free (not
+// gateway) models next to the gateway's, and a turn on one with no sign-in found fails with
+// galopin's pointer to Vibe's own sign-in. HOME is a temp dir with no ~/.vibe, and the rig
+// gives Vibe a keyring that holds nothing (PYTHON_KEYRING_BACKEND), so a developer's real
+// one is never reached. No key is used and nothing here reaches the network: that the key
+// never reaches the child's environment is TestVibeChildEnvNeverCarriesTheMistralKey (a
+// real process).
+func TestVibeEngineOwnProviderModelsAndMissingSignIn(t *testing.T) {
+	pol := policy.Default()
+	pol.AllowFreeModels = true
+	pol.AllowEngineProviders = true
+	r := newVibeRigWith(t, pol, true)
+	ctx := context.Background()
+
+	models, err := r.b.Models(ctx, r.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]backend.Model{}
+	for _, m := range models {
+		byID[m.ID] = m
+	}
+	for id, label := range map[string]string{"mistral-large-4-0": "Mistral Large 4", "mistral-medium-3.5": "Mistral Medium 3.5"} {
+		m, ok := byID[id]
+		if !ok {
+			t.Fatalf("model %s is not offered: %+v", id, models)
+		}
+		if m.ProviderID == policy.GatewayProviderID {
+			t.Errorf("%s is stamped as a gateway model", id)
+		}
+		if m.Label != label {
+			t.Errorf("%s label = %q, want Vibe's own %q", id, m.Label, label)
+		}
+	}
+	if byID["mock-model"].ProviderID != policy.GatewayProviderID {
+		t.Errorf("the gateway model lost its stamp: %+v", byID["mock-model"])
+	}
+
+	sess, err := r.b.CreateSession(ctx, r.work, backend.CreateSessionOptions{Title: "mistral"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.ModelID != "" && sess.ModelID != "mock-model" {
+		t.Errorf("a new session's model = %q, want the gateway default", sess.ModelID)
+	}
+	// The models the session itself reported (Vibe applies allowed_models, which matches
+	// model NAMES) include both Mistral models, unstamped, next to the gateway's.
+	reported, err := r.b.Models(ctx, r.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]backend.Model{}
+	for _, m := range reported {
+		got[m.ID] = m
+	}
+	for _, id := range []string{"mistral-large-4-0", "mistral-medium-3.5"} {
+		m, ok := got[id]
+		if !ok {
+			t.Errorf("after CreateSession model %s is not reported: %+v", id, reported)
+		} else if m.ProviderID == policy.GatewayProviderID {
+			t.Errorf("after CreateSession %s is stamped as a gateway model", id)
+		}
+	}
+	if got["mock-model"].ProviderID != policy.GatewayProviderID {
+		t.Errorf("after CreateSession the gateway model lost its stamp: %+v", got["mock-model"])
+	}
+	var msg string
+	if _, err := r.b.SetModel(ctx, r.work, sess.ID, "mistral-medium-3.5"); err != nil {
+		msg = err.Error()
+	} else {
+		if err := r.b.Prompt(ctx, r.work, sess.ID, backend.Prompt{Text: "hello"}); err != nil {
+			msg = err.Error()
+		} else {
+			deadline := time.After(time.Minute)
+		wait:
+			for {
+				select {
+				case ev := <-r.events:
+					if ev.SessionID != sess.ID {
+						continue
+					}
+					if ev.Event.Kind == backend.EventError {
+						msg = ev.Event.ErrorMessage
+						break wait
+					}
+					if ev.Event.Kind == backend.EventStatus && ev.Event.Status == backend.StatusIdle {
+						break wait
+					}
+				case <-deadline:
+					t.Fatal("no answer to a turn on a Mistral model")
+				}
+			}
+		}
+	}
+	if !strings.Contains(msg, "vibe --setup") {
+		t.Errorf("error = %q, want the pointer to Vibe's own sign-in", msg)
+	}
+	t.Logf("no sign-in: %s", msg)
 }

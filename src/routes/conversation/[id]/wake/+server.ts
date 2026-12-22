@@ -1,5 +1,5 @@
 import type { RequestHandler } from "./$types";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { sweepParkedCalls, wakeParkedCallEarly } from "#lib/server/generation/parkedSweeper.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -22,7 +22,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	const conversationId = new ObjectId(params.id);
 
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

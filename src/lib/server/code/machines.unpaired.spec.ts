@@ -7,6 +7,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const observed = vi.hoisted(() => vi.fn());
 vi.mock("#lib/server/push/watch.ts", async (importOriginal) => ({
@@ -127,12 +128,9 @@ describe("a connectors machine that gains coding agents (same machine id)", () =
 		);
 		open.push(first);
 		const hello1 = await first.hello();
-		expect(hello1.status).toBe("pending");
+		// A connectors machine is paired by its own first hello (machines.connectorsOnly.spec.ts).
+		expect(hello1.status).toBe("paired");
 		const { collections } = await import("#lib/server/database.ts");
-		await collections.codeDevices.updateOne(
-			{ _id: new (await import("mongodb")).ObjectId(hello1.deviceId) },
-			{ $set: { status: "paired", pairedAt: new Date() } }
-		);
 		first.close();
 		await new Promise((r) => setTimeout(r, 100));
 
@@ -182,12 +180,9 @@ describe("a connectors machine that gains coding agents (same machine id)", () =
 		);
 		open.push(a);
 		const h1 = await a.hello();
+		expect(h1.status).toBe("paired");
 		const { collections } = await import("#lib/server/database.ts");
 		const { ObjectId } = await import("mongodb");
-		await collections.codeDevices.updateOne(
-			{ _id: new ObjectId(h1.deviceId) },
-			{ $set: { status: "paired", pairedAt: new Date() } }
-		);
 		a.close();
 		await new Promise((r) => setTimeout(r, 100));
 		const again = new FakeMachine(
@@ -211,7 +206,7 @@ describe("a connectors machine that gains coding agents (same machine id)", () =
 		expect(h3.deviceId).not.toBe(h1.deviceId);
 		expect(h3.status).toBe("pending");
 		const original = await collections.codeDevices.findOne({ _id: new ObjectId(h1.deviceId) });
-		expect(original?.userId.toString()).toBe(user.user._id.toString());
+		expect(String(original?.userId)).toBe(String(await writeOwnerKey(user.user._id)));
 		expect(original?.status).toBe("paired");
 	});
 });

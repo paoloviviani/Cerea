@@ -16,7 +16,8 @@
  * Nobody to ask (a scheduled run) refuses a commit that no allow-list covers.
  */
 
-import { CLIPBOARD_REFUSAL, type ActionClass, type Classification } from "./classifier";
+import { CLIPBOARD_REFUSAL, type Classification } from "./classifier";
+import { decide as decideApproval, ceilingOf as approvalCeilingOf } from "../approval/decide";
 import { matchesAny, type SiteRules } from "./siteRules";
 
 export type Ceiling = "plan" | "ask" | "allow";
@@ -41,55 +42,71 @@ export interface DecideContext {
 }
 
 export function ceilingOf(policy: "always-allow" | "manual" | undefined): Ceiling {
-	return policy === "always-allow" ? "allow" : "ask";
+	return approvalCeilingOf(policy);
 }
 
+/**
+ * What the site lists and the action's own kind say, as the facts the one approval decision takes
+ * (`approval/decide.ts` holds the table above): the refusals that hold whatever else is true, and
+ * the host that governs a commit when an allow list covers it.
+ */
 export function decide(ctx: DecideContext): Decision {
 	const { classification, currentHost, rules, ceiling } = ctx;
-	const cls: ActionClass = classification.class;
 	const target = classification.targetHost;
 
+	let refusal: string | undefined;
 	// A non-web address (javascript:, file:, data:, blob:, ...) is never asked about and no list
 	// covers it: the runtime refuses it too.
 	if (classification.reason === "bad-url") {
-		return { verdict: "deny", reason: "Only http and https addresses may be opened." };
-	}
-	// Copy, cut and paste are never available, asked or not (the user's own clipboard).
-	if (classification.reason === "clipboard") {
-		return { verdict: "deny", reason: CLIPBOARD_REFUSAL };
-	}
-	if (matchesAny(currentHost, rules.deny) || matchesAny(target, rules.deny)) {
+		refusal = "Only http and https addresses may be opened.";
+	} else if (classification.reason === "clipboard") {
+		// Copy, cut and paste are never available, asked or not (the user's own clipboard).
+		refusal = CLIPBOARD_REFUSAL;
+	} else if (matchesAny(currentHost, rules.deny) || matchesAny(target, rules.deny)) {
 		const site = matchesAny(target, rules.deny) ? target : currentHost;
-		return {
-			verdict: "deny",
-			reason: `${site} is on this deployment's list of sites the browser may not use.`,
-		};
+		refusal = `${site} is on this deployment's list of sites the browser may not use.`;
 	}
-	if (cls === "read") return { verdict: "allow", reason: "reading" };
-	if (ceiling === "plan") {
-		return {
-			verdict: "deny",
-			reason: "This browsing session is read-only (plan mode): it may look but not type or act.",
-		};
-	}
-	if (cls === "input") return { verdict: "allow", reason: "typing" };
-
-	// A commit. The site that governs it is where it leads, when it leaves the page.
+	// A commit's governing site is where it leads, when it leaves the page. A tab of the user's own,
+	// and a file leaving the conversation for a site, are always asked about: no allow list covers them.
 	const governing = target ?? currentHost;
-	// A tab of the user's own, and a file leaving the conversation for a site, are always asked
-	// about: no allow list covers them.
-	if (
+	// A named, submitting or downloading control whose link leaves may still act on the page it is
+	// on, so both sites have to be on the list.
+	const alsoHere =
+		["verb", "submit", "download"].includes(classification.reason ?? "") && target !== undefined;
+	const allowedSite =
 		classification.reason !== "user-tab" &&
 		classification.reason !== "upload" &&
+		(!alsoHere || matchesAny(currentHost, rules.allow)) &&
 		matchesAny(governing, rules.allow)
-	) {
-		return { verdict: "allow", reason: `${governing} is on the allowed list`, viaSiteRule: true };
+			? governing
+			: undefined;
+
+	const d = decideApproval(
+		ctx.unattended ? "scheduled" : "interactive",
+		{
+			tool: "browser",
+			browser: {
+				class: classification.class,
+				...(refusal !== undefined ? { refusal } : {}),
+				...(allowedSite !== undefined ? { allowedSite } : {}),
+			},
+		},
+		{ policy: "manual", ceiling },
+		{ approved: false }
+	);
+	switch (d.outcome) {
+		case "run":
+			return {
+				verdict: "allow",
+				reason: d.reason ?? "",
+				...(d.viaSiteRule ? { viaSiteRule: true } : {}),
+			};
+		case "card":
+			return { verdict: "ask", reason: d.reason ?? "" };
+		case "refuse":
+			return { verdict: "deny", reason: d.message };
+		default:
+			// The browser is never put to a reviewer.
+			return { verdict: "ask", reason: "this action commits something" };
 	}
-	if (ctx.unattended) {
-		return {
-			verdict: "deny",
-			reason: "This action needs the user's approval and nobody is here to give it.",
-		};
-	}
-	return { verdict: "ask", reason: "this action commits something" };
 }

@@ -1,3 +1,4 @@
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { storeDeliverable } from "#lib/server/execution/deliverables.ts";
@@ -152,7 +153,9 @@ export async function snapshotWorking(options: {
 	const sessionKey = live.workingSession ?? `live:${conversationId.toString()}`;
 	const saved = await commitEditorSave({
 		conversationId,
-		userId: options.userId ?? live.userId,
+		userId:
+			options.userId ??
+			(live.userId ? ((await userIdOfOwner(live.userId)) ?? undefined) : undefined),
 		messageId: live.messageId ?? "",
 		name,
 		baseSha: live.baseSha,

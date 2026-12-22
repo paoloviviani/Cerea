@@ -56,6 +56,72 @@ const vibeAskUserTool = "galopin_ask_user"
 // vibeHomeFor is the supervised vibe-acp's VIBE_HOME, beside the credentials.
 func vibeHomeFor(credsPath string) string { return vibeManifest.homeFor(credsPath) }
 
+// vibeMistralModel is one of Vibe's own built-in Mistral models, added to galopin's Vibe
+// config when the machine kept the engine's own providers (policy.AllowEngineProviders,
+// `enroll --allow-opencode-provider`). The fields, display names included, are Vibe
+// 3.1.3's own defaults for them (vibe/core/config/vibe_schema.py DEFAULT_MODELS). The
+// prices are not written here: Vibe merges its defaults into the config by alias, so it
+// still has them; galopin does not track the cost. Vibe's other built-in provider,
+// llamacpp, has no default model and is not added. They sit under the provider
+// "mistral", not galopin's, so they are never stamped as gateway models: the deployment
+// neither bills nor tracks them (ADR 0089, 0125, 0158).
+type vibeMistralModel struct {
+	Name      string // the Mistral API model name
+	Alias     string // the id Vibe (and Cerea) selects it by
+	Display   string
+	Context   int
+	Threshold int // auto_compact_threshold, 0 for Vibe's default for the window
+	Levels    []string
+}
+
+// vibeMistralProvider is the provider the models above are reached through. The user signs
+// in with Vibe itself (`vibe --setup`): galopin has no login. Vibe 3.1.3 resolves the key
+// from the process environment, else the .env in its VIBE_HOME (loaded into os.environ),
+// else the OS keyring (service ai.mistral.vibe), which it reads without putting the key in
+// os.environ. Vibe's shell tool hands os.environ to every command, so galopin passes the
+// key on in no way: MISTRAL_ is always stripped from the child's environment, the
+// supervised Vibe's VIBE_HOME is galopin's (no user .env), and only the keyring remains.
+const vibeMistralProvider = "mistral"
+
+// vibeMistralKeyVar is the variable Vibe stores the key under.
+const vibeMistralKeyVar = "MISTRAL_API_KEY"
+
+var vibeMistralModels = []vibeMistralModel{
+	{Name: "mistral-large-4-0", Alias: "mistral-large-4-0", Display: "Mistral Large 4", Context: 1048576, Threshold: 400000, Levels: []string{"low", "medium", "high"}},
+	{Name: "mistral-vibe-cli-latest", Alias: "mistral-medium-3.5", Display: "Mistral Medium 3.5", Context: 262144, Levels: []string{"off", "high"}},
+}
+
+// withVibeMistral is the template tweak that keeps Vibe's own Mistral models (and the
+// provider block restating Vibe's built-in "mistral" provider, which Vibe has anyway).
+// webSearch needs both the flag and allowFree: web_search spends outside the gateway,
+// which only a machine allowing free models accepts.
+// A Mistral model whose alias a gateway model already has is left out: Vibe refuses
+// duplicate aliases, and the gateway's own model wins. allowed_models lists model NAMES
+// (vibe_schema.py _matches_allowed matches the name, not the alias); for a gateway model
+// the name and the alias are the same.
+func withVibeMistral(on, allowFree bool) func(*engineTemplateData) {
+	return func(d *engineTemplateData) {
+		if !on {
+			return
+		}
+		taken := map[string]bool{}
+		for _, id := range d.ModelIDs {
+			taken[id] = true
+		}
+		d.OwnProviders = true
+		d.WebSearch = allowFree
+		d.AllowedIDs = append([]string(nil), d.ModelIDs...)
+		d.MistralModels = nil
+		for _, m := range vibeMistralModels {
+			if taken[m.Alias] {
+				continue
+			}
+			d.MistralModels = append(d.MistralModels, m)
+			d.AllowedIDs = append(d.AllowedIDs, m.Name)
+		}
+	}
+}
+
 // vibeModel is one entry of the generated models list.
 type vibeModel struct {
 	ID      string
@@ -141,11 +207,19 @@ func vibeConfigTOML(shimAddr, secret string, models []vibeModel) string {
 }
 
 // writeVibeEngineConfig writes (or rewrites) the supervised Vibe's home under home from
-// the credentials' proxy and the discovered models. trusted_folders.toml is written
+// the credentials' proxy and the discovered models; engineProviders (the machine's
+// policy.AllowEngineProviders) keeps Vibe's own Mistral provider and models. It writes
+// config.toml and galopin's own records only. trusted_folders.toml is written
 // empty only when absent: Vibe's own file, which must never list a folder (galopin
 // does not answer trust prompts, and rewrites nothing it did not write).
 func writeVibeEngineConfig(home string, creds *credentials, models []gatewayModel) error {
-	if err := vibeManifest.writeConfig(home, creds, models); err != nil {
+	return writeVibeEngineConfigWith(home, creds, models, false, false)
+}
+
+// writeVibeEngineConfigWith is writeVibeEngineConfig for a machine whose policy may
+// carry AllowEngineProviders and AllowFreeModels (web_search stays off unless both are on).
+func writeVibeEngineConfigWith(home string, creds *credentials, models []gatewayModel, engineProviders, allowFree bool) error {
+	if err := vibeManifest.writeConfig(home, creds, models, withVibeMistral(engineProviders, allowFree)); err != nil {
 		return err
 	}
 	return writeVibeExtras(home, vibeModels(models))
@@ -192,20 +266,30 @@ func readVibeModels(path string) (map[string]int, error) {
 		return nil, err
 	}
 	out := map[string]int{}
-	var name string
+	var name, prov string
+	ctx := 0
+	flush := func() {
+		// Only galopin's gateway models: Vibe's own Mistral models (policy
+		// AllowEngineProviders) are not part of the discovery diff.
+		if name != "" && ctx > 0 && prov != vibeMistralProvider {
+			out[name] = ctx
+		}
+		name, prov, ctx = "", "", 0
+	}
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
 		case line == "[[models]]":
-			name = ""
+			flush()
 		case strings.HasPrefix(line, "name = "):
 			name, _ = strconv.Unquote(strings.TrimPrefix(line, "name = "))
+		case strings.HasPrefix(line, "provider = "):
+			prov, _ = strconv.Unquote(strings.TrimPrefix(line, "provider = "))
 		case strings.HasPrefix(line, "max_context_length = ") && name != "":
-			if n, err := strconv.Atoi(strings.TrimPrefix(line, "max_context_length = ")); err == nil {
-				out[name] = n
-			}
+			ctx, _ = strconv.Atoi(strings.TrimPrefix(line, "max_context_length = "))
 		}
 	}
+	flush()
 	return out, nil
 }
 
@@ -308,6 +392,18 @@ func vibeModelProvider(home string) func(modelID string) string {
 		}
 		return ""
 	}
+}
+
+// vibeErrorHint turns Vibe's "Missing API key for mistral provider" (JSON-RPC -32000, on
+// a turn or a model change to one of Vibe's own Mistral models with no sign-in found)
+// into what to do about it. Anything else is left as Vibe said it.
+func vibeErrorHint(message string) string {
+	l := strings.ToLower(message)
+	if strings.Contains(l, "missing") && strings.Contains(l, vibeMistralProvider) &&
+		(strings.Contains(l, "api key") || strings.Contains(l, strings.ToLower(vibeMistralKeyVar))) {
+		return "Vibe has no Mistral sign-in in this computer's system keyring. Sign in with Vibe itself ('vibe --setup'), then restart 'galopin run': Vibe remembers a missing key until it restarts, and keeps using a rotated or signed-out key until then too. A computer with no system keyring cannot use Vibe's own models here."
+	}
+	return ""
 }
 
 // vibeEnv is the supervised Vibe's environment: the caller's, with every provider

@@ -14,12 +14,13 @@
  * shape has the field.
  */
 
+import { gatewayFetch, pystinoRequestIdOf } from "#lib/server/gatewayFetch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import { config } from "#lib/server/config.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings, updateSettings } from "#lib/server/settingsStore.ts";
 
 interface GatewayGroup {
 	id: string;
@@ -35,13 +36,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.token) {
 		error(401, "OAuth token not available. Please log out and log back in.");
 	}
-	if (!config.OPENAI_BASE_URL) {
+	if (!appConfig.OPENAI_BASE_URL) {
 		error(404, "Not available");
 	}
 
 	try {
-		const base = config.OPENAI_BASE_URL.replace(/\/$/, "");
-		const response = await fetch(`${base}/billing/groups`, {
+		const base = appConfig.OPENAI_BASE_URL.replace(/\/$/, "");
+		const response = await gatewayFetch(`${base}/billing/groups`, {
 			headers: { Authorization: `Bearer ${locals.token}` },
 		});
 
@@ -56,7 +57,10 @@ export const GET: RequestHandler = async ({ locals }) => {
 					currentBillingOrg: undefined,
 				});
 			}
-			logger.error(`Failed to fetch billable groups: ${response.status}`);
+			logger.error(
+				pystinoRequestIdOf(response),
+				`Failed to fetch billable groups: ${response.status}`
+			);
 			error(502, "Failed to fetch billing information");
 		}
 
@@ -74,7 +78,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 			preferred_username: group.name,
 		}));
 
-		const settings = await collections.settings.findOne(authCondition(locals));
+		const settings = await findSettings(authCondition(locals));
 		const stored = settings?.billingOrganization;
 		const isStoredValid = !!stored && groups.some((group) => group.name === stored);
 
@@ -83,7 +87,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// have left, and a 403 from a chat box explains nothing.
 		if (stored && !isStoredValid) {
 			logger.info(`Clearing invalid billingOrganization '${stored}' for user ${locals.user._id}`);
-			await collections.settings.updateOne(authCondition(locals), {
+			await updateSettings(authCondition(locals), {
 				$unset: { billingOrganization: "" },
 				$set: { updatedAt: new Date() },
 			});

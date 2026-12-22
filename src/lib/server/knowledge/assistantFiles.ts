@@ -16,6 +16,7 @@
  * **Who removes.** The base's own rule: its owner. Since only the owner is ever written as, that
  * is also the member whose chat it was.
  */
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { withoutMemoryBases } from "#lib/server/knowledge/memoryBases.ts";
@@ -26,6 +27,8 @@ import {
 	mayReach,
 	MAX_UPLOAD_BYTES,
 	storeUpload,
+	ownedBy,
+	ownerCaller,
 	type Caller,
 } from "#lib/server/knowledge/service.ts";
 import type { KnowledgeDocument, VectorStore } from "#lib/types/VectorStore.ts";
@@ -62,11 +65,6 @@ export interface WriteTargets {
 	readOnly: KnowledgeTarget[];
 }
 
-/** The caller of a person's own base: ownership is all the write path looks at. */
-function ownerCaller(userId: ObjectId): Caller {
-	return { userId, email: null, groups: [], isAdmin: false };
-}
-
 /**
  * The bases this chat can write to, from the chat's own attached bases and its project's linked
  * ones. Never throws: this runs on the generation path, and a failure means "no targets".
@@ -92,7 +90,7 @@ export async function knowledgeWriteTargets(input: {
 			const base = byId.get(id);
 			if (!base) continue;
 			const target = { id, name: base.name };
-			if (base.ownerId.equals(input.caller.userId)) result.writable.push(target);
+			if (ownedBy(base.ownerId, input.caller)) result.writable.push(target);
 			else if (mayReach(base, input.caller)) result.readOnly.push(target);
 		}
 		return result;
@@ -125,7 +123,7 @@ export async function addKnowledgeFile(options: {
 		);
 	}
 	const bytes = Buffer.from(await file.arrayBuffer());
-	const caller = ownerCaller(base.ownerId);
+	const caller = await ownerCaller(base.ownerId);
 	const before = new Set(
 		(
 			await collections.knowledgeDocuments
@@ -159,13 +157,13 @@ export async function addKnowledgeFile(options: {
 			{
 				$set: {
 					assistantAdded: {
-						userId: base.ownerId,
+						userId: await writeOwnerKey(base.ownerId),
 						...(options.conversationId ? { conversationId: options.conversationId } : {}),
 					},
 				},
 			}
 		);
-		return { ...row, assistantAdded: { userId: base.ownerId } };
+		return { ...row, assistantAdded: { userId: await writeOwnerKey(base.ownerId) } };
 	} catch (err) {
 		if (err instanceof KnowledgeError) throw new KnowledgeFileError(err.message, err.status);
 		throw err;
@@ -174,7 +172,7 @@ export async function addKnowledgeFile(options: {
 
 /** Remove one document of a base with its passages and its stored original (the owner's act). */
 export async function removeKnowledgeFile(base: VectorStore, documentId: ObjectId): Promise<void> {
-	await deleteDocument(base._id.toString(), documentId.toString(), ownerCaller(base.ownerId));
+	await deleteDocument(base._id.toString(), documentId.toString(), await ownerCaller(base.ownerId));
 }
 
 /**

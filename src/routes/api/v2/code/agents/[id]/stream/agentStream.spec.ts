@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({
+	subscribers: 0,
+	unsubscribed: 0,
+	noteSubs: 0,
+	noteUnsubs: 0,
+	releaseSubs: 0,
+	releaseUnsubs: 0,
+	// Called inside `withFiles`' await window, to close the stream between its steps.
+	onFiles: undefined as undefined | (() => void),
+}));
+
+vi.mock("#lib/server/code/machines.ts", () => ({
+	MachineLink: class {
+		async sessionChildren() {
+			return { sessions: [] };
+		}
+		async sessionSync() {
+			return { epoch: "e1", seq: 3, snapshot: { permissions: [] } };
+		}
+	},
+	subscribeSessionTree: () => {
+		m.subscribers++;
+		return () => {
+			m.unsubscribed++;
+		};
+	},
+}));
+vi.mock("#lib/server/codeDevices.ts", () => ({
+	requireCodeAgents: vi.fn(async () => undefined),
+	getPairedDevice: vi.fn(async () => ({ _id: "dev1", backends: [] })),
+}));
+vi.mock("#lib/server/code/machineTimeline.ts", () => ({
+	eventToUpdates: vi.fn(() => []),
+	foldEnvelopeEvents: vi.fn(() => ({
+		updates: [],
+		userMessageIds: new Map(),
+		commandMarkers: new Map(),
+	})),
+	lastAssistantErrorOf: vi.fn(() => undefined),
+	providerRefusalReason: vi.fn(),
+	trackedErrorReason: vi.fn(),
+	newThinkingState: vi.fn(() => ({})),
+	partDiverges: vi.fn(() => false),
+	seedThinking: vi.fn(),
+	permissionRequestToUpdate: vi.fn(),
+	snapshotToUpdates: vi.fn(() => [{ type: "user", text: "hi", messageId: "m1" }]),
+	userMessageIdsOf: vi.fn(() => new Map()),
+	commandMarkersOf: vi.fn(() => new Map()),
+}));
+vi.mock("#lib/server/review/wording.ts", () => ({
+	onReviewNote: () => {
+		m.noteSubs++;
+		return () => {
+			m.noteUnsubs++;
+		};
+	},
+	onAskReleased: () => {
+		m.releaseSubs++;
+		return () => {
+			m.releaseUnsubs++;
+		};
+	},
+	reviewNoteFor: vi.fn(),
+}));
+vi.mock("#lib/server/code/toolImages.ts", () => ({ toolImageUrl: vi.fn() }));
+vi.mock("#lib/server/code/relay/cards.ts", () => ({
+	primeRelayCards: vi.fn(async () => undefined),
+}));
+vi.mock("#lib/server/codeAttachments.ts", () => ({ codeAttachmentKey: () => "k" }));
+vi.mock("#lib/server/files/attachmentStore.ts", () => ({
+	findAttachments: vi.fn(async () => {
+		m.onFiles?.();
+		return [];
+	}),
+}));
+vi.mock("#lib/server/code/stepUp.ts", () => ({ freshUntil: () => new Date(Date.now() + 1e9) }));
+vi.mock("#lib/server/logger.ts", () => ({
+	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+import { GET } from "./+server.ts";
+
+function call(signal: AbortSignal) {
+	const request = new Request("http://x/api/v2/code/agents/s1/stream?device=dev1", { signal });
+	return GET({
+		params: { id: "s1" },
+		locals: {},
+		url: new URL(request.url),
+		request,
+	} as never) as Promise<Response>;
+}
+
+describe("agent stream (bytes)", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		m.onFiles = undefined;
+		Object.assign(m, {
+			subscribers: 0,
+			unsubscribed: 0,
+			noteSubs: 0,
+			noteUnsubs: 0,
+			releaseSubs: 0,
+			releaseUnsubs: 0,
+		});
+	});
+
+	it("sends the replay as id/event/data frames, then historyDone, then a heartbeat when idle", async () => {
+		vi.useFakeTimers();
+		const ac = new AbortController();
+		const res = await call(ac.signal);
+		const text = res.text();
+		await vi.advanceTimersByTimeAsync(16_000);
+		ac.abort();
+		expect(await text).toBe(
+			'id: e1:3\nevent: update\ndata: {"type":"user","text":"hi","messageId":"m1"}\n\n' +
+				'id: e1:3\nevent: update\ndata: {"type":"historyDone"}\n\n' +
+				": heartbeat\n\n"
+		);
+		// Every subscription made is released.
+		expect(m.noteSubs).toBe(1);
+		expect(m.noteUnsubs).toBe(1);
+		expect(m.releaseSubs).toBe(1);
+		expect(m.releaseUnsubs).toBe(1);
+		expect(m.unsubscribed).toBe(1);
+	});
+
+	it("makes no review subscription, and leaks none, when the stream closed before the live tail", async () => {
+		const ac = new AbortController();
+		m.onFiles = () => ac.abort();
+		const res = await call(ac.signal);
+		expect(await res.text()).toBe("");
+		expect(m.noteSubs - m.noteUnsubs).toBe(0);
+		expect(m.releaseSubs - m.releaseUnsubs).toBe(0);
+		expect(m.unsubscribed).toBe(1);
+	});
+});

@@ -240,6 +240,7 @@ describe("what is not a chat turn", { concurrent: false }, () => {
 			"src/lib/components/admin/InstructionsSection.svelte",
 			"src/lib/components/models/CustomModelsManager.svelte",
 			"src/lib/server/adminInstructions.ts",
+			"src/lib/server/env/schema.ts",
 			"src/lib/server/textGeneration/builtinTools/nestedAgent.ts",
 			"src/lib/server/textGeneration/index.ts",
 			"src/lib/server/textGeneration/mcp/runMcpFlow.ts",

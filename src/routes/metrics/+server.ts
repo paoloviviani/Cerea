@@ -1,8 +1,8 @@
-import { config } from "#lib/server/config.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export async function GET() {
-	if (config.METRICS_ENABLED !== "true") {
+	if (!appConfig.METRICS_ENABLED) {
 		return new Response("Not Found", { status: 404 });
 	}
 

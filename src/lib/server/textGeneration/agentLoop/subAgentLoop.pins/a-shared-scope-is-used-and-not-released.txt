@@ -1,0 +1,26 @@
+#1 thread
+  {"role":"user","content":"the brief"}
+#2 observer-activity "started"
+#3 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#4 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#5 usage {"inputTokens":9,"outputTokens":1}
+#6 observer-calling [{"id":"c1_0","name":"browser_click","arguments":"{}"}]
+#7 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ browser_click {}"}
+#8 lease "shared scope ensure https://pw.test/mcp"
+#9 observer-step {"id":"c1_0","name":"browser_click","arguments":"{}","outcome":"error","error":"the shared browser is busy"}
+#10 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"browser_click","arguments":"{}","repeatCount":1,"status":"error","error":"the shared browser is busy"}]
+#11 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: the shared browser is busy"}
+#12 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_click"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_click","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: the shared browser is busy"}
+#13 usage {"inputTokens":9,"outputTokens":1}
+#14 observer-activity "finished"
+#15 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#16 result {"resultText":"the answer"}

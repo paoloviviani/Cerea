@@ -17,10 +17,14 @@ import { dropMachineConnection, notifyDevicePaired } from "#lib/server/code/mach
 import { sessionAuthFresh } from "#lib/server/code/stepUp.ts";
 import { resetLocalListCache } from "#lib/server/mcp/local.ts";
 import { machineMode } from "#lib/types/machineProtocol.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 async function ownedConnectorsMachine(userId: ObjectId, id: string) {
 	if (!ObjectId.isValid(id)) error(404, "No such computer.");
-	const device = await collections.codeDevices.findOne({ _id: new ObjectId(id), userId });
+	const device = await collections.codeDevices.findOne({
+		_id: new ObjectId(id),
+		userId: await ownerFilterValue(userId),
+	});
 	if (!device || device.status === "revoked" || machineMode(device.machine) !== "connectors") {
 		error(404, "No such computer.");
 	}
@@ -43,11 +47,14 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	}
 
 	const now = new Date();
-	await collections.codeDevices.updateOne(
-		{ _id: device._id },
-		{ $set: { status: "paired", pairedAt: now, updatedAt: now } }
+	// Pinned to a pending connectors row: a row a hello just changed to an agent machine is not
+	// paired by this click, and its live link is not flipped.
+	const confirmed = await collections.codeDevices.updateOne(
+		{ _id: device._id, status: "pending", "machine.mode": "connectors" },
+		{ $set: { status: "paired", pairedAt: now, pairedVia: "approve", updatedAt: now } }
 	);
-	notifyDevicePaired(device._id.toString());
+	if (confirmed.modifiedCount !== 1) error(409, "That computer is not waiting for approval.");
+	notifyDevicePaired(device._id.toString(), "connectors");
 	return json({ confirmed: true });
 };
 

@@ -2,7 +2,7 @@ import type { RequestHandler } from "./$types";
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { euroOfficeConfig } from "#lib/server/euroOffice/config.ts";
 import { requestSnapshot } from "#lib/server/euroOffice/commandService.ts";
@@ -29,7 +29,7 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	const { name, label } = parsed.data;
 	if (!officeExtension(name)) error(400, "Not a Word, Excel or PowerPoint file");
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

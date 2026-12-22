@@ -104,7 +104,7 @@ export async function applyConversationSettings(
 	const oldModel = current?.model;
 	const oldBase =
 		oldModel && current && isCustomModelId(oldModel)
-			? await baseModelIdFor(oldModel, conversationOwnerFilter(current))
+			? await baseModelIdFor(oldModel, await conversationOwnerFilter(current))
 			: undefined;
 	const producer = oldBase
 		? { $cond: [{ $eq: ["$model", oldModel] }, oldBase, "$model"] }

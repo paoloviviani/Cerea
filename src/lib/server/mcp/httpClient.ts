@@ -10,9 +10,9 @@ import {
 } from "./clientPool";
 import type { McpClientKind } from "./client";
 import { withElicitationContext, type ElicitationSink } from "./elicitation";
-import { config } from "#lib/server/config.ts";
 import { isLocalServerUrl } from "./localUrl";
 import { forgetLocalEra } from "./localEra";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 function isConnectionClosedError(err: unknown): boolean {
 	const message = err instanceof Error ? err.message : String(err);
@@ -44,7 +44,7 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** Time the server may go without responding; waiting on a user does not count. */
 export function getMcpToolTimeoutMs(): number {
-	const envValue = config.MCP_TOOL_TIMEOUT_MS;
+	const envValue = appConfig.MCP_TOOL_TIMEOUT_MS;
 	if (envValue) {
 		const parsed = parseInt(envValue, 10);
 		if (!isNaN(parsed) && parsed > 0) {

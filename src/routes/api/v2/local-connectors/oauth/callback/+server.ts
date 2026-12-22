@@ -2,7 +2,7 @@
  * Where a local connector's authorization server sends the browser back (ADR 0102,
  * PROTOCOL.md §10.5): `<origin><base>/api/v2/local-connectors/oauth/callback`.
  *
- * Needs a signed-in session, and the `state` must be one this person's session started, once,
+ * Needs a signed-in user, and the `state` must be one this person started (in any of their sessions: the desktop app finishes in the system browser), once,
  * within ten minutes, for a machine they still own (`localOauth.ts`). The code is handed to the
  * machine, which exchanges it and keeps the tokens; Cerea never sees one. Lands the person back
  * in the app with the outcome in the query, like a remote connector's callback.

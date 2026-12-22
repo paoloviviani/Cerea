@@ -1,5 +1,5 @@
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Whether artifact share links are on (ADR 0120).
@@ -11,7 +11,7 @@ import { collections } from "#lib/server/database.ts";
  * on restores them.
  */
 export function sharingEnvDefault(): boolean {
-	return config.ARTIFACT_SHARING_ENABLED !== "false";
+	return appConfig.ARTIFACT_SHARING_ENABLED;
 }
 
 const CACHE_MS = 3000;

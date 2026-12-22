@@ -58,19 +58,19 @@
 			-->
 			<div
 				bind:clientHeight={viewportHeight}
-				class="thinking-viewport mt-2 flex max-h-56 flex-col justify-end overflow-hidden md:max-h-80"
+				class="thinking-viewport mt-2 flex max-h-56 flex-col justify-end overflow-hidden border-l-2 border-line pl-3 md:max-h-80"
 				class:has-overflow={contentHeight > viewportHeight}
 			>
 				<div
 					bind:clientHeight={contentHeight}
-					class="prose prose-sm max-w-none text-sm leading-relaxed text-ink-faint *:first:mt-0 *:last:mb-0 dark:prose-invert"
+					class="thinking-body prose prose-sm max-w-none text-sm leading-relaxed text-ink-faint italic *:first:mt-0 *:last:mb-0 dark:prose-invert"
 				>
 					<MarkdownRenderer {content} {loading} />
 				</div>
 			</div>
 		{:else}
 			<div
-				class="prose prose-sm mt-2 max-w-none text-sm leading-relaxed text-ink-faint dark:prose-invert"
+				class="thinking-body prose prose-sm mt-2 max-w-none border-l-2 border-line pl-3 text-sm leading-relaxed text-ink-faint italic dark:prose-invert"
 			>
 				<MarkdownRenderer {content} {loading} />
 			</div>
@@ -79,6 +79,44 @@
 </BlockWrapper>
 
 <style>
+	/*
+	 * Reasoning must not pass for the answer: the prose plugin colours headings,
+	 * bold, links, code and markers from its own variables, so only plain
+	 * paragraphs would pick up the muted text colour. Point every variable at the
+	 * muted tokens (which already flip in dark mode), the invert set included
+	 * because dark:prose-invert would otherwise swap them back. Scoped to this
+	 * block; the answer's prose is untouched.
+	 */
+	.thinking-body {
+		--tw-prose-body: var(--color-ink-faint);
+		--tw-prose-headings: var(--color-ink-muted);
+		--tw-prose-lead: var(--color-ink-faint);
+		--tw-prose-links: var(--color-ink-muted);
+		--tw-prose-bold: var(--color-ink-muted);
+		--tw-prose-counters: var(--color-ink-faint);
+		--tw-prose-bullets: var(--color-ink-faint);
+		--tw-prose-quotes: var(--color-ink-muted);
+		--tw-prose-captions: var(--color-ink-faint);
+		--tw-prose-kbd: var(--color-ink-muted);
+		--tw-prose-code: var(--color-ink-muted);
+		--tw-prose-invert-body: var(--color-ink-faint);
+		--tw-prose-invert-headings: var(--color-ink-muted);
+		--tw-prose-invert-lead: var(--color-ink-faint);
+		--tw-prose-invert-links: var(--color-ink-muted);
+		--tw-prose-invert-bold: var(--color-ink-muted);
+		--tw-prose-invert-counters: var(--color-ink-faint);
+		--tw-prose-invert-bullets: var(--color-ink-faint);
+		--tw-prose-invert-quotes: var(--color-ink-muted);
+		--tw-prose-invert-captions: var(--color-ink-faint);
+		--tw-prose-invert-kbd: var(--color-ink-muted);
+		--tw-prose-invert-code: var(--color-ink-muted);
+	}
+	/* Italic suits prose, not monospace. */
+	.thinking-body :global(pre),
+	.thinking-body :global(code),
+	.thinking-body :global(kbd) {
+		font-style: normal;
+	}
 	.thinking-viewport.has-overflow {
 		-webkit-mask-image: linear-gradient(to bottom, transparent 0, black 48px);
 		mask-image: linear-gradient(to bottom, transparent 0, black 48px);

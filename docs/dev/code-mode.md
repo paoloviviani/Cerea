@@ -8,8 +8,13 @@ admin switch is `CHAT_CODE_MODE` (`src/lib/server/codeMode.ts`).
 
 - Sandbox side: `sandbox/exec-image/cerea_tools.py` (the `tools` module), `bridge.py` (wait helper),
   `execd.py` (run clock that stops while calls wait), `run.py`.
-- Chat side: `codeExecution/toolBridge.ts` (`serveBridge`, `withRunBudget`), `nestedApproval.ts`,
-  `serverBackend.runWithTools`, `sandboxSessions.run({ bridge })`.
+- Chat side: `codeExecution/toolBridge.ts` (`serveBridge`: the file transport), `runTools/` (the run
+  tool server of ADR 0166: grant, limits via `withRunBudget`, MCP results), `nestedApproval.ts`,
+  `serverBackend.runWithTools`, `sandboxSessions.run({ bridge })` (`bridge` is the run's `RunToolServer`).
+- The request and answer files carry MCP JSON-RPC 2.0: `tools/list` and `tools/call` in, a JSON-RPC
+  response with an MCP tool result out (`content`, `structuredContent`, `isError`; the failure kind and
+  a non-object structured result ride in `_meta`, keys in `runTools/codec.ts` and `cerea_tools.py`,
+  changed together). `bridge.py` only frames the line. `tools.call()` for the model's code is unchanged.
 - One dispatch path: `executeToolCalls` in `textGeneration/mcp/toolInvocation.ts` builds the
   `NestedTools` given to `execute_code` (`ctx.nestedTools`). A nested call is a normal call with
   `parentUuid` set, so the resolver, enabled set, blocker, approval gate and audit are the turn's own.

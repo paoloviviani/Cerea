@@ -54,6 +54,12 @@ const WALL_EXEMPT: Record<string, string> = {
 	"/api/v2/code/cloud/revoke": "a cloud environment revoking its own credential (ADR 0130)",
 	"/euro-office/file/[token]":
 		"the Office editor server fetching a file version: a signed link plus its own JWT, answered before any session (euroOffice/hook.ts)",
+	"/api/v2/runs/[id]/mcp":
+		"a coding agent's machine calling its session's connectors with a run token in a header, answered before any session (runTools/hook.ts, ADR 0166)",
+	"/api/v2/transfer/blob":
+		"a machine downloading a blob with a transfer ticket in a header, answered before any session (transfer/hook.ts, ADR 0152)",
+	"/api/v2/transfer/files/[[id]]":
+		"a machine's resumable upload with a transfer ticket in a header, answered before any session (transfer/hook.ts, ADR 0152)",
 	"/euro-office/callback/[token]":
 		"the Office editor server reporting a save: a signed link plus its own JWT, answered before any session (euroOffice/hook.ts)",
 };

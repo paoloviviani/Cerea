@@ -1,5 +1,6 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	registerLockTarget,
@@ -18,6 +19,9 @@ import { editorIsOpen } from "./store";
  * read-only, then acknowledges. The turn reads the saved text. A document with no editor open is
  * never locked.
  */
+/** The lease inside the editors row's `lock`, owned by the turn's message id (see `TURN_LOCK`). */
+const ARTIFACT_LOCK: JobFields = { until: "lock.leaseUntil", owner: "lock.messageId" };
+
 export const artifactLockTarget: LockTarget = registerLockTarget({
 	kind: "artifact",
 	available: () => true,
@@ -61,11 +65,12 @@ export const artifactLockTarget: LockTarget = registerLockTarget({
 	},
 
 	async renew(conversationId: ObjectId, identifier: string, messageId: string) {
-		const res = await collections.artifactEditors.updateOne(
-			{ conversationId, identifier, "lock.messageId": messageId },
-			{ $set: { "lock.leaseUntil": new Date(Date.now() + timing.leaseMs) } }
+		return lease.renew(
+			collections.artifactEditors,
+			ARTIFACT_LOCK,
+			{ conversationId, identifier },
+			{ owner: messageId, ttlMs: timing.leaseMs }
 		);
-		return res.matchedCount > 0;
 	},
 
 	async release(conversationId: ObjectId, messageId: string, identifier?: string) {

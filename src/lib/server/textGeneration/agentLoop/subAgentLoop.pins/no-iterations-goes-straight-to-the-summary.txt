@@ -1,0 +1,14 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":0,"message":"started"}
+#5 observer-activity "Iteration limit reached — extracting summary"
+#6 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":0,"message":"Iteration limit reached — extracting summary"}
+#7 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"user","content":"STOP:iterations"}
+#8 usage {"inputTokens":9,"outputTokens":1}
+#9 lease "own scope released"
+#10 result {"resultText":"the answer"}

@@ -23,6 +23,7 @@ import {
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { parseLocalServerUrl } from "./localUrl";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 type Message = Parameters<NonNullable<Transport["onmessage"]>>[0];
 
@@ -161,7 +162,7 @@ export async function createLocalTransport(
 	if (!localConnectorsEnabled()) throw new Error("Local connectors are not enabled here.");
 	const device = await collections.codeDevices.findOne({
 		_id: new ObjectId(target.deviceId),
-		userId: new ObjectId(target.userId),
+		userId: await ownerFilterValue(new ObjectId(target.userId)),
 		status: "paired",
 	});
 	if (!device) {

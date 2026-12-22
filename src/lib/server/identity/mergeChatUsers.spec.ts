@@ -144,19 +144,20 @@ describe("mergeChatUsers (ADR 0093 §7.2)", () => {
 		);
 
 		expect(
-			(await collections.conversations.findOne({ _id: strayConv }))?.userId?.equals(target)
+			(await collections.conversations.findOne({ _id: strayConv }))?.userId?.toString() ===
+				target.toString()
 		).toBe(true);
-		expect(
-			(await collections.projects.findOne({ _id: strayProject }))?.userId?.equals(target)
-		).toBe(true);
-		expect(
-			(await collections.vectorStores.findOne({ _id: strayStore }))?.ownerId.equals(target)
-		).toBe(true);
+		expect((await collections.projects.findOne({ _id: strayProject }))?.userId).toStrictEqual(
+			target
+		);
+		expect((await collections.vectorStores.findOne({ _id: strayStore }))?.ownerId).toStrictEqual(
+			target
+		);
 		// knowledgeDocuments carries no owner field: it follows its store.
 		expect(await collections.knowledgeDocuments.findOne({ _id: strayDoc })).not.toBeNull();
-		expect(
-			(await collections.codeDevices.findOne({ _id: strayDevice }))?.userId?.equals(target)
-		).toBe(true);
+		expect((await collections.codeDevices.findOne({ _id: strayDevice }))?.userId).toStrictEqual(
+			target
+		);
 
 		const blobs = await findBlobs({
 			"metadata.owner": { $in: [stray.toString(), target.toString()] },

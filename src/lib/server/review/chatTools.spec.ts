@@ -113,7 +113,7 @@ describe("the chat's tool reviewer (ADR 0147)", () => {
 		const text = inputText(fields);
 		expect(text).toContain("<<<ACTION");
 		expect(text).toContain("Notes");
-		const prompt = chatPredicateInstructions("");
+		const prompt = chatPredicateInstructions("", { withContext: true });
 		expect(prompt).toContain("chat assistant");
 		expect(prompt).toContain(CHAT_DEFAULT_INSTRUCTIONS);
 		expect(prompt.endsWith(TRAILER)).toBe(true);

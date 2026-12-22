@@ -1,4 +1,4 @@
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
@@ -23,7 +23,7 @@ export const GET: RequestHandler = async ({ locals, params, request, url }) => {
 	// check if the user has access to the conversation
 	const conv = await collections.conversations.findOne({
 		_id: convId,
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (!conv) {

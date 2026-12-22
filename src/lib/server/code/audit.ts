@@ -7,6 +7,8 @@ import { ObjectId } from "mongodb";
 import type { RequestEvent } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export interface CodeAuditInput {
 	action: string;
@@ -52,14 +54,14 @@ export interface CodeAuditInput {
  * auth is pre-upgrade), so it never has one to pull `locals`/`request` off
  * of. `recordCodeAudit` below is the REST-route convenience wrapper. */
 export async function recordCodeAuditRow(
-	userId: ObjectId,
+	userId: OwnerKey,
 	input: CodeAuditInput,
 	context: { ip?: string; userAgent?: string } = {}
 ): Promise<void> {
 	try {
 		await collections.codeAudit.insertOne({
 			_id: new ObjectId(),
-			userId,
+			userId: await writeOwnerKey(userId),
 			...(input.deviceId ? { deviceId: new ObjectId(input.deviceId) } : {}),
 			action: input.action,
 			...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),

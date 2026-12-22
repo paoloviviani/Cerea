@@ -8,6 +8,9 @@ import {
 	USER_KEYED_COLLECTIONS,
 } from "./userKeyedCollections";
 import { findBlobs, putBlob, removeBlobs } from "#lib/server/blobs/testing.ts";
+// The merge's keep-target and rename rules act on a duplicate key: without the unique index, which
+// `database.ts` builds without awaiting, a merge moves the row and the spec fails.
+import { indexesReady } from "./restPersonKey.indexes.ts";
 
 const NO_CONVERSATIONS: EraseContext = { conversationIds: [] };
 
@@ -56,7 +59,9 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	codeRelayLedger: true, // hop and depth of sessions on a person's computers, 24 hours; deleted on merge, erased with the account
 	codeRelayEvents: true, // counters of relayed calls and cards, two hours; deleted on merge, erased with the account
 	codeSessionConnectors: true, // which connectors a coding session may use; owner-keyed, merged and erased with the account
+	codeRunTokens: true, // ten-minute bearers of an agent session's run tools (ADR 0166); dropped on merge, erased with the account
 	codeReviewMarks: true, // Keep and Revert marks of the /code change review; owner-keyed, deleted with the session, merged and erased with the account
+	codeMessageOrigins: true, // which kind of sender wrote each prompt sent to a coding-agent session (ADR 0156), never the text; owner-keyed, deleted with the session, 90 days, merged and erased with the account
 	schedules: true, // a person's scheduled actions; owner-keyed, erased and merged with the account
 	agentReviewLog: true, // what the reviewer decided for a person's machines; owner-keyed, 90 days
 	agentReviewUserSettings: true, // one document per account (ADR 0109); the target's survives a merge
@@ -64,6 +69,11 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	scheduleCounts: true, // the per-user schedule cap counter, _id is the user; rebuilt on merge, dropped with the schedules
 	scheduleRuns: true, // one row per occurrence considered: the record of what a schedule did
 	agentSessionChats: true, // which chat started or last prompted a coding-agent session (ADR 0106); owner-keyed, merged and erased with the account
+	fileRegistry: true, // ADR 0152: kept files by owner, scope and path; merged with folding, erased with the owner's content-addressed blobs
+	fileScopeUsage: true, // ADR 0152: a session's copy counters (the caller's caps); owner-keyed, dropped on merge, erased with the account
+	agentScopeMissing: true, // ADR 0150 item 3: the clock of the 7-day sweep of agent sessions gone from their computer; owner-keyed, dropped on merge, erased with the account
+	transferTickets: true, // ADR 0152: short-lived transfer tickets and staged-upload state; owner-keyed, deleted on merge, erased with the account
+	transferChunks: true, // ADR 0152: staged bytes of an open upload; owner-keyed, deleted on merge, erased with the account
 	backgroundTasks: true, // a chat's background sub-agents and their threads (ADR 0143); owner-keyed, merged and erased with the account
 	chatWakes: true, // the queue of chat pick-ups after an agent session ends; owner-keyed, merged and erased with the account
 	scheduleGrants: true, // a person's background OIDC grant for scheduled chats; owner-keyed, dropped on merge, revoked and erased with the account
@@ -88,6 +98,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	artifactEditors: true, // conversation-keyed, short-lived (TTL)
 	webFetchCache: true, // text web_fetch extracted; userId and conversationId
 	migrationResults: false,
+	personKeyMigration: false, // the person-key re-key's own progress record (ADR 0161), not user content
 	semaphores: false,
 	config: false,
 	erasures: false, // the erasure bookkeeping itself, not user content
@@ -139,9 +150,40 @@ describe("USER_KEYED_COLLECTIONS guard", () => {
 	});
 });
 
+describe("agentScopeMissing (the sweep's clock)", () => {
+	beforeAll(async () => {
+		await ready;
+	});
+
+	const row = (userId: ObjectId, sessionId: string) => ({
+		_id: new ObjectId(),
+		userId,
+		scope: { kind: "agentSession" as const, deviceId: "d1", sessionId },
+		scopeKey: `agent:d1:${sessionId}`,
+		missingSince: new Date(),
+	});
+
+	it("is dropped from the stray on a merge (the clock starts over) and erased with the account", async () => {
+		const stray = new ObjectId();
+		const target = new ObjectId();
+		await collections.agentScopeMissing.insertMany([row(stray, "s1"), row(target, "s2")]);
+		const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "agentScopeMissing");
+		if (!entry) throw new Error("agentScopeMissing must be registered");
+		expect(entry.mergeRule).toBe("delete-stray");
+		expect(entry.eraseRule).toBe("by-owner");
+		await entry.merge(stray, target);
+		expect(await collections.agentScopeMissing.countDocuments({ userId: stray })).toBe(0);
+		expect(await collections.agentScopeMissing.countDocuments({ userId: target })).toBe(1);
+		await entry.erase(target, NO_CONVERSATIONS);
+		expect(await collections.agentScopeMissing.countDocuments({ userId: target })).toBe(0);
+	});
+});
+
 describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("mcpTokens", "connectorId_1_userId_1");
+		await indexesReady("codeDevices", "userId_1_machineId_1");
 	});
 
 	it("mcpTokens: keeps the target's row and drops the stray's on a unique-index collision", async () => {
@@ -172,7 +214,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 
 		const remaining = await collections.mcpTokens.find({ connectorId }).toArray();
 		expect(remaining).toHaveLength(1);
-		expect(remaining[0].userId.equals(target)).toBe(true);
+		expect(String(remaining[0].userId)).toBe(String(target));
 		expect((remaining[0] as unknown as { accessTokenSealed: string }).accessTokenSealed).toBe(
 			"target-token"
 		);
@@ -197,7 +239,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 		expect(moved).toBe(1);
 
 		const row = await collections.mcpTokens.findOne({ connectorId });
-		expect(row?.userId.equals(target)).toBe(true);
+		expect(String(row?.userId)).toBe(String(target));
 
 		await collections.mcpTokens.deleteMany({ connectorId });
 	});
@@ -237,7 +279,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 
 			const remaining = await collections.codeDevices.find({ machineId }).toArray();
 			expect(remaining).toHaveLength(1);
-			expect(remaining[0].userId.equals(target)).toBe(true);
+			expect(String(remaining[0].userId)).toBe(String(target));
 			expect(remaining[0].name).toBe("laptop-target");
 		} finally {
 			await collections.codeDevices.deleteMany({ machineId });
@@ -248,6 +290,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 describe("reassignWithRenameOnConflict (skills: rename, never drop)", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("skills", "scope_1_userId_1_name_1");
 	});
 
 	function skillDoc(userId: ObjectId, name: string) {
@@ -323,6 +366,7 @@ describe("reassignWithRenameOnConflict (skills: rename, never drop)", () => {
 describe("customModels: merge renames, erase removes", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("customModels", "userId_1_nameKey_1");
 	});
 
 	function customModel(userId: ObjectId, name: string) {
@@ -583,8 +627,8 @@ describe("turnStates and parkedCalls (reassign on merge, owner-or-conversation o
 		const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "turnStates");
 		if (!entry) throw new Error("turnStates must be registered");
 		expect(await entry.merge(stray, target)).toBe(1);
-		expect((await collections.turnStates.findOne({ conversationId }))?.userId?.equals(target)).toBe(
-			true
+		expect((await collections.turnStates.findOne({ conversationId }))?.userId?.toString()).toBe(
+			target.toString()
 		);
 
 		const erased = await entry.erase(target, { conversationIds: [] });
@@ -635,9 +679,9 @@ describe("turnStates and parkedCalls (reassign on merge, owner-or-conversation o
 		const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "parkedCalls");
 		if (!entry) throw new Error("parkedCalls must be registered");
 		expect(await entry.merge(stray, target)).toBe(1);
-		expect(
-			(await collections.parkedCalls.findOne({ conversationId }))?.userId?.equals(target)
-		).toBe(true);
+		expect((await collections.parkedCalls.findOne({ conversationId }))?.userId?.toString()).toBe(
+			target.toString()
+		);
 
 		await collections.parkedCalls.deleteMany({ conversationId });
 	});

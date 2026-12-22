@@ -17,7 +17,6 @@
 
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
 import { storeDeliverable } from "#lib/server/execution/deliverables.ts";
 import { gateway, GatewayCallFailed, GatewayTimeout } from "#lib/server/gatewayServer.ts";
@@ -26,6 +25,7 @@ import { classifyGatewayError, quotaNoticeForModel } from "#lib/server/gatewayEr
 import { contentFetch } from "#lib/server/urlSafety.ts";
 import type { PersistedDeliverableRef } from "#lib/types/ParkedCall.ts";
 import type { BuiltinToolImage } from "#lib/server/textGeneration/builtinTools/types.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Past this the catalogue probe gives up and the tool stays off; the page does not wait. */
 export const IMAGE_CATALOGUE_TIMEOUT_MS = 2000;
@@ -77,7 +77,7 @@ export function resolveImage(options: {
 }
 
 export function envImageModel(): string | null {
-	return config.CHAT_IMAGE_MODEL?.trim() || null;
+	return appConfig.CHAT_IMAGE_MODEL?.trim() || null;
 }
 
 export async function storedImageModel(): Promise<string | null> {
@@ -115,7 +115,7 @@ export async function writeImageConfig(patch: {
 export async function probeImageModels(
 	token: string
 ): Promise<{ models: string[]; reachable: boolean; configured: boolean }> {
-	if (!config.OPENAI_BASE_URL) return { models: [], reachable: false, configured: false };
+	if (!appConfig.OPENAI_BASE_URL) return { models: [], reachable: false, configured: false };
 	try {
 		const answer = await gateway.get<{ data: { id: string; kind?: string }[] }>(
 			token,

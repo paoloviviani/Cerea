@@ -218,9 +218,10 @@ is set in Inter, 16px in the chat.
   buttons, links and the selected chat.
 - **Sidebar:** **Flat** blends into the page; **Contrast** (the default) stands apart as
   its own surface.
-- **Background pattern:** **None** (the default), **Glow** or **Bold**: a touch of your accent
-  behind the page. It is off while your system asks for reduced transparency or more
-  contrast.
+- **Background pattern:** **None** (the default), **Glow**, **Bold** or **Starlight**: a touch of
+  your accent behind the page. Starlight moves: soft lights drift and small dots follow your
+  pointer. It holds still when your system asks for reduced motion. All patterns are off while
+  your system asks for reduced transparency or more contrast.
 
 The accent colour, the sidebar and the background pattern are saved on your account and
 applied before the page draws, so they follow you to every device.
@@ -517,7 +518,8 @@ in your settings.
 There are always two choices: **Ask** and one more. Your administrator decides whether
 the other one is **Allow** (every call runs) or **Auto**. With **Auto**, a reviewing model
 looks at each call that would change something and lets it run, or asks you with the usual
-card when it is not sure. It never refuses a call by itself, and there are no reviewer
+card when it is not sure. It reads what you asked for in this chat, in your own words, and
+what the assistant did before the call. It never refuses a call by itself, and there are no reviewer
 settings for you to change. See [Tool approvals in chat](chat-admin.md#tool-approvals-in-chat).
 Python the assistant runs in the [in-browser sandbox](pyodide.md) never asks first: it runs in your own browser, with no network access, so it cannot act outside the chat.
 

@@ -1,0 +1,28 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_snapshot"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 observer-calling [{"id":"c1_0","name":"browser_snapshot","arguments":"{}"}]
+#8 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ browser_snapshot {}"}
+#9 lease "own scope ensure https://pw.test/mcp"
+#10 observer-step {"id":"c1_0","name":"browser_snapshot","arguments":"{}","outcome":"refused","error":"This tool needs the person's approval (cerea-playwright:browser_snapshot), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#11 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"browser_snapshot","arguments":"{}","repeatCount":1,"status":"error","error":"This tool needs the person's approval (cerea-playwright:browser_snapshot), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}]
+#12 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_snapshot","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: This tool needs the person's approval (cerea-playwright:browser_snapshot), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#13 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["browser_snapshot"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"browser_snapshot","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: This tool needs the person's approval (cerea-playwright:browser_snapshot), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#14 usage {"inputTokens":9,"outputTokens":1}
+#15 observer-activity "finished"
+#16 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#17 lease "own scope released"
+#18 result {"resultText":"the answer"}

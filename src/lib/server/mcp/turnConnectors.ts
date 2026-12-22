@@ -38,6 +38,7 @@ import { nameClashLosers, type NameCandidate } from "./nameClashes";
 import { connectorNameKey } from "#lib/utils/connectorName.ts";
 
 import type { ResolvedServer } from "./selection";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface TurnConnector {
 	key: string;
@@ -129,7 +130,7 @@ export async function resolveConnectors(userId: ObjectId | undefined): Promise<R
 	}
 	const rows = userId
 		? await collections.mcpConnectors
-				.find({ $or: [{ userId }, { scope: "deployment" }] })
+				.find({ $or: [{ userId: await ownerFilterValue(userId) }, { scope: "deployment" }] })
 				.sort({ name: 1 })
 				.limit(200)
 				.toArray()
@@ -198,7 +199,11 @@ export async function resolveConnectors(userId: ObjectId | undefined): Promise<R
 			: (
 					await collections.mcpTokens
 						.find(
-							{ userId, connectorId: { $in: oauthIds }, refusedAt: { $exists: false } },
+							{
+								userId: await ownerFilterValue(userId),
+								connectorId: { $in: oauthIds },
+								refusedAt: { $exists: false },
+							},
 							{ projection: { connectorId: 1 } }
 						)
 						.toArray()

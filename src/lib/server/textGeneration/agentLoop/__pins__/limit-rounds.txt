@@ -1,0 +1,5294 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[4] stream 1 closed {"at":0,"how":"read to the end"}
+[5] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[6] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[7] update {"type":"tool","subtype":"call","uuid":"c1","call":{"name":"do_thing","parameters":{}}}
+[8] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "output of c1"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[9] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[10] stream 2 closed {"at":0,"how":"read to the end"}
+[11] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[12] executeToolCalls {
+  "calls": [
+    {
+      "id": "c2",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[13] update {"type":"tool","subtype":"call","uuid":"c2","call":{"name":"do_thing","parameters":{}}}
+[14] request {
+  "n": 3,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 4,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "output of c2"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[15] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[16] stream 3 closed {"at":0,"how":"read to the end"}
+[17] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[18] executeToolCalls {
+  "calls": [
+    {
+      "id": "c3",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[19] update {"type":"tool","subtype":"call","uuid":"c3","call":{"name":"do_thing","parameters":{}}}
+[20] request {
+  "n": 4,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 6,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c3",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c3",
+        "content": "output of c3"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[21] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[22] stream 4 closed {"at":0,"how":"read to the end"}
+[23] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[24] executeToolCalls {
+  "calls": [
+    {
+      "id": "c4",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[25] update {"type":"tool","subtype":"call","uuid":"c4","call":{"name":"do_thing","parameters":{}}}
+[26] request {
+  "n": 5,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 8,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c4",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c4",
+        "content": "output of c4"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[27] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[28] stream 5 closed {"at":0,"how":"read to the end"}
+[29] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[30] executeToolCalls {
+  "calls": [
+    {
+      "id": "c5",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[31] update {"type":"tool","subtype":"call","uuid":"c5","call":{"name":"do_thing","parameters":{}}}
+[32] request {
+  "n": 6,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 10,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c5",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c5",
+        "content": "output of c5"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[33] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[34] stream 6 closed {"at":0,"how":"read to the end"}
+[35] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[36] executeToolCalls {
+  "calls": [
+    {
+      "id": "c6",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[37] update {"type":"tool","subtype":"call","uuid":"c6","call":{"name":"do_thing","parameters":{}}}
+[38] request {
+  "n": 7,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 12,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c6",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c6",
+        "content": "output of c6"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[39] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[40] stream 7 closed {"at":0,"how":"read to the end"}
+[41] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[42] executeToolCalls {
+  "calls": [
+    {
+      "id": "c7",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[43] update {"type":"tool","subtype":"call","uuid":"c7","call":{"name":"do_thing","parameters":{}}}
+[44] request {
+  "n": 8,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 14,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c7",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c7",
+        "content": "output of c7"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[45] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[46] stream 8 closed {"at":0,"how":"read to the end"}
+[47] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[48] executeToolCalls {
+  "calls": [
+    {
+      "id": "c8",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[49] update {"type":"tool","subtype":"call","uuid":"c8","call":{"name":"do_thing","parameters":{}}}
+[50] request {
+  "n": 9,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 16,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c8",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c8",
+        "content": "output of c8"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[51] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[52] stream 9 closed {"at":0,"how":"read to the end"}
+[53] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[54] executeToolCalls {
+  "calls": [
+    {
+      "id": "c9",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[55] update {"type":"tool","subtype":"call","uuid":"c9","call":{"name":"do_thing","parameters":{}}}
+[56] request {
+  "n": 10,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 18,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c9",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c9",
+        "content": "output of c9"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[57] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[58] stream 10 closed {"at":0,"how":"read to the end"}
+[59] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[60] executeToolCalls {
+  "calls": [
+    {
+      "id": "c10",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[61] update {"type":"tool","subtype":"call","uuid":"c10","call":{"name":"do_thing","parameters":{}}}
+[62] request {
+  "n": 11,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 20,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c10",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c10",
+        "content": "output of c10"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[63] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[64] stream 11 closed {"at":0,"how":"read to the end"}
+[65] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[66] executeToolCalls {
+  "calls": [
+    {
+      "id": "c11",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[67] update {"type":"tool","subtype":"call","uuid":"c11","call":{"name":"do_thing","parameters":{}}}
+[68] request {
+  "n": 12,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 22,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c11",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c11",
+        "content": "output of c11"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[69] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[70] stream 12 closed {"at":0,"how":"read to the end"}
+[71] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[72] executeToolCalls {
+  "calls": [
+    {
+      "id": "c12",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[73] update {"type":"tool","subtype":"call","uuid":"c12","call":{"name":"do_thing","parameters":{}}}
+[74] request {
+  "n": 13,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 24,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c12",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c12",
+        "content": "output of c12"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[75] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[76] stream 13 closed {"at":0,"how":"read to the end"}
+[77] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[78] executeToolCalls {
+  "calls": [
+    {
+      "id": "c13",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[79] update {"type":"tool","subtype":"call","uuid":"c13","call":{"name":"do_thing","parameters":{}}}
+[80] request {
+  "n": 14,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 26,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c13",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c13",
+        "content": "output of c13"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[81] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[82] stream 14 closed {"at":0,"how":"read to the end"}
+[83] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[84] executeToolCalls {
+  "calls": [
+    {
+      "id": "c14",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[85] update {"type":"tool","subtype":"call","uuid":"c14","call":{"name":"do_thing","parameters":{}}}
+[86] request {
+  "n": 15,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 28,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c14",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c14",
+        "content": "output of c14"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[87] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[88] stream 15 closed {"at":0,"how":"read to the end"}
+[89] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[90] executeToolCalls {
+  "calls": [
+    {
+      "id": "c15",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[91] update {"type":"tool","subtype":"call","uuid":"c15","call":{"name":"do_thing","parameters":{}}}
+[92] request {
+  "n": 16,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 30,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c15",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c15",
+        "content": "output of c15"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[93] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[94] stream 16 closed {"at":0,"how":"read to the end"}
+[95] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[96] executeToolCalls {
+  "calls": [
+    {
+      "id": "c16",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[97] update {"type":"tool","subtype":"call","uuid":"c16","call":{"name":"do_thing","parameters":{}}}
+[98] request {
+  "n": 17,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 32,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c16",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c16",
+        "content": "output of c16"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[99] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[100] stream 17 closed {"at":0,"how":"read to the end"}
+[101] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[102] executeToolCalls {
+  "calls": [
+    {
+      "id": "c17",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[103] update {"type":"tool","subtype":"call","uuid":"c17","call":{"name":"do_thing","parameters":{}}}
+[104] request {
+  "n": 18,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 34,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c17",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c17",
+        "content": "output of c17"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[105] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[106] stream 18 closed {"at":0,"how":"read to the end"}
+[107] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[108] executeToolCalls {
+  "calls": [
+    {
+      "id": "c18",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[109] update {"type":"tool","subtype":"call","uuid":"c18","call":{"name":"do_thing","parameters":{}}}
+[110] request {
+  "n": 19,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 36,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c18",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c18",
+        "content": "output of c18"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[111] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[112] stream 19 closed {"at":0,"how":"read to the end"}
+[113] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[114] executeToolCalls {
+  "calls": [
+    {
+      "id": "c19",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[115] update {"type":"tool","subtype":"call","uuid":"c19","call":{"name":"do_thing","parameters":{}}}
+[116] request {
+  "n": 20,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 38,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c19",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c19",
+        "content": "output of c19"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[117] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[118] stream 20 closed {"at":0,"how":"read to the end"}
+[119] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[120] executeToolCalls {
+  "calls": [
+    {
+      "id": "c20",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[121] update {"type":"tool","subtype":"call","uuid":"c20","call":{"name":"do_thing","parameters":{}}}
+[122] request {
+  "n": 21,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 40,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c20",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c20",
+        "content": "output of c20"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[123] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[124] stream 21 closed {"at":0,"how":"read to the end"}
+[125] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[126] executeToolCalls {
+  "calls": [
+    {
+      "id": "c21",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[127] update {"type":"tool","subtype":"call","uuid":"c21","call":{"name":"do_thing","parameters":{}}}
+[128] request {
+  "n": 22,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 42,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c21",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c21",
+        "content": "output of c21"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[129] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[130] stream 22 closed {"at":0,"how":"read to the end"}
+[131] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[132] executeToolCalls {
+  "calls": [
+    {
+      "id": "c22",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[133] update {"type":"tool","subtype":"call","uuid":"c22","call":{"name":"do_thing","parameters":{}}}
+[134] request {
+  "n": 23,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 44,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c22",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c22",
+        "content": "output of c22"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[135] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[136] stream 23 closed {"at":0,"how":"read to the end"}
+[137] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[138] executeToolCalls {
+  "calls": [
+    {
+      "id": "c23",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[139] update {"type":"tool","subtype":"call","uuid":"c23","call":{"name":"do_thing","parameters":{}}}
+[140] request {
+  "n": 24,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 46,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c23",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c23",
+        "content": "output of c23"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[141] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[142] stream 24 closed {"at":0,"how":"read to the end"}
+[143] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[144] executeToolCalls {
+  "calls": [
+    {
+      "id": "c24",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[145] update {"type":"tool","subtype":"call","uuid":"c24","call":{"name":"do_thing","parameters":{}}}
+[146] request {
+  "n": 25,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 48,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c24",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c24",
+        "content": "output of c24"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[147] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[148] stream 25 closed {"at":0,"how":"read to the end"}
+[149] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[150] executeToolCalls {
+  "calls": [
+    {
+      "id": "c25",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[151] update {"type":"tool","subtype":"call","uuid":"c25","call":{"name":"do_thing","parameters":{}}}
+[152] request {
+  "n": 26,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 50,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c25",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c25",
+        "content": "output of c25"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[153] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[154] stream 26 closed {"at":0,"how":"read to the end"}
+[155] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[156] executeToolCalls {
+  "calls": [
+    {
+      "id": "c26",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[157] update {"type":"tool","subtype":"call","uuid":"c26","call":{"name":"do_thing","parameters":{}}}
+[158] request {
+  "n": 27,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 52,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c26",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c26",
+        "content": "output of c26"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[159] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[160] stream 27 closed {"at":0,"how":"read to the end"}
+[161] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[162] executeToolCalls {
+  "calls": [
+    {
+      "id": "c27",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[163] update {"type":"tool","subtype":"call","uuid":"c27","call":{"name":"do_thing","parameters":{}}}
+[164] request {
+  "n": 28,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 54,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c27",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c27",
+        "content": "output of c27"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[165] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[166] stream 28 closed {"at":0,"how":"read to the end"}
+[167] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[168] executeToolCalls {
+  "calls": [
+    {
+      "id": "c28",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[169] update {"type":"tool","subtype":"call","uuid":"c28","call":{"name":"do_thing","parameters":{}}}
+[170] request {
+  "n": 29,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 56,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c28",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c28",
+        "content": "output of c28"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[171] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[172] stream 29 closed {"at":0,"how":"read to the end"}
+[173] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[174] executeToolCalls {
+  "calls": [
+    {
+      "id": "c29",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[175] update {"type":"tool","subtype":"call","uuid":"c29","call":{"name":"do_thing","parameters":{}}}
+[176] request {
+  "n": 30,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 58,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c29",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c29",
+        "content": "output of c29"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[177] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[178] stream 30 closed {"at":0,"how":"read to the end"}
+[179] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[180] executeToolCalls {
+  "calls": [
+    {
+      "id": "c30",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[181] update {"type":"tool","subtype":"call","uuid":"c30","call":{"name":"do_thing","parameters":{}}}
+[182] request {
+  "n": 31,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 60,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c30",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c30",
+        "content": "output of c30"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[183] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[184] stream 31 closed {"at":0,"how":"read to the end"}
+[185] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[186] executeToolCalls {
+  "calls": [
+    {
+      "id": "c31",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[187] update {"type":"tool","subtype":"call","uuid":"c31","call":{"name":"do_thing","parameters":{}}}
+[188] request {
+  "n": 32,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 62,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c31",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c31",
+        "content": "output of c31"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[189] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[190] stream 32 closed {"at":0,"how":"read to the end"}
+[191] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[192] executeToolCalls {
+  "calls": [
+    {
+      "id": "c32",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[193] update {"type":"tool","subtype":"call","uuid":"c32","call":{"name":"do_thing","parameters":{}}}
+[194] request {
+  "n": 33,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 64,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c32",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c32",
+        "content": "output of c32"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[195] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[196] stream 33 closed {"at":0,"how":"read to the end"}
+[197] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[198] executeToolCalls {
+  "calls": [
+    {
+      "id": "c33",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[199] update {"type":"tool","subtype":"call","uuid":"c33","call":{"name":"do_thing","parameters":{}}}
+[200] request {
+  "n": 34,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 66,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c33",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c33",
+        "content": "output of c33"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[201] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[202] stream 34 closed {"at":0,"how":"read to the end"}
+[203] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[204] executeToolCalls {
+  "calls": [
+    {
+      "id": "c34",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[205] update {"type":"tool","subtype":"call","uuid":"c34","call":{"name":"do_thing","parameters":{}}}
+[206] request {
+  "n": 35,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 68,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c34",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c34",
+        "content": "output of c34"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[207] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[208] stream 35 closed {"at":0,"how":"read to the end"}
+[209] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[210] executeToolCalls {
+  "calls": [
+    {
+      "id": "c35",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[211] update {"type":"tool","subtype":"call","uuid":"c35","call":{"name":"do_thing","parameters":{}}}
+[212] request {
+  "n": 36,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 70,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c35",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c35",
+        "content": "output of c35"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[213] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[214] stream 36 closed {"at":0,"how":"read to the end"}
+[215] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[216] executeToolCalls {
+  "calls": [
+    {
+      "id": "c36",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[217] update {"type":"tool","subtype":"call","uuid":"c36","call":{"name":"do_thing","parameters":{}}}
+[218] request {
+  "n": 37,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 72,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c36",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c36",
+        "content": "output of c36"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[219] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[220] stream 37 closed {"at":0,"how":"read to the end"}
+[221] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[222] executeToolCalls {
+  "calls": [
+    {
+      "id": "c37",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[223] update {"type":"tool","subtype":"call","uuid":"c37","call":{"name":"do_thing","parameters":{}}}
+[224] request {
+  "n": 38,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 74,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c37",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c37",
+        "content": "output of c37"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[225] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[226] stream 38 closed {"at":0,"how":"read to the end"}
+[227] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[228] executeToolCalls {
+  "calls": [
+    {
+      "id": "c38",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[229] update {"type":"tool","subtype":"call","uuid":"c38","call":{"name":"do_thing","parameters":{}}}
+[230] request {
+  "n": 39,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 76,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c38",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c38",
+        "content": "output of c38"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[231] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[232] stream 39 closed {"at":0,"how":"read to the end"}
+[233] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[234] executeToolCalls {
+  "calls": [
+    {
+      "id": "c39",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[235] update {"type":"tool","subtype":"call","uuid":"c39","call":{"name":"do_thing","parameters":{}}}
+[236] request {
+  "n": 40,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 78,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c39",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c39",
+        "content": "output of c39"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[237] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[238] stream 40 closed {"at":0,"how":"read to the end"}
+[239] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[240] executeToolCalls {
+  "calls": [
+    {
+      "id": "c40",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[241] update {"type":"tool","subtype":"call","uuid":"c40","call":{"name":"do_thing","parameters":{}}}
+[242] request {
+  "n": 41,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 80,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c40",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c40",
+        "content": "output of c40"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[243] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[244] stream 41 closed {"at":0,"how":"read to the end"}
+[245] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[246] executeToolCalls {
+  "calls": [
+    {
+      "id": "c41",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[247] update {"type":"tool","subtype":"call","uuid":"c41","call":{"name":"do_thing","parameters":{}}}
+[248] request {
+  "n": 42,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 82,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c41",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c41",
+        "content": "output of c41"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[249] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[250] stream 42 closed {"at":0,"how":"read to the end"}
+[251] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[252] executeToolCalls {
+  "calls": [
+    {
+      "id": "c42",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[253] update {"type":"tool","subtype":"call","uuid":"c42","call":{"name":"do_thing","parameters":{}}}
+[254] request {
+  "n": 43,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 84,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c42",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c42",
+        "content": "output of c42"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[255] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[256] stream 43 closed {"at":0,"how":"read to the end"}
+[257] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[258] executeToolCalls {
+  "calls": [
+    {
+      "id": "c43",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[259] update {"type":"tool","subtype":"call","uuid":"c43","call":{"name":"do_thing","parameters":{}}}
+[260] request {
+  "n": 44,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 86,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c43",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c43",
+        "content": "output of c43"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[261] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[262] stream 44 closed {"at":0,"how":"read to the end"}
+[263] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[264] executeToolCalls {
+  "calls": [
+    {
+      "id": "c44",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[265] update {"type":"tool","subtype":"call","uuid":"c44","call":{"name":"do_thing","parameters":{}}}
+[266] request {
+  "n": 45,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 88,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c44",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c44",
+        "content": "output of c44"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[267] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[268] stream 45 closed {"at":0,"how":"read to the end"}
+[269] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[270] executeToolCalls {
+  "calls": [
+    {
+      "id": "c45",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[271] update {"type":"tool","subtype":"call","uuid":"c45","call":{"name":"do_thing","parameters":{}}}
+[272] request {
+  "n": 46,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 90,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c45",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c45",
+        "content": "output of c45"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[273] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[274] stream 46 closed {"at":0,"how":"read to the end"}
+[275] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[276] executeToolCalls {
+  "calls": [
+    {
+      "id": "c46",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[277] update {"type":"tool","subtype":"call","uuid":"c46","call":{"name":"do_thing","parameters":{}}}
+[278] request {
+  "n": 47,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 92,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c46",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c46",
+        "content": "output of c46"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[279] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[280] stream 47 closed {"at":0,"how":"read to the end"}
+[281] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[282] executeToolCalls {
+  "calls": [
+    {
+      "id": "c47",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[283] update {"type":"tool","subtype":"call","uuid":"c47","call":{"name":"do_thing","parameters":{}}}
+[284] request {
+  "n": 48,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 94,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c47",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c47",
+        "content": "output of c47"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[285] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[286] stream 48 closed {"at":0,"how":"read to the end"}
+[287] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[288] executeToolCalls {
+  "calls": [
+    {
+      "id": "c48",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[289] update {"type":"tool","subtype":"call","uuid":"c48","call":{"name":"do_thing","parameters":{}}}
+[290] request {
+  "n": 49,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 96,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c48",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c48",
+        "content": "output of c48"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[291] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[292] stream 49 closed {"at":0,"how":"read to the end"}
+[293] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[294] executeToolCalls {
+  "calls": [
+    {
+      "id": "c49",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[295] update {"type":"tool","subtype":"call","uuid":"c49","call":{"name":"do_thing","parameters":{}}}
+[296] request {
+  "n": 50,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 98,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c49",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c49",
+        "content": "output of c49"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[297] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[298] stream 50 closed {"at":0,"how":"read to the end"}
+[299] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[300] executeToolCalls {
+  "calls": [
+    {
+      "id": "c50",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[301] update {"type":"tool","subtype":"call","uuid":"c50","call":{"name":"do_thing","parameters":{}}}
+[302] request {
+  "n": 51,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 100,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c50",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c50",
+        "content": "output of c50"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[303] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[304] stream 51 closed {"at":0,"how":"read to the end"}
+[305] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[306] executeToolCalls {
+  "calls": [
+    {
+      "id": "c51",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[307] update {"type":"tool","subtype":"call","uuid":"c51","call":{"name":"do_thing","parameters":{}}}
+[308] request {
+  "n": 52,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 102,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c51",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c51",
+        "content": "output of c51"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[309] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[310] stream 52 closed {"at":0,"how":"read to the end"}
+[311] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[312] executeToolCalls {
+  "calls": [
+    {
+      "id": "c52",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[313] update {"type":"tool","subtype":"call","uuid":"c52","call":{"name":"do_thing","parameters":{}}}
+[314] request {
+  "n": 53,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 104,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c52",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c52",
+        "content": "output of c52"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[315] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[316] stream 53 closed {"at":0,"how":"read to the end"}
+[317] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[318] executeToolCalls {
+  "calls": [
+    {
+      "id": "c53",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[319] update {"type":"tool","subtype":"call","uuid":"c53","call":{"name":"do_thing","parameters":{}}}
+[320] request {
+  "n": 54,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 106,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c53",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c53",
+        "content": "output of c53"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[321] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[322] stream 54 closed {"at":0,"how":"read to the end"}
+[323] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[324] executeToolCalls {
+  "calls": [
+    {
+      "id": "c54",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[325] update {"type":"tool","subtype":"call","uuid":"c54","call":{"name":"do_thing","parameters":{}}}
+[326] request {
+  "n": 55,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 108,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c54",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c54",
+        "content": "output of c54"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[327] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[328] stream 55 closed {"at":0,"how":"read to the end"}
+[329] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[330] executeToolCalls {
+  "calls": [
+    {
+      "id": "c55",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[331] update {"type":"tool","subtype":"call","uuid":"c55","call":{"name":"do_thing","parameters":{}}}
+[332] request {
+  "n": 56,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 110,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c55",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c55",
+        "content": "output of c55"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[333] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[334] stream 56 closed {"at":0,"how":"read to the end"}
+[335] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[336] executeToolCalls {
+  "calls": [
+    {
+      "id": "c56",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[337] update {"type":"tool","subtype":"call","uuid":"c56","call":{"name":"do_thing","parameters":{}}}
+[338] request {
+  "n": 57,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 112,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c56",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c56",
+        "content": "output of c56"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[339] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[340] stream 57 closed {"at":0,"how":"read to the end"}
+[341] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[342] executeToolCalls {
+  "calls": [
+    {
+      "id": "c57",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[343] update {"type":"tool","subtype":"call","uuid":"c57","call":{"name":"do_thing","parameters":{}}}
+[344] request {
+  "n": 58,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 114,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c57",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c57",
+        "content": "output of c57"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[345] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[346] stream 58 closed {"at":0,"how":"read to the end"}
+[347] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[348] executeToolCalls {
+  "calls": [
+    {
+      "id": "c58",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[349] update {"type":"tool","subtype":"call","uuid":"c58","call":{"name":"do_thing","parameters":{}}}
+[350] request {
+  "n": 59,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 116,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c58",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c58",
+        "content": "output of c58"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[351] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[352] stream 59 closed {"at":0,"how":"read to the end"}
+[353] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[354] executeToolCalls {
+  "calls": [
+    {
+      "id": "c59",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[355] update {"type":"tool","subtype":"call","uuid":"c59","call":{"name":"do_thing","parameters":{}}}
+[356] request {
+  "n": 60,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 118,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c59",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c59",
+        "content": "output of c59"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[357] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[358] stream 60 closed {"at":0,"how":"read to the end"}
+[359] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[360] executeToolCalls {
+  "calls": [
+    {
+      "id": "c60",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[361] update {"type":"tool","subtype":"call","uuid":"c60","call":{"name":"do_thing","parameters":{}}}
+[362] request {
+  "n": 61,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 120,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c60",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c60",
+        "content": "output of c60"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[363] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[364] stream 61 closed {"at":0,"how":"read to the end"}
+[365] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[366] executeToolCalls {
+  "calls": [
+    {
+      "id": "c61",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[367] update {"type":"tool","subtype":"call","uuid":"c61","call":{"name":"do_thing","parameters":{}}}
+[368] request {
+  "n": 62,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 122,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c61",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c61",
+        "content": "output of c61"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[369] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[370] stream 62 closed {"at":0,"how":"read to the end"}
+[371] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[372] executeToolCalls {
+  "calls": [
+    {
+      "id": "c62",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[373] update {"type":"tool","subtype":"call","uuid":"c62","call":{"name":"do_thing","parameters":{}}}
+[374] request {
+  "n": 63,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 124,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c62",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c62",
+        "content": "output of c62"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[375] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[376] stream 63 closed {"at":0,"how":"read to the end"}
+[377] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[378] executeToolCalls {
+  "calls": [
+    {
+      "id": "c63",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[379] update {"type":"tool","subtype":"call","uuid":"c63","call":{"name":"do_thing","parameters":{}}}
+[380] request {
+  "n": 64,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 126,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c63",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c63",
+        "content": "output of c63"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[381] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[382] stream 64 closed {"at":0,"how":"read to the end"}
+[383] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[384] executeToolCalls {
+  "calls": [
+    {
+      "id": "c64",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[385] update {"type":"tool","subtype":"call","uuid":"c64","call":{"name":"do_thing","parameters":{}}}
+[386] request {
+  "n": 65,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 128,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c64",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c64",
+        "content": "output of c64"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[387] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[388] stream 65 closed {"at":0,"how":"read to the end"}
+[389] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[390] executeToolCalls {
+  "calls": [
+    {
+      "id": "c65",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[391] update {"type":"tool","subtype":"call","uuid":"c65","call":{"name":"do_thing","parameters":{}}}
+[392] request {
+  "n": 66,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 130,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c65",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c65",
+        "content": "output of c65"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[393] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[394] stream 66 closed {"at":0,"how":"read to the end"}
+[395] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[396] executeToolCalls {
+  "calls": [
+    {
+      "id": "c66",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[397] update {"type":"tool","subtype":"call","uuid":"c66","call":{"name":"do_thing","parameters":{}}}
+[398] request {
+  "n": 67,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 132,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c66",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c66",
+        "content": "output of c66"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[399] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[400] stream 67 closed {"at":0,"how":"read to the end"}
+[401] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[402] executeToolCalls {
+  "calls": [
+    {
+      "id": "c67",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[403] update {"type":"tool","subtype":"call","uuid":"c67","call":{"name":"do_thing","parameters":{}}}
+[404] request {
+  "n": 68,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 134,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c67",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c67",
+        "content": "output of c67"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[405] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[406] stream 68 closed {"at":0,"how":"read to the end"}
+[407] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[408] executeToolCalls {
+  "calls": [
+    {
+      "id": "c68",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[409] update {"type":"tool","subtype":"call","uuid":"c68","call":{"name":"do_thing","parameters":{}}}
+[410] request {
+  "n": 69,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 136,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c68",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c68",
+        "content": "output of c68"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[411] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[412] stream 69 closed {"at":0,"how":"read to the end"}
+[413] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[414] executeToolCalls {
+  "calls": [
+    {
+      "id": "c69",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[415] update {"type":"tool","subtype":"call","uuid":"c69","call":{"name":"do_thing","parameters":{}}}
+[416] request {
+  "n": 70,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 138,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c69",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c69",
+        "content": "output of c69"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[417] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[418] stream 70 closed {"at":0,"how":"read to the end"}
+[419] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[420] executeToolCalls {
+  "calls": [
+    {
+      "id": "c70",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[421] update {"type":"tool","subtype":"call","uuid":"c70","call":{"name":"do_thing","parameters":{}}}
+[422] request {
+  "n": 71,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 140,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c70",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c70",
+        "content": "output of c70"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[423] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[424] stream 71 closed {"at":0,"how":"read to the end"}
+[425] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[426] executeToolCalls {
+  "calls": [
+    {
+      "id": "c71",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[427] update {"type":"tool","subtype":"call","uuid":"c71","call":{"name":"do_thing","parameters":{}}}
+[428] request {
+  "n": 72,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 142,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c71",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c71",
+        "content": "output of c71"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[429] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[430] stream 72 closed {"at":0,"how":"read to the end"}
+[431] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[432] executeToolCalls {
+  "calls": [
+    {
+      "id": "c72",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[433] update {"type":"tool","subtype":"call","uuid":"c72","call":{"name":"do_thing","parameters":{}}}
+[434] request {
+  "n": 73,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 144,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c72",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c72",
+        "content": "output of c72"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[435] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[436] stream 73 closed {"at":0,"how":"read to the end"}
+[437] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[438] executeToolCalls {
+  "calls": [
+    {
+      "id": "c73",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[439] update {"type":"tool","subtype":"call","uuid":"c73","call":{"name":"do_thing","parameters":{}}}
+[440] request {
+  "n": 74,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 146,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c73",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c73",
+        "content": "output of c73"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[441] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[442] stream 74 closed {"at":0,"how":"read to the end"}
+[443] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[444] executeToolCalls {
+  "calls": [
+    {
+      "id": "c74",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[445] update {"type":"tool","subtype":"call","uuid":"c74","call":{"name":"do_thing","parameters":{}}}
+[446] request {
+  "n": 75,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 148,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c74",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c74",
+        "content": "output of c74"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[447] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[448] stream 75 closed {"at":0,"how":"read to the end"}
+[449] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[450] executeToolCalls {
+  "calls": [
+    {
+      "id": "c75",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[451] update {"type":"tool","subtype":"call","uuid":"c75","call":{"name":"do_thing","parameters":{}}}
+[452] request {
+  "n": 76,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 150,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c75",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c75",
+        "content": "output of c75"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[453] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[454] stream 76 closed {"at":0,"how":"read to the end"}
+[455] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[456] executeToolCalls {
+  "calls": [
+    {
+      "id": "c76",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[457] update {"type":"tool","subtype":"call","uuid":"c76","call":{"name":"do_thing","parameters":{}}}
+[458] request {
+  "n": 77,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 152,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c76",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c76",
+        "content": "output of c76"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[459] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[460] stream 77 closed {"at":0,"how":"read to the end"}
+[461] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[462] executeToolCalls {
+  "calls": [
+    {
+      "id": "c77",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[463] update {"type":"tool","subtype":"call","uuid":"c77","call":{"name":"do_thing","parameters":{}}}
+[464] request {
+  "n": 78,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 154,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c77",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c77",
+        "content": "output of c77"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[465] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[466] stream 78 closed {"at":0,"how":"read to the end"}
+[467] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[468] executeToolCalls {
+  "calls": [
+    {
+      "id": "c78",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[469] update {"type":"tool","subtype":"call","uuid":"c78","call":{"name":"do_thing","parameters":{}}}
+[470] request {
+  "n": 79,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 156,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c78",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c78",
+        "content": "output of c78"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[471] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[472] stream 79 closed {"at":0,"how":"read to the end"}
+[473] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[474] executeToolCalls {
+  "calls": [
+    {
+      "id": "c79",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[475] update {"type":"tool","subtype":"call","uuid":"c79","call":{"name":"do_thing","parameters":{}}}
+[476] request {
+  "n": 80,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 158,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c79",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c79",
+        "content": "output of c79"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[477] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[478] stream 80 closed {"at":0,"how":"read to the end"}
+[479] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[480] executeToolCalls {
+  "calls": [
+    {
+      "id": "c80",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[481] update {"type":"tool","subtype":"call","uuid":"c80","call":{"name":"do_thing","parameters":{}}}
+[482] request {
+  "n": 81,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": "«absent»",
+  "messages": {
+    "keptFromPrevious": 160,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c80",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c80",
+        "content": "output of c80"
+      },
+      {
+        "role": "user",
+        "content": "[SYSTEM: This turn has reached its limit on tool rounds, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write \"continue\" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.]"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[483] update {"type":"stream","token":"Stopped at the limit."}
+[484] stream 81 closed {"at":0,"how":"read to the end"}
+[485] update {
+  "type": "turnStats",
+  "stats": {
+    "model": "Test model",
+    "firstTokenMs": 0,
+    "at": 1797854400000,
+    "stoppedAt": "rounds"
+  }
+}
+[486] update {"type":"finalAnswer","text":"Stopped at the limit.","interrupted":false}
+[487] browser leases released null
+[488] returned "completed"

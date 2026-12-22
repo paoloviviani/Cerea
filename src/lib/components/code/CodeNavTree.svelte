@@ -87,7 +87,7 @@
 	import DeviceUpgrade from "./DeviceUpgrade.svelte";
 	import DeviceRunMode from "./DeviceRunMode.svelte";
 	import DeviceRunModeDialog from "./DeviceRunModeDialog.svelte";
-	import { knownRunMode } from "#lib/galopinRunMode.ts";
+	import { displayRunMode } from "#lib/galopinRunMode.ts";
 	import LucideInfo from "~icons/lucide/info";
 	import PairDeviceDialog from "./PairDeviceDialog.svelte";
 	import CloudCreateButton from "./CloudCreateButton.svelte";
@@ -106,7 +106,7 @@
 	import LucidePlay from "~icons/lucide/play";
 	import LucideSquare from "~icons/lucide/square";
 	import PermissionsDialog from "./PermissionsDialog.svelte";
-	import { stepOf } from "#lib/types/machineProtocol.ts";
+	import { stepOf } from "#lib/types/machineProtocolConstants.ts";
 	import MachineProfilesDialog from "./MachineProfilesDialog.svelte";
 	import { error as errorToast } from "#lib/stores/errors.ts";
 	import WorkspaceDialog from "./WorkspaceDialog.svelte";
@@ -853,7 +853,7 @@
 									<LucideUsers class="size-4 opacity-90 dark:opacity-80" />
 									{m["code.nav.profiles"]()}
 								</DropdownMenu.Item>
-								{#if !cloudEnv && knownRunMode(device.agentRunMode)}
+								{#if !cloudEnv && displayRunMode(device)}
 									<DropdownMenu.Item
 										class={MENU_ITEM}
 										data-testid="run-mode-details"

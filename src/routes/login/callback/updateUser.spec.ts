@@ -7,7 +7,7 @@ import { ObjectId } from "mongodb";
 import { DEFAULT_SETTINGS } from "#lib/types/Settings.ts";
 import { defaultModel } from "#lib/server/models.ts";
 import { findUser } from "#lib/server/auth.ts";
-import type { TokenSet } from "openid-client";
+import type { TokenSet } from "#lib/server/auth.ts";
 
 const userData = {
 	preferred_username: "new-username",
@@ -28,7 +28,7 @@ const token = {
 	refresh_token: "refresh_token",
 	expires_at: Math.floor(Date.now() / 1000) + 3600, // Expires 1 hour from now
 	expires_in: 3600,
-} as TokenSet;
+} as unknown as TokenSet;
 
 // @ts-expect-error SvelteKit cookies dumb mock
 const cookiesMock: Cookies = {

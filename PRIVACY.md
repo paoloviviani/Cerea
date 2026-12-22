@@ -23,13 +23,14 @@ they are gone when that session is.
 Everything below stays inside the deployment. Nothing is sent to Hugging Face
 or to any other third party unless the operator has explicitly configured one.
 
-|                                                            | Where                                                               |
-| ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| conversations, messages, attachments                       | this deployment's MongoDB                                           |
-| knowledge-base documents, their extracted text and vectors | this deployment's PostgreSQL                                        |
-| standing personal facts, if you opted in to user memory    | this deployment's MongoDB                                           |
-| your spend, and a record of each request                   | the gateway's ledger — see below                                    |
-| paired coding-agent machines                               | a name, a machine id and the sign-in identity it uses. Nothing else |
+|                                                            | Where                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------- |
+| conversations, messages, attachments                       | this deployment's MongoDB                               |
+| knowledge-base documents, their extracted text and vectors | this deployment's PostgreSQL                            |
+| standing personal facts, if you opted in to user memory    | this deployment's MongoDB                               |
+| your spend, and a record of each request                   | the gateway's ledger — see below                        |
+| paired coding-agent machines                               | a name, a machine id and the sign-in identity it uses   |
+| files an agent showed you, once you open them              | this deployment's file store, see "Coding agents" below |
 
 You can delete any conversation at any time from the interface. Deleting a
 conversation deletes its messages and attachments with it.
@@ -65,7 +66,20 @@ Two things the gateway does on the way:
   runs on your own machine, which connects to this server over TLS with its
   own sign-in; the chat relays your prompts and the agent's answers. Your code, your
   working tree and the agent's session live on your machine and are not stored
-  here.
+  here, with one exception: when an agent **shows you a file** and you open it,
+  the chat keeps a copy of that file (and, for a web page, the files it loads) so
+  it opens again with the computer offline. Secret files are never copied.
+  Copies are deleted when you delete or archive the session in Cerea; about a
+  week after a session disappears from a computer that is online; when the
+  computer is removed or unpaired (a computer signed out because the account was
+  disabled loses its copies at the next daily clean-up); and with your account.
+  If you make a **share link** to one of these copies (when the administrator has
+  sharing on), the copy is visible to everyone the link allows, as for a chat's
+  artifact: signed-in users of this deployment, or anyone with the link. The
+  link stops working when the copy is deleted; a copy replaced within the same
+  agent turn is followed by the link. For a web page, Cerea also keeps the page
+  put together with its files for as long as the link lives, and deletes it with
+  the link.
 
 ### Reading a URL, and reading a document
 

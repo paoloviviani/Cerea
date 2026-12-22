@@ -23,7 +23,7 @@ const config = vi.hoisted(
 	() => ({ CHAT_CODE_TOOL_ENABLED: "true", CHAT_MEMORY_ENABLED: "true" }) as Record<string, string>
 );
 vi.mock("#lib/server/config.ts", () => ({ config }));
-vi.mock("#lib/server/fetching/index.ts", () => ({ configuredBackend: () => "direct" }));
+vi.mock("#lib/server/fetching/index.ts", () => ({ rendererConfigured: () => false }));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: new Proxy(
 		{},

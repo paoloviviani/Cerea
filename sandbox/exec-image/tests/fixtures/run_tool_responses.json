@@ -1,0 +1,247 @@
+{
+	"structured_object": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "structured_object", "arguments": {} }
+		},
+		"response": {
+			"result": { "content": [{ "type": "text", "text": "t" }], "structuredContent": { "n": 2 } },
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"structured_list": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "structured_list", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/structured": [1, 2, 3] },
+				"content": [{ "type": "text", "text": "t" }]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"structured_null": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "structured_null", "arguments": {} }
+		},
+		"response": {
+			"result": { "content": [{ "type": "text", "text": "t" }] },
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"structured_zero": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "structured_zero", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/structured": 0 },
+				"content": [{ "type": "text", "text": "t" }]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"text_only": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "text_only", "arguments": {} }
+		},
+		"response": {
+			"result": { "content": [{ "type": "text", "text": "plain" }] },
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"error_unavailable": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "error_unavailable", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/kind": "unavailable" },
+				"content": [{ "type": "text", "text": "msg unavailable" }],
+				"isError": true
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"error_refused": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "error_refused", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/kind": "refused" },
+				"content": [{ "type": "text", "text": "msg refused" }],
+				"isError": true
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"error_declined": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "error_declined", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/kind": "declined" },
+				"content": [{ "type": "text", "text": "msg declined" }],
+				"isError": true
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"error_limit": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "error_limit", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/kind": "limit" },
+				"content": [{ "type": "text", "text": "msg limit" }],
+				"isError": true
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"error_failed": {
+		"request": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": { "name": "error_failed", "arguments": {} }
+		},
+		"response": {
+			"result": {
+				"_meta": { "cerea/kind": "failed" },
+				"content": [{ "type": "text", "text": "msg failed" }],
+				"isError": true
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"list_with_parameters": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" },
+		"response": {
+			"result": {
+				"tools": [
+					{
+						"name": "t",
+						"description": "d",
+						"inputSchema": { "type": "object", "properties": { "x": { "type": "number" } } }
+					}
+				]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"list_without_parameters": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" },
+		"response": {
+			"result": {
+				"tools": [
+					{
+						"name": "bare",
+						"description": "no schema",
+						"inputSchema": { "type": "object" },
+						"_meta": { "cerea/noParameters": true }
+					}
+				]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"list_empty_parameters": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" },
+		"response": {
+			"result": {
+				"tools": [
+					{
+						"name": "empty",
+						"inputSchema": { "type": "object" },
+						"_meta": { "cerea/parameters": {} }
+					}
+				]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"list_parameters_without_type": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" },
+		"response": {
+			"result": {
+				"tools": [
+					{
+						"name": "untyped",
+						"inputSchema": { "type": "object", "properties": { "x": { "type": "string" } } },
+						"_meta": { "cerea/parameters": { "properties": { "x": { "type": "string" } } } }
+					}
+				]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"list_parameters_not_an_object": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" },
+		"response": {
+			"result": {
+				"tools": [
+					{
+						"name": "odd",
+						"inputSchema": { "type": "object" },
+						"_meta": { "cerea/parameters": null }
+					}
+				]
+			},
+			"jsonrpc": "2.0",
+			"id": 1
+		}
+	},
+	"jsonrpc_error": {
+		"request": { "jsonrpc": "2.0", "id": 1, "method": "resources/list" },
+		"response": {
+			"jsonrpc": "2.0",
+			"id": 1,
+			"error": { "code": -32601, "message": "resources/list is not served for a run" }
+		}
+	}
+}

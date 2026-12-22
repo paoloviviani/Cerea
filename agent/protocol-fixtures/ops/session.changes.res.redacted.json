@@ -1,0 +1,57 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "M→C",
+		"op": "session.changes",
+		"variant": "redacted-large-truncated"
+	},
+	"frame": {
+		"type": "res",
+		"id": "r1",
+		"ok": true,
+		"result": {
+			"source": "git",
+			"scope": "turn",
+			"since": 1767225600000,
+			"running": false,
+			"files": [
+				{
+					"path": "a.go",
+					"status": "modified",
+					"before": "a\n",
+					"after": "b\n",
+					"additions": 1,
+					"deletions": 1
+				},
+				{
+					"path": "logo.png",
+					"status": "added",
+					"before": "",
+					"after": "(binary file)",
+					"additions": 0,
+					"deletions": 0,
+					"binary": true
+				},
+				{
+					"path": ".env",
+					"status": "modified",
+					"before": "(protected)",
+					"after": "(protected)",
+					"additions": 0,
+					"deletions": 0,
+					"redacted": true
+				},
+				{
+					"path": "data.sql",
+					"status": "added",
+					"before": "",
+					"after": "(truncated)",
+					"additions": 90000,
+					"deletions": 0,
+					"large": true
+				}
+			],
+			"truncated": true
+		}
+	}
+}

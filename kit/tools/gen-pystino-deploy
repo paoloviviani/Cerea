@@ -1,0 +1,1110 @@
+#!/usr/bin/env python3
+"""Write Pystino's gateway-only deployment (its `deploy/`) from this kit (ADR 0162).
+
+    tools/gen-pystino-deploy --kit-tag v0.95.0 DIR            write the generated files into DIR
+    tools/gen-pystino-deploy --kit-tag v0.95.0 --check DIR    change nothing; exit 1 on any difference
+
+The kit is the one hand-written deployment. This script reads it and writes the
+subset that serves the gateway and its console, no chat:
+
+    compose.yaml                the services with no profile (postgres, bootstrap, proxy) and those
+                                of the gateway, authelia and redaction profiles (valkey, migrate,
+                                gateway; authelia; redaction and extractor). The gateway services
+                                are always on. Project name `pystino`. No chat, Mongo or chat add-on.
+    .env.example                the kit's, filtered to the variables those services read
+    caddy/                      the kit's Caddy files, gateway mode, without the chat, share and Authelia
+                                branding routes; its 404 page carries Pystino's mark, not Cerea's
+    authelia/                   the kit's file, without the `cerea` client, its chat-only lifespan and the
+                                Cerea logo, favicon and theme: the sign-in page keeps Authelia's own look
+    tools/pin                   the kit's tools/pin (it refreshes the config-rev labels), its docstring
+                                without the chat's `--cerea` pin and ./configure
+    release.env                 only its upstream image lines (POSTGRES_IMAGE, VALKEY_IMAGE,
+                                CADDY_IMAGE, AUTHELIA_IMAGE, MONGO_IMAGE), exactly as the kit's compose.yaml
+                                defaults them, digest included (the kit pins them; Pystino's `release-pin`
+                                pins only CEREA_IMAGE and PLAYWRIGHT_IMAGE); MONGO_IMAGE with a comment:
+                                the default for new installs, MongoDB 4.4 stays supported
+
+Every generated text file starts with a "generated from the Cerea kit ... do not edit" header.
+Only compose.yaml, .env.example and tools/pin name the kit tag: the files of caddy/ and authelia/
+carry a tagless header, so a kit bump that changes nothing in them does not alter their bytes (and
+does not recreate the proxy or Authelia).
+
+Pystino releases on its own: when DIR/release.env names PYSTINO_VERSION, the generated compose.yaml
+and .env.example carry that version (through tools/pin) rather than the kit's, so --check stays
+clean after a Pystino release.
+
+Hand-kept files are never written or deleted: ci/, dev/, providers.d/, proxy.d/,
+.gitignore, and release.env apart from the lines above. Only caddy/, authelia/ and
+tools/pin are cleaned of files this script no longer generates.
+
+The transformation is text over well-delimited blocks (services, the Caddyfile's
+chat routes, Authelia's client list), so it needs no YAML library. Every rewrite
+must find what it rewrites: when the kit changes shape the script stops and says
+which rewrite no longer matches, rather than writing something wrong. Standard
+library only, like ./configure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import importlib.machinery
+import importlib.util
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent.parent
+
+#: The profiles that stay. `gateway` is dropped as a profile: its services are always on.
+KEPT_PROFILES = ("authelia", "redaction")
+#: Services written, in the kit's order, and the divider comment that opens each group.
+SERVICES = ("postgres", "bootstrap", "proxy", "valkey", "migrate", "gateway", "authelia", "redaction", "extractor")
+DIVIDERS = {
+    "postgres": "# --- always on -------------------------------------------------------------",
+    "valkey": "# --- the gateway (always on in this deployment, no profile) ------------------",
+    "authelia": "# --- profile: authelia (the bundled IdP) ------------------------------------",
+    "redaction": "# --- profile: redaction ------------------------------------------------------",
+}
+ANCHORS = ("gateway-image", "redaction-image", "extractor-image", "database-url")
+VOLUMES = ("postgres-data", "valkey-data", "authelia-config", "authelia-data", "caddy-data", "caddy-config")
+#: Variables kept in .env.example although no compose line reads them: a label for the reader.
+INFORMATIONAL = ("TLS_MODE",)
+#: The upstream image lines of release.env: variable -> where the kit names its default.
+UPSTREAM_PINS = ("POSTGRES_IMAGE", "VALKEY_IMAGE", "CADDY_IMAGE", "AUTHELIA_IMAGE", "MONGO_IMAGE")
+#: Directories whose every file is generated (stale ones are removed), and single files.
+GENERATED_TREES = ("caddy", "authelia")  # authelia/assets (Cerea's logo and favicon) is no longer written: stale ones are removed
+GENERATED_FILES = ("compose.yaml", ".env.example", "tools/pin")
+#: Never written, never deleted.
+HAND_KEPT = ("release.env", "ci", "dev", "providers.d", "proxy.d", ".gitignore")
+
+
+class Mismatch(SystemExit):
+    """A rewrite did not find what it rewrites: the kit changed shape."""
+
+
+# --- small text helpers --------------------------------------------------------
+
+
+def replace_once(text: str, old: str, new: str, what: str) -> str:
+    n = text.count(old)
+    if n != 1:
+        raise Mismatch(f"gen-pystino-deploy: {what}: expected exactly one match, found {n}:\n{old[:160]!r}")
+    return text.replace(old, new)
+
+
+def find(text: str, marker: str, what: str) -> int:
+    i = text.find(marker)
+    if i < 0:
+        raise Mismatch(f"gen-pystino-deploy: {what}: no {marker[:80]!r}")
+    return i
+
+
+def drop_lines(text: str, pattern: str, what: str, count: int = 1) -> str:
+    """Remove the lines matching `pattern` (a full-line regex); there must be `count` of them."""
+    regex = re.compile(rf"^{pattern}\n", re.MULTILINE)
+    found = len(regex.findall(text))
+    if found != count:
+        raise Mismatch(f"gen-pystino-deploy: {what}: expected {count} line(s) matching {pattern!r}, found {found}")
+    return regex.sub("", text)
+
+
+def header_lines(tag: str | None) -> list[str]:
+    """The header of a generated file. The kit tag is named only in compose.yaml, .env.example and
+    tools/pin (tag given); the files of caddy/ and authelia/ get the tagless one, so a kit bump that
+    changes nothing in them leaves their bytes alone and does not recreate the proxy or Authelia."""
+    if tag is None:
+        return [
+            "generated from the Cerea kit; see compose.yaml for the tag; do not edit",
+            "(tools/gen-pystino-deploy in the Cerea repository: change the kit there and regenerate)",
+        ]
+    return [
+        f"generated from Cerea kit {tag} — do not edit",
+        "(tools/gen-pystino-deploy in the Cerea repository: change the kit there and regenerate)",
+    ]
+
+
+def hash_header(tag: str | None) -> str:
+    return "".join(f"# {line}\n" for line in header_lines(tag))
+
+
+# --- compose.yaml --------------------------------------------------------------
+
+
+def top_blocks(lines: list[str]) -> dict[str, list[str]]:
+    """The text of each top-level key, with the comment lines directly above it."""
+    keys = [i for i, line in enumerate(lines) if re.match(r"^[A-Za-z][\w-]*:", line)]
+    blocks = {}
+    for n, i in enumerate(keys):
+        start = i
+        while start > 0 and lines[start - 1].startswith("#"):
+            start -= 1
+        end = keys[n + 1] if n + 1 < len(keys) else len(lines)
+        # The next key's own comment lines belong to it, not to this block.
+        while end > i + 1 and lines[end - 1].startswith("#"):
+            end -= 1
+        name = re.match(r"^([A-Za-z][\w-]*):", lines[i]).group(1)
+        if name == "x-" or name.startswith("x-"):
+            name = lines[i].split(":", 1)[0] + ":" + (re.search(r"&([\w-]+)", lines[i]) or [None, ""])[1]
+        blocks[name] = lines[start:end]
+    return blocks
+
+
+def service_blocks(services_body: list[str]) -> dict[str, str]:
+    """Each service's text: its comment lines, its key line and its body, without the dividers
+    and blank lines between services."""
+    keys = [i for i, line in enumerate(services_body) if re.match(r"^  [A-Za-z][\w-]*:\s*$", line)]
+    out = {}
+    for n, i in enumerate(keys):
+        start = i
+        while start > 0 and services_body[start - 1].startswith("  #"):
+            start -= 1
+        end = keys[n + 1] if n + 1 < len(keys) else len(services_body)
+        # Trailing blank lines and the next service's divider or comments are not this one's.
+        while end > i + 1 and (services_body[end - 1].strip() == "" or services_body[end - 1].startswith("  #")):
+            end -= 1
+        name = services_body[i].strip()[:-1]
+        out[name] = "\n".join(services_body[start:end]) + "\n"
+    return out
+
+
+def transform_service(name: str, text: str) -> str:
+    def block(old: str, new: str, what: str) -> None:
+        nonlocal text
+        text = replace_once(text, old, new, f"{name}: {what}")
+
+    def drop(pattern: str, what: str, count: int = 1) -> None:
+        nonlocal text
+        text = drop_lines(text, pattern, f"{name}: {what}", count)
+
+    # The image pull policy exists for dev/build.sh, which writes the matching variable beside each
+    # locally built image; the generated tree has no such script.
+    if "pull_policy:" in text:
+        drop(r"    pull_policy: .*", "pull_policy")
+
+    if name == "postgres":
+        block(
+            "    # pgvector: knowledge-base retrieval is a SQL query. The chat's\n"
+            "    # own database lives on the same instance; `bootstrap` creates it.\n",
+            "    # pgvector: knowledge-base retrieval is a SQL query.\n",
+            "comment",
+        )
+    elif name == "bootstrap":
+        block(
+            "  # Idempotent, on every `up`: validates .env, creates or re-asserts the chat's\n"
+            "  # database role, and seeds Authelia's key and first user when absent. It never\n"
+            "  # overwrites state, so re-running it is always safe — which is what replaced\n"
+            "  # the installer's phase 2 and its resume memory.\n",
+            "  # Idempotent, on every `up`: validates .env and seeds Authelia's key and\n"
+            "  # first user when absent. It never overwrites state, so re-running it is\n"
+            "  # always safe. (No chat here, so it never touches the chat's database role.)\n",
+            "comment",
+        )
+        drop(r"      CHAT_PG_PASSWORD: .*", "CHAT_PG_PASSWORD")
+    elif name == "proxy":
+        block(
+            "SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (./configure writes it)}",
+            "SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}",
+            "SITE_ADDRESS message",
+        )
+        drop(r"      PROXY_DEFAULT: .*", "PROXY_DEFAULT")
+        block(
+            "      # Artifact share links (ADR 0120): off, path or subdomain, and what the mode needs.\n"
+            "      SHARE_MODE: ${SHARE_MODE:-off}\n"
+            "      SHARE_SITE_ADDRESS: ${SHARE_SITE_ADDRESS:-}\n"
+            "      SHARE_PATH: ${ARTIFACT_SHARE_PATH:-/s}\n",
+            "",
+            "share variables",
+        )
+        block(
+            "# IPv4 TCP use-after-free; the real fix is a patched kernel, see\n"
+            "      # CHANGELOG). Caddy",
+            "# IPv4 TCP use-after-free; the real fix is a patched kernel). Caddy",
+            "CHANGELOG reference",
+        ) if "see\n      # CHANGELOG)" in text else None
+        block(
+            "      # renamed files, so neither an upgrade nor a component adding a route\n"
+            "      # meets the stale inode a single-file mount pins.\n",
+            "      # renamed files, so neither an upgrade nor a component adding a route\n"
+            "      # meets the stale inode a single-file mount pins.\n",
+            "mount comment",
+        )
+        block(
+            "    # `editor` carries the browser's traffic to the Office editor under /office (euro-office\n"
+            "    # profile); empty, and harmless, without it. Naming it replaces the implicit default.\n"
+            "    networks: [default, editor]\n",
+            "",
+            "editor network",
+        )
+        block(
+            "      gateway:\n        condition: service_started\n        required: false\n"
+            "      chat:\n        condition: service_started\n        required: false\n",
+            "      gateway:\n        condition: service_started\n",
+            "depends_on",
+        )
+    elif name == "valkey":
+        block(
+            "  # Valkey runs with the gateway (its db 0: rate-limit counters, caches) and with\n"
+            "  # the chat (db 1: the chat's event bus, ADR 0160). One container serves both\n"
+            "  # when both profiles are on; neither database is authoritative, and the volume\n"
+            "  # is only a warm start. No published port: only services on the compose network\n"
+            "  # reach it.\n",
+            "  # Valkey: the gateway's db 0 (rate-limit counters, caches). Not authoritative:\n"
+            "  # the volume is only a warm start. No published port: only services on the\n"
+            "  # compose network reach it.\n",
+            "comment",
+        )
+        block("    profiles: [gateway, chat]\n", "", "profiles")
+    elif name == "migrate":
+        block("    profiles: [gateway]\n", "", "profiles")
+    elif name == "gateway":
+        block("    profiles: [gateway]\n", "", "profiles")
+        block(
+            "    # `machines-edge` is shared with the chat and the sandbox egress proxy alone: the one door a cloud\n"
+            "    # environment's traffic reaches the gateway by (empty without the sandbox profile).\n"
+            "    networks: [default, machines-edge]\n",
+            "",
+            "machines-edge network",
+        )
+        block(
+            "      # (./configure writes both together). The endpoints",
+            "      # (.env writes both together). The endpoints",
+            "redaction comment",
+        )
+        block(
+            "      # A JSON list (pydantic-settings); ./configure writes it from OIDC_SCOPES.\n",
+            "      # A JSON list (pydantic-settings).\n",
+            "scopes comment",
+        )
+        block(
+            "      # `authelia` for the bundled IdP (./configure writes it): the seeded provider\n",
+            "      # `authelia` for the bundled IdP (.env writes it): the seeded provider\n",
+            "kind comment",
+        )
+        block(
+            "      # Overrides the provider's own end_session_endpoint; the chat reads the\n"
+            "      # same value below (OPENID_LOGOUT_URL), so one sign-out ends both.\n",
+            "      # Overrides the provider's own end_session_endpoint; empty uses discovery,\n"
+            "      # or the bundled Authelia's own default when it publishes none.\n",
+            "logout comment",
+        )
+        block(
+            "      # A bearer token's azp (or client_id) must name one of these once an\n"
+            "      # audience is set: the console, the chat, and galopin's machine client.\n",
+            "      # A bearer token's azp (or client_id) must name one of these once an\n"
+            "      # audience is set: the console, an operator's own chat client (OIDC_CHAT_CLIENT_ID,\n"
+            "      # empty here: this deployment bundles no chat) and galopin's machine client.\n",
+            "accepted clients comment",
+        )
+        block(
+            "${OIDC_CHAT_CLIENT_ID:-cerea},${OIDC_MACHINE_CLIENT_ID:-opencode-enrollment}}",
+            "${OIDC_CHAT_CLIENT_ID:-},${OIDC_MACHINE_CLIENT_ID:-opencode-enrollment}}",
+            "accepted clients default",
+        )
+        block(
+            "      # Which of those accepted clients is the chat, specifically: its own\n"
+            "      # sign-in door (POST /v1/session/announce) refuses a token whose azp\n"
+            "      # names the console or the machine client, not just any accepted one.\n"
+            "      GATEWAY_OIDC__CHAT_CLIENT_ID: ${OIDC_CHAT_CLIENT_ID:-cerea}\n",
+            "      # Which of those accepted clients is the chat, specifically: its own\n"
+            "      # sign-in door (POST /v1/session/announce) refuses a token whose azp\n"
+            "      # names the console or the machine client, not just any accepted one.\n"
+            "      # Empty here, with no chat bundled: announce then refuses every token.\n"
+            "      GATEWAY_OIDC__CHAT_CLIENT_ID: ${OIDC_CHAT_CLIENT_ID:-}\n",
+            "chat client id",
+        )
+        block(
+            "      # The chat client's secret, the same value the chat gets as\n"
+            "      # OPENID_CLIENT_SECRET: an IdP whose access tokens are opaque (GitLab)\n"
+            "      # is asked about them at its introspection endpoint, authenticated as\n"
+            "      # that client.\n",
+            "      # Only for an IdP whose access tokens are opaque (GitLab): the gateway\n"
+            "      # introspects the chat's tokens with the chat's own credentials, since\n"
+            "      # the provider answers only to the client a token was issued to.\n",
+            "chat client secret comment",
+        )
+        block(
+            "      # One sign-out for both applications on this origin: signing out of the\n"
+            "      # console also expires the chat's session cookie (and the chat does the\n"
+            "      # same for the console's, below).\n"
+            "      GATEWAY_LOGOUT_ALSO_CLEAR_COOKIES: '[\"hf-chat\"]'\n",
+            "",
+            "logout cookies",
+        )
+        # The chat's erasure endpoint, enabling flag, URL and token: all chat-only.
+        start = find(text, "      # The chat's own erasure endpoint", "locating 1")
+        end = find(text, "      GATEWAY_CHAT__ERASURE_TOKEN: ${CHAT_ERASURE_TOKEN:-}\n", "locating 2") + len(
+            "      GATEWAY_CHAT__ERASURE_TOKEN: ${CHAT_ERASURE_TOKEN:-}\n"
+        )
+        if not (0 < start < end) or text[start:end].count("GATEWAY_CHAT__") != 4:
+            raise Mismatch("gen-pystino-deploy: gateway: the GATEWAY_CHAT__ block is not the four lines expected")
+        text = text[:start] + text[end:]
+    elif name == "authelia":
+        drop(r"      X_PYSTINO_CHAT_CLIENT_DIGEST: .*", "chat client digest")
+    elif name == "extractor":
+        block("    profiles: [documents, redaction]\n", "    profiles: [redaction]\n", "profiles")
+        block(
+            "  # The local document reader (markitdown, antiword, page images; with a\n"
+            "  # variant image, RapidOCR and Docling). Its own profile so a deployment\n"
+            "  # without redaction still reads Office files; the redaction profile brings it\n"
+            "  # too. EXTRACTOR_* are unset by default and then the image's own defaults\n"
+            "  # apply (docs: Pystino docs/extractor-engines.md). EXTRACTOR_MEM_LIMIT is a\n"
+            "  # hard cap (0 = none); ./configure --extractor docling sets 4g.\n",
+            "  # The local document reader (markitdown, antiword, page images; with a\n"
+            "  # variant image, RapidOCR and Docling), brought by the redaction profile.\n"
+            "  # EXTRACTOR_* are unset by default and then the image's own defaults\n"
+            "  # apply (docs: Pystino docs/extractor-engines.md). EXTRACTOR_MEM_LIMIT is a\n"
+            "  # hard cap (0 = none); a Docling variant wants 4g.\n",
+            "comment",
+        )
+    return text
+
+
+def compose_header(tag: str) -> str:
+    return (
+        hash_header(tag)
+        + """#
+# Pystino, self-contained: the gateway and its console, no chat.
+#
+#   cp .env.example .env && chmod 600 .env && $EDITOR .env
+#   docker compose up -d     brings everything up; add --wait to block until healthy
+#
+# Every service names an image; nothing here builds. The images this release
+# was tested with are the defaults below, so an install never names a version:
+# upgrading is `git pull && docker compose pull && docker compose up -d`.
+#
+# For the full stack, with the chat, use the deploy kit (`kit/` in the Cerea
+# repository) instead: same variable names and .env conventions, so
+# moving to it is carrying this .env and the project name over, then adding
+# the chat's secrets.
+#
+# Add-ons are compose profiles chosen by COMPOSE_PROFILES in .env: authelia,
+# redaction. postgres, bootstrap, migrate, valkey, gateway and the proxy
+# always run — there is no `gateway` profile here, because the gateway is the
+# only thing this deployment serves. An empty COMPOSE_PROFILES is fine.
+#
+# Caddy and Authelia run their stock images. Their configuration is the
+# readable files in caddy/ and authelia/, mounted read-only. Compose does not
+# recreate a container when a mounted file changes, so each of those services
+# carries a `cerea.config-rev` label: a digest of its directory, which
+# tools/pin rewrites whenever the files change. A release that changes the
+# Caddyfile therefore changes this file too, and `up -d` recreates the proxy.
+# Edited them locally? `docker compose up -d --force-recreate proxy authelia`.
+
+name: ${COMPOSE_PROJECT_NAME:-pystino}
+
+# The pins. tools/pin rewrites the defaults after `:-` on each release; .env
+# overrides them only for a local build or a private registry.
+"""
+    )
+
+
+def build_compose(kit_compose: str, tag: str) -> str:
+    lines = kit_compose.splitlines()
+    top = top_blocks(lines)
+    for anchor in ANCHORS:
+        if f"x-{anchor}:{anchor}" not in top:
+            raise Mismatch(f"gen-pystino-deploy: compose.yaml has no x-{anchor} anchor")
+    if "services" not in top:
+        raise Mismatch("gen-pystino-deploy: compose.yaml has no services")
+    out = compose_header(tag)
+
+    # The anchors: their own comment lines are about the chat and the sandbox, so they are rewritten.
+    anchor_text = {a: [l for l in top[f"x-{a}:{a}"] if not l.startswith("#")] for a in ANCHORS}
+    out += "\n".join(anchor_text["gateway-image"]) + "\n"
+    out += "\n".join(anchor_text["redaction-image"]) + "\n"
+    out += (
+        "# The document reader's image. Defaults to the redaction image, so a deployment\n"
+        "# changes nothing; EXTRACTOR_IMAGE names a variant (-ocr: scans read with RapidOCR;\n"
+        "# -docling: layout and tables too), which the redaction service has no use for\n"
+        "# and so does not share.\n"
+    )
+    out += "\n".join(anchor_text["extractor-image"]) + "\n\n"
+    out += "\n".join(anchor_text["database-url"]) + "\n\n"
+    out += "services:\n"
+
+    blocks = service_blocks(top["services"][1:])
+    missing = [s for s in SERVICES if s not in blocks]
+    if missing:
+        raise Mismatch(f"gen-pystino-deploy: the kit's compose.yaml has no service {missing}")
+    first = True
+    for name in SERVICES:
+        if name in DIVIDERS:
+            out += ("" if first else "\n") + "  " + DIVIDERS[name] + "\n\n"
+        elif not first:
+            out += "\n"
+        first = False
+        out += transform_service(name, blocks[name])
+
+    out += (
+        "\n# Named the same as an adopted pre-0091 install already has, so a Pystino-only\n"
+        "# deployment carried over from `deploy/stack/` keeps its data.\nvolumes:\n"
+    )
+    kit_volumes = {l.strip()[:-1] for l in top["volumes"] if re.match(r"^  [\w-]+:\s*$", l)}
+    for volume in VOLUMES:
+        if volume not in kit_volumes:
+            raise Mismatch(f"gen-pystino-deploy: the kit's compose.yaml has no volume {volume}")
+        out += f"  {volume}:\n"
+    validate_compose(out)
+    return out
+
+
+def validate_compose(text: str) -> None:
+    """The output must stand on its own: no reference to a service, anchor, network or profile it dropped."""
+    problems = []
+    names = set(re.findall(r"^  ([A-Za-z][\w-]*):\s*$", text.split("\nvolumes:")[0].split("services:\n", 1)[1], re.MULTILINE))
+    for want in SERVICES:
+        if want not in names:
+            problems.append(f"service {want} missing")
+    for m in re.finditer(r"^\s+profiles: \[(.*)\]$", text, re.MULTILINE):
+        for p in (x.strip() for x in m.group(1).split(",")):
+            if p not in KEPT_PROFILES:
+                problems.append(f"profile {p!r} is not one of {KEPT_PROFILES}")
+    anchors = set(re.findall(r"&([\w-]+)", text))
+    for m in re.finditer(r"\*([\w-]+)", text):
+        if m.group(1) not in anchors:
+            problems.append(f"alias *{m.group(1)} has no anchor")
+    if re.search(r"^\s+networks:", text, re.MULTILINE) or re.search(r"^networks:", text, re.MULTILINE):
+        problems.append("a networks section is left")
+    for m in re.finditer(r"^      (\w[\w-]*):\n        condition:", text, re.MULTILINE):
+        if m.group(1) not in names:
+            problems.append(f"depends_on names {m.group(1)}, which is not here")
+    for dropped in ("chat-mongo", "documents:", "playwright", "gotenberg", "euro-office", "rustfs", "sandbox-"):
+        if re.search(rf"^\s+{re.escape(dropped)}", text, re.MULTILINE):
+            problems.append(f"{dropped} is left")
+    if problems:
+        raise Mismatch("gen-pystino-deploy: the generated compose.yaml is not self-contained: " + "; ".join(problems))
+
+
+# --- .env.example ---------------------------------------------------------------
+
+_ACTIVE = re.compile(r"^([A-Z_][A-Z0-9_]*)=")
+_COMMENTED = re.compile(r"^# ([A-Z_][A-Z0-9_]*)='[^']*'$")
+_SECTION = re.compile(r"^# --- .* -+$")
+
+ENV_HEADER = """\
+# Pystino: the deployment's one configuration file.
+#
+#   cp .env.example .env && chmod 600 .env && $EDITOR .env
+#
+# This file is the reference: every variable the stack reads is listed and
+# explained here, and every secret names the command that makes one.
+#
+# Rules for editing:
+#   - Wrap every value in single quotes. Compose takes single-quoted values
+#     literally, which matters for the Authelia digests (they contain `$`).
+#   - A value may not itself contain a single quote.
+#   - Keep this file at mode 0600 and back it up with the volumes: it holds
+#     every secret, and some (GATEWAY_SECRET_KEY, AUTHELIA_STORAGE_KEY) cannot
+#     be regenerated without losing data.
+#
+# Secrets marked `openssl rand -hex 32` can be any long random string; hex is
+# used because it needs no quoting in URLs.
+#
+# These are the same variable names and defaults as the full stack's deploy
+# kit (`kit/` in the Cerea repository), so an operator can carry a
+# `.env` from one to the other when adding the chat.
+"""
+
+#: Replacement values for a few lines of the kit's example whose value or prose is the chat deployment's.
+ENV_REWRITES = (
+    ("COMPOSE_PROJECT_NAME='cerea'", "COMPOSE_PROJECT_NAME='pystino'"),
+    ("(cerea_postgres-data,", "(pystino_postgres-data,"),
+    ("cerea.example.org", "pystino.example.org"),
+)
+
+#: Prose of the kit's example that is about the chat or ./configure, and what it says here. Each must match once.
+ENV_BLOCK_REWRITES = (
+    ("# of this host; a path is not allowed (the chat is served at <origin>/chat).\n", "# of this host; a path is not allowed.\n"),
+    ("so Caddy can pick\n# its certificate when the browser sends no server name. ./configure writes it.\n",
+     "so Caddy can pick\n# its certificate when the browser sends no server name.\n"),
+    ("# One PostgreSQL (with pgvector) for the gateway and the chat's knowledge store.\n",
+     "# PostgreSQL (with pgvector) for the gateway.\n"),
+    ("that have a text layer, and refuses scans. ./configure --extractor sets these:\n",
+     "that have a text layer, and refuses scans. The variants below set these:\n"),
+    ("# The back-channel: where the gateway and the chat reach the IdP from inside\n# the compose network,",
+     "# The back-channel: where the gateway reaches the IdP from inside\n# the compose network,"),
+    ("(new installs' ./configure default)", "(a good choice for a new install)"),
+    ("# The chat's client at the IdP. Redirect URI: <PUBLIC_ORIGIN>/chat/login/callback\nOIDC_CHAT_CLIENT_ID='cerea'\n"
+     "# openssl rand -hex 32   (bundled Authelia: also set its digest below)\nOIDC_CHAT_CLIENT_SECRET=''\n",
+     "# A chat client of your own, if you have one; this deployment bundles no chat and\n"
+     "# leaves it empty. Whichever client this names is also the only one POST\n"
+     "# /v1/session/announce, the chat's own sign-in door, will answer for.\nOIDC_CHAT_CLIENT_ID=''\n"
+     "# That chat client's secret. Needed only when the IdP's access tokens are opaque\n"
+     "# (GitLab): the gateway then validates the chat's tokens by introspection.\nOIDC_CHAT_CLIENT_SECRET=''\n"),
+    ("# OIDC_AUDIENCE is set: the console, the chat and galopin's machine client\n# above. Override the whole list explicitly instead (comma-separated) — rare;\n"
+     "# leaving it empty derives it from the three client ids above.\n",
+     "# OIDC_AUDIENCE is set: the console, your own chat client (if any) and galopin's\n# machine client above. Override the whole list explicitly instead (comma-separated)\n"
+     "# — rare; leaving it empty derives it from the three client ids above.\n"),
+    ("# Signing out of the chat ends the IdP's session through this URL when the IdP\n", "# Signing out of the console ends the IdP's session through this URL when the IdP\n"),
+)
+
+#: Variables the generated compose.yaml reads that the kit's .env.example does not document, today.
+#: Anything else the compose reads must be documented: building the example fails otherwise.
+UNDOCUMENTED = {
+    "AUTHELIA_IMAGE": "image override, named in release.env and the compose; the kit's example does not list it",
+    "CADDY_IMAGE": "image override, named in release.env and the compose; the kit's example does not list it",
+    "POSTGRES_IMAGE": "image override, named in release.env and the compose; the kit's example does not list it",
+    "VALKEY_IMAGE": "image override, named in release.env and the compose; the kit's example does not list it",
+    "GATEWAY_IMAGE": "image override for a local build or private registry; set through PYSTINO_REGISTRY/PYSTINO_VERSION",
+    "REDACTION_IMAGE": "image override for a local build or private registry; set through PYSTINO_REGISTRY/PYSTINO_VERSION",
+    "GATEWAY_BILLING_CURRENCY": "gateway setting with a fixed default (EUR); not in the kit's example",
+    "GATEWAY_ENVIRONMENT": "gateway setting with a fixed default (production); not in the kit's example",
+    "GATEWAY_LOCAL_AUTH__ENABLED": "gateway setting with a fixed default (false); this deployment signs in through OIDC",
+    "GATEWAY_LOG_JSON": "gateway setting with a fixed default (true); not in the kit's example",
+    "GATEWAY_LOG_LEVEL": "gateway setting with a fixed default (INFO); not in the kit's example",
+    "OIDC_ENABLED": "gateway setting with a fixed default (true); this deployment always signs in through OIDC",
+}
+
+#: Redaction is off in Pystino's example (its profiles do not run it): the kit's example turns it on.
+ENV_ENGINE = ("GATEWAY_REDACTION__ENGINE='http'\n", "GATEWAY_REDACTION__ENGINE='noop'\n")
+#: References to the kit's own build script, which Pystino's deploy/ does not have.
+BUILD_SH_REWRITES = (
+    ("run images you built (dev/build.sh writes them) or mirrored:", "run images you built or mirrored:"),
+    ("# -ner image built locally (dev/build.sh --ner; its model is non-commercial,\n# so it is never published).",
+     "# -ner image built locally (its model is non-commercial, so it is never\n# published)."),
+    ("Image built locally:\n#                   dev/build.sh --ocr. All weights", "Image built locally.\n#                   All weights"),
+    ("Image built locally: dev/build.sh --docling. Its", "Image built locally. Its"),
+)
+
+ENV_PROFILES = """\
+# Which add-ons run, comma-separated:
+#   authelia   the bundled IdP, at /authelia (leave out with an external IdP)
+#   redaction  PII redaction and document extraction for the gateway
+# postgres, bootstrap, migrate, valkey, gateway and the proxy always run —
+# there is no `gateway` profile here, because the gateway is the only thing
+# this deployment serves. An empty COMPOSE_PROFILES is fine (external IdP, no
+# redaction).
+COMPOSE_PROFILES='authelia'"""
+
+
+def compose_variables(compose: str) -> set[str]:
+    return set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)", compose))
+
+
+def parse_env_example(text: str) -> list[dict]:
+    """Groups of (prose lines, assignment lines), with the section headers between them."""
+    items: list[dict] = []
+    prose: list[str] = []
+    assigns: list[str] = []
+
+    def flush() -> None:
+        nonlocal prose, assigns
+        if assigns:
+            names = []
+            for line in assigns:
+                m = _ACTIVE.match(line) or _COMMENTED.match(line)
+                names.append(m.group(1))
+            items.append({"kind": "group", "prose": prose, "assigns": assigns, "names": names})
+            prose, assigns = [], []
+
+    for line in text.splitlines():
+        if _SECTION.match(line):
+            flush()
+            if prose:
+                items.append({"kind": "prose", "prose": prose})
+                prose = []
+            items.append({"kind": "section", "line": line})
+            continue
+        if _ACTIVE.match(line) or _COMMENTED.match(line):
+            assigns.append(line)
+            continue
+        if assigns:
+            flush()
+        prose.append(line)
+    flush()
+    if prose:
+        items.append({"kind": "prose", "prose": prose})
+    return items
+
+
+def build_env_example(kit_example: str, compose: str, tag: str) -> str:
+    keep = compose_variables(compose) | set(INFORMATIONAL)
+    items = parse_env_example(kit_example)
+    # Everything before the first section header is the kit's own preamble and its configure-only keys.
+    first_section = next(i for i, it in enumerate(items) if it["kind"] == "section")
+    out_items: list[list[str]] = []  # one list of lines per kept thing
+    pending_section: str | None = None
+    for it in items[first_section:]:
+        if it["kind"] == "section":
+            pending_section = it["line"]
+        elif it["kind"] == "group":
+            kept = [a for a, n in zip(it["assigns"], it["names"]) if n in keep]
+            if not kept:
+                continue
+            if pending_section is not None:
+                out_items.append(["", pending_section])
+                pending_section = None
+            prose = list(it["prose"])
+            out_items.append(prose + kept)
+        # standalone trailing prose is dropped with the groups it described
+    body = "\n".join("\n".join(chunk) for chunk in out_items)
+    text = ENV_HEADER + "\n" + body.lstrip("\n") + "\n"
+    for old, new in ENV_REWRITES:
+        if old not in text:
+            raise Mismatch(f"gen-pystino-deploy: .env.example: no {old!r} to rewrite")
+        text = text.replace(old, new)
+    for old, new in ENV_BLOCK_REWRITES:
+        text = replace_once(text, old, new, ".env.example prose")
+    text = replace_once(text, *ENV_ENGINE, ".env.example redaction engine")
+    for old, new in BUILD_SH_REWRITES:
+        text = replace_once(text, old, new, ".env.example build script reference")
+    # The scopes' prose is about ./configure and the chat's offline_access.
+    m = re.search(r"^# The scopes the console and the chat ask for\..*?^(?=OIDC_SCOPES_JSON=)", text, re.MULTILINE | re.DOTALL)
+    if m is None:
+        raise Mismatch("gen-pystino-deploy: .env.example: no OIDC_SCOPES_JSON block")
+    text = (
+        text[: m.start()]
+        + "# The scopes the console asks for, as a JSON list. An external issuer may reject\n"
+        "# `groups` as an unknown scope (invalid_scope): drop it here then.\n"
+        + text[m.end():]
+    )
+    # COMPOSE_PROFILES: the kit's prose lists the chat's add-ons.
+    m = re.search(r"^# Which add-ons run, comma-separated.*?^COMPOSE_PROFILES='[^']*'", text, re.MULTILINE | re.DOTALL)
+    if m is None:
+        raise Mismatch("gen-pystino-deploy: .env.example: no COMPOSE_PROFILES block")
+    text = text[: m.start()] + ENV_PROFILES + text[m.end():]
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    for left in ("dev/build.sh", "./configure"):
+        if left in text:
+            raise Mismatch(f"gen-pystino-deploy: .env.example still mentions {left!r}")
+    # The header, as a comment, after the first line (the file's own title).
+    first, rest = text.split("\n", 1)
+    # This header travels into an operator's .env when the example is copied, so it reads right there.
+    header = (
+        f"# This example file is generated from the Cerea kit {tag}; edit the kit, not this file.\n"
+        "# (tools/gen-pystino-deploy in the Cerea repository)\n"
+    )
+    text = first + "\n#\n" + header + rest
+    missing = sorted(compose_variables(compose) - set(re.findall(r"(?m)^#?\s*([A-Z][A-Z0-9_]*)=", text)) - set(UNDOCUMENTED))
+    if missing:
+        raise Mismatch(
+            "gen-pystino-deploy: the generated compose.yaml reads variables the generated .env.example does not "
+            f"document: {missing} (document them in the kit's .env.example, or list them in UNDOCUMENTED with a reason)"
+        )
+    return text
+
+
+# --- Caddy ---------------------------------------------------------------------
+
+
+def build_caddyfile(kit_text: str, tag: str) -> str:
+    text = kit_text
+    text = replace_once(
+        text,
+        "# The deployment's one reverse proxy. Three TLS modes, one file, chosen by the\n"
+        "# environment (./configure writes all three variables from TLS_MODE):\n",
+        "# Pystino's one reverse proxy, gateway-only: there is no chat here, so `/` is\n"
+        "# always the gateway (API and console). Three TLS modes, one file, chosen by\n"
+        "# the environment (.env.example holds all three variables):\n",
+        "Caddyfile title",
+    )
+    text = replace_once(
+        text,
+        "# No server ever calls the public origin: the gateway and the chat reach the\n"
+        "# IdP on the compose network (internal_base_url), so Caddy's internal CA is\n"
+        "# never something a container has to trust.\n",
+        "# No server ever calls the public origin: the gateway reaches the IdP on the\n"
+        "# compose network (internal_base_url), so Caddy's internal CA is never\n"
+        "# something a container has to trust.\n",
+        "Caddyfile origin comment",
+    )
+    text = replace_once(
+        text,
+        "Caddy cannot guess the address from the connection. ./configure sets\n"
+        "\t# `default_sni <ip>` when the host is an IP, and leaves this empty otherwise.\n",
+        "Caddy cannot guess the address from the connection. Set\n"
+        "\t# DEFAULT_SNI_DIRECTIVE='default_sni <ip>' when the host is an IP; leave it empty otherwise.\n",
+        "default_sni comment",
+    )
+    text = replace_once(
+        text,
+        "# Artifact share links (ADR 0120). ./configure writes SHARE_MODE (off, path or\n"
+        "# subdomain); the two imports add, per mode, the share site and the main site's\n"
+        "# route (or its refusal of the app-host path). Both are empty for `off`.\n"
+        "import /etc/caddy/share/site-{$SHARE_MODE:off}.caddy\n\n",
+        "",
+        "share site import",
+    )
+    text = replace_once(text, "\timport /etc/caddy/share/main-{$SHARE_MODE:off}.caddy\n\n", "", "share main import")
+    # The chat's internal path, answered 404 before any backend: keep the gateway-side rule only.
+    start = find(text, "\t# The chat's own service credential", "locating 3")
+    end = find(text, "\t# The gateway's /metrics", "locating 4")
+    text = (
+        text[:start]
+        + "\t# Internal-only paths are never public. Answered before any backend's own\n"
+        "\t# `handle` block gets a chance to proxy them, so a route the gateway does not\n"
+        "\t# expose yet is refused the same way as one that does.\n"
+        "\thandle /internal/* {\n\t\trespond 404\n\t}\n"
+        + text[end:]
+    )
+    text = replace_once(
+        text,
+        "@metrics path /metrics /metrics/* /chat/metrics /chat/metrics/*",
+        "@metrics path /metrics /metrics/*",
+        "metrics path",
+    )
+    # The chat and Office editor routes: from the chat handle to Cerea's Authelia look.
+    start = find(text, "\thandle /chat/* {", "locating 5")
+    end = find(text, "\t# Cerea's look for the bundled Authelia's sign-in page.", "locating 6")
+    if not 0 < start < end or "euro-office" not in text[start:end] or "reverse_proxy chat:3000" not in text[start:end]:
+        raise Mismatch("gen-pystino-deploy: the Caddyfile's chat and Office routes are not where expected")
+    # Cerea's look for Authelia's page (a stylesheet route and its mirror) is Cerea's: Pystino's sign-in
+    # keeps Authelia's own, so /authelia/* goes straight to Authelia.
+    brand_end = find(text, "\thandle /authelia/* {\n", "locating 6b")
+    if not end < brand_end or "authelia-brand.css" not in text[end:brand_end]:
+        raise Mismatch("gen-pystino-deploy: the Caddyfile's Authelia branding routes are not where expected")
+    text = text[:start] + text[brand_end:]
+    start = find(text, "\t# What everything else", "locating 7")
+    end = find(text, "\timport /etc/caddy/modes/", "locating 8")
+    text = (
+        text[:start]
+        + "\t# Everything else — `/` included — goes to the gateway: this deployment\n"
+        "\t# runs nothing else.\n"
+        + text[end:]
+    )
+    text = replace_once(
+        text, "import /etc/caddy/modes/{$PROXY_DEFAULT:gateway}.caddy", "import /etc/caddy/modes/gateway.caddy", "mode import"
+    )
+    for left in ("chat:3000", "euro-office", "SHARE_", "PROXY_DEFAULT", "/chat", "authelia-brand", "authelia-src"):
+        if left in text:
+            raise Mismatch(f"gen-pystino-deploy: the generated Caddyfile still mentions {left!r}")
+    return hash_header(None) + "#\n" + text
+
+
+def build_gateway_mode(kit_text: str, tag: str) -> str:
+    marker = "handle {\n\t# A browser that lands"
+    if kit_text.count(marker) != 1 or "redir * /chat/ 302" not in kit_text:
+        raise Mismatch("gen-pystino-deploy: caddy/modes/gateway.caddy is not shaped as expected")
+    body = kit_text[kit_text.index(marker):]
+    if "/chat" in body:
+        raise Mismatch("gen-pystino-deploy: gateway.caddy: the gateway block mentions the chat")
+    return (
+        hash_header(None)
+        + "#\n# Every path not routed above goes to the gateway: this deployment runs nothing\n"
+        "# else. The gateway's own `/` redirects to /console, which stays at /console.\n" + body
+    )
+
+
+#: Pystino's mark (brand/pystino-mark.svg in the Pystino repository), strokes in the text colour.
+PYSTINO_MARK = (
+    '<svg viewBox="40 140 432 248" role="img" aria-label="Pystino">'
+    '<g fill="none" stroke="currentColor" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">'
+    '<circle cx="168" cy="290" r="58"/><circle cx="344" cy="290" r="58"/>'
+    '<path d="M225 282 Q256 256 287 282"/><path d="M110 288 L72 274"/><path d="M402 288 L440 274"/></g>'
+    '<g fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M92 214 L146 184 L234 226"/><path d="M420 214 L366 184 L278 226"/></g></svg>'
+)
+
+
+def build_404(kit_text: str, tag: str) -> str:
+    text = replace_once(kit_text, '    <a class="primary" href="/chat/">Go to the chat</a>\n', "", "404 chat link")
+    # Cerea's ridge is a pixel mark (crisp edges, 24:8); Pystino's is a line drawing (432:248).
+    text = re.sub(r'  <svg viewBox="0 0 24 8" role="img" aria-label="Cerea">.*?</svg>\n', lambda m: "  " + PYSTINO_MARK + "\n", text, count=1, flags=re.DOTALL)
+    if "Cerea" in text or "Pystino" not in text:
+        raise Mismatch("gen-pystino-deploy: 404.html: the Cerea mark was not found")
+    text = replace_once(text, "svg { width: 96px; height: 32px; color: var(--text); shape-rendering: crispEdges; }",
+                        "svg { width: 96px; height: 55px; color: var(--text); }", "404 mark size")
+    text = replace_once(
+        text, '<a class="secondary" href="/console/">', '<a class="primary" href="/console/">', "404 console link"
+    )
+    head, rest = text.split("\n", 1)
+    if head.lower() != "<!doctype html>":
+        raise Mismatch("gen-pystino-deploy: 404.html does not start with the doctype")
+    return head + "\n" + "".join(f"<!-- {line} -->\n" for line in header_lines(None)) + rest
+
+
+# --- Authelia -------------------------------------------------------------------
+
+
+def build_authelia(kit_text: str, tag: str) -> str:
+    text = kit_text
+    text = replace_once(
+        text,
+        "        # The chat's background grant for scheduled chats: each run refreshes (and\n"
+        "        # rotates) it, so it only lapses after 90 idle days.\n"
+        "        chat_background:\n"
+        "          access_token: '1h'\n"
+        "          refresh_token: '90d'\n",
+        "",
+        "chat_background lifespan",
+    )
+    # The `cerea` client: from its list item to the next one.
+    start = find(text, "      - client_id: 'cerea'\n", "locating 9")
+    end = find(text, "      # galopin's public client", "locating 10")
+    if not 0 < start < end or "X_PYSTINO_CHAT_CLIENT_DIGEST" not in text[start:end]:
+        raise Mismatch("gen-pystino-deploy: authelia: the cerea client is not where expected")
+    text = text[:start] + text[end:]
+    for left in ("chat_background", "X_PYSTINO_CHAT_CLIENT_DIGEST", "'cerea'", "/chat/"):
+        if left in text:
+            raise Mismatch(f"gen-pystino-deploy: the generated Authelia file still mentions {left!r}")
+    # Pystino's sign-in page kept Authelia's own look (its logo, its light theme, its wording): no
+    # asset directory, no brand stylesheet route, no `theme: auto`.
+    text = replace_once(
+        text,
+        "  # Cerea's logo, favicon and sign-in wording (assets/). Read at start.\n"
+        "  # The stylesheet cannot be replaced this way: caddy/Caddyfile appends\n"
+        "  # caddy/authelia-brand.css to it.\n"
+        "  asset_path: '/etc/authelia/assets'\n",
+        "",
+        "asset_path",
+    )
+    text = replace_once(
+        text,
+        "# Light or dark by the browser's own setting, like the chat.\ntheme: 'auto'\n\n",
+        "",
+        "theme",
+    )
+    text = replace_once(
+        text,
+        "# (./configure mints each secret and its digest together; see .env.example\n"
+        "# for the command that does it by hand).",
+        "# (see .env.example for the command that mints a digest).",
+        "digest comment",
+    )
+    text = replace_once(
+        text,
+        "# `docker compose up -d --force-recreate authelia`, or tools/pin to refresh",
+        "# `docker compose up -d --force-recreate authelia`, or tools/pin to refresh",
+        "recreate comment",
+    )
+    for left in ("asset_path", "theme:", "authelia-brand"):
+        if left in text:
+            raise Mismatch(f"gen-pystino-deploy: the generated Authelia file still mentions {left!r}")
+    return hash_header(None) + "#\n" + text
+
+
+# --- the pin tool and release.env ------------------------------------------------
+
+
+PIN_DOC_REWRITES = (
+    ("    tools/pin --cerea 0.2.0           pin the chat image\n", ""),
+    ("""The pins: the default after `:-` in PYSTINO_VERSION and CEREA_VERSION. A
+release of this repository names one tested pair: it pins a Pystino
+release, and takes the Cerea version that Pystino release was tested with.
+
+A tree without a chat (the gateway-only deployment tools/gen-pystino-deploy writes)
+has no CEREA_VERSION pin, no sandbox/compose.yaml and no example of the cerea
+pin: those steps are skipped when the thing they update is absent.
+
+Standard library only, like ./configure.
+""",
+     """The pin: the default after `:-` in PYSTINO_VERSION, which a Pystino release sets;
+the commented example in .env.example follows it.
+
+Standard library only.
+"""),
+)
+
+
+def build_pin(kit_text: str, tag: str) -> str:
+    first, rest = kit_text.split("\n", 1)
+    if not first.startswith("#!"):
+        raise Mismatch("gen-pystino-deploy: tools/pin has no shebang")
+    for old, new in PIN_DOC_REWRITES:
+        rest = replace_once(rest, old, new, "tools/pin docstring")
+    return first + "\n" + hash_header(tag) + rest
+
+
+def upstream_pins(kit_compose: str) -> dict[str, str]:
+    """Each upstream image reference as the kit's compose.yaml defaults it."""
+    pins = {}
+    for name in UPSTREAM_PINS:
+        found = set(re.findall(rf"\$\{{{name}:-([^}}]+)\}}", kit_compose))
+        if len(found) != 1:
+            raise Mismatch(f"gen-pystino-deploy: the kit names {name} {len(found)} different ways: {sorted(found)}")
+        pins[name] = found.pop()
+    return pins
+
+
+def release_env(existing: str | None, pins: dict[str, str]) -> str:
+    """release.env with only the upstream image lines set to the kit's, digest and all: the kit pins them,
+    so `pystino release-pin` leaves them alone and this is their only writer."""
+    if existing is None:
+        existing = (
+            "# The compatibility manifest (ADR 0087, ADR 0162). Only the upstream image lines below\n"
+            "# are written by tools/gen-pystino-deploy; every other line is kept by hand.\n"
+        )
+    text = existing if existing.endswith("\n") or not existing else existing + "\n"
+    for name, ref in pins.items():
+        regex = re.compile(rf"^{name}=(.*)$", re.MULTILINE)
+        m = regex.search(text)
+        if m is None:
+            text += f"{name}={ref}\n"
+        elif m.group(1) != ref:
+            text = text[: m.start()] + f"{name}={ref}" + text[m.end():]
+    return with_mongo_comment(text)
+
+
+MONGO_COMMENT = (
+    "# MONGO_IMAGE is the default for new installs. MongoDB 4.4 stays supported: an install whose .env\n"
+    "# sets MONGO_IMAGE keeps running the image it names.\n"
+)
+
+
+def with_mongo_comment(text: str) -> str:
+    m = re.search(r"^MONGO_IMAGE=.*$", text, re.MULTILINE)
+    if m is None or text[: m.start()].endswith(MONGO_COMMENT):
+        return text
+    return text[: m.start()] + MONGO_COMMENT + text[m.start():]
+
+
+# --- assembling and writing ----------------------------------------------------
+
+
+def load_pin(path: Path):
+    loader = importlib.machinery.SourceFileLoader("pin_of_generated_tree", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def pystino_version(target: Path | None) -> str | None:
+    """PYSTINO_VERSION from the target's release.env, when there is one: Pystino releases on its own,
+    so the tree's own pin, not the kit's, is the one to keep."""
+    if target is None or not (target / "release.env").is_file():
+        return None
+    m = re.search(r"^PYSTINO_VERSION=(.*)$", (target / "release.env").read_text(encoding="utf-8"), re.MULTILINE)
+    return m.group(1).strip().strip("'\"") if m else None
+
+
+def build(kit: Path, tag: str, target: Path | None = None) -> dict[str, bytes]:
+    """Every generated file of the tree, by relative path (the config-rev labels already refreshed).
+    `target` is the tree to be written or checked: its release.env names Pystino's own version, which
+    is applied through the tree's pin module over the kit's pin."""
+    read = lambda rel: (kit / rel).read_text(encoding="utf-8")
+    kit_compose = read("compose.yaml")
+    compose = build_compose(kit_compose, tag)
+    files: dict[str, str] = {
+        "compose.yaml": compose,
+        ".env.example": build_env_example(read(".env.example"), compose, tag),
+        "caddy/Caddyfile": build_caddyfile(read("caddy/Caddyfile"), tag),
+        "caddy/modes/gateway.caddy": build_gateway_mode(read("caddy/modes/gateway.caddy"), tag),
+        "caddy/errors/404.html": build_404(read("caddy/errors/404.html"), tag),
+        "authelia/configuration.yml": build_authelia(read("authelia/configuration.yml"), tag),
+        "tools/pin": build_pin(read("tools/pin"), tag),
+    }
+    binary: dict[str, bytes] = {}  # none: Pystino's sign-in page keeps Authelia's own logo and favicon
+    # The labels: the pin tool's own digest over what was just generated, so `tools/pin --check` agrees.
+    with tempfile.TemporaryDirectory(prefix="gen-pystino-deploy-") as tmp:
+        root = Path(tmp)
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        for rel, data in binary.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(data)
+        pin = load_pin(root / "tools" / "pin")
+        version = pystino_version(target)
+        if version is not None:
+            # The pin module rewrites the compose defaults and the example's pin lines, and the labels.
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                status = pin.main(["--pystino", version])
+            if status != 0:
+                raise Mismatch(f"gen-pystino-deploy: release.env PYSTINO_VERSION={version!r} cannot be applied: {err.getvalue().strip()}")
+            files["compose.yaml"] = (root / "compose.yaml").read_text(encoding="utf-8")
+            files[".env.example"] = (root / ".env.example").read_text(encoding="utf-8")
+        else:
+            files["compose.yaml"], _ = pin.refreshed(files["compose.yaml"])
+    out = {rel: text.encode("utf-8") for rel, text in files.items()}
+    out.update(binary)
+    return out
+
+
+def existing_generated(target: Path) -> set[str]:
+    found = set()
+    for tree in GENERATED_TREES:
+        base = target / tree
+        if base.is_dir():
+            found.update(p.relative_to(target).as_posix() for p in base.rglob("*") if p.is_file())
+    for rel in GENERATED_FILES:
+        if (target / rel).is_file():
+            found.add(rel)
+    return found
+
+
+def release_env_text(target: Path, kit: Path) -> str:
+    path = target / "release.env"
+    existing = path.read_text(encoding="utf-8") if path.is_file() else None
+    return release_env(existing, upstream_pins((kit / "compose.yaml").read_text(encoding="utf-8")))
+
+
+def differences(target: Path, kit: Path, tag: str) -> list[str]:
+    files = build(kit, tag, target)
+    problems = []
+    for rel, data in sorted(files.items()):
+        path = target / rel
+        if not path.is_file():
+            problems.append(f"missing: {rel}")
+        elif path.read_bytes() != data:
+            problems.append(f"differs: {rel}")
+        elif rel == "tools/pin" and not os.access(path, os.X_OK):
+            problems.append(f"differs: {rel} (not executable)")
+    for rel in sorted(existing_generated(target) - set(files)):
+        problems.append(f"stale: {rel} (no longer generated)")
+    path = target / "release.env"
+    want = release_env_text(target, kit)
+    if not path.is_file():
+        problems.append("missing: release.env (upstream image lines)")
+    elif path.read_text(encoding="utf-8") != want:
+        problems.append("differs: release.env (upstream image lines)")
+    return problems
+
+
+def generate(target: Path, kit: Path, tag: str) -> list[str]:
+    files = build(kit, tag, target)
+    target.mkdir(parents=True, exist_ok=True)
+    written = []
+    for rel, data in sorted(files.items()):
+        path = target / rel
+        if not path.is_file() or path.read_bytes() != data:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            written.append(rel)
+        if rel == "tools/pin":
+            os.chmod(path, 0o755)
+    for rel in sorted(existing_generated(target) - set(files)):
+        (target / rel).unlink()
+        written.append(f"removed {rel}")
+    for tree in GENERATED_TREES:
+        # Directories a removed file left empty.
+        for directory in sorted((p for p in (target / tree).rglob("*") if p.is_dir()), reverse=True):
+            if not any(directory.iterdir()):
+                directory.rmdir()
+    want = release_env_text(target, kit)
+    path = target / "release.env"
+    if not path.is_file() or path.read_text(encoding="utf-8") != want:
+        path.write_text(want, encoding="utf-8")
+        written.append("release.env (upstream image lines)")
+    return written
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tools/gen-pystino-deploy", description=__doc__.split("\n\n")[0])
+    parser.add_argument("target", nargs="?", type=Path, help="the directory to write (Pystino's deploy/)")
+    parser.add_argument("--check", metavar="DIR", type=Path, help="change nothing; exit 1 if DIR differs from the output")
+    parser.add_argument("--kit-tag", default="untagged", help="the Cerea kit tag named in each header (default: untagged)")
+    parser.add_argument("--kit", type=Path, default=KIT, help="the kit directory to read (default: this one)")
+    args = parser.parse_args(argv)
+    if (args.target is None) == (args.check is None):
+        parser.error("give a target directory to write, or --check DIR, not both")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", args.kit_tag):
+        parser.error(f"{args.kit_tag!r} is not a usable tag")
+    if args.check is not None:
+        problems = differences(args.check, args.kit, args.kit_tag)
+        for line in problems:
+            print(line)
+        if problems:
+            print(f"gen-pystino-deploy: {args.check} is not what kit {args.kit_tag} generates", file=sys.stderr)
+        return 1 if problems else 0
+    for line in generate(args.target, args.kit, args.kit_tag):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

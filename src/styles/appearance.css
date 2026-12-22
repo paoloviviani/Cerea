@@ -120,15 +120,20 @@
 		linear-gradient(160deg, color-mix(in srgb, var(--bg-tint) 6%, transparent), transparent 60%);
 }
 
-/* An answer is a card: solid over any pattern, so text never sits on it. */
+/* An answer is a card: solid over any pattern, so text never sits on it.
+   Rounded and padded like the bare card, so the output does not sit square
+   on the surface's corners. */
 :root[data-background] .answer-card {
 	background-image: none;
 	background-color: var(--colour-surface);
+	border-radius: var(--radius-2xl, 1rem);
+	padding: 1rem;
 }
-/* The same for the bare states (waiting, error), which are otherwise just text. */
+/* The same for the bare states (waiting, error), which are otherwise just text.
+   Its own padding (the waiting card is tighter than a written answer). */
 :root[data-background] .answer-card-bare {
 	border-radius: var(--radius-2xl, 1rem);
-	padding-inline: 0.75rem;
+	padding: 0.625rem 0.75rem;
 }
 /* Dialog-like pills over the page (the error toast) are solid too. */
 :root[data-background] .solid-on-pattern {

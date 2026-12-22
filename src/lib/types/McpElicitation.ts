@@ -1,3 +1,4 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 import type { Timestamps } from "./Timestamps";
@@ -129,6 +130,8 @@ export interface BrowseApprovalPayload {
 	challenge?: boolean;
 	/** The card also offers "Allow on this site for this chat" (not for a hard commit). */
 	siteScope?: boolean;
+	/** The card also offers "Allow again in this task" (the same thing, until the run ends). */
+	taskScope?: boolean;
 	/** A small picture of the element, when the runtime returned one. */
 	screenshot?: { mime: string; base64: string };
 }
@@ -140,7 +143,7 @@ export interface McpElicitation extends Timestamps {
 	conversationId: Conversation["_id"];
 	generationId?: string;
 	/** Who the ask is for, stored by the browse approver so the inbox reads only the caller's rows. */
-	userId?: ObjectId;
+	userId?: OwnerKey;
 	status: "pending" | "resolved";
 	request: ElicitationRequestPayload;
 	action?: ElicitationAction;

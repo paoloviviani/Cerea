@@ -1,7 +1,9 @@
-import { afterEach, beforeAll, describe, it, expect } from "vitest";
+import { afterEach, beforeAll, describe, it, expect, vi } from "vitest";
 import { ObjectId } from "mongodb";
 import { randomUUID } from "node:crypto";
 import { collections, ready } from "#lib/server/database.ts";
+import { Bus, setBusForTests } from "#lib/server/bus/index.ts";
+import { liveChannel, turnChannel } from "#lib/server/bus/channels.ts";
 import { createGenerationWriter, mergedStreamToken } from "./writer";
 import {
 	MessageUpdateType,
@@ -129,5 +131,52 @@ describe("generation writer cursor", { concurrent: false }, () => {
 
 		expect(materializedSeq).toBeGreaterThan(0);
 		expect(replayed).toBe(materializedContent);
+	});
+});
+
+describe("generation writer doorbells", { concurrent: false }, () => {
+	beforeAll(async () => {
+		await ready;
+	});
+
+	afterEach(async () => {
+		setBusForTests(undefined);
+		await Promise.all([
+			collections.generations.deleteMany({}),
+			collections.generationEvents.deleteMany({}),
+			collections.conversations.deleteMany({}),
+		]);
+	});
+
+	it("rings the turn after its events are in Mongo, and the live feed when a run begins and ends", async () => {
+		const bus = new Bus(null);
+		setBusForTests(bus);
+		const conversationId = new ObjectId();
+		const messageId = randomUUID();
+		const generationId = randomUUID();
+		const live = vi.fn();
+		const userId = new ObjectId();
+		const seenAtBell: number[] = [];
+		bus.subscribe(liveChannel({ userId }), live);
+		bus.subscribe(turnChannel(conversationId, messageId), () => {
+			void collections.generationEvents
+				.countDocuments({ conversationId, messageId })
+				.then((n) => seenAtBell.push(n));
+		});
+
+		const writer = await createGenerationWriter({
+			generationId,
+			conversationId,
+			messageId,
+			userId,
+			snapshot: () => ({ content: "" }),
+		});
+		expect(live).toHaveBeenCalledTimes(1); // the run began
+		writer.push(text("hi"));
+		writer.currentSeq(); // flushes
+		await writer.finish({ status: "completed" });
+		await vi.waitFor(() => expect(seenAtBell.length).toBeGreaterThanOrEqual(2));
+		expect(seenAtBell[0]).toBe(1); // rung after the insert, never before
+		expect(live.mock.calls.length).toBeGreaterThanOrEqual(2); // and it ended
 	});
 });

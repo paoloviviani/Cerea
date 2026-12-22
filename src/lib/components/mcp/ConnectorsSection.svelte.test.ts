@@ -18,6 +18,7 @@ import { connectors } from "#lib/stores/mcpConnectors.ts";
 import { allMcpServers } from "#lib/stores/mcpServers.ts";
 import type { MCPServer } from "#lib/types/Tool.ts";
 import { renderWithApp } from "../__tests__/renderWithApp";
+import { setPage } from "../__tests__/appMocks";
 
 // The client setup mocks `$app/*` but not `$env/dynamic/*`: the store behind
 // this component reads a deployment name off the environment at module scope,
@@ -559,5 +560,41 @@ describe("ConnectorsSection: switching connectors on and off (ADR 0104)", () => 
 		await vi.waitFor(() =>
 			expect(theSwitch(screen.baseElement).getAttribute("aria-checked")).toBe("true")
 		);
+	});
+});
+
+describe("ConnectorsSection: what a failed sign-in callback says", () => {
+	beforeEach(() => {
+		vi.unstubAllGlobals();
+		connectors.set([]);
+		allMcpServers.set([]);
+	});
+
+	it("says the sign-in was started by a different user on ?mcp=failed&mcpDetail=wrong-user", async () => {
+		stubApi([MINE()]);
+		setPage({ url: "/chat/?mcp=failed&mcpDetail=wrong-user" });
+		const screen = await mount();
+
+		await expect
+			.element(
+				screen.getByText(
+					"This sign-in was started by a different Cerea user than the one signed in here. Sign in to Cerea in this browser as that user, then try again."
+				)
+			)
+			.toBeInTheDocument();
+	});
+
+	it("says the person was signed out on ?mcp=failed&mcpDetail=no-session", async () => {
+		stubApi([MINE()]);
+		setPage({ url: "/chat/?mcp=failed&mcpDetail=no-session" });
+		const screen = await mount();
+
+		await expect
+			.element(
+				screen.getByText(
+					"You were signed out of Cerea when the sign-in finished. Sign in to Cerea, then sign in to the connector again."
+				)
+			)
+			.toBeInTheDocument();
 	});
 });

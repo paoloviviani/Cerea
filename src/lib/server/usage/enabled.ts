@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Whether the deployment shows Settings → Usage and the quota line in the user
@@ -7,5 +7,5 @@ import { config } from "#lib/server/config.ts";
  * did have quotas while the error message still pointed to it.
  */
 export function usageEnabled(): boolean {
-	return !!config.OPENAI_BASE_URL && config.CHAT_USAGE_ENABLED !== "false";
+	return !!appConfig.OPENAI_BASE_URL && appConfig.CHAT_USAGE_ENABLED;
 }

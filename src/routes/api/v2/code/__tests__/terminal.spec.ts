@@ -40,7 +40,7 @@ import {
 	MACHINE_PATH,
 } from "#lib/types/machineProtocol.ts";
 import { FakeMachine, type FakeMachineOptions } from "../../../../../../tests/fake-machine";
-import { GET as forwarderGET, POST as forwarderPOST } from "../[...path]/+server";
+import { GET as forwarderGET, POST as forwarderPOST } from "./forwarder";
 import { PATCH as devicesPATCH } from "../devices/+server";
 
 const terminalGate = vi.hoisted(() => ({ enabled: true }));

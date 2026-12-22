@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 // deviceAuthorization is the RFC 8628 §3.2 response. Interval and expiry are
@@ -29,13 +31,22 @@ type deviceAuthorization struct {
 // requestDeviceCode starts the device flow. Errors carry the endpoint's own
 // RFC 6749 words (invalid_client, ...) via the same typed error the token
 // endpoint produces, so a refused client_id reads as the refusal it is.
+//
+// The request is written by hand, not by x/oauth2's Config.DeviceAuth: that
+// builds its request without the caller's context (http.NewRequest), so
+// Ctrl-C or a deadline would not cancel it. The config still supplies the
+// request's form (client_id, scope) and the answer is decoded into the same
+// shape its response type has.
 func requestDeviceCode(ctx context.Context, endpoint, clientID, scope string) (*deviceAuthorization, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint,
-		strings.NewReader(url.Values{"client_id": {clientID}, "scope": {scope}}.Encode()))
+	cfg := oauthConfig(clientID, oauth2.Endpoint{DeviceAuthURL: endpoint}, scope)
+	form := url.Values{"client_id": {cfg.ClientID}, "scope": {strings.Join(cfg.Scopes, " ")}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint.DeviceAuthURL,
+		strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("device authorization request: %w", err)

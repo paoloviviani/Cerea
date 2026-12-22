@@ -24,7 +24,7 @@ describe("saveSubscription", () => {
 	it("stores a device for its owner, with a label from the user agent", async () => {
 		const me = new ObjectId();
 		const row = await saveSubscription(me, fakeBrowser().subscription);
-		expect(row.userId.equals(me)).toBe(true);
+		expect(String(row.userId)).toBe(me.toString());
 		expect(row.label).toBe("Chrome on Linux");
 		expect(await listSubscriptions(me)).toHaveLength(1);
 	});

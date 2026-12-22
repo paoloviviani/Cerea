@@ -105,6 +105,12 @@ func (a *auditLogger) filesConnector(tool, path string, size int, outcome string
 	a.write(map[string]any{"action": "cerea-files." + tool, "path": path, "bytes": size, "outcome": outcome})
 }
 
+// fileTransfer records one files.push or files.pull (ADR 0152): the op, workspace, path, size and how
+// it ended. Never a byte of the content, and never the ticket.
+func (a *auditLogger) fileTransfer(workspace, op, path string, size int, outcome string) {
+	a.write(map[string]any{"action": op, "workspace": workspace, "path": path, "bytes": size, "outcome": outcome})
+}
+
 // fileDelete records one files.delete: the path and how it ended.
 func (a *auditLogger) fileDelete(workspace, path, outcome string) {
 	a.write(map[string]any{"action": "files.delete", "workspace": workspace, "path": path, "outcome": outcome})

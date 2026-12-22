@@ -382,7 +382,7 @@ func (b *Backend) awaitPromptResult(workspaceDir, sessionID string, st *sessionS
 		// cancelled prompt with it instead of stopReason "cancelled". Either way
 		// a cancel is a quiet end of turn, never an error.
 		if msg.Error.Code != errRequestCancelled {
-			b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventError, ErrorMessage: msg.Error.Message, ErrorCode: fmt.Sprint(msg.Error.Code)})
+			b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventError, ErrorMessage: b.hint(msg.Error.Message), ErrorCode: fmt.Sprint(msg.Error.Code)})
 		}
 		b.emit(workspaceDir, sessionID, backend.Event{Kind: backend.EventStatus, Status: backend.StatusIdle})
 		b.drainQueue(workspaceDir, st)
@@ -497,7 +497,7 @@ func (b *Backend) SetMode(ctx context.Context, workspaceDir, sessionID, modeID s
 			done = true
 			b.applyConfigResult(workspaceDir, st, raw)
 		} else if !isMethodNotFound(err) {
-			return backend.Session{}, fmt.Errorf("acp: session/set_config_option: %w", err)
+			return backend.Session{}, b.hintErr(fmt.Errorf("acp: session/set_config_option: %w", err))
 		}
 	}
 	if !done {
@@ -553,7 +553,7 @@ func (b *Backend) SetModel(ctx context.Context, workspaceDir, sessionID, modelID
 			// "method not found" to the unstable session/set_model: the stable
 			// way is session/set_config_option on that option.
 			if !isMethodNotFound(err) {
-				return backend.Session{}, fmt.Errorf("acp: session/set_model failed: %w", err)
+				return backend.Session{}, b.hintErr(fmt.Errorf("acp: session/set_model failed: %w", err))
 			}
 			if _, err2 := conn.call(callCtx, "session/set_config_option", map[string]any{"sessionId": sessionID, "configId": "model", "value": modelID}); err2 != nil {
 				return backend.Session{}, fmt.Errorf("acp: neither session/set_model nor session/set_config_option is supported by this agent: %w", err2)
@@ -849,6 +849,28 @@ var openBusyDelays = []time.Duration{500 * time.Millisecond, time.Second, 2 * ti
 func isSessionBusy(err error) bool {
 	var re *rpcError
 	return errors.As(err, &re) && strings.Contains(strings.ToLower(re.Message), "already open")
+}
+
+// hintErr is hint for an error returned to the caller: when the engine has a better
+// message for it, that message replaces the error's text.
+func (b *Backend) hintErr(err error) error {
+	if err == nil || b.cfg.ErrorHint == nil {
+		return err
+	}
+	if h := b.cfg.ErrorHint(err.Error()); h != "" {
+		return errors.New(h)
+	}
+	return err
+}
+
+// hint applies the engine's ErrorHint to an agent's error message.
+func (b *Backend) hint(message string) string {
+	if b.cfg.ErrorHint != nil {
+		if h := b.cfg.ErrorHint(message); h != "" {
+			return h
+		}
+	}
+	return message
 }
 
 func (b *Backend) promptCaps() acpAgentCapabilities {

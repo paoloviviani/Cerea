@@ -25,6 +25,7 @@ const SRC = join(ROOT, "src");
 const NOT_CONFIGURATION = new Set([
 	"BASE_URL", // Vite
 	"MODE", // Vite
+	"DEV", // Vite (import.meta.env.DEV)
 	"PORT", // the HTTP server's port, read from the process environment
 	"PUBLIC_VERSION", // injected by the build
 	"LD_LIBRARY_PATH", // the container's library path
@@ -50,7 +51,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 const READ_PATTERNS = [
-	/\b(?:config|publicConfig|publicEnv|serverEnv|env|configStore)\.([A-Z][A-Z0-9_]{2,})\b/g,
+	/\b(?:config|publicConfig|publicEnv|serverEnv|env|configStore|appConfig)\.([A-Z][A-Z0-9_]{2,})\b/g,
 	/\b(?:config|publicConfig|env)\??\.get\(\s*["']([A-Z][A-Z0-9_]+)["']/g,
 	/Reflect\.get\(\s*\w+,\s*["']([A-Z][A-Z0-9_]+)["']/g,
 	/\bprocess\.env\.([A-Z][A-Z0-9_]+)/g,

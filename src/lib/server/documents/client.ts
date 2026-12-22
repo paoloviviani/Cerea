@@ -8,8 +8,8 @@
  * this client adds only what a client can: a deadline on every call, a cap on
  * what comes back and a plain message for every way a call can fail.
  */
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** A call gives up after this; the service's own wall-clock limit is shorter (30 s). */
 export const DOCUMENTS_TIMEOUT_MS = 60_000;
@@ -90,7 +90,7 @@ export class DocumentsError extends Error {
 
 /** The service's base URL without a trailing slash, or "" when it is not configured. */
 export function documentsUrl(): string {
-	const raw = String(config.CHAT_DOCUMENTS_URL ?? "").trim();
+	const raw = String(appConfig.CHAT_DOCUMENTS_URL ?? "").trim();
 	if (!raw) return "";
 	try {
 		const url = new URL(raw);
@@ -102,7 +102,7 @@ export function documentsUrl(): string {
 }
 
 function documentsSecret(): string {
-	return String(config.CHAT_DOCUMENTS_SECRET ?? "").trim();
+	return String(appConfig.CHAT_DOCUMENTS_SECRET ?? "").trim();
 }
 
 /** Both settings present: the tools are offered (when the service also answers). */

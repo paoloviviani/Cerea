@@ -8,6 +8,7 @@
  * from another project is a 404 here.
  */
 
+import { hasOwnerKey, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -46,7 +47,8 @@ async function requireManageable(
 ): Promise<void> {
 	const note = await collections.projectMemories.findOne({ _id: id, projectId: project._id });
 	if (!note) error(404, "No such note.");
-	if (!owned && !note.authorUserId.equals(user._id)) error(403, NOT_YOURS);
+	if (!owned && !hasOwnerKey(await ownerKeysFor(user._id), note.authorUserId))
+		error(403, NOT_YOURS);
 }
 
 function noteId(params: { noteId?: string }): ObjectId {

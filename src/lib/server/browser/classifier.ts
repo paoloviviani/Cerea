@@ -39,38 +39,18 @@ export interface Classification {
 	targetHost?: string;
 }
 
-/** The names of controls that mean pay, buy, order, send, delete, remove, confirm, publish or sign. */
-const COMMIT_WORDS: ReadonlySet<string> = new Set([
-	// en
+/** The words of a control that spends money: never allowed again for a task (`siteScope.ts`). */
+const SPENDING_WORDS: ReadonlySet<string> = new Set([
 	"pay",
 	"buy",
 	"purchase",
 	"order",
 	"checkout",
-	"send",
-	"submit",
-	"delete",
-	"remove",
-	"confirm",
-	"publish",
-	"sign",
+	"donate",
+	"transfer",
 	"book",
 	"reserve",
-	"donate",
 	"subscribe",
-	"transfer",
-	"post",
-	"save",
-	"apply",
-	"accept",
-	"approve",
-	"share",
-	"reply",
-	"upload",
-	"cancel",
-	"unsubscribe",
-	"deactivate",
-	// it
 	"paga",
 	"pagare",
 	"paghi",
@@ -80,6 +60,50 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"comprare",
 	"ordina",
 	"ordinare",
+	"prenota",
+	"prenotare",
+	"iscriviti",
+	"dona",
+	"trasferisci",
+	"bonifico",
+	"pagar",
+	"comprar",
+	"reservar",
+	"pedir",
+	"payer",
+	"acheter",
+	"commander",
+	"reserver",
+	"bezahlen",
+	"kaufen",
+	"bestellen",
+	"buchen",
+]);
+
+/**
+ * The names of controls that mean pay, buy, order, send, delete, remove, confirm, publish, post,
+ * share, reply, accept or sign.
+ * The words of `SUBMIT_ONLY_WORDS` are not here: they ask when they submit a form, and "Cancel"
+ * also when it ends something the user has (below).
+ */
+const COMMIT_WORDS: ReadonlySet<string> = new Set([
+	...SPENDING_WORDS,
+	"send",
+	"submit",
+	"delete",
+	"remove",
+	"confirm",
+	"publish",
+	"sign",
+	"post",
+	"save",
+	"accept",
+	"approve",
+	"share",
+	"reply",
+	"upload",
+	"unsubscribe",
+	"deactivate",
 	"invia",
 	"inviare",
 	"elimina",
@@ -94,16 +118,8 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"pubblicare",
 	"firma",
 	"firmare",
-	"prenota",
-	"prenotare",
-	"iscriviti",
-	"dona",
-	"trasferisci",
-	"bonifico",
 	"salva",
 	"salvare",
-	"applica",
-	"applicare",
 	"accetta",
 	"accettare",
 	"approva",
@@ -114,36 +130,20 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"rispondere",
 	"carica",
 	"caricare",
-	"annulla",
-	"annullare",
 	"disiscriviti",
 	"disattiva",
 	"disattivare",
-	// es
-	"pagar",
-	"comprar",
 	"enviar",
 	"eliminar",
 	"borrar",
 	"confirmar",
 	"publicar",
 	"firmar",
-	"reservar",
-	"pedir",
-	// fr
-	"payer",
-	"acheter",
-	"commander",
 	"envoyer",
 	"supprimer",
 	"confirmer",
 	"publier",
 	"signer",
-	"reserver",
-	// de
-	"bezahlen",
-	"kaufen",
-	"bestellen",
 	"senden",
 	"absenden",
 	"loschen",
@@ -151,7 +151,133 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"bestatigen",
 	"veroffentlichen",
 	"unterschreiben",
-	"buchen",
+]);
+
+/**
+ * "Cancel" and "Apply", with their Italian forms: a commit only
+ * when they submit a form, whatever its method (a GET form can act: WordPress's bulk "Apply").
+ */
+export const SUBMIT_ONLY_WORDS: ReadonlySet<string> = new Set([
+	"cancel",
+	"apply",
+	"annulla",
+	"annullare",
+	"applica",
+	"applicare",
+]);
+
+/** "Cancel subscription" ends something the user has, like "Unsubscribe"; a bare "Cancel" does not. */
+const CANCEL_WORDS: ReadonlySet<string> = new Set(["cancel", "annulla", "annullare"]);
+const HELD_THINGS: ReadonlySet<string> = new Set([
+	"subscription",
+	"subscriptions",
+	"membership",
+	"memberships",
+	"account",
+	"accounts",
+	"plan",
+	"plans",
+	"order",
+	"orders",
+	"booking",
+	"bookings",
+	"reservation",
+	"reservations",
+	"appointment",
+	"appointments",
+	"abbonamento",
+	"abbonamenti",
+	"iscrizione",
+	"iscrizioni",
+	"piano",
+	"piani",
+	"ordine",
+	"ordini",
+	"prenotazione",
+	"prenotazioni",
+	"appuntamento",
+	"appuntamenti",
+	"contract",
+	"contracts",
+	"policy",
+	"policies",
+	"service",
+	"services",
+	"flight",
+	"flights",
+	"trip",
+	"trips",
+	"ticket",
+	"tickets",
+	"meeting",
+	"meetings",
+	"event",
+	"events",
+	"contratto",
+	"contratti",
+	"polizza",
+	"polizze",
+	"servizio",
+	"servizi",
+	"volo",
+	"voli",
+	"viaggio",
+	"viaggi",
+	"biglietto",
+	"biglietti",
+	"riunione",
+	"riunioni",
+	"evento",
+	"eventi",
+	"payment",
+	"payments",
+	"delivery",
+	"deliveries",
+	"shipment",
+	"shipments",
+	"return",
+	"returns",
+	"trial",
+	"trials",
+	"registration",
+	"registrations",
+	"rental",
+	"rentals",
+	"insurance",
+	"request",
+	"requests",
+	"invitation",
+	"invitations",
+	"visit",
+	"visits",
+	"class",
+	"classes",
+	"lesson",
+	"lessons",
+	"pagamento",
+	"pagamenti",
+	"spedizione",
+	"spedizioni",
+	"consegna",
+	"consegne",
+	"reso",
+	"resi",
+	"prova",
+	"prove",
+	"registrazione",
+	"registrazioni",
+	"noleggio",
+	"noleggi",
+	"assicurazione",
+	"assicurazioni",
+	"richiesta",
+	"richieste",
+	"invito",
+	"inviti",
+	"visita",
+	"visite",
+	"lezione",
+	"lezioni",
 ]);
 
 /** "Sign in", "sign up" and "sign out" are not signing a document. */
@@ -162,11 +288,21 @@ export function normalizeName(name: string): string {
 	return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
+const wordsOf = (text: string) =>
+	normalizeName(text)
+		.split(/[^a-z]+/)
+		.filter(Boolean);
+
+/** Whether a control's name (or a page's question) speaks of spending money. */
+export function nameMeansSpending(name: string): boolean {
+	return wordsOf(name).some((word) => SPENDING_WORDS.has(word));
+}
+
 /** Whether a control's name means a commit. */
 export function nameMeansCommit(name: string): boolean {
 	const text = normalizeName(name);
-	if (!text.trim()) return false;
-	const words = text.split(/[^a-z]+/).filter(Boolean);
+	const words = wordsOf(name);
+	if (words.some((w) => CANCEL_WORDS.has(w)) && words.some((w) => HELD_THINGS.has(w))) return true;
 	return words.some((word) => {
 		if (!COMMIT_WORDS.has(word)) return false;
 		return !(word === "sign" && NOT_A_SIGNATURE.test(text));
@@ -319,6 +455,35 @@ export interface ClassifyContext {
 	tab?: { id: string; url: string; title: string };
 }
 
+/** Whether submitting a form under this name commits, whatever the form's method. */
+function asksOnSubmit(el: SnapshotElement): boolean {
+	if (!el.form) return false;
+	return hasSubmitOnlyWord(el.name.trim() ? el.name : (el.hint ?? ""));
+}
+
+function hasSubmitOnlyWord(label: string): boolean {
+	return wordsOf(label).some((word) => SUBMIT_ONLY_WORDS.has(word));
+}
+
+/**
+ * Enter in a field presses the form's default button: what that button says counts too. Not in a
+ * real search box or a form that states a GET: what the field and the form say decides there.
+ */
+function orDefaultButton(c: Classification, el: SnapshotElement | undefined): Classification {
+	const name = el?.formDefaultName ?? "";
+	if (c.class !== "read" || !el || !name || el.searchBox || el.formExplicitGet) return c;
+	const asks = nameMeansCommit(name) || hasSubmitOnlyWord(name);
+	return asks ? { class: "commit", reason: "submit" } : c;
+}
+
+/** Whether the link only names a place in its own document (`#top`, not a `#/` or `#!` route). */
+function isOwnAnchor(link: string | undefined, document: string | undefined): boolean {
+	if (!link || !document) return false;
+	const hash = link.indexOf("#");
+	const route = hash !== -1 && /^#[!/]/.test(link.slice(hash));
+	return !route && urlWithoutFragment(link) === urlWithoutFragment(document);
+}
+
 /** Submitting a form: a read when it is a GET form (a search), else a commit. */
 function submitClass(el: SnapshotElement | undefined, currentUrl: string): Classification {
 	const current = hostOf(currentUrl);
@@ -327,7 +492,9 @@ function submitClass(el: SnapshotElement | undefined, currentUrl: string): Class
 	if (target && current && !sameSite(target, current)) {
 		return { class: "commit", reason: "new-domain", targetHost: target };
 	}
-	if (el?.formMethod === "get" && !nameMeansCommit(el.name)) return { class: "read" };
+	if (el?.formMethod === "get" && !nameMeansCommit(el.name) && !asksOnSubmit(el)) {
+		return { class: "read" };
+	}
 	return { class: "commit", reason: "submit" };
 }
 
@@ -339,6 +506,7 @@ function searchClass(el: SnapshotElement, currentUrl: string): Classification {
 	if (target && current && !sameSite(target, current)) {
 		return { class: "commit", reason: "new-domain", targetHost: target };
 	}
+	if (asksOnSubmit(el)) return { class: "commit", reason: "submit" };
 	return { class: "read" };
 }
 
@@ -366,7 +534,9 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 		case "select":
 			return { class: "input" };
 		case "fill":
-			return action.submit ? submitClass(ctx.element, ctx.currentUrl) : { class: "input" };
+			return action.submit
+				? orDefaultButton(submitClass(ctx.element, ctx.currentUrl), ctx.element)
+				: { class: "input" };
 		case "press": {
 			const { kind, modified, mutates } = normalizeKey(action.key);
 			if (kind === "clipboard") return { class: "commit", reason: "clipboard" };
@@ -393,12 +563,14 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 				// A rich-text editor sends on Enter (Slack, WhatsApp Web, Discord), form or not.
 				if (el.editable) return { class: "commit", reason: "submit" };
 				// A search box submitted by Enter reads, unless it leaves the site or the name is a verb.
-				if (el.search) return searchClass(el, ctx.currentUrl);
+				if (el.search) return orDefaultButton(searchClass(el, ctx.currentUrl), el);
 				// Enter in a field of a form with no submit control only takes the key. Anything else
 				// submits or sends (a form's submit control, or a page script that listens for Enter):
 				// the same as typing with `submit`.
 				if (el.form && el.formSubmit === false) return { class: "input" };
-				if (el.form || el.submits) return submitClass(el, ctx.currentUrl);
+				if (el.form || el.submits) {
+					return orDefaultButton(submitClass(el, ctx.currentUrl), el);
+				}
 				return { class: "commit", reason: "submit" };
 			}
 			return { class: "input" };
@@ -426,7 +598,28 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 		case "click": {
 			const el = ctx.element;
 			if (!el) return { class: "commit", reason: "unknown-element" };
-			if (el.download) return { class: "commit", reason: "download" };
+			// Where the element's link leads, when that is another site: named on the card and held
+			// against the site lists, whatever else makes the click a commit. A relative href resolves
+			// on the current site (`hrefUrl` is what the page itself resolves it to).
+			const link = el.hrefUrl || el.href;
+			const hrefHost = link ? resolveUrl(link, ctx.currentUrl)?.hostname.toLowerCase() : undefined;
+			const linkHost = el.linkDomain ? hostOf(el.linkDomain) : hrefHost && hostOf(hrefHost);
+			const from = current ?? ctx.lastSite;
+			// Another site than the tab's: the deny list and the card see it.
+			const away =
+				linkHost && (!from || !sameSite(linkHost, from)) ? { targetHost: linkHost } : undefined;
+			// It only leaves when it is another site than the element's own document too (a frame of
+			// another site linking within itself), and is not just a place in that document; neither
+			// holds for a link that opens somewhere else (`_top`, `_blank`, a `<base target>`).
+			const home = el.documentUrl ? hostOf(el.documentUrl) : undefined;
+			const inPlace = !el.linkTarget || el.linkTarget.toLowerCase() === "_self";
+			const within =
+				inPlace &&
+				away !== undefined &&
+				((home !== undefined && sameSite(away.targetHost, home)) ||
+					isOwnAnchor(el.hrefUrl, el.documentUrl));
+			const leaves = away !== undefined && !within;
+			if (el.download) return { class: "commit", reason: "download", ...away };
 			if (el.href && !isInertScriptHref(el.href)) {
 				const target = resolveUrl(el.href, ctx.currentUrl);
 				if (
@@ -444,24 +637,21 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			}
 			// The name of every click target counts, whatever its role: a div with an onclick is
 			// still "Delete".
-			if (nameMeansCommit(el.name)) return { class: "commit", reason: "verb" };
+			if (nameMeansCommit(el.name)) return { class: "commit", reason: "verb", ...away };
 			// A control with no name is told apart by its hint (title, description, icon text).
 			const hint = el.name.trim() ? "" : (el.hint ?? "");
-			if (hint && nameMeansCommit(hint)) return { class: "commit", reason: "verb" };
+			if (hint && nameMeansCommit(hint)) return { class: "commit", reason: "verb", ...away };
+			// Inside a form, "Apply" or "Cancel" may submit it through a script, a label or a wrapper
+			// the DOM does not call a submit button.
+			if (el.mayFormSubmit && hasSubmitOnlyWord(el.name.trim() ? el.name : hint)) {
+				return { class: "commit", reason: "submit", ...away };
+			}
 			// A symbol-only or unreadable name is not a reason to ask (owner decision, ADR 0131): a
 			// button with no verb in its name or hint that submits nothing, downloads nothing and
 			// leaves no site only changes what the page shows.
-			// A relative href resolves on the current site; only an absolute one can leave it.
-			const hrefHost = el.href
-				? resolveUrl(el.href, ctx.currentUrl)?.hostname.toLowerCase()
-				: undefined;
-			const linkHost = el.linkDomain ? hostOf(el.linkDomain) : hrefHost && hostOf(hrefHost);
-			const from = current ?? ctx.lastSite;
 			// Any element that leads away counts, not only a link: a menu item with an href too.
-			if (linkHost && (!from || !sameSite(linkHost, from))) {
-				return { class: "commit", reason: "new-domain", targetHost: linkHost };
-			}
-			return { class: "read" };
+			if (leaves) return { class: "commit", reason: "new-domain", ...away };
+			return { class: "read", ...away };
 		}
 	}
 }

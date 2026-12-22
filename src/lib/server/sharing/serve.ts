@@ -64,7 +64,7 @@ export type Access = "ok" | "sign_in" | "denied";
  * own host); a signed-in link opens only on the app's origin, with the visitor's
  * session, and a visitor without one is sent to sign in.
  */
-export function accessFor(event: RequestEvent, share: SharedArtifact): Access {
+export function accessFor(event: RequestEvent, share: Pick<SharedArtifact, "audience">): Access {
 	const onShare = onShareHost(event);
 	if (share.audience === "anyone") {
 		return shareHost() && !onShare ? "denied" : "ok";

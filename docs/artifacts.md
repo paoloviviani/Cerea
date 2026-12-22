@@ -158,13 +158,28 @@ keep the click-to-preview and the download.
 ## Shown by a coding agent
 
 An agent in the [/code panel](code-panel.md#showing-you-results) can show you a
-page, document, table, drawing, image or file it made. It appears as the same
-card and opens in the same panel, with the same sandboxed preview (no network,
-no access to the app). The differences: the file lives on the computer and is
-read from there when you look, so it has no versions here (the panel shows the
-file as it is now, and says when it changed after the agent showed it), it
-cannot be shared or deleted from the chat, and pages that need other files of
-their own show without them.
+page, deck, document, table, diagram, component, source file, drawing, image or
+file it made. It appears as the same card and opens in the same panel, with the
+same sandboxed preview (no network, no access to the app). The first time you
+open it, Cerea **keeps a copy** (within the limits in [Showing you
+results](code-panel.md#showing-you-results)): it then opens with the computer
+offline, has versions (one per agent turn, "Agent on" the computer's name in the
+history, and **Delete older versions** works), and is listed in the **Artifacts
+tab**: under the project of the chat that started the session, or with the chats
+that are in no project, naming the computer and the session. A row opens the
+session and downloads the copy. Word, Excel and PowerPoint files, PDFs and
+images open in the chat's file view (a Word or PowerPoint file is drawn in the
+browser; an Excel file is a download card there; Office files cannot be edited here yet). A page's own files
+(styles, scripts, images, fonts) in its folder are kept with it, within limits;
+the panel lists any it could not load. **Share link…** works on a version you
+have a copy of, with the same dialog, audiences, expiry, limits and
+[switch](#sharing-an-artifact) as a chat's artifact (ADR 0150). A **Markdown**
+or **CSV** copy can be edited with the chat's document editor or table grid and
+**written back to the computer** (where the computer allows saving files, on the
+newest copy, with the computer online; a file that changed meanwhile is a
+conflict, never overwritten); the edit is a version marked **Your edits**, see
+[Showing you results](code-panel.md#showing-you-results). The copies go with the session, the computer or
+the account, and their share links stop working with them.
 
 ## Deleting older versions
 
@@ -272,12 +287,32 @@ user of this deployment with the link sees exactly this content_. You choose:
 - **When it expires:** after 7, 30 or 90 days, or never. Expired links stay listed, and you can set a new period.
 - **Copy link.** For safety only a hash of the link is stored, so the link is shown **once**, when you make it. Later the dialog manages it (audience, expiry, **Update to latest version**, **Revoke**) and **Replace link** makes a new link and retires the old one.
 
-**Settings → Shared links** lists your links (artifact, chat, audience, expiry,
-views, when made) with **Revoke**. An administrator sees every link and can
+**Settings → Shared links** lists your links (artifact, chat or agent and
+computer, audience, expiry, views, when made) with **Revoke**. An administrator sees every link and can
 revoke any of them, and can switch sharing off for the whole deployment under
 [Administration → Storage](chat-admin.md#shared-links). Deleting a chat deletes
 its links. A link made from a file the assistant's code produced lasts as long
 as that file is kept (see [File artifacts](#file-artifacts)).
+
+**Files an agent showed** share the same way, from the button in the panel on
+the agent's page, once Cerea holds a copy of the version you are looking at (a
+file only on the computer has no button). The link points at that copy, not at
+the computer: it works with the computer offline, and a page is put together
+again from the files kept with it (once, when you make or move the link, with a
+time limit; a page that cannot be put together is shown as it is, in the same
+sandbox). Word, Excel and
+PowerPoint files, PDFs and images give the visitor a **Download** page, as a
+file from the assistant's code does. **Delete older versions** keeps a version
+that has an active link, as in a chat. The link ends when its version is
+deleted some other way, including the automatic limit of 20 versions of a file
+(the oldest go first, and their links with them), and when the file's copies go
+with their session, the computer or your account; a visitor then sees the same
+_Not available_ page as for any link that has stopped working. A version
+replaced in the same agent turn is followed by its link, as in a chat.
+**Update to latest version** moves the link to the copy's newest version. The
+administrator's switch governs these links too, and so does the deployment's
+coding-agents switch: with agents turned off here, or known to be refused for
+you, these links stop opening.
 
 What a visitor sees depends on the kind:
 

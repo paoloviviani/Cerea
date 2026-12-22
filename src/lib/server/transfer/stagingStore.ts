@@ -1,0 +1,214 @@
+/**
+ * The tus data store of the transfer endpoint (ADR 0152 "Staging").
+ *
+ * A resumable upload needs somewhere every replica can reach before the blob is complete, and
+ * `BlobStore` cannot append. So the bytes of an open upload are staged in `transferChunks`
+ * (documents of at most 4 MiB, keyed by upload id and start offset) and the upload's state lives
+ * on its ticket row (`transferTickets.upload`). When the last byte arrives, `finalizeUpload`
+ * streams the chunks, in order, through the sha256 tap of `putContentBlob` into the blob store,
+ * records the digest Cerea computed, uses the ticket up and drops the chunks. A chunk or ticket
+ * that is never finished is removed by TTL index and by `sweepTransfer`.
+ *
+ * Writes are guarded by the stored offset (an atomic `offset == start` update), so two replicas
+ * writing the same upload cannot interleave; tus's own lock is in-process.
+ */
+import { Readable } from "node:stream";
+import { Binary, MongoServerError, ObjectId } from "mongodb";
+import { DataStore, ERRORS, Upload } from "@tus/utils";
+
+import { collections } from "#lib/server/database.ts";
+import {
+	ContentHashMismatchError,
+	ContentTooLargeError,
+	putContentBlob,
+	SHA256_HEX,
+} from "#lib/server/blobs/contentAddressed.ts";
+import { logger } from "#lib/server/logger.ts";
+
+const CHUNK_BYTES = 4 * 1024 * 1024;
+
+function asObjectId(id: string): ObjectId | null {
+	return /^[0-9a-f]{24}$/.test(id) ? new ObjectId(id) : null;
+}
+
+export class StagingStore extends DataStore {
+	constructor() {
+		super();
+		this.extensions = ["creation", "termination"];
+	}
+
+	override async create(file: Upload): Promise<Upload> {
+		const id = asObjectId(file.id);
+		if (!id) throw ERRORS.FILE_NOT_FOUND;
+		// The client's `filetype` metadata is ignored: what a file is is decided by Cerea, from the
+		// path's extension and the bytes (`mime.ts`), never by the sender.
+		const claimed = file.metadata?.sha256?.toLowerCase();
+		const result = await collections.transferTickets.updateOne(
+			{ _id: id, direction: "upload", upload: { $exists: false } },
+			{
+				$set: {
+					upload: {
+						size: file.size ?? 0,
+						offset: 0,
+						status: "open",
+						...(claimed && SHA256_HEX.test(claimed) ? { claimedSha256: claimed } : {}),
+					},
+				},
+			}
+		);
+		// A ticket makes exactly one upload: creating it twice is refused.
+		if (result.matchedCount === 0) throw { status_code: 409, body: "The upload already exists\n" };
+		return file;
+	}
+
+	override async remove(id: string): Promise<void> {
+		const oid = asObjectId(id);
+		if (!oid) throw ERRORS.FILE_NOT_FOUND;
+		await collections.transferChunks.deleteMany({ uploadId: oid });
+		await collections.transferTickets.updateOne(
+			{ _id: oid, "upload.status": "open" },
+			{ $set: { "upload.status": "failed", consumedAt: new Date() } }
+		);
+	}
+
+	override async getUpload(id: string): Promise<Upload> {
+		const oid = asObjectId(id);
+		const ticket = oid
+			? await collections.transferTickets.findOne({ _id: oid, direction: "upload" })
+			: null;
+		if (!ticket?.upload) throw ERRORS.FILE_NOT_FOUND;
+		return new Upload({
+			id,
+			size: ticket.upload.size,
+			offset: ticket.upload.offset,
+			metadata: ticket.upload.claimedSha256 ? { sha256: ticket.upload.claimedSha256 } : {},
+			creation_date: ticket.createdAt.toISOString(),
+		});
+	}
+
+	override async write(stream: Readable, id: string, offset: number): Promise<number> {
+		const uploadId = asObjectId(id);
+		const ticket = uploadId
+			? await collections.transferTickets.findOne({ _id: uploadId, direction: "upload" })
+			: null;
+		if (!uploadId || !ticket?.upload) throw ERRORS.FILE_NOT_FOUND;
+		// A finished or failed upload takes no more bytes.
+		if (ticket.upload.status !== "open")
+			throw { status_code: 410, body: "The upload is no longer open\n" };
+		let position = offset;
+		let pending: Buffer[] = [];
+		let pendingBytes = 0;
+
+		const flush = async () => {
+			if (pendingBytes === 0) return;
+			const data = Buffer.concat(pending, pendingBytes);
+			pending = [];
+			pendingBytes = 0;
+			try {
+				await collections.transferChunks.insertOne({
+					_id: new ObjectId(),
+					uploadId,
+					userId: ticket.userId,
+					start: position,
+					data: new Binary(data),
+					expiresAt: ticket.expiresAt,
+				});
+			} catch (err) {
+				if (err instanceof MongoServerError && err.code === 11000) {
+					throw ERRORS.INVALID_OFFSET;
+				}
+				throw err;
+			}
+			const moved = await collections.transferTickets.updateOne(
+				{ _id: uploadId, "upload.offset": position },
+				{ $set: { "upload.offset": position + data.length } }
+			);
+			if (moved.matchedCount === 0) throw ERRORS.INVALID_OFFSET;
+			position += data.length;
+		};
+
+		try {
+			for await (const piece of stream) {
+				const buf = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
+				pending.push(buf);
+				pendingBytes += buf.length;
+				if (pendingBytes >= CHUNK_BYTES) await flush();
+			}
+		} catch (err) {
+			// A dropped connection keeps what arrived, so the client resumes from there.
+			await flush().catch(() => undefined);
+			throw err;
+		}
+		await flush();
+		return position;
+	}
+
+	override async deleteExpired(): Promise<number> {
+		return 0;
+	}
+}
+
+async function* stagedBytes(uploadId: ObjectId, size: number): AsyncGenerator<Buffer> {
+	let expected = 0;
+	const cursor = collections.transferChunks.find({ uploadId }).sort({ start: 1 });
+	for await (const chunk of cursor) {
+		if (chunk.start !== expected) throw new Error("The staged upload has a gap");
+		const bytes = Buffer.from(chunk.data.buffer.subarray(0, chunk.data.position));
+		expected += bytes.length;
+		yield bytes;
+	}
+	if (expected !== size) throw new Error("The staged upload is incomplete");
+}
+
+/**
+ * The last byte arrived: copy the staged bytes into the blob store, hashing as they stream.
+ * Idempotent. A digest the client announced that differs from the computed one fails the upload
+ * (status 460, tus's checksum-mismatch code) and keeps nothing.
+ */
+export async function finalizeUpload(id: string): Promise<void> {
+	const uploadId = asObjectId(id);
+	const ticket = uploadId
+		? await collections.transferTickets.findOne({ _id: uploadId, direction: "upload" })
+		: null;
+	if (!uploadId || !ticket?.upload) throw ERRORS.FILE_NOT_FOUND;
+	if (ticket.upload.status === "complete") return;
+	const { size, claimedSha256 } = ticket.upload;
+	const fail = async () => {
+		await collections.transferChunks.deleteMany({ uploadId });
+		await collections.transferTickets.updateOne(
+			{ _id: uploadId },
+			{ $set: { "upload.status": "failed", consumedAt: new Date() } }
+		);
+	};
+	try {
+		const stored = await putContentBlob(
+			collections.blobStore,
+			ticket.userId,
+			Readable.from(stagedBytes(uploadId, size)),
+			{
+				maxBytes: Math.min(size, ticket.maxSize),
+				...(claimedSha256 ? { expectSha256: claimedSha256 } : {}),
+			}
+		);
+		await collections.transferTickets.updateOne(
+			{ _id: uploadId },
+			{
+				$set: {
+					"upload.status": "complete",
+					"upload.sha256": stored.sha256,
+					"upload.size": stored.size,
+					consumedAt: new Date(),
+				},
+			}
+		);
+		await collections.transferChunks.deleteMany({ uploadId });
+	} catch (err) {
+		await fail();
+		if (err instanceof ContentHashMismatchError) {
+			throw { status_code: 460, body: "Checksum mismatch\n" };
+		}
+		if (err instanceof ContentTooLargeError) throw ERRORS.ERR_MAX_SIZE_EXCEEDED;
+		logger.error({ err, uploadId: id }, "[transfer] finalizing an upload failed");
+		throw { status_code: 500, body: "Could not store the upload\n" };
+	}
+}

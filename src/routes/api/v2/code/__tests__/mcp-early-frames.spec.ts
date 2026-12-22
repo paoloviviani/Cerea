@@ -15,7 +15,6 @@ import {
 	cleanupTestData,
 	type TestUser,
 } from "#lib/server/api/__tests__/testHelpers.ts";
-import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import {
 	acceptMachineConnection,
 	MachineLink,
@@ -24,7 +23,6 @@ import {
 } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { FakeMachine } from "../../../../../../tests/fake-machine";
-import { PATCH as devicesPATCH } from "../devices/+server";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -93,16 +91,9 @@ describe("frames that arrive before the channel is registered", () => {
 			}
 		);
 		machine = fake;
-		const { deviceId } = await fake.hello();
-		const confirmed = await testRequest(devicesPATCH, {
-			method: "PATCH",
-			path: `/api/v2/code/devices?id=${deviceId}`,
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "confirm" }),
-			locals: user.locals,
-		});
-		expect(confirmed.status).toBe(200);
-		await fake.waitForPaired();
+		const { deviceId, status } = await fake.hello();
+		// A connectors machine pairs itself at its hello: there is nothing to confirm.
+		expect(status).toBe("paired");
 		await collections.codeDevices.findOne({});
 
 		const { channelId } = await new MachineLink(deviceId).mcpOpen("demo");
@@ -123,14 +114,6 @@ describe("frames that arrive before the channel is registered", () => {
 		);
 		machine = fake;
 		const { deviceId } = await fake.hello();
-		await testRequest(devicesPATCH, {
-			method: "PATCH",
-			path: `/api/v2/code/devices?id=${deviceId}`,
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "confirm" }),
-			locals: user.locals,
-		});
-		await fake.waitForPaired();
 		for (let i = 0; i < 40; i++) fake.closeMcpChannel(`ch_stray_${i}`, "closed");
 		// Registering one of them later is harmless: it hears its own closed once.
 		await new Promise((r) => setTimeout(r, 200));
@@ -154,14 +137,6 @@ describe("a client that connects without negotiating", () => {
 		);
 		machine = fake;
 		const { deviceId } = await fake.hello();
-		await testRequest(devicesPATCH, {
-			method: "PATCH",
-			path: `/api/v2/code/devices?id=${deviceId}`,
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ action: "confirm" }),
-			locals: user.locals,
-		});
-		await fake.waitForPaired();
 		const { MachineMcpTransport } = await import("#lib/server/mcp/localTransport.ts");
 		const { createMcpClient } = await import("#lib/server/mcp/client.ts");
 		const client = createMcpClient("session", { negotiate: false });

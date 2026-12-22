@@ -1,11 +1,11 @@
 import { endOnUserTurn } from "#lib/server/textGeneration/utils/endOnUserTurn.ts";
+import { gatewayFetch } from "#lib/server/gatewayFetch.ts";
 import {
 	THINK_CLOSE,
 	THINK_OPEN,
 	thinkBlockCapturePattern,
 	thinkBlockPattern,
 } from "#lib/utils/thinkTags.ts";
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
 import { m } from "#lib/paraglide/messages.js";
 import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
@@ -96,17 +96,22 @@ import {
 	redactionFromError,
 	redactionRequestHeaders,
 } from "#lib/server/turnStats.ts";
-import { configuredBackend } from "#lib/server/fetching/index.ts";
+import { rendererConfigured } from "#lib/server/fetching/index.ts";
 import { getCapabilities as getDocumentCapabilities } from "#lib/server/documents/client.ts";
 import { approvalStateFor, resolveToolApprovalPolicy } from "../toolApprovalPolicy";
 import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { chatToolReviewer, gateFor, getChatToolAutoConfig } from "#lib/server/review/chatTools.ts";
+import type { ModelPromptInput, PriorCall } from "#lib/server/review/context.ts";
+import type { Message } from "#lib/types/Message.ts";
+import { recordRound, userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts";
 import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
 import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
 import { toPrimitive } from "./toolParams";
 import { agentSessionsOffer, AGENT_SESSION_TOOL_NAMES } from "../builtinTools/agentSessionTools";
 import { notOfferedNotes } from "../builtinTools/notOffered";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 export type RunMcpFlowContext = Pick<
 	TextGenerationContext,
@@ -331,6 +336,11 @@ type RunMcpFlowInnerArgs = RunMcpFlowContext & {
 	browserLeases: BrowserLeaseScope;
 	/** Only carry on the helpers that paused on an approval (ADR 0147), then end: no model round. */
 	resumeSubAgentsOnly?: boolean;
+	/**
+	 * The branch's messages as stored, before `preprocessMessages` (which puts clipboard pastes ahead
+	 * of the typed text). The reviewer's view of what the user wrote is built from these (ADR 0156).
+	 */
+	reviewMessages?: ReadonlyArray<Pick<Message, "from" | "content" | "origin" | "createdAt">>;
 };
 
 async function* runMcpFlowInner({
@@ -353,6 +363,7 @@ async function* runMcpFlowInner({
 	abortController,
 	resumeSubAgentsOnly,
 	promptedAt,
+	reviewMessages,
 }: RunMcpFlowInnerArgs): AsyncGenerator<MessageUpdate, McpFlowResult, undefined> {
 	// Helper to check if generation should be aborted via DB polling
 	// Also triggers the abort controller to cancel active streams/requests
@@ -378,9 +389,9 @@ async function* runMcpFlowInner({
 	const identityUser = locals?.user;
 	const identitySession = locals?.sessionId;
 	const serverSettings = identityUser
-		? await collections.settings.findOne({ userId: identityUser._id })
+		? await findSettings({ userId: identityUser._id })
 		: identitySession
-			? await collections.settings.findOne({ sessionId: identitySession })
+			? await findSettings({ sessionId: identitySession })
 			: null;
 	// Only user-authored URLs start trusted. The search builtin adds its own
 	// returned URLs to this set, so an assistant cannot manufacture a fetch
@@ -421,6 +432,24 @@ async function* runMcpFlowInner({
 	// without a usable reviewer gives the person cards (Ask), never Allow. The builtins keep reading
 	// `toolApprovalPolicy` (their own checks run after the gate cleared a call).
 	let gatePolicy: "always-allow" | "manual" = toolApprovalPolicy;
+	const reviewUserMessages = userMessagesOf(reviewMessages ?? messages);
+	// A schedule's prompt that the assistant or an agent wrote is not the user's words: it goes to the
+	// reviewer's part 2, labelled with its writer (ADR 0156).
+	const promptWriter = locals?.scheduledRun?.promptWriter;
+	const reviewModelPrompts: ModelPromptInput[] = [];
+	if (promptWriter) {
+		const turnPrompt = userMessagesOf(reviewMessages ?? messages).at(-1)?.text ?? "";
+		if (turnPrompt.trim()) {
+			reviewModelPrompts.push({
+				writer:
+					promptWriter === "chat"
+						? "the chat assistant (a schedule's prompt)"
+						: "a coding agent (a schedule's prompt)",
+				text: turnPrompt,
+			});
+		}
+	}
+	const reviewRun: { calls: PriorCall[]; explanation: string } = { calls: [], explanation: "" };
 	let toolReviewer: ToolReviewer | undefined;
 	let autoReview = false;
 	if (toolApprovalPolicy === "always-allow" && locals?.user) {
@@ -429,22 +458,32 @@ async function* runMcpFlowInner({
 		gatePolicy = gate.gatePolicy;
 		autoReview = gate.autoReview;
 		if (gate.useReviewer) {
-			toolReviewer = chatToolReviewer({
-				userId: locals.user._id,
-				conversationId: conv._id.toString(),
-				conversationTitle: conv.title ?? "",
-				turnToken: locals.token,
-				config: autoConfig,
-			});
+			// The reviewer reads the user's own words and what this run did so far (ADR 0156), from
+			// the branch and the rounds already finished; `reviewRun` is filled as the loop goes.
+			toolReviewer = withRunContext(
+				chatToolReviewer({
+					userId: locals.user._id,
+					conversationId: conv._id.toString(),
+					conversationTitle: conv.title ?? "",
+					turnToken: locals.token,
+					config: autoConfig,
+				}),
+				() => ({
+					userMessages: reviewUserMessages,
+					...(reviewModelPrompts.length ? { modelPrompts: reviewModelPrompts } : {}),
+					priorCalls: reviewRun.calls,
+					...(reviewRun.explanation ? { agentExplanation: reviewRun.explanation } : {}),
+				})
+			);
 		}
 	}
 	// Resolved here, not inside getEnabledBuiltinTools: an async network probe
 	// has no business in that otherwise-synchronous decision function, the
 	// same reason searchModelIds is resolved by this caller too. Only probed
-	// when the backend is actually playwright — a probe against a `direct` or
-	// `pystino` deployment would just be a wasted request to nothing.
+	// when a renderer is configured — a probe against a deployment with none
+	// would just be a wasted request to nothing.
 	let playwrightReachable = false;
-	if (configuredBackend() === "playwright") {
+	if (rendererConfigured()) {
 		const { probePlaywrightHealth } = await import("#lib/server/fetching/playwright.ts");
 		playwrightReachable = (await probePlaywrightHealth()).reachable;
 	}
@@ -823,15 +862,15 @@ async function* runMcpFlowInner({
 			input: RequestInfo | URL,
 			init?: RequestInit
 		): Promise<Response> => {
-			const res = await fetch(input, withoutContentLength(init));
+			const res = await gatewayFetch(input, withoutContentLength(init));
 			const p = res.headers.get("x-inference-provider");
 			if (p && !providerHeader) providerHeader = p;
 			return res;
 		};
 
 		const openai = new OpenAI({
-			apiKey: config.OPENAI_API_KEY || "sk-",
-			baseURL: config.OPENAI_BASE_URL,
+			apiKey: appConfig.OPENAI_API_KEY || "sk-",
+			baseURL: appConfig.OPENAI_BASE_URL,
 			// The wait for response headers; the idle watchdog covers the stream after.
 			timeout: streamIdleTimeoutMs(),
 			fetch: guardReasoningEffort(captureProviderFetch),
@@ -990,10 +1029,10 @@ async function* runMcpFlowInner({
 
 		// Work around servers that reject `system` role
 		if (
-			typeof config.OPENAI_BASE_URL === "string" &&
-			config.OPENAI_BASE_URL.length > 0 &&
-			(config.OPENAI_BASE_URL.includes("hf.space") ||
-				config.OPENAI_BASE_URL.includes("gradio.app")) &&
+			typeof appConfig.OPENAI_BASE_URL === "string" &&
+			appConfig.OPENAI_BASE_URL.length > 0 &&
+			(appConfig.OPENAI_BASE_URL.includes("hf.space") ||
+				appConfig.OPENAI_BASE_URL.includes("gradio.app")) &&
 			messagesOpenAI[0]?.role === "system"
 		) {
 			messagesOpenAI[0] = { ...messagesOpenAI[0], role: "user" };
@@ -1050,7 +1089,7 @@ async function* runMcpFlowInner({
 				// same billing group (browse, delegates, the sandbox and the rest all use these).
 				...billToHeader(locals?.billingOrganization),
 				...turnTagHeader(messageId, conv._id),
-				...(config.USE_USER_TOKEN === "true" && locals?.token
+				...(appConfig.USE_USER_TOKEN && locals?.token
 					? { Authorization: `Bearer ${locals.token}` }
 					: {}),
 			},
@@ -1066,6 +1105,8 @@ async function* runMcpFlowInner({
 			// A sub-agent uses what this conversation already approved. For the rest it pauses and asks
 			// through this turn's card, which parks (ADR 0147); a scheduled run has nobody to ask, so
 			// there it is refused.
+			// What the user asked, for the reviewer of a helper's calls (ADR 0156).
+			reviewUserMessages,
 			toolApproval: {
 				policy: gatePolicy,
 				approvedTools,
@@ -1168,7 +1209,7 @@ async function* runMcpFlowInner({
 								signal: rescueReq.signal,
 								headers: {
 									"ChatUI-Conversation-ID": conv._id.toString(),
-									...(config.USE_USER_TOKEN === "true" && locals?.token
+									...(appConfig.USE_USER_TOKEN && locals?.token
 										? { Authorization: `Bearer ${locals.token}` }
 										: {}),
 								},
@@ -1306,7 +1347,7 @@ async function* runMcpFlowInner({
 							signal: roundReq.signal,
 							headers: {
 								"ChatUI-Conversation-ID": conv._id.toString(),
-								...(config.USE_USER_TOKEN === "true" && locals?.token
+								...(appConfig.USE_USER_TOKEN && locals?.token
 									? { Authorization: `Bearer ${locals.token}` }
 									: {}),
 							},
@@ -1677,7 +1718,7 @@ async function* runMcpFlowInner({
 									signal: abortSignal,
 									headers: {
 										"ChatUI-Conversation-ID": conv._id.toString(),
-										...(config.USE_USER_TOKEN === "true" && locals?.token
+										...(appConfig.USE_USER_TOKEN && locals?.token
 											? { Authorization: `Bearer ${locals.token}` }
 											: {}),
 									},
@@ -1785,6 +1826,8 @@ async function* runMcpFlowInner({
 							}). Call load_tools with the one you mean, then call it again.`,
 						]),
 				]);
+				// What the reviewer is told about this round's calls: the model's own line before them.
+				reviewRun.explanation = assistantContentForToolMsg.trim();
 				const exec = executeToolCalls({
 					calls,
 					unknownToolNotes,
@@ -1873,6 +1916,8 @@ async function* runMcpFlowInner({
 								assistantToolMessage,
 								...roundMessages,
 							];
+							// Only a run with a reviewer keeps its results, for matching targets.
+							if (toolReviewer) recordRound(reviewRun.calls, calls, roundMessages);
 							toolMsgCount = event.summary.toolMessages?.length ?? 0;
 							toolRunCount = event.summary.toolRuns?.length ?? 0;
 							logger.info(

@@ -8,7 +8,6 @@
 
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
-import { collections } from "#lib/server/database.ts";
 import { requireJsonBody } from "#lib/server/schedules/api.ts";
 import {
 	deviceView,
@@ -18,6 +17,7 @@ import {
 } from "#lib/server/push/store.ts";
 import { pushPublicKey } from "#lib/server/push/vapid.ts";
 import { PUSH_EVENTS, resolvePushEventPrefs } from "#lib/utils/pushEvents.ts";
+import { findSettings, updateSettings } from "#lib/server/settingsStore.ts";
 
 function requireUser(locals: App.Locals) {
 	if (!locals.user) error(401, "Login required");
@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 	const publicKey = pushPublicKey();
 	const [devices, settings] = await Promise.all([
 		publicKey ? listSubscriptions(user._id) : Promise.resolve([]),
-		collections.settings.findOne({ userId: user._id }, { projection: { pushEvents: 1 } }),
+		findSettings({ userId: user._id }, { projection: { pushEvents: 1 } }),
 	]);
 	return json({
 		data: {
@@ -81,15 +81,12 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 		if (typeof on === "boolean") set[`pushEvents.${event}`] = on;
 	}
 	if (Object.keys(set).length > 0) {
-		await collections.settings.updateOne(
+		await updateSettings(
 			{ userId: user._id },
 			{ $set: { ...set, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
 			{ upsert: true }
 		);
 	}
-	const settings = await collections.settings.findOne(
-		{ userId: user._id },
-		{ projection: { pushEvents: 1 } }
-	);
+	const settings = await findSettings({ userId: user._id }, { projection: { pushEvents: 1 } });
 	return json({ data: { events: resolvePushEventPrefs(settings?.pushEvents) } });
 };

@@ -21,6 +21,7 @@ import { ObjectId } from "mongodb";
 import { Pool } from "pg";
 import { collections, ready } from "#lib/server/database.ts";
 import { putBlob, removeBlobs } from "#lib/server/blobs/testing.ts";
+import { ownerKeysFor } from "#lib/server/identity/personKey.ts";
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 
@@ -82,6 +83,12 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 		email,
 		groups: [],
 		isAdmin: false,
+	});
+
+	/** The caller as a request makes it: with every key this user's rows may carry (ADR 0161). */
+	const signedIn = async (userId: ObjectId) => ({
+		...caller(userId),
+		ownerKeys: await ownerKeysFor(userId),
 	});
 
 	async function chunkCount(where: string, ids: ObjectId[]): Promise<number> {
@@ -177,12 +184,12 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 		`${seed}: ` + "A sentence about the quarterly plan and its risks. ".repeat(12);
 
 	async function makeStore(owner: ObjectId) {
-		const made = await svc.createStore(caller(owner), { name: "store" });
+		const made = await svc.createStore(await signedIn(owner), { name: "store" });
 		return new ObjectId(made.id);
 	}
 
 	async function indexTranscript(store: ObjectId, owner: ObjectId, conv: ObjectId, seed: string) {
-		await svc.addText(store.toString(), caller(owner), "tok", {
+		await svc.addText(store.toString(), await signedIn(owner), "tok", {
 			text: longText(seed),
 			title: "chat",
 			source_ref: derived.conversationSourceRef(conv),
@@ -372,7 +379,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				{ name: "p.txt", bytes: Buffer.from(longText("private file")), mime: "text/plain" },
 				person
 			);
-			await svc.attachFile(mine1.toString(), caller(person), "tok", { file_id: up.id });
+			await svc.attachFile(mine1.toString(), await signedIn(person), "tok", { file_id: up.id });
 			expect(await chunksOfStores([mine1, mine2])).toBeGreaterThan(0);
 
 			const result = await runErasure("erase-1", "gw-person", []);
@@ -381,7 +388,9 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			expect(
 				await collections.knowledgeDocuments.countDocuments({ storeId: { $in: [mine1, mine2] } })
 			).toBe(0);
-			expect(await collections.vectorStores.countDocuments({ ownerId: person })).toBe(0);
+			expect(
+				await collections.vectorStores.countDocuments({ ownerId: { $in: [person, "gw-person"] } })
+			).toBe(0);
 			expect(await collections.blobStore.count("files", {})).toBe(0);
 			expect(await chunksOfStores([theirs])).toBeGreaterThan(0);
 			// The registry's own counts still say what went.
@@ -730,7 +739,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			const base = need(
 				await collections.vectorStores.findOne({ _id: new ObjectId(stored.memoryBaseId) })
 			);
-			expect(base.ownerId.equals(ownerId)).toBe(true);
+			expect(base.ownerId).toStrictEqual(ownerId);
 			expect(base.shares).toEqual([]);
 			expect(await docFor(base._id, conv)).not.toBeNull();
 
@@ -743,7 +752,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			] as const) {
 				const hits = await searchPastChats({
 					project: stored,
-					caller: asOwner(userId),
+					caller: await asOwner(userId),
 					token: locals.token as string,
 					query: "quarterly budget review",
 					limit: 5,
@@ -783,7 +792,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			const fresh = need(
 				await collections.vectorStores.findOne({ _id: new ObjectId(after.memoryBaseId) })
 			);
-			expect(fresh.ownerId.equals(ownerId)).toBe(true);
+			expect(fresh.ownerId).toStrictEqual(ownerId);
 			expect(await docFor(fresh._id, conv)).not.toBeNull();
 			expect(await collections.knowledgeDocuments.countDocuments({ storeId: legacy })).toBe(0);
 			expect(await chunksOfStores([legacy])).toBe(0);

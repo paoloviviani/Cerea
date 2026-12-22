@@ -119,7 +119,7 @@ export interface EffortRefusal {
 export function parseEffortRefusal(message: string | null | undefined): EffortRefusal | null {
 	if (!message || !/reasoning[_ ]effort/i.test(message)) return null;
 	if (
-		!/unsupported|invalid|not supported|expected|supported values|must be one of|unknown/i.test(
+		!/unsupported|invalid|not supported|expected|supported values|(?:must|should) be one of|unknown/i.test(
 			message
 		)
 	)
@@ -127,7 +127,7 @@ export function parseEffortRefusal(message: string | null | undefined): EffortRe
 	const named = /reasoning[_ ]effort\W{0,4}([a-z]+)/i.exec(message)?.[1]?.toLowerCase();
 	const rejected = isReasoningEffort(named) ? named : undefined;
 	const tail =
-		/(?:expected|supported values(?: are)?|must be one of|one of)\s*[:=]?\s*(.+)$/is.exec(
+		/(?:expected|supported values(?: are)?|(?:must|should) be one of|one of)\s*[:=]?\s*(.+)$/is.exec(
 			message
 		)?.[1] ?? "";
 	const words =

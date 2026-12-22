@@ -48,10 +48,12 @@ const HTML = "<!doctype html><html><body><p>interactive</p></body></html>";
 describe("a page after a reload", () => {
 	it("renders from the stored copy, with the connector unreachable", async () => {
 		const conversationId = new ObjectId();
+		// The same account asks as owns: the route checks it once the re-key is on.
+		const userId = new ObjectId();
 		created.push(conversationId);
 		await collections.conversations.insertOne({
 			_id: conversationId,
-			userId: new ObjectId(),
+			userId,
 			sessionId: "s",
 			createdAt: new Date(),
 			updatedAt: new Date(),
@@ -76,7 +78,7 @@ describe("a page after a reload", () => {
 			fake.read.mockRejectedValue(new Error("connector unreachable"));
 			const res = (await route.GET({
 				params: { id: conversationId.toHexString(), sha256: snapshot?.sha256 ?? "" },
-				locals: { user: { _id: new ObjectId() }, sessionId: "s" },
+				locals: { user: { _id: userId }, sessionId: "s" },
 			} as never)) as Response;
 
 			expect(res.status).toBe(200);

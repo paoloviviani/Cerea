@@ -82,7 +82,6 @@
 		editor_invalid: (v) => m["admin.services.note.editor_invalid"]({ value: v }),
 		fetch_direct: (v) => m["admin.services.note.fetch_direct"]({ value: v }),
 		fetch_browser: (v) => m["admin.services.note.fetch_browser"]({ value: v }),
-		fetch_standby: (v) => m["admin.services.note.fetch_standby"]({ value: v }),
 		fetch_down: (v) => m["admin.services.note.fetch_down"]({ value: v }),
 		search_ok: (v) => m["admin.services.note.search_ok"]({ value: v }),
 		search_policy: (v) => m["admin.services.note.search_policy"]({ value: v }),

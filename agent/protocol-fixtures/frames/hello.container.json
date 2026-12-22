@@ -1,0 +1,102 @@
+{
+	"_meta": {
+		"spec": "§5 (hello), §4 (Policy), §9 (Machine), §10.2 (mode, mcp), §6 coord (relayedCoordination)",
+		"direction": "M→C",
+		"note": "every field current galopin sends",
+		"variant": "container"
+	},
+	"frame": {
+		"type": "hello",
+		"protocol": 1,
+		"agent": {
+			"version": "0.20.0",
+			"os": "linux",
+			"arch": "amd64",
+			"hostname": "dev-box",
+			"runMode": "service",
+			"upgrade": {
+				"inPlace": true,
+				"reason": "systemd"
+			},
+			"container": true
+		},
+		"backends": [
+			{
+				"id": "opencode",
+				"version": "1.18.32",
+				"capabilities": {
+					"diff": true,
+					"children": true,
+					"usage": true,
+					"compact": true,
+					"images": true,
+					"files": true,
+					"worktrees": false,
+					"questions": true,
+					"revert": true,
+					"revertFiles": true,
+					"unrevert": true,
+					"fork": false,
+					"efforts": true,
+					"commands": true,
+					"toolImages": true,
+					"agentTools": true,
+					"steer": true,
+					"queue": false,
+					"permissions": true,
+					"coordinationGrant": false,
+					"scheduleTools": true,
+					"showUser": true,
+					"gatewayTools": true,
+					"historyPaging": true
+				}
+			}
+		],
+		"machine": {
+			"capabilities": {
+				"files": true,
+				"fileSearch": true,
+				"fileWatch": true,
+				"fileWrite": true,
+				"git": true,
+				"fileUpload": true,
+				"fileDownload": true,
+				"fileTransfer": true,
+				"fileDelete": true,
+				"folderDownload": true,
+				"browserStage": true,
+				"terminal": true,
+				"delegateProfiles": true,
+				"mcp": true,
+				"relayedCoordination": true,
+				"sessionChanges": true,
+				"secretRules": true
+			},
+			"mode": "agent"
+		},
+		"policy": {
+			"autoAccept": "denied",
+			"permission": {
+				"max": {
+					"bash": "ask"
+				}
+			},
+			"workspaceRoots": [],
+			"allowFreeModels": false,
+			"files": "read",
+			"fileDeny": [".env", "*.pem"],
+			"fileWrite": "denied",
+			"terminal": "allowed",
+			"maxTerminals": 8,
+			"commandShell": "allowed",
+			"agentTools": "allowed",
+			"relayedCoordination": "allowed",
+			"projectConfig": "denied",
+			"backgroundSubagents": "allowed",
+			"warnings": ["opencode global config pins a model outside Pystino"]
+		},
+		"credential": {
+			"state": "ok"
+		}
+	}
+}

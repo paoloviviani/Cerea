@@ -1,6 +1,6 @@
 import { base } from "#lib/utils/base.ts";
 import { OIDConfig } from "#lib/server/auth.ts";
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * See https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/
@@ -19,11 +19,11 @@ export const GET = ({ url }) => {
 	}
 	return new Response(
 		JSON.stringify({
-			client_id: new URL(url, config.PUBLIC_ORIGIN || url.origin).toString(),
-			client_name: config.PUBLIC_APP_NAME || "Cerea",
-			client_uri: `${config.PUBLIC_ORIGIN || url.origin}${base}`,
+			client_id: new URL(url, appConfig.PUBLIC_ORIGIN || url.origin).toString(),
+			client_name: appConfig.PUBLIC_APP_NAME || "Cerea",
+			client_uri: `${appConfig.PUBLIC_ORIGIN || url.origin}${base}`,
 			redirect_uris: [
-				new URL(`${base}/login/callback`, config.PUBLIC_ORIGIN || url.origin).toString(),
+				new URL(`${base}/login/callback`, appConfig.PUBLIC_ORIGIN || url.origin).toString(),
 			],
 			token_endpoint_auth_method: "none",
 			scopes: OIDConfig.SCOPES,

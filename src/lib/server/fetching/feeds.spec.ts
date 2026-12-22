@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { config, contentFetch, renderWithPlaywright, isValidUrl } = vi.hoisted(() => ({
-	config: { FETCH_BACKEND: "direct" } as Record<string, string>,
-	contentFetch: vi.fn(),
-	renderWithPlaywright: vi.fn(),
-	isValidUrl: vi.fn((u: string) => u.startsWith("https://")),
-}));
+const { config, contentFetch, renderWithPlaywright, isValidUrl, probePlaywrightHealth } =
+	vi.hoisted(() => ({
+		config: { PLAYWRIGHT_WS_ENDPOINT: "" } as Record<string, string>,
+		contentFetch: vi.fn(),
+		renderWithPlaywright: vi.fn(),
+		probePlaywrightHealth: vi.fn(async () => ({ reachable: true })),
+		isValidUrl: vi.fn((u: string) => u.startsWith("https://")),
+	}));
 vi.mock("#lib/server/config.ts", () => ({ config }));
 vi.mock("#lib/server/logger.ts", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -15,7 +17,7 @@ vi.mock("#lib/server/files/extractDocument.ts", () => ({
 	documentMime: (m: string) => m,
 	isExtractableDocument: (m: string) => m === "application/pdf",
 }));
-vi.mock("./playwright", () => ({ renderWithPlaywright }));
+vi.mock("./playwright", () => ({ renderWithPlaywright, probePlaywrightHealth }));
 
 const { fetchPage } = await import("./index");
 const { parseFeed, discoverFeeds, MAX_FEED_ITEMS } = await import("./feed");
@@ -66,7 +68,7 @@ describe("slash retry", () => {
 		contentFetch.mockReset();
 		renderWithPlaywright.mockReset();
 		isValidUrl.mockClear();
-		config.FETCH_BACKEND = "direct";
+		config.PLAYWRIGHT_WS_ENDPOINT = "";
 	});
 
 	it.each([403, 404, 410])(
@@ -123,8 +125,8 @@ describe("slash retry", () => {
 		expect(statusFailureMessage(500, false)).toBe("That URL answered 500.");
 	});
 
-	it("retries a 403 that the renderer also reported (playwright backend)", async () => {
-		config.FETCH_BACKEND = "playwright";
+	it("retries a 403 that the renderer also reported (a renderer is deployed)", async () => {
+		config.PLAYWRIGHT_WS_ENDPOINT = "ws://renderer.test:3000";
 		const { FetchStatusError } = await import("./status");
 		site({ "https://a.test/feed/": 403, "https://a.test/feed": 403 });
 		renderWithPlaywright.mockImplementation(async (u: string) => {
@@ -147,7 +149,7 @@ describe("feeds", () => {
 	beforeEach(() => {
 		contentFetch.mockReset();
 		renderWithPlaywright.mockReset();
-		config.FETCH_BACKEND = "playwright";
+		config.PLAYWRIGHT_WS_ENDPOINT = "ws://renderer.test:3000";
 	});
 
 	it("reads RSS 2.0 as a compact list, stripping HTML and decoding entities", () => {

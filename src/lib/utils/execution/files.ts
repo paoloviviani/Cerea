@@ -86,7 +86,7 @@ export async function fetchWithinCap(
 			await discardBody(response);
 			throw new OverCapError(declared);
 		}
-		return response.arrayBuffer();
+		// Not returned whole: the declared length can be wrong, or describe encoded bytes.
 	}
 
 	const reader = response.body?.getReader();

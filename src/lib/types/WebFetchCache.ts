@@ -1,3 +1,4 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 
@@ -18,7 +19,7 @@ export interface WebFetchCacheEntry {
 	_id: ObjectId;
 	conversationId: Conversation["_id"];
 	/** Absent for an anonymous session; the conversation alone owns the row then. */
-	userId?: ObjectId;
+	userId?: OwnerKey;
 	/** The canonical URL the model asked for: the lookup key. */
 	url: string;
 	/** The page's own final URL after redirects, canonicalized. */

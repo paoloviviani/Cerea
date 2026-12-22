@@ -32,7 +32,7 @@ vi.mock("#lib/server/database.ts", () => ({
 	collections: { conversations: { updateOne: vi.fn() } },
 	ready: Promise.resolve(),
 }));
-vi.mock("#lib/server/fetching/index.ts", () => ({ configuredBackend: () => "playwright" }));
+vi.mock("#lib/server/fetching/index.ts", () => ({ rendererConfigured: () => true }));
 vi.mock("#lib/server/config.ts", () => ({
 	config: { CHAT_CODE_TOOL_ENABLED: "true", CHAT_GOTENBERG_URL: "http://gotenberg.test" },
 }));

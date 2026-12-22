@@ -8,8 +8,10 @@
  *
  * It is a `GET`, because a redirect is a GET — the CSRF concern a GET usually
  * raises is answered instead by the `state` parameter, which was issued to
- * *this session* and is single-use. A code arriving with a state we did not
- * issue here is discarded.
+ * *this user* and is single-use. A code arriving with a state we did not issue
+ * to the signed-in user is discarded. It is the user and not the session: the
+ * desktop app opens the consent page in the system browser, which comes back
+ * here in another session of the same person.
  *
  * Errors land the person back in the chat with a message rather than on a bare
  * error page: they are mid-task, the connector simply is not connected, and
@@ -18,7 +20,11 @@
 
 import { base } from "#lib/utils/base.ts";
 import { redirect, type RequestHandler } from "@sveltejs/kit";
-import { completeAuthorization } from "#lib/server/mcp/oauth.ts";
+import {
+	completeAuthorization,
+	OAuthUserMismatchError,
+	oauthErrorFields,
+} from "#lib/server/mcp/oauth.ts";
 import { logger } from "#lib/server/logger.ts";
 
 /** Back into the app, saying how it went, without leaking detail to the URL. */
@@ -53,7 +59,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		back(home, "failed", "incomplete");
 	}
 
-	if (!locals.sessionId) {
+	if (!locals.user) {
 		back(home, "failed", "no-session");
 	}
 
@@ -61,6 +67,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		const { next, connectorName, connectorId } = await completeAuthorization({
 			state,
 			code,
+			userId: locals.user._id,
 			sessionId: locals.sessionId,
 		});
 		logger.info({ connector: connectorName }, "mcp_oauth_callback_ok");
@@ -68,7 +75,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	} catch (err) {
 		// A `redirect` is thrown, so it must not be swallowed as a failure.
 		if (err && typeof err === "object" && "status" in err && "location" in err) throw err;
-		logger.warn({ err }, "mcp_oauth_callback_failed");
+		logger.warn(oauthErrorFields(err), "mcp_oauth_callback_failed");
+		if (err instanceof OAuthUserMismatchError) back(home, "failed", "wrong-user");
 		back(home, "failed", "exchange");
 	}
 };

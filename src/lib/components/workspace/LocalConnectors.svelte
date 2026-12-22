@@ -2,12 +2,13 @@
 	The "On your machines" section of the workspace's Connectors tab (ADR 0102): MCP servers that run on the
 	person's own machines, offered to their chat over the machine link.
 
-	Three jobs, in the order a person meets them. **Connect a machine**: the complete how-to
+	Three jobs, in the order a user meets them. **Connect a machine**: the complete how-to
 	(install galopin from this deployment, enroll it as a connectors machine, run it, write
 	`mcp.json`), shown in full while there is no paired machine and folded behind "Add a machine"
-	once there is one. **Approve it**: a machine that checked in waits here, in `pending`; nothing
-	it offers reaches a chat until the person approves (the same fresh human confirmation the
-	Agents panel asks for a coding agent). **See what it offers**: each paired machine with its
+	once there is one. **Approve it** (only a machine that was already waiting from before
+	connectors machines paired themselves): a connectors machine arrives `paired` at its first
+	check-in with no Confirm, so a `pending` row here is a legacy one, and the Approve control stays
+	for it. **See what it offers**: each paired machine with its
 	servers and their states, and a revoke.
 
 	The servers themselves are used from the MCP panel and the composer; a machine never appears
@@ -242,7 +243,6 @@ loginctl enable-linger "$USER"`;
 
 {#snippet inlineCode(text: string)}<code class="font-mono">{text}</code>{/snippet}
 {#snippet strong(text: string)}<strong>{text}</strong>{/snippet}
-{#snippet em(text: string)}<em>{text}</em>{/snippet}
 {#snippet docsLink(text: string)}<a
 		class="text-accent hover:underline"
 		href={DOCS_URL}
@@ -391,10 +391,7 @@ loginctl enable-linger "$USER"`;
 
 				{@render step(6, m["workspace.local.howto.step6"]())}
 				<p class="text-xs text-ink-muted">
-					<Rich
-						parts={m["workspace.local.howto.approve_note"].parts()}
-						tags={{ em, link: docsLink }}
-					/>
+					<Rich parts={m["workspace.local.howto.ready_note"].parts()} tags={{ link: docsLink }} />
 				</p>
 			</div>
 		{/if}

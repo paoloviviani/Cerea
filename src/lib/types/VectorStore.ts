@@ -1,3 +1,4 @@
+import type { OwnerKey } from "./OwnerKey";
 import type { ObjectId } from "bson";
 import type { Timestamps } from "./Timestamps";
 
@@ -14,7 +15,7 @@ export interface VectorStore extends Timestamps {
 
 	name: string;
 	description?: string;
-	ownerId: ObjectId;
+	ownerId: OwnerKey;
 	/** The gateway model the vectors come from, by catalogue name. */
 	embeddingModel: string;
 	/**
@@ -114,7 +115,7 @@ export interface KnowledgeDocument extends Timestamps {
 	 * knowledge-file tools, ADR 0137 amendment): `userId` is the base's owner, whose chat it was.
 	 * It is what lets the assistant replace its own earlier file and never a person's upload.
 	 */
-	assistantAdded?: { userId: ObjectId; conversationId?: ObjectId };
+	assistantAdded?: { userId: OwnerKey; conversationId?: ObjectId };
 	/**
 	 * Indexing waits for a token to pay for it: a file migrated from a project's
 	 * context documents has its text already and is embedded the first time a
@@ -128,7 +129,7 @@ export interface KnowledgeDocument extends Timestamps {
 /** What makes a knowledge document a project file (see `KnowledgeDocument.projectFile`). */
 export interface ProjectFileInfo {
 	/** Who added it, or whose chat the assistant wrote it in; may remove it. */
-	addedByUserId: ObjectId;
+	addedByUserId: OwnerKey;
 	origin: "upload" | "assistant" | "migrated";
 	/** Its full text rides every prompt of the project, under the pin budget. */
 	pinned: boolean;

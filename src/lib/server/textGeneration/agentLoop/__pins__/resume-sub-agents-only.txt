@@ -1,0 +1,24 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] resumeAnsweredSubAgents {
+  "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+  "messageId": "m-1",
+  "generationId": "g-1",
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "abortSignal": false
+}
+[3] update {"type":"stream","token":"helper output"}
+[4] browser leases released null
+[5] returned "completed"

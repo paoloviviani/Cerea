@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import type { RequestHandler } from "./$types";
 import { collections } from "#lib/server/database.ts";
@@ -21,7 +22,7 @@ import {
 } from "#lib/server/projects.ts";
 import { isSelectableCatalogueId, modelsFor } from "#lib/server/visibleModels.ts";
 import { v4 } from "uuid";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { usageLimits } from "#lib/server/usageLimits.ts";
 import { MetricsServer } from "#lib/server/metrics.ts";
 import superjson from "superjson";
@@ -69,7 +70,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	}
 	const values = parsedBody.data;
 
-	const convCount = await collections.conversations.countDocuments(authCondition(locals));
+	const convCount = await collections.conversations.countDocuments(ownerCondition(locals));
 
 	if (usageLimits?.conversations && convCount > usageLimits?.conversations) {
 		error(429, "You have reached the maximum number of chats. Delete some to continue.");
@@ -78,7 +79,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	// A custom model starts the conversation on itself (`conversation.model`
 	// keeps the custom id) while the checks below and the preprompt default look at
 	// its base.
-	const owner = conversationOwnerFilter({ userId: locals.user?._id, sessionId: locals.sessionId });
+	const owner = await conversationOwnerFilter({
+		userId: locals.user?._id,
+		sessionId: locals.sessionId,
+	});
 	if (
 		!(await isSelectableModel(values.model, owner, (id) =>
 			isSelectableCatalogueId(locals, id, (i) => validateModel(models).safeParse(i).success)
@@ -181,7 +185,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 	// A first send that failed without a word is replaced by this one, not
 	// stacked beside it (see abandonedFirstChats).
-	const replaced = projectId ? [] : await removeAbandonedFirstChats(authCondition(locals), now);
+	const replaced = projectId ? [] : await removeAbandonedFirstChats(ownerCondition(locals), now);
 
 	const res = await collections.conversations.insertOne({
 		_id: new ObjectId(),
@@ -194,7 +198,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		updatedAt: now,
 		lastActivityAt: now,
 		userAgent: request.headers.get("User-Agent") ?? undefined,
-		...(locals.user ? { userId: locals.user._id } : { sessionId: locals.sessionId }),
+		...(locals.user
+			? { userId: await writeOwnerKey(locals.user._id) }
+			: { sessionId: locals.sessionId }),
 		...(projectId ? { projectId } : {}),
 		...(attachedKnowledgeBaseIds?.length ? { knowledgeBaseIds: attachedKnowledgeBaseIds } : {}),
 		// An explicit up-front choice only; absent inherits the setting.

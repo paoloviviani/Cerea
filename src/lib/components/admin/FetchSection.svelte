@@ -1,9 +1,11 @@
 <!--
-	Which backend fetches a URL somebody pastes into the composer.
+	How a URL somebody pastes into the composer is read.
 
 	The distinction this screen exists to make: **fetching is not searching**.
-	Given a plain URL you do not search for it, you fetch it — and the useful
-	question is only what does the fetching.
+	Given a plain URL you do not search for it, you fetch it. There is nothing
+	to choose (ADR 0167): a page is read directly first, and the browser is the
+	fallback whenever one is deployed. This only says whether it is, and whether
+	it answers.
 
 	A section of the Web tab (`/admin/web#fetch`), under web search.
 -->
@@ -17,34 +19,11 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import Rich from "#lib/i18n/Rich.svelte";
 
-	type Backend = "direct" | "playwright";
-
-	const DESCRIPTIONS: Record<Backend, { title: () => string; detail: () => string }> = {
-		direct: {
-			title: m["admin.fetch.option.direct.title"],
-			detail: m["admin.fetch.option.direct.detail"],
-		},
-		playwright: {
-			title: m["admin.fetch.option.playwright.title"],
-			detail: m["admin.fetch.option.playwright.detail"],
-		},
-	};
-
-	let backend = $state<Backend>("direct");
-	let saved = $state<Backend>("direct");
-	let configurable = $state(true);
 	let loading = $state(true);
 	const sk = delayedLoading(() => loading);
-	let busy = $state(false);
 	let failure = $state<string | null>(null);
-	let note = $state<string | null>(null);
-	// A live probe of the renderer, shown next to the option but never used to
-	// disable it: selecting playwright before its overlay is deployed is a
-	// legitimate order of operations, and a transient probe failure must not
-	// lock the setting rather than just warn about it (ADR 0079).
-	let playwrightHealth = $state<{ reachable: boolean; reason?: string } | null>(null);
-
-	const dirty = $derived(backend !== saved);
+	let renderer = $state<{ configured: boolean; reachable: boolean; reason?: string } | null>(null);
+	let retiredSetting = $state(false);
 
 	async function load() {
 		try {
@@ -56,10 +35,8 @@
 				);
 			}
 			const data = await response.json();
-			backend = data.backend;
-			saved = data.backend;
-			configurable = data.configurable;
-			playwrightHealth = data.playwright ?? null;
+			renderer = data.renderer ?? null;
+			retiredSetting = data.retiredSetting === true;
 		} catch (err) {
 			failure = err instanceof Error ? err.message : m["admin.common.read_failed"]();
 		} finally {
@@ -68,31 +45,6 @@
 	}
 
 	onMount(load);
-
-	async function save() {
-		busy = true;
-		failure = null;
-		note = null;
-		try {
-			const response = await fetch(`${base}/api/v2/admin/fetching`, {
-				method: "PATCH",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ backend }),
-			});
-			if (!response.ok) {
-				const parsed = (await response.json().catch(() => null)) as { message?: string } | null;
-				throw new Error(
-					parsed?.message ?? m["admin.common.error_status"]({ status: response.status })
-				);
-			}
-			saved = backend;
-			note = m["admin.fetch.saved"]();
-		} catch (err) {
-			failure = err instanceof Error ? err.message : m["admin.common.save_failed"]();
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
 {#snippet code(text: string)}<code>{text}</code>{/snippet}
@@ -113,88 +65,54 @@
 
 	{#if sk.visible}
 		<SkeletonBusy label={m["admin.common.loading"]()}>
-			<SkeletonFormRow count={3} />
+			<SkeletonFormRow count={1} />
 		</SkeletonBusy>
 	{:else if loading}
 		<!-- inside the delay: nothing yet -->
-	{:else}
-		{#if !configurable}
-			<p class="rounded-lg bg-hover px-3 py-2 text-sm text-ink-muted">
-				<Rich parts={m["admin.common.env_only"].parts({ name: "FETCH_BACKEND" })} tags={{ code }} />
+	{:else if renderer}
+		{#if retiredSetting}
+			<p class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-sm text-warn">
+				<Rich
+					parts={m["admin.fetch.retired_setting"].parts({
+						name: "FETCH_BACKEND",
+						endpoint: "PLAYWRIGHT_WS_ENDPOINT",
+					})}
+					tags={{ code }}
+				/>
 			</p>
 		{/if}
 
-		<div class="flex flex-col gap-2">
-			{#if backend !== "direct" && backend !== "playwright"}
-				<p class="rounded-lg border border-warn/20 bg-warn-subtle p-3 text-sm text-warn">
-					{m["admin.fetch.unknown_backend"]({ backend })}
-				</p>
-			{/if}
-			{#each Object.entries(DESCRIPTIONS) as [value, meta] (value)}
-				<label
-					class="flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors {backend ===
-					value
-						? 'border-line-strong bg-sunken'
-						: 'border-line hover:bg-hover'}"
-				>
-					<input
-						type="radio"
-						name="fetch-backend"
-						class="mt-1"
-						value={value as Backend}
-						bind:group={backend}
-						disabled={!configurable || busy}
-					/>
-					<span class="flex flex-col gap-0.5">
-						<span class="flex items-center gap-2">
-							<span class="text-sm font-medium">{meta.title()}</span>
-							{#if value === "playwright" && playwrightHealth}
-								{#if playwrightHealth.reason === "not configured"}
-									<span
-										class="{s.PILL} {s.PILL_TONES.neutral}"
-										title={m["admin.fetch.health.not_configured_hint"]({
-											name: "PLAYWRIGHT_WS_ENDPOINT",
-										})}
-									>
-										{m["admin.fetch.health.not_configured"]()}
-									</span>
-								{:else if playwrightHealth.reachable}
-									<span class="{s.PILL} {s.PILL_TONES.good}">
-										{m["admin.fetch.health.reachable"]()}
-									</span>
-								{:else}
-									<span class="{s.PILL} {s.PILL_TONES.warn}" title={playwrightHealth.reason}>
-										{playwrightHealth.reason
-											? m["admin.fetch.health.unreachable_reason"]({
-													reason: playwrightHealth.reason,
-												})
-											: m["admin.fetch.health.unreachable"]()}
-									</span>
-								{/if}
-							{/if}
-						</span>
-						<span class="text-xs text-ink-muted">{meta.detail()}</span>
-						{#if value === "playwright" && playwrightHealth && !playwrightHealth.reachable}
-							<span class="text-xs text-warn">
-								{m["admin.fetch.health.can_still_select"]()}
-							</span>
-						{/if}
+		<div class="flex flex-col gap-1 rounded-lg border border-line p-3">
+			<span class="flex items-center gap-2">
+				<span class="text-sm font-medium">{m["admin.fetch.browser"]()}</span>
+				{#if !renderer.configured}
+					<span
+						class="{s.PILL} {s.PILL_TONES.neutral}"
+						title={m["admin.fetch.health.not_configured_hint"]({ name: "PLAYWRIGHT_WS_ENDPOINT" })}
+					>
+						{m["admin.fetch.health.not_configured"]()}
 					</span>
-				</label>
-			{/each}
-		</div>
-
-		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-ink-faint">
-				{#if note}{note}{/if}
-			</p>
-			<button
-				onclick={save}
-				disabled={!configurable || busy || !dirty}
-				class="btn min-h-9 rounded-lg bg-accent-solid px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-solid-hover disabled:opacity-50 max-sm:min-h-11"
-			>
-				{busy ? m["admin.common.saving"]() : m["admin.common.save"]()}
-			</button>
+				{:else if renderer.reachable}
+					<span class="{s.PILL} {s.PILL_TONES.good}">
+						{m["admin.fetch.health.reachable"]()}
+					</span>
+				{:else}
+					<span class="{s.PILL} {s.PILL_TONES.warn}" title={renderer.reason}>
+						{renderer.reason
+							? m["admin.fetch.health.unreachable_reason"]({ reason: renderer.reason })
+							: m["admin.fetch.health.unreachable"]()}
+					</span>
+				{/if}
+			</span>
+			<span class="text-xs text-ink-muted">
+				{#if !renderer.configured}
+					{m["admin.fetch.status.direct_only"]()}
+				{:else if renderer.reachable}
+					{m["admin.fetch.status.fallback"]()}
+				{:else}
+					{m["admin.fetch.status.fallback_down"]()}
+				{/if}
+			</span>
 		</div>
 	{/if}
 </section>

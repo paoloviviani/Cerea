@@ -37,12 +37,14 @@
  * `null` means the check does not apply at all: no gateway, a shared
  * deployment key (the generic preset), or no token to ask with.
  */
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { identities, me, type GatewayIdentityOptions } from "./identity/gatewayIdentity";
 import { findStrays, mergeStrays } from "./identity/gatewayLogin";
+import { personKeyWindowOpen } from "./identity/personKey";
 import type { ObjectId } from "mongodb";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export type GatewaySessionOutcome =
 	| {
@@ -117,7 +119,25 @@ const lastValid = new Map<string, { at: number; outcome: ValidGatewaySessionOutc
 
 /** Each *user's* newest valid answer, from any of their sessions. Only the server-started turns
  * (a wake, a schedule: no sign-in session of their own) read it, and only by their own user id. */
-const lastValidByUser = new Map<string, { at: number; outcome: ValidGatewaySessionOutcome }>();
+const lastValidByUser = new Map<
+	string,
+	{ at: number; outcome: ValidGatewaySessionOutcome; from: string }
+>();
+
+/** Each user's newest `ended` word (a refused token, or a token of another person), by user id and
+ * when it came, so the public-link gate (`codeAgentsAllowedForOwner`), which has no session of its
+ * own to ask with, can tell a refused owner from one not heard from. Per process; cleared by the
+ * user's next valid answer, and bounded like the caches above. */
+const lastEndedByUser = new Map<string, number>();
+
+/** Whether the gateway refused this user within the grace (and has not answered validly since). Never another user's. */
+export function recentEndedGatewayOutcomeForUser(
+	userId: ObjectId | string,
+	now: number = Date.now()
+): boolean {
+	const at = lastEndedByUser.get(userId.toString());
+	return at !== undefined && now - at < FAIL_OPEN_GRACE_MS;
+}
 
 /** The session's last valid answer, when it is at most `FAIL_OPEN_GRACE_MS`
  * old — the same five minutes the machine link's fail-open allows itself
@@ -149,6 +169,9 @@ async function foldMergedIdentities(
 	options: GatewayIdentityOptions,
 	mergedAt: Date
 ): Promise<void> {
+	// ADR 0161 decision 5: while the person-key re-key runs, strays are not folded, and
+	// `lastMergeSyncAt` is left alone so the first session check after it finishes folds them.
+	if (await personKeyWindowOpen()) return;
 	const result = await identities(token, options);
 	if (!result.ok) return;
 	const strays = await findStrays(
@@ -192,8 +215,8 @@ export async function gatewaySessionCheck(
 	token: string,
 	options: GatewaySessionOptions = {}
 ): Promise<GatewaySessionOutcome | null> {
-	const baseUrl = (options.baseUrl ?? config.OPENAI_BASE_URL ?? "").replace(/\/$/, "");
-	const userToken = options.userToken ?? config.USE_USER_TOKEN === "true";
+	const baseUrl = (options.baseUrl ?? appConfig.OPENAI_BASE_URL ?? "").replace(/\/$/, "");
+	const userToken = options.userToken ?? appConfig.USE_USER_TOKEN;
 	// No gateway, or a shared deployment key (the generic preset): there is
 	// nobody to ask about this person.
 	if (!baseUrl || !userToken || !token) return null;
@@ -217,12 +240,15 @@ export async function gatewaySessionCheck(
 		// 401/403: refused outright.
 		lastGoodAnswerAt.set(sessionId, now);
 		outcome = { kind: "ended" };
+		const ended = await collections.sessions.findOne({ sessionId });
+		userKey = ended ? (await userIdOfOwner(ended.userId))?.toString() : undefined;
 	} else {
 		lastGoodAnswerAt.set(sessionId, now);
 		const body = result.value;
 		const session = await collections.sessions.findOne({ sessionId });
-		const user = session ? await collections.users.findOne({ _id: session.userId }) : null;
-		userKey = session?.userId.toString();
+		const userId = session ? await userIdOfOwner(session.userId) : null;
+		const user = userId ? await collections.users.findOne({ _id: userId }) : null;
+		userKey = userId?.toString();
 		// A user who hasn't logged in since this app started resolving through
 		// the gateway carries no `gatewayUserId` yet: nothing to compare, so no
 		// mismatch — the next login (`gatewayLogin.ts`) is what backfills it.
@@ -261,6 +287,7 @@ export async function gatewaySessionCheck(
 		cache.clear();
 		lastValid.clear();
 		lastValidByUser.clear();
+		lastEndedByUser.clear();
 	}
 	cache.set(sessionId, { at: now, outcome });
 	// Remember the session's newest valid word, and drop it the moment the
@@ -268,12 +295,26 @@ export async function gatewaySessionCheck(
 	// about it, and an older "yes" must not ride out a refusal.
 	if (outcome.kind === "valid") {
 		lastValid.set(sessionId, { at: now, outcome });
-		if (userKey) lastValidByUser.set(userKey, { at: now, outcome });
+		if (userKey) {
+			lastValidByUser.set(userKey, { at: now, outcome, from: sessionId });
+			lastEndedByUser.delete(userKey);
+		}
 	} else if (outcome.kind === "ended") {
 		lastValid.delete(sessionId);
-		if (userKey) lastValidByUser.delete(userKey);
+		// A refusal of one token (a stale tab) must not mark the user refused while another of
+		// their sessions was answered validly within the grace.
+		if (userKey && !hasRecentValidForUser(userKey, now, sessionId)) {
+			lastValidByUser.delete(userKey);
+			lastEndedByUser.set(userKey, now);
+		}
 	}
 	return outcome;
+}
+
+/** Whether the user has a valid answer within the grace from a source other than the one now refused. */
+function hasRecentValidForUser(userKey: string, now: number, refusedFrom: string): boolean {
+	const hit = lastValidByUser.get(userKey);
+	return hit !== undefined && hit.from !== refusedFrom && now - hit.at < FAIL_OPEN_GRACE_MS;
 }
 
 export function forgetGatewaySession(sessionId: string): void {
@@ -284,6 +325,7 @@ export function forgetGatewaySession(sessionId: string): void {
 
 export function forgetGatewayUser(userId: string): void {
 	lastValidByUser.delete(userId);
+	lastEndedByUser.delete(userId);
 	serverTurnCache.delete(userId);
 }
 
@@ -303,8 +345,8 @@ export async function gatewayServerTurnCheck(
 	token: string,
 	options: GatewaySessionOptions = {}
 ): Promise<GatewaySessionOutcome | null> {
-	const baseUrl = (options.baseUrl ?? config.OPENAI_BASE_URL ?? "").replace(/\/$/, "");
-	const userToken = options.userToken ?? config.USE_USER_TOKEN === "true";
+	const baseUrl = (options.baseUrl ?? appConfig.OPENAI_BASE_URL ?? "").replace(/\/$/, "");
+	const userToken = options.userToken ?? appConfig.USE_USER_TOKEN;
 	if (!baseUrl || !userToken || !token) return null;
 	const now = (options.now ?? Date.now)();
 	const key = userId.toString();
@@ -331,9 +373,15 @@ export async function gatewayServerTurnCheck(
 		}
 	}
 	if (serverTurnCache.size >= MAX_ENTRIES) serverTurnCache.clear();
+	if (lastEndedByUser.size >= MAX_ENTRIES) lastEndedByUser.clear();
 	serverTurnCache.set(key, { at: now, outcome });
-	if (outcome.kind === "valid") lastValidByUser.set(key, { at: now, outcome });
-	else if (outcome.kind === "ended") lastValidByUser.delete(key);
+	if (outcome.kind === "valid") {
+		lastValidByUser.set(key, { at: now, outcome, from: "server-turn" });
+		lastEndedByUser.delete(key);
+	} else if (outcome.kind === "ended" && !hasRecentValidForUser(key, now, "server-turn")) {
+		lastValidByUser.delete(key);
+		lastEndedByUser.set(key, now);
+	}
 	return outcome;
 }
 

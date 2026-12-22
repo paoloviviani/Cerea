@@ -258,11 +258,17 @@
 				m["code.enroll.free_label"](),
 				m["code.enroll.free_text"]()
 			)}
+			<!-- opencode's own providers, and Vibe's (its built-in Mistral provider, signed in with
+			     Vibe itself). goose has none, and shows the opencode wording as before. -->
 			{@render flag(
 				"allowOpencodeProvider",
 				"enroll-allow-opencode-provider",
-				m["code.enroll.provider_label"](),
-				m["code.enroll.provider_text"]()
+				choices.engine === "vibe"
+					? m["code.enroll.provider_label_vibe"]()
+					: m["code.enroll.provider_label"](),
+				choices.engine === "vibe"
+					? m["code.enroll.provider_text_vibe"]()
+					: m["code.enroll.provider_text"]()
 			)}
 			{@render listField(
 				"enroll-workspace-roots",

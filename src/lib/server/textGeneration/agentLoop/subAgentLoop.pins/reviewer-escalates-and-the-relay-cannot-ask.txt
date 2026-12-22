@@ -1,0 +1,29 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 reviewer-ask {"ask":{"tool":"srv:write","args":{"v":"a"},"context":{"userWords":null,"targets":"Outbound targets of the action: none found.","agentDid":"No earlier calls in this run.","modelPrompts":"Prompt written by the assistant that started this helper (not the user): the brief"}},"signal":"user"}
+#8 relay-pause {"ask":{"tool":"srv:write","args":{"v":"a"},"mcp":{"server":"srv","toolName":"write"}},"paused":{"thread":[{"role":"user","content":"the brief"},{"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}}],"content":null}],"iteration":0,"totalTokens":10,"spentTokens":10,"warned":false,"repetitionNudged":false,"lengthCutRetries":0,"callCounts":[["srv_write|{\"v\":\"a\"}",1]],"activeMs":0,"round":{"done":[],"waiting":[{"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}"}],"repeatCounts":[["c1_0",1]]}}}
+#9 observer-calling [{"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}"}]
+#10 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_write {\"v\":\"a\"}"}
+#11 observer-step {"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}","outcome":"refused","error":"This tool needs the person's approval (srv:write), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#12 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_write","arguments":"{\"v\":\"a\"}","repeatCount":1,"status":"error","error":"This tool needs the person's approval (srv:write), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}]
+#13 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: This tool needs the person's approval (srv:write), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#14 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: This tool needs the person's approval (srv:write), and a sub-agent cannot ask for it. Do not retry it. Carry on with the other tools, or say in your answer that this step needs the person's approval."}
+#15 usage {"inputTokens":9,"outputTokens":1}
+#16 observer-activity "finished"
+#17 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#18 lease "own scope released"
+#19 result {"resultText":"the answer"}

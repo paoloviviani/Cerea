@@ -2,34 +2,23 @@
  * Fetching a URL somebody named.
  *
  * **This is not search.** Given a plain URL you do not search for it, you fetch
- * it — and the two have different costs, different failure modes and different
- * backends. Keeping them apart is why this module exists rather than being a
- * branch inside a search path.
+ * it, and the two have different costs and failure modes. Keeping them apart is
+ * why this module exists rather than being a branch inside a search path.
  *
- * Three backends, chosen site-wide by an administrator:
- *
- * - `direct` — a plain HTTPS GET through the SSRF guard. What this app has
- *   always done, and still the default: it is the only one with no extra
- *   service behind it, and changing behaviour for existing deployments on
- *   upgrade would be the wrong way round.
- * - `playwright` — the renderer in this deployment
- *   (the `fetch` profile of the stack, the deploy kit's `compose.yaml`). Needed because a growing
- *   share of the web is an empty `<div>` to an HTTP client, returned with a 200
- *   and no error to say the page was never built.
- * - `pystino` — the gateway renders it. **Stubbed**: the surface does not exist
- *   yet and this refuses with a readable message rather than pretending.
- *
- * The choice is the chat's to make, not the gateway's, for the same reason ADR
- * 0062 put the knowledge pipeline in this admin console: what the composer's
- * URL button does is a product decision.
+ * There is no setting (ADR 0167). A page is read directly first, through the
+ * SSRF guard. When a headless renderer is deployed (`PLAYWRIGHT_WS_ENDPOINT`
+ * is set: the `fetch` profile of the stack) it is the fallback for a page the
+ * direct read could not turn into a real page: a growing share of the web is an
+ * empty `<div>` to an HTTP client, returned with a 200 and no error to say the
+ * page was never built. Without a renderer, every fetch is direct only.
  */
 
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { FetchStatusError, SLASH_RETRY_STATUSES, toggleTrailingSlash } from "./status";
+import { appConfig } from "#lib/server/appConfig.ts";
 
-export const FETCH_BACKENDS = ["direct", "playwright", "pystino"] as const;
-export type FetchBackend = (typeof FETCH_BACKENDS)[number];
+/** Who produced a page: a plain request, or the headless renderer. */
+export type FetchBackend = "direct" | "playwright";
 
 export interface FetchedPage {
 	/** Final URL after redirects. */
@@ -63,29 +52,49 @@ export interface FetchedPage {
 	note?: string;
 }
 
-/** The configured backend, defaulting to what this app has always done. */
-export function configuredBackend(): FetchBackend {
-	const raw = (config.FETCH_BACKEND ?? "").trim();
-	return (FETCH_BACKENDS as readonly string[]).includes(raw) ? (raw as FetchBackend) : "direct";
+/**
+ * Whether a renderer is deployed: `PLAYWRIGHT_WS_ENDPOINT` is set (non-empty
+ * after trimming), the same test the Mermaid and slide renderers use. Read
+ * fresh on every call: the stored configuration can change at runtime.
+ */
+export function rendererConfigured(): boolean {
+	return (appConfig.PLAYWRIGHT_WS_ENDPOINT || "").trim() !== "";
 }
 
-export class FetchBackendUnavailable extends Error {}
+/**
+ * Whether the retired `FETCH_BACKEND` is still set, in the environment or in
+ * the stored configuration (which is left in place, so a rollback reads it
+ * again). Its value is never read or reported: only that the name is there.
+ */
+export function retiredFetchBackendSet(): boolean {
+	return (appConfig.FETCH_BACKEND || "").trim() !== "";
+}
+
+/** One warning at boot when the retired key is still set: its name, never its value. */
+export function warnIfRetiredFetchBackendSet(): void {
+	if (!retiredFetchBackendSet()) return;
+	logger.warn(
+		"FETCH_BACKEND is no longer read; the browser is used as a fallback whenever PLAYWRIGHT_WS_ENDPOINT is set"
+	);
+}
 
 export interface FetchOptions {
 	/**
-	 * Skip the direct attempt and read the page in the browser. Only means
-	 * something with the `playwright` backend; the other backends ignore it.
+	 * Skip the direct attempt and read the page in the browser. Means nothing
+	 * without a renderer: the page is then read directly.
 	 */
 	render?: boolean;
 }
 
 /**
- * With `playwright`, a page is read directly first, through the same SSRF guard
- * and document handling, and the browser is the fallback: it costs a browser
- * context and seconds, and most pages do not need it. The direct result is used
+ * A page is read directly first, through the SSRF guard and document handling,
+ * and the browser is the fallback: it costs a browser context and seconds, and
+ * most pages do not need it. The direct result is used
  * when it is a real page (`looksLikeRealPage`: enough readable text, not a
  * consent notice, not an empty JavaScript shell); otherwise, and when the
- * direct fetch fails outright (a 403 bot wall, a timeout), the page is rendered.
+ * direct fetch fails outright (a 403 bot wall, a timeout), the page is rendered,
+ * unless the renderer's cached probe says it is down: the direct result or
+ * error is then returned at once, not after a connect timeout.
  * `FetchedPage.backend` says which produced the result.
  */
 async function fetchDirectFirst(url: string): Promise<FetchedPage> {
@@ -116,6 +125,12 @@ async function fetchDirectFirst(url: string): Promise<FetchedPage> {
 	} catch (err) {
 		directError = err;
 		logger.debug({ url, err: String(err) }, "fetch_direct_failed_rendering");
+	}
+	const { probePlaywrightHealth } = await import("./playwright");
+	if (!(await probePlaywrightHealth()).reachable) {
+		logger.debug({ url }, "fetch_render_skipped_renderer_down");
+		if (direct) return direct;
+		throw directError;
 	}
 	try {
 		return await renderWithPlaywright(url);
@@ -157,29 +172,13 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 }
 
 async function fetchPageOnce(url: string, options: FetchOptions = {}): Promise<FetchedPage> {
-	const backend = configuredBackend();
-	switch (backend) {
-		case "playwright": {
-			if (options.render) {
-				const { renderWithPlaywright } = await import("./playwright");
-				return renderWithPlaywright(url);
-			}
-			return fetchDirectFirst(url);
-		}
-		case "pystino": {
-			// Deliberately not a silent fall back to `direct`. An administrator
-			// who selected this asked for a specific thing; quietly doing
-			// something else would look like it worked and produce the empty-div
-			// answer they were trying to avoid.
-			logger.warn({ url }, "fetch_backend_pystino_not_implemented");
-			throw new FetchBackendUnavailable(
-				"The Pystino fetch endpoint is selected but not implemented yet. " +
-					"Choose the local renderer or direct fetching in Administration → Fetching."
-			);
-		}
-		default: {
-			const { fetchDirect } = await import("./direct");
-			return fetchDirect(url);
-		}
+	if (!rendererConfigured()) {
+		const { fetchDirect } = await import("./direct");
+		return fetchDirect(url);
 	}
+	if (options.render) {
+		const { renderWithPlaywright } = await import("./playwright");
+		return renderWithPlaywright(url);
+	}
+	return fetchDirectFirst(url);
 }

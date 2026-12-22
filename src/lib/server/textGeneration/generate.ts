@@ -1,4 +1,3 @@
-import { config } from "#lib/server/config.ts";
 import {
 	MessageReasoningUpdateType,
 	MessageUpdateType,
@@ -12,6 +11,7 @@ import { generateSummaryOfReasoning } from "./reasoning";
 import { artifactsEnabledForTurn } from "./artifacts";
 import { logger } from "../logger";
 import { TurnStatsCollector, mergeCallReport, redactionFromError } from "../turnStats";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 type GenerateContext = Omit<TextGenerationContext, "messages"> & { messages: EndpointMessage[] };
 
@@ -254,7 +254,7 @@ export async function* generate(
 
 			// create a new status every ~4s (optional)
 			if (
-				Reflect.get(config, "REASONING_SUMMARY") === "true" &&
+				appConfig.REASONING_SUMMARY &&
 				new Date().getTime() - lastReasoningUpdate.getTime() > 4000
 			) {
 				lastReasoningUpdate = new Date();

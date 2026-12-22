@@ -3,6 +3,6 @@
  * sent (any site may embed it); otherwise only this origin may, which is what the app's own
  * same-origin embeds need.
  */
-export function frameAncestorsPolicy(allowIframe: string | undefined): string | null {
-	return allowIframe === "true" ? null : "frame-ancestors 'self';";
+export function frameAncestorsPolicy(allowIframe: boolean): string | null {
+	return allowIframe ? null : "frame-ancestors 'self';";
 }

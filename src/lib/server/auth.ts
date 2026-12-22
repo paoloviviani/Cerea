@@ -1,16 +1,38 @@
+import type { ObjectId } from "mongodb";
+import { userIdOfOwner, withUsableFormerIds } from "#lib/server/identity/personKey.ts";
 import {
-	Issuer,
-	type BaseClient,
-	type UserinfoResponse,
-	type TokenSet,
-	custom,
-	generators,
+	Configuration,
+	ClientSecretBasic,
+	ClientSecretPost,
+	allowInsecureRequests,
+	authorizationCodeGrant,
+	buildAuthorizationUrl,
+	buildEndSessionUrl,
+	calculatePKCECodeChallenge,
+	clockTolerance,
+	customFetch,
+	discovery,
+	fetchUserInfo,
+	randomPKCECodeVerifier,
+	refreshTokenGrant,
+	skipSubjectCheck,
+	tokenRevocation,
+	type ClientAuth,
+	type ClientMetadata,
+	type IDToken,
+	type ServerMetadata,
+	type TokenEndpointResponse,
+	type TokenEndpointResponseHelpers,
+	type UserInfoResponse,
 } from "openid-client";
 import { fillLogoutTemplate } from "#lib/server/oidcLogout.ts";
 import type { RequestEvent } from "@sveltejs/kit";
 import { addHours, addWeeks, differenceInMinutes, subMinutes } from "date-fns";
-import { config } from "#lib/server/config.ts";
-import { discoverViaInternal, withForwardedHeaders } from "#lib/server/oidcBackchannel.ts";
+import {
+	OIDC_REQUEST_TIMEOUT_MS,
+	discoverViaInternal,
+	oidcFetch,
+} from "#lib/server/oidcBackchannel.ts";
 import { forgetGatewaySession, gatewaySessionCheck } from "#lib/server/gatewaySession.ts";
 import { sha256 } from "#lib/utils/sha256.ts";
 import { z } from "zod";
@@ -25,14 +47,57 @@ import type { Session } from "#lib/types/Session.ts";
 import { base } from "#lib/utils/base.ts";
 import { acquireLock, isDBLocked, releaseLock } from "#lib/migrations/lock.ts";
 import { Semaphores } from "#lib/types/Semaphore.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { isAlternativeRedirectUrl } from "#lib/server/alternativeRedirectUrls.ts";
 
 export interface OIDCSettings {
 	redirectURI: string;
 }
 
+/**
+ * A token endpoint answer, in the shape the rest of the app reads: `expires_at` is epoch seconds,
+ * and `claims()` throws when there is no ID token (openid-client 5's `TokenSet`).
+ */
+export interface TokenSet {
+	access_token: string;
+	token_type?: string;
+	refresh_token?: string;
+	id_token?: string;
+	scope?: string;
+	expires_at?: number;
+	claims(): IDToken;
+}
+
+/** The userinfo claims; writable, as openid-client 5 typed them (a provider quirk is patched in place). */
+export type UserinfoResponse = { -readonly [K in keyof UserInfoResponse]: UserInfoResponse[K] };
+
 export interface OIDCUserInfo {
 	token: TokenSet;
 	userData: UserinfoResponse;
+}
+
+/** application/x-www-form-urlencoded, as RFC 6749 section 2.3.1 asks of the Basic credentials. */
+function formUrlEncode(value: string): string {
+	return encodeURIComponent(value)
+		.replace(/%20/g, "+")
+		.replace(/[-_.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function toTokenSet(response: TokenEndpointResponse & TokenEndpointResponseHelpers): TokenSet {
+	const expiresIn = response.expiresIn?.();
+	return {
+		access_token: response.access_token,
+		token_type: response.token_type,
+		refresh_token: response.refresh_token,
+		id_token: response.id_token,
+		scope: response.scope,
+		expires_at: expiresIn === undefined ? undefined : Math.floor(Date.now() / 1000) + expiresIn,
+		claims() {
+			const claims = response.claims?.();
+			if (!claims) throw new TypeError("id_token not present in TokenSet");
+			return claims;
+		},
+	};
 }
 
 const stringWithDefault = (value: string) =>
@@ -43,32 +108,32 @@ const stringWithDefault = (value: string) =>
 
 export const OIDConfig = z
 	.object({
-		CLIENT_ID: stringWithDefault(config.OPENID_CLIENT_ID),
-		CLIENT_SECRET: stringWithDefault(config.OPENID_CLIENT_SECRET),
-		PROVIDER_URL: stringWithDefault(config.OPENID_PROVIDER_URL),
+		CLIENT_ID: stringWithDefault(appConfig.OPENID_CLIENT_ID),
+		CLIENT_SECRET: stringWithDefault(appConfig.OPENID_CLIENT_SECRET),
+		PROVIDER_URL: stringWithDefault(appConfig.OPENID_PROVIDER_URL),
 		// Where this server reaches the issuer when that is not PROVIDER_URL
 		// (the bundled Authelia on the compose network). Empty: use PROVIDER_URL.
-		INTERNAL_URL: stringWithDefault(config.OPENID_INTERNAL_URL),
+		INTERNAL_URL: stringWithDefault(appConfig.OPENID_INTERNAL_URL),
 		// The provider's logout page when it publishes no end_session_endpoint
 		// (the bundled Authelia); `{redirect}` is where to land. See oidcLogout.ts.
-		LOGOUT_URL: stringWithDefault(config.OPENID_LOGOUT_URL),
-		SCOPES: stringWithDefault(config.OPENID_SCOPES),
-		NAME_CLAIM: stringWithDefault(config.OPENID_NAME_CLAIM).refine(
+		LOGOUT_URL: stringWithDefault(appConfig.OPENID_LOGOUT_URL),
+		SCOPES: stringWithDefault(appConfig.OPENID_SCOPES),
+		NAME_CLAIM: stringWithDefault(appConfig.OPENID_NAME_CLAIM).refine(
 			(el) => !["preferred_username", "email", "picture", "sub"].includes(el),
 			{ message: "nameClaim cannot be one of the restricted keys." }
 		),
-		TOLERANCE: stringWithDefault(config.OPENID_TOLERANCE),
-		RESOURCE: stringWithDefault(config.OPENID_RESOURCE),
+		TOLERANCE: stringWithDefault(appConfig.OPENID_TOLERANCE),
+		RESOURCE: stringWithDefault(appConfig.OPENID_RESOURCE),
 		ID_TOKEN_SIGNED_RESPONSE_ALG: z.string().optional(),
 	})
-	.parse(JSON5.parse(config.OPENID_CONFIG || "{}"));
+	.parse(JSON5.parse(appConfig.OPENID_CONFIG || "{}"));
 
 export const loginEnabled = !!OIDConfig.CLIENT_ID;
 
 export const secure = z
 	.boolean()
-	.default(!(dev || config.ALLOW_INSECURE_COOKIES === "true"))
-	.parse(config.COOKIE_SECURE === "" ? undefined : config.COOKIE_SECURE === "true");
+	.default(!(dev || appConfig.ALLOW_INSECURE_COOKIES))
+	.parse(appConfig.COOKIE_SECURE);
 
 // `none` is only needed when the session cookie must ride along on a
 // cross-site request — the one case here is the app being embedded in
@@ -82,11 +147,9 @@ export const secure = z
 export const sameSite = z
 	.enum(["lax", "none", "strict"])
 	.default(
-		config.ALLOW_IFRAME === "true" && secure && !dev && config.ALLOW_INSECURE_COOKIES !== "true"
-			? "none"
-			: "lax"
+		appConfig.ALLOW_IFRAME && secure && !dev && !appConfig.ALLOW_INSECURE_COOKIES ? "none" : "lax"
 	)
-	.parse(config.COOKIE_SAMESITE === "" ? undefined : config.COOKIE_SAMESITE);
+	.parse(appConfig.COOKIE_SAMESITE === "" ? undefined : appConfig.COOKIE_SAMESITE);
 
 /**
  * A post-login return path is accepted only when it is a same-origin path under
@@ -158,7 +221,7 @@ export function clearLoginRetryCookie(cookies: Cookies) {
 }
 
 export function refreshSessionCookie(cookies: Cookies, sessionId: string) {
-	cookies.set(config.COOKIE_NAME, sessionId, {
+	cookies.set(appConfig.COOKIE_NAME, sessionId, {
 		path: "/",
 		// So that it works inside the space's iframe
 		sameSite,
@@ -175,7 +238,7 @@ export function refreshSessionCookie(cookies: Cookies, sessionId: string) {
  * Loaded lazily: the grant module itself calls back into this one for the IdP's refresh and revoke.
  */
 async function refreshSessionViaGrant(
-	userId: Session["userId"],
+	userId: ObjectId,
 	current: NonNullable<Session["oauth"]>
 ): Promise<Session["oauth"] | "refused" | undefined> {
 	if (!userId) return undefined;
@@ -224,15 +287,18 @@ export async function findUser(
 		return { user: null, invalidateSession: true };
 	}
 
+	// The row may carry the person key (ADR 0161); the request acts as the Cerea user.
+	const userId = session.userId ? await userIdOfOwner(session.userId) : null;
+
 	// A person with a background grant (every login writes one when the IdP issues a refresh
 	// token) is refreshed through it, never with a copy of the session's own: IdPs rotate refresh
 	// tokens, so sessions and scheduled runs must share one serialised, rotating token.
 	if (
 		session.oauth?.token &&
-		session.userId &&
+		userId &&
 		differenceInMinutes(session.oauth.token.expiresAt, new Date()) < 5
 	) {
-		const viaGrant = await refreshSessionViaGrant(session.userId, session.oauth);
+		const viaGrant = await refreshSessionViaGrant(userId, session.oauth);
 		if (viaGrant === "refused") return { user: null, invalidateSession: true };
 		if (viaGrant) {
 			await collections.sessions.updateOne(
@@ -254,12 +320,19 @@ export async function findUser(
 			const lockKey = `${Semaphores.OAUTH_TOKEN_REFRESH}:${sessionId}`;
 
 			// Acquire lock for token refresh
-			const lockId = await acquireLock(lockKey);
+			// A database error is not "another refresh holds it": with a token that is still good the
+			// request goes on with it, else the error stands (it must not sign the user out).
+			const expiresAt = session.oauth.token.expiresAt;
+			const lockId = await acquireLock(lockKey).catch((err) => {
+				if (new Date() > expiresAt) throw err;
+				logger.warn({ err }, "Could not take the token refresh lock");
+				return false as const;
+			});
 			if (lockId) {
 				try {
 					// Attempt to refresh the token
 					const newTokenSet = await refreshOAuthToken(
-						{ redirectURI: `${config.PUBLIC_ORIGIN}${base}/login/callback` },
+						{ redirectURI: `${appConfig.PUBLIC_ORIGIN}${base}/login/callback` },
 						session.oauth.refreshToken,
 						url
 					);
@@ -320,12 +393,18 @@ export async function findUser(
 	}
 
 	return {
-		user: await collections.users.findOne({ _id: session.userId }),
+		user: userId ? await loadUser(userId) : null,
 		invalidateSession: false,
 		oauth: session.oauth,
 		authTime: session.authTime,
 	};
 }
+/** The request's user, without any former person key another account lays claim to (ADR 0161). */
+async function loadUser(userId: ObjectId) {
+	const user = await collections.users.findOne({ _id: userId });
+	return user && (await withUsableFormerIds(user));
+}
+
 export const authCondition = (locals: App.Locals) => {
 	if (!locals.user && !locals.sessionId) {
 		throw new Error("User or sessionId is required");
@@ -392,7 +471,7 @@ export function loginScopes(
 	const listed = Array.isArray(offered) ? offered.map(String) : undefined;
 	const wanted =
 		mode !== "skip" &&
-		config.OPENID_OFFLINE_ACCESS !== "off" &&
+		appConfig.OPENID_OFFLINE_ACCESS !== "off" &&
 		!scopes.includes("offline_access") &&
 		Boolean(listed?.includes("offline_access"));
 	if (wanted) scopes.push("offline_access");
@@ -403,7 +482,7 @@ export function loginScopes(
 export async function offlineAccessAvailable(settings: OIDCSettings, url: URL): Promise<boolean> {
 	try {
 		const client = await getOIDCClient(settings, url);
-		return loginScopes(client.issuer.metadata.scopes_supported, "force").offline;
+		return loginScopes(client.serverMetadata().scopes_supported, "force").offline;
 	} catch {
 		return false;
 	}
@@ -439,40 +518,62 @@ async function generateCsrfToken(
 	).toString("base64");
 }
 
-// openid-client gives up after 3.5 s by default. A slow identity provider (seen live: 6-9 s for
-// its discovery document) then made every sign-in answer 500, so the calls get more time.
-custom.setHttpOptionsDefaults({ timeout: 15_000 });
-
-let lastIssuer: Issuer<BaseClient> | null = null;
+let lastConfig: Configuration | null = null;
+let lastConfigClientId: string | null = null;
 let lastIssuerFetchedAt: Date | null = null;
+let lastServerMetadata: ServerMetadata | null = null;
 
-async function discoverIssuer(): Promise<Issuer<BaseClient>> {
+/** Plain `http:` is refused by openid-client unless allowed: only a deployment whose issuer (or back-channel) is on `http:` needs it (dev, tests, the compose network). */
+function usesPlainHttp(): boolean {
+	return [OIDConfig.PROVIDER_URL, OIDConfig.INTERNAL_URL].some((u) => /^http:/i.test(u));
+}
+
+async function discoverServerMetadata(): Promise<ServerMetadata> {
 	if (OIDConfig.INTERNAL_URL) {
 		// Back-channel over the compose network (oidcBackchannel.ts): no
 		// hairpin through the proxy, so no CA bundle to keep in step.
-		const metadata = await discoverViaInternal(OIDConfig.PROVIDER_URL, OIDConfig.INTERNAL_URL);
-		const issuer = new Issuer(metadata);
-		// JWKS is fetched by the issuer, so it needs the headers too.
-		issuer[custom.http_options] = withForwardedHeaders(OIDConfig.PROVIDER_URL);
-		return issuer;
+		return discoverViaInternal(OIDConfig.PROVIDER_URL, OIDConfig.INTERNAL_URL);
 	}
-	return Issuer.discover(OIDConfig.PROVIDER_URL);
+	// Discovered from the well-known URL itself: openid-client 6 compares the issuer strictly (down
+	// to a trailing slash) when given the bare issuer, and skips that for a `/.well-known/` URL. The
+	// comparison is made here instead, slash-insensitively, as `discoverViaInternal` does.
+	const providerUrl = OIDConfig.PROVIDER_URL.replace(/\/+$/, "");
+	const found = await discovery(
+		new URL(`${providerUrl}/.well-known/openid-configuration`),
+		OIDConfig.CLIENT_ID,
+		undefined,
+		undefined,
+		{
+			timeout: OIDC_REQUEST_TIMEOUT_MS / 1000,
+			[customFetch]: oidcFetch(),
+			...(usesPlainHttp() ? { execute: [allowInsecureRequests] } : {}),
+		}
+	);
+	const metadata = found.serverMetadata();
+	if (String(metadata.issuer).replace(/\/+$/, "") !== providerUrl) {
+		throw new Error(
+			`OIDC discovery at ${providerUrl} reports issuer ${metadata.issuer}, not ${OIDConfig.PROVIDER_URL}`
+		);
+	}
+	return metadata;
 }
 
-async function getOIDCClient(settings: OIDCSettings, url: URL): Promise<BaseClient> {
+async function getOIDCClient(_settings: OIDCSettings, url: URL): Promise<Configuration> {
 	const stale =
-		lastIssuer !== null &&
+		lastServerMetadata !== null &&
 		lastIssuerFetchedAt !== null &&
 		differenceInMinutes(new Date(), lastIssuerFetchedAt) >= 10;
-	if (!lastIssuer || stale) {
+	let refreshed = false;
+	if (!lastServerMetadata || stale) {
 		try {
-			lastIssuer = await discoverIssuer();
+			lastServerMetadata = await discoverServerMetadata();
 			lastIssuerFetchedAt = new Date();
+			refreshed = true;
 		} catch (err) {
 			// A refresh that fails keeps the issuer we already have: the provider's metadata rarely
 			// changes, and an unreachable provider must not take sign-in down with it. With none yet,
 			// the error stands.
-			if (!lastIssuer) throw err;
+			if (!lastServerMetadata) throw err;
 			logger.warn(
 				{ err: String(err) },
 				"oidc_discovery_refresh_failed: keeping the previous issuer"
@@ -481,26 +582,28 @@ async function getOIDCClient(settings: OIDCSettings, url: URL): Promise<BaseClie
 		}
 	}
 
-	const issuer = lastIssuer;
+	const metadata = lastServerMetadata;
 
-	const client_config: ConstructorParameters<typeof issuer.Client>[0] = {
-		client_id: OIDConfig.CLIENT_ID,
-		client_secret: OIDConfig.CLIENT_SECRET,
-		redirect_uris: [settings.redirectURI],
-		response_types: ["code"],
-		[custom.clock_tolerance]: OIDConfig.TOLERANCE || undefined,
-		id_token_signed_response_alg: OIDConfig.ID_TOKEN_SIGNED_RESPONSE_ALG || undefined,
-	};
-
-	if (OIDConfig.CLIENT_ID === "__CIMD__") {
+	let clientId = OIDConfig.CLIENT_ID;
+	if (clientId === "__CIMD__") {
 		// See https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/
-		client_config.client_id = new URL(
+		clientId = new URL(
 			`${base}/.well-known/oauth-cimd`,
-			config.PUBLIC_ORIGIN || url.origin
+			appConfig.PUBLIC_ORIGIN || url.origin
 		).toString();
 	}
 
-	const alg_supported = issuer.metadata["id_token_signing_alg_values_supported"];
+	// The configuration (it holds the JWKS cache) is kept until the issuer is discovered again.
+	if (lastConfig && !refreshed && lastConfigClientId === clientId) return lastConfig;
+
+	const client_config: Partial<ClientMetadata> = {
+		client_secret: OIDConfig.CLIENT_SECRET,
+		id_token_signed_response_alg: OIDConfig.ID_TOKEN_SIGNED_RESPONSE_ALG || undefined,
+		// openid-client 5 allowed no clock skew unless configured; 6 would allow 30 s.
+		[clockTolerance]: Number(OIDConfig.TOLERANCE) || 0,
+	};
+
+	const alg_supported = metadata["id_token_signing_alg_values_supported"];
 
 	if (Array.isArray(alg_supported)) {
 		// Prefer RS256, not `alg_supported[0]`.
@@ -528,13 +631,36 @@ async function getOIDCClient(settings: OIDCSettings, url: URL): Promise<BaseClie
 			: alg_supported[0];
 	}
 
-	const client = new issuer.Client(client_config);
-	if (OIDConfig.INTERNAL_URL) {
-		// Token and userinfo requests are the client's: same headers, so the
-		// IdP mints tokens whose `iss` is the public issuer.
-		client[custom.http_options] = withForwardedHeaders(OIDConfig.PROVIDER_URL);
-	}
-	return client;
+	// Client authentication as openid-client 5 chose it: Basic, unless the provider lists Post but
+	// not Basic (6 defaults to Post).
+	const methods = metadata.token_endpoint_auth_methods_supported;
+	const secret = OIDConfig.CLIENT_SECRET;
+	const useSecretPost =
+		methods && !methods.includes("client_secret_basic") && methods.includes("client_secret_post");
+	// No secret configured: 5 still sent the credentials, with an empty secret; 6 refuses to
+	// (both `ClientSecretPost("")` and `ClientSecretBasic("")` throw).
+	const auth: ClientAuth = useSecretPost
+		? secret
+			? ClientSecretPost(secret)
+			: (_as, client, body) => {
+					body.set("client_id", client.client_id);
+					body.set("client_secret", "");
+				}
+		: secret
+			? ClientSecretBasic(secret)
+			: (_as, client, _body, headers) => {
+					headers.set("authorization", `Basic ${btoa(`${formUrlEncode(client.client_id)}:`)}`);
+				};
+
+	const config = new Configuration(metadata, clientId, client_config, auth);
+	config.timeout = OIDC_REQUEST_TIMEOUT_MS / 1000;
+	// Timeout for every request, and with the back-channel the forwarded headers on token, JWKS,
+	// userinfo and revocation as well: the IdP mints tokens whose `iss` is the public issuer.
+	config[customFetch] = oidcFetch(OIDConfig.INTERNAL_URL ? OIDConfig.PROVIDER_URL : undefined);
+	if (usesPlainHttp()) allowInsecureRequests(config);
+	lastConfig = config;
+	lastConfigClientId = clientId;
+	return config;
 }
 
 export async function getOIDCAuthorizationUrl(
@@ -566,7 +692,7 @@ export async function getOIDCAuthorizationUrl(
 	}
 ): Promise<string> {
 	const client = await getOIDCClient(settings, params.url);
-	const { scope, offline } = loginScopes(client.issuer.metadata.scopes_supported, params.offline);
+	const { scope, offline } = loginScopes(client.serverMetadata().scopes_supported, params.offline);
 	const csrfToken = await generateCsrfToken(
 		params.sessionId,
 		settings.redirectURI,
@@ -574,8 +700,8 @@ export async function getOIDCAuthorizationUrl(
 		offline
 	);
 
-	const codeVerifier = generators.codeVerifier();
-	const codeChallenge = generators.codeChallenge(codeVerifier);
+	const codeVerifier = randomPKCECodeVerifier();
+	const codeChallenge = await calculatePKCECodeChallenge(codeVerifier);
 
 	params.cookies.set("hfChat-codeVerifier", codeVerifier, {
 		path: "/",
@@ -585,14 +711,20 @@ export async function getOIDCAuthorizationUrl(
 		expires: addHours(new Date(), 1),
 	});
 
-	return client.authorizationUrl({
+	const target = buildAuthorizationUrl(client, {
+		client_id: client.clientMetadata().client_id,
+		scope,
+		response_type: "code",
+		redirect_uri: new URL(settings.redirectURI).href,
 		code_challenge_method: "S256",
 		code_challenge: codeChallenge,
-		scope,
 		state: csrfToken,
-		resource: OIDConfig.RESOURCE || undefined,
+		...(OIDConfig.RESOURCE ? { resource: OIDConfig.RESOURCE } : {}),
 		...(params.reauth ? { prompt: "login" } : {}),
 	});
+	// Spaces as %20, not +: in the query only (a "+" elsewhere in the URL is not ours to touch).
+	target.search = target.search.replace(/\+/g, "%20");
+	return target.href;
 }
 
 /**
@@ -620,11 +752,14 @@ export async function getOIDCLogoutUrl(
 	}
 	try {
 		const client = await getOIDCClient(settings, params.url);
-		if (!client.issuer.metadata.end_session_endpoint) return null;
-		return client.endSessionUrl({
-			...(params.idToken ? { id_token_hint: params.idToken } : {}),
+		if (!client.serverMetadata().end_session_endpoint) return null;
+		const target = buildEndSessionUrl(client, {
 			post_logout_redirect_uri: params.postLogoutRedirectUri,
+			client_id: client.clientMetadata().client_id,
+			...(params.idToken ? { id_token_hint: params.idToken } : {}),
 		});
+		target.search = target.search.replace(/\+/g, "%20");
+		return target.href;
 	} catch (err) {
 		// Discovery is a network call, and a logout must not fail on it: the
 		// local session is already gone by the time this is asked.
@@ -641,15 +776,22 @@ export async function getOIDCUserData(
 	url: URL
 ): Promise<OIDCUserInfo> {
 	const client = await getOIDCClient(settings, url);
-	const token = await client.callback(
-		settings.redirectURI,
-		{
-			code,
-			iss,
-		},
-		{ code_verifier: codeVerifier }
+	// The authorization response as the callback route validated it: the CSRF `state` was checked
+	// there, so only `code` (and `iss`, when the provider sent it) go to the library. It sends the
+	// URL minus its query as `redirect_uri`.
+	const callbackUrl = new URL(settings.redirectURI);
+	callbackUrl.search = "";
+	callbackUrl.searchParams.set("code", code);
+	if (iss) callbackUrl.searchParams.set("iss", iss);
+	const token = toTokenSet(
+		await authorizationCodeGrant(client, callbackUrl, {
+			pkceCodeVerifier: codeVerifier,
+			// openid-client 5 required an ID token in the answer; 6 accepts one without, unless told.
+			idTokenExpected: true,
+		})
 	);
-	const userData = await client.userinfo(token);
+	// The userinfo subject must be the ID token's: no fallback on the login path.
+	const userData = await fetchUserInfo(client, token.access_token, token.claims().sub);
 
 	return { token, userData };
 }
@@ -673,7 +815,7 @@ export async function getOIDCUserFromToken(
 	url: URL
 ): Promise<UserinfoResponse> {
 	const client = await getOIDCClient(settings, url);
-	return client.userinfo(token);
+	return fetchUserInfo(client, token, skipSubjectCheck);
 }
 
 /**
@@ -685,8 +827,7 @@ export async function refreshOAuthToken(
 	url: URL
 ): Promise<TokenSet | null> {
 	const client = await getOIDCClient(settings, url);
-	const tokenSet = await client.refresh(refreshToken);
-	return tokenSet;
+	return toTokenSet(await refreshTokenGrant(client, refreshToken));
 }
 
 /**
@@ -701,8 +842,8 @@ export async function revokeOAuthToken(
 ): Promise<boolean> {
 	try {
 		const client = await getOIDCClient(settings, url);
-		if (!client.issuer.metadata.revocation_endpoint) return false;
-		await client.revoke(token, hint);
+		if (!client.serverMetadata().revocation_endpoint) return false;
+		await tokenRevocation(client, token, { token_type_hint: hint });
 		return true;
 	} catch (err) {
 		logger.info({ err }, "oidc_revoke_unavailable");
@@ -752,11 +893,11 @@ export async function validateAndParseCsrfToken(
 type CookieRecord = Cookies;
 
 export async function getCoupledCookieHash(cookie: CookieRecord): Promise<string | undefined> {
-	if (!config.COUPLE_SESSION_WITH_COOKIE_NAME) {
+	if (!appConfig.COUPLE_SESSION_WITH_COOKIE_NAME) {
 		return undefined;
 	}
 
-	const cookieValue = cookie.get(config.COUPLE_SESSION_WITH_COOKIE_NAME);
+	const cookieValue = cookie.get(appConfig.COUPLE_SESSION_WITH_COOKIE_NAME);
 
 	if (!cookieValue) {
 		return "no-cookie";
@@ -769,7 +910,7 @@ export async function authenticateRequest(
 	cookie: CookieRecord,
 	url: URL
 ): Promise<App.Locals & { secretSessionId: string; gatewayUnavailable?: boolean }> {
-	const token = cookie.get(config.COOKIE_NAME);
+	const token = cookie.get(appConfig.COOKIE_NAME);
 
 	let secretSessionId: string | null = null;
 	let sessionId: string | null = null;
@@ -848,7 +989,7 @@ export async function triggerOauthFlow({ url, locals, cookies }: RequestEvent): 
 
 	if (url.searchParams.has("callback")) {
 		const callback = url.searchParams.get("callback") || redirectURI;
-		if (config.ALTERNATIVE_REDIRECT_URLS.includes(callback)) {
+		if (isAlternativeRedirectUrl(appConfig.ALTERNATIVE_REDIRECT_URLS, callback)) {
 			redirectURI = callback;
 		}
 	}

@@ -5,7 +5,6 @@ import { listMcpServerTools } from "../tools";
 import { resolveConnectors } from "../turnConnectors";
 import type { ResolvedServer } from "../selection";
 import { logger } from "#lib/server/logger.ts";
-import { config } from "#lib/server/config.ts";
 import {
 	MAX_APP_HTML_BYTES,
 	isMcpAppMime,
@@ -14,6 +13,7 @@ import {
 	type McpAppCsp,
 } from "#lib/utils/mcpApp.ts";
 import { appsAllowedFor } from "../appsPolicy";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Why a page was not read; the tool's own result is never affected by it. */
 export type McpAppErrorCode =
@@ -161,7 +161,7 @@ export async function readUiResource(
 		const html = decodePage(item);
 		const meta = { ...listingMeta, ...uiMetaOf(item) };
 		const { csp, dropped } = sanitizeAppCsp(meta.csp, {
-			ownOrigins: config.PUBLIC_ORIGIN ? [new URL(config.PUBLIC_ORIGIN).origin] : [],
+			ownOrigins: appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).origin] : [],
 		});
 		if (dropped.length > 0) {
 			logger.warn(

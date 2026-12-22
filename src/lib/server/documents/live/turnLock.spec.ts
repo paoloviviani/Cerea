@@ -69,7 +69,7 @@ afterEach(async () => {
 	Object.assign(timing, original);
 	for (const key of Object.keys(ENV)) delete process.env[key];
 	for (const [key, entry] of __test.held) {
-		clearInterval(entry.timer);
+		entry.stop();
 		__test.held.delete(key);
 	}
 	await collections.conversations.deleteMany({ _id: { $in: created } });
@@ -306,7 +306,7 @@ describe("the end of the turn gives the file back", () => {
 		expect(lockActive(await getLive(f.conversationId, NAME))).toBe(true);
 		// The server goes away: its timers stop and nothing renews or releases.
 		for (const [key, entry] of __test.held) {
-			clearInterval(entry.timer);
+			entry.stop();
 			__test.held.delete(key);
 		}
 		await new Promise((resolve) => setTimeout(resolve, 350));

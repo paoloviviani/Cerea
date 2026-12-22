@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "./OwnerKey.ts";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Timestamps } from "./Timestamps";
 
@@ -34,7 +35,7 @@ export interface BackgroundTaskBudgets {
 export interface BackgroundTask extends Timestamps {
 	_id: ObjectId;
 	/** Owner. Every read and write is scoped by it. */
-	userId: ObjectId;
+	userId: OwnerKey;
 	conversationId: ObjectId;
 	/** The assistant message the task was started in: the branch the result is reported to. */
 	originMessageId?: string;

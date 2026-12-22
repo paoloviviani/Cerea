@@ -18,9 +18,10 @@
  * client.
  */
 
+import { gatewayFetch, pystinoRequestIdOf } from "#lib/server/gatewayFetch.ts";
 import { error } from "@sveltejs/kit";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export interface CallerIdentity {
 	id: string;
@@ -34,10 +35,10 @@ export interface CallerIdentity {
 }
 
 function gatewayBase(): string {
-	if (!config.OPENAI_BASE_URL) {
+	if (!appConfig.OPENAI_BASE_URL) {
 		error(404, "The service behind this is not set up.");
 	}
-	return config.OPENAI_BASE_URL.replace(/\/$/, "");
+	return appConfig.OPENAI_BASE_URL.replace(/\/$/, "");
 }
 
 /**
@@ -52,12 +53,15 @@ export async function callerIdentity(locals: App.Locals): Promise<CallerIdentity
 	if (!locals.user || !locals.token) return null;
 
 	try {
-		const response = await fetch(`${gatewayBase()}/me`, {
+		const response = await gatewayFetch(`${gatewayBase()}/me`, {
 			headers: { authorization: `Bearer ${locals.token}` },
 			signal: AbortSignal.timeout(10_000),
 		});
 		if (!response.ok) {
-			logger.info({ status: response.status }, "gateway_identity_refused");
+			logger.info(
+				{ status: response.status, ...pystinoRequestIdOf(response) },
+				"gateway_identity_refused"
+			);
 			return null;
 		}
 		const body = (await response.json()) as Record<string, unknown>;

@@ -2,7 +2,7 @@ import { Address4, Address6 } from "ip-address";
 import { isIP } from "node:net";
 import dns from "node:dns";
 import { Agent, fetch as undiciFetch } from "undici";
-import { env } from "$env/dynamic/private";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const UNSAFE_IPV4_SUBNETS = [
 	"0.0.0.0/8",
@@ -60,7 +60,7 @@ function stripBrackets(hostname: string): string {
 }
 
 function blocksInternal(strict: boolean): boolean {
-	return strict && env.CHAT_FETCH_ALLOW_INTERNAL_NETWORKS !== "true";
+	return strict && !appConfig.CHAT_FETCH_ALLOW_INTERNAL_NETWORKS;
 }
 
 function inInternalNetwork(addr: Address4): boolean {
@@ -150,7 +150,7 @@ function isLocalMcpHost(hostname: string): boolean {
  * the database can never switch SSRF protection off on a running deployment.
  */
 function insecureMcpUrlsAllowed(): boolean {
-	return env.MCP_ALLOW_INSECURE_URLS === "true";
+	return appConfig.MCP_ALLOW_INSECURE_URLS;
 }
 
 /**
@@ -164,7 +164,7 @@ function insecureMcpUrlsAllowed(): boolean {
  */
 function internalMcpHosts(): Set<string> {
 	return new Set(
-		(env.MCP_INTERNAL_HOSTS ?? "")
+		(appConfig.MCP_INTERNAL_HOSTS ?? "")
 			.split(",")
 			.map((h) => h.trim().toLowerCase())
 			.filter((h) => h && isIP(h) === 0 && h !== "localhost")

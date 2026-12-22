@@ -214,7 +214,8 @@ describe("LocalConnectors", () => {
 		expect(byId("local-mcp-json")).toContain('"type": "http"');
 		expect(text(screen)).toContain("allowedTools");
 		expect(text(screen)).toContain("picked up without a restart");
-		expect(text(screen)).toContain("Approve the computer below");
+		expect(text(screen)).toContain("See it in the list below");
+		expect(text(screen)).toContain("There is nothing to approve");
 		expect(text(screen)).toContain("systemctl --user enable --now galopin");
 		// Copy buttons beside the commands.
 		expect(

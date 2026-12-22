@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { gatewayFetch, pystinoRequestIdOf } from "#lib/server/gatewayFetch.ts";
 import { logger } from "#lib/server/logger.ts";
 import {
 	buildByokModels,
@@ -7,10 +7,11 @@ import {
 	models as sharedModels,
 	type ProcessedModel,
 } from "#lib/server/models.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The catalogue models this caller may see: what `GET /api/v2/models` lists
@@ -36,10 +37,10 @@ async function callerList(
 	bearer: string,
 	billingOrganization: string | undefined
 ): Promise<{ data?: { id?: unknown }[] } | null> {
-	const base = config.OPENAI_BASE_URL?.replace(/\/$/, "");
+	const base = appConfig.OPENAI_BASE_URL?.replace(/\/$/, "");
 	if (!base) return null;
 	try {
-		const response = await fetch(`${base}/models`, {
+		const response = await gatewayFetch(`${base}/models`, {
 			headers: {
 				Authorization: `Bearer ${bearer}`,
 				// Which group pays for what the request would run, when the person
@@ -57,7 +58,7 @@ async function callerList(
 		});
 		if (!response.ok) {
 			logger.warn(
-				{ status: response.status },
+				{ status: response.status, ...pystinoRequestIdOf(response) },
 				"[models] Per-caller catalogue fetch refused; showing the unfiltered list"
 			);
 			return null;
@@ -78,7 +79,7 @@ function idsOf(json: { data?: { id?: unknown }[] }): Set<string> {
 
 /** The billing group the person chose (ADR 0061), read from their settings. */
 async function billingOrganizationOf(locals: Pick<App.Locals, "isAdmin" | "sessionId" | "user">) {
-	const stored = await collections.settings.findOne(authCondition(locals), {
+	const stored = await findSettings(authCondition(locals), {
 		projection: { billingOrganization: 1 },
 	});
 	return stored?.billingOrganization;

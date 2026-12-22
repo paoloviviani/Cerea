@@ -1,6 +1,6 @@
 import { collections } from "#lib/server/database.ts";
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { convertLegacyConversation } from "#lib/utils/tree/convertLegacyConversation.ts";
 import { error } from "@sveltejs/kit";
 
@@ -18,7 +18,7 @@ export async function resolveConversation(id: string, locals: App.Locals) {
 
 	const conversation = await collections.conversations.findOne({
 		_id: new ObjectId(id),
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (!conversation) {

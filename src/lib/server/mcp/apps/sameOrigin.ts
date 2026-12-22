@@ -1,5 +1,5 @@
-import { config } from "#lib/server/config.ts";
 import { error } from "@sveltejs/kit";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The checks the routes an MCP App card posts to share: a JSON body, from this site's own origin (the
@@ -14,7 +14,7 @@ export function requireSameOriginJson(request: Request, url: URL): void {
 	const validHosts = [
 		new URL(request.url).host,
 		url.host,
-		...(config.PUBLIC_ORIGIN ? [new URL(config.PUBLIC_ORIGIN).host] : []),
+		...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
 	];
 	let originHost: string | undefined;
 	try {

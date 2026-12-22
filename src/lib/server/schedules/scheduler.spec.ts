@@ -139,6 +139,19 @@ describe("the claim lease", () => {
 		expect(await claimDue(new Date(Date.now() + LEASE_MS + MIN), "b")).not.toBeNull();
 	});
 
+	it("a run that lost its claim to another instance does not release that instance's lease", async () => {
+		const row = await due();
+		const now = new Date();
+		const claim = await claimDue(now, "a");
+		if (!claim) throw new Error("not claimed");
+		// The lease ran out under "a" and "b" took it.
+		await collections.schedules.updateOne({ _id: row._id }, { $set: { leaseOwner: "b" } });
+		await fireClaim(claim, now, "a");
+		const stored = await collections.schedules.findOne({ _id: row._id });
+		expect(stored?.leaseOwner).toBe("b");
+		expect(stored?.leaseUntil).not.toBeNull();
+	});
+
 	it("ignores a disabled schedule and a kind with no available executor", async () => {
 		await due({ enabled: false });
 		expect(await claimDue(new Date(), "a")).toBeNull();

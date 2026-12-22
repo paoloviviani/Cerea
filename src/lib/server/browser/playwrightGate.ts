@@ -43,7 +43,13 @@ import {
 } from "./classifier";
 import { decide, ceilingOf, type Ceiling } from "./policy";
 import { hostOf, type SiteRules } from "./siteRules";
-import { SCRIPT_CHAT_ALLOWANCE, SCRIPT_SCOPE_KEY, scopeKey, scopeOrigin } from "./siteScope";
+import {
+	SCRIPT_CHAT_ALLOWANCE,
+	SCRIPT_SCOPE_KEY,
+	scopeKey,
+	scopeOrigin,
+	taskKey,
+} from "./siteScope";
 import { createElicitationApprover, type ApprovalAsk, type Approver } from "./approvals";
 import type { ResolvedFile } from "#lib/server/textGeneration/mcp/fileReferences.ts";
 import type { FileToStage, StagedFile } from "./stageFile";
@@ -219,12 +225,31 @@ export function parseTabs(text: string, fromResult = false): TabInfo[] | undefin
 	return tabs;
 }
 
-/** The open dialog named in a result's "### Modal state" section. */
+const DIALOG_END = '"]: can be handled by';
+
+/**
+ * The open dialog named in a result's "### Modal state" section. Playwright prints the page's
+ * message as it is, quotes and line breaks included, so the message runs to the last
+ * `"]: can be handled by`. Undefined when it cannot be read whole: the ask then carries no message
+ * and "Allow again in this task" is not offered.
+ */
 export function parseDialog(text: string): { kind: string; message: string } | undefined {
-	const body = sectionBody(text, /^### Modal state\s*$/m);
-	if (body === undefined) return undefined;
-	const m = /\[\s*"?(\w+)"?\s+dialog with message\s+"((?:[^"\\]|\\.)*)"/.exec(body);
-	return m ? { kind: m[1], message: m[2].replace(/\\(.)/g, "$1") } : undefined;
+	const heading = /^### Modal state\s*$/m.exec(text);
+	if (!heading) return undefined;
+	const rest = text.slice(heading.index + heading[0].length);
+	const start = /^\s*- \[\s*"?(\w+)"?\s+dialog with message\s+"/m.exec(rest);
+	const nextSection = rest.search(/^### /m);
+	if (!start || (nextSection !== -1 && start.index > nextSection)) return undefined;
+	const after = rest.slice(start.index + start[0].length);
+	const end = after.lastIndexOf(DIALOG_END);
+	if (end === -1) return undefined;
+	// What follows must be the rest of that line, then nothing, another state or a section.
+	const tail = after.slice(end + DIALOG_END.length);
+	const line = tail.split("\n", 1)[0];
+	const next = tail.slice(line.length).trimStart();
+	if (!line.includes("browser_handle_dialog")) return undefined;
+	if (next && !next.startsWith("### ") && !next.startsWith("- [")) return undefined;
+	return { kind: start[1], message: after.slice(0, end) };
 }
 
 const ELEMENT_LINE =
@@ -410,33 +435,131 @@ function targetArgs(target: string): Record<string, unknown> {
  */
 export const FACTS_FUNCTION = `(el) => {
   const CONTROL = 'button, a[href], input, select, textarea, summary, [role=button], [role=link], [role=menuitem], [role=tab], [onclick]';
-  const t = (el && el.closest && el.closest(CONTROL)) || el;
-  const attr = (n) => (t && t.getAttribute ? t.getAttribute(n) : null);
-  const tag = String((t && t.tagName) || '').toLowerCase();
-  const type = String((t && t.type) || attr('type') || '').toLowerCase();
-  const form = (t && t.form) || (t && t.closest && t.closest('form')) || null;
-  const formAttr = (n) => (form && form.getAttribute ? form.getAttribute(n) : null);
-  const base = document.baseURI;
-  const host = (u) => { try { return new URL(u, base).host; } catch (e) { return ''; } };
-  const submitControl = form && form.querySelector('button:not([type]), button[type=submit], input[type=submit], input[type=image]');
-  const textFields = form ? form.querySelectorAll('input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=number], input[type=password]').length : 0;
-  const isSubmit = !!form && ((tag === 'button' && (type === 'submit' || !attr('type'))) || (tag === 'input' && (type === 'submit' || type === 'image')));
-  const fm = String(attr('formmethod') || formAttr('method') || 'get').toLowerCase();
-  const fa = attr('formaction') || formAttr('action');
-  const label = form ? (formAttr('aria-label') || formAttr('name') || formAttr('id') || '') : '';
+  // Nothing here goes through the page's Element, Document or Node globals (a library or the
+  // page's own classes may replace them). A getter or method is looked up on the node's own
+  // prototype chain, so that a form control or an image named "baseURI", "getAttribute",
+  // "parentNode" and the like cannot stand in for it.
+  const prop = (node, name) => {
+    for (let p = Object.getPrototypeOf(node); p; p = Object.getPrototypeOf(p)) {
+      const d = Object.getOwnPropertyDescriptor(p, name);
+      if (d) return d.get ? d.get.call(node) : d.value;
+    }
+    return undefined;
+  };
+  const call = (n, name, arg) => prop(n, name).call(n, arg);
+  const kind = (n) => n && typeof n === 'object' ? prop(n, 'nodeType') : 0;
+  const isElement = (n) => kind(n) === 1;
+  if (!isElement(el)) return null;
+  const tagOf = (n) => isElement(n) ? String(prop(n, 'tagName')).toLowerCase() : '';
+  const attrOf = (n, name) => isElement(n) ? call(n, 'getAttribute', name) : null;
+  const closest = (n, selector) => isElement(n) ? call(n, 'closest', selector) : null;
+  const html = (n, name) => isElement(n) ? prop(n, name) || '' : '';
+  // The parent, stepping out of a shadow root to its host.
+  const up = (n) => prop(n, 'parentNode') || (kind(n) === 11 ? n.host || null : null);
+  const rootOf = (n) => call(n, 'getRootNode');
+  // By index: a library may replace Array.from.
+  const list = (l) => { const out = []; for (let i = 0; i < l.length; i++) out.push(l[i]); return out; };
+  const ownerForm = (n) => { const f = isElement(n) && tagOf(n) !== 'form' ? n.form : null; return tagOf(f) === 'form' ? f : null; };
+  // A form's own controls in document order, those outside it (form=) included.
+  const owned = (f, selector) => f ? list(call(rootOf(f), 'querySelectorAll', selector)).filter((n) => ownerForm(n) === f) : [];
+  const isSubmitButton = (n) => (tagOf(n) === 'button' && n.type === 'submit') || (tagOf(n) === 'input' && (n.type === 'submit' || n.type === 'image'));
+  const isButton = (n) => tagOf(n) === 'button' || (tagOf(n) === 'input' && ['submit', 'button', 'image', 'reset'].includes(n.type));
+  const nameOf = (n) => n ? [attrOf(n, 'aria-label'), tagOf(n) === 'input' ? n.value || attrOf(n, 'alt') : html(n, 'innerText'), attrOf(n, 'title')].filter(Boolean).join(' / ').slice(0, 200) : '';
+
+  const t = closest(el, CONTROL) || el;
+  const attr = (n) => attrOf(t, n);
+  const tag = tagOf(t);
+  const type = String((tag !== 'form' && t.type) || attr('type') || '').toLowerCase();
+  // The native control the element is, is inside, or labels.
+  let native = null;
+  for (let n = el; n && !native && tagOf(n) !== 'form'; n = up(n)) {
+    const g = tagOf(n);
+    if (g === 'button' || g === 'input' || g === 'select' || g === 'textarea') native = n;
+    else if (g === 'label') native = n.control || null;
+  }
+  const isSubmit = !!native && isSubmitButton(native) && !!ownerForm(native);
+  const form = isSubmit ? ownerForm(native) : ownerForm(t) || closest(t, 'form');
+  // What submits the form: the control itself, else (Enter in a field) the form's default button.
+  const defaultButton = owned(form, 'button, input').find(isSubmitButton) || null;
+  const submitter = isSubmit ? native : defaultButton;
+  const stated = String(attrOf(submitter, 'formmethod') || attrOf(form, 'method') || '').trim().toLowerCase();
+  const fm = stated || 'get';
+  const fa = attrOf(submitter, 'formaction') || attrOf(form, 'action');
+  const base = prop(document, 'baseURI');
+  // null: an address the browser cannot resolve either.
+  const resolve = (u) => { try { return new URL(u, base).href; } catch (e) { return null; } };
+  const full = (u) => { const s = resolve(u); return s && s.length <= 4096 ? s : ''; };
+  const host = (u) => { const s = resolve(u); return s ? new URL(s).host : ''; };
+  const href = attr('href');
+  const editable = !!((el && html(el, 'isContentEditable')) || (attr('role') === 'textbox' && tag !== 'input' && tag !== 'textarea'));
+
+  // The form the element belongs to, however loosely: a click on it may submit that form.
+  let member = null;
+  for (let n = el; n && !member; n = up(n)) {
+    if (tagOf(n) === 'form') { member = n; break; }
+    member = ownerForm(n);
+    const id = attrOf(n, 'form');
+    const root = isElement(n) && id ? rootOf(n) : null;
+    if (!member && root && !isElement(root)) {
+      const named = call(root, 'getElementById', id);
+      if (tagOf(named) === 'form') member = named;
+    }
+  }
+  // What never submits: a native field or type=button/reset, text being edited, and a link to
+  // another page.
+  const bare = (u) => String(u).split('#')[0];
+  const target = href ? resolve(href) : null;
+  const quiet = native ? !isSubmitButton(native)
+    : attr('role') !== 'button' && (editable || (tag === 'a' && !!target && target.startsWith('http') && bare(target) !== bare(location.href)));
+
+  const label = form ? (attrOf(form, 'aria-label') || attrOf(form, 'name') || attrOf(form, 'id') || '') : '';
+  const textFields = owned(form, 'input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=number], input[type=password]').length;
+  const fields = owned(form, 'input, select, textarea')
+    .filter((n) => !['submit', 'button', 'image', 'reset'].includes(n.type))
+    .slice(0, 30).map((n) => String(attrOf(n, 'name') || '').slice(0, 40) + ':' + n.type).join(',');
+  // Which action the form carries: the button's own name and value (Enter presses the default
+  // one), and what is chosen in fields named like an action. Never typed text, tokens or ids.
+  const clipped = (v, n) => { const s = String(v); return s.length > n ? s.slice(0, n) + '~' + s.length : s; };
+  const namesAction = (n) => {
+    let s = String(attrOf(n, 'name') || '');
+    while (s.endsWith('[]')) s = s.slice(0, -2);
+    return /(^|[^a-z0-9])(action2?|op|operation|do|cmd|command|task|mode|method)]?$/i.test(s);
+  };
+  const carries = (n) => tagOf(n) === 'select' || n.type === 'hidden' || (n.type === 'radio' && n.checked);
+  const chosen = (n) => tagOf(n) === 'select' ? list(prop(n, 'options')).filter((o) => o.selected).map((o) => o.value) : [n.value];
+  const button = isButton(native) ? native : native ? defaultButton : null;
+  const choices = owned(form, 'input, select')
+    .filter((n) => namesAction(n) && carries(n) && !call(n, 'matches', ':disabled'))
+    .map((n) => [clipped(attrOf(n, 'name'), 40), ...chosen(n).map((v) => clipped(v, 100))]);
+  if (attrOf(button, 'name')) choices.unshift(['button', clipped(attrOf(button, 'name'), 40), clipped(attrOf(button, 'value') || '', 100)]);
   return {
     tag, type, role: String(attr('role') || '').slice(0, 40),
     form: !!form,
     method: fm === 'get' ? 'get' : 'post',
+    explicitGet: !!form && stated === 'get',
+    mayFormSubmit: !!member && !quiet,
     actionHost: form ? host(fa || location.href) : '',
+    actionUrl: form ? full(fa || location.href) : '',
+    actionStated: !!(form && fa),
+    unresolved: !!((form && fa && resolve(fa) === null) || (href && target === null)),
+    pageUrl: full(location.href),
+    top: typeof window !== 'undefined' && window.top === window,
     submits: isSubmit,
-    formSubmit: form ? (!!submitControl || textFields === 1) : null,
-    search: !!((t && t.closest && t.closest('[role=search]')) || type === 'search' || (form && fm === 'get' && textFields === 1)),
-    editable: !!((el && el.isContentEditable) || (attr('role') === 'textbox' && tag !== 'input' && tag !== 'textarea')),
-    download: !!(t && t.hasAttribute && t.hasAttribute('download')),
-    href: tag === 'a' || attr('href') ? attr('href') : null,
+    formSubmit: form ? (!!defaultButton || textFields === 1) : null,
+    defaultName: nameOf(defaultButton),
+    formFields: fields.slice(0, 1000),
+    searchBox: !!(closest(t, '[role=search]') || type === 'search'),
+    loneField: !!(form && fm === 'get' && textFields === 1),
+    formChoices: choices.length ? clipped(JSON.stringify(choices), 1000) : '',
+    editable,
+    download: isElement(t) && call(t, 'hasAttribute', 'download'),
+    linkTarget: href ? String(attr('target') ?? attrOf(call(prop(t, 'ownerDocument'), 'querySelector', 'base[target]'), 'target') ?? '').slice(0, 100) : '',
+    href: tag === 'a' || href ? href : null,
+    hrefUrl: href ? full(href) : '',
     label: String(attr('aria-label') || '').slice(0, 200),
-    text: String(tag === 'input' ? (['submit', 'button', 'reset', 'image'].includes(type) ? t.value : '') : (tag === 'textarea' || tag === 'select') ? '' : (t && t.innerText) || '').slice(0, 200),
+    text: String(tag === 'input' ? (['submit', 'button', 'reset', 'image'].includes(type) ? t.value : '') : (tag === 'textarea' || tag === 'select') ? '' : html(t, 'innerText') || '').slice(0, 200),
+    // The submit button around or behind the element says what the click does.
+    ownerName: isSubmit && native !== t ? nameOf(native) : '',
     hint: String(attr('title') || attr('aria-description') || '').slice(0, 120),
     formLabel: String(label).slice(0, 120),
   };
@@ -449,10 +572,24 @@ const factsSchema = z
 		type: z.string().max(40).optional(),
 		form: z.boolean().optional(),
 		method: z.enum(["get", "post"]).optional(),
+		explicitGet: z.boolean().optional(),
+		mayFormSubmit: z.boolean().optional(),
+		formChoices: z.string().max(1100).optional(),
+		linkTarget: z.string().max(100).optional(),
+		searchBox: z.boolean().optional(),
+		loneField: z.boolean().optional(),
+		actionStated: z.boolean().optional(),
+		unresolved: z.boolean().optional(),
+		defaultName: z.string().max(500).optional(),
+		formFields: z.string().max(1000).optional(),
+		ownerName: z.string().max(500).optional(),
 		actionHost: z.string().max(255).optional(),
+		actionUrl: z.string().max(4096).optional(),
+		pageUrl: z.string().max(4096).optional(),
+		top: z.boolean().optional(),
+		hrefUrl: z.string().max(4096).optional(),
 		submits: z.boolean().optional(),
 		formSubmit: z.boolean().nullish(),
-		search: z.boolean().optional(),
 		editable: z.boolean().optional(),
 		download: z.boolean().optional(),
 		href: z.string().max(2048).nullish(),
@@ -523,6 +660,11 @@ export interface PlaywrightGateDeps {
 	unattended?: boolean;
 	/** "Allow on this site for this chat", kept beyond this process. */
 	scopes?: { has(key: string): Promise<boolean>; add(key: string): Promise<void> };
+	/**
+	 * "Allow again in this task": what the user allowed for this run, on this computer. In memory
+	 * only; absent (no run to hold it), the choice is not offered.
+	 */
+	taskGrants?: { has(key: string): boolean; add(key: string): void };
 	/** The folders the user shares from the machine (absolute paths); undefined when they could not be read. */
 	sharedFolders: () => Promise<string[] | undefined>;
 	/**
@@ -594,6 +736,8 @@ interface Judged {
 	ctx?: ClassifyContext;
 	/** The reason this ask may be allowed for the whole site (the `script` kind). */
 	allowanceKind?: string;
+	/** The dialog being accepted with nothing typed into it (for "Allow again in this task"). */
+	dialog?: { kind: string; message: string };
 	/** Look at the element again after the answer; false when the page changed under the user. */
 	recheck?: () => Promise<boolean>;
 	/** The element to photograph for the card. */
@@ -667,7 +811,7 @@ async function elementFor(
 	// The snapshot's name may be older than the page, and the page's own words are what a click
 	// does: every distinct name counts for the verb rule, as the runtime joins them.
 	const names: string[] = [];
-	for (const candidate of [cached?.name, facts.label, facts.text]) {
+	for (const candidate of [cached?.name, facts.label, facts.text, facts.ownerName]) {
 		const clean = (candidate ?? "").replace(/\s+/g, " ").trim();
 		if (clean && !names.some((n) => n.toLowerCase() === clean.toLowerCase())) names.push(clean);
 	}
@@ -679,12 +823,27 @@ async function elementFor(
 		name,
 		...(facts.type ? { inputType: facts.type.slice(0, 32) } : {}),
 		...(facts.form ? { form: "form", formMethod: facts.method ?? "post" } : {}),
+		...(facts.form && facts.explicitGet ? { formExplicitGet: true as const } : {}),
+		...(facts.form && facts.actionUrl ? { formActionUrl: facts.actionUrl } : {}),
+		...(facts.form && facts.actionStated ? { formActionStated: true as const } : {}),
+		...(facts.mayFormSubmit ? { mayFormSubmit: true as const } : {}),
+		...(facts.formChoices ? { formChoices: facts.formChoices } : {}),
+		...(facts.linkTarget ? { linkTarget: facts.linkTarget } : {}),
+		...(facts.form && facts.defaultName ? { formDefaultName: facts.defaultName } : {}),
+		...(facts.form && facts.formFields ? { formFields: facts.formFields } : {}),
+		// An address the page states and nobody can resolve: nothing says where the element leads.
+		...(facts.unresolved ? { metaUnknown: true as const } : {}),
+		...(facts.pageUrl ? { documentUrl: facts.pageUrl } : {}),
+		...(facts.top !== undefined ? { topFrame: facts.top } : {}),
+		...(facts.hrefUrl ? { hrefUrl: facts.hrefUrl } : {}),
 		...(facts.submits ? { submits: true } : {}),
 		...(facts.formSubmit === false ? { formSubmit: false } : {}),
 		...(facts.form && facts.formSubmit === true ? { formSubmit: true } : {}),
 		...(facts.editable ? { editable: true as const } : {}),
-		...(facts.search ? { search: true as const } : {}),
-		...(!name && facts.hint ? { hint: facts.hint } : {}),
+		...(facts.searchBox || facts.loneField ? { search: true as const } : {}),
+		...(facts.searchBox ? { searchBox: true as const } : {}),
+		// Named elements keep it too, for the money check; what asks reads it only with no name.
+		...(facts.hint ? { hint: facts.hint } : {}),
 		...(facts.formLabel ? { formLabel: facts.formLabel } : {}),
 		...(href ? { href: href.slice(0, 2048) } : {}),
 		...(facts.form && facts.actionHost ? { formActionHost: facts.actionHost } : {}),
@@ -715,6 +874,8 @@ export async function judgePlaywrightCall(
 		const judged = await planCall(state, deps, tool, args);
 		if ("allow" in judged) return judged;
 		const verdict = await settle(state, deps, tool, judged);
+		// The answer to the dialog is on its way: what the gate knew of it is spent.
+		if (verdict.allow && tool === "browser_handle_dialog") state.dialog = undefined;
 		if (!verdict.allow || !judged.stage) return verdict;
 		return judged.stage();
 	} catch (err) {
@@ -883,6 +1044,8 @@ async function planCall(
 			return {
 				classification: { class: "commit", reason: "dialog" },
 				sentence: `Accept the page's ${state.dialog?.kind ?? "dialog"}${what} on ${site}`,
+				// Typed text is sent to the page and differs each time: always asked.
+				...(state.dialog && typeof args.promptText !== "string" ? { dialog: state.dialog } : {}),
 			};
 		}
 
@@ -1061,6 +1224,16 @@ async function planFiles(
 	return { entries, names: fileNames(shown), from, stage };
 }
 
+/** A navigation to a port that is not the scheme's own: the card names it. */
+function portSite(url: string, base: string): { site?: string } {
+	try {
+		const target = new URL(url, base);
+		return target.port ? { site: target.host } : {};
+	} catch {
+		return {};
+	}
+}
+
 function navigateJudged(
 	state: PlaywrightState,
 	url: string,
@@ -1075,6 +1248,7 @@ function navigateJudged(
 		action,
 		ctx,
 		escape: true,
+		...portSite(url, ctx.currentUrl),
 	};
 }
 
@@ -1106,6 +1280,7 @@ function tabsJudged(
 				action: nav,
 				ctx,
 				escape: true,
+				...portSite(url, ctx.currentUrl),
 			};
 		}
 		case "close": {
@@ -1152,9 +1327,62 @@ async function elementActionJudged(
 		recheck: async () => {
 			const again = await elementFor(state, deps, target, element.described);
 			const ctx2 = baseCtx({ element: again });
-			return actionDigest(action, ctx2) === digest;
+			// The element's own page and where it leads must not have changed either.
+			// Enter presses the default button, so that one must not have been swapped either.
+			const sameButton =
+				action.type === "click" || element.formDefaultName === again.formDefaultName;
+			return (
+				actionDigest(action, ctx2) === digest &&
+				sameButton &&
+				element.formChoices === again.formChoices &&
+				sameDestinations(element, again)
+			);
 		},
 	};
+}
+
+/** An address as the recheck compares it: a plain anchor is dropped, a `#/` or `#!` route kept. */
+function comparable(address: string | undefined, query: boolean): string {
+	if (!address) return "";
+	let url: URL;
+	try {
+		url = new URL(address);
+	} catch {
+		return address;
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") return address;
+	const route = /^#[!/]/.test(url.hash) ? url.hash : "";
+	return url.origin + url.pathname + (query ? url.search : "") + route;
+}
+
+/** The query parameters that name an item (`id`, `user_id`, `orderId`). */
+function itemsOf(address: string | undefined): string {
+	if (!address || !URL.canParse(address)) return "";
+	return JSON.stringify(
+		[...new URL(address).searchParams].filter(([name]) => /^id$|_id$|[a-z]I[dD]$/.test(name))
+	);
+}
+
+/**
+ * The page's own address may have its query rewritten while the card is open (a timestamp, a
+ * filter in the address bar), unless that changes which item it names.
+ */
+const samePage = (a: string | undefined, b: string | undefined) =>
+	comparable(a, false) === comparable(b, false) && itemsOf(a) === itemsOf(b);
+
+/** Whether the element's document, its form and its link still go where they did. */
+function sameDestinations(before: SnapshotElement, after: SnapshotElement): boolean {
+	if (!samePage(before.documentUrl, after.documentUrl)) return false;
+	if (before.formActionStated !== after.formActionStated) return false;
+	// A form with no action goes to the page itself, whatever the page's address now says.
+	if (before.formActionStated) {
+		if (comparable(before.formActionUrl, true) !== comparable(after.formActionUrl, true)) {
+			return false;
+		}
+	} else if (!samePage(before.formActionUrl, after.formActionUrl)) return false;
+	// `#section` resolves against the page's address: the link as written is what counts.
+	if (before.href?.startsWith("#")) return before.href === after.href;
+	return comparable(before.hrefUrl, true) === comparable(after.hrefUrl, true);
 }
 
 /** Decide, ask when the decision is to ask, and say yes or no. */
@@ -1190,6 +1418,17 @@ async function settle(
 			return { allow: true };
 		}
 	}
+	const again =
+		deps.taskGrants && !allowance
+			? taskKey({
+					pageUrl: currentUrl,
+					classification: j.classification,
+					...(j.action ? { action: j.action } : {}),
+					...(j.ctx?.element ? { element: j.ctx.element } : {}),
+					...(j.dialog ? { dialog: j.dialog } : {}),
+				})
+			: undefined;
+	if (again && deps.taskGrants?.has(again)) return { allow: true };
 	if (!deps.approve) {
 		return refuse("This action needs the user's approval and there is nobody here to give it.");
 	}
@@ -1216,6 +1455,7 @@ async function settle(
 		reason: j.classification.reason,
 		...(j.action ? { action: j.action } : {}),
 		...(allowance ? { siteScope: true } : {}),
+		...(again ? { taskScope: true } : {}),
 		...(screenshot ? { screenshot } : {}),
 	});
 	if (answer.verdict === "aborted")
@@ -1234,6 +1474,7 @@ async function settle(
 		state.scopes.add(allowance);
 		await deps.scopes?.add(allowance).catch(() => undefined);
 	}
+	if (answer.scope === "task" && again) deps.taskGrants?.add(again);
 	return { allow: true };
 }
 
@@ -1260,7 +1501,11 @@ export function observePlaywrightResult(
 	args: Record<string, unknown>,
 	result: { text: string; isError: boolean }
 ): void {
-	if (result.isError) return;
+	// A refused or failed call still says whether a dialog is open; nothing else is learned from it.
+	if (result.isError) {
+		state.dialog = parseDialog(result.text);
+		return;
+	}
 	const text = result.text;
 	const before = { pageUrl: state.pageUrl };
 
@@ -1401,6 +1646,8 @@ export interface PlaywrightWiring {
 	policy?: "always-allow" | "manual";
 	unattended?: boolean;
 	rules: SiteRules;
+	/** The run's "Allow again in this task" grants (`BrowserLeaseScope.grants`). */
+	taskGrants?: Set<string>;
 	/** Test seams: replace any part of the production wiring. */
 	overrides?: Partial<PlaywrightGateDeps>;
 }
@@ -1471,7 +1718,14 @@ export async function playwrightDepsFor(w: PlaywrightWiring): Promise<Playwright
 				})
 			: undefined;
 	const bound = approve && w.signal ? (ask: ApprovalAsk) => approve(ask, w.signal) : approve;
+	const held = w.taskGrants;
+	// One run can use several computers: the url names the computer, so a grant stays on its own.
+	const taskGrants: PlaywrightGateDeps["taskGrants"] = held && {
+		has: (key) => held.has(`${w.serverCfg.url}\n${key}`),
+		add: (key) => void held.add(`${w.serverCfg.url}\n${key}`),
+	};
 	return {
+		...(taskGrants ? { taskGrants } : {}),
 		call: (tool, args) =>
 			callMcpTool(w.serverCfg, tool, args, {
 				client: w.client,

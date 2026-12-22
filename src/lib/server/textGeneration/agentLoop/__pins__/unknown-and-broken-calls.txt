@@ -1,0 +1,234 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"toolDraft","toolCallId":"index-0","name":"nope","bytes":2}
+[4] update {"type":"toolDraft","toolCallId":"index-1","name":"do_thing","bytes":3}
+[5] update {"type":"toolDraft","toolCallId":"index-2","name":"agent_sessions","bytes":2}
+[6] stream 1 closed {"at":0,"how":"read to the end"}
+[7] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[8] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "nope",
+      "arguments": "{}"
+    },
+    {
+      "id": "c2",
+      "name": "do_thing",
+      "arguments": "[1]"
+    },
+    {
+      "id": "c3",
+      "name": "agent_sessions",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [
+      "hf:do_thing",
+      "hf:other_thing"
+    ],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[9] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 1>",
+  "call": {
+    "name": "nope",
+    "parameters": {}
+  },
+  "originalId": "c1",
+  "argumentsRaw": "{}"
+}
+[10] update {"type":"tool","subtype":"eta","uuid":"<uuid 1>","eta":10}
+[11] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 2>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {}
+  },
+  "originalId": "c2"
+}
+[12] update {"type":"tool","subtype":"eta","uuid":"<uuid 2>","eta":10}
+[13] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 3>",
+  "call": {
+    "name": "agent_sessions",
+    "parameters": {}
+  },
+  "originalId": "c3",
+  "argumentsRaw": "{}"
+}
+[14] update {"type":"tool","subtype":"eta","uuid":"<uuid 3>","eta":10}
+[15] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 1>",
+  "message": "Unknown MCP function: nope"
+}
+[16] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 2>",
+  "message": "Invalid tool arguments: the call's arguments arrived cut off or were not a valid JSON object, so nothing was run. Retry with a smaller, complete argument payload (split a large document into several calls)."
+}
+[17] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 3>",
+  "message": "agent_sessions is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable."
+}
+[18] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "nope",
+              "arguments": "{}"
+            }
+          },
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          },
+          {
+            "id": "c3",
+            "type": "function",
+            "function": {
+              "name": "agent_sessions",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "Error: Unknown MCP function: nope"
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "Error: Invalid tool arguments: the call's arguments arrived cut off or were not a valid JSON object, so nothing was run. Retry with a smaller, complete argument payload (split a large document into several calls)."
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c3",
+        "content": "Error: agent_sessions is not available in this chat right now. Do not call it again this turn: carry on without it, or tell the user it is unavailable."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[19] update {"type":"stream","token":"done"}
+[20] stream 2 closed {"at":0,"how":"read to the end"}
+[21] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[22] update {"type":"finalAnswer","text":"done","interrupted":false}
+[23] browser leases released null
+[24] returned "completed"

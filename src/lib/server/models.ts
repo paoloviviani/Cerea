@@ -1,4 +1,5 @@
 import { building } from "$app/env";
+import { gatewayFetch, pystinoRequestIdOf } from "#lib/server/gatewayFetch.ts";
 import { config } from "#lib/server/config.ts";
 import type { ChatTemplateInput } from "#lib/types/Template.ts";
 import { z } from "zod";
@@ -10,6 +11,7 @@ import { logger } from "#lib/server/logger.ts";
 import { normaliseEfforts } from "#lib/utils/reasoningEfforts.ts";
 import { preservesReasoningByDefault } from "#lib/server/reasoningPolicy.ts";
 import { assertModelModeValid, isPystinoMode, sanitizeJSONEnv } from "#lib/server/modelMode.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 type Optional<T, K extends keyof T> = Pick<Partial<T>, K> & Omit<T, K>;
 
@@ -155,8 +157,8 @@ const overrideEntrySchema = z
 
 type ModelOverride = z.infer<typeof overrideEntrySchema>;
 
-const openaiBaseUrl = config.OPENAI_BASE_URL
-	? config.OPENAI_BASE_URL.replace(/\/$/, "")
+const openaiBaseUrl = appConfig.OPENAI_BASE_URL
+	? appConfig.OPENAI_BASE_URL.replace(/\/$/, "")
 	: undefined;
 
 const listSchema = z
@@ -263,7 +265,7 @@ const addEndpoint = (m: Awaited<ReturnType<typeof processModel>>) => ({
 });
 
 const getModelOverrides = (): ModelOverride[] => {
-	const overridesEnv = (Reflect.get(config, "MODELS") as string | undefined) ?? "";
+	const overridesEnv = (appConfig.MODELS as string | undefined) ?? "";
 
 	if (!overridesEnv.trim()) {
 		return [];
@@ -308,9 +310,9 @@ const resolveTaskModel = (modelList: ProcessedModel[]): ProcessedModel | undefin
 		return undefined;
 	}
 
-	if (config.TASK_MODEL) {
+	if (appConfig.TASK_MODEL) {
 		const preferred = modelList.find(
-			(m) => m.name === config.TASK_MODEL || m.id === config.TASK_MODEL
+			(m) => m.name === appConfig.TASK_MODEL || m.id === appConfig.TASK_MODEL
 		);
 		if (preferred) {
 			return preferred;
@@ -428,14 +430,17 @@ const buildModels = async (): Promise<ProcessedModel[]> => {
 		// one (the gateway answers /v1/models publicly, ADR 0081) and filtered per
 		// person afterwards (`visibleModels`). A key here would also hide models
 		// people are entitled to. Standalone mode has the shared key and uses it.
-		const authToken = isPystinoMode(config) ? undefined : config.OPENAI_API_KEY;
+		const authToken = isPystinoMode(config) ? undefined : appConfig.OPENAI_API_KEY;
 
 		// Standalone: use the key from the start to avoid rate limiting, since
 		// some APIs rate-limit unauthenticated requests more aggressively.
-		const response = await fetch(`${baseURL}/models`, {
+		const response = await gatewayFetch(`${baseURL}/models`, {
 			headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
 		});
-		logger.info({ status: response.status }, "[models] First fetch status");
+		logger.info(
+			{ status: response.status, ...pystinoRequestIdOf(response) },
+			"[models] First fetch status"
+		);
 		if (!response.ok && response.status === 401 && !authToken) {
 			// If we get 401 and didn't have a token, there's nothing we can do
 			throw new Error(

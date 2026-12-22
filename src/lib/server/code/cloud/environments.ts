@@ -9,6 +9,7 @@
  * tokens Cerea hands out for that credential from the user's background grant. Never an IdP
  * refresh token, a password or a Cerea session cookie.
  */
+import { onDeviceRemoved } from "#lib/server/transfer/deviceRemoval.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -43,6 +44,9 @@ import {
 	cloudEnvironmentsPerUser,
 	cloudGatewayUrl,
 } from "./settings";
+import { ownerFilterValue, writeOwnerKey, userIdOfOwner } from "#lib/server/identity/personKey.ts";
+import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export { CLOUD_ENV_NAME };
 const NAME_MAX = 60;
@@ -166,7 +170,7 @@ function managerFailure(err: unknown): CloudError {
 }
 
 async function audit(
-	userId: ObjectId,
+	userId: OwnerKey,
 	action: string,
 	extra: { deviceId?: string; outcome?: string } = {}
 ) {
@@ -302,12 +306,15 @@ export async function listFor(
 	options: { live?: boolean } = {}
 ): Promise<EnvironmentView[]> {
 	const envs = await collections.cloudEnvironments
-		.find({ userId })
+		.find({ userId: await ownerFilterValue(userId) })
 		.sort({ createdAt: 1, _id: 1 })
 		.toArray();
 	if (envs.length === 0) return [];
 	const devices = await collections.codeDevices
-		.find({ userId, cloudEnvironmentId: { $in: envs.map((e) => e._id) } })
+		.find({
+			userId: await ownerFilterValue(userId),
+			cloudEnvironmentId: { $in: envs.map((e) => e._id) },
+		})
 		.toArray();
 	let machines = new Map<string, SandboxMachine>();
 	if (options.live !== false && cloudEnvironmentsEnabled()) {
@@ -332,7 +339,10 @@ export async function statusFor(
 	options: { live?: boolean } = {}
 ): Promise<EnvironmentView> {
 	const env = await ownEnvironment(userId, id);
-	const device = await collections.codeDevices.findOne({ userId, cloudEnvironmentId: env._id });
+	const device = await collections.codeDevices.findOne({
+		userId: await ownerFilterValue(userId),
+		cloudEnvironmentId: env._id,
+	});
 	let machine: SandboxMachine | null = null;
 	if (options.live !== false && cloudEnvironmentsEnabled()) {
 		machine = await manager()
@@ -384,7 +394,12 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 			"limit",
 			`You have ${limit} of ${limit} cloud environments: delete one to make another.`
 		);
-	if ((await collections.cloudEnvironments.countDocuments({ userId })) >= limit) throw limitError();
+	if (
+		(await collections.cloudEnvironments.countDocuments({
+			userId: await ownerFilterValue(userId),
+		})) >= limit
+	)
+		throw limitError();
 	// Without a background grant the container could enrol but never reach the gateway: say so now.
 	if (!(await hasGrant(userId))) {
 		throw new CloudError(
@@ -409,7 +424,7 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 	// place cannot both take it, and the loser counts again.
 	for (let attempt = 0; attempt < 4 && !env; attempt++) {
 		const rows = await collections.cloudEnvironments
-			.find({ userId }, { projection: { slot: 1 } })
+			.find({ userId: await ownerFilterValue(userId) }, { projection: { slot: 1 } })
 			.toArray();
 		if (rows.length >= limit) throw limitError();
 		const taken = new Set(rows.map((r) => r.slot));
@@ -418,7 +433,7 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 		const now = new Date();
 		const candidate: CloudEnvironment = {
 			_id: new ObjectId(),
-			userId,
+			userId: await writeOwnerKey(userId),
 			slot,
 			machineId: `cloud-${randomBytes(12).toString("hex")}`,
 			name: name ?? defaultName(slot),
@@ -454,7 +469,10 @@ export async function createFor(userId: ObjectId, rawName?: string): Promise<Env
 
 /** The user's own environment with this id. Every call below goes through here: no id is ever trusted on its own. */
 async function ownEnvironment(userId: ObjectId, id: string): Promise<CloudEnvironment> {
-	const env = await collections.cloudEnvironments.findOne({ _id: parseId(id), userId });
+	const env = await collections.cloudEnvironments.findOne({
+		_id: parseId(id),
+		userId: await ownerFilterValue(userId),
+	});
 	if (!env) throw new CloudError(404, "none", "No such cloud environment.");
 	return env;
 }
@@ -519,7 +537,7 @@ export async function renameFor(
 		{ $set: { name, updatedAt: new Date() } }
 	);
 	await collections.codeDevices.updateOne(
-		{ userId, cloudEnvironmentId: env._id },
+		{ userId: await ownerFilterValue(userId), cloudEnvironmentId: env._id },
 		{ $set: { name, updatedAt: new Date() } }
 	);
 	await collections.cloudEnvTokens.updateMany(
@@ -544,7 +562,7 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 	);
 	await collections.cloudEnvTokens.deleteMany({ environmentId: env._id });
 	const device = await collections.codeDevices.findOne({
-		userId: env.userId,
+		userId: await ownerFilterValue(env.userId),
 		cloudEnvironmentId: env._id,
 	});
 	if (!device) return;
@@ -555,14 +573,18 @@ async function unpair(env: CloudEnvironment): Promise<void> {
 			$unset: { browserDefault: "", browserDefaultAt: "" },
 		}
 	);
+	const accountId = await userIdOfOwner(env.userId);
 	const id = device._id.toHexString();
 	dropMachineConnection(id, 4403, "the cloud environment was deleted");
+	if (accountId) void onDeviceRemoved(accountId, id);
 	void deleteCodeDeviceAttachments(id).catch((err) =>
 		logger.error({ err, deviceId: id }, "cloud environment: attachments not removed")
 	);
-	void disableSchedulesForDevice(env.userId, id).catch((err) =>
-		logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
-	);
+	if (accountId) {
+		void disableSchedulesForDevice(accountId, id).catch((err) =>
+			logger.error({ err, deviceId: id }, "cloud environment: schedules not switched off")
+		);
+	}
 }
 
 export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
@@ -597,7 +619,9 @@ export async function deleteFor(userId: ObjectId, id: string): Promise<void> {
 
 /** For account erasure and merge: the same as a delete for every environment of the user, best effort, returning how many rows went. */
 export async function deleteCloudEnvironmentFor(userId: ObjectId): Promise<number> {
-	const envs = await collections.cloudEnvironments.find({ userId }).toArray();
+	const envs = await collections.cloudEnvironments
+		.find({ userId: await ownerFilterValue(userId) })
+		.toArray();
 	let removed = 0;
 	for (const env of envs) {
 		await unpair(env);
@@ -655,7 +679,9 @@ export async function redeemEnrolment(code: string): Promise<EnrolGrant> {
 		logger.warn("cloud environment: an enrolment code was refused");
 		throw refused;
 	}
-	const user = await collections.users.findOne({ _id: env.userId }, { projection: { _id: 1 } });
+	const accountId = await userIdOfOwner(env.userId);
+	const user =
+		accountId && (await collections.users.findOne({ _id: accountId }, { projection: { _id: 1 } }));
 	if (!user) throw refused;
 	const { credential, hash } = newCredential(env._id);
 	await collections.cloudEnvironments.updateOne(
@@ -729,9 +755,12 @@ export async function tokenForCredential(credential: string): Promise<CloudToken
 		error: "temporarily_unavailable",
 		description,
 	});
+	// The grant and the manager are the account's, whichever key the row carries (ADR 0161).
+	const accountId = await userIdOfOwner(env.userId);
+	if (!accountId) return unavailable("The environment's owner must sign in to Cerea again.");
 	let access: { value: string; expiresAt: Date };
 	try {
-		access = await accessTokenFor(env.userId, { lockWaitMs: 5_000 });
+		access = await accessTokenFor(accountId, { lockWaitMs: 5_000 });
 	} catch (err) {
 		if (err instanceof GrantMissingError || err instanceof GrantRefusedError) {
 			return unavailable("The environment's owner must sign in to Cerea again.");
@@ -740,8 +769,10 @@ export async function tokenForCredential(credential: string): Promise<CloudToken
 		logger.warn({ err: String(err) }, "cloud environment: no access token for an environment");
 		return unavailable("The identity provider did not answer.");
 	}
-	const grant = await collections.scheduleGrants.findOne(
-		{ userId: env.userId },
+	const grant = await findOwnedRow(
+		collections.scheduleGrants,
+		env.userId,
+		{},
 		{ projection: { sub: 1 } }
 	);
 	const sub = grant?.sub ?? "";
@@ -757,7 +788,7 @@ export async function tokenForCredential(credential: string): Promise<CloudToken
 		{ tokenHash: sha256(access.value), environmentId: env._id },
 		{
 			$set: {
-				userId: env.userId,
+				userId: await writeOwnerKey(env.userId),
 				machineId: env.machineId,
 				machineName: env.name,
 				sub,
@@ -809,11 +840,13 @@ export async function cloudLinkPrincipal(
 	if (!row || row.exp * 1000 < Date.now() - 60_000) return null;
 	const env = await collections.cloudEnvironments.findOne({
 		_id: row.environmentId,
-		userId: row.userId,
+		userId: await ownerFilterValue(row.userId),
 	});
 	if (!env?.credential || env.credential.revokedAt || env.machineId !== row.machineId) return null;
+	const accountId = await userIdOfOwner(row.userId);
+	if (!accountId) return null;
 	return {
-		userId: row.userId,
+		userId: accountId,
 		environmentId: row.environmentId,
 		machineId: row.machineId,
 		machineName: row.machineName,

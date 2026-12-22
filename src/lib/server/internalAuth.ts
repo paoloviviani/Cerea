@@ -11,8 +11,8 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { error } from "@sveltejs/kit";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const PROXY_HEADERS = ["x-forwarded-for", "x-forwarded-host", "forwarded"];
 
@@ -32,7 +32,7 @@ export function assertInternalRequest(request: Request): void {
 		error(401, "Not reachable from the edge.");
 	}
 
-	const configured = config.CHAT_ERASURE_TOKEN;
+	const configured = appConfig.CHAT_ERASURE_TOKEN;
 	const authorization = request.headers.get("authorization") ?? "";
 	const provided = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : "";
 	if (!configured || !provided || !constantTimeEqual(provided, configured)) {

@@ -22,8 +22,8 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const configuredBackend = vi.fn(() => "direct" as string);
-vi.mock("#lib/server/fetching/index.ts", () => ({ configuredBackend }));
+const rendererConfigured = vi.fn(() => false);
+vi.mock("#lib/server/fetching/index.ts", () => ({ rendererConfigured }));
 
 const { getEnabledBuiltinTools, shouldSkipMcpFlow } = await import("./index");
 const { askUserQuestionBuiltin } = await import("./askUserQuestion");
@@ -35,8 +35,8 @@ const toolNames = (conv: Parameters<typeof getEnabledBuiltinTools>[0]["conv"]) =
 beforeEach(() => {
 	mocks.openAskPrompt.mockReset();
 	mocks.openAskPrompt.mockResolvedValue({ opened: true });
-	configuredBackend.mockReset();
-	configuredBackend.mockReturnValue("direct");
+	rendererConfigured.mockReset();
+	rendererConfigured.mockReturnValue(false);
 });
 
 describe("getEnabledBuiltinTools", () => {
@@ -155,9 +155,9 @@ describe("web search enablement: the caller's default decides, never the chat", 
 	});
 });
 
-describe("web_fetch_structured enablement (ADR 0079): needs the playwright backend AND a reachable renderer", () => {
+describe("web_fetch_structured enablement (ADR 0079): needs a configured renderer AND a reachable one", () => {
 	// The happy-path baseline: web access consented to, a URL to act on, the
-	// backend selected, and the renderer answering. Individual tests knock
+	// renderer configured, and the renderer answering. Individual tests knock
 	// out exactly one of these to prove it is actually required.
 	const webAccessParams = {
 		conv: { _id: new ObjectId() },
@@ -167,30 +167,19 @@ describe("web_fetch_structured enablement (ADR 0079): needs the playwright backe
 	};
 
 	// Negative case first: `page.ariaSnapshot()` only exists because a real
-	// browser rendered the page, so a deployment configured for `direct` (no
-	// browser at all) or `pystino` (a deliberate stub) must not advertise a
-	// tool that will always fail the moment it is called.
-	it("withholds the tool on the direct backend", () => {
-		configuredBackend.mockReturnValue("direct");
+	// browser rendered the page, so a deployment with no renderer
+	// configured must not advertise a tool that will always fail the moment it is called.
+	it("withholds the tool when no renderer is configured", () => {
+		rendererConfigured.mockReturnValue(false);
 		const tools = getEnabledBuiltinTools(webAccessParams).map((tool) => tool.name);
 		expect(tools).not.toContain(WEB_FETCH_STRUCTURED_TOOL_NAME);
 	});
 
-	it("withholds the tool on the pystino backend", () => {
-		configuredBackend.mockReturnValue("pystino");
-		const tools = getEnabledBuiltinTools(webAccessParams).map((tool) => tool.name);
-		expect(tools).not.toContain(WEB_FETCH_STRUCTURED_TOOL_NAME);
-	});
-
-	// The second negative case, and the point of this change: selecting
-	// `playwright` is a configuration a deployment can hold before the
-	// overlay is even deployed (the admin panel deliberately still allows
-	// that — see its own route/component), so the backend being *configured*
-	// is not evidence it currently *works*. An unreachable renderer must
-	// withhold the tool exactly as a wrong backend would, or the model pays
-	// for a call that cannot succeed.
-	it("withholds the tool when playwright is configured but the renderer is not reachable", () => {
-		configuredBackend.mockReturnValue("playwright");
+	// The second negative case: a renderer being *configured* is not evidence it
+	// currently *works*. An unreachable renderer must withhold the tool exactly
+	// as a missing one would, or the model pays for a call that cannot succeed.
+	it("withholds the tool when a renderer is configured but does not answer", () => {
+		rendererConfigured.mockReturnValue(true);
 		const tools = getEnabledBuiltinTools({
 			...webAccessParams,
 			playwrightReachable: false,
@@ -199,7 +188,7 @@ describe("web_fetch_structured enablement (ADR 0079): needs the playwright backe
 	});
 
 	it("also withholds the tool when the caller never resolved a reachability probe", () => {
-		configuredBackend.mockReturnValue("playwright");
+		rendererConfigured.mockReturnValue(true);
 		const tools = getEnabledBuiltinTools({
 			conv: webAccessParams.conv,
 			allowedFetchUrls: webAccessParams.allowedFetchUrls,
@@ -207,14 +196,14 @@ describe("web_fetch_structured enablement (ADR 0079): needs the playwright backe
 		expect(tools).not.toContain(WEB_FETCH_STRUCTURED_TOOL_NAME);
 	});
 
-	it("offers the tool once the backend is playwright and the renderer answers", () => {
-		configuredBackend.mockReturnValue("playwright");
+	it("offers the tool once a renderer is configured and answers", () => {
+		rendererConfigured.mockReturnValue(true);
 		const tools = getEnabledBuiltinTools(webAccessParams).map((tool) => tool.name);
 		expect(tools).toContain(WEB_FETCH_STRUCTURED_TOOL_NAME);
 	});
 
-	it("still withholds the tool on a reachable playwright without the same web-access consent web_fetch needs", () => {
-		configuredBackend.mockReturnValue("playwright");
+	it("still withholds the tool on a reachable renderer without the same web-access consent web_fetch needs", () => {
+		rendererConfigured.mockReturnValue(true);
 		const tools = getEnabledBuiltinTools({
 			conv: { _id: new ObjectId() },
 			allowedFetchUrls: new Set(["https://example.org/"]),
@@ -223,15 +212,15 @@ describe("web_fetch_structured enablement (ADR 0079): needs the playwright backe
 		expect(tools).not.toContain(WEB_FETCH_STRUCTURED_TOOL_NAME);
 	});
 
-	// `FETCH_BACKEND` is runtime-editable through the admin panel, and the
-	// tool list is rebuilt once per turn — so the check must read the current
-	// value each call rather than a value cached at module load.
-	it("re-reads the backend on every call rather than caching it", () => {
-		configuredBackend.mockReturnValue("direct");
+	// The stored configuration can change at runtime, and the tool list is
+	// rebuilt once per turn — so the check must read the current value each
+	// call rather than a value cached at module load.
+	it("re-reads whether a renderer is configured on every call rather than caching it", () => {
+		rendererConfigured.mockReturnValue(false);
 		expect(getEnabledBuiltinTools(webAccessParams).map((tool) => tool.name)).not.toContain(
 			WEB_FETCH_STRUCTURED_TOOL_NAME
 		);
-		configuredBackend.mockReturnValue("playwright");
+		rendererConfigured.mockReturnValue(true);
 		expect(getEnabledBuiltinTools(webAccessParams).map((tool) => tool.name)).toContain(
 			WEB_FETCH_STRUCTURED_TOOL_NAME
 		);

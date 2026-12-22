@@ -8,19 +8,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 // TestPKCEChallengeVector pins the S256 transform to the RFC 7636
 // Appendix B vector, so a verifier the CLI mints is one the IdP accepts.
 func TestPKCEChallengeVector(t *testing.T) {
+	// RFC 7636 appendix B's pair, through x/oauth2's S256 option.
 	verifier := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-	if got := pkceChallenge(verifier); got != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {
+	if got := oauth2.S256ChallengeFromVerifier(verifier); got != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {
 		t.Fatalf("wrong S256 challenge: %s", got)
 	}
-	verifier, err := pkceVerifier()
-	if err != nil {
-		t.Fatal(err)
-	}
+	verifier = oauth2.GenerateVerifier()
 	if len(verifier) < 43 || len(verifier) > 128 {
 		t.Fatalf("verifier length %d outside RFC 7636 range", len(verifier))
 	}

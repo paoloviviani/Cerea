@@ -36,6 +36,18 @@ declare global {
 				 * approval is parked as a card, as in any turn, instead of refused, and it resumes on the click.
 				 */
 				parkApprovals?: true;
+				/**
+				 * What kind of headless turn this is, set by the caller of `driveTurn` and stamped on the user
+				 * message as its `origin` (ADR 0156). `schedule` only when a person wrote the schedule's
+				 * prompt; absent when nothing vouches for the text, which leaves the message unlabelled.
+				 */
+				turnKind?: "schedule" | "wake";
+				/**
+				 * Set by the schedule executor when a schedule's prompt was written by the chat assistant or by
+				 * a coding agent, not a person (ADR 0156 part 2): the reviewer then reads the turn's prompt
+				 * as a model's, labelled with this writer, and not as the user's words.
+				 */
+				promptWriter?: "chat" | "agent";
 			};
 			/** The MCP servers this turn runs with (`mcpLocalsFor`). */
 			mcp?: McpLocals;

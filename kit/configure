@@ -142,7 +142,6 @@ PRESETS = {
                 # The local reader: Word, Excel and PowerPoint files are only
                 # ever read by it, so a chat without it cannot read them.
                 "GATEWAY_EXTRACTOR__ENDPOINT": "http://extractor:8080",
-                "FETCH_BACKEND": "direct",
                 **_CHAT_ON,
                 # No ledger: nothing for the Usage tab to read.
                 "CHAT_USAGE_ENABLED": "false",
@@ -159,7 +158,6 @@ PRESETS = {
                 "GATEWAY_EXTRACTOR__ENDPOINT": "http://extractor:8080",
                 "REDACTION_NLP_ENGINE": "disabled",
                 "REDACTION_LANGUAGE": "en",
-                "FETCH_BACKEND": "direct",
                 **_CHAT_ON,
                 "CHAT_USAGE_ENABLED": "true",
             },
@@ -177,7 +175,6 @@ PRESETS = {
                 # model is non-commercial, so it is never published.
                 "REDACTION_NLP_ENGINE": "spacy",
                 "REDACTION_LANGUAGE": "en",
-                "FETCH_BACKEND": "playwright",
                 **_CHAT_ON,
                 "CHAT_USAGE_ENABLED": "true",
             },
@@ -188,7 +185,6 @@ PRESETS = {
             ("chat",),
             {
                 **_NO_GATEWAY_FEATURES,
-                "FETCH_BACKEND": "direct",
                 **_CHAT_ON,
                 # Administration lives on the central gateway.
                 "CHAT_CONSOLE_ENABLED": "",
@@ -202,7 +198,6 @@ PRESETS = {
             ("chat",),
             {
                 **_NO_GATEWAY_FEATURES,
-                "FETCH_BACKEND": "direct",
                 **_CHAT_ON,
                 "CHAT_CONSOLE_ENABLED": "",
                 "CHAT_USAGE_ENABLED": "false",
@@ -336,6 +331,8 @@ RETIRED = {
     "`docker compose exec gateway pystino admin grant <email>`",
     "OIDC_LINK_LOCAL_BY_EMAIL": "renamed OIDC_LINK_BY_EMAIL, which links across issuers "
     "by verified email rather than adopting a local password account",
+    "FETCH_BACKEND": "the browser is the fallback whenever "
+    "PLAYWRIGHT_WS_ENDPOINT is set (ADR 0167)",
     "CODE_MACHINE_ISSUER": "derived from OIDC_ISSUER now",
     "CODE_MACHINE_AUDIENCE": "derived from OIDC_AUDIENCE now",
     "CODE_MACHINE_CLIENT_ID": "renamed OIDC_MACHINE_CLIENT_ID",
@@ -1904,13 +1901,6 @@ def build(answers: Answers, existing: dict, template: str, discovery: dict | Non
         for key, value in preset.values.items():
             values.setdefault(key, value)
 
-    # --fetch / --no-fetch: the backend follows, after the preset's own switches.
-    if answers.fetch is True:
-        values["FETCH_BACKEND"] = "playwright"
-    elif answers.fetch is False and not values.get("PLAYWRIGHT_WS_ENDPOINT"):
-        # Back to direct fetching, unless a renderer elsewhere is still wired.
-        values["FETCH_BACKEND"] = "direct"
-
     # --- origin and TLS -----------------------------------------------------------
     values["PUBLIC_ORIGIN"] = origin
     # The addresses a hosted container is told. Beside the chat they are service names on the compose
@@ -3071,11 +3061,6 @@ def check_values(values: dict, report: Report) -> None:
         report.warnings.append(
             f"CHAT_S3_ENDPOINT points at {RUSTFS_ENDPOINT} but the rustfs profile is off: every file "
             "will fail to load. Add rustfs to COMPOSE_PROFILES, or point the chat at another store"
-        )
-    if values.get("FETCH_BACKEND") == "playwright" and not endpoint:
-        report.warnings.append(
-            "FETCH_BACKEND=playwright with no renderer (PLAYWRIGHT_WS_ENDPOINT empty): web fetch "
-            "will fail. Turn on the fetch profile, or set FETCH_BACKEND='direct'"
         )
     if values.get("REDACTION_NLP_ENGINE") == "spacy" and "redaction" in profiles:
         if not values.get("REDACTION_IMAGE", "").endswith("-ner"):

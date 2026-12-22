@@ -61,7 +61,7 @@
 		setPermissionMode,
 		type CodeProviderModel,
 	} from "#lib/codeApi.ts";
-	import { stepToWire, type PermissionStep } from "#lib/types/machineProtocol.ts";
+	import { stepToWire, type PermissionStep } from "#lib/types/machineProtocolConstants.ts";
 	import type { CodeAgentSession, CodeWorkspace } from "#lib/types/CodeAgent.ts";
 	import * as s from "#lib/components/overlay/styles.ts";
 

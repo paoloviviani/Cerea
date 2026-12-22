@@ -10,7 +10,7 @@
  *
  * Pure functions only; the SQL lives in `service.ts` / `db.ts`.
  */
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Cormack et al.'s constant; flattens the head of each list so rank 1 does not dominate. */
 export const RRF_K = 60;
@@ -20,7 +20,7 @@ export const RRF_K = 60;
  * Off skips the keyword index entirely and searches by vector alone, as before.
  */
 export function hybridEnabled(): boolean {
-	return config.CHAT_KNOWLEDGE_HYBRID !== "false";
+	return appConfig.CHAT_KNOWLEDGE_HYBRID;
 }
 
 /** How many candidates each list contributes for a final `limit`: 4x, within 30..200. */

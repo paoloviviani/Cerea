@@ -15,7 +15,7 @@
  * Mirrors the gateway's `OIDCClient` back-channel, so both halves of the stack
  * follow one rule (deployment re-architecture report, §2).
  */
-import type { CustomHttpOptionsProvider, IssuerMetadata } from "openid-client";
+import type { CustomFetch, ServerMetadata } from "openid-client";
 
 export function forwardedHeaders(providerUrl: string): Record<string, string> {
 	const url = new URL(providerUrl);
@@ -45,7 +45,7 @@ export async function discoverViaInternal(
 	providerUrl: string,
 	internalUrl: string,
 	fetchImpl: typeof fetch = fetch
-): Promise<IssuerMetadata> {
+): Promise<ServerMetadata> {
 	const base = internalUrl.replace(/\/+$/, "");
 	const response = await fetchImpl(`${base}/.well-known/openid-configuration`, {
 		headers: forwardedHeaders(providerUrl),
@@ -54,7 +54,7 @@ export async function discoverViaInternal(
 	if (!response.ok) {
 		throw new Error(`OIDC discovery via ${base} failed: HTTP ${response.status}`);
 	}
-	const document = (await response.json()) as IssuerMetadata;
+	const document = (await response.json()) as ServerMetadata;
 	if (String(document.issuer).replace(/\/+$/, "") !== providerUrl.replace(/\/+$/, "")) {
 		throw new Error(
 			`OIDC discovery via ${base} reports issuer ${document.issuer}, not ${providerUrl}: ` +
@@ -79,14 +79,29 @@ export async function discoverViaInternal(
 	};
 }
 
+/** How long one request to the identity provider may take (openid-client 5 gave up after 3.5 s; a slow IdP was seen taking 6-9 s for discovery). */
+export const OIDC_REQUEST_TIMEOUT_MS = 15_000;
+
 /**
- * An openid-client `custom.http_options` hook adding the forwarded headers.
+ * The fetch openid-client makes every request through (`config[customFetch]`): discovery, token,
+ * JWKS, userinfo and revocation alike.
  *
- * Returns only the headers: openid-client deep-merges the hook's result over
- * the request's own options (`defaultsDeep` in lib/helpers/request.js, 5.7),
- * so the Authorization header and everything else survive.
+ * - Every request is capped at {@link OIDC_REQUEST_TIMEOUT_MS}, together with whatever signal the
+ *   library already set.
+ * - With `providerUrl` given (the back-channel is in use), the forwarded headers are added to each
+ *   request, over the library's own headers, so the Authorization header and the rest survive.
  */
-export function withForwardedHeaders(providerUrl: string): CustomHttpOptionsProvider {
-	const extra = forwardedHeaders(providerUrl);
-	return () => ({ headers: { ...extra } });
+export function oidcFetch(
+	providerUrl?: string,
+	fetchImpl: typeof fetch = (...args) => fetch(...args)
+): CustomFetch {
+	const extra = providerUrl ? forwardedHeaders(providerUrl) : {};
+	return (url, options) => {
+		const timeout = AbortSignal.timeout(OIDC_REQUEST_TIMEOUT_MS);
+		return fetchImpl(url, {
+			...options,
+			headers: { ...options.headers, ...extra },
+			signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+		} as RequestInit);
+	};
 }

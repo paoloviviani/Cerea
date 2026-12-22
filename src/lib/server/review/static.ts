@@ -9,6 +9,11 @@
  * Cerea does not know the machine's home directory, so names are matched wherever they sit.
  */
 
+/** The targets of an ask given as fields: the command and the path, the defined ones (as production's `targetsOf(request).all`). */
+export function targetsOfFields(fields: { command?: string; path?: string }): string[] {
+	return [fields.command, fields.path].filter((v): v is string => typeof v === "string");
+}
+
 export interface StaticTarget {
 	tool: string;
 	/** The ask's patterns and its path/command metadata. */

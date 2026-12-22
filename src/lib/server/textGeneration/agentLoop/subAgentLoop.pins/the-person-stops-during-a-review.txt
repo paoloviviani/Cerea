@@ -1,0 +1,30 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 review-start {"tool":"srv:write","at":0}
+#8 review-start {"tool":"srv:send","at":0}
+#9 review-end {"tool":"srv:write","at":100}
+#10 review-end {"tool":"srv:send","at":100}
+#11 observer-calling [{"id":"c1_0","name":"srv_get","arguments":"{\"v\":\"a\"}"},{"id":"c1_1","name":"web_search","arguments":"{\"q\":\"b\"}"}]
+#12 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_get {\"v\":\"a\"}\n▸ web_search {\"q\":\"b\"}"}
+#13 observer-step {"id":"c1_0","name":"srv_get","arguments":"{\"v\":\"a\"}","outcome":"error","error":"Aborted by user"}
+#14 observer-step {"id":"c1_1","name":"web_search","arguments":"{\"q\":\"b\"}","outcome":"error","error":"Aborted by user"}
+#15 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_get","arguments":"{\"v\":\"a\"}","repeatCount":1,"status":"error","error":"Aborted by user"},{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"web_search","arguments":"{\"q\":\"b\"}","repeatCount":1,"status":"error","error":"Aborted by user"}]
+#16 observer-calling [{"id":"c1_2","name":"srv_write","arguments":"{\"v\":\"c\"}"}]
+#17 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_write {\"v\":\"c\"}"}
+#18 observer-step {"id":"c1_2","name":"srv_write","arguments":"{\"v\":\"c\"}","outcome":"error","error":"Aborted by user"}
+#19 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_write","arguments":"{\"v\":\"c\"}","repeatCount":1,"status":"error","error":"Aborted by user"}]
+#20 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_get","arguments":"{\"v\":\"a\"}"}},{"id":"c1_1","type":"function","function":{"name":"web_search","arguments":"{\"q\":\"b\"}"}},{"id":"c1_2","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"c\"}"}},{"id":"c1_3","type":"function","function":{"name":"srv_send","arguments":"{\"v\":\"d\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: Aborted by user"}
+  {"role":"tool","tool_call_id":"c1_1","content":"Error: Aborted by user"}
+  {"role":"tool","tool_call_id":"c1_2","content":"Error: Aborted by user"}
+#21 lease "own scope released"
+#22 result {"error":"Aborted by user"}

@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * A remote MCP server somebody has added, and how it authenticates
@@ -72,7 +72,7 @@ export interface ConnectorModeRow extends Timestamps {
  */
 export interface ConnectorSwitchesRow extends Timestamps {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	off: string[];
 	on: string[];
 }
@@ -86,7 +86,7 @@ export interface McpConnector extends Timestamps {
 	 * kept because "who put this here" is asked about a server everyone's
 	 * requests are going to.
 	 */
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	/**
 	 * Whose connector this is.
@@ -226,7 +226,7 @@ export interface McpConnector extends Timestamps {
 export interface McpToken extends Timestamps {
 	_id: ObjectId;
 	connectorId: McpConnector["_id"];
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	/** Sealed. */
 	accessTokenSealed: string;
@@ -345,8 +345,9 @@ export interface McpLocalView {
  * One in-flight authorization, from the redirect out to the callback back.
  *
  * Holds the PKCE verifier — which never leaves the server, or PKCE buys
- * nothing — and the session that started the flow, so the callback can refuse
- * a code arriving in a different browser. A TTL index expires these, because
+ * nothing — and the user that started the flow, so the callback can refuse a code
+ * arriving for a different user. The session is stored but not compared (the
+ * desktop app finishes a sign-in in the system browser, another session of the same user). A TTL index expires these, because
  * an abandoned consent screen should not leave a usable state lying about.
  */
 export interface McpOauthPending {
@@ -354,7 +355,7 @@ export interface McpOauthPending {
 	/** The `state` parameter: single-use, deleted when consumed. */
 	state: string;
 	connectorId: McpConnector["_id"];
-	userId: User["_id"];
+	userId: OwnerKey;
 	sessionId: string;
 	verifier: string;
 	/** Where to land afterwards, within this app. */
@@ -367,15 +368,14 @@ export interface McpOauthPending {
  * One in-flight sign-in of a local connector (ADR 0102, PROTOCOL.md §10.5): from the redirect
  * out to the callback back.
  *
- * Keyed by the `state` the machine put in the authorization URL, and bound to the person and
- * the session that started it, the device and the server it is for. Holds no token and no PKCE
+ * Keyed by the `state` the machine put in the authorization URL, and bound to the person that started it (any of their sessions), the device and the server it is for. Holds no token and no PKCE
  * verifier: both stay on the machine. Single use (deleted when consumed) and short-lived (a TTL
  * index drops an abandoned one).
  */
 export interface LocalConnectorOauth {
 	_id: ObjectId;
 	state: string;
-	userId: User["_id"];
+	userId: OwnerKey;
 	sessionId: string;
 	deviceId: string;
 	server: string;

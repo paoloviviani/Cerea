@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const DEFAULT_TURN_MAX_MINUTES = 30;
 const MIN_TURN_MAX_MINUTES = 1;
@@ -15,7 +15,7 @@ export class TurnTimeoutError extends Error {
 
 /** `CHAT_TURN_MAX_MINUTES`: at least 1, default 30; invalid or empty means the default. */
 export function turnMaxMinutes(): number {
-	const parsed = parseInt(config.CHAT_TURN_MAX_MINUTES ?? "", 10);
+	const parsed = parseInt(appConfig.CHAT_TURN_MAX_MINUTES ?? "", 10);
 	if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_TURN_MAX_MINUTES;
 	return Math.max(parsed, MIN_TURN_MAX_MINUTES);
 }

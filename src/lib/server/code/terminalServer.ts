@@ -21,13 +21,14 @@
  * - liveness (a 20s ping) and re-authorization (a 60s session/device
  *   check, closing 4403 on logout, revoke or unpair).
  */
+import { hasOwnerKey, ownerKeysFor, ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
 import { ObjectId } from "mongodb";
 import { base } from "#lib/utils/base.ts";
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
@@ -54,6 +55,7 @@ import {
 	BIN_TERM_ACK,
 	MAX_INPUT_FRAME_PAYLOAD,
 } from "#lib/types/machineProtocol.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const PING_INTERVAL_MS = 20_000;
 const PONG_DEAD_AFTER_MS = 60_000;
@@ -88,9 +90,9 @@ function writeHttpRejection(socket: Duplex, status: number, message: string): vo
  * than silently skipping the CSWSH check, since there is no safe default
  * origin to compare against. */
 function expectedOrigin(): string | null {
-	if (!config.PUBLIC_ORIGIN) return null;
+	if (!appConfig.PUBLIC_ORIGIN) return null;
 	try {
-		return new URL(config.PUBLIC_ORIGIN).origin;
+		return new URL(appConfig.PUBLIC_ORIGIN).origin;
 	} catch {
 		return null;
 	}
@@ -143,11 +145,19 @@ async function checkAuthorized(
 	} catch {
 		return { ok: false, message: "malformed id" };
 	}
-	if (!session.userId.equals(userId)) return { ok: false, message: "session/user mismatch" };
-	const device = await collections.codeDevices.findOne({ _id: deviceId, userId });
+	if (!hasOwnerKey(await ownerKeysFor(userId), session.userId))
+		return { ok: false, message: "session/user mismatch" };
+	const device = await collections.codeDevices.findOne({
+		_id: deviceId,
+		userId: await ownerFilterValue(userId),
+	});
 	if (!device || device.status !== "paired") return { ok: false, message: "device not paired" };
+	if (isConnectorsDevice(device)) return { ok: false, message: "device offers connectors only" };
 	return { ok: true, userId, deviceId };
 }
+
+/** Test-only: the authorization a terminal upgrade is held to, without a socket. */
+export const _checkAuthorizedForTests = checkAuthorized;
 
 // Well above MAX_INPUT_FRAME_PAYLOAD (16 KiB) plus the binary header (≤42
 // bytes), with slack for a resize JSON message — and well below `ws`'s own

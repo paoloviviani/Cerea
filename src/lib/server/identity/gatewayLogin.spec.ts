@@ -1,9 +1,11 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "mongodb";
 
 import { collections, ready } from "#lib/server/database.ts";
 import { mockGateway } from "./mockGateway";
 import { foldPendingStrays, GatewayLoginError, resolveGatewayLogin } from "./gatewayLogin";
+import { logger } from "#lib/server/logger.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const BASE_URL = "http://gateway.invalid/v1";
 
@@ -51,6 +53,27 @@ describe("resolveGatewayLogin (ADR 0093 §4.3)", () => {
 		expect(resolved.pendingStrays).toHaveLength(0);
 	});
 
+	it("logs and fails the login when the account it adopts keeps changing", async () => {
+		const gateway = mockGateway();
+		await insertUser({ issuer: "https://old.example.org", hfUserId: "busy-sub" });
+		gateway.tokens.set("tok-busy", {
+			id: "gw-busy",
+			identities: [{ issuer: "https://old.example.org", subject: "busy-sub" }],
+		});
+		const write = vi
+			.spyOn(collections.users, "updateOne")
+			.mockResolvedValue({ matchedCount: 0 } as never);
+		const warn = vi.spyOn(logger, "warn");
+
+		await expect(
+			resolveGatewayLogin("tok-busy", { baseUrl: BASE_URL, fetchImpl: gateway.fetch })
+		).rejects.toThrow(GatewayLoginError);
+
+		expect(warn).toHaveBeenCalledWith({ attempts: 3 }, "gateway_login_account_kept_changing");
+		write.mockRestore();
+		warn.mockRestore();
+	});
+
 	it("adopts the one stray that matches by (issuer, hfUserId), lazily backfilling gatewayUserId", async () => {
 		const gateway = mockGateway();
 		const stray = await insertUser({ issuer: "https://old.example.org", hfUserId: "old-sub" });
@@ -69,57 +92,61 @@ describe("resolveGatewayLogin (ADR 0093 §4.3)", () => {
 		expect(reloaded?.gatewayUserId).toBe("gw-2");
 	});
 
-	it("merges every remaining stray into the target before returning it", async () => {
-		const gateway = mockGateway();
-		const target = await insertUser({ gatewayUserId: "gw-3" });
-		const strayByMerge = await insertUser({ gatewayUserId: "gw-3-old" });
-		const strayByIdentity = await insertUser({
-			issuer: "https://old.example.org",
-			hfUserId: "another-old-sub",
-		});
-		const conv1 = new ObjectId();
-		const conv2 = new ObjectId();
-		await collections.conversations.insertMany([
-			{
-				_id: conv1,
-				userId: strayByMerge._id,
-				title: "t",
-				messages: [],
-				model: "m",
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			},
-			{
-				_id: conv2,
-				userId: strayByIdentity._id,
-				title: "t",
-				messages: [],
-				model: "m",
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			},
-		] as never);
-		gateway.tokens.set("tok-3", {
-			id: "gw-3",
-			identities: [{ issuer: "https://old.example.org", subject: "another-old-sub" }],
-			mergedFrom: ["gw-3-old"],
-		});
+	// Merges are paused while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"merges every remaining stray into the target before returning it",
+		async () => {
+			const gateway = mockGateway();
+			const target = await insertUser({ gatewayUserId: "gw-3" });
+			const strayByMerge = await insertUser({ gatewayUserId: "gw-3-old" });
+			const strayByIdentity = await insertUser({
+				issuer: "https://old.example.org",
+				hfUserId: "another-old-sub",
+			});
+			const conv1 = new ObjectId();
+			const conv2 = new ObjectId();
+			await collections.conversations.insertMany([
+				{
+					_id: conv1,
+					userId: strayByMerge._id,
+					title: "t",
+					messages: [],
+					model: "m",
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				},
+				{
+					_id: conv2,
+					userId: strayByIdentity._id,
+					title: "t",
+					messages: [],
+					model: "m",
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				},
+			] as never);
+			gateway.tokens.set("tok-3", {
+				id: "gw-3",
+				identities: [{ issuer: "https://old.example.org", subject: "another-old-sub" }],
+				mergedFrom: ["gw-3-old"],
+			});
 
-		const resolved = await resolveGatewayLogin("tok-3", {
-			baseUrl: BASE_URL,
-			fetchImpl: gateway.fetch,
-		});
+			const resolved = await resolveGatewayLogin("tok-3", {
+				baseUrl: BASE_URL,
+				fetchImpl: gateway.fetch,
+			});
 
-		expect(resolved.user?._id.equals(target._id)).toBe(true);
-		expect(await collections.users.findOne({ _id: strayByMerge._id })).toBeNull();
-		expect(await collections.users.findOne({ _id: strayByIdentity._id })).toBeNull();
-		const movedConv1 = await collections.conversations.findOne({ _id: conv1 });
-		const movedConv2 = await collections.conversations.findOne({ _id: conv2 });
-		expect(movedConv1?.userId?.equals(target._id)).toBe(true);
-		expect(movedConv2?.userId?.equals(target._id)).toBe(true);
+			expect(resolved.user?._id.equals(target._id)).toBe(true);
+			expect(await collections.users.findOne({ _id: strayByMerge._id })).toBeNull();
+			expect(await collections.users.findOne({ _id: strayByIdentity._id })).toBeNull();
+			const movedConv1 = await collections.conversations.findOne({ _id: conv1 });
+			const movedConv2 = await collections.conversations.findOne({ _id: conv2 });
+			expect(movedConv1?.userId).toStrictEqual(await writeOwnerKey(target._id));
+			expect(movedConv2?.userId).toStrictEqual(await writeOwnerKey(target._id));
 
-		await collections.conversations.deleteMany({ _id: { $in: [conv1, conv2] } });
-	});
+			await collections.conversations.deleteMany({ _id: { $in: [conv1, conv2] } });
+		}
+	);
 
 	it("returns no user and no pending strays for a genuinely new gateway id", async () => {
 		const gateway = mockGateway();
@@ -135,34 +162,38 @@ describe("resolveGatewayLogin (ADR 0093 §4.3)", () => {
 		expect(resolved.pendingStrays).toHaveLength(0);
 	});
 
-	it("returns pending strays (not yet merged) when several match but there is no target to anchor on", async () => {
-		const gateway = mockGateway();
-		const strayA = await insertUser({ issuer: "https://a.example.org", hfUserId: "sub-a" });
-		const strayB = await insertUser({ issuer: "https://b.example.org", hfUserId: "sub-b" });
-		gateway.tokens.set("tok-5", {
-			id: "gw-5-new",
-			identities: [
-				{ issuer: "https://a.example.org", subject: "sub-a" },
-				{ issuer: "https://b.example.org", subject: "sub-b" },
-			],
-		});
+	// Merges are paused while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"returns pending strays (not yet merged) when several match but there is no target to anchor on",
+		async () => {
+			const gateway = mockGateway();
+			const strayA = await insertUser({ issuer: "https://a.example.org", hfUserId: "sub-a" });
+			const strayB = await insertUser({ issuer: "https://b.example.org", hfUserId: "sub-b" });
+			gateway.tokens.set("tok-5", {
+				id: "gw-5-new",
+				identities: [
+					{ issuer: "https://a.example.org", subject: "sub-a" },
+					{ issuer: "https://b.example.org", subject: "sub-b" },
+				],
+			});
 
-		const resolved = await resolveGatewayLogin("tok-5", {
-			baseUrl: BASE_URL,
-			fetchImpl: gateway.fetch,
-		});
+			const resolved = await resolveGatewayLogin("tok-5", {
+				baseUrl: BASE_URL,
+				fetchImpl: gateway.fetch,
+			});
 
-		expect(resolved.user).toBeNull();
-		expect(resolved.pendingStrays.map((id) => id.toString()).sort()).toEqual(
-			[strayA._id.toString(), strayB._id.toString()].sort()
-		);
+			expect(resolved.user).toBeNull();
+			expect(resolved.pendingStrays.map((id) => id.toString()).sort()).toEqual(
+				[strayA._id.toString(), strayB._id.toString()].sort()
+			);
 
-		// And folding them in, once the caller has created the target row:
-		const createdTarget = await insertUser({ gatewayUserId: "gw-5-new" });
-		await foldPendingStrays(createdTarget._id, resolved.pendingStrays);
-		expect(await collections.users.findOne({ _id: strayA._id })).toBeNull();
-		expect(await collections.users.findOne({ _id: strayB._id })).toBeNull();
-	});
+			// And folding them in, once the caller has created the target row:
+			const createdTarget = await insertUser({ gatewayUserId: "gw-5-new" });
+			await foldPendingStrays(createdTarget._id, resolved.pendingStrays);
+			expect(await collections.users.findOne({ _id: strayA._id })).toBeNull();
+			expect(await collections.users.findOne({ _id: strayB._id })).toBeNull();
+		}
+	);
 
 	it("fails closed on a network error, without creating anything", async () => {
 		const gateway = mockGateway();

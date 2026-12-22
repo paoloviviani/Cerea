@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { fetchWithinCap } from "./files";
+import { fetchWithinCap, OverCapError } from "./files";
 
 /**
  * Node's undici implements Response with body streams, so the cap logic runs
@@ -22,6 +22,19 @@ describe("fetchWithinCap", () => {
 		);
 		const bytes = await fetchWithinCap(`${server}/file.csv`, 1024);
 		expect(new TextDecoder().decode(bytes)).toBe("a,b\n1,2\n");
+	});
+
+	it("stops a body past the cap even when Content-Length is within it", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(new Uint8Array(64), {
+						headers: { "Content-Length": "8" },
+					})
+			)
+		);
+		await expect(fetchWithinCap(`${server}/f.bin`, 16)).rejects.toBeInstanceOf(OverCapError);
 	});
 
 	it("refuses a declared size over the cap before reading the body", async () => {

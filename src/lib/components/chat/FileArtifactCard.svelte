@@ -68,6 +68,11 @@
 		loadBytes?: () => Promise<ArrayBuffer | Uint8Array<ArrayBuffer>>;
 		/** Why the file can't be used (it is no longer on the computer): the card says so and offers no action. */
 		unavailable?: string;
+		/**
+		 * Open is the caller's to do (a file an agent showed: the first open keeps a copy in Cerea,
+		 * then opens the panel; ADR 0150 item 3). Shows Open even before the file is in the registry.
+		 */
+		onopen?: () => void | Promise<void>;
 	}
 
 	let {
@@ -83,6 +88,7 @@
 		revisedPrompt,
 		loadBytes,
 		unavailable,
+		onopen,
 	}: Props = $props();
 
 	const ctx = getArtifactsContext();
@@ -150,7 +156,17 @@
 		return displayed === resolved.version;
 	});
 
-	function openInPanel(): void {
+	let opening = $state(false);
+	async function openInPanel(): Promise<void> {
+		if (onopen) {
+			opening = true;
+			try {
+				await onopen();
+			} finally {
+				opening = false;
+			}
+			return;
+		}
 		if (!resolved) return;
 		// Follow the latest version when this card points at it.
 		ctx?.panel.openArtifact(
@@ -232,10 +248,11 @@
 					{m["chat.artifact.card.open_current"]()}
 				</button>
 			{/if}
-			{#if resolved && !inPanel && !gone && !deleted}
+			{#if (resolved || onopen) && !inPanel && !gone && !deleted}
 				<button
 					type="button"
 					class={ACTION}
+					disabled={opening}
 					aria-label={m["chat.file_card.open_label"]({ name: baseName })}
 					title={m["chat.file_card.open_label"]({ name: baseName })}
 					onclick={openInPanel}

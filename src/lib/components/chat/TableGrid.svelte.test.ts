@@ -141,4 +141,11 @@ describe("TableGrid hand editing", () => {
 		expect(saves).toEqual(["Name,Qty\nApples,7\nPears,5\n"]);
 		await expect.element(screen.getByTestId("table-edit")).toBeDisabled();
 	});
+
+	it("shows the lock note when the grid is built while the table is already locked", async () => {
+		// The pane builds the grid again when the assistant's new version starts to stream in: the
+		// lock is still on, and the note must not vanish with the old grid.
+		const screen = await render(TableGrid, { content: csv, onsave: async () => {}, locked: true });
+		await expect.element(screen.getByTestId("table-locked-note")).toBeInTheDocument();
+	});
 });

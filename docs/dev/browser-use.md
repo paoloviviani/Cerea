@@ -78,7 +78,9 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
   the gate's own `browser_evaluate` on the target, never from the model's `element` text. Its
   `FACTS_FUNCTION` lifts the target to its control, names it by the snapshot's name plus the page's
   own label and text (never a field's value), and a failed read is `metaUnknown` (a commit). These
-  calls are not gated and never reach the transcript. A page that patches its own prototypes can
+  calls are not gated and never reach the transcript. It does not use the page's `Element`,
+  `Document` or `Node` globals (libraries replace them): getters and methods are looked up on the
+  node's own prototype chain. A page that patches its own prototypes can
   lie to them; the machine's `allowedTools` is the only runtime-side limit.
 - **Decision.** The call becomes a `BrowserAction` and `classifyAction` and `decide` run unchanged,
   with `browserSettings().rules` and `ceilingOf(policy)`. What has no `BrowserAction` (script, drag,
@@ -87,6 +89,47 @@ of its own, so every call to it is judged in Cerea before `tools/call`:
 - **Asking** is `createElicitationApprover` (the card waits in process, like a sub-agent's), with a
   `browser_take_screenshot` of the target. "Allow on this site for this chat" is offered for the
   model's own scripts (`<origin>|script`) and kept in `kept.ts` (a field per conversation on the device row; it lapses after an hour idle and at 8 hours).
+- **Allow again in this task** (ADR 0131, amended). `taskKey` (`siteScope.ts`) gives the key of an ask, or
+  nothing when it is not offered. A click whose reason is `submit`, `verb`, `download` or `new-domain`: the
+  site, role, name, form, where the form and link go, and the **kind of page** (`pageKind`: path and hash
+  route with their queries, numbers, ids and dates replaced, paging, sorting and tracking parameters
+  dropped), the form's field names and types, and the action it carries (`formChoices`: the button's
+  own `name=value`, and the chosen values of selects, checked radios and hidden fields named like an
+  action: `action`, `op`, `do`, `cmd`, `command`, `task`, `mode`, `method`, `_method` and the like;
+  never tokens, ids or typed text; capped), read from the element's own document
+  (`location.href` in `FACTS_FUNCTION`); not offered or honoured when that is unknown, the element is not in
+  the top frame, or its origin is not the page's, or for an element that may submit a form the facts
+  cannot name (a button in a shadow root). A navigation to a new site: the target's full origin. A
+  dialog: the message, read whole (`parseDialog`), else no offer. It isn't offered when the button,
+  question or page looks like it is about money (word lists in en, it, es, fr, de, so never complete:
+  `mentionsMoney` on name, title or hint, form label and message; a checkout, payment or cart word in the host,
+  path, hash or a query value of the page, link, form action or target; a payment provider's host). Those
+  extra money words only withdraw the offer, they make nothing ask. The grants are `BrowserLeaseScope.grants`:
+  in memory, one set per run (a turn and its delegates, or one background task), cleared by `releaseAll`, and
+  keyed by server url so each computer has its own. A reply that pauses (another approval, a question) and
+  resumes is a new run, so it asks again. Without a scope the choice is not offered. `settle()` checks them
+  after `decide`, so a deny list and an unattended run still refuse, and keeps one only on a `task` answer
+  whose recheck passed. The recheck compares the element's document by origin, path and `#/` route
+  (the query may be rewritten under the card, unless an `id` parameter changes), a stated form action and
+  a link also by query, never a plain anchor; a changed `formChoices` is refused too.
+- **Words that ask.** "Post", "Share", "Reply" and "Accept" (and the Italian forms) are commit words:
+  they ask by name anywhere, in a form or not. "Cancel" and "Apply" (and the Italian forms,
+  `SUBMIT_ONLY_WORDS`) are not: they ask when they submit a form, whatever its method (a GET form can
+  act: WordPress's bulk "Apply"). A click asks for them on anything that belongs to a form
+  (inside it or a button of it, a label for one, a custom element, a shadow root inside it, `form=`),
+  except a native field, `type=button` or `type=reset`, and a link to another page. Enter in a field is
+  also judged by the name of the form's default button, unless the field is a real search box
+  (`searchBox`: `type=search` or `role=search`) or the form states `method="get"` (on the form or the
+  submit control's `formmethod`). A GET form with a single text field and no stated method still reads
+  as a search, and its button is judged. "Cancel" with a subscription, account, order, booking,
+  contract, flight, meeting and the like still asks anywhere (`nameMeansCommit`). `browser-runtime/`
+  keeps the old list, where "Cancel" and "Apply" ask anywhere too.
+- **Where a link leads.** A link leaves (`new-domain`) only when it is another site than both the tab's
+  and the element's own document's, and is not a plain `#anchor` of it; those two exceptions hold only
+  when the link opens in place (its `target`, else the `<base target>`, is empty or `_self`). The deny
+  list sees its host either way. A `verb`, `submit` or `download` click whose link goes to another site
+  carries it as `targetHost`: the deny list applies and the card names it, and an allow list must cover
+  both sites.
 - **Uploads from the conversation (staging).** `browser_file_upload` and `browser_drop` take paths
   on the machine. Playwright MCP refuses any path outside its output folder (`--output-dir`), so it is only ever
   given a staged copy. An entry of `paths` is a path on the computer (it must be inside a folder the user

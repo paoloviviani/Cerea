@@ -7,6 +7,23 @@ import {
 	type BridgeHandler,
 } from "./toolBridge";
 import type { SandboxApi } from "./sandboxSessions";
+import { createRunToolServer } from "#lib/server/runTools/server.ts";
+import { codeRunGrant } from "#lib/server/runTools/grant.ts";
+
+/** The run's tool server over a handler, with a code run's grant (what `execute_code` builds). */
+const serverFor = (handler: BridgeHandler) =>
+	createRunToolServer({
+		grant: codeRunGrant({ userId: "u1", conversationId: "c1" }),
+		source: handler,
+	});
+
+const listRequest = { jsonrpc: "2.0", method: "tools/list" };
+const callRequest = (name: string, args: Record<string, unknown> = {}) => ({
+	jsonrpc: "2.0",
+	method: "tools/call",
+	params: { name, arguments: args },
+});
+const result = (body: Record<string, unknown>, id = 1) => ({ jsonrpc: "2.0", id, result: body });
 
 /** A sandbox that holds the bridge folder in memory; `post` plays the code writing a request. */
 function fakeSandbox() {
@@ -79,19 +96,30 @@ describe("serveBridge", () => {
 			list: async () => [{ name: "a", description: "d" }],
 			call: vi.fn(async (name, args) => ok(`${name}:${JSON.stringify(args)}`, { n: 1 })),
 		};
-		const relay = await serveBridge({ api: sb.api, leaseId: "l", owner: "o", handler });
+		const relay = await serveBridge({
+			api: sb.api,
+			leaseId: "l",
+			owner: "o",
+			server: serverFor(handler),
+		});
 		expect(sb.files.get("active")).toBe(relay.runId);
-		sb.post(relay.runId, 1, { op: "list" });
-		expect(await sb.answer(relay.runId, 1)).toEqual({
-			ok: true,
-			tools: [{ name: "a", description: "d" }],
-		});
-		sb.post(relay.runId, 2, { op: "call", name: "a", arguments: { x: 1 } });
-		expect(await sb.answer(relay.runId, 2)).toEqual({
-			ok: true,
-			text: 'a:{"x":1}',
-			structured: { n: 1 },
-		});
+		sb.post(relay.runId, 1, listRequest);
+		expect(await sb.answer(relay.runId, 1)).toEqual(
+			result({
+				tools: [
+					{
+						name: "a",
+						description: "d",
+						inputSchema: { type: "object" },
+						_meta: { "cerea/noParameters": true },
+					},
+				],
+			})
+		);
+		sb.post(relay.runId, 2, callRequest("a", { x: 1 }));
+		expect(await sb.answer(relay.runId, 2)).toEqual(
+			result({ content: [{ type: "text", text: 'a:{"x":1}' }], structuredContent: { n: 1 } }, 2)
+		);
 		await relay.stop();
 	});
 
@@ -102,9 +130,9 @@ describe("serveBridge", () => {
 			api: sb.api,
 			leaseId: "l",
 			owner: "o",
-			handler: { list: async () => [], call },
+			server: serverFor({ list: async () => [], call }),
 		});
-		sb.post("someone-else", 1, { op: "call", name: "a", arguments: {} });
+		sb.post("someone-else", 1, callRequest("a"));
 		await new Promise((r) => setTimeout(r, 120));
 		await relay.stop();
 		expect(call).not.toHaveBeenCalled();
@@ -124,14 +152,16 @@ describe("serveBridge", () => {
 				return ok(name);
 			},
 		};
-		const relay = await serveBridge({ api: sb.api, leaseId: "l", owner: "o", handler });
-		for (const n of [1, 2, 3])
-			sb.post(relay.runId, n, { op: "call", name: `t${n}`, arguments: {} });
-		expect(await Promise.all([1, 2, 3].map((n) => sb.answer(relay.runId, n)))).toEqual([
-			{ ok: true, text: "t1" },
-			{ ok: true, text: "t2" },
-			{ ok: true, text: "t3" },
-		]);
+		const relay = await serveBridge({
+			api: sb.api,
+			leaseId: "l",
+			owner: "o",
+			server: serverFor(handler),
+		});
+		for (const n of [1, 2, 3]) sb.post(relay.runId, n, callRequest(`t${n}`));
+		expect(await Promise.all([1, 2, 3].map((n) => sb.answer(relay.runId, n)))).toEqual(
+			[1, 2, 3].map((n) => result({ content: [{ type: "text", text: `t${n}` }] }, n))
+		);
 		expect(peak).toBeGreaterThanOrEqual(2);
 		await relay.stop();
 	});
@@ -142,22 +172,97 @@ describe("serveBridge", () => {
 			api: sb.api,
 			leaseId: "l",
 			owner: "o",
-			handler: {
+			server: serverFor({
 				list: async () => [],
 				call: async () => {
 					throw new Error("boom");
 				},
+			}),
+		});
+		sb.post(relay.runId, 1, callRequest("a"));
+		expect(await sb.answer(relay.runId, 1)).toMatchObject({
+			result: {
+				isError: true,
+				content: [{ type: "text", text: "boom" }],
+				_meta: { "cerea/kind": "failed" },
 			},
 		});
-		sb.post(relay.runId, 1, { op: "call", name: "a", arguments: {} });
-		expect(await sb.answer(relay.runId, 1)).toMatchObject({
-			ok: false,
-			kind: "failed",
-			error: "boom",
-		});
-		sb.post(relay.runId, 2, { op: "nonsense" });
-		expect(await sb.answer(relay.runId, 2)).toMatchObject({ ok: false, kind: "failed" });
+		// The old request format, a method a run is not served, and a line that is not JSON at all.
+		sb.post(relay.runId, 2, { op: "list" });
+		expect(await sb.answer(relay.runId, 2)).toMatchObject({ error: { code: -32600 } });
+		sb.post(relay.runId, 3, { jsonrpc: "2.0", method: "resources/read" });
+		expect(await sb.answer(relay.runId, 3)).toMatchObject({ error: { code: -32601 } });
+		sb.files.set(`req-${relay.runId}-4.json`, "not json");
+		expect(await sb.answer(relay.runId, 4)).toMatchObject({ error: { code: -32700 } });
 		await relay.stop();
+	});
+
+	it("keeps two requests that carry the same id apart, answers each under its own id, and stops", async () => {
+		const sb = fakeSandbox();
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((r) => (release = r));
+		const relay = await serveBridge({
+			api: sb.api,
+			leaseId: "l",
+			owner: "o",
+			server: serverFor({
+				list: async () => [],
+				call: async (name) => {
+					if (name === "slow") await gate;
+					return ok(name);
+				},
+			}),
+		});
+		// The code writes the ids: both files say 7. Before, the second call's answer went to the
+		// first, the first call never resolved, and `stop` waited for it for ever.
+		sb.files.set(`req-${relay.runId}-1.json`, JSON.stringify({ ...callRequest("slow"), id: 7 }));
+		await new Promise((r) => setTimeout(r, 30));
+		sb.files.set(`req-${relay.runId}-2.json`, JSON.stringify({ ...callRequest("fast"), id: 7 }));
+		expect(await sb.answer(relay.runId, 2)).toEqual(
+			result({ content: [{ type: "text", text: "fast" }] }, 7)
+		);
+		release();
+		expect(await sb.answer(relay.runId, 1)).toEqual(
+			result({ content: [{ type: "text", text: "slow" }] }, 7)
+		);
+		const stopped = await Promise.race([
+			relay.stop().then(() => true),
+			new Promise<boolean>((r) => setTimeout(() => r(false), 2_000)),
+		]);
+		expect(stopped).toBe(true);
+	});
+
+	it("stop ends the relay even when the first of two same-id calls is never answered", async () => {
+		const sb = fakeSandbox();
+		const relay = await serveBridge({
+			api: sb.api,
+			leaseId: "l",
+			owner: "o",
+			server: serverFor({
+				list: async () => [],
+				call: (name, _a, signal) =>
+					name === "hang"
+						? new Promise((resolve) =>
+								signal.addEventListener("abort", () =>
+									resolve({ ok: false, kind: "declined", error: "the run ended" })
+								)
+							)
+						: Promise.resolve(ok(name)),
+			}),
+		});
+		sb.files.set(`req-${relay.runId}-1.json`, JSON.stringify({ ...callRequest("hang"), id: 1 }));
+		await new Promise((r) => setTimeout(r, 30));
+		sb.files.set(`req-${relay.runId}-2.json`, JSON.stringify({ ...callRequest("quick"), id: 1 }));
+		expect(await sb.answer(relay.runId, 2)).toMatchObject({
+			id: 1,
+			result: { content: [{ text: "quick" }] },
+		});
+		const stopped = await Promise.race([
+			relay.stop().then(() => true),
+			new Promise<boolean>((r) => setTimeout(() => r(false), 4_000)),
+		]);
+		expect(stopped).toBe(true);
+		expect(await sb.answer(relay.runId, 1)).toMatchObject({ id: 1, result: { isError: true } });
 	});
 
 	it("stop removes the marker first and aborts calls that are still waiting", async () => {
@@ -167,7 +272,7 @@ describe("serveBridge", () => {
 			api: sb.api,
 			leaseId: "l",
 			owner: "o",
-			handler: {
+			server: serverFor({
 				list: async () => [],
 				call: (_n, _a, signal) =>
 					new Promise((resolve) =>
@@ -176,9 +281,9 @@ describe("serveBridge", () => {
 							resolve({ ok: false, kind: "declined", error: "the run ended" });
 						})
 					),
-			},
+			}),
 		});
-		sb.post(relay.runId, 1, { op: "call", name: "a", arguments: {} });
+		sb.post(relay.runId, 1, callRequest("a"));
 		await new Promise((r) => setTimeout(r, 30));
 		await relay.stop();
 		expect(aborted).toBe(true);

@@ -26,16 +26,12 @@ import { testRequest } from "#lib/server/__tests__/testRequest.ts";
 import { acceptMachineConnection } from "#lib/server/code/machines.ts";
 import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { FakeMachine, type FakeMachineOptions } from "../../../../../../tests/fake-machine";
-import {
-	DELETE as forwarderDELETE,
-	GET as forwarderGET,
-	POST as forwarderPOST,
-} from "../[...path]/+server";
+import { DELETE as forwarderDELETE, GET as forwarderGET, POST as forwarderPOST } from "./forwarder";
 import { PATCH as devicesPATCH } from "../devices/+server";
 import { GET as devicesGET } from "../devices/+server";
 import { GET as statusGET } from "../status/+server";
 import { GET as streamGET } from "../agents/[id]/stream/+server";
-import { _RULES } from "../[...path]/+server";
+import { methodsOf, resolve, routes as forwarderRoutes } from "./forwarder";
 import { sanitizeReturnPath } from "#lib/server/auth.ts";
 import { STEP_UP_WINDOW_MS } from "#lib/server/code/stepUp.ts";
 
@@ -142,9 +138,9 @@ async function createSession(deviceId: string): Promise<string> {
 const DAY = 24 * 3600 * 1000;
 const SHA = "a".repeat(64);
 
-/** One path per RULES entry (and then some). The first spec fails when an
- * entry of `_RULES` matches none of these, so a new forwarder route cannot be
- * added without a line here. */
+/** One path per method of every route file under `v1/` (and then some). The first spec fails when a
+ * route file serves a method none of these reaches, so a new forwarder route cannot be added
+ * without a line here, and when a line here reaches no route file that serves its method. */
 const FORWARDER_SAMPLES: Array<[string, string]> = [
 	["GET", "v1/workspaces"],
 	["POST", "v1/workspaces"],
@@ -259,6 +255,12 @@ const OTHER_SAMPLES: Array<[string, string]> = [
 	["GET", "attachments/k1"],
 	["POST", "attachments/k1"],
 	["GET", `attachments/k1/${SHA}`],
+	// The copies of the files an agent showed (ADR 0150 item 3).
+	["GET", "artifacts?device=d1&session=s1"],
+	["POST", "artifacts"],
+	["GET", `artifacts/f1/${SHA}`],
+	["POST", "artifacts/f1/prune"],
+	["POST", "artifacts/f1/edit"],
 	// The machine link is a WebSocket upgrade that never reaches the hook; an
 	// ordinary GET to its path is just another request under the prefix.
 	["GET", "machine"],
@@ -273,6 +275,10 @@ const KNOWN_ROUTE_FILES = [
 	"../[...path]/+server.ts",
 	"../agents/[id]/stream/+server.ts",
 	"../agents/[id]/usage/+server.ts",
+	"../artifacts/+server.ts",
+	"../artifacts/[id]/[sha256]/+server.ts",
+	"../artifacts/[id]/edit/+server.ts",
+	"../artifacts/[id]/prune/+server.ts",
 	"../attachments/[key]/+server.ts",
 	"../attachments/[key]/[sha256]/+server.ts",
 	"../auto-approval/+server.ts",
@@ -325,17 +331,34 @@ async function hit(method: string, path: string, cookie?: string): Promise<Respo
 }
 
 describe("the guard cannot be outrun by a new route", () => {
-	it("has a sample path for every entry of the forwarder's allowlist", () => {
-		const uncovered = _RULES
-			.filter(
-				(rule) => !FORWARDER_SAMPLES.some(([m, p]) => m === rule.method && rule.pattern.test(p))
-			)
-			.map((rule) => `${rule.method} ${rule.pattern}`);
-		expect(uncovered, "RULES entries with no sample in FORWARDER_SAMPLES").toEqual([]);
+	it("has a sample path for every method of every forwarder route file", () => {
+		const reachedBySamples = new Set<string>();
+		const unrouted: string[] = [];
+		for (const [method, path] of FORWARDER_SAMPLES) {
+			const match = resolve(`/api/v2/code/${path}`);
+			if (
+				!match ||
+				!match.route.file.includes("v1/") ||
+				!methodsOf(match.route.mod).includes(method)
+			) {
+				unrouted.push(`${method} ${path}`);
+				continue;
+			}
+			reachedBySamples.add(`${method} ${match.route.file}`);
+		}
+		expect(unrouted, "samples that reach no route file serving their method").toEqual([]);
+		const uncovered = forwarderRoutes
+			.filter((route) => route.file.includes("v1/"))
+			.flatMap((route) => methodsOf(route.mod).map((method) => `${method} ${route.file}`))
+			.filter((entry) => !reachedBySamples.has(entry));
+		expect(uncovered, "route files with no sample in FORWARDER_SAMPLES").toEqual([]);
 	});
 
 	it("knows every route file under api/v2/code", () => {
-		const found = Object.keys(import.meta.glob("../**/+server.ts")).sort();
+		// The forwarder's own route files (`v1/`) are covered by the samples above.
+		const found = Object.keys(import.meta.glob("../**/+server.ts"))
+			.filter((file) => !file.startsWith("../v1/"))
+			.sort();
 		expect(found, "a route file the guard spec has not been told about").toEqual(
 			[...KNOWN_ROUTE_FILES].sort()
 		);

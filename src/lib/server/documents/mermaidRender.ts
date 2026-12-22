@@ -19,9 +19,9 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Browser } from "playwright";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { MAX_DIAGRAM_CHARS, mermaidSetup } from "#lib/utils/mermaid/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Diagrams in one export (they count as pictures for the converters, which take 20). */
 export const MAX_DIAGRAMS = 20;
@@ -39,7 +39,7 @@ export class DiagramRendererUnavailable extends Error {}
 let active = 0;
 
 export function isDiagramRendererConfigured(): boolean {
-	return (config.PLAYWRIGHT_WS_ENDPOINT || "").trim() !== "";
+	return (appConfig.PLAYWRIGHT_WS_ENDPOINT || "").trim() !== "";
 }
 
 let libraryText: string | undefined;
@@ -98,7 +98,7 @@ const PAGE =
 	`</head><body><script src="${PAGE_URL}mermaid.js"></script><script src="${PAGE_URL}driver.js"></script></body></html>`;
 
 async function connect(): Promise<Browser> {
-	const endpoint = (config.PLAYWRIGHT_WS_ENDPOINT || "").trim();
+	const endpoint = (appConfig.PLAYWRIGHT_WS_ENDPOINT || "").trim();
 	if (!endpoint) throw new DiagramRendererUnavailable("No page renderer is configured");
 	// Same pin as the fetch tool: connect() refuses a client of another minor version
 	const { chromium } = await import("playwright");

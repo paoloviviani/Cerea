@@ -557,8 +557,15 @@ type RetryInfo struct {
 type Presented struct {
 	// Path is workspace-relative, "/"-separated.
 	Path string `json:"path"`
-	// Kind is html | svg | markdown | csv | image | pdf | file.
-	Kind  string `json:"kind"`
+	// Kind is html | svg | markdown | csv | image | pdf | file: always one of
+	// the kinds a Cerea older than ADR 0150 knows, so its card still shows.
+	Kind string `json:"kind"`
+	// View is the chat kind the file opens as when that is one an older Cerea
+	// does not know: mermaid | react | code | slides (ADR 0150: the
+	// extension's, or the agent's `as`). Absent otherwise, and for any galopin
+	// older than the field. Kind then holds what the file's extension is
+	// (or "file"), the fallback an older Cerea shows.
+	View  string `json:"view,omitempty"`
 	Title string `json:"title,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Mime  string `json:"mime,omitempty"`

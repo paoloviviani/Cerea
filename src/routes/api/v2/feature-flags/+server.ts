@@ -7,7 +7,6 @@ import {
 import type { RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { loginEnabled, OIDConfig } from "#lib/server/auth.ts";
-import { config } from "#lib/server/config.ts";
 import { knowledgeEnabled } from "#lib/server/knowledgeEnabled.ts";
 import { sharingEnabled } from "#lib/server/sharing/settings.ts";
 import { memoryEnabled } from "#lib/server/memoryEnabled.ts";
@@ -23,6 +22,7 @@ import {
 	serverExecutionConfigured,
 } from "#lib/server/codeExecution/backend.ts";
 import { getChatToolAutoConfig, secondOptionOf } from "#lib/server/review/chatTools.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	// Mirror the title-generation resolution (generateFromDefaultEndpoint): the
@@ -30,8 +30,8 @@ export const GET: RequestHandler = async ({ locals }) => {
 	// reported id stays correct when TASK_MODEL changes via the config manager.
 	// With LLM_SUMMARIZATION off, titles never invoke a model, so report none.
 	let taskModelId: string | null = null;
-	const configuredTaskModel = config.TASK_MODEL;
-	if (config.LLM_SUMMARIZATION === "true" && configuredTaskModel?.trim()) {
+	const configuredTaskModel = appConfig.TASK_MODEL;
+	if (appConfig.LLM_SUMMARIZATION && configuredTaskModel?.trim()) {
 		try {
 			const { models, taskModel } = await import("#lib/server/models.ts");
 			taskModelId = (models.find((m) => m.id === configuredTaskModel) ?? taskModel)?.id ?? null;
@@ -68,7 +68,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// Per user: image generation is offered when an image model resolves for them.
 		imageGeneration: Boolean(imageModel),
 		taskModelId,
-		pyodidePyPiInstallAllowed: config.CHAT_PYODIDE_PYPI_DISABLED !== "true",
+		pyodidePyPiInstallAllowed: !appConfig.CHAT_PYODIDE_PYPI_DISABLED,
 		chatSecondOption: secondOptionOf(await getChatToolAutoConfig()),
 		codeRunTimeoutSeconds: Math.round(codeRunTimeoutMs() / 1000),
 		// The model's code runs in the server sandbox, which never installs packages: the PyPI setting
@@ -95,7 +95,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// generic has none).
 		// And per person (Pystino's `console` capability): a user whose groups
 		// withhold the console gets no link to it, anywhere. Admins always have it.
-		consoleEnabled: config.CHAT_CONSOLE_ENABLED === "true" && (await consoleAllowedFor(locals)),
+		consoleEnabled: appConfig.CHAT_CONSOLE_ENABLED && (await consoleAllowedFor(locals)),
 		// Per person (ADR 0096), not a deployment fact: the client's only
 		// source for the Chats | Recent | Agents switch (the universal layout load
 		// spreads feature-flags over the layout data), so the deployment-wide
@@ -111,6 +111,6 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// makes sense client-side, where "the browser's own origin" is a
 		// meaningful default; guessing at a gateway address server-side would
 		// be a claim about infrastructure this endpoint has no way to check.
-		codeGatewayOrigin: config.CODE_GATEWAY_ORIGIN?.trim() || "",
+		codeGatewayOrigin: appConfig.CODE_GATEWAY_ORIGIN?.trim() || "",
 	} satisfies FeatureFlags);
 };

@@ -1,6 +1,7 @@
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
+import { ringTurnState } from "#lib/server/bus/channels.ts";
 import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
 
 export interface ActiveRun {
@@ -37,45 +38,50 @@ export async function markGenerationInterrupted(
 	// Lost the claim: the run completed or errored elsewhere first. Marking the message now
 	// would flag a finished answer as stopped, so leave it untouched.
 	if (claim.matchedCount === 0) return;
-	await collections.conversations.updateOne(
-		{
-			_id: run.conversationId,
-			"messages.id": run.messageId,
-			"messages.interrupted": { $ne: true },
-		},
-		{ $set: { "messages.$.interrupted": true, "messages.$.updatedAt": now, updatedAt: now } }
-	);
-	// A tool call that was running died with the run: record why, so the next turn does not read a
-	// bare "interrupted" and the log names the conversation and the reason.
+	// Ring once the conversation is marked too, so a tail or feed that wakes reads the final state.
 	try {
-		const conv = await collections.conversations.findOne(
-			{ _id: run.conversationId, "messages.id": run.messageId },
-			{ projection: { "messages.$": 1 } }
+		await collections.conversations.updateOne(
+			{
+				_id: run.conversationId,
+				"messages.id": run.messageId,
+				"messages.interrupted": { $ne: true },
+			},
+			{ $set: { "messages.$.interrupted": true, "messages.$.updatedAt": now, updatedAt: now } }
 		);
-		const cut = recordInterruptedCalls(conv?.messages?.[0]?.updates ?? [], reason, {
-			conversationId: run.conversationId.toString(),
-			where: "generation finalizer",
-		});
-		if (cut.length > 0) {
-			await collections.conversations.updateOne(
+		// A tool call that was running died with the run: record why, so the next turn does not read a
+		// bare "interrupted" and the log names the conversation and the reason.
+		try {
+			const conv = await collections.conversations.findOne(
 				{ _id: run.conversationId, "messages.id": run.messageId },
-				{ $push: { "messages.$.updates": { $each: cut } } } as never
+				{ projection: { "messages.$": 1 } }
 			);
+			const cut = recordInterruptedCalls(conv?.messages?.[0]?.updates ?? [], reason, {
+				conversationId: run.conversationId.toString(),
+				where: "generation finalizer",
+			});
+			if (cut.length > 0) {
+				await collections.conversations.updateOne(
+					{ _id: run.conversationId, "messages.id": run.messageId },
+					{ $push: { "messages.$.updates": { $each: cut } } } as never
+				);
+			}
+		} catch (err) {
+			logger.error({ err, generationId }, "[generation] failed to record cut tool calls");
 		}
-	} catch (err) {
-		logger.error({ err, generationId }, "[generation] failed to record cut tool calls");
+		// Nothing is left to poll these, so leaving them pending invites an answer into the void.
+		// Scoped by conversation as well: `generationId` is client-chosen, so on its own it would
+		// let a caller close a prompt belonging to a chat this run has nothing to do with.
+		await collections.mcpElicitations
+			.updateMany(
+				{ generationId, conversationId: run.conversationId, status: "pending" },
+				{ $set: { status: "resolved", action: "cancel", resolvedAt: now, updatedAt: now } }
+			)
+			.catch((err) =>
+				logger.error({ err, generationId }, "[generation] failed to close pending elicitations")
+			);
+	} finally {
+		ringTurnState(run.conversationId, run.messageId);
 	}
-	// Nothing is left to poll these, so leaving them pending invites an answer into the void.
-	// Scoped by conversation as well: `generationId` is client-chosen, so on its own it would
-	// let a caller close a prompt belonging to a chat this run has nothing to do with.
-	await collections.mcpElicitations
-		.updateMany(
-			{ generationId, conversationId: run.conversationId, status: "pending" },
-			{ $set: { status: "resolved", action: "cancel", resolvedAt: now, updatedAt: now } }
-		)
-		.catch((err) =>
-			logger.error({ err, generationId }, "[generation] failed to close pending elicitations")
-		);
 }
 
 export async function finalizeActiveRunsOnExit(): Promise<void> {

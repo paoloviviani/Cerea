@@ -6,14 +6,13 @@
  * only carries the browser there and back, so **no token and no verifier ever reaches Cerea**.
  *
  * What Cerea keeps is a short-lived record keyed by the `state` the machine put in the
- * authorization URL: which person, in which session, for which device and server. The callback
- * accepts a state only from that person's session, once, within ten minutes, and only while the
+ * authorization URL: which person, for which device and server. The callback
+ * accepts a state only from that person (any of their sessions), once, within ten minutes, and only while the
  * person still owns the paired device. Anything else is refused before the machine is asked.
  */
 
 import { ObjectId } from "mongodb";
 import { base } from "#lib/utils/base.ts";
-import { config } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { isMachineOnline, MachineLink } from "#lib/server/code/machines.ts";
@@ -21,6 +20,8 @@ import { localConnectorsEnabled } from "#lib/server/codeEnabled.ts";
 import { OpError } from "#lib/types/machineProtocol.ts";
 import { localConnectorId, parseLocalConnectorId } from "./localUrl";
 import { resetLocalListCache } from "./local";
+import { appConfig } from "#lib/server/appConfig.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /** How long a person has to finish the provider's consent screen. */
 export const LOCAL_OAUTH_TTL_MS = 10 * 60_000;
@@ -40,7 +41,7 @@ export class LocalOauthError extends Error {
 /** Cerea's own callback, from `PUBLIC_ORIGIN` and not from the request: an address that varied
  * with the `Host` header would let a forged one move where a code is delivered. */
 export function localOauthRedirectUri(): string {
-	const origin = config.PUBLIC_ORIGIN;
+	const origin = appConfig.PUBLIC_ORIGIN;
 	if (!origin) {
 		throw new Error("PUBLIC_ORIGIN is not set, so the sign-in redirect address cannot be built");
 	}
@@ -56,7 +57,7 @@ export function safeNext(next: string | null | undefined): string {
 async function ownedPairedDevice(userId: ObjectId, deviceId: string) {
 	const device = await collections.codeDevices.findOne({
 		_id: new ObjectId(deviceId),
-		userId,
+		userId: await ownerFilterValue(userId),
 		status: "paired",
 	});
 	// Not the caller's and not there read the same: ids stay unguessable.
@@ -129,7 +130,7 @@ export async function startLocalSignIn(options: {
 	await collections.localConnectorOauth.insertOne({
 		_id: new ObjectId(),
 		state,
-		userId: options.userId,
+		userId: await writeOwnerKey(options.userId),
 		sessionId: options.sessionId,
 		deviceId: ref.deviceId,
 		server: ref.server,
@@ -141,23 +142,25 @@ export async function startLocalSignIn(options: {
 }
 
 /**
- * Finish a sign-in: consume the state (only this person's, in this session, once), check the
+ * Finish a sign-in: consume the state (only this person's, once, from any of their sessions), check the
  * person still owns the paired device, and hand the machine the code. Resolves with where to
  * land and which connector it was.
  */
 export async function completeLocalSignIn(options: {
 	userId: ObjectId;
-	sessionId: string;
+	/** Unused; kept for callers. Not compared (see below). */
+	sessionId?: string;
 	state: string;
 	code: string;
 }): Promise<{ next: string; connectorId: string; machineName: string; server: string }> {
 	if (!localConnectorsEnabled()) throw new LocalOauthError(404, "unknown", "Not enabled.");
-	// One step, and filtered on the caller: a state held by somebody else (or another session)
+	// One step, and filtered on the caller: a state held by somebody else
 	// matches nothing and is left alone for its owner; a replayed one finds nothing at all.
+	// The session is not part of the filter: the desktop app sends the consent page to the
+	// system browser, which finishes the flow in another session of the same person.
 	const result = await collections.localConnectorOauth.findOneAndDelete({
 		state: options.state,
-		userId: options.userId,
-		sessionId: options.sessionId,
+		userId: await ownerFilterValue(options.userId),
 	});
 	const pending = result ?? null;
 	if (!pending) {
@@ -165,7 +168,7 @@ export async function completeLocalSignIn(options: {
 		throw new LocalOauthError(
 			400,
 			"expired",
-			"This sign-in has expired, was already used, or was not started here."
+			"This sign-in has expired, was already used, or was started by a different user."
 		);
 	}
 	if (pending.expiresAt.getTime() < Date.now()) {

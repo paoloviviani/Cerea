@@ -1,8 +1,8 @@
 import { collectDefaultMetrics, Counter, Registry, Summary } from "prom-client";
 import { logger } from "#lib/server/logger.ts";
-import { config } from "#lib/server/config.ts";
 import { createServer, type Server as HttpServer } from "http";
 import { onExit } from "./exitHandler";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 type ModelLabel = "model";
 
@@ -25,7 +25,7 @@ export class MetricsServer {
 	private httpServer: HttpServer | undefined;
 
 	private constructor() {
-		this.enabled = config.METRICS_ENABLED === "true";
+		this.enabled = appConfig.METRICS_ENABLED;
 		this.register = new Registry();
 
 		if (this.enabled) {
@@ -51,7 +51,7 @@ export class MetricsServer {
 	}
 
 	public static isEnabled(): boolean {
-		return config.METRICS_ENABLED === "true";
+		return appConfig.METRICS_ENABLED;
 	}
 
 	public async render(): Promise<string> {
@@ -118,10 +118,10 @@ export class MetricsServer {
 	}
 
 	private startStandaloneServer() {
-		const port = Number(config.METRICS_PORT || "5565");
+		const port = Number(appConfig.METRICS_PORT || "5565");
 
 		if (!Number.isInteger(port) || port < 0 || port > 65535) {
-			logger.warn(`Invalid METRICS_PORT value: ${config.METRICS_PORT}`);
+			logger.warn(`Invalid METRICS_PORT value: ${appConfig.METRICS_PORT}`);
 			return;
 		}
 

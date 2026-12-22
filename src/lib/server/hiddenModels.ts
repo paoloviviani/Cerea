@@ -1,4 +1,5 @@
 import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Models an administrator hid from users (Administration -> Assistant ->
@@ -20,7 +21,7 @@ export function parseHiddenModels(raw: string | undefined | null): string[] {
 
 /** The ids saved by the administrator, else the HIDDEN_MODELS environment value. */
 export function hiddenModelIds(): string[] {
-	return parseHiddenModels(config.getSaved("HIDDEN_MODELS") ?? config.HIDDEN_MODELS);
+	return parseHiddenModels(config.getSaved("HIDDEN_MODELS") ?? appConfig.HIDDEN_MODELS);
 }
 
 /**

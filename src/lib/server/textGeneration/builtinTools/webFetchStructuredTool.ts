@@ -57,6 +57,7 @@
  * here rather than silently running.
  */
 
+import { clearedToUse } from "#lib/server/approval/decide.ts";
 import { accessibilitySnapshotWithPlaywright } from "#lib/server/fetching/playwright.ts";
 import { canonicalUrl } from "./fetchUrlUtils";
 import { MAX_FETCH_RESULT_CHARS } from "./webFetchTool";
@@ -113,7 +114,7 @@ interface GatedToolParams {
  * see webFetchTool.ts's own version of the same check.
  */
 function isCleared(name: string, params: GatedToolParams): boolean {
-	return params.toolApprovalPolicy === "always-allow" || (params.approvedTools?.has(name) ?? false);
+	return clearedToUse(params.toolApprovalPolicy, params.approvedTools?.has(name) ?? false);
 }
 
 export function createWebFetchStructuredBuiltin(params: GatedToolParams): BuiltinTool {

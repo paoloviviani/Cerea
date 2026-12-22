@@ -11,7 +11,7 @@
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { browseMachinesFor } from "#lib/server/browser/availability.ts";
 import { requireBrowserUse } from "#lib/server/browser/gate.ts";
@@ -33,7 +33,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (conversationId !== undefined) {
 		if (!ObjectId.isValid(conversationId)) error(404, "Conversation not found");
 		const conversation = await collections.conversations.findOne(
-			{ _id: new ObjectId(conversationId), ...authCondition(locals), userId },
+			{ _id: new ObjectId(conversationId), ...ownerCondition(locals) },
 			{ projection: { _id: 1 } }
 		);
 		if (!conversation) error(404, "Conversation not found");

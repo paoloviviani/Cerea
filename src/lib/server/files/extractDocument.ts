@@ -52,7 +52,6 @@
 
 import { isQuotaError, refusalRule } from "#lib/server/gatewayErrors.ts";
 import type { ExtractionFailureKind, WithheldByPrivacy } from "#lib/types/Message.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { gateway, GatewayCallFailed, GatewayTimeout } from "#lib/server/gatewayServer.ts";
 import { readConfig } from "#lib/server/knowledge/service.ts";
@@ -61,6 +60,7 @@ import {
 	resolveExtractor,
 	type ExtractorCandidate,
 } from "#lib/server/knowledge/extractorResolution.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Document types worth sending to an extractor. Images go the vision route. */
 export const DOCUMENT_MIME_ALLOWLIST = [
@@ -208,7 +208,7 @@ interface OcrResponse {
  */
 export const OCR_TIMEOUT_MS_DEFAULT = 180_000;
 export function ocrTimeoutMs(): number {
-	const raw = config.CHAT_OCR_TIMEOUT_MS?.toString().trim();
+	const raw = appConfig.CHAT_OCR_TIMEOUT_MS?.toString().trim();
 	if (!raw) return OCR_TIMEOUT_MS_DEFAULT;
 	const n = Number(raw);
 	return Number.isFinite(n) && n > 0 ? Math.floor(n) : OCR_TIMEOUT_MS_DEFAULT;
@@ -245,7 +245,7 @@ const PAGE_IMAGE_MIMES = new Set(["image/jpeg", "image/png"]);
  * 20 when unset or unreadable, and 0 — off, the old behaviour — when set to 0.
  */
 export function pdfImagePageLimit(): number {
-	const raw = config.CHAT_PDF_IMAGE_PAGES?.toString().trim();
+	const raw = appConfig.CHAT_PDF_IMAGE_PAGES?.toString().trim();
 	if (!raw) return PDF_IMAGE_PAGES_DEFAULT;
 	const n = Number(raw);
 	if (!Number.isInteger(n) || n < 0) return PDF_IMAGE_PAGES_DEFAULT;
@@ -377,7 +377,7 @@ export interface Extracted {
 
 /** The direct endpoint's base URL, trimmed, or undefined when unset — the one switch between routes. */
 function directOcrBaseUrl(): string | undefined {
-	return config.CHAT_OCR_BASE_URL?.trim() || undefined;
+	return appConfig.CHAT_OCR_BASE_URL?.trim() || undefined;
 }
 
 /**
@@ -387,7 +387,7 @@ function directOcrBaseUrl(): string | undefined {
  * startup, where a misconfiguration belongs. Called once from `initServer`.
  */
 export function assertOcrConfigValid(): void {
-	if (directOcrBaseUrl() && !config.CHAT_OCR_MODEL?.trim()) {
+	if (directOcrBaseUrl() && !appConfig.CHAT_OCR_MODEL?.trim()) {
 		throw new Error(
 			'CHAT_OCR_BASE_URL is set but CHAT_OCR_MODEL is not. A direct OCR endpoint has no catalogue to discover a reader model from — set CHAT_OCR_MODEL to the model name it expects (e.g. "mistral-ocr-latest").'
 		);
@@ -516,7 +516,7 @@ export async function resolvedReader(options: {
 	mime: string;
 }): Promise<string | null> {
 	const { token, mime } = options;
-	if (directOcrBaseUrl() && isOcrNative(mime)) return config.CHAT_OCR_MODEL?.trim() || null;
+	if (directOcrBaseUrl() && isOcrNative(mime)) return appConfig.CHAT_OCR_MODEL?.trim() || null;
 	const choice = await chosenReader(token, options.readerModel, mime);
 	if (!isOcrNative(mime)) {
 		return choice.reader?.local ? choice.reader.id : await resolveOfficeReader(token);
@@ -567,13 +567,13 @@ export async function resolveExtractorModel(token: string): Promise<string | nul
 	// gateway has nothing." `assertOcrConfigValid` guarantees `CHAT_OCR_MODEL`
 	// is set whenever this is reached; the `|| null` is only for callers that
 	// reach this function without going through that boot-time check (tests).
-	if (directOcrBaseUrl()) return config.CHAT_OCR_MODEL?.trim() || null;
+	if (directOcrBaseUrl()) return appConfig.CHAT_OCR_MODEL?.trim() || null;
 
 	// An env value beats even the screen's own stored choice — the same
 	// "operator who names one means it" rule the direct endpoint follows
 	// above, generalized to naming a model in the ordinary gateway-routed
 	// catalogue rather than a whole endpoint of its own.
-	const envModel = config.CHAT_OCR_MODEL?.trim() || null;
+	const envModel = appConfig.CHAT_OCR_MODEL?.trim() || null;
 	if (envModel) return envModel;
 
 	const knowledge = await readConfig();
@@ -616,7 +616,7 @@ async function chosenReader(
 	// Only page-image documents go to the direct endpoint; an Office file is
 	// read by a local reader, so its choice is still honoured below.
 	if (directOcrBaseUrl() && isOcrNative(mime)) {
-		if (name === config.CHAT_OCR_MODEL?.trim()) return { reader: null, fallback: false };
+		if (name === appConfig.CHAT_OCR_MODEL?.trim()) return { reader: null, fallback: false };
 		logger.warn(
 			{ model: name },
 			"document_reader_fallback: a direct OCR endpoint is configured; the chosen reader is not used"
@@ -752,7 +752,7 @@ async function extractDocumentTraced(
 			// A direct endpoint reads PDFs only and says so in its own words.
 			const baseUrl = directOcrBaseUrl();
 			if (baseUrl) {
-				const model = config.CHAT_OCR_MODEL?.trim() ?? "";
+				const model = appConfig.CHAT_OCR_MODEL?.trim() ?? "";
 				return extractDocumentDirect({ bytes, mime, filename, baseUrl, model });
 			}
 			const label = formatLabel(mime);
@@ -1129,7 +1129,7 @@ async function extractDocumentDirect(options: {
 	}
 
 	const uri = dataUri(bytes, mime);
-	const apiKey = config.CHAT_OCR_API_KEY?.trim();
+	const apiKey = appConfig.CHAT_OCR_API_KEY?.trim();
 
 	let response: Response;
 	const timeoutMs = ocrTimeoutMs();

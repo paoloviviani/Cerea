@@ -19,10 +19,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { Marked } from "marked";
 
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { highlightCode, katexBlockExtension, katexInlineExtension } from "#lib/utils/marked.ts";
 import { OFFICE_EXTENSIONS, extensionOf, isOfficeDocument } from "#lib/utils/officeFormats.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The version of what the converter produced, part of every preview's cache
@@ -87,7 +87,7 @@ export function officeFileName(
 
 /** The converter's base URL without a trailing slash, or "" when it is not configured. */
 export function gotenbergUrl(): string {
-	const raw = String(config.CHAT_GOTENBERG_URL ?? "").trim();
+	const raw = String(appConfig.CHAT_GOTENBERG_URL ?? "").trim();
 	if (!raw) return "";
 	try {
 		const url = new URL(raw);

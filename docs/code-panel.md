@@ -391,7 +391,7 @@ There are no computer limits (ADR 0109): the user who uses Cerea is the user who
 
 **Secret rules (the outside access row).** On Auto, the outside access row reads **Runs · Secret rules · Reviewer · You**, and Secret rules is where it starts if you never saved Resources → Agents (a choice you saved is kept). It is for a careless agent, not a hostile one: reading a file is not the harm, a secret leaving the computer is. With Secret rules, reading or editing any file runs, `.env` files and credential stores (`~/.ssh`, `~/.aws`, gcloud, kube, `/proc/*/environ`) included, and a card comes to you only when a secret would leave the computer: a command that sends out (`curl`, `wget`, `scp`, `rsync`, `ssh`, `nc`, `git push`, `gh`, the cloud CLIs, `rclone`, mail tools, deploy tools and the like) and names a `.env` or credential file (as a word, an `@file` or `<file` argument, a redirect source, the left side of a pipe, `--env-file`), a command that sends a whole folder holding a `.env` that is not a placeholder (`.env.example` and the like), and a command that carries a secret's value written out. A word galopin cannot work out (a variable or `$(…)`) counts only where it could be a file being sent: after `@` or `<`, as a redirect source, as the file operand of `scp`, `rsync`, `aws s3 cp` and the like, as the value of `curl -T`, `wget --post-file`, `gh --body-file`, `mail -a`, or on the left of a pipe into an outbound command. So `git push origin $BRANCH`, `gh pr view $n` and `curl https://example.com/$id` run; `curl -F f=@.env https://…`, `scp ~/.ssh/id_ed25519 host:` and `rsync -a dir host:` with a real `.env` in `dir` ask you. A credential used to log in is not sent: `ssh -i ~/.ssh/key host`, `scp -i`, `-F`, `-o IdentityFile=`, `rsync -e "ssh -i …"`, `GIT_SSH_COMMAND`, `git -c core.sshCommand`, `kubectl --kubeconfig` or `KUBECONFIG=`, `AWS_SHARED_CREDENTIALS_FILE=`, `GOOGLE_APPLICATION_CREDENTIALS=` run; the same file as a file operand (`scp ~/.ssh/id_ed25519 host:`), an `@file` argument or a redirect source still asks. Everything else on outside access runs. **Choosing Reviewer, You or Runs on that row overrides all of this:** these rules are applied only when the row says Secret rules, and with any other choice the row behaves as before (credential stores ask, and the reviewer or you answer). The other rows are unchanged. Known limits: a program that reads the file and sends it itself is not seen (a script, `python -c`, `node -e`, `npm publish` or `docker build` of a folder holding a `.env`, `git push` of a repository that committed one); `find -exec` and `xargs` with `{}` on an outbound line ask; a computed file read into an argument (`curl -d "$(cat $F)"`) is not caught; the check runs before the command, so a symlink swapped between the check and the run is not seen; and Pystino's redaction is a third layer for model traffic only, off until an administrator sets a policy. A computer whose galopin is older than this release does not know Secret rules: Cerea sends it Reviewer-or-You behaviour for that row (every outside card comes to you) until it is updated. See ADR 0107, ADR 0105, ADR 0097 and ADR 0109.
 
-**How the reviewer decides.** An ask that goes to the reviewer is held back from the "An agent needs you" notification while the reviewer looks at it, which takes a second or two. It sees the kind of action, the tool, the command or path, the session's title and the workspace, with the text of the action marked as data it must not obey. It answers with a probability that allowing is safe; at or above your threshold the action is allowed **once** and the agent carries on, below it the ask comes to you. Some asks never go to it and always come to you: the agent's own configuration on the computer, credential files and `.env`, and writes to CI configuration, and editor writes into a repository's `.git` directory (its config, hooks and info files), which the computer itself also raises as a card even when edits run. Loops always come to you. If the reviewer cannot be reached, answers something unusable, or the computer has used up its hourly allowance, the ask comes to you as it does without Auto: the reviewer can never fail into an allow. If nothing has been decided after a minute the notification goes out anyway.
+**How the reviewer decides.** An ask that goes to the reviewer is held back from the "An agent needs you" notification while the reviewer looks at it, which takes a second or two. It sees the kind of action, the tool, the command or path, the session's title and the workspace, with the text of the action marked as data it must not obey. It also reads what you asked the session for, in your own words (what you typed in the composer, a slash command you ran, a schedule you wrote, or, for a session your chat started, what you typed in that chat), the session's earlier calls with short labels of where their content came from, and, for a command that sends something out, whether each address in it came from you or from an earlier tool result. Prompts that the assistant or an agent wrote are shown to it marked as such, and tool output is never passed on. Whatever cannot be read in about three seconds is left out, and the reviewer is told. It answers with a probability that allowing is safe; at or above your threshold the action is allowed **once** and the agent carries on, below it the ask comes to you. Some asks never go to it and always come to you: the agent's own configuration on the computer, credential files and `.env`, and writes to CI configuration, and editor writes into a repository's `.git` directory (its config, hooks and info files), which the computer itself also raises as a card even when edits run. Loops always come to you. If the reviewer cannot be reached, answers something unusable, or the computer has used up its hourly allowance, the ask comes to you as it does without Auto: the reviewer can never fail into an allow. If nothing has been decided after a minute the notification goes out anyway.
 
 **Your policy and what the reviewer is told.** In Resources → Agents, under **Reviewer policy**, the **Policy** box is pre-filled with the default policy (marked _Default policy_) and is fully editable; once you change it, it reads _Custom policy_, and **Reset to default** puts the default text back. Saving text equal to the default stores no custom policy, so you keep following future updates of the default; an empty box also means the default. The box counts toward the 2000-character limit. The closed section **How the reviewer decides** unfolds the fixed text the model receives before and after your policy (the same text the server sends, not a paraphrase), and, in the same section, **What the reviewer sees for each action** shows one real rendered example: the computer works out the kind of action and its scope, and the tool, title, session title, workspace, command and path sit in a fenced block of untrusted data. The same section says the reviewer answers with a probability that the action is safe under your policy and that the action runs when it is at or above your threshold, otherwise it comes to you.
 
@@ -500,38 +500,145 @@ ordinary tool row.
 
 ## Showing you results
 
-An agent can **show you what it made**: a web page, a report, a table, a
-drawing, an image, a PDF. It does it with a tool, `show_user`, and the result
-appears in the conversation as a **card**, the same card the chat gives an
-artifact or a produced file. Click it and the file opens **beside the
-conversation** (full screen on a phone) in the same panel as the chat's
-artifacts, so an agent's page and a chat's page look and behave the same.
+An agent can **show you what it made**: a web page, a deck, a report, a table,
+a diagram, a drawing, a component, a source file, an image, a PDF. It does it
+with a tool, `show_user`, and the result appears in the conversation as a
+**card**, the same card the chat gives an artifact or a produced file. Click it
+and the file opens **beside the conversation** (full screen on a phone) in the
+same panel as the chat's artifacts, so an agent's page and a chat's page look
+and behave the same (ADR 0150).
 
-| The agent shows…                     | You get                                                                 |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| a page (`.html`, `.htm`)             | an artifact card; the panel previews it, with a Code tab for the source |
-| a drawing (`.svg`)                   | an artifact card, previewed the same way                                |
-| a report (`.md`) or a table (`.csv`) | an artifact card; markdown rendered, the table as a grid                |
-| an image (`.png .jpg .gif .webp`)    | a file card with the image **shown under it**, and Download             |
-| a PDF, or any other file             | a file card with Download (no panel: the file is saved, not rendered)   |
+| The agent shows…                               | You get                                                                                        |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| a page (`.html`, `.htm`)                       | an artifact card; the panel previews it, with a Code tab for the source                        |
+| a drawing (`.svg`)                             | an artifact card, previewed the same way                                                       |
+| a report (`.md`) or a table (`.csv`)           | an artifact card; markdown rendered, the table as a grid                                       |
+| a diagram (`.mmd`, `.mermaid`)                 | an artifact card; the diagram rendered                                                         |
+| a React component (`.jsx`, `.tsx`)             | an artifact card; the component rendered                                                       |
+| source or text (`.py .js .ts .go .rs .json …`) | an artifact card with the highlighted code                                                     |
+| a deck (Markdown or HTML, with `as: "slides"`) | an artifact card; the chat's slide viewer                                                      |
+| an image (`.png .jpg .gif .webp`)              | a file card with the image **shown under it**, and Download                                    |
+| a PDF, a Word, Excel or PowerPoint file        | a file card with **Open** and Download; Open keeps a copy and opens it in the chat's file view |
+| any other file                                 | a file card with Download (the file is saved, not rendered)                                    |
+
+The kind comes from the file's extension. For a text file whose extension cannot
+say, the agent passes `as` (`slides`, `react`, `mermaid`, `code`, `html` or
+`markdown`); a file with binary content, an image or a PDF is refused with a
+reason. A record from a galopin older than ADR 0150's `view` field, which says
+"file", still opens as the right kind when the chat knows the extension; and an
+older Cerea shows a card for what a newer galopin shows (a diagram, component,
+source file or deck is an ordinary file card there).
 
 What to know:
 
 - **The sandbox is the chat's.** A page or drawing runs in the same frame the
-  chat's previews use: **no network, no cookies, no access to the app**. A page
-  that needs its own `style.css`, script or images from other files shows
-  **without them**, and the panel says "External files referenced by this page
-  are not loaded." Ask the agent for one self-contained file.
+  chat's previews use: **no network, no cookies, no access to the app**.
+- **A page brings its own files.** The stylesheets, scripts, images, fonts and
+  CSS `url()` and `@import` a page names by a **relative path**, in its folder
+  and below, are read from the computer and put into the page when you open it:
+  at most **64 files and 16 MiB** read per page, and at most 24 MiB written into
+  it (a file the page names often is written at each name). A link inside the
+  folder that points elsewhere in the workspace is followed: the check is on the
+  path as written, and you can open those files in the explorer anyway. Scripts
+  and stylesheets from the CDNs the preview allows (jsDelivr, unpkg, and
+  Tailwind's) load from there. Everything else is left out and the panel lists
+  it ("This page refers to files that were not loaded: …"): other web addresses,
+  absolute paths, files outside the page's folder, secrets files (`.env`, keys,
+  credentials), files on the deny list and anything past the limits.
+  **ES-module imports inside a script** (`import './x.js'`) are not followed and
+  are listed too: a page should use one script file, or a CDN. `fetch` and XHR
+  are not served, so a page that needs a server of its own (a dev server, an API)
+  does not run this way. An HTML deck's own scripts are never run: the viewer is
+  the chat's. The page is put together when you open it; the Code tab, Copy and
+  Download give the file as the agent wrote it.
 - **The file is read when you look.** The transcript stays on the computer,
-  with the card in it, so the card is still there after a reload. The chat keeps
-  no copy of the file: it reads it from the computer when the card appears and
-  when you open the panel (the computer must be online and its **Files** policy
-  not off).
+  with the card in it, so the card is still there after a reload. Nothing is
+  copied when the agent shows a file. Until you open it, Cerea only reads it
+  from the computer when the card appears (the computer must be online and its
+  **Files** policy not off).
+- **Opening a file keeps a copy in Cerea** (ADR 0150, on the file engine of
+  ADR 0152). The first time you open a card or its panel, Cerea copies the file
+  from the computer, so it opens again **with the computer offline**, can be
+  downloaded from the copy, and is listed in the [Artifacts
+  tab](artifacts.md#shown-by-a-coding-agent). Only files the panel can show are
+  copied: pages, drawings, reports, tables, diagrams, components, source files
+  and decks up to 2 MiB, images up to 8 MiB, PDFs and Word, Excel and PowerPoint
+  files up to 30 MiB. A page is copied with the files it loaded (at most 64
+  files and 16 MiB in all, never a secret file) and put together again from the
+  copy each time it opens; the copy is the source, not the finished page. Each
+  session keeps at most **200 copies and 250 MiB**. Past a limit, or for a file
+  over its size, the card still opens from the computer and says that no copy
+  was kept. A show more than about 500 messages back in the session cannot be kept
+  either. Any other file stays on the computer and downloads from there.
+  This is a change from before: what you open is now also stored in Cerea, and
+  it goes when the session does (below).
+- **Versions.** Each file is one artifact per session. When the agent shows it
+  again with changes and you open it, that is a new version, at most one per
+  agent turn. The panel's history says "Agent on" and the computer's name, and
+  **Delete older versions** works as in the chat. Up to 20 versions of a file
+  are kept; the oldest goes first.
 - **If the file changes afterwards,** the card says "changed since shown" and the
-  panel shows the **current** file with a note. If the agent shows it again, the
-  newest card names it. If the file is gone the card says "No longer on the computer"
-  and does not open; a file card says the same instead of offering Download.
-- **Limits:** pages, drawings, reports and tables up to 2 MiB; images up to 8 MiB;
+  panel shows the **current** file with a note: a copy made after the change
+  says it too, because it is not what the agent showed. With the computer
+  online and the file different from the latest copy, the panel offers the
+  current file after the copies. If the file is gone and there is no copy, the
+  card says "No longer on the computer" and does not open; a file card says
+  the same instead of offering Download.
+- **When the copies go.** When you delete or archive the session in Cerea (the
+  computer's archive removes the session like a delete does); about a week after
+  a session disappears from a computer that is online (the computer's list must
+  be complete, and the computer must say it no longer knows the session); when
+  the computer is removed or unpaired (a computer that was signed out because
+  the account was disabled loses its copies at the next daily clean-up); and
+  with your account. Secret files are never copied.
+- **Editing a copy** (ADR 0150 item 4): a **Markdown** file opens in the chat's
+  document editor and a **CSV** file in the chat's table grid, with **Edit** in
+  the panel's header. **Done** writes the whole file back to the computer, so
+  the agent sees your change in its own workspace, and keeps it as a version
+  marked **Your edits**. Edit is shown only where the computer may write files:
+  the deployment's file-saving switch is on, this galopin can save files and the
+  computer's own **File writes** policy allows it (not enrolled with `--no-file-write`) (the same three conditions as
+  the Files editor), and only on the **newest copy** of the file, not on the
+  current file the panel offers after the copies. Word, Excel and PowerPoint
+  files, pages, source files and a file the agent showed with `as` are not
+  edited here yet.
+  - **A conflict is shown, never overwritten.** The write is guarded by the
+    revision of the version you edited. If the agent (or you, elsewhere)
+    changed the file on the computer meanwhile, Cerea says so, keeps your
+    editor open with what you typed so you can copy it, and offers **Show
+    current file**. The same happens when a newer copy of the file exists.
+  - **Offline is refused, not queued.** With the computer offline, **Done**
+    says the computer is offline and nothing is saved; try again when it is
+    back.
+  - A secret file (a `.env`, keys) is never written, and a file over 2 MiB
+    is not saved back. A saved edit is also a copy in Cerea, so it counts
+    against the session's 200 copies and 250 MiB; at the limit it is refused.
+  - **Done** saves; leaving the document without it discards your changes
+    (Cerea does not write to your computer behind your back, unlike a chat
+    document, which keeps unsaved words as a version). Every save of one
+    editing session is one version, so saving again replaces it, and a [share
+    link](artifacts.md#sharing-an-artifact) on that version follows it, while
+    a link on the agent's own version stays where it was. Pictures cannot be
+    added to a Markdown file this way.
+- **Share link…** (ADR 0150) is in the panel's header for a version Cerea holds
+  a copy of, when the administrator has sharing on. It is the chat's own
+  [share link](artifacts.md#sharing-an-artifact): the same dialog, audiences,
+  expiry, limits, viewer and sandbox. The link points at **the copy**, so it
+  works with the computer offline, and a page is shown from its kept files. It
+  stops working when that version or its copies are deleted (the session, the
+  computer, the account, or the automatic limit of 20 versions; **Delete older
+  versions** spares a version that has an active link, as in a chat), and a
+  version replaced in the same agent turn is followed by its link. Anyone you
+  give the link to can see that copy, as with a chat's link. The links also stop
+  opening when coding agents are turned off for the deployment, or when the
+  gateway is known to refuse them to you: it refused `code_agents`, or ended
+  your session or token (revoked, or a different person). A visitor has no
+  session of yours to ask with, so this follows the last answer the gateway gave
+  for your account within the last five minutes. If it has not been heard from
+  in that time, your account is not known to be refused and the links stay open.
+  That record is kept in memory by each server process, so after a restart the
+  links stay open until your next gateway check.
+- **Limits:** pages, drawings, reports, tables, diagrams, components, source files and decks up to 2 MiB; images up to 8 MiB;
   other files as for Download. Only a file **inside the session's workspace** can
   be shown: a path that leaves it, a link out of it, a secret on the machine's
   deny list (keys, `.pem`, `id_rsa`, and so on; see the Files policy) and
@@ -544,10 +651,15 @@ What to know:
   rows. Pages are not shown for agents that cannot call galopin's tools.
 
 For developers: the tool and the `presented` field of its tool part are in the
-machine protocol (`agent/PROTOCOL.md`, "Presented files"); the card is
+machine protocol (`agent/PROTOCOL.md`, "Presented files"); the copy is
+`server/transfer/agentArtifacts.ts` over `copyFromMachine` (the routes are
+`/api/v2/code/artifacts`, and the sweep of vanished sessions is
+`agentSessionSweep.ts`, run by the daily orphan sweep; see
+[File storage](dev/file-storage.md)); the card is
 `AgentPresentedCard` over the chat's `ArtifactCard` / `FileArtifactCard`, and the
 panel is the chat's `ArtifactPanel` fed a registry built by
-`presentedArtifacts.ts`. See also [Artifacts](artifacts.md#shown-by-a-coding-agent).
+`presentedArtifacts.ts`; the kind is derived in `presentedFile.ts` and a page's
+files are inlined by `pageBundle.ts`. See also [Artifacts](artifacts.md#shown-by-a-coding-agent).
 
 ## Notifications for agents
 

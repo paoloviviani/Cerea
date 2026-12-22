@@ -35,6 +35,7 @@
 	import NavigationLoadingBar from "#lib/components/NavigationLoadingBar.svelte";
 	import MobileNav from "#lib/components/MobileNav.svelte";
 	import ExpandNavigation from "#lib/components/ExpandNavigation.svelte";
+	import DynamicBackground from "#lib/components/DynamicBackground.svelte";
 	import { setContext } from "svelte";
 	import { handleResponse, useAPIClient } from "#lib/APIClient.ts";
 	import { isAborted } from "#lib/stores/isAborted.ts";
@@ -338,6 +339,15 @@
 
 <NavigationLoadingBar />
 <CommandPalette conversations={convsStore.list} gatewayIsAdmin={data.gatewayIsAdmin} />
+
+<!--
+	The Starlight pattern paints the page behind everything (Settings →
+	Appearance → Background pattern). A fixed layer at z-index 0, so the shell
+	above it keeps every surface it owns; mounted only while chosen.
+-->
+{#if $settings.background === "starlight"}
+	<DynamicBackground />
+{/if}
 
 <!--
 	The shell is overflow-hidden and must never scroll, but the browser still

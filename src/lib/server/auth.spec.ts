@@ -7,41 +7,43 @@
  * which Authelia treats as "always re-authenticate", looping the login
  * forever); a normal login must carry neither.
  *
- * `openid-client` is mocked at the module boundary — this is a URL-building
+ * `openid-client`'s discovery is mocked at the module boundary — this is a URL-building
  * unit, not an integration test of the OIDC exchange itself (that path is
  * covered live by the e2e suite's login flow against the mock issuer).
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
-interface CapturedParams {
-	[key: string]: unknown;
-}
-
-const authorizationUrlCalls: CapturedParams[] = [];
-
-vi.mock("openid-client", () => {
-	class FakeClient {
-		issuer = { metadata: {} };
-		authorizationUrl(params: CapturedParams): string {
-			authorizationUrlCalls.push(params);
-			const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-			return `https://mock-issuer.invalid/auth?${query.toString()}`;
-		}
-	}
-	const fakeIssuer = { metadata: {}, Client: FakeClient };
+// `discovery` is faked below, but it is still asked for an issuer URL and a client id.
+vi.mock("#lib/server/appConfig.ts", async (original) => {
+	const real = await original<typeof import("#lib/server/appConfig.ts")>();
 	return {
-		Issuer: class {
-			static discover = vi.fn(async () => fakeIssuer);
-		},
-		custom: {
-			http_options: Symbol("http_options"),
-			clock_tolerance: Symbol("clock_tolerance"),
-			setHttpOptionsDefaults: () => {},
-		},
-		generators: {
-			codeVerifier: () => "test-code-verifier",
-			codeChallenge: () => "test-code-challenge",
-		},
+		...real,
+		appConfig: new Proxy(real.appConfig, {
+			get: (target, key) =>
+				key === "OPENID_PROVIDER_URL"
+					? "https://idp.invalid"
+					: key === "OPENID_CLIENT_ID"
+						? "test-client"
+						: Reflect.get(target, key),
+		}),
+	};
+});
+// Discovery is the only call faked: the real `Configuration` and `buildAuthorizationUrl` build the
+// URL, so the assertions below read what the browser would be sent.
+vi.mock("openid-client", async (original) => {
+	const real = await original<typeof import("openid-client")>();
+	return {
+		...real,
+		discovery: vi.fn(
+			async () =>
+				new real.Configuration(
+					{
+						issuer: "https://idp.invalid/",
+						authorization_endpoint: "https://mock-issuer.invalid/auth",
+					},
+					"client"
+				)
+		),
 	};
 });
 
@@ -56,13 +58,9 @@ function fakeCookies() {
 	} as unknown as import("@sveltejs/kit").Cookies;
 }
 
-beforeEach(() => {
-	authorizationUrlCalls.length = 0;
-});
-
 describe("getOIDCAuthorizationUrl's reauth flag", () => {
 	it("a normal login carries neither prompt nor max_age", async () => {
-		await getOIDCAuthorizationUrl(
+		const href = await getOIDCAuthorizationUrl(
 			{ redirectURI: "https://cerea.invalid/login/callback" },
 			{
 				sessionId: "session-1",
@@ -70,13 +68,33 @@ describe("getOIDCAuthorizationUrl's reauth flag", () => {
 				cookies: fakeCookies(),
 			}
 		);
-		expect(authorizationUrlCalls).toHaveLength(1);
-		expect(authorizationUrlCalls[0].prompt).toBeUndefined();
-		expect(authorizationUrlCalls[0].max_age).toBeUndefined();
+		const query = new URL(href).searchParams;
+		expect(query.has("prompt")).toBe(false);
+		expect(query.has("max_age")).toBe(false);
+	});
+
+	it("asks for the code flow with PKCE S256, the redirect URI, the scopes and a state", async () => {
+		const href = await getOIDCAuthorizationUrl(
+			{ redirectURI: "https://cerea.invalid/login/callback" },
+			{
+				sessionId: "session-1",
+				url: new URL("https://cerea.invalid/login"),
+				cookies: fakeCookies(),
+			}
+		);
+		const query = new URL(href).searchParams;
+		expect(href.startsWith("https://mock-issuer.invalid/auth?")).toBe(true);
+		expect(query.get("client_id")).toBeTruthy();
+		expect(query.get("response_type")).toBe("code");
+		expect(query.get("redirect_uri")).toBe("https://cerea.invalid/login/callback");
+		expect(query.get("code_challenge_method")).toBe("S256");
+		expect(query.get("code_challenge")).toMatch(/^[\w-]{43}$/);
+		expect(query.get("scope")).toBeTruthy();
+		expect(href).not.toContain("+");
 	});
 
 	it("reauth:true carries prompt=login and never max_age (Authelia loops on max_age=0)", async () => {
-		await getOIDCAuthorizationUrl(
+		const href = await getOIDCAuthorizationUrl(
 			{ redirectURI: "https://cerea.invalid/login/callback" },
 			{
 				sessionId: "session-1",
@@ -85,13 +103,13 @@ describe("getOIDCAuthorizationUrl's reauth flag", () => {
 				reauth: true,
 			}
 		);
-		expect(authorizationUrlCalls).toHaveLength(1);
-		expect(authorizationUrlCalls[0].prompt).toBe("login");
-		expect(authorizationUrlCalls[0].max_age).toBeUndefined();
+		const query = new URL(href).searchParams;
+		expect(query.get("prompt")).toBe("login");
+		expect(query.has("max_age")).toBe(false);
 	});
 
 	it("still carries the return path (next) under reauth, same-origin only", async () => {
-		await getOIDCAuthorizationUrl(
+		const href = await getOIDCAuthorizationUrl(
 			{ redirectURI: "https://cerea.invalid/login/callback" },
 			{
 				sessionId: "session-1",
@@ -107,7 +125,7 @@ describe("getOIDCAuthorizationUrl's reauth flag", () => {
 		// still produced) or change the sanitize rule (an absolute in-app
 		// path, never `//…` or a foreign origin — `sanitizeReturnPath`, unit
 		// tested on its own callers already).
-		expect(typeof authorizationUrlCalls[0].state).toBe("string");
+		expect(typeof new URL(href).searchParams.get("state")).toBe("string");
 	});
 });
 

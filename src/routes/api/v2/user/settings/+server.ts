@@ -2,7 +2,6 @@ import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
 import type { RequestHandler } from "@sveltejs/kit";
 import { guardAnonymousSettingsRow } from "#lib/server/anonymousSettings.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
@@ -20,6 +19,7 @@ import { visibleAdminInstructions } from "#lib/server/adminInstructions.ts";
 import { locationSettingsFields } from "#lib/utils/location.ts";
 import { paletteFields, palettePatch } from "#lib/server/paletteSettings.ts";
 import { localeFields, localePatch, localeUnset } from "#lib/server/localeSettings.ts";
+import { findSettings, updateSettings } from "#lib/server/settingsStore.ts";
 
 const settingsSchema = z.object({
 	// The user's opt-out from web search (the Settings switch "Use web search
@@ -66,7 +66,7 @@ const settingsSchema = z.object({
 
 export const GET: RequestHandler = async ({ locals }) => {
 	requireAuth(locals);
-	const settings = await collections.settings.findOne(authCondition(locals));
+	const settings = await findSettings(authCondition(locals));
 
 	// Empty catalogue: `validateModel`/`defaultModel` degrade (see models.ts),
 	// so there's no id to fall back to yet — leave the stored value alone
@@ -87,7 +87,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 			: validateModel(models).safeParse(settings?.activeModel).success;
 	if (defaultModel && settings && !activeValid) {
 		settings.activeModel = defaultModel.id;
-		await collections.settings.updateOne(authCondition(locals), {
+		await updateSettings(authCondition(locals), {
 			$set: { activeModel: defaultModel.id },
 		});
 	}
@@ -101,7 +101,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		isUnlistedForUsers(activeEntry, defaultModel.id)
 	) {
 		settings.activeModel = defaultModel.id;
-		await collections.settings.updateOne(authCondition(locals), {
+		await updateSettings(authCondition(locals), {
 			$set: { activeModel: defaultModel.id },
 		});
 	}
@@ -175,7 +175,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		userId && parsedSettings.relayedCoordinationEnabled !== undefined
 			? await relayedCoordinationOn(userId)
 			: undefined;
-	await collections.settings.updateOne(
+	await updateSettings(
 		authCondition(locals),
 		{
 			$set: {

@@ -8,8 +8,11 @@ export interface ShareLink {
 	kind: "text" | "file";
 	artifactId: string;
 	version?: number;
-	conversationId: string;
+	/** Absent on the link of a file an agent showed (`source` "agent"). */
+	conversationId?: string;
+	/** The chat's title, or the computer's name for a file an agent showed. */
 	conversationTitle: string;
+	source: "conversation" | "agent";
 	audience: "signed_in" | "anyone";
 	expiresAt: string | null;
 	status: "active" | "expired" | "revoked";

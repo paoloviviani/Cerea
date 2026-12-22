@@ -33,6 +33,7 @@ import { codeFilesEnabled } from "#lib/server/codeEnabled.ts";
 import { recordCodeAudit } from "#lib/server/code/audit.ts";
 import { freshUntil } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
+import { sseResponse } from "#lib/server/sse.ts";
 
 const RENEW_EVERY_MS = 20_000;
 const MAX_LIFETIME_MS = 30 * 60_000;
@@ -90,77 +91,45 @@ export const GET: RequestHandler = async (event) => {
 		);
 	}
 
-	const encoder = new TextEncoder();
-	const signal = request.signal;
-	const stream = new ReadableStream({
-		start(controller) {
-			let closed = false;
-			const enc = (s: string) => {
-				try {
-					controller.enqueue(encoder.encode(s));
-				} catch {
-					finish();
-				}
-			};
+	return sseResponse(
+		request.signal,
+		(sse) => {
 			const unsubscribeNotices = subscribeWorkspaceNotices(deviceId, workspaceId, (notice) => {
 				if (notice.kind !== "files.changed") return;
-				enc(
-					`event: changed\ndata: ${JSON.stringify({
-						paths: notice.paths,
-						overflow: notice.overflow === true,
-					})}\n\n`
-				);
+				sse.send("changed", { paths: notice.paths, overflow: notice.overflow === true });
 			});
 			const unsubscribeConnection = subscribeDeviceConnection(deviceId, (online) => {
 				// The lease died with the link: end, and let the browser reconnect.
-				if (!online) finish();
+				if (!online) sse.close();
 			});
 			const renew = setInterval(() => {
-				if (closed) return;
-				enc(": renew\n\n");
+				if (sse.closed) return;
+				sse.comment("renew");
 				link.filesWatch({ workspaceId, paths, watchId }).then(
 					(lease) => {
 						watchId = lease.watchId;
 					},
 					(err) => {
 						logger.debug({ err, deviceId }, "files watch: renewal failed, ending the stream");
-						finish();
+						sse.close();
 					}
 				);
 			}, RENEW_EVERY_MS);
-			const lifetime = setTimeout(finish, MAX_LIFETIME_MS);
-			const reauth = locals.authTime
-				? setTimeout(
-						finish,
-						Math.min(2 ** 31 - 1, Math.max(0, freshUntil(locals.authTime).getTime() - Date.now()))
-					)
-				: undefined;
-			function finish() {
-				if (closed) return;
-				closed = true;
+			if (locals.authTime) {
+				sse.timeout(freshUntil(locals.authTime).getTime() - Date.now(), sse.close);
+			}
+			sse.onClose(() => {
 				clearInterval(renew);
-				clearTimeout(lifetime);
-				if (reauth) clearTimeout(reauth);
-				signal.removeEventListener("abort", finish);
 				unsubscribeNotices();
 				unsubscribeConnection();
 				if (watchId) void link.filesUnwatch({ watchId }).catch(() => undefined);
-				try {
-					controller.close();
-				} catch {
-					// already closed
-				}
-			}
-			signal.addEventListener("abort", finish, { once: true });
-			enc(`event: ready\ndata: ${JSON.stringify({ ttlSeconds: 60 })}\n\n`);
+			});
+			sse.send("ready", { ttlSeconds: 60 });
 		},
-	});
-	return new Response(stream, {
-		headers: {
-			"content-type": "text/event-stream",
-			"cache-control": "no-store, no-transform",
-			"x-accel-buffering": "no",
-			connection: "keep-alive",
-		},
-	});
+		{
+			lifetimeMs: MAX_LIFETIME_MS,
+			cacheControl: "no-store, no-transform",
+			closeOnReturn: false,
+		}
+	);
 };

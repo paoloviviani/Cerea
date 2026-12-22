@@ -43,6 +43,11 @@
  * `schedule` tool are never available.
  */
 
+import {
+	ownerFilterValue,
+	userIdOfOwner,
+	withUsableFormerIds,
+} from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -50,7 +55,7 @@ import { logger } from "#lib/server/logger.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { validateModel, models } from "#lib/server/models.ts";
 import { isSelectableCatalogueId } from "#lib/server/visibleModels.ts";
-import { isSelectableModel } from "#lib/server/customModels.ts";
+import { isSelectableModel, conversationOwnerFilter } from "#lib/server/customModels.ts";
 import { projectAccess, viewerPrincipals } from "#lib/server/projects.ts";
 import { notifyUser } from "#lib/server/push/notify.ts";
 import type { Schedule } from "#lib/types/Schedule.ts";
@@ -64,6 +69,7 @@ import {
 	stopScheduleUse,
 } from "./grants";
 import { clampPermission, userApprovalPolicy, type SchedulePermission } from "./permission";
+import { promptIsPersons, promptWriterOf } from "./promptAuthor";
 import { runStamp, scheduledChatHeader } from "./runHeader";
 import {
 	backgroundToken,
@@ -131,7 +137,7 @@ async function ownedConversation(userId: ObjectId, id: string | undefined) {
 	const _id = objectId(id);
 	if (!_id) return null;
 	return collections.conversations.findOne(
-		{ _id, userId },
+		{ _id, userId: await ownerFilterValue(userId) },
 		{ projection: { title: 1, model: 1, projectId: 1, messages: 1 } }
 	);
 }
@@ -225,7 +231,7 @@ registerExecutor({
 			if (!target.model && conv?.model) target.model = conv.model;
 			if (!target.projectId && conv?.projectId) target.projectId = conv.projectId.toString();
 			if (!target.model) return { ok: false, error: "Choose a model for the new chats." };
-			const owner = { userId };
+			const owner = await conversationOwnerFilter({ userId });
 			if (
 				!(await isSelectableModel(target.model, owner, (id) =>
 					isSelectableCatalogueId(
@@ -319,19 +325,22 @@ registerExecutor({
 	async afterDelete(schedule) {
 		// The grant is the person's, not the schedule's: it goes with their last chat schedule.
 		const remaining = await collections.schedules.countDocuments({
-			userId: schedule.userId,
+			userId: await ownerFilterValue(schedule.userId),
 			kind: "chat",
 		});
 		// The grant also keeps their sessions signed in: only schedules stop using it.
-		if (remaining === 0) await stopScheduleUse(schedule.userId);
+		const userId = await userIdOfOwner(schedule.userId);
+		if (remaining === 0 && userId) await stopScheduleUse(userId);
 	},
 
 	async run({ schedule, now, previousRun }): Promise<ExecutorOutcome> {
 		const target = parseChatTarget(schedule.target);
 		if (!target) return { status: "failed", detail: "The schedule's target is not valid." };
 
-		const user = await collections.users.findOne({ _id: schedule.userId });
-		if (!user) {
+		const userId = await userIdOfOwner(schedule.userId);
+		const account = userId ? await collections.users.findOne({ _id: userId }) : null;
+		const user = account && (await withUsableFormerIds(account));
+		if (!userId || !user) {
 			return {
 				status: "failed",
 				detail: "The account no longer exists.",
@@ -340,7 +349,7 @@ registerExecutor({
 		}
 
 		// The person's own access token, from their background grant.
-		const access = await backgroundToken(schedule.userId);
+		const access = await backgroundToken(userId);
 		if (!access.ok) {
 			// Not the schedule's fault and the user fixes it by signing in: skip, stay enabled.
 			if (access.reason === "missing") return { status: "skipped-no-access", detail: NEEDS_GRANT };
@@ -357,7 +366,7 @@ registerExecutor({
 		let parentMessageId: string | undefined;
 		let conversationTitle = target.labels.conversation ?? "chat";
 		if (target.mode === "continue") {
-			const conv = await ownedConversation(schedule.userId, target.conversationId);
+			const conv = await ownedConversation(userId, target.conversationId);
 			if (!conv) {
 				return {
 					status: "failed",
@@ -371,7 +380,7 @@ registerExecutor({
 			parentMessageId = conv.messages.at(-1)?.id;
 		} else if (target.mode === "dedicated") {
 			// Gone (or no longer theirs): made again below; that is not a reason to switch off.
-			const conv = await ownedConversation(schedule.userId, target.dedicatedConversationId);
+			const conv = await ownedConversation(userId, target.dedicatedConversationId);
 			if (conv) {
 				conversationId = conv._id;
 				conversationTitle = conv.title;
@@ -399,7 +408,7 @@ registerExecutor({
 			if (!target.model) return { status: "failed", detail: "The schedule's target is not valid." };
 			if (target.projectId) {
 				// Access is the person's as of now, not as of when the schedule was made.
-				const still = await projectLabel(schedule.userId, target.projectId, token);
+				const still = await projectLabel(userId, target.projectId, token);
 				if (still === null) {
 					const lost =
 						"You no longer have access to this schedule's project, so it was switched off.";
@@ -476,10 +485,12 @@ registerExecutor({
 				timezone: schedule.timezone,
 				// Never looser than the person's policy as it is now, whatever was stored.
 				scheduledRun: {
-					permissionMode: clampPermission(
-						target.permissionMode,
-						await userApprovalPolicy(schedule.userId)
-					),
+					permissionMode: clampPermission(target.permissionMode, await userApprovalPolicy(userId)),
+					// The message counts as the user's words only when a person wrote the prompt (ADR 0156).
+					// Otherwise the prompt is a model's: the reviewer reads it labelled with its writer.
+					...(promptIsPersons(schedule)
+						? { turnKind: "schedule" as const }
+						: { promptWriter: promptWriterOf(schedule) }),
 				},
 			});
 		} catch (err) {

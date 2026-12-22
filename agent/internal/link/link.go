@@ -237,6 +237,8 @@ type Config struct {
 	// UpgradeOpTimeout bounds machine.upgrade (default 60s, Cerea's own deadline for it): the
 	// installer is fetched and detached before the reply.
 	UpgradeOpTimeout time.Duration
+	// TransferOpTimeout bounds files.push and files.pull (default 5 minutes, Cerea's own deadline).
+	TransferOpTimeout time.Duration
 	// CallTimeout bounds one M→C call (default 20s, PROTOCOL.md §5 "Machine
 	// calls"): a Cerea that predates calls ignores the frame, so a call that
 	// is never answered must end on its own.
@@ -348,6 +350,9 @@ func New(cfg Config) *Link {
 	}
 	if cfg.UpgradeOpTimeout == 0 {
 		cfg.UpgradeOpTimeout = 60 * time.Second
+	}
+	if cfg.TransferOpTimeout == 0 {
+		cfg.TransferOpTimeout = 5 * time.Minute
 	}
 	if cfg.SyncOpTimeout == 0 {
 		cfg.SyncOpTimeout = 20 * time.Second
@@ -951,6 +956,10 @@ func opTimeout(cfg Config, op string) time.Duration {
 	}
 	if op == "machine.upgrade" {
 		return cfg.UpgradeOpTimeout
+	}
+	// files.push / files.pull stream up to 50 MiB over HTTPS (ADR 0152), Cerea's own deadline for them.
+	if op == "files.push" || op == "files.pull" {
+		return cfg.TransferOpTimeout
 	}
 	return cfg.DefaultOpTimeout
 }

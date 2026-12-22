@@ -6,17 +6,17 @@
  * before anyone has signed in.
  */
 import { base } from "#lib/utils/base.ts";
-import { config } from "#lib/server/config.ts";
 import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
 import { buildWebAppManifest } from "#lib/server/manifest.ts";
 
 import type { RequestHandler } from "./$types";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const GET: RequestHandler = () => {
 	const manifest = buildWebAppManifest({
-		appName: config.PUBLIC_APP_NAME || "Cerea",
+		appName: appConfig.PUBLIC_APP_NAME || "Cerea",
 		basePath: base,
-		assetDir: config.PUBLIC_APP_ASSETS || "chatui",
+		assetDir: appConfig.PUBLIC_APP_ASSETS || "chatui",
 		agentsEnabled: codeAgentsEnabled(),
 	});
 

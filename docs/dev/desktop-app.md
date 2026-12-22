@@ -86,6 +86,15 @@ TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing
   start that profile's galopin. Only the active profile's galopin runs, and the bridge only ever
   targets the active profile's panel: a command with an old session id gets "No session" from the
   new bridge (unit test and smoke step).
+- **goose and Vibe are installed by the app** (`galopin engine install`), beside its galopin in
+  `<userData>/bin`: before the enrolment in Pair and Add coding agents (a failure enrols nothing
+  and leaves the running galopin), and in `Galopin.start` before `galopin run` (in the
+  background; a failure still starts an older copy). An install can take minutes and sits in the
+  queue of profile operations, so Stop, a profile switch, removing the active profile and quit
+  end it before they queue (`operations.ts`, `Galopin.interrupt`), with no dialog. Meanwhile the
+  card says what is being installed and offers Stop, one pairing or install runs at a time (a
+  second is refused, not queued), and the card does not wait for `files:list`, which is queued
+  behind it. galopin gives up a goose download after 60 s without data.
 - **No galopin service.** On a desktop galopin runs only inside the app (see "Tray-only mode"
   below), so switching profiles never installs or removes a service. **Start at login** is the app's, not a
   profile's: it opens the app on the profile that was active.
@@ -105,7 +114,9 @@ TOOL` (not `--desktop`) takes no `--creds`: its shims follow the default pairing
 
 A profile that was just added pairs its computer once, when the user is first seen signed in inside
 the app: no second sign-in in the system browser and no Approve step in the web app. The CLI's
-`galopin enroll` is unchanged and keeps both (the device-code confirmation is what stops a phish).
+`galopin enroll` keeps the second sign-in (the device code). Only a `--connectors-only` enrolment has no
+Approve step (such a machine pairs itself at its first hello, below, so there is no connectors Confirm
+left for the app to skip); a coding-agent enrolment keeps its Confirm in Agents.
 
 1. The profile carries `pairDue` (set by `profile:add`, never for a profile that existed before,
    cleared the moment the pairing is tried, whatever the outcome: "once"). On a page load of the
@@ -120,18 +131,35 @@ the app: no second sign-in in the system browser and no Approve step in the web 
    flow is the same PKCE one with a one-use loopback listener, so the tokens reach this galopin only.
 3. After enrolling, the app reads the machine id galopin wrote (`machine-id`) and POSTs it to
    `/api/v2/local-connectors/own-machine` over the same session. The server (`code/appPairing.ts`) records
-   one expectation for (this session's user, this machine id), valid ten minutes, and the first hello of
-   that machine under that user arrives `paired` instead of `pending`. Single use; connectors machines
-   only (a coding-agent computer keeps its explicit Confirm in Agents); needs the sign-in to be younger
-   than 7 days like Approve; a row that connected first is confirmed in the same call; a removed
+   one expectation for (this session's user, this machine id), valid ten minutes. It no longer decides
+   anything: a connectors-only machine arrives `paired` at its first hello whether or not the app asked
+   (the hello only uses the record up so it does not linger), and a coding-agent computer keeps its
+   explicit Confirm in Agents. The call needs the sign-in to be younger than 7 days only where it
+   pairs a row that connected first and is still `pending` (from before this change; recorded `approve`);
+   otherwise it answers 200 whatever the sign-in's age, but records the expectation (or upgrades a row
+   that paired itself to `app`) only on a fresh sign-in; a removed
    (revoked) computer stays removed. Then the app starts galopin, sets up the browser entry and applies
    the one-time start-at-login default, as the Pair button does.
 
 **Threat model.** Nothing in the flow can be started by a third party. The sign-in address comes from the
 app's own galopin child, and is opened only on the profile's identity provider with a loopback return; the
 pairing ask needs the user's own web session cookie and names the machine id read from this computer's own
-galopin directory. A computer somebody else enrols into the user's account (a device-code phish) has
-another machine id, so it stays `pending` until the user confirms it in the web app, as before.
+galopin directory. A computer somebody else enrols into the user's account (a device-code phish) with
+`--connectors-only` now arrives `paired` too, with no Confirm, so what it can do is bounded by the server,
+not by a click: it is held to `mcp.*`, browser staging and its own upgrade (`MachineLink.call`), it can make no
+machine call (`schedule.*`, `connector.*`, `coord.*`), it is never a target of an agent session, a terminal, a
+schedule or a relayed request (`deviceMode.ts`), and a hello that later says agent mode puts the row back to
+`pending` for a Confirm. A phished coding-agent computer still waits for the user's Confirm in the web app.
+The last gap is the two connectors that are on by default for a computer of the user's own, its shared
+folders (`cerea-files`) and the Playwright browser: on a phished connectors computer they would put tools in
+front of the model with no click. So the row records how it was paired (`pairedVia`: `hello` for a hello-time
+pairing, `app` when this app's expectation was consumed, `approve` for a click, `cloud` for a cloud
+environment; no field means paired by a human before this existed) and a `hello` row starts with those two
+off, until the user turns them on with the usual switch (`deploymentModes.ts`, `isDefaultOn`). A computer
+paired from the command line therefore starts with its shared folders and browser connectors off in the chat,
+because nobody has looked at it yet. The app's own computer keeps them on: the expectation it mints is
+consumed at the hello (`app`), and if its galopin connected before the app's ask, the ask upgrades the
+`hello` row to `app`. Both need a sign-in younger than 7 days; with an older one the computer stays `hello`.
 
 **A server that does not let computers connect** (local connectors off: the endpoint answers 404) is told to the user once, in plain words, and the pairing made is set aside
 so nothing retries in a loop. A sign-in older than 7 days says so and leaves the panel's Pair for a second

@@ -13,7 +13,7 @@ import {
 	BIN_TERM_INPUT,
 	BIN_TERM_ACK,
 	MAX_CHANNEL_ID_LEN,
-} from "#lib/types/machineProtocol.ts";
+} from "#lib/types/machineProtocolConstants.ts";
 
 export { BIN_TERM_OUTPUT, BIN_TERM_INPUT, BIN_TERM_ACK };
 

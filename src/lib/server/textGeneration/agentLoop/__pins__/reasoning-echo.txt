@@ -1,0 +1,348 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"stream","token":"«think»  I should look.  "}
+[4] update {"type":"stream","token":"«/think»Looking."}
+[5] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[6] stream 1 closed {"at":0,"how":"read to the end"}
+[7] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[8] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "  I should look.  ",
+  "roundContent": "Looking.",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[9] update {"type":"tool","subtype":"call","uuid":"c1","call":{"name":"do_thing","parameters":{}}}
+[10] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": "Looking.",
+        "reasoning_content": "  I should look.  "
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "output of c1"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[11] update {"type":"stream","token":"«think» \nThen check."}
+[12] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[13] update {"type":"stream","token":"«/think»"}
+[14] stream 2 closed {"at":0,"how":"read to the end"}
+[15] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[16] executeToolCalls {
+  "calls": [
+    {
+      "id": "c2",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": " \nThen check. more",
+  "roundContent": "Checking.",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[17] update {"type":"tool","subtype":"call","uuid":"c2","call":{"name":"do_thing","parameters":{}}}
+[18] request {
+  "n": 3,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 4,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": "Checking.",
+        "reasoning_content": " \nThen check. more"
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "output of c2"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[19] update {"type":"stream","token":"Early."}
+[20] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[21] stream 3 closed {"at":0,"how":"read to the end"}
+[22] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[23] executeToolCalls {
+  "calls": [
+    {
+      "id": "c3",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "Hidden.",
+  "roundContent": "Early.",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[24] update {"type":"tool","subtype":"call","uuid":"c3","call":{"name":"do_thing","parameters":{}}}
+[25] request {
+  "n": 4,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 6,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c3",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": "Early.",
+        "reasoning_content": "Hidden."
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c3",
+        "content": "output of c3"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[26] update {"type":"stream","token":"«think»Open."}
+[27] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":2}
+[28] stream 4 closed {"at":0,"how":"read to the end"}
+[29] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[30] update {"type":"stream","token":"«/think»"}
+[31] executeToolCalls {
+  "calls": [
+    {
+      "id": "c4",
+      "name": "do_thing",
+      "arguments": "{}"
+    }
+  ],
+  "roundReasoning": "Open.",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[32] update {"type":"tool","subtype":"call","uuid":"c4","call":{"name":"do_thing","parameters":{}}}
+[33] request {
+  "n": 5,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 8,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c4",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{}"
+            }
+          }
+        ],
+        "content": null,
+        "reasoning_content": "Open."
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c4",
+        "content": "output of c4"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[34] update {"type":"stream","token":"«think»Sum up."}
+[35] update {"type":"stream","token":"«/think»Done now."}
+[36] stream 5 closed {"at":0,"how":"read to the end"}
+[37] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[38] update {"type":"finalAnswer","text":"«think»Sum up.«/think»Done now.","interrupted":false}
+[39] browser leases released null
+[40] returned "completed"

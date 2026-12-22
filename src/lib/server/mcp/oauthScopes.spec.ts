@@ -18,7 +18,7 @@ function connector(over: Record<string, unknown> = {}, google = false) {
 		userId: new ObjectId(),
 		scope: "user" as const,
 		name: "Gmail",
-		url: "https://gmailmcp.googleapis.com/mcp/v1",
+		url: google ? "https://gmailmcp.googleapis.com/mcp/v1" : "https://mcp.example.com/mcp",
 		auth: "oauth" as const,
 		oauth: google
 			? {
@@ -92,7 +92,15 @@ describe("authorization request", () => {
 
 	it("registers dynamically with the connector's scopes", async () => {
 		fetchMock.mockImplementation(() =>
-			Promise.resolve(new Response(JSON.stringify({ client_id: "new" }), { status: 201 }))
+			Promise.resolve(
+				new Response(
+					JSON.stringify({
+						client_id: "new",
+						redirect_uris: ["https://chat.example.org/mcp/callback"],
+					}),
+					{ status: 201 }
+				)
+			)
 		);
 		const { register } = await import("./oauth");
 		await register(connector({ scopes: ["narrow"] }) as never);
@@ -126,7 +134,10 @@ describe("authorization request", () => {
 			updatedAt: new Date(),
 		} as never);
 		fetchMock.mockResolvedValue(
-			new Response(JSON.stringify({ access_token: "new", expires_in: 3599 }), { status: 200 })
+			new Response(
+				JSON.stringify({ access_token: "new", token_type: "Bearer", expires_in: 3599 }),
+				{ status: 200 }
+			)
 		);
 		expect(await bearerFor({ connector: c as never, userId: c.userId })).toBe("new");
 		const form = new URLSearchParams(fetchMock.mock.calls[0][1].body);

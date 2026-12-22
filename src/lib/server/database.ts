@@ -1,3 +1,4 @@
+import type { CodeRunToken } from "#lib/server/runTools/runToken.ts";
 import {
 	CONVERSATION_TEXT_INDEX_KEYS,
 	CONVERSATION_TEXT_INDEX_OPTIONS,
@@ -41,6 +42,7 @@ import type { MessageEvent } from "#lib/types/MessageEvent.ts";
 import type { Session } from "#lib/types/Session.ts";
 import type { ConversationStats } from "#lib/types/ConversationStats.ts";
 import type { MigrationResult } from "#lib/types/MigrationResult.ts";
+import type { PersonKeyMigration } from "#lib/types/PersonKeyMigration.ts";
 import type { ErasureRecord } from "#lib/types/Erasure.ts";
 import type { Semaphore } from "#lib/types/Semaphore.ts";
 import type { CodeExecutionOutput } from "#lib/types/CodeExecutionOutput.ts";
@@ -73,14 +75,22 @@ import type { CustomModel } from "#lib/types/CustomModel.ts";
 import type { ProjectMemory } from "#lib/types/ProjectMemory.ts";
 import type { CodeSessionConnectorsRow } from "#lib/types/CodeSessionConnectors.ts";
 import type { CodeReviewMarkRow } from "#lib/types/CodeReviewMark.ts";
+import type { CodeMessageOriginRow } from "#lib/types/CodeMessageOrigin.ts";
 import type { AgentSessionChat, ChatWake } from "#lib/types/AgentWake.ts";
+import type {
+	FileScopeUsage,
+	AgentScopeMissing,
+	RegisteredFile,
+	TransferChunk,
+	TransferTicket,
+} from "#lib/types/FileRegistry.ts";
 import type { BackgroundTask } from "#lib/types/BackgroundTask.ts";
 import type { ProjectDocument } from "#lib/types/ProjectDocument.ts";
 import type { CodeAuditEntry, CodeDevice } from "#lib/types/CodeAgent.ts";
 import type { CodeAppPairing } from "#lib/server/code/appPairing.ts";
 import type { CloudEnvironment, CloudEnvToken } from "#lib/types/CloudEnvironment.ts";
 import type { CodeRelayEvent, CodeRelayLedgerRow, CodeRelayTicket } from "#lib/types/CodeRelay.ts";
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const CONVERSATION_STATS_COLLECTION = "conversations.stats";
 
@@ -120,10 +130,10 @@ export class Database {
 
 	private async init() {
 		const DB_FOLDER =
-			config.MONGO_STORAGE_PATH ||
+			appConfig.MONGO_STORAGE_PATH ||
 			join(findRepoRoot(dirname(fileURLToPath(import.meta.url))), "db");
 
-		if (!config.MONGODB_URL) {
+		if (!appConfig.MONGODB_URL) {
 			logger.warn("No MongoDB URL found, using in-memory server");
 
 			// Every spec file that boots this module starts its own server, one after
@@ -147,7 +157,7 @@ export class Database {
 			ensureLegacyOpenssl();
 			this.mongoServer = await MongoMemoryServer.create({
 				instance: {
-					dbName: config.MONGODB_DB_NAME + (isTest ? "-test" : ""),
+					dbName: appConfig.MONGODB_DB_NAME + (isTest ? "-test" : ""),
 					...(isTest ? {} : { dbPath: DB_FOLDER }),
 				},
 				binary: {
@@ -155,11 +165,11 @@ export class Database {
 				},
 			});
 			this.client = new MongoClient(this.mongoServer.getUri(), {
-				directConnection: config.MONGODB_DIRECT_CONNECTION === "true",
+				directConnection: appConfig.MONGODB_DIRECT_CONNECTION,
 			});
 		} else {
-			this.client = new MongoClient(config.MONGODB_URL, {
-				directConnection: config.MONGODB_DIRECT_CONNECTION === "true",
+			this.client = new MongoClient(appConfig.MONGODB_URL, {
+				directConnection: appConfig.MONGODB_DIRECT_CONNECTION,
 			});
 		}
 
@@ -167,7 +177,7 @@ export class Database {
 			logger.info("Connecting to database");
 			await this.client.connect();
 			logger.info("Connected to database");
-			this.client.db(config.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : ""));
+			this.client.db(appConfig.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : ""));
 			await this.initDatabase();
 		} catch (err) {
 			logger.error(err, "Error connecting to database");
@@ -202,7 +212,7 @@ export class Database {
 	 */
 	public rawCollection(name: string): Collection<Document> {
 		return this.getClient()
-			.db(config.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : ""))
+			.db(appConfig.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : ""))
 			.collection(name);
 	}
 
@@ -226,7 +236,7 @@ export class Database {
 		}
 
 		const db = this.client.db(
-			config.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : "")
+			appConfig.MONGODB_DB_NAME + (import.meta.env.MODE === "test" ? "-test" : "")
 		);
 
 		// Collections with default readPreference (primary) - critical for read-after-write consistency
@@ -246,6 +256,9 @@ export class Database {
 		const semaphores = db.collection<Semaphore>("semaphores");
 		const configCollection = db.collection<ConfigKey>("config");
 		const migrationResults = db.collection<MigrationResult>("migrationResults");
+		// The person-key re-key's own progress record (ADR 0161): not a `migrationResults` row, which
+		// the runner never retries once written.
+		const personKeyMigration = db.collection<PersonKeyMigration>("personKeyMigration");
 		// One row per erasure run (ADR 0093 §9.3), _id the gateway's own
 		// erasure_id — the idempotency and resume key across a retried
 		// delivery or a crash mid-run.
@@ -305,6 +318,13 @@ export class Database {
 		// pick-ups for when it ends (ADR 0106 amendment).
 		const agentSessionChats = db.collection<AgentSessionChat>("agentSessionChats");
 		const chatWakes = db.collection<ChatWake>("chatWakes");
+		// The file registry (ADR 0152): one row per owner, scope and path, naming content-addressed
+		// blobs; and the transfer tickets and staged chunks that move bytes in and out of it.
+		const fileRegistry = db.collection<RegisteredFile>("fileRegistry");
+		const fileScopeUsage = db.collection<FileScopeUsage>("fileScopeUsage");
+		const agentScopeMissing = db.collection<AgentScopeMissing>("agentScopeMissing");
+		const transferTickets = db.collection<TransferTicket>("transferTickets");
+		const transferChunks = db.collection<TransferChunk>("transferChunks");
 		// Sub-agents of a chat that run past its turns (ADR 0143), with their threads.
 		const backgroundTasks = db.collection<BackgroundTask>("backgroundTasks");
 		const mcpConnectors = db.collection<McpConnector>("mcpConnectors");
@@ -347,8 +367,13 @@ export class Database {
 		const codeRelayEvents = db.collection<CodeRelayEvent>("codeRelayEvents");
 		// Which connectors a coding-agent session may use (ADR 0108); default none.
 		const codeSessionConnectors = db.collection<CodeSessionConnectorsRow>("codeSessionConnectors");
+		// The bearer tokens of agent sessions' run tool endpoint (ADR 0166 step 4), by hash, TTL.
+		const codeRunTokens = db.collection<CodeRunToken>("codeRunTokens");
 		// Keep and Revert marks of the change review, per user (server/code/reviewMarks.ts).
 		const codeReviewMarks = db.collection<CodeReviewMarkRow>("codeReviewMarks");
+		// Which kind of sender wrote each prompt sent to a coding-agent session, by `clientMessageId`;
+		// never the text (ADR 0156, server/code/messageOrigins.ts).
+		const codeMessageOrigins = db.collection<CodeMessageOriginRow>("codeMessageOrigins");
 		// Scheduled actions (`server/schedules/`): the timetable a person set, and
 		// one row per occurrence considered — fired or not — which is the record.
 		const schedules = db.collection<Schedule>("schedules");
@@ -404,6 +429,11 @@ export class Database {
 			toolRuns,
 			agentSessionChats,
 			chatWakes,
+			fileRegistry,
+			fileScopeUsage,
+			agentScopeMissing,
+			transferTickets,
+			transferChunks,
 			backgroundTasks,
 			vectorStores,
 			knowledgeDocuments,
@@ -433,7 +463,9 @@ export class Database {
 			codeRelayLedger,
 			codeRelayEvents,
 			codeSessionConnectors,
+			codeRunTokens,
 			codeReviewMarks,
+			codeMessageOrigins,
 			schedules,
 			scheduleRuns,
 			scheduleCounts,
@@ -460,6 +492,7 @@ export class Database {
 			artifactEdits,
 			webFetchCache,
 			migrationResults,
+			personKeyMigration,
 			semaphores,
 			config: configCollection,
 			erasures,
@@ -483,6 +516,11 @@ export class Database {
 			toolRuns,
 			agentSessionChats,
 			chatWakes,
+			fileRegistry,
+			fileScopeUsage,
+			agentScopeMissing,
+			transferTickets,
+			transferChunks,
 			backgroundTasks,
 			mcpConnectors,
 			connectorModes,
@@ -501,7 +539,9 @@ export class Database {
 			codeRelayLedger,
 			codeRelayEvents,
 			codeSessionConnectors,
+			codeRunTokens,
 			codeReviewMarks,
+			codeMessageOrigins,
 			agentReviewLog,
 			agentReviewUserSettings,
 			schedules,
@@ -627,6 +667,13 @@ export class Database {
 		sharedArtifacts
 			.createIndex({ conversationId: 1 })
 			.catch((e) => logger.error(e, "Error creating index for sharedArtifacts by conversationId"));
+		// The links of a file an agent showed are found by its registry entry when a copy is deleted.
+		sharedArtifacts
+			.createIndex(
+				{ ownerId: 1, "agent.fileId": 1 },
+				{ partialFilterExpression: { agent: { $exists: true } } }
+			)
+			.catch((e) => logger.error(e, "Error creating index for sharedArtifacts by agent file"));
 		sharedArtifacts
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating index for sharedArtifacts by expiresAt"));
@@ -758,6 +805,55 @@ export class Database {
 		chatWakes
 			.createIndex({ createdAt: 1 }, { expireAfterSeconds: 2 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for chatWakes"));
+		// The file registry (ADR 0152): one row per owner, scope and path; a scope's files by owner.
+		fileRegistry
+			.createIndex({ userId: 1, scopeKey: 1, path: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for fileRegistry by path"));
+		fileRegistry
+			.createIndex({ userId: 1, "versions.sha256": 1 })
+			.catch((e) => logger.error(e, "Error creating index for fileRegistry by digest"));
+		fileRegistry
+			.createIndex({ userId: 1, "versions.files.sha256": 1 })
+			.catch((e) => logger.error(e, "Error creating index for fileRegistry by manifest digest"));
+		fileRegistry
+			.createIndex({ userId: 1, "scope.deviceId": 1 })
+			.catch((e) => logger.error(e, "Error creating index for fileRegistry by device"));
+		fileRegistry
+			.createIndex({ "scope.kind": 1 })
+			.catch((e) => logger.error(e, "Error creating index for fileRegistry by scope kind"));
+		// What a scope has copied, for the caller's caps; one row per owner and scope.
+		fileScopeUsage
+			.createIndex({ userId: 1, scopeKey: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for fileScopeUsage by scope"));
+		fileScopeUsage
+			.createIndex({ userId: 1, "scope.deviceId": 1 })
+			.catch((e) => logger.error(e, "Error creating index for fileScopeUsage by device"));
+		// The 7-day sweep's clock: one row per owner and scope.
+		agentScopeMissing
+			.createIndex({ userId: 1, scopeKey: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for agentScopeMissing by scope"));
+		agentScopeMissing
+			.createIndex({ userId: 1, "scope.deviceId": 1 })
+			.catch((e) => logger.error(e, "Error creating index for agentScopeMissing by device"));
+		// Transfer tickets: looked up by the hash of the secret; gone shortly after they expire.
+		transferTickets
+			.createIndex({ tokenHash: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for transferTickets by token"));
+		transferTickets
+			.createIndex({ userId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for transferTickets by userId"));
+		transferTickets
+			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for transferTickets"));
+		transferChunks
+			.createIndex({ uploadId: 1, start: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for transferChunks by upload"));
+		transferChunks
+			.createIndex({ userId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for transferChunks by userId"));
+		transferChunks
+			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for transferChunks"));
 		// A chat's tasks, and a user's running ones (the concurrency cap).
 		backgroundTasks
 			.createIndex({ conversationId: 1, createdAt: 1 })
@@ -1039,6 +1135,11 @@ export class Database {
 		users
 			.createIndex({ emailNormalized: 1 }, { sparse: true })
 			.catch((e) => logger.error(e, "Error creating index for users by emailNormalized"));
+		// The ids a user carried before (ADR 0161): looked up when an owner key matches no current one,
+		// and to see that no other account claims it.
+		users
+			.createIndex({ personKeyFormer: 1 }, { sparse: true })
+			.catch((e) => logger.error(e, "Error creating index for users by personKeyFormer"));
 		messageEvents
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 1 })
 			.catch((e) => logger.error(e, "Error creating index for messageEvents by expiresAt"));
@@ -1250,12 +1351,28 @@ export class Database {
 		codeSessionConnectors
 			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for codeSessionConnectors"));
+		codeRunTokens
+			.createIndex({ tokenHash: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for codeRunTokens by hash"));
+		codeRunTokens
+			.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
+			.catch((e) => logger.error(e, "Error creating TTL index for codeRunTokens"));
+		codeRunTokens
+			.createIndex({ userId: 1, deviceId: 1, rootSessionId: 1 })
+			.catch((e) => logger.error(e, "Error creating index for codeRunTokens by session"));
 		codeReviewMarks
 			.createIndex({ userId: 1, deviceId: 1, sessionId: 1, turn: 1, path: 1 }, { unique: true })
 			.catch((e) => logger.error(e, "Error creating index for codeReviewMarks"));
 		codeReviewMarks
 			.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for codeReviewMarks"));
+		// One row per prompt sent; the reviewer reads a session's rows, and they expire after 90 days.
+		codeMessageOrigins
+			.createIndex({ userId: 1, deviceId: 1, sessionId: 1, clientMessageId: 1 }, { unique: true })
+			.catch((e) => logger.error(e, "Error creating index for codeMessageOrigins"));
+		codeMessageOrigins
+			.createIndex({ at: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 })
+			.catch((e) => logger.error(e, "Error creating TTL index for codeMessageOrigins"));
 		codeAudit
 			.createIndex({ userId: 1, at: -1 })
 			.catch((e) => logger.error(e, "Error creating index for codeAudit by userId"));

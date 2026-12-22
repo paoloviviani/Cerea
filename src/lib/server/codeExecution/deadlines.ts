@@ -1,6 +1,6 @@
-import { config } from "#lib/server/config.ts";
 import { codeRunTimeoutMs } from "#lib/server/codeRunLimit.ts";
 import { LOAD_TIMEOUT_MS, RUN_TIMEOUT_MS } from "#lib/utils/execution/protocol.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * How long a parked `execute_code` row waits for the browser's answer before
@@ -17,7 +17,7 @@ export const CODE_EXECUTION_DEADLINE_MS = LOAD_TIMEOUT_MS + RUN_TIMEOUT_MS + 10_
  * exists so a spec can shorten the wait, and is not meant for deployments.
  */
 export function codeExecutionDeadlineMs(): number {
-	const override = Number(config.CHAT_CODE_EXECUTION_DEADLINE_SECONDS);
+	const override = Number(appConfig.CHAT_CODE_EXECUTION_DEADLINE_SECONDS);
 	if (Number.isFinite(override) && override > 0) {
 		return Math.min(3_600_000, Math.max(1000, Math.round(override * 1000)));
 	}
@@ -36,7 +36,7 @@ export const MAX_CODE_PAUSED_WAIT_MS = 60 * 60_000;
  * user or conversation setting, reaches this value.
  */
 export function codePausedWaitMs(): number {
-	const raw = Number(config.CODE_PAUSED_WAIT_MS);
+	const raw = Number(appConfig.CODE_PAUSED_WAIT_MS);
 	if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_CODE_PAUSED_WAIT_MS;
 	return Math.round(Math.min(MAX_CODE_PAUSED_WAIT_MS, Math.max(MIN_CODE_PAUSED_WAIT_MS, raw)));
 }

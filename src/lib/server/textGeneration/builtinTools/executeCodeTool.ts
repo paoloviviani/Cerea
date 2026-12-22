@@ -20,7 +20,8 @@ import {
 import { makeTruncator } from "./nestedAgent";
 import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
 import { askNestedApproval } from "#lib/server/codeExecution/nestedApproval.ts";
-import { withRunBudget } from "#lib/server/codeExecution/toolBridge.ts";
+import { createRunToolServer } from "#lib/server/runTools/server.ts";
+import { codeRunGrant } from "#lib/server/runTools/grant.ts";
 import { markUntrustedResult } from "../untrusted";
 import { randomUUID } from "node:crypto";
 import { CODE_MODE_SENTENCE } from "./codeModePrompt";
@@ -277,36 +278,47 @@ export function createExecuteCodeBuiltin(
 					const nestedTools = ctx.nestedTools;
 					const executionId = randomUUID();
 					let calls = 0;
-					const bridge = withRunBudget({
-						list: async () => nestedTools.list(),
-						call: (name, args, signal) => {
-							calls += 1;
-							return nestedTools.call(name, args, {
-								parentUuid: ctx.uuid,
-								signal,
-								ask: (target) => askNestedApproval({ ctx, executionId, target, signal }),
-							});
+					// The run's tool server (ADR 0166): the grant is a code run's (ADR 0141's exclusions and
+					// limits), the source the turn's own tool-call path, bound to this run's approval waiter.
+					const bridge = createRunToolServer({
+						grant: codeRunGrant({
+							...(ctx.userId ? { userId: ctx.userId.toString() } : {}),
+							conversationId: ctx.conversationId.toString(),
+							...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+						}),
+						source: {
+							list: async () => nestedTools.list(),
+							call: (name, args, signal) => {
+								calls += 1;
+								return nestedTools.call(name, args, {
+									parentUuid: ctx.uuid,
+									signal,
+									ask: (target) => askNestedApproval({ ctx, executionId, target, signal }),
+								});
+							},
 						},
 					});
-					const live = await backend.runWithTools(
-						{
-							...(options.unattended ? { unattended: true } : {}),
-							call: {
-								conversationId: ctx.conversationId,
-								messageId: ctx.messageId,
-								toolCallId: ctx.toolCallId,
-								toolUuid: ctx.uuid,
-								...(ctx.generationId ? { generationId: ctx.generationId } : {}),
-								...(ctx.userId ? { userId: ctx.userId } : {}),
-								...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+					const live = await backend
+						.runWithTools(
+							{
+								...(options.unattended ? { unattended: true } : {}),
+								call: {
+									conversationId: ctx.conversationId,
+									messageId: ctx.messageId,
+									toolCallId: ctx.toolCallId,
+									toolUuid: ctx.uuid,
+									...(ctx.generationId ? { generationId: ctx.generationId } : {}),
+									...(ctx.userId ? { userId: ctx.userId } : {}),
+									...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+								},
+								code,
+								limits: { runTimeoutMs: codeRunTimeoutMs(), deadlineMs },
 							},
-							code,
-							limits: { runTimeoutMs: codeRunTimeoutMs(), deadlineMs },
-						},
-						bridge,
-						(update) => ctx.elicitationSink?.emit(update),
-						executionId
-					);
+							bridge,
+							(update) => ctx.elicitationSink?.emit(update),
+							executionId
+						)
+						.finally(() => bridge.close());
 					if (live) {
 						const settled = { parkedCallId: live.executionId, outcome: live.outcome } as ParkedCall;
 						ctx.elicitationSink.emit(buildCodeExecutionResolvedUpdate(settled));

@@ -83,7 +83,7 @@ describe("applyPalette", () => {
 describe("sidebar and background", () => {
 	it("accepts only the listed values, so an unknown one is not chosen", () => {
 		expect([...SIDEBARS]).toEqual(["flat", "contrast"]);
-		expect([...BACKGROUNDS]).toEqual(["none", "glow", "bold"]);
+		expect([...BACKGROUNDS]).toEqual(["none", "glow", "bold", "starlight"]);
 		for (const v of SIDEBARS) expect(parseSidebar(v)).toBe(v);
 		for (const v of BACKGROUNDS) expect(parseBackground(v)).toBe(v);
 		for (const bad of ["stripes", "", null, undefined, 3, "Dots", "dots"]) {

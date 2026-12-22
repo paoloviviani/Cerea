@@ -57,5 +57,11 @@ Read the biggest numbers first; compare against a run on `main`.
 - Link ping (20 s) and wake detector tick (5 s): the protocol's liveness.
 - The agent stream's server-side 1 s heartbeat check: it only sends after
   `HEARTBEAT_AFTER_MS` of silence, and runs on the server.
+- The Starlight background (Settings → Appearance, off unless the user picks
+  it): an opt-in exception to "Animations are for something happening". Its
+  canvas loop and drifting blobs run while nothing is going on. The canvas loop
+  (`DynamicBackground.svelte`) stops while the tab is hidden, under reduced
+  motion, and while the pattern is off (reduced transparency or more contrast);
+  the blobs are CSS, held still under reduced motion.
 - Terminal drag-scroll timers and the stick-to-bottom animation frame: only
   while the user is dragging or the transcript is scrolling.

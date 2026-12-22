@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -215,5 +216,37 @@ func TestRequestDeviceCodeRefusal(t *testing.T) {
 	_, err := requestDeviceCode(context.Background(), srv.URL+"/device", "wrong", enrollScopes)
 	if err == nil || !strings.Contains(err.Error(), "invalid_client") {
 		t.Fatalf("expected invalid_client refusal, got: %v", err)
+	}
+}
+
+// Ctrl-C and deadlines reach the device authorization request: a cancelled
+// context aborts it at once, without waiting for the server or the client's
+// 30-second timeout.
+func TestRequestDeviceCodeIsCancelledByItsContext(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := requestDeviceCode(ctx, srv.URL+"/device", "opencode-enrollment", enrollScopes)
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a cancelled context did not abort the device authorization request")
 	}
 }

@@ -6,6 +6,7 @@
 
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export interface KeptStore {
 	/**
@@ -42,13 +43,13 @@ export const mongoKeptStore: KeptStore = {
 		const { ObjectId } = await import("mongodb");
 		const _id = new ObjectId(deviceId);
 		const device = await collections.codeDevices.findOne(
-			{ _id, userId },
+			{ _id, userId: await ownerFilterValue(userId) },
 			{ projection: { browserScopes: 1 } }
 		);
 		const entry = device?.browserScopes?.[conversationId];
 		if (!entry || !scopeAlive(entry, Date.now()) || !entry.keys.includes(key)) return false;
 		await collections.codeDevices.updateOne(
-			{ _id, userId },
+			{ _id, userId: await ownerFilterValue(userId) },
 			{ $set: { [`browserScopes.${conversationId}.at`]: new Date() } }
 		);
 		return true;
@@ -57,7 +58,7 @@ export const mongoKeptStore: KeptStore = {
 		const { ObjectId } = await import("mongodb");
 		const _id = new ObjectId(deviceId);
 		const device = await collections.codeDevices.findOne(
-			{ _id, userId },
+			{ _id, userId: await ownerFilterValue(userId) },
 			{ projection: { browserScopes: 1 } }
 		);
 		const now = new Date();
@@ -71,7 +72,7 @@ export const mongoKeptStore: KeptStore = {
 			.filter(([id, e]) => id !== conversationId && !scopeAlive(e, now.getTime()))
 			.map(([id]) => id);
 		await collections.codeDevices.updateOne(
-			{ _id, userId },
+			{ _id, userId: await ownerFilterValue(userId) },
 			{
 				$set: { [`browserScopes.${conversationId}`]: next },
 				...(expired.length > 0

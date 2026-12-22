@@ -101,6 +101,11 @@ type Config struct {
 	Efforts       bool
 	EffortDefault string
 	ModelEfforts  func() map[string][]string
+	// ErrorHint, when set, may rewrite the message of an error the agent answered a prompt
+	// or a model change with, into one that says what the person can do (Vibe: a
+	// Mistral model picked with no sign-in stored). It returns the message unchanged, or
+	// "" to keep it, when it has nothing to add.
+	ErrorHint func(message string) string
 	// Models, when set, is the engine's own model list, answered by Models while no
 	// session in the workspace (or any other) has reported one: the composer asks
 	// before a session exists. Only what this engine itself configured belongs here.

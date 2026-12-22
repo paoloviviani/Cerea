@@ -12,6 +12,7 @@ import {
 	type UpgradeRun,
 } from "#lib/galopinUpgrade.ts";
 import { machineMode } from "#lib/types/machineProtocol.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /**
  * `enrolledIssuer`/`revokedAt`/`revokedReason` (ADR 0093 §4.7, §12) land on
@@ -143,7 +144,7 @@ export async function listDevices(locals: App.Locals): Promise<CodeDeviceView[]>
 	// person needs to see it, so they know to re-enroll.
 	const devices = await collections.codeDevices
 		.find({
-			userId: locals.user._id,
+			userId: await ownerFilterValue(locals.user._id),
 			$or: [{ status: { $ne: "revoked" } }, { revokedAt: { $exists: true } }],
 			// A connectors machine (ADR 0102) runs no coding agent: it belongs to the Local
 			// connectors tab and never appears in the Agents panel.
@@ -173,7 +174,10 @@ export async function getOwnedDevice(
 	} catch {
 		error(400, "Not a valid device id.");
 	}
-	const device = await collections.codeDevices.findOne({ _id: objectId, userId: locals.user._id });
+	const device = await collections.codeDevices.findOne({
+		_id: objectId,
+		userId: await ownerFilterValue(locals.user._id),
+	});
 	if (!device) error(404, "No such paired device.");
 	return device;
 }
@@ -187,6 +191,16 @@ export async function getPairedDevice(
 	if (device.status !== "paired") error(409, "That device is not paired yet.");
 	// Nothing of the Agents panel's reaches a connectors machine: it answers every non-mcp op
 	// `unsupported` (PROTOCOL.md §10.2), so the panel does not poll it at all.
+	if (machineMode(device.machine) === "connectors") error(404, "No such paired device.");
+	return device;
+}
+
+/** One of the caller's own devices that can run coding agents: a connectors machine is a 404 (as in `getPairedDevice`), paired or not. */
+export async function getAgentDevice(
+	locals: App.Locals,
+	deviceId: string | null | undefined
+): Promise<CodeDevice> {
+	const device = await getOwnedDevice(locals, deviceId);
 	if (machineMode(device.machine) === "connectors") error(404, "No such paired device.");
 	return device;
 }

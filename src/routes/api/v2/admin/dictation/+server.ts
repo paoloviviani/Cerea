@@ -14,6 +14,7 @@ import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import { requireAdmin } from "#lib/server/admin.ts";
 import { DICTATION_MODES, dictationMode } from "#lib/server/dictation.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const body = z.object({ mode: z.enum(DICTATION_MODES) });
 
@@ -24,13 +25,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 		available: DICTATION_MODES,
 		// The deprecated direct endpoint is set: the model option uses it.
 		legacyTranscription: legacyTranscriptionConfigured(),
-		configurable: config.ENABLE_CONFIG_MANAGER === "true",
+		configurable: appConfig.ENABLE_CONFIG_MANAGER,
 	});
 };
 
 export const PATCH: RequestHandler = async ({ locals, request }) => {
 	const admin = await requireAdmin(locals);
-	if (config.ENABLE_CONFIG_MANAGER !== "true") {
+	if (!appConfig.ENABLE_CONFIG_MANAGER) {
 		error(
 			409,
 			"This deployment stores configuration in the environment only " +

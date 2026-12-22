@@ -1,0 +1,21 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 deadline-armed 60000
+#4 observer-activity "started"
+#5 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":0,"message":"started"}
+#6 observer-activity "Iteration limit reached — extracting summary"
+#7 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":0,"message":"Iteration limit reached — extracting summary"}
+#8 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"user","content":"STOP:iterations"}
+#9 observer-activity "Rate limited — retrying in 10s"
+#10 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":0,"message":"Rate limited — retrying in 10s"}
+#11 model-request {"at":10000,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low"},"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"user","content":"STOP:iterations"}
+#12 usage {"inputTokens":9,"outputTokens":1}
+#13 lease "own scope released"
+#14 result {"resultText":"the answer"}

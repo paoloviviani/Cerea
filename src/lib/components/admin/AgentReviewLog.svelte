@@ -14,7 +14,7 @@
 	import { m } from "#lib/paraglide/messages.js";
 	import { formatDateTime } from "#lib/i18n/format.ts";
 	import { FULL_DATE_TIME } from "#lib/i18n/dateOptions.ts";
-	import { PERMISSION_CLASSES } from "#lib/types/machineProtocol.ts";
+	import { PERMISSION_CLASSES } from "#lib/types/machineProtocolConstants.ts";
 	import type { ReviewOutcome } from "#lib/types/AgentReview.ts";
 	import { className } from "#lib/utils/autoApproval.ts";
 

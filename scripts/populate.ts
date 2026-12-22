@@ -10,6 +10,8 @@ import { ObjectId } from "mongodb";
 // @ts-expect-error: vite-node makes the var available but the typescript compiler doesn't see them
 import { ready } from "#lib/server/config.ts";
 import { collections } from "#lib/server/database.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
 import { models } from "../src/lib/server/models.ts";
 import type { User } from "../src/lib/types/User";
 import type { Conversation } from "../src/lib/types/Conversation";
@@ -150,7 +152,7 @@ async function seed() {
 		console.log("Updating settings for all users");
 		users.forEach(async (user) => {
 			const settings: Settings = {
-				userId: user._id,
+				userId: await writeOwnerKey(user._id),
 				hideEmojiOnSidebar: faker.datatype.boolean(0.25),
 				activeModel: faker.helpers.arrayElement(modelIds),
 				createdAt: faker.date.recent({ days: 30 }),
@@ -160,10 +162,8 @@ async function seed() {
 				hidePromptExamples: {},
 				customPrompts: {},
 			};
-			await collections.settings.updateOne(
-				{ userId: user._id },
-				{ $set: { ...settings } },
-				{ upsert: true }
+			await writeOwnedRow(collections.settings, user._id, {}, (filter, set) =>
+				collections.settings.updateOne(filter, { $set: { ...settings, ...set } }, { upsert: true })
 			);
 		});
 		console.log("Done updating settings.");
@@ -182,7 +182,7 @@ async function seed() {
 
 						const conv = {
 							_id: new ObjectId(),
-							userId: user._id,
+							userId: await writeOwnerKey(user._id),
 							preprompt,
 							createdAt: faker.date.recent({ days: 145 }),
 							updatedAt: faker.date.recent({ days: 145 }),

@@ -9,13 +9,15 @@
  * not kept), and one conversation holds at most `MAX_CONVERSATION_BYTES` and
  * `MAX_CONVERSATION_ENTRIES`, the oldest fetched going first.
  */
+import { findOwnedRow, withOwnerSet, writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { createHash } from "node:crypto";
 import type { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { WebFetchCacheEntry } from "#lib/types/WebFetchCache.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const DEFAULT_CACHE_DAYS = 7;
 export const MAX_CACHE_DAYS = 365;
@@ -37,12 +39,14 @@ function wholeNumber(value: string | undefined, fallback: number, max: number): 
 
 /** Days a cached text is kept; 0 disables the cache. An unreadable value is the default. */
 export function cacheDays(): number {
-	return wholeNumber(config.CHAT_WEBFETCH_CACHE_DAYS, DEFAULT_CACHE_DAYS, MAX_CACHE_DAYS);
+	return wholeNumber(appConfig.CHAT_WEBFETCH_CACHE_DAYS, DEFAULT_CACHE_DAYS, MAX_CACHE_DAYS);
 }
 
 /** Milliseconds within which a cached text is reused without downloading again. */
 export function freshWindowMs(): number {
-	return wholeNumber(config.CHAT_WEBFETCH_FRESH_MINUTES, DEFAULT_FRESH_MINUTES, 24 * 60) * 60_000;
+	return (
+		wholeNumber(appConfig.CHAT_WEBFETCH_FRESH_MINUTES, DEFAULT_FRESH_MINUTES, 24 * 60) * 60_000
+	);
 }
 
 export function sha256Hex(data: ArrayBuffer | string): string {
@@ -52,10 +56,14 @@ export function sha256Hex(data: ArrayBuffer | string): string {
 }
 
 function scopeFilter(scope: CacheScope, url: string) {
+	return { conversationId: scope.conversationId, url };
+}
+
+/** The filter for every row of this scope, under each of its owner's keys (ADR 0161). */
+async function allScopeFilter(scope: CacheScope, url: string) {
 	return {
-		conversationId: scope.conversationId,
-		url,
-		userId: scope.userId ?? { $exists: false },
+		...scopeFilter(scope, url),
+		userId: scope.userId ? await ownerFilterValue(scope.userId) : { $exists: false },
 	};
 }
 
@@ -67,10 +75,11 @@ export async function getCachedFetch(
 ): Promise<WebFetchCacheEntry | null> {
 	if (cacheDays() === 0) return null;
 	// The TTL monitor runs about once a minute; an expired row is not served meanwhile.
-	return collections.webFetchCache.findOne({
-		...scopeFilter(scope, url),
-		expiresAt: { $gt: now },
-	} as never);
+	const rest = { ...scopeFilter(scope, url), expiresAt: { $gt: now } };
+	if (!scope.userId) {
+		return collections.webFetchCache.findOne({ ...rest, userId: { $exists: false } });
+	}
+	return findOwnedRow(collections.webFetchCache, scope.userId, rest);
 }
 
 export type NewCacheEntry = Pick<
@@ -94,23 +103,34 @@ export async function putCachedFetch(
 	if (days === 0) return false;
 	const textBytes = Buffer.byteLength(entry.text, "utf8");
 	if (entry.text.length > MAX_ENTRY_CHARS || textBytes > MAX_CONVERSATION_BYTES) {
-		await collections.webFetchCache.deleteOne(scopeFilter(scope, url) as never);
+		await collections.webFetchCache.deleteMany(await allScopeFilter(scope, url));
 		return false;
 	}
+	const update = {
+		$set: {
+			...entry,
+			textBytes,
+			fetchedAt: now,
+			extractedAt: now,
+			expiresAt: new Date(now.getTime() + days * 86_400_000),
+		},
+	};
 	// Equality fields of the filter (conversation, URL, owner) seed an inserted row.
-	await collections.webFetchCache.updateOne(
-		scopeFilter(scope, url) as never,
-		{
-			$set: {
-				...entry,
-				textBytes,
-				fetchedAt: now,
-				extractedAt: now,
-				expiresAt: new Date(now.getTime() + days * 86_400_000),
-			},
-		} as never,
-		{ upsert: true }
-	);
+	if (!scope.userId) {
+		await collections.webFetchCache.updateOne(
+			{ ...scopeFilter(scope, url), userId: { $exists: false } },
+			update,
+			{ upsert: true }
+		);
+	} else {
+		await writeOwnedRow(
+			collections.webFetchCache,
+			scope.userId,
+			scopeFilter(scope, url),
+			(filter, set) =>
+				collections.webFetchCache.updateOne(filter, withOwnerSet(update, set), { upsert: true })
+		);
+	}
 	await trimConversation(scope.conversationId, url);
 	return true;
 }
@@ -123,7 +143,7 @@ export async function refreshCachedFetch(
 ): Promise<void> {
 	const days = cacheDays();
 	if (days === 0) return;
-	await collections.webFetchCache.updateOne(scopeFilter(scope, url) as never, {
+	await collections.webFetchCache.updateMany(await allScopeFilter(scope, url), {
 		$set: { fetchedAt: now, expiresAt: new Date(now.getTime() + days * 86_400_000) },
 	});
 }

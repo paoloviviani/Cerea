@@ -59,8 +59,13 @@ func TestShowUserEachKind(t *testing.T) {
 	for name, kind := range map[string]string{
 		"page.html": "html", "page.HTM": "html", "chart.svg": "svg", "report.md": "markdown", "t.csv": "csv",
 		"a.png": "image", "a.jpg": "image", "a.jpeg": "image", "a.gif": "image", "a.webp": "image",
-		"doc.pdf": "pdf", "data.bin": "file", "notes.txt": "file", "noext": "file",
+		"doc.pdf": "pdf", "data.bin": "file", "noext": "file",
+		"d.mmd": "mermaid", "d.MERMAID": "mermaid", "c.jsx": "react", "c.tsx": "react",
+		"notes.txt": "code", "run.log": "code", "a.py": "code", "a.go": "code", "a.rs": "code", "c.json": "code",
+		"s.yml": "code", "x.xml": "code", "s.css": "code", "a.sh": "code", "a.ps1": "code", "a.mjs": "code",
+		"nb.ipynb": "file", "w.docx": "file", "w.xlsx": "file", "w.pptx": "file",
 	} {
+		at.sendLog = map[string][]time.Time{} // the brake is not what this test is about
 		writeSized(t, filepath.Join(root, "out", name), 10)
 		out, err := at.showUser(context.Background(), tc, showCall(`{"path":"out/`+name+`"}`))
 		if err != nil {
@@ -70,8 +75,17 @@ func TestShowUserEachKind(t *testing.T) {
 		part := backend.Part{Type: backend.PartTool, Tool: "show_user", ToolStatus: backend.ToolCompleted, Output: out}
 		backend.LiftPresented(&part)
 		p := part.Presented
-		if p == nil || p.Kind != kind || p.Path != "out/"+name || p.Size != 10 || p.Revision == "" || p.Title != name {
+		// kind is what the file opens as; the record says it as an old kind plus a view
+		wantKind, wantView := kind, ""
+		switch kind {
+		case "mermaid", "react", "code":
+			wantKind, wantView = "file", kind
+		}
+		if p == nil || p.Kind != wantKind || p.View != wantView || p.Path != "out/"+name || p.Size != 10 || p.Revision == "" || p.Title != name {
 			t.Errorf("%s: presented %+v (output %s)", name, p, out)
+		}
+		if p != nil && !oldKinds[p.Kind] {
+			t.Errorf("%s: kind %q is not one an older Cerea knows", name, p.Kind)
 		}
 	}
 }
@@ -258,6 +272,153 @@ func TestLiftPresentedOnlyForACompletedShowUserCall(t *testing.T) {
 	} {
 		if p.Presented != nil {
 			t.Errorf("%s: lifted %+v", name, p.Presented)
+		}
+	}
+}
+
+func TestShowUserAsOverridesTheExtension(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	// kind is the record's (always an old one), view the newer chat kind it opens as
+	for _, c := range []struct{ file, as, kind, view string }{
+		{"deck.md", "slides", "markdown", "slides"}, {"deck.html", "slides", "html", "slides"}, {"d.txt", "mermaid", "file", "mermaid"},
+		{"c.js", "react", "file", "react"}, {"page.txt", "html", "html", ""}, {"n.txt", "markdown", "markdown", ""},
+		{"page.html", "code", "html", "code"}, {"x.svg", "code", "svg", "code"}, {"noext", "code", "file", "code"},
+		{"d.md", " Slides ", "markdown", "slides"}, {"a.py", "code", "file", "code"}, {"d.mmd", "mermaid", "file", "mermaid"},
+		{"d.mmd", "html", "html", ""}, {"t.csv", "slides", "csv", "slides"},
+	} {
+		at.sendLog = map[string][]time.Time{}
+		writeSized(t, filepath.Join(root, "as", c.file), 20)
+		out, err := at.showUser(context.Background(), tc, showCall(`{"path":"as/`+c.file+`","as":"`+c.as+`"}`))
+		if err != nil {
+			t.Fatalf("%s as %s: %v", c.file, c.as, err)
+		}
+		part := backend.Part{Type: backend.PartTool, Tool: "show_user", ToolStatus: backend.ToolCompleted, Output: out}
+		backend.LiftPresented(&part)
+		if part.Presented == nil || part.Presented.Kind != c.kind || part.Presented.View != c.view {
+			t.Errorf("%s as %q: presented %+v", c.file, c.as, part.Presented)
+		}
+		if part.Presented != nil && !oldKinds[part.Presented.Kind] {
+			t.Errorf("%s as %q: kind %q is not an old one", c.file, c.as, part.Presented.Kind)
+		}
+	}
+}
+
+func TestShowUserAsRefusals(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, "as"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "as", name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ok.txt", []byte("hello"))
+	write("nul.txt", []byte("abc\x00def"))
+	write("latin1.txt", []byte("caf\xe9 au lait"))
+	write("a.png", []byte("\x89PNG\r\n"))
+	write("a.pdf", []byte("%PDF-1.4"))
+	write("w.docx", []byte("PK\x03\x04"))
+	write("n.ipynb", []byte("{}"))
+	// a multi-byte rune cut by the end of the 8 KiB chunk is still text
+	write("long.txt", append([]byte(strings.Repeat("a", sniffSize-1)), []byte("é and more text")...))
+	for _, c := range []struct{ file, as, want string }{
+		{"ok.txt", "poster", `must be one of`},
+		{"ok.txt", "csv", `must be one of`},
+		{"nul.txt", "code", "binary content"},
+		{"latin1.txt", "markdown", "binary content"},
+		{"a.png", "html", "not a text file"},
+		{"a.pdf", "markdown", "not a text file"},
+		{"w.docx", "code", "not a text file"},
+		{"n.ipynb", "code", "not a text file"},
+	} {
+		at.sendLog = map[string][]time.Time{}
+		_, err := at.showUser(context.Background(), tc, showCall(`{"path":"as/`+c.file+`","as":"`+c.as+`"}`))
+		showRefusedWith(t, err, c.want)
+	}
+	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":"as/long.txt","as":"code"}`)); err != nil {
+		t.Errorf("a rune cut at the chunk edge is text: %v", err)
+	}
+	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":"as/ok.txt","as":5}`)); err == nil {
+		t.Error("a non-string as is refused")
+	}
+}
+
+func TestShowUserTextKindsShareTheTextCap(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	// a page-like or diagram-like file over the cap is refused; the view's cap is the text cap
+	for _, name := range []string{"big.mmd", "big.jsx", "big.html", "big.md"} {
+		at.sendLog = map[string][]time.Time{}
+		writeSized(t, filepath.Join(root, "big", name), maxShowText+1)
+		_, err := at.showUser(context.Background(), tc, showCall(`{"path":"big/`+name+`"}`))
+		showRefusedWith(t, err, "too large")
+	}
+	// `as` over the cap is refused too
+	writeSized(t, filepath.Join(root, "big", "as.txt"), maxShowText+1)
+	_, err := at.showUser(context.Background(), tc, showCall(`{"path":"big/as.txt","as":"code"}`))
+	showRefusedWith(t, err, "too large")
+	writeSized(t, filepath.Join(root, "big", "ok.py"), maxShowText)
+	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":"big/ok.py"}`)); err != nil {
+		t.Errorf("exactly the cap is shown: %v", err)
+	}
+}
+
+func TestShowUserBigSourceByExtensionIsADownload(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	for _, name := range []string{"big.py", "big.log", "big.json"} {
+		at.sendLog = map[string][]time.Time{}
+		writeSized(t, filepath.Join(root, "big", name), maxShowText+1)
+		out, err := at.showUser(context.Background(), tc, showCall(`{"path":"big/`+name+`"}`))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		part := backend.Part{Type: backend.PartTool, Tool: "show_user", ToolStatus: backend.ToolCompleted, Output: out}
+		backend.LiftPresented(&part)
+		if p := part.Presented; p == nil || p.Kind != "file" || p.View != "" {
+			t.Errorf("%s: presented %+v", name, p)
+		}
+	}
+}
+
+func TestShowUserSecretFilesAreRefusedByName(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Ask, policy.Default())
+	for _, name := range []string{".env", ".env.local", ".envrc", ".env.production"} {
+		at.sendLog = map[string][]time.Time{}
+		writeSized(t, filepath.Join(root, name), 5)
+		_, err := at.showUser(context.Background(), tc, showCall(`{"path":"`+name+`"}`))
+		showRefusedWith(t, err, "holds secrets")
+	}
+	at.sendLog = map[string][]time.Time{}
+	writeSized(t, filepath.Join(root, ".env.example"), 5)
+	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":".env.example"}`)); err != nil {
+		t.Errorf("an example env file shows: %v", err)
+	}
+}
+
+func TestShowUserInvalidAsAndSizeSpendNoRateSlot(t *testing.T) {
+	at, tc, root := showRig(t, permrules.Allow, policy.Default())
+	writeSized(t, filepath.Join(root, "p.html"), 5)
+	for i := 0; i < showsPerWindow+5; i++ {
+		_, err := at.showUser(context.Background(), tc, showCall(`{"path":"p.html","as":"poster"}`))
+		showRefusedWith(t, err, "must be one of")
+	}
+	if _, err := at.showUser(context.Background(), tc, showCall(`{"path":"p.html"}`)); err != nil {
+		t.Errorf("mistakes spent the brake: %v", err)
+	}
+}
+
+func TestLooksLikeText(t *testing.T) {
+	for _, c := range []struct {
+		b    []byte
+		more bool
+		want bool
+	}{
+		{[]byte("plain"), false, true}, {[]byte("a\x00b"), true, false}, {[]byte("caf\xe9"), false, false},
+		{[]byte("caf\xc3"), true, true}, {[]byte("caf\xc3"), false, false}, {[]byte("\xff\xfe\xfd\xfc"), true, false},
+	} {
+		if got := looksLikeText(c.b, c.more); got != c.want {
+			t.Errorf("looksLikeText(%q, %v) = %v", c.b, c.more, got)
 		}
 	}
 }

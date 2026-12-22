@@ -53,6 +53,7 @@ import {
 	createKnowledgeFileBuiltins,
 	type KnowledgeFilesParams,
 } from "./knowledgeFilesTool";
+import { writeOwnerKey, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 
 beforeAll(async () => {
 	await ready;
@@ -124,6 +125,7 @@ async function setup() {
 	const unattached = await makeBase(owner.user._id, "Elsewhere");
 	const caller = {
 		userId: owner.user._id,
+		ownerKeys: await ownerKeysFor(owner.user._id),
 		email: "owner@example.org",
 		groups: [],
 		isAdmin: false,
@@ -303,7 +305,9 @@ describe("add_knowledge_file to a knowledge base", () => {
 		});
 		const [row] = await rowsOf(world.mine);
 		expect(row).toMatchObject({ title: "Heron survey.md", status: "ready" });
-		expect(row.assistantAdded?.userId.equals(world.owner.user._id)).toBe(true);
+		expect(String(row.assistantAdded?.userId)).toBe(
+			String(await writeOwnerKey(world.owner.user._id))
+		);
 		expect(row.assistantAdded?.conversationId?.equals(world.conversationId)).toBe(true);
 		// Billed to the person's own token, and the original is stored as for an upload.
 		const [startedId, startedToken] = vi.mocked(ingestQueue.start).mock.calls[0];
@@ -772,6 +776,7 @@ describe("who may remove what the assistant added", () => {
 		const sharedCaller = {
 			...world.caller,
 			userId: world.other.user._id,
+			ownerKeys: await ownerKeysFor(world.other.user._id),
 			email: "owner@example.org",
 		};
 		await collections.vectorStores.updateOne(

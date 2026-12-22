@@ -21,6 +21,7 @@
  * happened": it reads names itself and demands the one-shot ticket the owner's answer minted.
  */
 
+import { AGENT_DEVICE_FILTER, isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -54,6 +55,12 @@ import { consumeTicket } from "#lib/server/code/relay/tickets.ts";
 import { relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
 import type { CallErrorCode, CallFrame, CallResFrame } from "#lib/types/machineProtocol.ts";
 import type { RelayOp } from "#lib/types/CodeRelay.ts";
+import {
+	ownerFilterValue,
+	userIdOfOwner,
+	hasOwnerKey,
+	ownerKeysFor,
+} from "#lib/server/identity/personKey.ts";
 
 export const COORD_CALL_OPS: string[] = [
 	"coord.list",
@@ -209,8 +216,13 @@ export async function handleCoordCall(deviceId: string, frame: CallFrame): Promi
 		if (device.status !== "paired") {
 			return fail(frame, "forbidden", "This machine is not paired yet; its owner must confirm it.");
 		}
+		if (isConnectorsDevice(device)) {
+			return fail(frame, "forbidden", "A connectors-only machine cannot make this call.");
+		}
 		// 1. The owner is whoever owns the paired computer this frame arrived from.
-		ctx = { frame, deviceId, userId: device.userId, relayId: randomUUID() };
+		const userId = await userIdOfOwner(device.userId);
+		if (!userId) return fail(frame, "forbidden", "This machine is not known to Cerea.");
+		ctx = { frame, deviceId, userId, relayId: randomUUID() };
 	} catch (err) {
 		logger.warn({ err: String(err), deviceId }, "coord call: device lookup failed");
 		return fail(frame, "unavailable", "Cerea could not look this machine up; try again.");
@@ -268,7 +280,12 @@ async function opList(ctx: Ctx) {
 	const args = parse(listArgs, ctx.frame.args ?? {});
 	await takeList(ctx.userId, ctx.deviceId);
 	const devices = await collections.codeDevices
-		.find({ userId: ctx.userId, status: "paired", _id: { $ne: new ObjectId(ctx.deviceId) } })
+		.find({
+			userId: await ownerFilterValue(ctx.userId),
+			status: "paired",
+			...AGENT_DEVICE_FILTER,
+			_id: { $ne: new ObjectId(ctx.deviceId) },
+		})
 		.sort({ name: 1 })
 		.limit(LIMITS.maxListedComputers + 1)
 		.toArray();
@@ -454,7 +471,7 @@ async function opRelay(ctx: Ctx, op: RelayOp, note: (f: AuditFacts) => void) {
 		);
 	}
 	const hash = ticketHash(coveredOf(p, callerSessionId));
-	if (ticket.userId.toHexString() !== ctx.userId.toHexString() || ticket.hash !== hash) {
+	if (!hasOwnerKey(await ownerKeysFor(ctx.userId), ticket.userId) || ticket.hash !== hash) {
 		throw new TicketMismatch("forbidden", NO_TICKET + " What was approved is not what was sent.");
 	}
 	// 8. The target as it is now: top-level, and not looser than the card showed.

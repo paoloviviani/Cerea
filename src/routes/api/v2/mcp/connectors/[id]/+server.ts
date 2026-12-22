@@ -10,7 +10,12 @@ import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
 import { probe } from "#lib/server/mcp/discovery.ts";
-import { beginAuthorization, bearerFor, staticRegistration } from "#lib/server/mcp/oauth.ts";
+import {
+	beginAuthorization,
+	bearerFor,
+	oauthErrorFields,
+	staticRegistration,
+} from "#lib/server/mcp/oauth.ts";
 import { validateScopes } from "#lib/server/mcp/providerQuirks.ts";
 import { ownedBy, usableBy, view } from "#lib/server/mcp/connectors.ts";
 import { isInternalMcpHttpUrl } from "#lib/server/urlSafety.ts";
@@ -22,6 +27,7 @@ import { seal, sealingAvailable } from "#lib/server/mcp/secretBox.ts";
 import { logger } from "#lib/server/logger.ts";
 import { findNameClash } from "#lib/server/mcp/connectorNames.ts";
 import { connectorNameTaken } from "#lib/utils/connectorName.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 const body = z.object({
 	action: z.enum(["authorize", "reprobe", "disconnect", "check", "update", "setKey", "checkKey"]),
@@ -383,7 +389,10 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 	if (action === "disconnect") {
 		// The authorisation goes; the connector stays, so signing in again is
 		// one click rather than re-adding a URL.
-		await collections.mcpTokens.deleteMany({ connectorId: connector._id, userId: user._id });
+		await collections.mcpTokens.deleteMany({
+			connectorId: connector._id,
+			userId: await ownerFilterValue(user._id),
+		});
 		return respond();
 	}
 
@@ -406,7 +415,7 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		// browser, which is not where a consent screen belongs.
 		return json({ authorizeUrl: url });
 	} catch (err) {
-		logger.warn({ err, connector: connector.name }, "mcp_oauth_begin_failed");
+		logger.warn({ ...oauthErrorFields(err), connector: connector.name }, "mcp_oauth_begin_failed");
 		error(502, err instanceof Error ? err.message : "Could not start the sign-in.");
 	}
 };

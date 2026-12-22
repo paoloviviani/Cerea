@@ -1,5 +1,6 @@
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { Settings } from "#lib/types/Settings.ts";
+import { effectiveApproval, resolvePolicy } from "#lib/server/approval/decide.ts";
 
 /**
  * Resolves the one global tool-approval policy (ADR 0075) for a turn: chat
@@ -11,7 +12,7 @@ export function resolveToolApprovalPolicy(
 	conv: Pick<Conversation, "toolApprovalOverride">,
 	settings: Pick<Settings, "toolApprovalPolicy"> | null | undefined
 ): "always-allow" | "manual" {
-	return conv.toolApprovalOverride ?? settings?.toolApprovalPolicy ?? "manual";
+	return resolvePolicy(conv.toolApprovalOverride, settings?.toolApprovalPolicy);
 }
 
 /**
@@ -25,13 +26,6 @@ export function approvalStateFor(input: {
 	policy: "always-allow" | "manual";
 	approvedTools: readonly string[];
 }): { policy: "always-allow" | "manual"; approvedTools: Set<string> } {
-	// A chat woken by a finished agent session (`parkApprovals`) follows the chat's own policy: a card.
-	if (
-		input.scheduledRun &&
-		!input.scheduledRun.parkApprovals &&
-		input.scheduledRun.permissionMode !== "allow"
-	) {
-		return { policy: "manual", approvedTools: new Set() };
-	}
-	return { policy: input.policy, approvedTools: new Set(input.approvedTools) };
+	// The rule (a scheduled Ask run gets manual and no grants; a woken chat follows its own policy) lives in decide.ts.
+	return effectiveApproval(input);
 }

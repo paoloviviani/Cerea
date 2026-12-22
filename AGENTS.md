@@ -94,7 +94,8 @@ Two things about running the suites in a container:
   works on such a machine. To use a real MongoDB instead, and run the files
   serially because they then share that database and their clean-up helpers
   would wipe each other's collections, set `TEST_MONGODB_URL` (not
-  `MONGODB_URL`, which the setup ignores):
+  `MONGODB_URL`, which the setup ignores). Each file starts by emptying every
+  database named `*-test` on that server:
 
   ```bash
   TEST_MONGODB_URL=mongodb://127.0.0.1:27017/ npx vitest run --project=server --project=ssr --no-file-parallelism
@@ -472,6 +473,20 @@ image, and file ops (`files.upload.*`, `files.download`, `files.zip.*`) over the
 link. The wire contract is `agent/PROTOCOL.md`; new ops and fields are optional and
 advertised (MAINTAINING.md section 4).
 
+**Adding a protocol field** (ADR 0165): the zod schema is the source, Go is checked against it. In this order:
+(1) the schema in `src/lib/types/machineProtocol.ts` (a shape) or `machineOps.ts` (an op's `args` or `result`),
+optional and advertised; (2) `npm run protocol-schema` regenerates `agent/protocol-schema/protocol.schema.json`,
+which is committed (CI fails on a difference); (3) the Go struct, by hand, with the same JSON name and the same
+required-or-optional (`omitempty`) as the schema; (4) a fixture in `agent/protocol-fixtures/`; (5) `cd agent && go test .`:
+`TestProtocolFixturesValidateAgainstTheSchema` (fixtures validate; every schema property is carried by a fixture) and
+`TestGoStructsMatchTheSchema` (property names and required sets of the registered Go structs equal the schema's)
+(`agent/protocol_schema_test.go`). What is NOT checked: the schema's objects are open, and an op's `args` and the frames
+galopin writes as maps (`res`, `event`, `notice`, `mcp`, `credential`, `auth`) have no Go struct, so a field added only to
+the schema fails only because no fixture carries it (add one), and a field galopin reads or writes there that the schema
+lacks goes unnoticed. A deliberate struct difference goes in `protoSchemaAllowed`, a property no fixture can carry in
+`protoCoverageAllowed`, each with the reason. The
+semantics (what an op does, order, limits, errors) stay in `agent/PROTOCOL.md`.
+
 **Cloud environments** (ADR 0130, `src/lib/server/code/cloud/`, `sandbox/src/manager/machines.ts`): a user's
 hosted galopin in a gVisor container the sandbox manager runs (class P of ADR 0115). Rules that must hold:
 class P runs under `runsc` only and nothing (env, test, debug flag) may change that, in the manager, the
@@ -561,6 +576,7 @@ a `GridFSBucket`, touch `files.files`/`files.chunks`/`codeOutputs.*`, or build a
 client elsewhere: `blobs/seam.spec.ts` fails the build.
 
 Full reference: [docs/dev/file-storage.md](docs/dev/file-storage.md).
+Content-addressed blobs, the file registry and the transfer tickets (ADR 0152): the last section of the same page.
 
 ### Office previews
 
@@ -568,6 +584,15 @@ Optional (kit `office` profile, `CHAT_GOTENBERG_URL`). Bump `CONVERTER_VERSION`
 when the Gotenberg image or its options change.
 
 Full reference: [docs/dev/office-previews.md](docs/dev/office-previews.md).
+
+### PDF viewer
+
+pdf.js's own viewer components, scoped and lazy-loaded; it never changes a
+file. Its traps are real (a global it reads on import, a stylesheet written for
+a whole page, links that must not carry an `href`): read the page before you
+touch it.
+
+Full reference: [docs/dev/pdf-viewer.md](docs/dev/pdf-viewer.md).
 
 ### Push notifications
 
@@ -608,6 +633,17 @@ approval prompt without persisting its loop. The two replace-by-uuid copies for
 
 Full reference: [docs/dev/plan-and-subagents.md](docs/dev/plan-and-subagents.md).
 
+### The reviewer's context (ADR 0156)
+
+The decision model reads the user's own words (only messages whose stamped `origin` is `typed` or a person's
+`schedule`), the run's earlier calls by source label (never tool output) and a server-computed list of where
+the reviewed call's outbound targets came from. `Message.origin` and `Schedule.promptWrittenBy` are stamped by
+the writing code from an explicit kind, never from a request body and never inferred later; a new place that
+writes a user message or a schedule prompt must stamp them. Without a context the frame is byte-identical to
+before.
+
+Full reference: [docs/dev/reviewer-context.md](docs/dev/reviewer-context.md).
+
 ### UI screenshots
 
 Screenshot the real app with a throwaway Playwright spec (never committed), at 1440
@@ -631,3 +667,47 @@ thing behind it, no sub-second ticker in galopin. Measure with the `ENERGY=1`
 specs.
 
 Full reference: [docs/dev/energy.md](docs/dev/energy.md).
+
+### The person key (ADR 0161)
+
+Per-user rows are keyed on the gateway person id (a string), not on Cerea's `users._id`. One
+resumable migration with its own progress record rewrites what is stored at the first boot
+(`PERSON_KEY_MIGRATION_ENABLED` in `identity/personKey.ts`); it is forward only, and until its record
+says `done` reads match both keys. Read an owner with `ownerFilterValue` and write it with
+`writeOwnerKey` or `ownedRow.ts`, never by building an `ObjectId` from it. A new per-user collection
+needs an entry in `identity/personKeyPlan.ts` as well as in `userKeyedCollections.ts`; a spec fails
+without it. Without a gateway nothing is re-keyed.
+
+Full reference: [docs/dev/person-key.md](docs/dev/person-key.md).
+
+### Event bus
+
+Cross-process signals are doorbells over Valkey (`src/lib/server/bus/`, ADR 0160): "look now", never a payload of record. Mongo stays the record and replay source, every reader keeps a safety poll, and with `CHAT_VALKEY_URL` unset or Valkey down everything polls as before. Ring after the write (`ringTurn`, `ringLive`, the stop route), never before it.
+
+Full reference: [docs/dev/event-bus.md](docs/dev/event-bus.md).
+
+### Configuration
+
+Every environment variable is declared once in `src/lib/server/env/schema.ts`
+(type, source, default, and for a boolean its convention: "on unless exactly
+`false`" or "on only if exactly `true`"). Server code reads it as a typed value
+through `appConfig` (`#lib/server/appConfig.ts`), never as `config.X === "true"`.
+A spec fails if `src/` reads a variable the schema lacks. The table in
+[docs/dev/configuration-keys.md](docs/dev/configuration-keys.md) is generated
+from the schema (`UPDATE_ENV_TABLE=1 npx vitest run --project=server src/lib/server/env/schema.spec.ts`).
+
+To add a key:
+
+1. Declare it in `ENV_KEYS` (`schema.ts`) with the helper that matches its reading: `on` / `off` for a
+   boolean (pick the convention the code will use), `str`, `url`, `secret`, `num`, `json`, `word` for a
+   fixed set of words (set `normalise` if the site trims or lowercases), or `rawFlag` when its own module
+   parses the value (it is then carried as the raw string and never compared exactly). Give `defaultText`
+   when unset means something other than empty. Use `only("env", ...)` for a key a database row must
+   never change.
+2. Read it as `appConfig.X`. Keys read only through the saved row (`savedOnly`) are not on `appConfig`;
+   use `config.getSaved`.
+3. If `.env` ships the key, give it a value the schema accepts: a spec parses `.env` against the schema.
+4. Regenerate the table with the command above and commit it.
+
+`baseline.before.json` is a historical record of the inventory before the schema existed: do not edit it,
+and a key added later needs no entry there.

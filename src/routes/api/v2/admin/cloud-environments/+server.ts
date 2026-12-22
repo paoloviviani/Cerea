@@ -16,13 +16,14 @@ import {
 	cloudEnvironmentsOffReason,
 	machinesDeployed,
 } from "#lib/server/code/cloud/settings.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 function status() {
 	return {
 		deployed: machinesDeployed(),
 		enabled: adminAllowsCloudEnvironments(),
 		reason: cloudEnvironmentsOffReason(),
-		configurable: config.ENABLE_CONFIG_MANAGER === "true",
+		configurable: appConfig.ENABLE_CONFIG_MANAGER,
 	};
 }
 
@@ -33,7 +34,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 export const PUT: RequestHandler = async ({ locals, request }) => {
 	const admin = await requireAdmin(locals);
-	if (config.ENABLE_CONFIG_MANAGER !== "true") {
+	if (!appConfig.ENABLE_CONFIG_MANAGER) {
 		error(
 			409,
 			"This deployment stores configuration in the environment only (ENABLE_CONFIG_MANAGER is not true)."

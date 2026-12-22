@@ -437,6 +437,37 @@ describe("project config and opencode's own providers", () => {
 	});
 });
 
+describe("keeping the engine's own providers", () => {
+	it("names Vibe with the Vibe engine, says who signs in and who pays, and prints the one flag next to Allow free models", async () => {
+		const screen = await mount();
+		await openAdvanced(screen);
+		const control = () =>
+			screen.getByTestId("enroll-allow-opencode-provider").element().closest("label");
+		expect(control()?.textContent).toContain("opencode");
+		await screen.getByTestId("enroll-engine").selectOptions("vibe");
+		const text = control()?.textContent ?? "";
+		expect(text).toContain("Vibe");
+		expect(text).not.toContain("opencode");
+		expect(text).toContain("vibe --setup");
+		expect(text).toContain("your own Mistral account");
+		expect(text).toContain("system keyring");
+		expect(text).toContain("not tracked here");
+		expect(text).not.toContain("deployment");
+		expect(text).toContain("Mistral's terms");
+		// Independent of Allow free models: ticking one never ticks the other.
+		await screen.getByTestId("enroll-allow-opencode-provider").click();
+		await expect.element(screen.getByTestId("enroll-allow-free-models")).not.toBeChecked();
+		expect(policyPart(screen)).toBe("--engine vibe --default-group --allow-opencode-provider");
+		await screen.getByTestId("enroll-allow-free-models").click();
+		expect(policyPart(screen)).toBe(
+			"--engine vibe --default-group --allow-free-models --allow-opencode-provider"
+		);
+		// goose has no providers of its own to keep: the control stays as it was.
+		await screen.getByTestId("enroll-engine").selectOptions("goose");
+		expect(control()?.textContent).toContain("opencode");
+	});
+});
+
 describe("the risky ones read as risky", () => {
 	it("terminal, trusting repos, the command shell, and dropping the secret list carry the warning tone", async () => {
 		const screen = await mount();

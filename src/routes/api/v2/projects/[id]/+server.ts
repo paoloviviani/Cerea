@@ -14,6 +14,7 @@
  * are gateway resources with their own owner and are never touched.
  */
 
+import { hasOwnerKey, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -101,9 +102,10 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 		.toArray();
 	// Only the owner's own chats are the owner's to delete. A member's chat in a
 	// shared project is theirs: it is detached and goes back to their list.
+	const ownerKeys = await ownerKeysFor(project.userId);
 	const ownedIds = keepChats
 		? []
-		: rows.filter((row) => row.userId?.equals(project.userId)).map((row) => row._id);
+		: rows.filter((row) => hasOwnerKey(ownerKeys, row.userId)).map((row) => row._id);
 	const owned = new Set(ownedIds.map(String));
 	const detachIds = rows.map((row) => row._id).filter((id) => !owned.has(String(id)));
 
@@ -131,7 +133,7 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 	const memoryId = project.memoryBaseId;
 	if (memoryId && ObjectId.isValid(memoryId)) {
 		const base = await collections.vectorStores.findOne({ _id: new ObjectId(memoryId) });
-		if (base?.ownerId.equals(project.userId)) {
+		if (base && hasOwnerKey(ownerKeys, base.ownerId)) {
 			await deleteDerived({ storeIds: base._id, dropStores: true });
 		}
 	}

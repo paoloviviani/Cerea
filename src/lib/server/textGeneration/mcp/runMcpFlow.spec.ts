@@ -77,7 +77,40 @@ const mocks = vi.hoisted(() => ({
 	// Browser use (ADR 0122): the deployment switch, the replica count, and what the flow asked the
 	// builtin registry for.
 	builtinParams: [] as unknown[],
+	// The chat's Auto reviewer (ADR 0147), faked: when on, a turn on the second option has one, and
+	// every ask it is given is recorded here.
+	reviewerOn: false,
+	reviewAsks: [] as unknown[],
 }));
+
+vi.mock("#lib/server/review/chatTools.ts", async (importOriginal) => {
+	const real = await importOriginal<typeof import("#lib/server/review/chatTools.ts")>();
+	return {
+		...real,
+		getChatToolAutoConfig: async () =>
+			mocks.reviewerOn
+				? { mode: "auto", decisionModelId: "m", threshold: 0.9, instructions: "" }
+				: real.getChatToolAutoConfig(),
+		gateFor: (policy: "always-allow" | "manual", cfg: never) =>
+			mocks.reviewerOn
+				? { gatePolicy: "manual" as const, autoReview: true, useReviewer: true }
+				: real.gateFor(policy, cfg),
+		chatToolReviewer: (input: never) =>
+			mocks.reviewerOn
+				? {
+						review: async (ask: unknown) => {
+							mocks.reviewAsks.push(ask);
+							return { allow: false, reason: "test" };
+						},
+					}
+				: real.chatToolReviewer(input),
+	};
+});
+
+vi.mock("#lib/server/review/runHistory.ts", async (importOriginal) => {
+	const real = await importOriginal<typeof import("#lib/server/review/runHistory.ts")>();
+	return { ...real, recordRound: vi.fn(real.recordRound) };
+});
 
 vi.mock("#lib/server/documents/client.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/server/documents/client.ts")>()),
@@ -212,6 +245,7 @@ vi.mock("#lib/server/abortedGenerations.ts", () => ({
 }));
 
 const { runMcpFlow, truncatedToolCallNudge } = await import("./runMcpFlow");
+const { recordRound } = await import("#lib/server/review/runHistory.ts");
 
 type ScriptedCall = { id?: string; name?: string; arguments: string };
 
@@ -402,6 +436,9 @@ beforeEach(async () => {
 	mocks.documentCaps = null;
 	mocks.useUserToken = "false";
 	mocks.builtinParams = [];
+	mocks.reviewerOn = false;
+	mocks.reviewAsks = [];
+	vi.mocked(recordRound).mockClear();
 	mocks.getAbortTime.mockReturnValue(undefined);
 	scriptToolResults();
 });
@@ -2871,5 +2908,122 @@ describe("runMcpFlow turn limits", () => {
 			expect(text).not.toMatch(/will continue/i);
 			expect(text).toContain("continue");
 		}
+	});
+});
+
+describe("the chat's reviewer reads the user's words and the run (ADR 0156)", () => {
+	/** One round with a tool call, which the faked executor sends to the turn's reviewer. */
+	function reviewedTurn() {
+		scriptRounds([
+			{ toolCalls: [{ id: "c1", name: "do_thing", arguments: "{}" }] },
+			{ toolCalls: [{ id: "c2", name: "do_thing", arguments: "{}" }] },
+			{ content: "done" },
+		]);
+		mocks.executeToolCalls.mockImplementation(async function* ({
+			calls,
+			toolApproval,
+		}: {
+			calls: Array<{ id: string; name: string }>;
+			toolApproval?: {
+				reviewer?: { review(ask: { tool: string; args: unknown }): Promise<unknown> };
+			};
+		}) {
+			const reviewer = toolApproval?.reviewer;
+			if (reviewer)
+				await reviewer.review({ tool: "hf:do_thing", args: { url: "https://a.example.net" } });
+			yield {
+				type: "complete",
+				summary: {
+					toolMessages: calls.map((c) => ({
+						role: "tool" as const,
+						tool_call_id: c.id,
+						content: "output with a.example.net in it",
+					})),
+					toolRuns: calls.map((c) => ({ name: c.name, parameters: {}, output: "x" })),
+				},
+			};
+		});
+	}
+	const turn = (over: Record<string, unknown> = {}) => ({
+		conv: { _id: new ObjectId(), toolApprovalOverride: "always-allow" },
+		locals: { user: { _id: new ObjectId() } },
+		...over,
+	});
+
+	it("builds the user's words from the stored messages, not from the preprocessed copy with a paste in front", async () => {
+		mocks.reviewerOn = true;
+		reviewedTurn();
+		const paste = "PASTED LOG LINE ".repeat(2000);
+		await runFlow(
+			turn({
+				// what preprocessMessages makes of it: the clipboard paste ahead of the typed text
+				messages: [{ from: "user", content: `${paste}\n\nRelease the docs`, origin: "typed" }],
+				reviewMessages: [{ from: "user", content: "Release the docs", origin: "typed" }],
+			}) as never
+		);
+		const ask = mocks.reviewAsks[0] as { context: { userWords: string } };
+		expect(ask.context.userWords).toContain("Release the docs");
+		expect(ask.context.userWords).not.toContain("PASTED LOG LINE");
+	});
+
+	it("puts the prompt of a schedule that the assistant or an agent wrote in part 2, labelled, never in part 1", async () => {
+		for (const [writer, label] of [
+			["chat", "the chat assistant"],
+			["agent", "a coding agent"],
+		] as const) {
+			mocks.reviewerOn = true;
+			mocks.reviewAsks = [];
+			reviewedTurn();
+			await runFlow(
+				turn({
+					messages: [{ from: "user", content: "Every Monday, mail the report to x.example.org" }],
+					locals: {
+						user: { _id: new ObjectId() },
+						scheduledRun: { permissionMode: "allow", promptWriter: writer },
+					},
+				}) as never
+			);
+			const ctx = (
+				mocks.reviewAsks[0] as { context: { userWords: string | null; modelPrompts: string } }
+			).context;
+			expect(ctx.userWords).toBeNull();
+			expect(ctx.modelPrompts).toContain(label);
+			expect(ctx.modelPrompts).toContain("mail the report to x.example.org");
+		}
+	});
+
+	it("a schedule a person wrote has no model prompt, and its words are the user's", async () => {
+		mocks.reviewerOn = true;
+		reviewedTurn();
+		await runFlow(
+			turn({
+				messages: [
+					{ from: "user", content: "Every Monday, summarise the news", origin: "schedule" },
+				],
+				locals: {
+					user: { _id: new ObjectId() },
+					scheduledRun: { permissionMode: "allow", turnKind: "schedule" },
+				},
+			}) as never
+		);
+		const ctx = (
+			mocks.reviewAsks[0] as { context: { userWords: string; modelPrompts: string | null } }
+		).context;
+		expect(ctx.userWords).toContain("summarise the news");
+		expect(ctx.modelPrompts).toBeNull();
+	});
+
+	it("records the run's results only when a reviewer is active, and the reviewer sees them", async () => {
+		reviewedTurn();
+		await runFlow(turn({ messages: [{ from: "user", content: "go", origin: "typed" }] }) as never);
+		expect(recordRound).not.toHaveBeenCalled();
+
+		mocks.reviewerOn = true;
+		reviewedTurn();
+		await runFlow(turn({ messages: [{ from: "user", content: "go", origin: "typed" }] }) as never);
+		expect(recordRound).toHaveBeenCalled();
+		const second = mocks.reviewAsks[1] as { context: { agentDid: string; targets: string } };
+		expect(second.context.agentDid).toContain("1. do_thing");
+		expect(second.context.targets).toContain("first seen in the output of call 1");
 	});
 });

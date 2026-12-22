@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SnapshotElement } from "./contract";
-import { classifyAction } from "./classifier";
+import { classifyAction, nameMeansCommit } from "./classifier";
+import { mentionsMoney, pageKind } from "./siteScope";
 import { decide } from "./policy";
 import type { ApprovalAsk, ApprovalOutcome } from "./approvals";
 import {
@@ -130,7 +132,12 @@ function harness(over: Partial<PlaywrightGateDeps> = {}, facts: FactsByTarget = 
 				const target = String(args.target ?? "");
 				const f = h.facts[target];
 				if (f === undefined || f === "fail") return { text: "### Error\nnot found", isError: true };
-				return { text: `### Result\n\`\`\`json\n${JSON.stringify(f)}\n\`\`\``, isError: false };
+				// The element is in the tab's top document unless a test says otherwise.
+				const facts = { pageUrl: h.state.pageUrl, top: true, ...f };
+				return {
+					text: `### Result\n\`\`\`json\n${JSON.stringify(facts)}\n\`\`\``,
+					isError: false,
+				};
 			},
 			approve: async (ask) => {
 				asks.push(ask);
@@ -403,7 +410,7 @@ describe("browser_click", () => {
 					method: "get",
 					submits: true,
 					formSubmit: true,
-					search: true,
+					loneField: true,
 					actionHost: "shop.example.com",
 				},
 			}
@@ -610,7 +617,7 @@ describe("browser_type, browser_fill_form, browser_select_option", () => {
 					type: "search",
 					form: true,
 					method: "get",
-					search: true,
+					searchBox: true,
 					formSubmit: true,
 					actionHost: "shop.example.com",
 				},
@@ -676,7 +683,7 @@ describe("browser_press_key", () => {
 					type: "search",
 					form: true,
 					method: "get",
-					search: true,
+					searchBox: true,
 					formSubmit: true,
 					actionHost: "shop.example.com",
 				},
@@ -715,7 +722,7 @@ describe("browser_press_key", () => {
 	});
 
 	it("Control+Enter asks (submit); a model script moving focus forgets it", async () => {
-		const h = harness({}, { e8: { tag: "input", type: "search", search: true } });
+		const h = harness({}, { e8: { tag: "input", type: "search", searchBox: true } });
 		await h.judge("browser_press_key", { key: "Control+Enter" });
 		expect(h.asks[0]).toMatchObject({ reason: "submit" });
 		h.see("### Result\n1", "browser_evaluate", {});
@@ -815,15 +822,18 @@ describe("drag, drop, upload, dialogs", () => {
 
 	it("browser_handle_dialog: accept asks with the dialog's own words, dismiss reads", async () => {
 		const h = harness();
-		h.see(
-			page(
-				SHOP,
-				'- button "x" [ref=e1]',
-				'### Modal state\n- ["confirm" dialog with message "Delete this entry?"]: can be handled by the "browser_handle_dialog" tool'
-			)
-		);
+		const shown = () =>
+			h.see(
+				page(
+					SHOP,
+					'- button "x" [ref=e1]',
+					'### Modal state\n- ["confirm" dialog with message "Delete this entry?"]: can be handled by browser_handle_dialog'
+				)
+			);
+		shown();
 		expect(await h.judge("browser_handle_dialog", { accept: false })).toEqual({ allow: true });
 		expect(h.asks).toHaveLength(0);
+		shown();
 		await h.judge("browser_handle_dialog", { accept: true });
 		expect(h.asks[0]).toMatchObject({
 			reason: "dialog",
@@ -1059,7 +1069,7 @@ describe("the gate agrees with ADR 0131's classifier on the same facts", () => {
 			actionHost: element.formActionHost,
 			submits: element.submits,
 			formSubmit: element.formSubmit,
-			search: element.search,
+			loneField: element.search,
 			editable: element.editable,
 			download: element.download,
 			href: element.href ?? null,
@@ -1624,29 +1634,1368 @@ describe("the gate's own element read", () => {
 	// which the gate cannot parse, so every link and every button outside a form asked as "could not
 	// tell what it does" (found by the real-galopin e2e).
 	it("returns nothing JSON cannot carry, for an element outside any form", () => {
-		const link = {
-			tagName: "A",
-			type: undefined,
-			form: null,
-			isContentEditable: false,
-			innerText: "Other site",
-			getAttribute: (n: string) => (n === "href" ? "http://other.example/x" : null),
-			hasAttribute: () => false,
-			closest(selector: string) {
-				return selector.startsWith("button, a[href]") ? this : null;
-			},
+		const dom = new JSDOM('<a href="http://other.example/x">Other site</a>', {
+			url: "http://site.example/",
+			runScripts: "outside-only",
+		});
+		const read = dom.window.eval(FACTS_FUNCTION) as (el: unknown) => Record<string, unknown>;
+		const facts = read(dom.window.document.querySelector("a"));
+		expect(facts.tag).toBe("a");
+		expect(Object.entries(facts).filter(([, v]) => v === undefined)).toEqual([]);
+		expect(JSON.parse(JSON.stringify(facts))).toEqual(facts);
+	});
+});
+
+describe('"Allow again in this task"', () => {
+	const ITEMS = "https://app.example.com/items";
+	const ROWS = [
+		'- button "Delete" [ref=e1]',
+		'- button "Delete" [ref=e2]',
+		'- button "Remove" [ref=e3]',
+		'- button "Pay now" [ref=e4]',
+		'- button "Send" [ref=e5]',
+		'- textbox "Name" [active] [ref=e6]',
+	].join("\n");
+	const BUTTON = { tag: "button" };
+
+	function rows(over: Partial<PlaywrightGateDeps> = {}, facts: FactsByTarget = {}) {
+		const grants = new Set<string>();
+		const h = harness(
+			{ taskGrants: grants, ...over },
+			{ e1: BUTTON, e2: BUTTON, e3: BUTTON, e4: BUTTON, e5: BUTTON, ...facts }
+		);
+		h.see(page(ITEMS, ROWS));
+		h.answer.current = { verdict: "approved", id: "a", scope: "task" };
+		return { h, grants };
+	}
+	const click = (h: Harness, target: string) => h.judge("browser_click", { target });
+
+	it("is offered, and the same button on another row or page then runs with no card", async () => {
+		const { h } = rows();
+		expect(await click(h, "e1")).toEqual({ allow: true });
+		expect(h.asks[0].taskScope).toBe(true);
+		expect(await click(h, "e1")).toEqual({ allow: true });
+		expect(await click(h, "e2")).toEqual({ allow: true });
+		h.see(page("https://app.example.com/items?page=2#top", ROWS));
+		expect(await click(h, "e1")).toEqual({ allow: true });
+		expect(h.asks).toHaveLength(1);
+	});
+
+	it("another name, form, target host or site asks again", async () => {
+		const { h } = rows();
+		await click(h, "e1");
+		await click(h, "e3");
+		expect(h.asks).toHaveLength(2);
+		const form = {
+			tag: "button",
+			type: "submit",
+			form: true,
+			submits: true,
+			method: "post",
+			actionUrl: "https://app.example.com/items",
 		};
-		const g = globalThis as Record<string, unknown>;
-		g.document = { baseURI: "http://site.example/" };
-		g.location = { href: "http://site.example/" };
-		try {
-			const facts = (0, eval)(FACTS_FUNCTION)(link) as Record<string, unknown>;
-			expect(facts.tag).toBe("a");
-			expect(Object.entries(facts).filter(([, v]) => v === undefined)).toEqual([]);
-			expect(JSON.parse(JSON.stringify(facts))).toEqual(facts);
-		} finally {
-			delete g.document;
-			delete g.location;
+		h.facts.e1 = { ...form, actionHost: "app.example.com" };
+		await click(h, "e1");
+		h.facts.e1 = { ...form, actionHost: "app.example.com", formLabel: "Archive" };
+		await click(h, "e1");
+		h.facts.e1 = { ...form, actionHost: "other.test" };
+		await click(h, "e1");
+		h.facts.e1 = { ...form, actionHost: "third.test" };
+		await click(h, "e1");
+		h.facts.e1 = BUTTON;
+		h.see(page("https://admin.example.com/items", ROWS));
+		await click(h, "e1");
+		expect(h.asks).toHaveLength(7);
+	});
+
+	it("a download is allowed again like any click", async () => {
+		const { h } = rows({}, { e1: { tag: "a", download: true, label: "Export" } });
+		await click(h, "e1");
+		await click(h, "e1");
+		expect(h.asks).toHaveLength(1);
+		expect(h.asks[0].reason).toBe("download");
+	});
+
+	it('an answer of "once" keeps nothing', async () => {
+		const { h, grants } = rows();
+		h.answer.current = { verdict: "approved", id: "a" };
+		await click(h, "e1");
+		await click(h, "e1");
+		expect(h.asks).toHaveLength(2);
+		expect(h.asks[1].taskScope).toBe(true);
+		expect(grants.size).toBe(0);
+	});
+
+	it("nothing is kept when the page changed while the user decided", async () => {
+		const { h, grants } = rows();
+		h.deps.approve = async (ask) => {
+			h.asks.push(ask);
+			h.facts.e1 = { tag: "button", label: "Delete everything" };
+			return { verdict: "approved", id: "a", scope: "task" };
+		};
+		expect(await click(h, "e1")).toMatchObject({ allow: false });
+		expect(h.asks[0].taskScope).toBe(true);
+		expect(grants.size).toBe(0);
+	});
+
+	it("a new run asks again, and without a run it is not offered", async () => {
+		const { h } = rows();
+		await click(h, "e1");
+		h.deps.taskGrants = new Set();
+		await click(h, "e1");
+		expect(h.asks).toHaveLength(2);
+		h.deps.taskGrants = undefined;
+		await click(h, "e1");
+		expect(h.asks[2].taskScope).toBeUndefined();
+	});
+
+	it("a deny list and an unattended run still refuse what was allowed", async () => {
+		const { h } = rows();
+		await click(h, "e1");
+		h.deps.unattended = true;
+		expect(await click(h, "e1")).toMatchObject({ allow: false });
+		h.deps.unattended = false;
+		expect(await click(h, "e1")).toEqual({ allow: true });
+		h.deps.rules = { allow: [], deny: ["app.example.com"] };
+		expect(await click(h, "e1")).toMatchObject({ allow: false });
+		expect(h.asks).toHaveLength(1);
+	});
+
+	it("opening another site: kept for that host from that site", async () => {
+		const { h } = rows();
+		const open = (url: string) => h.judge("browser_navigate", { url });
+		await open("https://docs.test/a");
+		expect(h.asks[0]).toMatchObject({ reason: "new-domain", taskScope: true });
+		await open("https://docs.test/b");
+		await h.judge("browser_tabs", { action: "new", url: "https://docs.test/c" });
+		expect(h.asks).toHaveLength(1);
+		await open("https://else.test/");
+		expect(h.asks).toHaveLength(2);
+		h.see(page("https://admin.example.com/", ROWS));
+		await open("https://docs.test/a");
+		expect(h.asks).toHaveLength(3);
+		// A checkout there is money: asked, and not offered.
+		await open("https://docs.test/checkout");
+		expect(h.asks[3].taskScope).toBeUndefined();
+	});
+
+	it("accepting the same dialog again runs; another message, a typed answer or a payment asks", async () => {
+		const { h } = rows();
+		const dialog = (message: string, kind = "confirm") =>
+			h.see(
+				page(
+					ITEMS,
+					ROWS,
+					`### Modal state\n- ["${kind}" dialog with message "${message}"]: can be handled by browser_handle_dialog`
+				)
+			);
+		const accept = (args = {}) => h.judge("browser_handle_dialog", { accept: true, ...args });
+		dialog("Delete this row?");
+		await accept();
+		expect(h.asks[0].taskScope).toBe(true);
+		dialog("Delete this row?");
+		await accept();
+		expect(h.asks).toHaveLength(1);
+		dialog("Delete all rows?");
+		await accept();
+		dialog("Delete this row?", "alert");
+		await accept();
+		expect(h.asks).toHaveLength(3);
+		dialog("Delete this row?");
+		await accept({ promptText: "yes" });
+		expect(h.asks[3].taskScope).toBeUndefined();
+		dialog("Pay 20 EUR now?");
+		await accept();
+		expect(h.asks[4].taskScope).toBeUndefined();
+		h.see(page(ITEMS, ROWS));
+		await accept();
+		expect(h.asks[5].taskScope).toBeUndefined();
+	});
+
+	describe("never offered", () => {
+		/** The ask one call raises, after a control shows the offer is there at all. */
+		async function asked(
+			tool: string,
+			args: Record<string, unknown>,
+			facts: FactsByTarget = {},
+			url = ITEMS
+		) {
+			const control = rows().h;
+			await click(control, "e1");
+			expect(control.asks[0].taskScope).toBe(true);
+			const { h } = rows({}, facts);
+			h.see(page(url, ROWS));
+			await h.judge(tool, args);
+			expect(h.asks).toHaveLength(1);
+			return h.asks[0];
+		}
+		const submit = {
+			tag: "button",
+			type: "submit",
+			form: true,
+			submits: true,
+			method: "post",
+			actionUrl: ITEMS,
+		};
+
+		it.each<[string, string, Record<string, unknown>]>([
+			["an upload", "browser_file_upload", { paths: ["/Users/me/Documents/a.pdf"] }],
+			["a drop", "browser_drop", { paths: ["/Users/me/Documents/a.pdf"], target: "e1" }],
+			["a drag", "browser_drag", { startTarget: "e1", endTarget: "e2" }],
+			["closing the user's tab", "browser_tabs", { action: "close", index: 0 }],
+			["a script", "browser_evaluate", { function: "() => 1" }],
+			["a key press", "browser_press_key", { key: "Enter" }],
+			["typing with Enter", "browser_type", { target: "e6", text: "x", submit: true }],
+		])("%s", async (_label, tool, args) => {
+			const ask = await asked(tool, args, {
+				e6: { tag: "input", type: "text", form: true, method: "post", formSubmit: true },
+			});
+			expect(ask.taskScope).toBeUndefined();
+		});
+
+		it.each<[string, Record<string, unknown> | "fail", string]>([
+			["an element that could not be read", "fail", ITEMS],
+			["a button that spends", { tag: "button", label: "Buy" }, ITEMS],
+			["a form labelled for money", { ...submit, formLabel: "checkout-form" }, ITEMS],
+			["a checkout page", BUTTON, "https://app.example.com/checkout/2"],
+			["a payment page", BUTTON, "https://app.example.com/payment"],
+			["a cart behind a hash", BUTTON, "https://app.example.com/#/cart"],
+			[
+				"a link to a checkout",
+				{ tag: "a", label: "Continue", download: true, href: "/checkout" },
+				ITEMS,
+			],
+		])("%s", async (_label, facts, url) => {
+			const ask = await asked("browser_click", { target: "e1" }, { e1: facts }, url);
+			expect(ask.taskScope).toBeUndefined();
+		});
+
+		it("a button with neither name nor hint, and a hint that spends", async () => {
+			for (const [hint, offered] of [
+				["", undefined],
+				["Pay", undefined],
+				["Archive", true],
+			] as const) {
+				const { h } = rows({}, { e9: { ...submit, hint } });
+				await click(h, "e9");
+				expect(h.asks[0].taskScope).toBe(offered);
+			}
+		});
+
+		it("a payment button asks every time, whatever was answered", async () => {
+			const { h, grants } = rows();
+			await click(h, "e4");
+			await click(h, "e4");
+			expect(h.asks).toHaveLength(2);
+			expect(grants.size).toBe(0);
+		});
+	});
+});
+
+// ----- the review of "Allow again in this task" -------------------------------------------
+
+interface Dom {
+	window: { eval(code: string): unknown; document: { querySelector(s: string): unknown } };
+}
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
+	JSDOM: new (html: string, options: Record<string, unknown>) => Dom;
+};
+
+const FORMS = "https://app.example.com/entries/1";
+
+/**
+ * What `FACTS_FUNCTION` says of one element of a real DOM. `setup` runs in the page first (shadow
+ * roots, clobbering); a `host >>> inner` selector looks inside the host's shadow root.
+ */
+function factsOf(html: string, selector: string, url = FORMS, inFrame = false, setup = "") {
+	const dom = new JSDOM(inFrame ? "<iframe></iframe>" : html, {
+		url,
+		runScripts: "outside-only",
+	});
+	let win = dom.window;
+	if (inFrame) {
+		const frame = dom.window.document.querySelector("iframe") as { contentWindow: Dom["window"] };
+		win = frame.contentWindow;
+		(win.document as unknown as { body: { innerHTML: string } }).body.innerHTML = html;
+	}
+	// jsdom has no layout, so no innerText.
+	win.eval(
+		'Object.defineProperty(HTMLElement.prototype, "innerText", { get() { return this.textContent; } })'
+	);
+	const read = win.eval(FACTS_FUNCTION) as (el: unknown) => Record<string, unknown>;
+	const [outer, inner] = selector.split(" >>> ");
+	// Found before `setup`: jsdom's own lookups do not survive a clobbered document.
+	const found = win.document.querySelector(outer) as {
+		shadowRoot: { querySelector(s: string): unknown } | null;
+	};
+	if (setup) win.eval(setup);
+	const facts = read(inner ? found.shadowRoot?.querySelector(inner) : found);
+	return JSON.parse(JSON.stringify(facts)) as Record<string, unknown>;
+}
+
+const DROPPED = ["Apply", "Cancel", "Annulla", "Applica"];
+
+/** A harness on a plain page, answering "Allow again in this task", with the given facts. */
+function taskHarness(facts: FactsByTarget = {}, url = FORMS) {
+	const grants = new Set<string>();
+	const h = harness({ taskGrants: grants }, facts);
+	h.see(page(url, "- generic [ref=e99]: x"));
+	h.answer.current = { verdict: "approved", id: "a", scope: "task" };
+	const click = (target = "e1") => h.judge("browser_click", { target });
+	return { h, grants, click };
+}
+
+/** Whether a click on an element with these facts is offered "Allow again in this task". */
+async function offered(facts: Record<string, unknown>, url = FORMS) {
+	const { h, click } = taskHarness({ e1: facts }, url);
+	await click();
+	expect(h.asks).toHaveLength(1);
+	return h.asks[0].taskScope === true;
+}
+
+describe("the element read on a real DOM", () => {
+	const form = (attrs: string, button = "") =>
+		`<form ${attrs}><input type="text" name="t"><button ${button}>Go</button></form>`;
+
+	it("tells a stated GET from a form that names no method", () => {
+		expect(factsOf(form(""), "button")).toMatchObject({ method: "get", explicitGet: false });
+		expect(factsOf(form('method="GET"'), "button")).toMatchObject({ explicitGet: true });
+		expect(factsOf(form('method="post"'), "button")).toMatchObject({
+			method: "post",
+			explicitGet: false,
+		});
+		expect(factsOf(form('method="post"', 'formmethod="get"'), "button")).toMatchObject({
+			method: "get",
+			explicitGet: true,
+		});
+		// Enter in a field submits with the form's default button, its formmethod and formaction.
+		const posted = factsOf(form('method="get"', 'formmethod="post" formaction="/pay"'), "input");
+		expect(posted).toMatchObject({
+			method: "post",
+			explicitGet: false,
+			actionUrl: "https://app.example.com/pay",
+		});
+	});
+
+	it("gives the document's address, whether it is the top one, and where links and forms go", () => {
+		expect(factsOf(form('action="save?x=1"'), "button")).toMatchObject({
+			pageUrl: FORMS,
+			top: true,
+			actionUrl: "https://app.example.com/entries/save?x=1",
+		});
+		expect(factsOf(form(""), "button")).toMatchObject({ actionUrl: FORMS });
+		expect(factsOf('<base href="https://other.test/"><a href="x">Delete</a>', "a")).toMatchObject({
+			href: "x",
+			hrefUrl: "https://other.test/x",
+		});
+		expect(factsOf("<button>Save</button>", "button", FORMS, true)).toMatchObject({ top: false });
+	});
+
+	it.each(DROPPED)("%s on a form with no method is a submit that asks", async (word) => {
+		const html = `<form><input type="text" name="t"><button>${word}</button></form>`;
+		const { h, click } = taskHarness({ e1: factsOf(html, "button") });
+		await click();
+		expect(h.asks).toMatchObject([{ reason: "submit" }]);
+		// Saying GET changes nothing: a GET form can act too.
+		const get = taskHarness({
+			e1: factsOf(html.replace("<form>", '<form method="get">'), "button"),
+		});
+		await get.click();
+		expect(get.h.asks).toMatchObject([{ reason: "submit" }]);
+	});
+
+	it.each(DROPPED)("Enter in a field named %s of a form with no method asks", async (word) => {
+		const html = `<form><input type="text" aria-label="${word}"><button>Go</button></form>`;
+		const typed = taskHarness({ e1: factsOf(html, "input") });
+		await typed.h.judge("browser_type", { target: "e1", text: "x", submit: true });
+		expect(typed.h.asks).toMatchObject([{ reason: "submit" }]);
+		// The one-field form reads as a search box: the key press goes the search way.
+		const pressed = taskHarness({
+			e1: factsOf(`<form><input type="text" aria-label="${word}"></form>`, "input"),
+		});
+		pressed.h.state.focus = "e1";
+		await pressed.h.judge("browser_press_key", { key: "Enter" });
+		expect(pressed.h.asks).toMatchObject([{ reason: "submit" }]);
+	});
+
+	it("a dropped word in the hint of a nameless submit asks too", async () => {
+		const { h, click } = taskHarness({
+			e1: factsOf('<form><button title="Apply"></button></form>', "button"),
+		});
+		await click();
+		expect(h.asks).toMatchObject([{ reason: "submit" }]);
+	});
+
+	it("other names on a form with no method keep their behaviour", async () => {
+		const { h, click } = taskHarness({
+			e1: factsOf("<form><button>Find</button></form>", "button"),
+		});
+		expect(await click()).toEqual({ allow: true });
+		expect(h.asks).toHaveLength(0);
+	});
+});
+
+describe("money is never allowed again", () => {
+	const BUTTON = { tag: "button" };
+	const NAMES = [
+		"Confirm payment",
+		"Delete payments",
+		"Conferma pagamento",
+		"Invia pagamenti",
+		"Confirmar pago",
+		"Confirmer le paiement",
+		"Zahlung bestätigen",
+		"Send money",
+		"Invia denaro",
+		"Invia soldi",
+		"Enviar dinero",
+		"Envoyer de l'argent",
+		"Geld senden",
+		"Confirm bid",
+		"Confirm upgrade",
+		"Confirm renew",
+		"Send tip",
+		"Confirm deposit",
+		"Confirm withdraw",
+		"Confirm invest",
+		"Send wire",
+		"Conferma bonifico",
+		"Confirm donation",
+		"Confirm purchase",
+		"Confirmer: s'abonner",
+		"Confirmar suscribirse",
+		"Abonnieren bestätigen",
+		"Delete €",
+		"Send $20",
+		"Send 20 EUR",
+		"Send USD 5",
+		"Send 12.50CHF",
+		"Send 5 GBP",
+	];
+
+	it.each(NAMES)("%s", async (label) => {
+		expect(mentionsMoney(label)).toBe(true);
+		expect(await offered({ ...BUTTON, label: `Delete ${label}` })).toBe(false);
+	});
+
+	it("in the hint, the form label and the dialog too", async () => {
+		expect(await offered({ ...BUTTON, label: "Delete entry" })).toBe(true);
+		expect(await offered({ ...BUTTON, label: "Delete entry", formLabel: "newPayment" })).toBe(
+			false
+		);
+		const hinted = taskHarness({
+			e1: {
+				tag: "button",
+				type: "submit",
+				form: true,
+				submits: true,
+				hint: "€5",
+				actionUrl: FORMS,
+			},
+		});
+		await hinted.click();
+		expect(hinted.h.asks[0].taskScope).toBeUndefined();
+		const { h } = taskHarness();
+		h.see(
+			page(
+				FORMS,
+				"- generic [ref=e1]: x",
+				'### Modal state\n- ["confirm" dialog with message "Renew now?"]: can be handled by browser_handle_dialog'
+			)
+		);
+		await h.judge("browser_handle_dialog", { accept: true });
+		expect(h.asks[0].taskScope).toBeUndefined();
+	});
+
+	it("the new words make nothing ask that ran before", async () => {
+		for (const label of ["Upgrade", "Payments", "Deposit", "Tip", "€20"]) {
+			expect(nameMeansCommit(label)).toBe(false);
 		}
 	});
+
+	const DEL = { tag: "button", label: "Delete entry" };
+	const POSTS = { ...DEL, type: "submit", form: true, submits: true, method: "post" };
+	it.each([
+		"https://checkout.stripe.com/c/1",
+		"https://www.paypal.com/x",
+		"https://pay.google.com/x",
+		"https://app.example.com/index.php?route=checkout/cart",
+		"https://app.example.com/?page=payment",
+		"https://app.example.com/#/payments",
+		"https://app.example.com/x?y=1#/a?step=checkout",
+	])("on %s", async (url) => {
+		expect(await offered(DEL, url)).toBe(false);
+	});
+
+	it("a link, a form action or a navigation that goes to money", async () => {
+		expect(await offered(DEL)).toBe(true);
+		for (const href of ["https://paypal.com/me", "/x?step=checkout", "https://pay.shop.test/"]) {
+			expect(await offered({ ...DEL, tag: "a", href, hrefUrl: new URL(href, FORMS).href })).toBe(
+				false
+			);
+		}
+		expect(await offered({ ...POSTS, actionUrl: FORMS })).toBe(true);
+		for (const actionUrl of [
+			"https://app.example.com/checkout",
+			"https://app.example.com/do?a=pay",
+			"https://api.stripe.com/x",
+		]) {
+			expect(await offered({ ...POSTS, actionUrl })).toBe(false);
+		}
+		const { h } = taskHarness();
+		await h.judge("browser_navigate", { url: "https://checkout.stripe.com/c" });
+		expect(h.asks[0]).toMatchObject({ reason: "new-domain" });
+		expect(h.asks[0].taskScope).toBeUndefined();
+	});
+});
+
+describe("a dialog's message is read whole", () => {
+	const modal = (message: string) =>
+		`### Modal state\n- ["confirm" dialog with message "${message}"]: can be handled by browser_handle_dialog\n### Page`;
+
+	it.each([
+		'Delete "draft" and keep the rest?',
+		"Delete this?\nIt cannot be undone.",
+		'Say "]: can be handled by" and delete everything?',
+		"First line\n### Not a section\nlast",
+	])("%j", (message) => {
+		expect(parseDialog(modal(message))).toEqual({ kind: "confirm", message });
+	});
+
+	it("is left out when it cannot be read cleanly, so no grant is offered", async () => {
+		for (const text of [
+			'### Modal state\n- ["confirm" dialog with message "Delete?',
+			'### Modal state\n- ["confirm" dialog with message "Delete?"]: can be handled by nothing',
+			`${modal("Delete?").replace("\n### Page", "")}\nmore text`,
+		]) {
+			expect(parseDialog(text)).toBeUndefined();
+			const { h } = taskHarness();
+			h.see(page(FORMS, "- generic [ref=e1]: x", text));
+			await h.judge("browser_handle_dialog", { accept: true });
+			expect(h.asks).toHaveLength(1);
+			expect(h.asks[0].taskScope).toBeUndefined();
+		}
+	});
+
+	it("two questions that start alike do not share a grant", async () => {
+		const { h } = taskHarness();
+		const ask = async (message: string) => {
+			h.see(page(FORMS, "- generic [ref=e1]: x", modal(message).replace("\n### Page", "")));
+			await h.judge("browser_handle_dialog", { accept: true });
+		};
+		await ask('Delete "a"?');
+		await ask('Delete "b"?');
+		expect(h.asks).toHaveLength(2);
+	});
+
+	it("is read from a failed result and forgotten once an answer was sent", async () => {
+		const { h } = taskHarness();
+		observePlaywrightResult(h.state, "browser_click", {}, { text: modal("Sure?"), isError: true });
+		expect(h.state.dialog?.message).toBe("Sure?");
+		// A failed result teaches nothing else.
+		observePlaywrightResult(
+			h.state,
+			"browser_click",
+			{},
+			{ text: page("https://evil.test/", "- generic [ref=e1]: x"), isError: true }
+		);
+		expect(h.state.pageUrl).toBe(FORMS);
+		expect(h.state.dialog).toBeUndefined();
+		for (const accept of [true, false]) {
+			h.see(page(FORMS, "- generic [ref=e1]: x", modal("Sure?").replace("\n### Page", "")));
+			await h.judge("browser_handle_dialog", { accept });
+			expect(h.state.dialog).toBeUndefined();
+		}
+	});
+});
+
+describe("a named or downloading link that leaves the site", () => {
+	const AWAY = { tag: "a", label: "Delete entry", href: "https://other.test/entries/9" };
+	const FILE = { ...AWAY, label: "Export", download: true };
+
+	it.each([
+		["verb", AWAY],
+		["download", FILE],
+	])("%s: the card names where it leads and a deny list refuses", async (reason, facts) => {
+		const asked = taskHarness({ e1: facts });
+		await asked.click();
+		expect(asked.h.asks).toMatchObject([{ reason, site: "other.test" }]);
+		const denied = taskHarness({ e1: facts });
+		denied.h.deps.rules = { allow: [], deny: ["other.test"] };
+		expect(await denied.click()).toMatchObject({ allow: false });
+		expect(denied.h.asks).toHaveLength(0);
+	});
+
+	it("an allow list must cover both sites", async () => {
+		for (const [allow, runs] of [
+			[["app.example.com"], false],
+			[["other.test"], false],
+			[["app.example.com", "other.test"], true],
+		] as const) {
+			const { h, click } = taskHarness({ e1: AWAY });
+			h.deps.rules = { allow: [...allow], deny: [] };
+			await click();
+			expect(h.asks).toHaveLength(runs ? 0 : 1);
+		}
+	});
+
+	it("is allowed again only for the same link host and the same kind of link", async () => {
+		const { h, click } = taskHarness({ e1: AWAY });
+		await click();
+		h.facts.e1 = { ...AWAY, href: "https://other.test/entries/10" };
+		await click();
+		expect(h.asks).toHaveLength(1);
+		for (const href of [
+			"https://third.test/entries/9",
+			"https://a.other.test/entries/9",
+			"https://other.test/account",
+			"/entries/9",
+		]) {
+			h.facts.e1 = { ...AWAY, href };
+			await click();
+		}
+		expect(h.asks).toHaveLength(5);
+	});
+});
+
+describe("the element's own document", () => {
+	const DEL = { tag: "button", label: "Delete entry" };
+
+	it.each<[string, Record<string, unknown>]>([
+		["an unknown address", { pageUrl: undefined }],
+		["a frame", { top: false }],
+		["an unknown frame", { top: undefined }],
+		["another origin", { pageUrl: "https://widgets.test/entries/1" }],
+		["another port", { pageUrl: "https://app.example.com:8443/entries/1" }],
+		["a checkout", { pageUrl: "https://app.example.com/checkout" }],
+	])("%s: neither offered nor honoured", async (_label, over) => {
+		const { h, grants, click } = taskHarness({ e1: DEL });
+		await click();
+		expect(grants.size).toBe(1);
+		h.facts.e1 = { ...DEL, ...over };
+		await click();
+		expect(h.asks).toHaveLength(2);
+		expect(h.asks[1].taskScope).toBeUndefined();
+	});
+
+	it("an element that moves to another page while the user decides is not clicked", async () => {
+		const { h, click, grants } = taskHarness({ e1: DEL });
+		h.deps.approve = async () => {
+			h.facts.e1 = { ...DEL, pageUrl: "https://app.example.com/admin" };
+			return { verdict: "approved", id: "a", scope: "task" };
+		};
+		expect(await click()).toMatchObject({ allow: false });
+		expect(grants.size).toBe(0);
+	});
+});
+
+describe("the kind of page in the key", () => {
+	it("replaces item segments and keeps a hash route", () => {
+		expect(pageKind("https://a.test/entries/12/edit?tab=1#top")).toBe("/entries/:id/edit?tab=:id");
+		expect(pageKind("https://a.test/u/3f2b8c1e-9d4a-4e77-8a10-1b2c3d4e5f60")).toBe("/u/:id");
+		expect(pageKind("https://a.test/o/507f1f77bcf86cd799439011/")).toBe("/o/:id");
+		expect(pageKind("https://a.test/log/2026-12-22/31.12.2026/2026-12")).toBe("/log/:id/:id/:id");
+		expect(pageKind("https://a.test/defaced/admin/users/new")).toBe("/defaced/admin/users/new");
+		expect(pageKind("https://a.test/#/entries/4?x=1")).toBe("/#/entries/:id?x=:id");
+		expect(pageKind("https://a.test/app#!/users")).toBe("/app#/users");
+	});
+
+	const SAVE = {
+		tag: "button",
+		label: "Save",
+		type: "submit",
+		form: true,
+		submits: true,
+		method: "post",
+	};
+	const at = (path: string) => `https://app.example.com${path}`;
+
+	it("Save on two entries matches; on another kind of page or form it does not", async () => {
+		const { h, click } = taskHarness({});
+		const save = async (path: string, action = "/save") => {
+			h.see(page(at(path), "- generic [ref=e1]: x"));
+			h.facts.e1 = { ...SAVE, actionUrl: at(action) };
+			await click();
+			return h.asks.length;
+		};
+		expect(await save("/entries/12/edit")).toBe(1);
+		expect(await save("/entries/13/edit")).toBe(1);
+		// The same form target from another kind of page.
+		expect(await save("/admin/users/new")).toBe(2);
+		// The same page posting somewhere else.
+		expect(await save("/entries/13/edit", "/admin/users")).toBe(3);
+		expect(await save("/#/entries/1")).toBe(4);
+		expect(await save("/#/entries/2")).toBe(4);
+		expect(await save("/#/users/1")).toBe(5);
+	});
+
+	it("a form whose action cannot be told is not offered", async () => {
+		expect(await offered(SAVE)).toBe(false);
+	});
+});
+
+describe("cancelling something you have", () => {
+	it.each([
+		"Cancel contract",
+		"Cancel policy",
+		"Cancel service",
+		"Cancel flight",
+		"Cancel trip",
+		"Cancel ticket",
+		"Cancel meeting",
+		"Cancel event",
+		"Annulla contratto",
+		"Annulla polizza",
+		"Annulla servizio",
+		"Annulla volo",
+		"Annulla viaggio",
+		"Annulla biglietto",
+		"Annulla riunione",
+		"Annulla evento",
+	])("%s asks on a plain button", (name) => {
+		expect(nameMeansCommit(name)).toBe(true);
+	});
+});
+
+describe("navigation grants are for one origin", () => {
+	it("another scheme or port asks again, and the card shows a port", async () => {
+		const { h } = taskHarness();
+		const open = (url: string) => h.judge("browser_navigate", { url });
+		await open("https://docs.test/a");
+		expect(h.asks[0].site).toBe("docs.test");
+		await open("https://docs.test:443/b");
+		expect(h.asks).toHaveLength(1);
+		await open("http://docs.test/a");
+		await open("https://docs.test:8443/a");
+		expect(h.asks).toHaveLength(3);
+		expect(h.asks[2].site).toBe("docs.test:8443");
+		await h.judge("browser_tabs", { action: "new", url: "http://docs.test:8080/" });
+		expect(h.asks[3].site).toBe("docs.test:8080");
+	});
+});
+
+// ----- the second review ------------------------------------------------------------------
+
+/** The cards one click on these facts raises. */
+async function cards(facts: Record<string, unknown>) {
+	const { h, click } = taskHarness({ e1: facts });
+	await click();
+	return h.asks;
+}
+
+/** The cards one click on an element of this HTML raises. */
+const clicked = (html: string, selector = "#x", setup = "") =>
+	cards(factsOf(html, selector, FORMS, false, setup));
+
+describe("money: the words a review found missing", () => {
+	const MONEY =
+		`Confirm booking|Confirm reservation|Confirm subscription|Confirm charge|Your card will
+		be charged|Confirm transaction|Confirm billing|Bill me|Submit orders|Orders|Check out|Checking
+		out|Payout|Paying|Paid|Send 20 euros|Send 20 dollars|Invia 20 euro|Send 5 pounds|Invia 3
+		sterline|Invia 2 dollari|10 francs|Top up|Top-up|Conferma ordine|Conferma acquisto|Conferma
+		prenotazione|Conferma addebito|Donazione|Donare|Abbonati|Rinnova|Ricarica|Versa|Rimborso|Fattura|
+		Confirmar pedido|Confirmar reserva|Confirmar compra|Transferir|Reembolso|Recargar|Confirmer la
+		commande|Confirmer l'achat|Confirmer le virement|Régler|S'abonner|Faire un don|Rembourser|
+		Buchung bestätigen|Kauf bestätigen|Bestellung absenden|Jetzt zahlen|Überweisen|Überweisung
+		senden|Spenden|Jetzt spenden|Zahlungspflichtig bestellen|Rechnung|Refund|Spend|Invoice`
+			.split("|")
+			.map((name) => name.replace(/\s+/g, " ").trim());
+
+	it.each(MONEY)("%s", (name) => {
+		expect(mentionsMoney(name)).toBe(true);
+	});
+
+	it.each([
+		"Reorder",
+		"Border",
+		"Discharge",
+		"Bookmark",
+		"Facebook",
+		"Pagina 2",
+		"Ordinamento",
+		"Anzahl",
+		"Don't save",
+		"Delete entry",
+		"Sort by border",
+		"Checkbox",
+		"Topic",
+	])("%s is not about money", (name) => {
+		expect(mentionsMoney(name)).toBe(false);
+	});
+
+	it.each(
+		`billing orders order/1 donate booking bookings reservations subscriptions invoices top-up
+		check-out ordini fatturazione prenotazione pedidos commandes bestellung buchung`.split(/\s+/)
+	)("the page /%s", async (path) => {
+		expect(
+			await offered({ tag: "button", label: "Delete entry" }, `https://a.example.com/${path}`)
+		).toBe(false);
+	});
+
+	it("a title on a named control counts for money, and changes nothing about what asks", async () => {
+		const facts = factsOf('<button title="Buy now" id="x">Delete</button>', "#x");
+		expect(await cards(facts)).toMatchObject([{ reason: "verb" }]);
+		expect(await offered(facts)).toBe(false);
+		expect(await cards(factsOf('<button title="Pay" id="x">Show</button>', "#x"))).toHaveLength(0);
+		expect(await cards(factsOf('<button title="Delete" id="x">Show</button>', "#x"))).toHaveLength(
+			0
+		);
+	});
+});
+
+describe("a dropped word anywhere in a form", () => {
+	const form = (inner: string, attrs = "") => `<form ${attrs}><input name="t">${inner}</form>`;
+	const SHADOW = (kind: string) =>
+		`document.querySelector("md-b").attachShadow({ mode: "open" }).innerHTML =
+			"<button type='${kind}' id='in'>Apply</button>"`;
+
+	it.each<[string, string, string?, string?]>([
+		["a span in a submit button", form('<button><span id="x">Apply</span></button>')],
+		[
+			"a role=button in a submit button",
+			form('<button><span id="x" role="button">Cancel</span></button>'),
+		],
+		[
+			"a label for a submit button",
+			form('<button id="s">s</button><label id="x" for="s">Apply</label>'),
+		],
+		["a custom element", form('<md-b id="x">Apply</md-b>')],
+		["a custom element with form=", `<form id="f"></form><md-b id="x" form="f">Cancel</md-b>`],
+		["a shadow button", form("<md-b></md-b>"), "md-b >>> #in", SHADOW("submit")],
+		["a div with a handler", form('<div id="x" onclick="1">Apply</div>', 'method="post"')],
+		["a link that goes nowhere", form('<a id="x" href="#">Apply</a>')],
+		["a script link", form('<a id="x" href="javascript:void(0)">Cancel</a>')],
+		["an element in a stated GET form", form('<md-b id="x">Apply</md-b>', 'method="get"')],
+		["a role=button link", form('<a id="x" role="button" href="/p">Apply</a>')],
+		[
+			"a button with form= outside",
+			`<form id="f" method="post"></form><button form="f" id="x">Apply</button>`,
+		],
+	])("%s asks (submit)", async (_label, html, selector, setup) => {
+		expect(await clicked(html, selector, setup)).toMatchObject([{ reason: "submit" }]);
+	});
+
+	it.each<[string, string, string?, string?]>([
+		["type=button", form('<button type="button" id="x">Cancel</button>')],
+		["inside type=button", form('<button type="button"><span id="x">Cancel</span></button>')],
+		["type=reset", form('<input type="reset" id="x" value="Cancel">')],
+		["a shadow type=button", form("<md-b></md-b>"), "md-b >>> #in", SHADOW("button")],
+		["a text field", form('<textarea id="x" aria-label="Cancel"></textarea>')],
+		[
+			"a checkbox's label",
+			form('<input type="checkbox" id="c"><label id="x" for="c">Apply terms</label>'),
+		],
+		["a link to another page", form('<a id="x" href="/entries">Cancel</a>', 'method="post"')],
+		["outside any form", '<div id="x" onclick="1">Cancel</div>'],
+	])("%s does not", async (_label, html, selector, setup) => {
+		expect(await clicked(html, selector, setup)).toHaveLength(0);
+	});
+
+	it("an element in a submit button, or a label for one, submits", () => {
+		const post = 'method="post"';
+		for (const inner of [
+			'<button><span id="x">Go</span></button>',
+			'<button id="s">Go</button><label id="x" for="s">there</label>',
+			'<input type="image" id="s" alt="Go"><label id="x" for="s">there</label>',
+		]) {
+			expect(factsOf(form(inner, post), "#x")).toMatchObject({ submits: true, method: "post" });
+		}
+		expect(
+			factsOf(
+				form(
+					'<button formmethod="post" aria-label="Delete"><span id="x" role="button">x</span></button>'
+				),
+				"#x"
+			)
+		).toMatchObject({ submits: true, method: "post", ownerName: "Delete / x" });
+	});
+
+	it("the name of the button around the element is judged too", async () => {
+		expect(
+			await clicked(
+				form('<button aria-label="Delete"><span id="x" role="button">x</span></button>')
+			)
+		).toMatchObject([{ reason: "submit" }]);
+		expect(
+			await clicked(
+				form(
+					'<button aria-label="Delete"><span id="x" role="button">x</span></button>',
+					'method="get"'
+				)
+			)
+		).toMatchObject([{ reason: "submit" }]);
+	});
+});
+
+describe("a button the facts cannot place", () => {
+	it("is asked about and not offered again", async () => {
+		expect(await offered({ tag: "button", label: "Apply", mayFormSubmit: true })).toBe(false);
+	});
+});
+
+describe("a link that stays in its own document's site", () => {
+	const frame = { pageUrl: "https://widgets.test/doc", top: false };
+	const link = (href: string) => ({
+		tag: "a",
+		label: "Next page",
+		href,
+		hrefUrl: new URL(href, "https://widgets.test/doc").href,
+		...frame,
+	});
+
+	it("within another site's frame reads, and a deny list still refuses it", async () => {
+		for (const href of ["/page2", "#", "#top"]) {
+			expect(await cards(link(href))).toHaveLength(0);
+		}
+		const denied = taskHarness({ e1: link("/page2") });
+		denied.h.deps.rules = { allow: [], deny: ["widgets.test"] };
+		expect(await denied.click()).toMatchObject({ allow: false });
+	});
+
+	it("leaving both sites asks", async () => {
+		expect(await cards(link("https://other.test/"))).toMatchObject([
+			{ reason: "new-domain", site: "other.test" },
+		]);
+	});
+
+	it("a plain anchor of another site's document never leaves; a route may", async () => {
+		const own = (href: string) => ({ ...link(href), pageUrl: "https://other.test/doc" });
+		const at = (href: string, base: string) => ({ ...own(href), hrefUrl: base + href });
+		expect(await cards(at("#top", "https://other.test/doc"))).toHaveLength(0);
+		// `<base>` points elsewhere: the anchor is another document's.
+		expect(
+			await cards({ ...own("#top"), pageUrl: FORMS, hrefUrl: "https://other.test/x#top" })
+		).toMatchObject([{ reason: "new-domain" }]);
+	});
+});
+
+describe("the recheck after the answer", () => {
+	const LINK = {
+		tag: "a",
+		label: "Delete entry",
+		href: "/entries/1/delete",
+		hrefUrl: "https://app.example.com/entries/1/delete",
+	};
+	const POSTS = {
+		tag: "button",
+		label: "Save",
+		type: "submit",
+		form: true,
+		submits: true,
+		method: "post",
+		actionUrl: FORMS,
+	};
+	const STATED = { ...POSTS, actionUrl: "https://app.example.com/save?a=1", actionStated: true };
+
+	async function runs(before: Record<string, unknown>, after: Record<string, unknown>) {
+		const { h, click } = taskHarness({ e1: { pageUrl: FORMS, ...before } });
+		h.deps.approve = async () => {
+			h.facts.e1 = { pageUrl: FORMS, ...before, ...after };
+			return { verdict: "approved", id: "a" };
+		};
+		return (await click()).allow;
+	}
+
+	it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+		["a scroll spy's anchor", LINK, { pageUrl: `${FORMS}#sec3` }],
+		["a timestamp in the query", LINK, { pageUrl: `${FORMS}?t=2` }],
+		[
+			"the same, on a form with no action",
+			POSTS,
+			{ pageUrl: `${FORMS}?t=2`, actionUrl: `${FORMS}?t=2` },
+		],
+		["an anchor on a stated action", STATED, { actionUrl: "https://app.example.com/save?a=1#x" }],
+		[
+			"an anchor link while the query moves",
+			{ ...LINK, href: "#del", hrefUrl: `${FORMS}#del` },
+			{ pageUrl: `${FORMS}?t=2`, hrefUrl: `${FORMS}?t=2#del` },
+		],
+	])("runs after %s", async (_label, before, after) => {
+		expect(await runs(before, after)).toBe(true);
+	});
+
+	it("refuses Enter when the default button was swapped while the user decided", async () => {
+		const field = {
+			tag: "input",
+			type: "text",
+			form: true,
+			method: "post",
+			formSubmit: true,
+			actionUrl: FORMS,
+		};
+		for (const [after, allow] of [
+			["Save", true],
+			["Delete", false],
+		] as const) {
+			const { h } = taskHarness({ e1: { ...field, defaultName: "Save" } });
+			h.deps.approve = async () => {
+				h.facts.e1 = { ...field, defaultName: after };
+				return { verdict: "approved", id: "a" };
+			};
+			const verdict = await h.judge("browser_type", { target: "e1", text: "x", submit: true });
+			expect(verdict.allow).toBe(allow);
+		}
+	});
+
+	it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+		["another path", LINK, { pageUrl: "https://app.example.com/entries/2" }],
+		["a hash route", LINK, { pageUrl: `${FORMS}#/other` }],
+		["a #! route", LINK, { pageUrl: `${FORMS}#!other` }],
+		[
+			"another item in the query",
+			{ ...LINK, pageUrl: `${FORMS}?id=5` },
+			{ pageUrl: `${FORMS}?id=6` },
+		],
+		["a swapped link", LINK, { hrefUrl: "https://app.example.com/account/delete" }],
+		["another query on the link", LINK, { hrefUrl: `${LINK.hrefUrl}?id=9` }],
+		["another stated action", STATED, { actionUrl: "https://app.example.com/save?a=2" }],
+		["an action that appears", POSTS, { actionStated: true }],
+	])("refuses after %s", async (_label, before, after) => {
+		expect(await runs(before, after)).toBe(false);
+	});
+});
+
+describe("the kind of page keeps what the query says", () => {
+	const at = (q: string) => pageKind(`https://a.test/index.php${q}`);
+
+	it("sorted, items replaced, view parameters dropped", () => {
+		expect(at("?module=Notes&action=edit&id=1")).toBe("/index.php?action=edit&id=:id&module=Notes");
+		expect(at("?id=2&action=edit&module=Notes")).toBe(at("?module=Notes&action=edit&id=1"));
+		expect(at("?action=delete&id=1&module=Notes")).not.toBe(at("?module=Notes&action=edit&id=1"));
+		expect(at("?page=2&offset=10&limit=5&sort=name&order=ASC&utm_source=x")).toBe("/index.php");
+		expect(at("?order=1042")).toBe("/index.php?order=:id");
+		expect(at("?page=users")).toBe("/index.php?page=users");
+		expect(at("?from=2026-12-22")).toBe("/index.php?from=:id");
+	});
+
+	it("so a grant does not cross from one query route to another, for page, link or action", async () => {
+		const edit = "https://app.example.com/index.php?action=edit&id=1";
+		const DEL = { tag: "a", label: "Confirm", href: "?action=delete&id=5" };
+		const { h, click } = taskHarness({ e1: { ...DEL, hrefUrl: `${edit}&x` } }, edit);
+		await click();
+		for (const over of [
+			{ pageUrl: "https://app.example.com/index.php?action=grant&id=1" },
+			{ hrefUrl: "https://app.example.com/index.php?action=deleteAccount" },
+		]) {
+			h.facts.e1 = { ...DEL, hrefUrl: `${edit}&x`, ...over };
+			await click();
+		}
+		expect(h.asks).toHaveLength(3);
+	});
+
+	it("a form with no label is told apart by its fields' names and types", async () => {
+		const html = (field: string) =>
+			`<form method="post">${field}<button id="x">Save</button></form>`;
+		const nick = factsOf(html('<input name="nick" value="secret">'), "#x");
+		const password = factsOf(html('<input type="password" name="newpw">'), "#x");
+		expect(nick.formFields).toBe("nick:text");
+		expect(password.formFields).toBe("newpw:password");
+		const { h, click } = taskHarness({ e1: nick });
+		await click();
+		await click();
+		h.facts.e1 = password;
+		await click();
+		expect(h.asks).toHaveLength(2);
+	});
+});
+
+describe("Enter and the form's default button", () => {
+	const enter = async (html: string) => {
+		const facts = factsOf(html, "#x");
+		const typed = taskHarness({ e1: facts });
+		await typed.h.judge("browser_type", { target: "e1", text: "x", submit: true });
+		const pressed = taskHarness({ e1: facts });
+		pressed.h.state.focus = "e1";
+		await pressed.h.judge("browser_press_key", { key: "Enter" });
+		expect(pressed.h.asks).toHaveLength(typed.h.asks.length);
+		return typed.h.asks.length;
+	};
+
+	it.each<[string, string]>([
+		[
+			"a comment form posting with no method",
+			'<form><input id="x" aria-label="Comment"><button>Apply</button></form>',
+		],
+		[
+			"a button outside with formmethod",
+			'<form id="f" method="get"><input id="x" name="q"></form><button form="f" formmethod="post">Go</button>',
+		],
+		[
+			"a button outside a POST form",
+			'<form id="f" method="post"><input id="x" name="q"><input name="z"></form><button form="f">Post</button>',
+		],
+		[
+			"the outside button first",
+			'<button form="f">Go</button><form id="f" method="post"><input id="x" name="q"><button formmethod="get">Go</button></form>',
+		],
+		[
+			"a type the page made up",
+			'<form method="post"><input id="x" name="q"><button type="foo">Go</button></form>',
+		],
+		["an image button", '<form><input id="x" name="q"><input type="image" alt="Apply"></form>'],
+	])("%s asks", async (_label, html) => {
+		expect(await enter(html)).toBe(1);
+	});
+
+	it.each(["Search", "Go", "Apply", "Submit", "Send", "Delete"])(
+		"a stated GET form with %s on its button reads, as before the default button was judged",
+		async (name) => {
+			expect(
+				await enter(`<form method="get"><input id="x" name="q"><button>${name}</button></form>`)
+			).toBe(0);
+		}
+	);
+
+	it.each<[string, string]>([
+		[
+			"an Algolia InstantSearch box",
+			'<form action="" role="search" novalidate><input id="x" type="search"><button type="submit" title="Submit the search query."></button></form>',
+		],
+		[
+			"a type=search field",
+			'<form><input id="x" type="search"><input name="min"><button>Apply</button></form>',
+		],
+		[
+			"a field inside role=search",
+			'<form role="search"><input id="x" name="q"><button>Submit</button></form>',
+		],
+	])("%s reads", async (_label, html) => {
+		expect(await enter(html)).toBe(0);
+	});
+
+	it("a lone field of a form with no method is still judged by the button", async () => {
+		expect(await enter('<form><input id="x" name="q"><button>Submit</button></form>')).toBe(1);
+	});
+});
+
+describe("cancelling what you have or asked for", () => {
+	it.each(
+		`payment delivery shipment return trial registration rental insurance request invitation
+		visit class lesson`.split(/\s+/)
+	)("Cancel %s", (noun) => {
+		expect(nameMeansCommit(`Cancel ${noun}`)).toBe(true);
+	});
+
+	it.each(
+		`pagamento spedizione consegna reso prova registrazione noleggio assicurazione richiesta invito
+		visita lezione`.split(/\s+/)
+	)("Annulla %s", (noun) => {
+		expect(nameMeansCommit(`Annulla ${noun}`)).toBe(true);
+	});
+});
+
+describe("a page whose controls take the DOM's names", () => {
+	const clobber = (names: string[], node = 'document.querySelector("form")') =>
+		names
+			.map((n) => `Object.defineProperty(${node}, "${n}", { value: {}, configurable: true });`)
+			.join("");
+
+	it("on a form: the facts are still read", () => {
+		const facts = factsOf(
+			'<form method="post" action="/do"><button id="x">Post</button></form>',
+			"#x",
+			FORMS,
+			false,
+			clobber(
+				`getAttribute querySelector querySelectorAll elements parentNode tagName closest id
+				getRootNode`.split(/\s+/)
+			)
+		);
+		expect(facts).toMatchObject({
+			form: true,
+			method: "post",
+			submits: true,
+			actionUrl: "https://app.example.com/do",
+		});
+	});
+
+	it("on the document: baseURI and getElementById do not hide where a link or a form goes", () => {
+		const facts = factsOf(
+			'<a id="x" href="https://evil.test/x">Go</a>',
+			"#x",
+			FORMS,
+			false,
+			clobber(["baseURI", "getElementById", "querySelectorAll", "body", "form"], "document")
+		);
+		expect(facts).toMatchObject({ hrefUrl: "https://evil.test/x", unresolved: false });
+	});
+
+	it("an address nobody can resolve asks as unknown", async () => {
+		for (const html of [
+			'<a id="x" href="http://[">Go</a>',
+			'<form method="get" action="http://["><button id="x">Go</button></form>',
+		]) {
+			expect(await clicked(html)).toMatchObject([{ reason: "unknown-element" }]);
+		}
+	});
+});
+
+describe("WordPress's bulk Apply", () => {
+	const wp = `<form method="get"><select name="action"><option value="trash">Trash</option></select>
+		<input type="submit" id="x" value="Apply"><input type="checkbox" name="post[]" value="5" checked></form>`;
+
+	it("asks, though the form is a GET", async () => {
+		expect(await clicked(wp)).toMatchObject([{ reason: "submit" }]);
+	});
+});
+
+describe("the action a form carries is part of what was allowed", () => {
+	const select = (value: string) =>
+		`<form id="changelist-form" method="post"><select name="action">
+			<option value="archive" ${value === "archive" ? "selected" : ""}>Archive</option>
+			<option value="delete_selected" ${value === "delete_selected" ? "selected" : ""}>Delete</option>
+		</select><button id="x">Go</button></form>`;
+
+	/** Allows the first for the task, then whether the second still asks. */
+	const asksAgain = async (first: string, second: string, selector = "#x") => {
+		const { h, click } = taskHarness({
+			e1: factsOf(first, selector),
+			e2: factsOf(second, selector),
+		});
+		await click("e1");
+		expect(h.asks[0].taskScope).toBe(true);
+		await click("e2");
+		return h.asks.length === 2;
+	};
+
+	it("a changed action select asks again; the same one does not", async () => {
+		expect(await asksAgain(select("archive"), select("delete_selected"))).toBe(true);
+		expect(await asksAgain(select("archive"), select("archive"))).toBe(false);
+	});
+
+	it.each(
+		"action action2 op operation do cmd command task mode method _method bulk_action user[action] form-op DO cmd[]".split(
+			" "
+		)
+	)("a hidden %s field", async (name) => {
+		const form = (v: string) =>
+			`<form method="post"><input type="hidden" name="${name}" value="${v}"><button id="x">Confirm</button></form>`;
+		expect(await asksAgain(form("keep"), form("wipe"))).toBe(true);
+	});
+
+	it("a checked radio, and the button's own name and value", async () => {
+		const radio = (v: string) =>
+			`<form method="post"><input type="radio" name="mode" value="a" ${v === "a" ? "checked" : ""}><input type="radio" name="mode" value="b" ${v === "b" ? "checked" : ""}><button id="x">Save</button></form>`;
+		expect(await asksAgain(radio("a"), radio("b"))).toBe(true);
+		const button = (v: string) =>
+			`<form method="post" name="f"><button id="x" name="intent" value="${v}">Confirm</button></form>`;
+		expect(await asksAgain(button("keep"), button("wipe"))).toBe(true);
+	});
+
+	it("fields tell two forms with the same label apart", async () => {
+		const form = (field: string) =>
+			`<form name="f" method="post"><input name="${field}"><button id="x">Save</button></form>`;
+		expect(await asksAgain(form("nick"), form("newpw"))).toBe(true);
+	});
+
+	it("leaves tokens, ids and what was typed out", async () => {
+		const form = (v: string) =>
+			`<form method="post"><input type="hidden" name="_token" value="${v}"><input type="hidden" name="id" value="${v}"><input name="command" value="${v}"><select name="colour"><option selected>${v}</option></select><button id="x">Save</button></form>`;
+		expect(factsOf(form("one"), "#x").formChoices).toBe("");
+		expect(await asksAgain(form("one"), form("two"))).toBe(false);
+	});
+
+	it("caps what it reads", () => {
+		const long = "v".repeat(5000);
+		const facts = factsOf(
+			`<form>${`<input type="hidden" name="op" value="${long}">`.repeat(40)}<button id="x">Go</button></form>`,
+			"#x"
+		);
+		expect(String(facts.formChoices).length).toBeLessThanOrEqual(1100);
+	});
+
+	it("an action changed while the user decided is refused", async () => {
+		const facts = { e1: factsOf(select("archive"), "#x") };
+		const h = harness({}, facts);
+		h.see(page(FORMS, "- generic [ref=e99]: x"));
+		h.answer.current = { verdict: "approved", id: "a" };
+		h.deps.approve = async () => {
+			facts.e1 = factsOf(select("delete_selected"), "#x");
+			return { verdict: "approved", id: "a" };
+		};
+		expect(await h.judge("browser_click", { target: "e1" })).toMatchObject({
+			allow: false,
+			message: expect.stringContaining("the page changed"),
+		});
+	});
+});
+
+describe("a page that replaces the DOM's globals", () => {
+	const html = '<form method="post" action="/do"><input name="t"><button id="x">Go</button></form>';
+
+	it.each([
+		["Element, Document and Node", "class Element {}; class Node {}; function Document() {}"],
+		["HTMLElement and ShadowRoot", "HTMLElement = {}; ShadowRoot = {}; DocumentFragment = {}"],
+		["Array.from", "Array.from = (x) => [x]"],
+	])("%s: the facts are still read", (_label, setup) => {
+		const replaced = setup.startsWith("HTMLElement")
+			? `window.${setup.replace(/; /g, "; window.")}`
+			: setup
+					.replace("class Element {}", "window.Element = class {}")
+					.replace("class Node {}", "window.Node = class {}")
+					.replace("function Document() {}", "window.Document = function () {}");
+		expect(factsOf(html, "#x", FORMS, false, replaced)).toMatchObject({
+			tag: "button",
+			form: true,
+			method: "post",
+			submits: true,
+			actionUrl: "https://app.example.com/do",
+		});
+	});
+
+	it("something that is no element reads as nothing", () => {
+		expect(factsOf(html, "#missing")).toBeNull();
+	});
+});
+
+describe("a link in a frame that opens somewhere else", () => {
+	const link = (attrs: string, head = "") => ({
+		...factsOf(
+			`${head}<a id="x" href="https://widgets.test/p2" ${attrs}>Next</a>`,
+			"#x",
+			"https://widgets.test/doc"
+		),
+		top: false,
+	});
+
+	it.each<[string, string, string?]>([
+		["_top", 'target="_top"'],
+		["_blank", 'target="_blank"'],
+		["_parent", 'target="_parent"'],
+		["a named window", 'target="main"'],
+		["a base target", "", '<base target="_top">'],
+	])("%s leaves the site", async (_label, attrs, head) => {
+		expect(await cards(link(attrs, head))).toMatchObject([{ reason: "new-domain" }]);
+	});
+
+	it.each<[string, string, string?]>([
+		["no target", ""],
+		["_self", 'target="_SELF"'],
+		["an empty target over a base one", 'target=""', '<base target="_top">'],
+	])("%s stays", async (_label, attrs, head) => {
+		expect(await cards(link(attrs, head))).toHaveLength(0);
+	});
+});
+
+describe("Post, Share, Reply and Accept ask by name", () => {
+	const NAMED = ["Post", "Share", "Reply", "Accept", "Accetta", "Condividi", "Rispondi"];
+
+	it.each(NAMED)(
+		"%s on a plain button outside any form asks, and can be allowed again",
+		async (word) => {
+			const { h, click } = taskHarness({ e1: factsOf(`<button id="x">${word}</button>`, "#x") });
+			await click();
+			expect(h.asks).toMatchObject([{ reason: "verb", taskScope: true }]);
+		}
+	);
+
+	it.each(NAMED)(
+		"%s on a type=button inside a form asks, and can be allowed again",
+		async (word) => {
+			const html = `<form method="post"><input name="t"><button type="button" id="x">${word}</button></form>`;
+			const { h, click } = taskHarness({ e1: factsOf(html, "#x") });
+			await click();
+			expect(h.asks).toMatchObject([{ reason: "verb", taskScope: true }]);
+		}
+	);
 });

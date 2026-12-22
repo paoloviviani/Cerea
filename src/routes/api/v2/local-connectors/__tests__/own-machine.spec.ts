@@ -1,9 +1,10 @@
 /**
- * The desktop app pairs its own galopin without a second approval (appPairing.ts, ADR 0138). The
- * real route, the real machine link and real Mongo; the machine is a fake over a real WebSocket.
- * Each rule has a test that fails without its guard: the session, the machine id the app named,
- * single use, expiry, the deployment's switch, and that a computer the app did not name still
- * waits for the person's own Confirm.
+ * The desktop app's own-machine call (appPairing.ts, ADR 0138). A connectors machine now pairs
+ * itself at its first hello, so the app's record no longer decides anything: it is used up by that
+ * hello, and the call still pairs a row that was waiting from before. The real route, the real
+ * machine link and real Mongo; the machine is a fake over a real WebSocket. Rules: the session,
+ * the deployment's switch, the sign-in's age, and that a coding-agent computer still waits for the
+ * person's own Confirm.
  */
 import { vi } from "vitest";
 
@@ -47,6 +48,7 @@ import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { APP_PAIRING_TTL_MS, consumeAppPairing } from "#lib/server/code/appPairing.ts";
 import { FakeMachine } from "../../../../../../tests/fake-machine";
 import { POST } from "../own-machine/+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -124,6 +126,9 @@ function agents(): FakeMachine {
 	return m;
 }
 
+const pairings = (owner: TestUser = user) =>
+	collections.codeAppPairings.countDocuments({ userId: owner.user._id });
+
 const ask = (body: unknown, owner: TestUser | null = user, contentType = "application/json") =>
 	testRequest(POST, {
 		method: "POST",
@@ -146,31 +151,31 @@ describe("the desktop app's own pairing", () => {
 		expect(row?.pairedAt).toBeInstanceOf(Date);
 	});
 
-	it("is single use: the same machine id reconnecting later is not paired again after a revoke", async () => {
+	it("uses the expectation up at the machine's first hello", async () => {
 		await ask({ machineId: principal.machineId });
+		expect(await pairings()).toBe(1);
 		await connectors().hello();
-		expect(await collections.codeAppPairings.countDocuments({})).toBe(0);
-		// A second computer with the same id (the row is gone) arrives pending: the record was used up.
-		await collections.codeDevices.deleteMany({ machineId: principal.machineId });
-		const again = await connectors().hello();
-		expect(again.status).toBe("pending");
+		expect(await pairings()).toBe(0);
 	});
 
-	it("does not pair a computer the app did not name (a device-code phish stays pending)", async () => {
+	it("no longer decides anything: a connectors computer the app did not name arrives paired too", async () => {
 		await ask({ machineId: randomUUID() });
 		const { status } = await connectors().hello();
-		expect(status).toBe("pending");
+		expect(status).toBe("paired");
 	});
 
-	it("does not pair a machine of another user", async () => {
+	it("pairs a connectors computer with no expectation at all, and another user's record changes nothing", async () => {
 		const other = await createTestUser();
 		await freshSignIn(other);
 		await ask({ machineId: principal.machineId }, other);
 		const { status } = await connectors().hello();
-		expect(status).toBe("pending");
+		expect(status).toBe("paired");
+		// Only the record of the user who connected is used up.
+		expect(await pairings(other)).toBe(1);
+		expect(await pairings(user)).toBe(0);
 	});
 
-	it("expires: after ten minutes the machine waits for the person's Confirm", async () => {
+	it("an expired expectation is not consumable, and the machine is paired anyway", async () => {
 		await ask({ machineId: principal.machineId });
 		await collections.codeAppPairings.updateOne(
 			{ machineId: principal.machineId },
@@ -183,7 +188,7 @@ describe("the desktop app's own pairing", () => {
 			{ $set: { expiresAt: new Date(Date.now() - 1000) } }
 		);
 		const { status } = await connectors().hello();
-		expect(status).toBe("pending");
+		expect(status).toBe("paired");
 		expect(APP_PAIRING_TTL_MS).toBe(10 * 60_000);
 	});
 
@@ -193,10 +198,15 @@ describe("the desktop app's own pairing", () => {
 		expect(status).toBe("pending");
 	});
 
-	it("confirms the row of a machine that connected first", async () => {
+	it("pairs the legacy pending row of a machine that connected first", async () => {
 		const m = connectors();
 		const { status } = await m.hello();
-		expect(status).toBe("pending");
+		expect(status).toBe("paired");
+		// The row an older Cerea left waiting.
+		await collections.codeDevices.updateOne(
+			{ machineId: principal.machineId },
+			{ $set: { status: "pending" }, $unset: { pairedAt: "" } }
+		);
 		const res = await ask({ machineId: principal.machineId });
 		expect(await res.json()).toEqual({ paired: true });
 		await m.waitForPaired();
@@ -218,29 +228,117 @@ describe("the desktop app's own pairing", () => {
 	it("needs a signed-in user", async () => {
 		const res = await ask({ machineId: principal.machineId }, null);
 		expect([401, 403]).toContain(res.status);
-		expect(await collections.codeAppPairings.countDocuments({})).toBe(0);
+		expect(await pairings()).toBe(0);
 	});
 
 	it("takes the user from the session, never from the body", async () => {
 		const other = await createTestUser();
 		await ask({ machineId: principal.machineId, userId: other.user._id.toString() });
 		const row = await collections.codeAppPairings.findOne({ machineId: principal.machineId });
-		expect(row?.userId.toString()).toBe(user.user._id.toString());
+		expect(String(row?.userId)).toBe(String(await writeOwnerKey(user.user._id)));
 	});
 
-	it("asks for a fresh sign-in when the session's is older than 7 days", async () => {
+	it("a sign-in older than 7 days still gets the app its answer, but labels nothing app", async () => {
+		await freshSignIn(user, new Date(Date.now() - 8 * 24 * 3600_000));
+		const res = await ask({ machineId: principal.machineId });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ paired: false });
+		expect(await pairings()).toBe(0);
+		// The machine is paired by its own hello, whatever the sign-in's age, as `hello`.
+		expect((await connectors().hello()).status).toBe("paired");
+		expect(
+			(await collections.codeDevices.findOne({ machineId: principal.machineId }))?.pairedVia
+		).toBe("hello");
+	});
+
+	it("does not upgrade a self-paired computer to app on a stale sign-in", async () => {
+		await connectors().hello();
+		await freshSignIn(user, new Date(Date.now() - 8 * 24 * 3600_000));
+		const res = await ask({ machineId: principal.machineId });
+		expect(res.status).toBe(200);
+		expect(
+			(await collections.codeDevices.findOne({ machineId: principal.machineId }))?.pairedVia
+		).toBe("hello");
+	});
+
+	it("asks for a fresh sign-in only to pair a legacy pending row", async () => {
+		const m = connectors();
+		await m.hello();
+		await collections.codeDevices.updateOne(
+			{ machineId: principal.machineId },
+			{ $set: { status: "pending" }, $unset: { pairedAt: "" } }
+		);
 		await freshSignIn(user, new Date(Date.now() - 8 * 24 * 3600_000));
 		const res = await ask({ machineId: principal.machineId });
 		expect(res.status).toBe(401);
 		expect(await res.json()).toMatchObject({ code: "reauth_required" });
-		expect(await collections.codeAppPairings.countDocuments({})).toBe(0);
+		expect(
+			(await collections.codeDevices.findOne({ machineId: principal.machineId }))?.status
+		).toBe("pending");
+	});
+
+	it("records how a row was paired: app with an expectation, hello without, approve for a legacy row", async () => {
+		await ask({ machineId: principal.machineId });
+		await connectors().hello();
+		expect(
+			(await collections.codeDevices.findOne({ machineId: principal.machineId }))?.pairedVia
+		).toBe("app");
+
+		const second = principalFor(user);
+		principal = second;
+		await connectors().hello();
+		expect(
+			(await collections.codeDevices.findOne({ machineId: second.machineId }))?.pairedVia
+		).toBe("hello");
+
+		await collections.codeDevices.updateOne(
+			{ machineId: second.machineId },
+			{ $set: { status: "pending" }, $unset: { pairedAt: "", pairedVia: "" } }
+		);
+		await ask({ machineId: second.machineId });
+		expect(
+			(await collections.codeDevices.findOne({ machineId: second.machineId }))?.pairedVia
+		).toBe("approve");
+	});
+
+	it("vouches for its own computer that paired itself before the ask arrived", async () => {
+		await connectors().hello();
+		const row = () => collections.codeDevices.findOne({ machineId: principal.machineId });
+		expect((await row())?.pairedVia).toBe("hello");
+
+		const res = await ask({ machineId: principal.machineId });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ paired: true });
+		expect((await row())?.pairedVia).toBe("app");
+		expect((await row())?.status).toBe("paired");
+	});
+
+	it("does not vouch for a coding-agent computer", async () => {
+		await agents().hello();
+		await ask({ machineId: principal.machineId });
+		const row = await collections.codeDevices.findOne({ machineId: principal.machineId });
+		expect(row?.status).toBe("pending");
+		expect(row?.pairedVia).toBeUndefined();
+	});
+
+	it("does not vouch for another user's computer", async () => {
+		const other = await createTestUser();
+		await connectors().hello();
+		await freshSignIn(other);
+		const res = await ask({ machineId: principal.machineId }, other);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ paired: false });
+		expect(
+			(await collections.codeDevices.findOne({ machineId: principal.machineId }))?.pairedVia
+		).toBe("hello");
+		expect(await pairings(other)).toBe(1);
 	});
 
 	it("is refused when the deployment has local connectors off, and records nothing", async () => {
 		overrides.LOCAL_CONNECTORS_ENABLED = "false";
 		const res = await ask({ machineId: principal.machineId });
 		expect(res.status).toBe(404);
-		expect(await collections.codeAppPairings.countDocuments({})).toBe(0);
+		expect(await pairings()).toBe(0);
 	});
 
 	it("rejects a body that is not JSON or names no machine", async () => {

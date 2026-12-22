@@ -1,0 +1,47 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["load_tools"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 observer-calling [{"id":"c1_0","name":"load_tools","arguments":"{}"}]
+#8 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ load_tools {}"}
+#9 builtin-call {"name":"load_tools","args":{},"toolCallId":"c1_0","signal":"user","sink":false}
+#10 observer-step {"id":"c1_0","name":"load_tools","arguments":"{}","outcome":"ok"}
+#11 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"load_tools","arguments":"{}","repeatCount":1,"status":"success"}]
+#12 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"load_tools","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"loaded"}
+#13 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["load_tools"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"load_tools","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"loaded"}
+#14 usage {"inputTokens":9,"outputTokens":1}
+#15 observer-step {"id":"c2_0","name":"late_do","arguments":"{}","outcome":"refused"}
+#16 observer-step {"id":"c2_1","name":"srv_get","arguments":"{}","outcome":"refused"}
+#17 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":1,"toolName":"late_do","arguments":"{}","repeatCount":1,"status":"error","error":"Tool 'late_do' not available for delegate."},{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":1,"toolName":"srv_get","arguments":"{}","repeatCount":1,"status":"error","error":"Tool 'srv_get' not available for delegate."}]
+#18 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"load_tools","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"loaded"}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"late_do","arguments":"{}"}},{"id":"c2_1","type":"function","function":{"name":"srv_get","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'late_do' not available for delegate."}
+  {"role":"tool","tool_call_id":"c2_1","content":"Tool 'srv_get' not available for delegate."}
+#19 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["load_tools"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"load_tools","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"loaded"}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"late_do","arguments":"{}"}},{"id":"c2_1","type":"function","function":{"name":"srv_get","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'late_do' not available for delegate."}
+  {"role":"tool","tool_call_id":"c2_1","content":"Tool 'srv_get' not available for delegate."}
+#20 usage {"inputTokens":9,"outputTokens":1}
+#21 observer-activity "finished"
+#22 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":3,"total":6,"message":"finished"}
+#23 lease "own scope released"
+#24 result {"resultText":"the answer"}

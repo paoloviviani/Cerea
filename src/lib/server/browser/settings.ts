@@ -12,9 +12,9 @@
  * | CHAT_BROWSER_SITES_DENY    | hosts the browser may not use at all                 | none        |
  */
 
-import { config } from "#lib/server/config.ts";
 import { parseSiteList, type SiteRules } from "./siteRules";
 import { DEFAULT_MAX_FILE_BYTES, HARD_MAX_FILE_BYTES, MIN_MAX_FILE_BYTES } from "./contract";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 const MB = 1024 * 1024;
 
@@ -33,7 +33,7 @@ export interface BrowserSettings {
 }
 
 export function browserEnabled(): boolean {
-	return config.CHAT_BROWSER_ENABLED === "true";
+	return appConfig.CHAT_BROWSER_ENABLED;
 }
 
 /** The file limit in bytes: a whole number of MB within the bounds; the default when empty or not a number. */
@@ -48,10 +48,10 @@ export function fileLimitBytes(raw: string | undefined): number {
 export function browserSettings(): BrowserSettings {
 	return {
 		enabled: browserEnabled(),
-		maxFileBytes: fileLimitBytes(config.CHAT_BROWSER_MAX_FILE_MB),
+		maxFileBytes: fileLimitBytes(appConfig.CHAT_BROWSER_MAX_FILE_MB),
 		rules: {
-			allow: parseSiteList(config.CHAT_BROWSER_SITES_ALLOW),
-			deny: parseSiteList(config.CHAT_BROWSER_SITES_DENY),
+			allow: parseSiteList(appConfig.CHAT_BROWSER_SITES_ALLOW),
+			deny: parseSiteList(appConfig.CHAT_BROWSER_SITES_DENY),
 		},
 	};
 }

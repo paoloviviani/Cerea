@@ -3,6 +3,8 @@ import { ObjectId } from "mongodb";
 
 import { collections, ready } from "#lib/server/database.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
+import { ABORT_CHANNEL } from "#lib/server/abortedGenerations.ts";
+import { Bus, setBusForTests } from "#lib/server/bus/index.ts";
 import {
 	cleanupTestData,
 	createTestConversation,
@@ -46,6 +48,26 @@ describe("POST /conversation/[id]/stop-generating", { concurrent: false }, () =>
 			expect(marker?.updatedAt).toBeInstanceOf(Date);
 		}
 	);
+
+	it("rings the abort doorbell after the marker is written", async () => {
+		const bus = new Bus(null);
+		setBusForTests(bus);
+		try {
+			const { locals } = await createTestUser();
+			const conversation = await createTestConversation(locals);
+			let markerAtBell: unknown = "not rung";
+			bus.subscribe(ABORT_CHANNEL, () => {
+				void collections.abortedGenerations
+					.findOne({ conversationId: conversation._id })
+					.then((row) => (markerAtBell = row));
+			});
+			await POST({ params: { id: conversation._id.toString() }, locals } as never);
+			await vi.waitFor(() => expect(markerAtBell).not.toBe("not rung"));
+			expect(markerAtBell).not.toBeNull();
+		} finally {
+			setBusForTests(undefined);
+		}
+	});
 
 	it("stores the stop point from the request body on the marker", async () => {
 		const { locals } = await createTestUser();
@@ -152,3 +174,26 @@ describe("POST /conversation/[id]/stop-generating", { concurrent: false }, () =>
 		}
 	});
 });
+
+describe(
+	"POST /conversation/[id]/stop-generating and the abort tracker",
+	{ concurrent: false },
+	() => {
+		afterEach(async () => {
+			await cleanupTestData();
+		});
+
+		it("makes the stop visible to this process's generation loops at once", async () => {
+			const { AbortedGenerations } = await import("#lib/server/abortedGenerations.ts");
+			const { locals } = await createTestUser();
+			const conversation = await createTestConversation(locals);
+			const before = new Date();
+
+			await POST({ params: { id: conversation._id.toString() }, locals } as never);
+
+			const seen = AbortedGenerations.getInstance().getAbortTime(conversation._id.toString());
+			expect(seen).toBeInstanceOf(Date);
+			expect(seen && seen >= before).toBe(true);
+		});
+	}
+);

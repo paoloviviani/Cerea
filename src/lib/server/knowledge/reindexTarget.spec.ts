@@ -69,7 +69,7 @@ describe("reindexTarget", () => {
 
 	it("lets an administrator reindex any user's base from the admin screen", async () => {
 		const base = await reindexTarget(storeId.toString(), admin, { asAdmin: true });
-		expect(base.ownerId.equals(owner.userId)).toBe(true);
+		expect(base.ownerId).toStrictEqual(owner.userId);
 	});
 
 	it("still answers 404 for a base that does not exist or a malformed id", async () => {

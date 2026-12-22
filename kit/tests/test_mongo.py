@@ -99,7 +99,8 @@ class Choice(unittest.TestCase):
 
     def test_compose_default_is_mongo_8(self):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-        self.assertIn("image: ${MONGO_IMAGE:-" + cfg.MONGO_DEFAULT + "}", compose)
+        # The default names the same tag as configure's, pinned by digest.
+        self.assertRegex(compose, r"image: \$\{MONGO_IMAGE:-" + re.escape(cfg.MONGO_DEFAULT) + r"@sha256:[0-9a-f]{64}\}")
         self.assertNotIn("${MONGO_IMAGE:-" + cfg.MONGO_FALLBACK + "}", compose)
 
     def test_example_shows_the_default_and_is_a_known_key(self):

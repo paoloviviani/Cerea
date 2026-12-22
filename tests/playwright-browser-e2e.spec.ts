@@ -9,7 +9,8 @@
  * approval card, with its screenshot) and what the page's own server received.
  *
  * It also covers downloads into the conversation, uploads of a conversation file and of a shared
- * folder's file (`$file`, staging, approval), and the one-browser lease (ADR 0144 §7).
+ * folder's file (`$file`, staging, approval), the one-browser lease (ADR 0144 §7), and "Allow again
+ * in this task" across the entries of a list.
  *
  * It needs npm's registry (the engine installs `@playwright/mcp` from a lockfile and downloads a Chromium)
  * so it skips in CI unless `E2E_PLAYWRIGHT_ENGINE=1` says the job has it.
@@ -54,7 +55,8 @@ interface PageServer {
 /**
  * A page with a text field, a Save button that POSTs, and a link to another origin (localhost, not
  * 127.0.0.1); and `/lab`, with a file to download and a file input whose script sends what the user
- * chose back to the server (`/upload`), so what the page received is read off its own server.
+ * chose back to the server (`/upload`), so what the page received is read off its own server; and
+ * `/entries`, a list whose `/entries/<n>` pages each have a POST form with Save and a plain Cancel.
  */
 async function startPage(): Promise<PageServer> {
 	const posts: string[] = [];
@@ -100,6 +102,18 @@ document.getElementById("f").addEventListener("change", async (e) => {
 	document.getElementById("status").textContent = "sent " + f.name + " " + f.size;
 });
 </script>`);
+			return;
+		}
+		if (path === "/entries") {
+			const links = [1, 2, 3].map((n) => `<li><a href="/entries/${n}">Entry ${n}</a></li>`);
+			res.end(`<!doctype html><title>Entries</title><h1>Entries</h1><ul>${links.join("")}</ul>`);
+			return;
+		}
+		const entry = /^\/entries\/(\d+)$/.exec(path)?.[1];
+		if (entry) {
+			res.end(`<!doctype html><title>Entry ${entry}</title><h1>Entry ${entry}</h1>
+<form method="POST" action="/entries/${entry}"><input type="hidden" name="entry" value="${entry}">
+<button type="submit">Save</button> <button type="button">Cancel</button></form>`);
 			return;
 		}
 		if (path === "/second") {
@@ -182,14 +196,24 @@ test.describe("the chat drives the Playwright browser", () => {
 			.not.toBeNull();
 		const device = await db.collection("codeDevices").findOne({ name: machine?.name });
 		const deviceId = String(device?._id);
-		const confirm = await page.request.patch(`${E2E_APP_URL}/api/v2/code/devices?id=${deviceId}`, {
-			headers: { origin: E2E_APP_URL, "content-type": "application/json" },
-			data: { action: "confirm" },
-		});
-		expect(confirm.ok(), await confirm.text()).toBe(true);
-		await db
-			.collection("connectorSwitches")
-			.insertOne({ userId, on: [`local:${deviceId}:${SERVER}`], off: [] } as never);
+		// A connectors-only computer pairs itself at its first hello: there is nothing to confirm.
+		await expect
+			.poll(
+				async () => (await db.collection("codeDevices").findOne({ name: machine?.name }))?.status,
+				{
+					timeout: 30_000,
+				}
+			)
+			.toBe("paired");
+		// It paired itself, so its shared folders and browser start off until the user turns them on.
+		await db.collection("connectorSwitches").insertOne({
+			userId,
+			on: [
+				`local:${deviceId}:${SERVER}`,
+				...(opts.sharedFolder ? [`local:${deviceId}:cerea-files`] : []),
+			],
+			off: [],
+		} as never);
 		await db
 			.collection("settings")
 			.updateOne({ userId }, { $set: { toolApprovalPolicy: "manual" } });
@@ -322,7 +346,7 @@ test.describe("the chat drives the Playwright browser", () => {
 		expect(click?.content).toMatch(/declin|denied|refus|not allowed|did not allow/i);
 	});
 
-	test("browser_evaluate asks once per site per chat; a link to another origin asks", async ({
+	test("browser_evaluate asks once per chat; a link to another origin asks", async ({
 		page,
 		db,
 		session,
@@ -337,13 +361,13 @@ test.describe("the chat drives the Playwright browser", () => {
 		await turn(page, mockOpenAI, id, [open, evaluate], "First evaluate done.");
 		await expect(card(page)).toBeVisible({ timeout: 90_000 });
 		await expect(page.getByTestId("browse-approval-reason")).toBeVisible();
-		await page.getByRole("button", { name: "Allow on this site for this chat" }).click();
+		await page.getByRole("button", { name: "Allow scripts in this chat" }).click();
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
 			"First evaluate done.",
 			{ timeout: 90_000 }
 		);
 
-		// The same site, the same chat: no card this time, the turn runs to its end.
+		// The same chat: no card this time, the turn runs to its end.
 		await turn(page, mockOpenAI, id, [evaluate], "Second evaluate done.");
 		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
 			"Second evaluate done.",
@@ -666,6 +690,70 @@ test.describe("the chat drives the Playwright browser", () => {
 		} finally {
 			await other.close();
 		}
+	});
+
+	test("'Allow again in this task' covers the same button on the next entry, until the turn ends", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		const site = await pair(page, db, session.sessionId);
+		const id = await newChat(page);
+		await loadBrowser(page, mockOpenAI, id);
+		const open = (path: string) => ({
+			name: "browser_navigate",
+			args: { url: `http://127.0.0.1:${site.port}${path}` },
+		});
+		// Selectors, not refs: refs are numbered afresh on every navigation.
+		const press = (label: string, n: number) => ({
+			name: "browser_click",
+			args: { element: `${label} on entry ${n}`, target: `text=${label}` },
+		});
+
+		await turn(
+			page,
+			mockOpenAI,
+			id,
+			[
+				open("/entries"),
+				open("/entries/1"),
+				press("Save", 1),
+				open("/entries/2"),
+				press("Save", 2),
+				open("/entries/2"),
+				press("Cancel", 2),
+			],
+			"Saved two entries."
+		);
+		await expect(card(page)).toBeVisible({ timeout: 90_000 });
+		expect(site.posts).toEqual([]);
+		await page.getByRole("button", { name: "Allow again in this task" }).click();
+		// No second card: the turn would wait on it and never reach its answer.
+		await expect(lastAssistant(page)).toContainText("Saved two entries.", { timeout: 90_000 });
+		await expect(card(page)).toHaveCount(0);
+		await expect.poll(() => site.posts, { timeout: 15_000 }).toEqual(["entry=1", "entry=2"]);
+		const clicks = (await toolResults(mockOpenAI, id)).filter((r) => r.name === "browser_click");
+		expect(clicks).toHaveLength(3);
+		for (const r of clicks) expect(r.content).not.toMatch(/refus|not allowed|denied/i);
+
+		// The next user turn is another task: the same button asks again.
+		await turn(
+			page,
+			mockOpenAI,
+			id,
+			[open("/entries/3"), press("Save", 3)],
+			"Carried on after the refusal."
+		);
+		await expect(card(page)).toBeVisible({ timeout: 90_000 });
+		await page.getByRole("button", { name: "Deny" }).click();
+		await expect(lastAssistant(page)).toContainText("Carried on after the refusal.", {
+			timeout: 90_000,
+		});
+		expect(site.posts).toEqual(["entry=1", "entry=2"]);
+		expect(await resultOf(mockOpenAI, id, "browser_click")).toMatch(
+			/declin|denied|refus|not allowed|did not allow/i
+		);
 	});
 
 	test("the engine's entry in mcp.json lists no excluded tool", async ({ page, db, session }) => {

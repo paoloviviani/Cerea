@@ -65,7 +65,6 @@ export const NOTE_CODES = [
 	"editor_invalid",
 	"fetch_direct",
 	"fetch_browser",
-	"fetch_standby",
 	"fetch_down",
 	"search_ok",
 	"search_policy",

@@ -165,20 +165,19 @@ function connectorsMachine(servers: FakeMcpServer[] = [notes], authorizationUrl?
 	return machine;
 }
 
-async function pair(machine: FakeMachine, owner: TestUser = user): Promise<string> {
+/** A connectors machine pairs itself at its first hello: there is nothing to confirm. */
+async function pair(machine: FakeMachine, _owner: TestUser = user): Promise<string> {
 	const { deviceId, status } = await machine.hello();
-	expect(status).toBe("pending");
-	const res = await testRequest(machinePATCH, {
-		method: "PATCH",
-		path: `/api/v2/local-connectors/machines/${deviceId}`,
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ action: "confirm" }),
-		locals: owner.locals,
-		params: { id: deviceId },
-	});
-	expect(res.status).toBe(200);
-	await machine.waitForPaired();
+	expect(status).toBe("paired");
 	return deviceId;
+}
+
+/** The row an older Cerea left behind: a connectors machine still waiting for its Approve. */
+async function leavePending(deviceId: string): Promise<void> {
+	await collections.codeDevices.updateOne(
+		{ _id: new ObjectId(deviceId) },
+		{ $set: { status: "pending" }, $unset: { pairedAt: "" } }
+	);
 }
 
 const urlOf = (deviceId: string, server = "notes", owner: TestUser = user) =>
@@ -420,7 +419,7 @@ describe("the MCP panel's list and a turn's selection", () => {
 	});
 });
 
-describe("the built-in files connector is on by default (ADR 0138)", () => {
+describe("the built-in files connector is on by default for a computer a person paired (ADR 0138)", () => {
 	const files: FakeMcpServer = {
 		name: "cerea-files",
 		tools: [{ name: "list", description: "List a folder.", handler: () => "[]" }],
@@ -436,8 +435,29 @@ describe("the built-in files connector is on by default (ADR 0138)", () => {
 		}>;
 	};
 
+	// A connectors computer pairs itself at its first hello (`pairedVia: "hello"`); one a person
+	// paired (the Approve click, the desktop app's own computer) is what these defaults are for.
+	const pairedByPerson = (deviceId: string) =>
+		collections.codeDevices.updateOne(
+			{ _id: new ObjectId(deviceId) },
+			{ $set: { pairedVia: "approve" } }
+		);
+
+	it("starts off on a computer that paired itself at its first hello, until the user switches it on", async () => {
+		const deviceId = await pair(connectorsMachine([notes, files]));
+		const key = `local:${deviceId}:cerea-files`;
+		const byServer = Object.fromEntries((await listed()).map((c) => [c.local.server, c]));
+		expect(byServer["cerea-files"].enabled).toBe(false);
+		expect((await resolveTurnConnectors(user.user._id)).connectors).toEqual([]);
+		await setSwitch(user.user._id, key, true);
+		expect((await resolveTurnConnectors(user.user._id)).connectors.map((c) => c.key)).toEqual([
+			key,
+		]);
+	});
+
 	it("is on in the panel and in a turn with no switch set, while another local server stays off", async () => {
 		const deviceId = await pair(connectorsMachine([notes, files]));
+		await pairedByPerson(deviceId);
 		const byServer = Object.fromEntries((await listed()).map((c) => [c.local.server, c]));
 		expect(byServer["cerea-files"].enabled).toBe(true);
 		expect(byServer["cerea-files"].local.description).toBe("Folders you share from this computer");
@@ -449,6 +469,7 @@ describe("the built-in files connector is on by default (ADR 0138)", () => {
 
 	it("is off when the user switched it off, and that persists", async () => {
 		const deviceId = await pair(connectorsMachine([files]));
+		await pairedByPerson(deviceId);
 		const key = `local:${deviceId}:cerea-files`;
 		await setSwitch(user.user._id, key, false);
 		resetLocalListCache();
@@ -462,6 +483,7 @@ describe("the built-in files connector is on by default (ADR 0138)", () => {
 	it("says nothing in a turn while the computer is offline", async () => {
 		const machine = connectorsMachine([files]);
 		const deviceId = await pair(machine);
+		await pairedByPerson(deviceId);
 		await listed();
 		await vi.waitFor(async () => {
 			const row = await collections.codeDevices.findOne({ _id: new ObjectId(deviceId) });
@@ -523,15 +545,12 @@ describe("the Agents panel never sees a connectors machine", () => {
 		const machine = connectorsMachine();
 		const { deviceId } = await machine.hello();
 		expect((await listDevices(user.locals)).map((d) => d.id)).not.toContain(deviceId);
-		await collections.codeDevices.updateOne(
-			{ _id: new ObjectId(deviceId) },
-			{ $set: { status: "paired", pairedAt: new Date() } }
-		);
-		expect((await listDevices(user.locals)).map((d) => d.id)).not.toContain(deviceId);
 
-		// Agent ops are never routed to it: it answers every one `unsupported`, so the panel
-		// must not even ask.
+		// Agent ops are never routed to it, though it is paired: it answers every one
+		// `unsupported`, so the panel must not even ask.
 		await expect(getPairedDevice(user.locals, deviceId)).rejects.toMatchObject({ status: 404 });
+		await leavePending(deviceId);
+		expect((await listDevices(user.locals)).map((d) => d.id)).not.toContain(deviceId);
 
 		// An agent machine still lists.
 		principal = principalFor(user, "coder");
@@ -543,9 +562,10 @@ describe("the Agents panel never sees a connectors machine", () => {
 });
 
 describe("approving and revoking", () => {
-	it("approves a pending connectors machine only on a fresh sign-in", async () => {
+	it("approves a legacy pending connectors machine only on a fresh sign-in", async () => {
 		const machine = connectorsMachine();
 		const { deviceId } = await machine.hello();
+		await leavePending(deviceId);
 		await collections.sessions.updateOne(
 			{ sessionId: user.locals.sessionId },
 			{ $set: { authTime: new Date(Date.now() - 8 * 24 * 3600_000) } }
@@ -565,16 +585,16 @@ describe("approving and revoking", () => {
 		);
 	});
 
-	it("offers nothing of a pending machine, and revoking closes its link and drops its servers", async () => {
+	it("offers nothing of a legacy pending machine, and revoking closes its link and drops its servers", async () => {
 		const machine = connectorsMachine();
 		const { deviceId } = await machine.hello();
+		await leavePending(deviceId);
 		const pending = await (
 			await testRequest(listGET, { path: "/api/v2/local-connectors", locals: user.locals })
 		).json();
 		expect(pending.machines).toMatchObject([{ id: deviceId, status: "pending", servers: [] }]);
 		expect(machine.opLog.some((o) => o.op === "mcp.list")).toBe(false);
 
-		await machine.waitForPaired().catch(() => {});
 		const approved = await testRequest(machinePATCH, {
 			method: "PATCH",
 			path: `/api/v2/local-connectors/machines/${deviceId}`,
@@ -584,6 +604,7 @@ describe("approving and revoking", () => {
 			params: { id: deviceId },
 		});
 		expect(approved.status).toBe(200);
+		await machine.waitForPaired();
 
 		const revoked = await testRequest(machineDELETE, {
 			method: "DELETE",
@@ -681,19 +702,38 @@ describe("signing in to a local http connector from the chat", () => {
 		);
 	});
 
-	it("refuses a state started in another session of the same person", async () => {
+	it("completes a state from another session of the same person (desktop app, system browser)", async () => {
 		const machine = connectorsMachine([crm]);
 		const deviceId = await pair(machine);
 		const { authorizeUrl } = await (await start(user, deviceId)).json();
 		const state = new URL(authorizeUrl).searchParams.get("state") as string;
-		const refused = await testRequest(oauthCallback, {
+		const done = await testRequest(oauthCallback, {
 			path: `/api/v2/local-connectors/oauth/callback?state=${state}&code=zcode-9q`,
 			locals: { ...user.locals, sessionId: "another-session" },
 		});
 		expect(
+			new URL(done.headers.get("location") as string, "http://x").searchParams.get("mcp")
+		).toBe("connected");
+		expect(machine.mcpLogins).toHaveLength(1);
+	});
+
+	it("refuses a state started by another person", async () => {
+		const machine = connectorsMachine([crm]);
+		const deviceId = await pair(machine);
+		const { authorizeUrl } = await (await start(user, deviceId)).json();
+		const state = new URL(authorizeUrl).searchParams.get("state") as string;
+		const stranger = await createTestUser();
+		const refused = await callback(stranger, { state, code: "zcode-9q" });
+		expect(
 			new URL(refused.headers.get("location") as string, "http://x").searchParams.get("mcpDetail")
 		).toBe("expired");
 		expect(machine.mcpLogins).toEqual([]);
+		// The stranger's attempt left the state alone: the owner can still finish.
+		const owner = await callback(user, { state, code: "zcode-9q" });
+		expect(
+			new URL(owner.headers.get("location") as string, "http://x").searchParams.get("mcp")
+		).toBe("connected");
+		expect(machine.mcpLogins).toHaveLength(1);
 	});
 
 	it("refuses a reused state and an expired one", async () => {

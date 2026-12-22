@@ -1,7 +1,7 @@
 import type { RequestHandler } from "./$types";
 import { error, json } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { euroOfficeConfig } from "#lib/server/euroOffice/config.ts";
 import {
@@ -35,7 +35,7 @@ export const GET: RequestHandler = async ({ params, locals, url }) => {
 	if (!/^[0-9a-f]{64}$/.test(shown)) error(400, "Invalid request");
 
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

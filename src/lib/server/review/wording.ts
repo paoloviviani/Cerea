@@ -65,7 +65,10 @@ export function reviewNoteFor(requestId: string): ReviewNote | undefined {
 const holds = new Map<string, string[]>();
 const releaseListeners = new Set<(requestId: string) => void>();
 
-export function holdAsk(requestId: string, sessionIds: Array<string | undefined> = []): void {
+export function holdAsk(
+	requestId: string,
+	sessionIds: Array<string | null | undefined> = []
+): void {
 	holds.delete(requestId);
 	holds.set(
 		requestId,

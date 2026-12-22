@@ -1,4 +1,5 @@
 import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The slice of a catalogue model that choosing a title model needs. */
 export interface TitleModelCandidate {
@@ -12,7 +13,7 @@ export interface TitleModelCandidate {
 /** The model the administrator picked for titles, or null for "automatic". */
 export function storedTitleModel(): string | null {
 	// A saved value wins even when empty (choosing "automatic" sticks).
-	const raw = config.getSaved("TITLE_MODEL") ?? config.TITLE_MODEL ?? "";
+	const raw = config.getSaved("TITLE_MODEL") ?? appConfig.TITLE_MODEL ?? "";
 	return raw.trim() || null;
 }
 

@@ -1,5 +1,6 @@
 import { config } from "#lib/server/config.ts";
 import { sanitizeOrgDefaults, type OrgSlideDefaults } from "#lib/utils/slides/themes.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The organisation's brand variables for slide decks (ADR 0111): an
@@ -9,7 +10,7 @@ import { sanitizeOrgDefaults, type OrgSlideDefaults } from "#lib/utils/slides/th
  * so a hand-edited environment value cannot carry anything but the three knobs.
  */
 export function slideDefaults(): OrgSlideDefaults {
-	const raw = config.getSaved("CHAT_SLIDES_DEFAULTS") ?? config.CHAT_SLIDES_DEFAULTS ?? "";
+	const raw = config.getSaved("CHAT_SLIDES_DEFAULTS") ?? appConfig.CHAT_SLIDES_DEFAULTS ?? "";
 	if (!raw.trim()) return {};
 	try {
 		return sanitizeOrgDefaults(JSON.parse(raw));

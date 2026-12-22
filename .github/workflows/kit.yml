@@ -1,5 +1,6 @@
 # The deploy kit (kit/): cheap checks on every push to main and every pull
-# request that touches it. No images are pulled or built here; the full
+# request that touches it. Nothing is built and no stack is brought up; only the
+# stock caddy and authelia images are pulled, to validate their configuration. The full
 # bring-up is Pystino's `stack` workflow, on Pystino's release tags, and the
 # fresh-kit test in CONTRIBUTING.md "Releasing".
 name: kit
@@ -55,6 +56,27 @@ jobs:
           CHAT_EURO_OFFICE_JWT_SECRET=ci-placeholder-secret-of-at-least-32-characters \
             COMPOSE_PROFILES=gateway,chat,authelia,redaction,euro-office docker compose config -q
           PYSTINO_REGISTRY=local PYSTINO_VERSION=ci docker compose -f compose.yaml -f dev/smoke.yaml config -q
+      - name: Pystino's gateway-only deployment is generated, current and resolves, every profile
+        run: |
+          out="$(mktemp -d)/deploy"
+          ./tools/gen-pystino-deploy --kit-tag ci "$out"
+          ./tools/gen-pystino-deploy --kit-tag ci --check "$out"
+          "$out/tools/pin" --check
+          cd "$out"
+          mkdir -p proxy.d
+          sed -E "s/^([A-Z_]*(PASSWORD|SECRET|KEY|DIGEST)[A-Z_]*)=''$/\\1='ci-placeholder'/" .env.example > .env
+          for profiles in "" authelia redaction authelia,redaction; do
+            COMPOSE_PROFILES="$profiles" docker compose config -q
+          done
+          # The gateway services are always on; the chat and its add-ons are not here at all.
+          COMPOSE_PROFILES= docker compose config --services | grep -qx gateway
+          COMPOSE_PROFILES=authelia,redaction docker compose config --services | { ! grep -Eq '^(chat|chat-mongo|documents|playwright)$'; }
+          # Its Caddyfile is valid in all three TLS modes too.
+          for mode in "https://pystino.example.org|" "https://pystino.example.org|tls internal" "http://:80|"; do
+            docker run --rm -v "$PWD/caddy:/etc/caddy:ro" -v "$PWD/proxy.d:/etc/caddy.d" \
+              -e SITE_ADDRESS="${mode%%|*}" -e TLS_DIRECTIVE="${mode#*|}" \
+              caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          done
       - name: the Caddyfile is valid in all three TLS modes
         run: |
           for mode in "https://cerea.example.org|" "https://cerea.example.org|tls internal" "http://:80|"; do

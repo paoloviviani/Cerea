@@ -1,5 +1,4 @@
 import { REASONING_EFFORTS } from "#lib/utils/reasoningEfforts.ts";
-import { collections } from "#lib/server/database.ts";
 import { z } from "zod";
 import { locationSettingsFields } from "#lib/utils/location.ts";
 import { paletteFields, palettePatch } from "#lib/server/paletteSettings.ts";
@@ -11,6 +10,7 @@ import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts"
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
 import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { updateSettings } from "#lib/server/settingsStore.ts";
 
 /** Settings are a handful of flags per model; nothing legitimate comes near these. */
 const SETTINGS_MAX_BODY_BYTES = 64 * 1024;
@@ -109,7 +109,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		userId && parsedSettings.relayedCoordinationEnabled !== undefined
 			? await relayedCoordinationOn(userId)
 			: undefined;
-	await collections.settings.updateOne(
+	await updateSettings(
 		authCondition(locals),
 		{
 			$set: {

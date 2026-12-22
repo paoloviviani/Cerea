@@ -13,7 +13,6 @@
  * pair set (the recorder was then always there, whatever the value).
  */
 
-import { config } from "#lib/server/config.ts";
 import {
 	DICTATION_MODES,
 	dictationOffers,
@@ -22,12 +21,13 @@ import {
 	type DictationOffers,
 } from "#lib/utils/dictation.ts";
 import { legacyTranscriptionConfigured } from "./transcription";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export { DICTATION_MODES, parseDictationMode, type DictationMode };
 
 /** The stored value as it is: the raw word, new or old. */
 export function dictationSetting(): string {
-	return String(config.CHAT_DICTATION ?? "");
+	return String(appConfig.CHAT_DICTATION ?? "");
 }
 
 /** The mode the admin screen shows. */

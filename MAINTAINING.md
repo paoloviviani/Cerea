@@ -148,8 +148,9 @@ by hand. So:
   its `welcome`. The other side treats "absent" as "not supported" and shows a
   clear message ("update galopin on this machine") instead of failing.
 - **Cerea's `hello` schema drops unknown keys.** A new capability must be added
-  to that zod schema (`src/lib/types/machineProtocol.ts`) too, or Cerea never
-  sees it.
+  to that zod schema (`src/lib/types/machineProtocol.ts`) first, or Cerea never
+  sees it; then `npm run protocol-schema`, the Go struct, a fixture, and
+  `go test` in `agent/` (the zod schema is the source: ADR 0165).
 - An unknown op is answered `unsupported`; unknown frames are ignored. Test
   both directions: new Cerea with old galopin, and the reverse.
 - The release note must say whether machines need the galopin update (re-run

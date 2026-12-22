@@ -125,6 +125,9 @@ func (m *engineManifest) prepare(cfg *backendacp.Config, home string, pol policy
 		// a gateway model (engine list and session-reported models alike).
 		cfg.ModelProvider = vibeModelProvider(home)
 		cfg.Models = func() []backend.Model { return vibeConfiguredModels(home) }
+		if pol.AllowEngineProviders {
+			cfg.ErrorHint = vibeErrorHint
+		}
 	}
 	for _, e := range m.Extensions {
 		switch e {

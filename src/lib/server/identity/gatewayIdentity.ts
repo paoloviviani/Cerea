@@ -12,6 +12,7 @@
  * - `me` is the per-minute session check (`gatewaySession.ts`).
  * - `identities` is fetched when `me.merged_at` says records were merged in.
  */
+import { gatewayFetchWith } from "#lib/server/gatewayFetch.ts";
 
 export interface IdentityRef {
 	issuer: string;
@@ -84,7 +85,7 @@ async function call<T>(
 	const base = options.baseUrl.replace(/\/$/, "");
 	let response: Response;
 	try {
-		response = await (options.fetchImpl ?? fetch)(`${base}${path}`, {
+		response = await gatewayFetchWith(options.fetchImpl ?? fetch, `${base}${path}`, {
 			method,
 			headers: { authorization: `Bearer ${token}` },
 			signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),

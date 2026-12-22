@@ -33,7 +33,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const kind = (body as { kind?: unknown } | null)?.kind ?? "agent";
 	if (kind === "agent" && !access.agents) error(404, "Coding agents are not turned on here.");
 	const schedule = await answering(() =>
-		createSchedule(access.userId, body, { token: locals.token })
+		createSchedule(access.userId, body, { token: locals.token, promptWrittenBy: "person" })
 	);
 	return superjsonResponse({ schedule: await scheduleView(schedule) }, { status: 201 });
 };

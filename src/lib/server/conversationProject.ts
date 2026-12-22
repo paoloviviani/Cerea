@@ -21,6 +21,8 @@
  *   every turn, so they apply from the next message and history is untouched.
  */
 
+import { keysOfUser, ownerMatch } from "#lib/server/identity/personKey.ts";
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -61,14 +63,14 @@ export async function moveConversationToProject(options: {
 		_id: new ObjectId(conversationId),
 	});
 	if (!conversation) error(404, "Conversation not found");
-	const theirs = conversation.userId?.equals(locals.user._id) === true;
+	const theirs = isKeyOfUser(conversation.userId, locals.user);
 	const current = conversation.projectId;
 
 	if (projectId === null) {
 		if (!current) return { projectId: null, projectName: null };
 		if (!theirs) {
 			const owned = await collections.projects.countDocuments(
-				{ _id: current, userId: locals.user._id },
+				{ _id: current, userId: ownerMatch(keysOfUser(locals.user)) },
 				{ limit: 1 }
 			);
 			if (owned === 0) error(404, "Conversation not found");

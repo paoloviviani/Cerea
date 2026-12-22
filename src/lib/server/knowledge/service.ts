@@ -7,13 +7,22 @@
  * things a person names; the Postgres chunks carry only what a ranking query
  * reads.
  */
+import {
+	hasOwnerKey,
+	keysOfUser,
+	ownerIdentity,
+	ownerKeysFor,
+	userIdOfOwner,
+	usersByOwnerKey,
+	writeOwnerKey,
+} from "#lib/server/identity/personKey.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import { readerModelsFor } from "./readers";
 import { sharingEmailFor } from "#lib/server/identity/sharingEmail.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { ObjectId } from "bson";
 
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
 import { gateway, GatewayCallFailed } from "#lib/server/gatewayServer.ts";
 import { logger } from "#lib/server/logger.ts";
 import { chunkMarkdown } from "./chunking";
@@ -32,6 +41,7 @@ import {
 } from "./extractorResolution";
 import type { KnowledgeConfig, KnowledgeDocument, VectorStore } from "#lib/types/VectorStore.ts";
 import { indexErrorForUser } from "./indexError";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
@@ -232,6 +242,32 @@ export interface Caller {
 	/** The gateway's groups for this caller, from `/v1/me` (ADR 0069). */
 	groups: string[];
 	isAdmin: boolean;
+	/** Every key this caller's rows may carry (ADR 0161); absent, `userId` alone. */
+	ownerKeys?: OwnerKey[];
+}
+
+const keysOfCaller = (caller: Caller): OwnerKey[] => caller.ownerKeys ?? [caller.userId];
+
+/** Whether a row's owner field names this caller, under any of their keys. */
+export const ownedBy = (owner: OwnerKey, caller: Caller): boolean =>
+	hasOwnerKey(keysOfCaller(caller), owner);
+
+/** Whether a stored upload is this caller's: its `metadata.owner` is one of their keys as a string. */
+const uploadedBy = (owner: unknown, caller: Caller): boolean =>
+	keysOfCaller(caller).some((key) => key.toString() === owner);
+
+/**
+ * The caller that is this owner and nothing more, for work done in an owner's name. An owner whose
+ * user is gone gets an id that matches nothing beside the keys.
+ */
+export async function ownerCaller(owner: OwnerKey): Promise<Caller> {
+	return {
+		userId: (await userIdOfOwner(owner)) ?? new ObjectId(),
+		ownerKeys: await ownerKeysFor(owner),
+		email: null,
+		groups: [],
+		isAdmin: false,
+	};
 }
 
 /**
@@ -246,6 +282,7 @@ export async function callerFrom(locals: App.Locals): Promise<Caller> {
 	const identity = await callerIdentity(locals);
 	return {
 		userId: locals.user._id,
+		ownerKeys: keysOfUser(locals.user),
 		email:
 			(await sharingEmailFor(locals.user)) ??
 			// the gateway's address only stands in when the row has none of its own
@@ -258,7 +295,7 @@ export async function callerFrom(locals: App.Locals): Promise<Caller> {
 
 /** Reachable: owner, shared to this caller by email, or shared to one of their groups. */
 export function mayReach(base: VectorStore, caller: Caller): boolean {
-	if (base.ownerId.equals(caller.userId)) return true;
+	if (ownedBy(base.ownerId, caller)) return true;
 	return base.shares.some(
 		(share) =>
 			(share.kind === "user" && share.principal === caller.email) ||
@@ -284,7 +321,7 @@ export async function reachableStore(
 		throw new KnowledgeError(404, "No such knowledge base.");
 	}
 	if (!base) throw new KnowledgeError(404, "No such knowledge base.");
-	if (base.ownerId.equals(caller.userId)) return base;
+	if (ownedBy(base.ownerId, caller)) return base;
 	if (!mayReach(base, caller)) throw new KnowledgeError(404, "No such knowledge base.");
 	if (access === "owner") {
 		throw new KnowledgeError(
@@ -374,7 +411,7 @@ export async function storeObject(
 }> {
 	const deployment = await readConfig();
 	const owner = memoryOf === undefined ? await memoryBaseOwner(base._id.toString()) : memoryOf;
-	const owned = base.ownerId.equals(caller.userId);
+	const owned = ownedBy(base.ownerId, caller);
 	return {
 		id: base._id.toString(),
 		created_at: base.createdAt.getTime(),
@@ -580,7 +617,7 @@ export async function adminStatus(token: string | undefined): Promise<{
 		}
 	}
 
-	const envExtractorModel = config.CHAT_OCR_MODEL?.trim() || null;
+	const envExtractorModel = appConfig.CHAT_OCR_MODEL?.trim() || null;
 	const extractorResolution = resolveExtractor({
 		envModel: envExtractorModel,
 		storedModel: pipeline.extractorModel?.trim() || null,
@@ -591,11 +628,7 @@ export async function adminStatus(token: string | undefined): Promise<{
 	// looking at the deployment's pipeline. One aggregate over the documents
 	// and one lookup over the owners, rather than a query per base.
 	const rows = await collections.vectorStores.find().sort({ createdAt: -1 }).toArray();
-	const ownerIds = [...new Set(rows.map((row) => row.ownerId))];
-	const owners = ownerIds.length
-		? await collections.users.find({ _id: { $in: ownerIds } }).toArray()
-		: [];
-	const ownerEmail = new Map(owners.map((owner) => [owner._id.toString(), owner.email]));
+	const owners = await usersByOwnerKey(rows.map((row) => row.ownerId));
 	const counts = await collections.knowledgeDocuments
 		.aggregate<{ _id: ObjectId; documents: number; chunks: number; failed: number }>([
 			{
@@ -625,7 +658,7 @@ export async function adminStatus(token: string | undefined): Promise<{
 			id: base._id.toString(),
 			name: base.name,
 			description: base.description ?? "",
-			owner_email: ownerEmail.get(base.ownerId.toString()) ?? null,
+			owner_email: owners.get(ownerIdentity(base.ownerId))?.email ?? null,
 			group_name: null,
 			embedding_model: base.embeddingModel || null,
 			dimensions: base.dimensions ?? null,
@@ -721,7 +754,7 @@ export async function createStore(
 		_id: new ObjectId(),
 		name: body.name.trim().slice(0, 200),
 		description: body.description?.slice(0, 2000),
-		ownerId: caller.userId,
+		ownerId: await writeOwnerKey(caller.userId),
 		embeddingModel: choice.model,
 		...(choice.chosen ? { embeddingChosen: true } : {}),
 		...(reader ? { readerModel: reader.model, readerLocal: reader.local } : {}),
@@ -766,7 +799,7 @@ export async function updateStoreReader(
 
 export async function deleteStore(storeId: string, caller: Caller): Promise<void> {
 	const base = await reachableStore(storeId, caller, "owner");
-	if (!base.ownerId.equals(caller.userId)) {
+	if (!ownedBy(base.ownerId, caller)) {
 		throw new KnowledgeError(403, "Only the owner can delete a knowledge base.");
 	}
 	// A project's own space holds the files its members added, not just
@@ -1210,7 +1243,7 @@ async function storedFileMime(fileId: ObjectId): Promise<string> {
  */
 export async function storeUpload(
 	file: { name: string; bytes: Buffer; mime: string },
-	ownerId: ObjectId
+	ownerId: OwnerKey
 ): Promise<{ id: string; filename: string; bytes: number }> {
 	if (file.bytes.length > MAX_UPLOAD_BYTES) {
 		throw new KnowledgeError(
@@ -1235,7 +1268,7 @@ export async function storeUpload(
 			// same file from a new one.
 			metadata: {
 				mime,
-				owner: ownerId.toString(),
+				owner: (await writeOwnerKey(ownerId)).toString(),
 				sha256: createHash("sha256").update(file.bytes).digest("hex"),
 			},
 		},
@@ -1248,7 +1281,7 @@ export async function storeUpload(
 export async function deleteUpload(fileId: string, caller: Caller): Promise<void> {
 	const file = await collections.blobStore.stat("files", new ObjectId(fileId));
 	if (!file) throw new KnowledgeError(404, `No such file: ${fileId}`);
-	if (file.metadata?.owner !== caller.userId.toString()) {
+	if (!uploadedBy(file.metadata?.owner, caller)) {
 		throw new KnowledgeError(404, `No such file: ${fileId}`);
 	}
 	await collections.blobStore.delete("files", new ObjectId(fileId));
@@ -1285,7 +1318,7 @@ export async function attachFile(
 	// A file belongs to one person: indexing somebody else's upload into a
 	// base you happen to be able to edit would read their document through
 	// search.
-	if (!stored || stored.metadata?.owner !== caller.userId.toString()) {
+	if (!stored || !uploadedBy(stored.metadata?.owner, caller)) {
 		throw new KnowledgeError(404, `No such file: ${body.file_id}`);
 	}
 	// The same file again is the same document: a second upload of identical
@@ -1971,7 +2004,7 @@ export async function reindexTarget(
 ): Promise<VectorStore> {
 	if (!opts.asAdmin) {
 		const base = await reachableStore(storeId, caller, "owner");
-		if (!base.ownerId.equals(caller.userId)) {
+		if (!ownedBy(base.ownerId, caller)) {
 			throw new KnowledgeError(403, "Only the owner can reindex a knowledge base.");
 		}
 		return base;
@@ -2126,7 +2159,7 @@ export async function listShares(
 	caller: Caller
 ): Promise<{ data: { principal_kind: "user" | "group"; principal_id: string; role: string }[] }> {
 	const base = await reachableStore(storeId, caller);
-	if (!base.ownerId.equals(caller.userId)) {
+	if (!ownedBy(base.ownerId, caller)) {
 		throw new KnowledgeError(404, "No such knowledge base.");
 	}
 	return {
@@ -2148,7 +2181,7 @@ export async function addShare(
 	}
 ): Promise<void> {
 	const base = await reachableStore(storeId, caller);
-	if (!base.ownerId.equals(caller.userId)) {
+	if (!ownedBy(base.ownerId, caller)) {
 		throw new KnowledgeError(403, "Only the owner can share a knowledge base.");
 	}
 	const principal =

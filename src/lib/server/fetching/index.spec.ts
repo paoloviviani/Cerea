@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const config = { FETCH_BACKEND: "playwright" } as Record<string, string>;
+const config = { PLAYWRIGHT_WS_ENDPOINT: "ws://renderer.test:3000" } as Record<string, string>;
 vi.mock("#lib/server/config.ts", () => ({ config }));
-vi.mock("#lib/server/logger.ts", () => ({
-	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
-}));
+const logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
+vi.mock("#lib/server/logger.ts", () => ({ logger }));
 const fetchDirectDetailed = vi.fn();
 const renderWithPlaywright = vi.fn();
 vi.mock("./direct", () => ({
 	fetchDirectDetailed,
 	fetchDirect: async (u: string) => (await fetchDirectDetailed(u)).page,
 }));
-vi.mock("./playwright", () => ({ renderWithPlaywright }));
+const probePlaywrightHealth = vi.fn();
+vi.mock("./playwright", () => ({ renderWithPlaywright, probePlaywrightHealth }));
 
-const { fetchPage } = await import("./index");
+const { fetchPage, warnIfRetiredFetchBackendSet } = await import("./index");
 
 const url = "https://example.test/p";
 const prose = "The council met on Tuesday to discuss the new bridge and its cost. ".repeat(20);
@@ -38,11 +38,12 @@ const rendered = {
 	extracted: true,
 };
 
-describe("fetchPage with the playwright backend", () => {
+describe("fetchPage with a renderer deployed", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
-		config.FETCH_BACKEND = "playwright";
+		config.PLAYWRIGHT_WS_ENDPOINT = "ws://renderer.test:3000";
 		renderWithPlaywright.mockResolvedValue(rendered);
+		probePlaywrightHealth.mockResolvedValue({ reachable: true });
 	});
 
 	it("uses the direct result when it is a real page", async () => {
@@ -121,10 +122,86 @@ describe("fetchPage with the playwright backend", () => {
 		await expect(fetchPage(url)).rejects.toThrow("down");
 	});
 
-	it("never renders with the direct backend, render or not", async () => {
-		config.FETCH_BACKEND = "direct";
+	it("renders a thin page and a blocked fetch, never a good page (the rule)", async () => {
+		fetchDirectDetailed.mockResolvedValue(direct(`<p>${prose}</p>`));
+		expect((await fetchPage(url)).backend).toBe("direct");
 		fetchDirectDetailed.mockResolvedValue(direct("<p>short</p>"));
-		expect((await fetchPage(url, { render: true })).backend).toBe("direct");
+		expect((await fetchPage(url)).backend).toBe("playwright");
+		fetchDirectDetailed.mockRejectedValue(new Error("That URL answered 429."));
+		expect((await fetchPage(url)).backend).toBe("playwright");
+		expect(renderWithPlaywright).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not render JSON or plain text, however short", async () => {
+		fetchDirectDetailed.mockResolvedValue(direct('{"a":1}', { contentType: "application/json" }));
+		expect((await fetchPage(url)).backend).toBe("direct");
 		expect(renderWithPlaywright).not.toHaveBeenCalled();
+	});
+
+	it("skips the renderer when its probe says it is down: the thin direct page comes back", async () => {
+		probePlaywrightHealth.mockResolvedValue({ reachable: false, reason: "timed out" });
+		fetchDirectDetailed.mockResolvedValue(direct("<p>short</p>"));
+		expect((await fetchPage(url)).backend).toBe("direct");
+		expect(renderWithPlaywright).not.toHaveBeenCalled();
+	});
+
+	it("skips the renderer when its probe says it is down: the site's own error comes back", async () => {
+		probePlaywrightHealth.mockResolvedValue({ reachable: false });
+		fetchDirectDetailed.mockRejectedValue(new Error("That URL answered 503."));
+		await expect(fetchPage(url)).rejects.toThrow("503");
+		expect(renderWithPlaywright).not.toHaveBeenCalled();
+	});
+
+	it("does not probe when the direct page is good", async () => {
+		fetchDirectDetailed.mockResolvedValue(direct(`<p>${prose}</p>`));
+		await fetchPage(url);
+		expect(probePlaywrightHealth).not.toHaveBeenCalled();
+	});
+});
+
+describe("fetchPage with no renderer deployed", () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		config.PLAYWRIGHT_WS_ENDPOINT = "";
+	});
+
+	it.each(["", "   ", undefined as unknown as string])(
+		"never renders (endpoint %j), render option or not",
+		async (endpoint) => {
+			config.PLAYWRIGHT_WS_ENDPOINT = endpoint;
+			fetchDirectDetailed.mockResolvedValue(direct("<p>short</p>"));
+			expect((await fetchPage(url)).backend).toBe("direct");
+			expect((await fetchPage(url, { render: true })).backend).toBe("direct");
+			expect(renderWithPlaywright).not.toHaveBeenCalled();
+			expect(probePlaywrightHealth).not.toHaveBeenCalled();
+		}
+	);
+
+	it("a failed direct fetch is the answer, not a renderer error", async () => {
+		fetchDirectDetailed.mockRejectedValue(new Error("That URL answered 403."));
+		await expect(fetchPage(url)).rejects.toThrow("403");
+		expect(renderWithPlaywright).not.toHaveBeenCalled();
+	});
+});
+
+describe("the retired FETCH_BACKEND key", () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it("warns once, by name only, when it is still set", () => {
+		config.FETCH_BACKEND = "pystino";
+		warnIfRetiredFetchBackendSet();
+		delete config.FETCH_BACKEND;
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		const message = String(logger.warn.mock.calls[0][0]);
+		expect(message).toContain("FETCH_BACKEND is no longer read");
+		expect(message).not.toContain("pystino");
+	});
+
+	it("is silent when it is unset or blank", () => {
+		config.FETCH_BACKEND = "  ";
+		warnIfRetiredFetchBackendSet();
+		delete config.FETCH_BACKEND;
+		warnIfRetiredFetchBackendSet();
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 });

@@ -2,6 +2,7 @@ import { base } from "#lib/utils/base.ts";
 import { codeReauth, flagCodeReauth } from "#lib/stores/codeReauth.svelte.ts";
 import { loadCodeStatus } from "#lib/codeApi.ts";
 import { onAppResume } from "#lib/utils/appResume.ts";
+import { createPushQueue } from "#lib/utils/pushQueue.ts";
 import { AGENT_STREAM_UPDATE_TYPES, type AgentStreamUpdate } from "#lib/types/CodeAgent.ts";
 
 /**
@@ -41,15 +42,10 @@ export async function* codeAgentStream(
 	signal: AbortSignal
 ): AsyncGenerator<AgentStreamUpdate> {
 	let source: EventSource;
-	const queue: AgentStreamUpdate[] = [];
+	const queue = createPushQueue<AgentStreamUpdate>();
 	let done = false;
-	let wake: (() => void) | null = null;
 	let failures = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | null = null;
-	const notify = () => {
-		wake?.();
-		wake = null;
-	};
 
 	// Close ourselves so EventSource does not auto-reconnect after a deliberate end.
 	const finish = () => {
@@ -57,7 +53,7 @@ export async function* codeAgentStream(
 		if (retryTimer) clearTimeout(retryTimer);
 		retryTimer = null;
 		source?.close();
-		notify();
+		queue.end();
 	};
 
 	const connect = () => {
@@ -77,7 +73,6 @@ export async function* codeAgentStream(
 			} catch {
 				// ignore a malformed frame rather than tear down the transcript
 			}
-			notify();
 		});
 		next.addEventListener("end", finish);
 		// The sign-in behind this stream lapsed (the server schedules this frame
@@ -114,7 +109,6 @@ export async function* codeAgentStream(
 		if (retryTimer) clearTimeout(retryTimer);
 		queue.push({ type: "reset" } as AgentStreamUpdate);
 		connect();
-		notify();
 	};
 
 	connect();
@@ -126,15 +120,7 @@ export async function* codeAgentStream(
 	signal.addEventListener("abort", finish, { once: true });
 
 	try {
-		for (;;) {
-			const next = queue.shift();
-			if (next !== undefined) {
-				yield next;
-				continue;
-			}
-			if (done) return;
-			await new Promise<void>((resolve) => (wake = resolve));
-		}
+		yield* queue.drain();
 	} finally {
 		stopResume();
 		finish();

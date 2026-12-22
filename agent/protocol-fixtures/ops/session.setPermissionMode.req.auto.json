@@ -1,0 +1,22 @@
+{
+	"_meta": {
+		"spec": "§6",
+		"direction": "C→M",
+		"op": "session.setPermissionMode",
+		"variant": "auto"
+	},
+	"frame": {
+		"type": "req",
+		"id": "r1",
+		"op": "session.setPermissionMode",
+		"args": {
+			"sessionId": "ses_01",
+			"mode": "ask",
+			"autoClasses": {
+				"edit": "run",
+				"command": "ask",
+				"web": "rules"
+			}
+		}
+	}
+}

@@ -20,7 +20,8 @@ import (
 //
 //   - Cerea's connectors (the deployment's and the person's own): Cerea lists
 //     them (connector.list) and runs each call with the person's credentials
-//     (connector.call). No credential ever crosses the link; Cerea decides
+//     (connector.call, or the run's MCP endpoint: agenttools_runtools.go).
+//     No credential ever crosses the link; Cerea decides
 //     which connectors the session may see, so a machine can name only what
 //     was opted in.
 //   - This machine's own connectors (mcp.json): served here, in-process, with
@@ -400,6 +401,12 @@ func (at *agentTools) connectorCallTool(ctx context.Context, tc *toolCaller, cal
 			return "", to, refuse("%s", lerr.Error())
 		}
 		text, isErr = contentText(res.Content), res.IsError
+	} else if at.usesRunTools() {
+		var rerr error
+		text, isErr, rerr = at.runToolCall(ctx, tc, strings.TrimPrefix(id, cereaIDPrefix), tool, args)
+		if rerr != nil {
+			return "", to, rerr
+		}
 	} else {
 		raw, cerr := at.connectorCerea(ctx, tc, "call", map[string]any{"connector": strings.TrimPrefix(id, cereaIDPrefix), "tool": tool, "arguments": json.RawMessage(args)})
 		if cerr != nil {

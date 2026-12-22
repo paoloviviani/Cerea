@@ -1,8 +1,9 @@
+import { keysOfUser } from "#lib/server/identity/personKey.ts";
 import type { RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import { CONV_NUM_PER_PAGE, MAX_TITLE_QUERY_LENGTH } from "#lib/constants/pagination.ts";
 import { deleteConversationStorage } from "#lib/server/conversationStorage.ts";
@@ -39,6 +40,20 @@ const LIST_FIELDS = {
 	archivedAt: 1,
 } as const;
 
+type Ranked = {
+	_id: Row["_id"];
+	score: number;
+	lastActivityAt?: Date;
+	updatedAt?: Date;
+};
+
+/** The order of the `$sort` below, for hits ranked by separate queries. */
+const byRank = (a: Ranked, b: Ranked) =>
+	b.score - a.score ||
+	(b.lastActivityAt?.getTime() ?? 0) - (a.lastActivityAt?.getTime() ?? 0) ||
+	(b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0) ||
+	String(b._id).localeCompare(String(a._id));
+
 /** MongoDB's "no text index" (still building, or never built): content search is skipped. */
 const isMissingTextIndex = (err: unknown) =>
 	typeof err === "object" && err !== null && (err as { code?: number }).code === 27;
@@ -70,7 +85,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	// search needed to tell them apart); otherwise they are left out.
 	const archived = url.searchParams.get("archived") === "1";
 	const auth = {
-		...authCondition(locals),
+		...ownerCondition(locals),
 		archivedAt: archived ? { $type: "date" as const } : null,
 	};
 	const titleFilter = pattern ? { ...auth, title: { $regex: pattern } } : auth;
@@ -102,35 +117,53 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			// Two steps, so the relevance sort only ever holds ids and scores: the
 			// ranked page of ids first, then just those conversations, with their
 			// messages cut to what a snippet may read.
-			const ranked = await collections.conversations
-				.aggregate<{ _id: Row["_id"] }>([
-					{
-						$match: {
-							userId: locals.user._id,
-							archivedAt: auth.archivedAt,
-							$text: { $search: textSearchString(q) },
-							title: { $not: { $regex: pattern as string } },
-						},
-					},
-					{
-						$project: {
-							lastActivityAt: 1,
-							updatedAt: 1,
-							archivedAt: 1,
-							score: { $meta: "textScore" },
-						},
-					},
-					{ $sort: { score: -1, lastActivityAt: -1, updatedAt: -1, _id: -1 } },
-					{ $skip: Math.max(0, start - (titleTotal ?? 0)) },
-					{ $limit: want - titleRows.length },
-					{ $project: { _id: 1 } },
-				])
-				.toArray();
+			// A text index with `userId` first needs an equality on it, so a user whose rows sit
+			// under two keys (ADR 0161) is searched once per key and the hits are ranked together.
+			const keys = keysOfUser(locals.user);
+			const skip = Math.max(0, start - (titleTotal ?? 0));
+			const limit = want - titleRows.length;
+			// One key: the database pages. Several: each returns its best `skip + limit`, and
+			// the page is cut from the hits ranked together.
+			const single = keys.length === 1;
+			const perKey = await Promise.all(
+				keys.map((userId) =>
+					collections.conversations
+						.aggregate<Ranked>([
+							{
+								$match: {
+									userId,
+									archivedAt: auth.archivedAt,
+									$text: { $search: textSearchString(q) },
+									title: { $not: { $regex: pattern as string } },
+								},
+							},
+							{
+								$project: {
+									lastActivityAt: 1,
+									updatedAt: 1,
+									archivedAt: 1,
+									score: { $meta: "textScore" },
+								},
+							},
+							{ $sort: { score: -1, lastActivityAt: -1, updatedAt: -1, _id: -1 } },
+							...(single
+								? [{ $skip: skip }, { $limit: limit }, { $project: { _id: 1 } }]
+								: [{ $limit: skip + limit }]),
+						])
+						.toArray()
+				)
+			);
+			const ranked = single
+				? perKey[0]
+				: perKey
+						.flat()
+						.sort(byRank)
+						.slice(skip, skip + limit);
 			const ids = ranked.map((r) => r._id);
 			if (ids.length) {
 				const docs = await collections.conversations
 					.aggregate<Hit>([
-						{ $match: { _id: { $in: ids }, userId: locals.user._id } },
+						{ $match: { _id: { $in: ids }, ...ownerCondition(locals) } },
 						{
 							$project: {
 								...LIST_FIELDS,
@@ -193,7 +226,7 @@ export const DELETE: RequestHandler = async ({ locals }) => {
 	// route has always done: "delete all" that left some behind, attachments
 	// and indexed transcripts with them, would not mean what it says. The
 	// dialog says so (`DeleteAllConversationsModal`).
-	const filter = { ...authCondition(locals) };
+	const filter = { ...ownerCondition(locals) };
 	const ids = await collections.conversations
 		.find(filter)
 		.project<{ _id: Conversation["_id"] }>({ _id: 1 })

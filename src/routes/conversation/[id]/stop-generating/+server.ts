@@ -1,4 +1,6 @@
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
+import { ABORT_CHANNEL, AbortedGenerations } from "#lib/server/abortedGenerations.ts";
+import { getBus } from "#lib/server/bus/index.ts";
 import { collections } from "#lib/server/database.ts";
 import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { endRoundOnStop } from "#lib/server/generation/parkedSweeper.ts";
@@ -23,7 +25,7 @@ export async function POST({ params, locals, request }) {
 
 	const conversation = await collections.conversations.findOne({
 		_id: conversationId,
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 
 	if (!conversation) {
@@ -42,14 +44,19 @@ export async function POST({ params, locals, request }) {
 
 	// Write the marker before aborting the in-process registry so a finalize
 	// triggered by a same-pod abort always finds the stop point on it.
+	const stoppedAt = new Date();
 	await collections.abortedGenerations.updateOne(
 		{ conversationId },
 		{
-			$set: { updatedAt: new Date(), ...stopPoint },
-			$setOnInsert: { createdAt: new Date() },
+			$set: { updatedAt: stoppedAt, ...stopPoint },
+			$setOnInsert: { createdAt: stoppedAt },
 		},
 		{ upsert: true }
 	);
+	// This process's own generation sees the stop on its next check; other processes read the row.
+	AbortedGenerations.getInstance().noteAbort(conversationId.toString(), stoppedAt);
+	// Ring the other processes, after the row is written: they look at once instead of on their next poll.
+	getBus().publish(ABORT_CHANNEL);
 
 	AbortRegistry.getInstance().abort(conversationId.toString());
 

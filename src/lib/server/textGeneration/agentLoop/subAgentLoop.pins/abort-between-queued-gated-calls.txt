@@ -1,0 +1,20 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 relay-pause {"ask":{"tool":"srv:write","args":{"v":"a"},"mcp":{"server":"srv","toolName":"write"}},"paused":{"thread":[{"role":"user","content":"the brief"},{"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}},{"id":"c1_1","type":"function","function":{"name":"srv_send","arguments":"{\"v\":\"b\"}"}}],"content":null}],"iteration":0,"totalTokens":10,"spentTokens":10,"warned":false,"repetitionNudged":false,"lengthCutRetries":0,"callCounts":[["srv_write|{\"v\":\"a\"}",1],["srv_send|{\"v\":\"b\"}",1]],"activeMs":0,"round":{"done":[],"waiting":[{"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}"},{"id":"c1_1","name":"srv_send","arguments":"{\"v\":\"b\"}"}],"repeatCounts":[["c1_0",1],["c1_1",1]]}}}
+#8 observer-calling [{"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}"}]
+#9 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_write {\"v\":\"a\"}"}
+#10 observer-step {"id":"c1_0","name":"srv_write","arguments":"{\"v\":\"a\"}","outcome":"error","error":"Aborted by user"}
+#11 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_write","arguments":"{\"v\":\"a\"}","repeatCount":1,"status":"error","error":"Aborted by user"}]
+#12 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_write","arguments":"{\"v\":\"a\"}"}},{"id":"c1_1","type":"function","function":{"name":"srv_send","arguments":"{\"v\":\"b\"}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: Aborted by user"}
+#13 lease "own scope released"
+#14 result {"error":"Aborted by user"}

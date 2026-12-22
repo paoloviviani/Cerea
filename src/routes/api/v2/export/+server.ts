@@ -1,13 +1,14 @@
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
-import { config } from "#lib/server/config.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import yazl from "yazl";
 import { downloadFile } from "#lib/server/files/downloadFile.ts";
 import mimeTypes from "mime-types";
 import { logger } from "#lib/server/logger.ts";
 import { stripRedactionValues } from "#lib/server/turnStats.ts";
 import { listOwnShares } from "#lib/server/sharing/shares.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.user) {
@@ -18,12 +19,12 @@ export const GET: RequestHandler = async ({ locals }) => {
 		error(403, "Not admin");
 	}
 
-	if (config.ENABLE_DATA_EXPORT !== "true") {
+	if (!appConfig.ENABLE_DATA_EXPORT) {
 		error(403, "Data export is not enabled");
 	}
 
 	const nExports = await collections.messageEvents.countDocuments({
-		userId: locals.user._id,
+		userId: await ownerFilterValue(locals.user._id),
 		type: "export",
 		expiresAt: { $gt: new Date() },
 	});
@@ -49,7 +50,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 	const promises = [
 		collections.conversations
-			.find({ ...authCondition(locals) })
+			.find({ ...ownerCondition(locals) })
 			.toArray()
 			.then(async (conversations) => {
 				const formattedConversations = await Promise.all(
@@ -125,7 +126,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 			}),
 		// The chat's background tasks (ADR 0143), each with its thread.
 		collections.backgroundTasks
-			.find({ userId: locals.user._id })
+			.find({ userId: await ownerFilterValue(locals.user._id) })
 			.toArray()
 			.then((tasks) => {
 				zipfile.addBuffer(
@@ -163,7 +164,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		zipfile.end();
 		if (locals.user?._id) {
 			await collections.messageEvents.insertOne({
-				userId: locals.user?._id,
+				userId: await writeOwnerKey(locals.user._id),
 				type: "export",
 				createdAt: new Date(),
 				expiresAt: new Date(Date.now() + 1000 * 60 * 60), // 1 hour

@@ -266,6 +266,10 @@
 				return m["mcp.connectors.outcome.machine"]();
 			case "refused":
 				return m["mcp.connectors.outcome.refused"]();
+			case "wrong-user":
+				return m["mcp.connectors.outcome.wrong_user"]();
+			case "no-session":
+				return m["mcp.connectors.outcome.signed_out"]();
 			default:
 				return detail
 					? m["mcp.connectors.outcome.incomplete_detail"]({ detail })

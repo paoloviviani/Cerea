@@ -109,6 +109,7 @@ export async function cleanupTestData() {
 		collections.messageEvents.deleteMany({}),
 		collections.semaphores.deleteMany({}),
 		collections.migrationResults.deleteMany({}),
+		collections.personKeyMigration.deleteMany({}),
 		collections.codeExecutionOutputs.deleteMany({}),
 		cleanupGridFS(),
 		cleanupCodeOutputBucket(),

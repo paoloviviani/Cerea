@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	discoverViaInternal,
 	forwardedHeaders,
+	OIDC_REQUEST_TIMEOUT_MS,
+	oidcFetch,
 	toInternal,
-	withForwardedHeaders,
 } from "./oidcBackchannel";
 
 const PUBLIC = "https://llm.example.org/authelia";
@@ -67,14 +68,82 @@ describe("oidcBackchannel", () => {
 			/did not honour X-Forwarded/
 		);
 	});
+});
 
-	it("gives openid-client only the forwarded headers, for it to merge", () => {
-		const hook = withForwardedHeaders(PUBLIC);
-		const out = hook(new URL(`${INTERNAL}/api/oidc/token`), {
-			headers: { authorization: "Basic x" },
+describe("oidcFetch", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	function recorder() {
+		const calls: Array<{ url: string; init: RequestInit }> = [];
+		const impl = (async (url: string, init: RequestInit) => {
+			calls.push({ url, init });
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+		return { calls, impl };
+	}
+
+	it("adds the forwarded headers over the library's own, keeping its Authorization", async () => {
+		const { calls, impl } = recorder();
+		await oidcFetch(PUBLIC, impl)(`${INTERNAL}/api/oidc/token`, {
+			method: "POST",
+			headers: { authorization: "Basic x", accept: "application/json" },
+			body: "grant_type=refresh_token",
+			redirect: "manual",
 		});
-		expect(out).toEqual({
-			headers: { "x-forwarded-proto": "https", "x-forwarded-host": "llm.example.org" },
+		expect(calls).toHaveLength(1);
+		expect(calls[0].url).toBe(`${INTERNAL}/api/oidc/token`);
+		expect(calls[0].init.method).toBe("POST");
+		expect(calls[0].init.body).toBe("grant_type=refresh_token");
+		expect(calls[0].init.headers).toEqual({
+			authorization: "Basic x",
+			accept: "application/json",
+			"x-forwarded-proto": "https",
+			"x-forwarded-host": "llm.example.org",
 		});
+	});
+
+	it("adds no forwarded headers without a back-channel", async () => {
+		const { calls, impl } = recorder();
+		await oidcFetch(undefined, impl)("https://idp.example.org/jwks", {
+			headers: { accept: "application/json" },
+			method: "GET",
+			redirect: "manual",
+			body: undefined,
+		});
+		expect(calls[0].init.headers).toEqual({ accept: "application/json" });
+	});
+
+	it("gives each request 15 s (openid-client 5 gave 3.5 s), ending it when that passes", async () => {
+		expect(OIDC_REQUEST_TIMEOUT_MS).toBe(15_000);
+		const timer = new AbortController();
+		const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+		const { calls, impl } = recorder();
+		await oidcFetch(undefined, impl)("https://idp.example.org/token", {
+			headers: {},
+			method: "POST",
+			redirect: "manual",
+			body: undefined,
+		});
+		expect(spy).toHaveBeenCalledWith(15_000);
+		const signal = calls[0].init.signal as AbortSignal;
+		expect(signal.aborted).toBe(false);
+		timer.abort(new DOMException("timed out", "TimeoutError"));
+		expect(signal.aborted).toBe(true);
+	});
+
+	it("keeps the library's own signal too: aborting it ends the request", async () => {
+		const own = new AbortController();
+		const { calls, impl } = recorder();
+		await oidcFetch(undefined, impl)("https://idp.example.org/token", {
+			headers: {},
+			method: "GET",
+			redirect: "manual",
+			body: undefined,
+			signal: own.signal,
+		});
+		const signal = calls[0].init.signal as AbortSignal;
+		expect(signal.aborted).toBe(false);
+		own.abort();
+		expect(signal.aborted).toBe(true);
 	});
 });

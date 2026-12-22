@@ -15,6 +15,7 @@
  * The revoked machine's stored attachments (`codeAttachments.ts`) go with it.
  */
 
+import { onDeviceRemoved } from "#lib/server/transfer/deviceRemoval.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -26,7 +27,8 @@ import {
 	isMachineOnline,
 	notifyDevicePaired,
 } from "#lib/server/code/machines.ts";
-import { OpError } from "#lib/types/machineProtocol.ts";
+import { machineMode, OpError } from "#lib/types/machineProtocol.ts";
+import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import { GALOPIN_LAST_CHANGED } from "#lib/utils/appVersion.ts";
 import { servedGalopinVersion } from "#lib/server/galopinDist.ts";
 import { UPGRADE_TIMEOUT_MS, galopinNeedsUpgrade, type UpgradeRun } from "#lib/galopinUpgrade.ts";
@@ -35,6 +37,7 @@ import { deleteCodeDeviceAttachments } from "#lib/server/codeAttachments.ts";
 import { disableSchedulesForDevice } from "#lib/server/code/scheduleAgentExecutor.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { CodeDevice } from "#lib/types/CodeAgent.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 export const GET: RequestHandler = async ({ locals }) => {
 	await requireCodeAgents(locals);
@@ -59,7 +62,7 @@ const patchSchema = z.discriminatedUnion("action", [
 /** Start an upgrade of the owner's computer. Refuses a computer that is offline, did not report
  * `agent.upgrade.inPlace: true`, is current already, or is mid-upgrade; records the start so
  * the panel can show it, and takes the record back when galopin refuses before detaching. */
-async function startUpgrade(device: CodeDevice): Promise<Response> {
+async function startUpgrade(device: CodeDevice, userId: ObjectId): Promise<Response> {
 	const deviceId = device._id.toString();
 	if (device.status !== "paired") error(409, "That computer is not confirmed yet.");
 	if (!isMachineOnline(deviceId)) error(409, "That computer is offline.");
@@ -80,7 +83,7 @@ async function startUpgrade(device: CodeDevice): Promise<Response> {
 	const claimed = await collections.codeDevices.updateOne(
 		{
 			_id: device._id,
-			userId: device.userId,
+			userId: await ownerFilterValue(userId),
 			$or: [
 				{ upgradeRun: { $exists: false } },
 				{ "upgradeRun.state": { $ne: "running" } },
@@ -130,22 +133,32 @@ export const PATCH: RequestHandler = async ({ locals, request, url }) => {
 	}
 
 	const device = await getOwnedDevice(locals, id.data);
-	if (parsed.data.action === "upgrade") return startUpgrade(device);
+	const userId = locals.user?._id;
+	if (!userId) error(401, "Login required");
+	if (parsed.data.action === "upgrade") return startUpgrade(device, userId);
 	if (parsed.data.action === "never-review") {
-		await collections.codeDevices.updateOne(
-			{ _id: device._id, userId: device.userId },
+		const { matchedCount } = await collections.codeDevices.updateOne(
+			{ _id: device._id, userId: await ownerFilterValue(userId) },
 			{ $set: { neverReview: parsed.data.value, updatedAt: new Date() } }
 		);
+		if (matchedCount === 0) error(404, "No such paired device.");
 		return superjsonResponse({ neverReview: parsed.data.value });
 	}
 	if (device.status !== "pending") error(409, "That device is not awaiting confirmation.");
 
 	const now = new Date();
-	await collections.codeDevices.updateOne(
-		{ _id: device._id },
-		{ $set: { status: "paired", pairedAt: now, updatedAt: now } }
+	// Pinned to the mode that was read, so the live link is flipped only if it is of that mode.
+	const mode = machineMode(device.machine);
+	const confirmed = await collections.codeDevices.updateOne(
+		{
+			_id: device._id,
+			status: "pending",
+			...(mode === "connectors" ? { "machine.mode": "connectors" } : AGENT_DEVICE_FILTER),
+		},
+		{ $set: { status: "paired", pairedAt: now, pairedVia: "approve", updatedAt: now } }
 	);
-	notifyDevicePaired(device._id.toString());
+	if (confirmed.modifiedCount !== 1) error(409, "That device is not awaiting confirmation.");
+	notifyDevicePaired(device._id.toString(), mode);
 	return json({ confirmed: true });
 };
 
@@ -169,7 +182,7 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
 	// banner; removing it clears that mark, so it becomes the same hidden
 	// tombstone an owner's own revoke leaves, still refusing its machineId.
 	const result = await collections.codeDevices.updateOne(
-		{ _id: objectId, userId: locals.user?._id },
+		{ _id: objectId, userId: locals.user && (await ownerFilterValue(locals.user._id)) },
 		{
 			$set: { status: "revoked", updatedAt: new Date() },
 			$unset: { revokedAt: "", revokedReason: "", browserDefault: "", browserDefaultAt: "" },
@@ -186,6 +199,8 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
 	void deleteCodeDeviceAttachments(objectId.toHexString()).catch((err) =>
 		logger.error({ err, deviceId: id.data }, "failed to delete a revoked device's attachments")
 	);
+	// Its transfer tickets stop working and the files kept for its sessions go (ADR 0152).
+	if (locals.user?._id) void onDeviceRemoved(locals.user._id, id.data);
 	// A schedule pointed at it would only fail at its next run: switch it off now.
 	void disableSchedulesForDevice(locals.user?._id, id.data).catch((err) =>
 		logger.error({ err, deviceId: id.data }, "failed to switch off a revoked device's schedules")

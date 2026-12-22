@@ -1,0 +1,63 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 observer-step {"id":"c1_0","name":"nope","arguments":"{","outcome":"refused"}
+#8 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"nope","arguments":"{","repeatCount":1,"status":"error","error":"Tool 'nope' not available for delegate."}]
+#9 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+#10 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+#11 usage {"inputTokens":9,"outputTokens":1}
+#12 observer-step {"id":"c2_0","name":"nope","arguments":"{","outcome":"refused"}
+#13 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":1,"toolName":"nope","arguments":"{","repeatCount":2,"status":"error","error":"Tool 'nope' not available for delegate."}]
+#14 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'nope' not available for delegate."}
+#15 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'nope' not available for delegate."}
+#16 usage {"inputTokens":9,"outputTokens":1}
+#17 observer-step {"id":"c3_0","name":"nope","arguments":"{","outcome":"refused"}
+#18 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":2,"toolName":"nope","arguments":"{","repeatCount":3,"status":"error","error":"Tool 'nope' not available for delegate."}]
+#19 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c3_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c3_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"user","content":"STOP:repetition"}
+#20 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c2_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c2_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"assistant","tool_calls":[{"id":"c3_0","type":"function","function":{"name":"nope","arguments":"{}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c3_0","content":"Tool 'nope' not available for delegate."}
+  {"role":"user","content":"STOP:repetition"}
+#21 usage {"inputTokens":9,"outputTokens":1}
+#22 observer-activity "finished"
+#23 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":4,"total":6,"message":"finished"}
+#24 lease "own scope released"
+#25 result {"resultText":"the answer"}

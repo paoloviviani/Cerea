@@ -59,6 +59,7 @@
 				"git": true,
 				"fileUpload": true,
 				"fileDownload": true,
+				"fileTransfer": true,
 				"fileDelete": true,
 				"folderDownload": true,
 				"browserStage": true,
@@ -67,7 +68,8 @@
 				"mcp": true,
 				"relayedCoordination": true,
 				"sessionChanges": true,
-				"secretRules": true
+				"secretRules": true,
+				"runTools": true
 			},
 			"mode": "agent"
 		},

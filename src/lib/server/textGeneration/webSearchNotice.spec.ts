@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ObjectId } from "mongodb";
 
 const mocks = vi.hoisted(() => ({
 	granted: ["search-a"] as string[],
@@ -11,6 +12,7 @@ vi.mock("#lib/server/webSearch/config.ts", () => ({
 }));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: {
+		users: { findOne: async () => null },
 		settings: { findOne: async () => mocks.settings },
 		projects: { findOne: async () => mocks.project },
 	},
@@ -52,7 +54,7 @@ describe("webSearchNoticeLine", () => {
 });
 
 describe("webSearchNoticeFor", () => {
-	const locals = { user: { _id: "u" }, token: "t" } as never;
+	const locals = { user: { _id: new ObjectId() }, token: "t" } as never;
 	const noTools = { model: { supportsTools: false }, locals } as never;
 	const tools = { model: { supportsTools: true }, locals } as never;
 

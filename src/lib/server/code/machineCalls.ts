@@ -20,6 +20,7 @@
  * `schedule` permission key), made before the call is sent.
  */
 
+import { isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { collections } from "#lib/server/database.ts";
@@ -28,6 +29,7 @@ import { codeSchedulesEnabled } from "#lib/server/codeEnabled.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import { MachineLink } from "#lib/server/code/machines.ts";
 import { CONNECTOR_CALL_OPS, handleConnectorCall } from "#lib/server/code/machineConnectors.ts";
+import { handleToolsToken } from "#lib/server/code/agentRunTools.ts";
 import { COORD_CALL_OPS, handleCoordCall } from "#lib/server/code/machineCoord.ts";
 import "#lib/server/code/scheduleAgentExecutor.ts";
 import { parseTarget, type AgentTarget } from "#lib/server/code/scheduleAgentExecutor.ts";
@@ -55,6 +57,8 @@ import type { Schedule } from "#lib/types/Schedule.ts";
 
 /** The op families `welcome.features.machineCalls` advertises. */
 export const MACHINE_CALL_FEATURES = ["schedule", "connector", "coord"];
+/** The family offered besides, to a machine whose hello says `runTools` (ADR 0166 step 4). */
+export const RUN_TOOLS_CALL_FEATURE = "tools";
 
 export const MAX_ACTIVE_AGENT_SCHEDULES = 5;
 export const MAX_CALLS_PER_HOUR = 10;
@@ -63,6 +67,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const MUTATING_ACTIONS = ["schedule.create", "schedule.update", "schedule.delete"];
 
 import { CallError } from "#lib/server/code/machineCallError.ts";
+import { userIdOfOwner, ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** The opencode agent mode a run starts in: the executor's `modeId`. Not
  * bounded by the caller — the permission word bounds what a run may do. */
@@ -152,7 +157,7 @@ async function deviceSchedule(ctx: CallContext, id: string): Promise<Schedule> {
 	}
 	const schedule = await collections.schedules.findOne({
 		_id,
-		userId: ctx.userId,
+		userId: await ownerFilterValue(ctx.userId),
 		kind: "agent",
 		"target.deviceId": ctx.deviceId,
 	});
@@ -167,7 +172,7 @@ async function schedulesRunIn(ctx: CallContext): Promise<ObjectId[]> {
 	const sessions = [...new Set([ctx.frame.sessionId, ctx.frame.rootSessionId])];
 	const runs = await collections.scheduleRuns
 		.find({
-			userId: ctx.userId,
+			userId: await ownerFilterValue(ctx.userId),
 			kind: "agent",
 			"result.ids.deviceId": ctx.deviceId,
 			"result.ids.sessionId": { $in: sessions },
@@ -231,7 +236,7 @@ function fromScheduleError(err: ScheduleError): CallError {
 
 async function activeAgentSchedules(ctx: CallContext, except?: ObjectId): Promise<number> {
 	return collections.schedules.countDocuments({
-		userId: ctx.userId,
+		userId: await ownerFilterValue(ctx.userId),
 		enabled: true,
 		"createdBy.kind": "agent",
 		"createdBy.deviceId": ctx.deviceId,
@@ -267,7 +272,10 @@ async function checkRate(ctx: CallContext): Promise<void> {
  * person's own most recent schedule (picked from their browser), else UTC. */
 async function ownerTimezone(userId: ObjectId): Promise<string> {
 	const latest = await collections.schedules.findOne(
-		{ userId, $or: [{ createdBy: { $exists: false } }, { "createdBy.kind": "person" }] },
+		{
+			userId: await ownerFilterValue(userId),
+			$or: [{ createdBy: { $exists: false } }, { "createdBy.kind": "person" }],
+		},
 		{ sort: { createdAt: -1 }, projection: { timezone: 1 } }
 	);
 	return latest?.timezone ?? "UTC";
@@ -310,7 +318,11 @@ async function opContext(ctx: CallContext) {
 async function opList(ctx: CallContext) {
 	const [rows, own] = await Promise.all([
 		collections.schedules
-			.find({ userId: ctx.userId, kind: "agent", "target.deviceId": ctx.deviceId })
+			.find({
+				userId: await ownerFilterValue(ctx.userId),
+				kind: "agent",
+				"target.deviceId": ctx.deviceId,
+			})
 			.sort({ createdAt: 1 })
 			.toArray(),
 		schedulesRunIn(ctx),
@@ -372,7 +384,7 @@ async function opCreate(ctx: CallContext) {
 				...(args.maxOccurrences !== undefined ? { maxOccurrences: args.maxOccurrences } : {}),
 				target,
 			},
-			{ createdBy }
+			{ createdBy, promptWrittenBy: "agent" }
 		);
 	} finally {
 		await releaseDeviceScheduleClaim(deviceObjectId);
@@ -426,15 +438,20 @@ async function opUpdate(ctx: CallContext) {
 		}
 	}
 
-	const updated = await updateSchedule(ctx.userId, id, {
-		...(args.name !== undefined ? { name: args.name } : {}),
-		...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
-		...(args.recurrence !== undefined ? { recurrence: args.recurrence } : {}),
-		...(args.timezone !== undefined ? { timezone: args.timezone } : {}),
-		...(args.maxOccurrences !== undefined ? { maxOccurrences: args.maxOccurrences } : {}),
-		...(target ? { target } : {}),
-		...(paused !== undefined ? { enabled: !paused } : {}),
-	});
+	const updated = await updateSchedule(
+		ctx.userId,
+		id,
+		{
+			...(args.name !== undefined ? { name: args.name } : {}),
+			...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
+			...(args.recurrence !== undefined ? { recurrence: args.recurrence } : {}),
+			...(args.timezone !== undefined ? { timezone: args.timezone } : {}),
+			...(args.maxOccurrences !== undefined ? { maxOccurrences: args.maxOccurrences } : {}),
+			...(target ? { target } : {}),
+			...(paused !== undefined ? { enabled: !paused } : {}),
+		},
+		{ promptWrittenBy: "agent" }
+	);
 	await audit(ctx, "schedule.update", "ok", {
 		id,
 		name: updated.name,
@@ -460,6 +477,7 @@ const OPS: Record<
 		MachineCallOp,
 		| "connector.list"
 		| "connector.call"
+		| "tools.token"
 		| "coord.list"
 		| "coord.resolve"
 		| "coord.read"
@@ -501,6 +519,7 @@ export async function handleMachineCall(deviceId: string, frame: CallFrame): Pro
 	// The connector family (ADR 0108, item 3) is its own handler: it has no schedules kill switch
 	// and no serialising queue, and its rules are the connector resolver's.
 	if (CONNECTOR_CALL_OPS.includes(frame.op)) return handleConnectorCall(deviceId, frame);
+	if (frame.op === "tools.token") return handleToolsToken(deviceId, frame);
 	// Relayed coordination (ADR 0121): its own handler, its own switches and limits.
 	if (COORD_CALL_OPS.includes(frame.op)) return handleCoordCall(deviceId, frame);
 	const op = Object.hasOwn(OPS, frame.op) ? OPS[frame.op as keyof typeof OPS] : undefined;
@@ -513,7 +532,12 @@ export async function handleMachineCall(deviceId: string, frame: CallFrame): Pro
 		if (device.status !== "paired") {
 			return fail("forbidden", "This machine is not paired yet; its owner must confirm it.");
 		}
-		ctx = { frame, deviceId, userId: device.userId };
+		if (isConnectorsDevice(device)) {
+			return fail("forbidden", "A connectors-only machine cannot make this call.");
+		}
+		const userId = await userIdOfOwner(device.userId);
+		if (!userId) return fail("forbidden", "This machine is not known to Cerea.");
+		ctx = { frame, deviceId, userId };
 	} catch (err) {
 		logger.warn({ err: String(err), deviceId }, "machine call: device lookup failed");
 		return fail("unavailable", "Cerea could not look this machine up; try again.");

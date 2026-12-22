@@ -3,6 +3,7 @@ package opencode
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"galopin/internal/backend"
 )
@@ -183,6 +184,49 @@ func TestResolveClientMessageIDClaimsNextUserMessage(t *testing.T) {
 	b2.resolveClientMessageID("ses_1", &reseeded)
 	if reseeded.ClientMessageID != "client-msg-abc" {
 		t.Fatalf("mapping did not survive reload: %+v", reseeded)
+	}
+}
+
+// The fallback claim takes the next user message created after the prompt, as
+// claimCommandMarker does: an older message re-listed by a transcript read is
+// not the prompt's, and the claim stays for the real one.
+func TestResolveClientMessageIDClaimHasACreationTimeGuard(t *testing.T) {
+	b := New(Config{})
+	b.claimPendingClientMessageID("ses_1", "", "client-msg-abc")
+
+	old := backend.Message{ID: "msg_old", Role: "user", CreatedAt: time.Now().Add(-10 * time.Minute)}
+	b.resolveClientMessageID("ses_1", &old)
+	if old.ClientMessageID != "" {
+		t.Fatalf("a message created before the prompt must not claim its id: %+v", old)
+	}
+
+	fresh := backend.Message{ID: "msg_fresh", Role: "user", CreatedAt: time.Now()}
+	b.resolveClientMessageID("ses_1", &fresh)
+	if fresh.ClientMessageID != "client-msg-abc" {
+		t.Fatalf("the claim must survive the older message and land on the new one: %+v", fresh)
+	}
+}
+
+// A message another session sent (session_send) is never the prompt Cerea
+// sent, so it must not take the claim, and the claim stays for the real one.
+func TestResolveClientMessageIDClaimNeverLandsOnASentByMessage(t *testing.T) {
+	b := New(Config{})
+	b.claimPendingClientMessageID("ses_1", "", "client-msg-abc")
+	b.recordSentMarker("msg_sent", backend.MessageSender{SessionID: "other", Title: "t", Hop: 1})
+
+	sent := backend.Message{ID: "msg_sent", Role: "user", CreatedAt: time.Now()}
+	b.resolveClientMessageID("ses_1", &sent)
+	if sent.SentBy == nil {
+		t.Fatalf("test setup: the sent marker was not attached: %+v", sent)
+	}
+	if sent.ClientMessageID != "" {
+		t.Fatalf("a sentBy message must not claim a pending clientMessageId: %+v", sent)
+	}
+
+	real := backend.Message{ID: "msg_real", Role: "user", CreatedAt: time.Now()}
+	b.resolveClientMessageID("ses_1", &real)
+	if real.ClientMessageID != "client-msg-abc" {
+		t.Fatalf("the claim must stay for the user's own message: %+v", real)
 	}
 }
 

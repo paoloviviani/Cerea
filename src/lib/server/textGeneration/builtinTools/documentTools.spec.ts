@@ -8,7 +8,7 @@ vi.mock("#lib/server/logger.ts", () => ({
 }));
 const config: Record<string, string> = {};
 vi.mock("#lib/server/config.ts", () => ({ config }));
-vi.mock("#lib/server/fetching/index.ts", () => ({ configuredBackend: () => "direct" }));
+vi.mock("#lib/server/fetching/index.ts", () => ({ rendererConfigured: () => false }));
 
 const db = vi.hoisted(() => ({
 	conversation: undefined as { messages: unknown[] } | undefined,

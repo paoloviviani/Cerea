@@ -1,0 +1,1766 @@
+{
+	"ADMIN_API_SECRET": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/hooks/handle.ts"]
+	},
+	"ADMIN_CLI_LOGIN": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "false"
+		},
+		"files": ["lib/server/adminToken.ts"]
+	},
+	"ADMIN_INSTRUCTIONS": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/adminInstructions.ts"]
+	},
+	"ADMIN_INSTRUCTIONS_VISIBLE": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/adminInstructions.ts"]
+	},
+	"ADMIN_TOKEN": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/adminToken.ts"]
+	},
+	"ALLOWED_USER_DOMAINS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "[]"
+		},
+		"files": ["routes/login/callback/+server.ts"]
+	},
+	"ALLOWED_USER_EMAILS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "[]"
+		},
+		"files": ["routes/login/callback/+server.ts"]
+	},
+	"ALLOW_IFRAME": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "false"
+		},
+		"files": ["lib/server/auth.ts", "lib/server/hooks/handle.ts"]
+	},
+	"ALLOW_INSECURE_COOKIES": {
+		"accessors": ["config"],
+		"compares": ["!==true", "===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "false"
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"ALTERNATIVE_REDIRECT_URLS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "[]"
+		},
+		"files": ["lib/server/auth.ts", "routes/login/callback/+server.ts"]
+	},
+	"ARTIFACT_MAX_VERSIONS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/artifactVersions/settings.ts"]
+	},
+	"ARTIFACT_SHARE_ORIGIN": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/sharing/urls.ts"]
+	},
+	"ARTIFACT_SHARE_PATH": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/sharing/urls.ts"]
+	},
+	"ARTIFACT_SHARING_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/sharing/settings.ts"]
+	},
+	"AUTOMATIC_LOGIN": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/hooks/handle.ts"]
+	},
+	"AUTO_REVIEW_TIMEOUT_SECONDS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/review/call.ts"]
+	},
+	"AUTO_REVIEW_WATCHDOG_SECONDS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/review/service.ts"]
+	},
+	"BACKGROUND_TASKS_MAX_PER_USER": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/backgroundTasks/limits.ts"]
+	},
+	"BACKGROUND_TASKS_STALE_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/backgroundTasks/runner.ts"]
+	},
+	"BACKGROUND_TASKS_SWEEP_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/backgroundTasks/runner.ts"]
+	},
+	"CHAT_ASK_USER_QUESTION_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/askUserQuestionEnabled.ts"]
+	},
+	"CHAT_AUTO_PERMISSIONS": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/agentReview.ts"]
+	},
+	"CHAT_BLOB_STORE": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_BROWSER_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/browser/settings.ts"]
+	},
+	"CHAT_BROWSER_MAX_FILE_MB": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/browser/settings.ts"]
+	},
+	"CHAT_BROWSER_SITES_ALLOW": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/browser/settings.ts"]
+	},
+	"CHAT_BROWSER_SITES_DENY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/browser/settings.ts"]
+	},
+	"CHAT_CODE_EXECUTION": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeExecution/backend.ts"]
+	},
+	"CHAT_CODE_EXECUTION_DEADLINE_SECONDS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeExecution/deadlines.ts"]
+	},
+	"CHAT_CODE_MODE": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeMode.ts"]
+	},
+	"CHAT_CODE_RUN_TIMEOUT_SECONDS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeRunLimit.ts"]
+	},
+	"CHAT_CODE_TOOL_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/codeExecution/browserBackend.ts",
+			"lib/server/codeExecution/serverBackend.ts"
+		]
+	},
+	"CHAT_CONSOLE_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/api/v2/feature-flags/+server.ts"]
+	},
+	"CHAT_DELEGATION": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/delegation.ts"]
+	},
+	"CHAT_DICTATION": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/dictation.ts"]
+	},
+	"CHAT_DOCUMENTS_SECRET": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/documents/client.ts"]
+	},
+	"CHAT_DOCUMENTS_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/documents/client.ts"]
+	},
+	"CHAT_ERASURE_TOKEN": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/internalAuth.ts"]
+	},
+	"CHAT_EURO_OFFICE_CALLBACK_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/euroOffice/config.ts"]
+	},
+	"CHAT_EURO_OFFICE_INTERNAL_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/euroOffice/config.ts"]
+	},
+	"CHAT_EURO_OFFICE_JWT_SECRET": {
+		"accessors": ["env", "process.env"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/euroOffice/config.ts"]
+	},
+	"CHAT_EURO_OFFICE_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/euroOffice/config.ts"]
+	},
+	"CHAT_FETCH_ALLOW_INTERNAL_NETWORKS": {
+		"accessors": ["env"],
+		"compares": ["!==true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/urlSafety.ts"]
+	},
+	"CHAT_FILE_RETENTION_DAYS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/execution/deliverables.ts"]
+	},
+	"CHAT_GOTENBERG_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/office/gotenberg.ts"]
+	},
+	"CHAT_IMAGE_MODEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/imageGeneration.ts"]
+	},
+	"CHAT_KNOWLEDGE_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/knowledgeEnabled.ts"]
+	},
+	"CHAT_KNOWLEDGE_HYBRID": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/knowledge/hybrid.ts"]
+	},
+	"CHAT_MEMORY_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/memoryEnabled.ts"]
+	},
+	"CHAT_MIGRATE_ISSUER_FROM": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/login/callback/updateUser.ts"]
+	},
+	"CHAT_OCR_API_KEY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/files/extractDocument.ts"]
+	},
+	"CHAT_OCR_BASE_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/files/extractDocument.ts", "lib/server/services/probes.ts"]
+	},
+	"CHAT_OCR_MODEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/files/extractDocument.ts",
+			"lib/server/knowledge/service.ts",
+			"lib/server/services/probes.ts"
+		]
+	},
+	"CHAT_OCR_TIMEOUT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/files/extractDocument.ts"]
+	},
+	"CHAT_PDF_IMAGE_PAGES": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "20"
+		},
+		"files": ["lib/server/files/extractDocument.ts"]
+	},
+	"CHAT_PG_URL": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/knowledge/db.ts"]
+	},
+	"CHAT_PSEUDO_LOCALE": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/localeSettings.ts"]
+	},
+	"CHAT_PYODIDE_PYPI_DISABLED": {
+		"accessors": ["config"],
+		"compares": ["!==true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/api/v2/feature-flags/+server.ts"]
+	},
+	"CHAT_REDACTION_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/services/probes.ts"]
+	},
+	"CHAT_REPLICAS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/relay/facts.ts"]
+	},
+	"CHAT_S3_ACCESS_KEY_ID": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_BUCKET": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_CREATE_BUCKET": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_ENDPOINT": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_FORCE_PATH_STYLE": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_PREFIX": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_REGION": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_SECRET_ACCESS_KEY": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_SSE": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_S3_SSE_KMS_KEY_ID": {
+		"accessors": [],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/blobs/config.ts"]
+	},
+	"CHAT_SCHEDULES_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/schedules/limits.ts"]
+	},
+	"CHAT_SCHEDULES_MAX_PER_USER": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/schedules/limits.ts"]
+	},
+	"CHAT_SECRET_KEY": {
+		"accessors": ["env", "process.env"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/euroOffice/tokens.ts", "lib/server/mcp/secretBox.ts"]
+	},
+	"CHAT_SKILLS_DISABLED": {
+		"accessors": ["env", "process.env"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/skills/adminSkills.ts"]
+	},
+	"CHAT_SLIDES_DEFAULTS": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/slideDefaults.ts"]
+	},
+	"CHAT_STREAM_IDLE_TIMEOUT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/textGeneration/utils/idleTimeout.ts"]
+	},
+	"CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/textGeneration/utils/idleTimeout.ts"]
+	},
+	"CHAT_TRANSCRIPTION_MODEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/transcription.ts"]
+	},
+	"CHAT_TURN_MAX_MINUTES": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/generation/turnCap.ts"]
+	},
+	"CHAT_USAGE_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/usage/enabled.ts"]
+	},
+	"CHAT_VAPID_PRIVATE_KEY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/push/vapid.ts"]
+	},
+	"CHAT_VAPID_PUBLIC_KEY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/push/vapid.ts"]
+	},
+	"CHAT_VAPID_SUBJECT": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/push/vapid.ts"]
+	},
+	"CHAT_WAKE_DEBOUNCE_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/chatWake.ts"]
+	},
+	"CHAT_WAKE_TEST_SKIP_SUB_PREFIX": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/chatWake.ts"]
+	},
+	"CHAT_WAKE_TICK_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/chatWake.ts"]
+	},
+	"CHAT_WEBFETCH_CACHE_DAYS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/webFetchCache.ts"]
+	},
+	"CHAT_WEBFETCH_FRESH_MINUTES": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/webFetchCache.ts"]
+	},
+	"CLOUD_ENVIRONMENTS": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/cloudBoot.ts", "lib/server/sandbox/cloudConfig.ts"]
+	},
+	"CLOUD_ENVIRONMENTS_ENABLED": {
+		"accessors": ["getSaved"],
+		"compares": [],
+		"dotenv": null,
+		"files": ["lib/server/code/cloud/settings.ts"]
+	},
+	"CLOUD_ENV_CEREA_URL": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/cloud/settings.ts"]
+	},
+	"CLOUD_ENV_GATEWAY_URL": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/cloud/settings.ts"]
+	},
+	"CLOUD_MANAGER_TLS_INSECURE": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/cloudBoot.ts", "lib/server/sandbox/cloudConfig.ts"]
+	},
+	"CLOUD_MANAGER_TOKEN": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/cloudBoot.ts", "lib/server/sandbox/cloudConfig.ts"]
+	},
+	"CLOUD_MANAGER_URL": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/cloudBoot.ts", "lib/server/sandbox/cloudConfig.ts"]
+	},
+	"CODE_AGENTS_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"CODE_FILES_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"CODE_FILE_WRITE_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"CODE_GATEWAY_ORIGIN": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/code/cloud/settings.ts",
+			"routes/api/v2/feature-flags/+server.ts",
+			"routes/galopin/[file]/+server.ts"
+		]
+	},
+	"CODE_MACHINE_AUDIENCE": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "pystino-api"
+		},
+		"files": ["lib/server/code/machineAuth.ts"]
+	},
+	"CODE_MACHINE_CLIENT_ID": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "opencode-enrollment"
+		},
+		"files": ["lib/server/code/machineAuth.ts"]
+	},
+	"CODE_MACHINE_FLOW": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "auto"
+		},
+		"files": ["lib/server/code/machineAuth.ts"]
+	},
+	"CODE_MACHINE_ISSUER": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/code/machineAuth.ts"]
+	},
+	"CODE_PAUSED_WAIT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeExecution/deadlines.ts"]
+	},
+	"CODE_RELAYED_COORDINATION_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==false"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"CODE_TERMINAL_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"COOKIE_NAME": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "hf-chat"
+		},
+		"files": [
+			"lib/server/auth.ts",
+			"lib/server/hooks/handle.ts",
+			"lib/server/sharing/publicHook.ts",
+			"routes/galopin/[file]/+server.ts",
+			"routes/logout/+server.ts"
+		]
+	},
+	"COOKIE_SAMESITE": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"COOKIE_SECURE": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"COUPLE_SESSION_WITH_COOKIE_NAME": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"DELIVERABLE_SWEEP_INTERVAL_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/execution/deliverables.ts"]
+	},
+	"ENABLE_CONFIG_MANAGER": {
+		"accessors": ["config", "env"],
+		"compares": ["!==true", "===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "true"
+		},
+		"files": [
+			"lib/server/config.ts",
+			"routes/api/v2/admin/browser/+server.ts",
+			"routes/api/v2/admin/cloud-environments/+server.ts",
+			"routes/api/v2/admin/code-mode/+server.ts",
+			"routes/api/v2/admin/delegation/+server.ts",
+			"routes/api/v2/admin/dictation/+server.ts",
+			"routes/api/v2/admin/fetching/+server.ts",
+			"routes/api/v2/admin/hidden-models/+server.ts",
+			"routes/api/v2/admin/instructions/+server.ts",
+			"routes/api/v2/admin/mcp-apps/+server.ts",
+			"routes/api/v2/admin/slides/+server.ts",
+			"routes/api/v2/admin/starters/+server.ts",
+			"routes/api/v2/admin/storage/+server.ts",
+			"routes/api/v2/admin/title-model/+server.ts"
+		]
+	},
+	"ENABLE_DATA_EXPORT": {
+		"accessors": ["config"],
+		"compares": ["!==true"],
+		"dotenv": {
+			"state": "set",
+			"value": "true"
+		},
+		"files": ["routes/api/v2/export/+server.ts"]
+	},
+	"EXA_API_KEY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/serverOverlays.ts", "routes/api/mcp/health/+server.ts"]
+	},
+	"FETCH_BACKEND": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/fetching/index.ts"]
+	},
+	"GALOPIN_DIST_DIR": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/galopinDist.ts"]
+	},
+	"GENERATION_HEARTBEAT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/generation/writer.ts"]
+	},
+	"GENERATION_REAP_AFTER_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/generation/reaper.ts"]
+	},
+	"GENERATION_REAP_INTERVAL_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/generation/reaper.ts"]
+	},
+	"HIDDEN_MODELS": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/hiddenModels.ts"]
+	},
+	"LLM_SUMMARIZATION": {
+		"accessors": ["config"],
+		"compares": ["!==true", "===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "true"
+		},
+		"files": ["lib/server/textGeneration/title.ts", "routes/api/v2/feature-flags/+server.ts"]
+	},
+	"LOCAL_CONNECTORS_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/codeEnabled.ts"]
+	},
+	"LOGOUT_ALSO_CLEAR_COOKIES": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/logout/+server.ts"]
+	},
+	"LOG_LEVEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "info"
+		},
+		"files": ["lib/server/logger.ts"]
+	},
+	"MCP_ALLOW_INSECURE_URLS": {
+		"accessors": ["env"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/urlSafety.ts"]
+	},
+	"MCP_APPS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/appsMode.ts"]
+	},
+	"MCP_DISABLE_ELICITATION": {
+		"accessors": ["config"],
+		"compares": ["!==true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/elicitationConfig.ts"]
+	},
+	"MCP_ELICITATION_TIMEOUT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/elicitationConfig.ts"]
+	},
+	"MCP_FORWARD_HF_USER_TOKEN": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/serverOverlays.ts", "routes/api/mcp/health/+server.ts"]
+	},
+	"MCP_INTERNAL_HOSTS": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/urlSafety.ts"]
+	},
+	"MCP_SERVERS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/registry.ts"]
+	},
+	"MCP_TOOL_TIMEOUT_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/mcp/httpClient.ts"]
+	},
+	"METRICS_ENABLED": {
+		"accessors": ["config"],
+		"compares": ["!==true", "===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "false"
+		},
+		"files": ["lib/server/hooks/init.ts", "lib/server/metrics.ts", "routes/metrics/+server.ts"]
+	},
+	"METRICS_PORT": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "5565"
+		},
+		"files": ["lib/server/metrics.ts"]
+	},
+	"MODELS": {
+		"accessors": ["Reflect.get(config)"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/models.ts"]
+	},
+	"MONGODB_DB_NAME": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "chat-ui"
+		},
+		"files": ["lib/server/database.ts"]
+	},
+	"MONGODB_DIRECT_CONNECTION": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": "false"
+		},
+		"files": ["lib/server/database.ts"]
+	},
+	"MONGODB_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/database.ts"]
+	},
+	"MONGO_STORAGE_PATH": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/database.ts"]
+	},
+	"OPENAI_API_KEY": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/apiToken.ts",
+			"lib/server/endpoints/openai/endpointOai.ts",
+			"lib/server/models.ts",
+			"lib/server/textGeneration/mcp/runMcpFlow.ts",
+			"lib/server/turnCostSettle.ts",
+			"routes/api/v2/debug/config/+server.ts"
+		]
+	},
+	"OPENAI_BASE_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/admin.ts",
+			"lib/server/agentReviewModels.ts",
+			"lib/server/code/cloud/settings.ts",
+			"lib/server/code/machineAuth.ts",
+			"lib/server/gatewayServer.ts",
+			"lib/server/gatewaySession.ts",
+			"lib/server/identity/gatewayLogin.ts",
+			"lib/server/imageGeneration.ts",
+			"lib/server/liveTranscriptionProxy.ts",
+			"lib/server/models.ts",
+			"lib/server/services/probes.ts",
+			"lib/server/textGeneration/builtinTools/gatewaySearchTool.ts",
+			"lib/server/textGeneration/mcp/runMcpFlow.ts",
+			"lib/server/transcription.ts",
+			"lib/server/usage/enabled.ts",
+			"lib/server/visibleModels.ts",
+			"routes/api/v2/debug/config/+server.ts",
+			"routes/api/v2/gateway/[...path]/+server.ts",
+			"routes/api/v2/user/billing-orgs/+server.ts"
+		]
+	},
+	"OPENID_CLIENT_ID": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/adminToken.ts", "lib/server/auth.ts"]
+	},
+	"OPENID_CLIENT_SECRET": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_CONFIG": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/adminToken.ts", "lib/server/auth.ts"]
+	},
+	"OPENID_INTERNAL_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts", "lib/server/code/machineAuth.ts"]
+	},
+	"OPENID_LOGOUT_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_NAME_CLAIM": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "name"
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_OFFLINE_ACCESS": {
+		"accessors": ["config"],
+		"compares": ["!==off"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_PROVIDER_URL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts", "lib/server/code/machineAuth.ts"]
+	},
+	"OPENID_RESOURCE": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_SCOPES": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "openid profile inference-api read-mcp read-billing"
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"OPENID_TOLERANCE": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/auth.ts"]
+	},
+	"PARKED_SWEEP_INTERVAL_MS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/generation/parkedSweeper.ts"]
+	},
+	"PLAYWRIGHT_WS_ENDPOINT": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/documents/mermaidRender.ts",
+			"lib/server/fetching/playwright.ts",
+			"lib/server/services/probes.ts",
+			"lib/server/slides/renderPdf.ts"
+		]
+	},
+	"PUBLIC_ANNOUNCEMENT_BANNERS": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/components/chat/ChatIntroduction.svelte"]
+	},
+	"PUBLIC_APPLE_APP_ID": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/+layout.svelte"]
+	},
+	"PUBLIC_APP_ASSETS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "chatui"
+		},
+		"files": [
+			"lib/server/push/notify.ts",
+			"lib/utils/PublicConfig.svelte.ts",
+			"routes/manifest.webmanifest/+server.ts"
+		]
+	},
+	"PUBLIC_APP_DESCRIPTION": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "Making the community's best AI chat models available to everyone."
+		},
+		"files": ["lib/components/chat/ChatIntroduction.svelte", "routes/+layout.svelte"]
+	},
+	"PUBLIC_APP_NAME": {
+		"accessors": ["config", "publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "Cerea"
+		},
+		"files": [
+			"lib/components/NavMenu.svelte",
+			"lib/components/chat/ChatIntroduction.svelte",
+			"lib/components/icons/Logo.svelte",
+			"lib/components/mcp/MCPServerManager.svelte",
+			"lib/components/workspace/LocalConnectors.svelte",
+			"lib/server/mcp/oauth.ts",
+			"routes/+layout.svelte",
+			"routes/+page.svelte",
+			"routes/.well-known/oauth-cimd/+server.ts",
+			"routes/manifest.webmanifest/+server.ts",
+			"routes/models/[...model]/+page.svelte",
+			"routes/resources/+page.svelte",
+			"routes/tools/extraction/+page.svelte",
+			"routes/tools/transcription/+page.svelte"
+		]
+	},
+	"PUBLIC_CAVEAT": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/components/chat/ChatWindow.svelte"]
+	},
+	"PUBLIC_COMMIT_SHA": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/settings/(nav)/application/+page.svelte"]
+	},
+	"PUBLIC_FEATURE_ANNOUNCEMENTS": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/components/chat/ChatWindow.svelte"]
+	},
+	"PUBLIC_GOOGLE_ANALYTICS_ID": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/hooks/handle.ts"]
+	},
+	"PUBLIC_ORIGIN": {
+		"accessors": ["config", "publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/components/NavMenu.svelte",
+			"lib/server/adminToken.ts",
+			"lib/server/auth.ts",
+			"lib/server/code/cloud/settings.ts",
+			"lib/server/code/terminalServer.ts",
+			"lib/server/euroOffice/config.ts",
+			"lib/server/files/withheldDownloadToken.ts",
+			"lib/server/galopinDist.ts",
+			"lib/server/hooks/handle.ts",
+			"lib/server/liveTranscriptionProxy.ts",
+			"lib/server/mcp/apps/resource.ts",
+			"lib/server/mcp/apps/sameOrigin.ts",
+			"lib/server/mcp/localOauth.ts",
+			"lib/server/mcp/oauth.ts",
+			"lib/server/schedules/grants.ts",
+			"lib/server/sharing/pages.ts",
+			"lib/server/sharing/urls.ts",
+			"lib/utils/PublicConfig.svelte.ts",
+			"routes/+layout.svelte",
+			"routes/.well-known/oauth-cimd/+server.ts",
+			"routes/logout/+server.ts",
+			"routes/models/[...model]/+page.svelte"
+		]
+	},
+	"PUBLIC_PLAUSIBLE_SCRIPT_URL": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["routes/+layout.svelte"]
+	},
+	"PUBLIC_TURIN_PHRASES": {
+		"accessors": ["publicConfig"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "Com'\u00e8?,Va bin,Facciamo che iniziare?,Fuma c'anduma"
+		},
+		"files": ["lib/components/chat/ChatIntroduction.svelte"]
+	},
+	"PYSTINO_VERSION": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/services/probes.ts"]
+	},
+	"RATE_LIMIT": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/usageLimits.ts"]
+	},
+	"REASONING_SUMMARY": {
+		"accessors": ["Reflect.get(config)"],
+		"compares": [],
+		"dotenv": {
+			"state": "commented",
+			"value": ""
+		},
+		"files": ["lib/server/textGeneration/generate.ts"]
+	},
+	"SANDBOX": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/boot.ts", "lib/server/sandbox/config.ts"]
+	},
+	"SANDBOX_MACHINES_ENABLED": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/cloudBoot.ts", "lib/server/sandbox/cloudConfig.ts"]
+	},
+	"SANDBOX_MACHINES_PER_USER": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "3"
+		},
+		"files": ["lib/server/code/cloud/settings.ts"]
+	},
+	"SANDBOX_MANAGER_TLS_INSECURE": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/boot.ts", "lib/server/sandbox/config.ts"]
+	},
+	"SANDBOX_MANAGER_TOKEN": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/boot.ts", "lib/server/sandbox/config.ts"]
+	},
+	"SANDBOX_MANAGER_URL": {
+		"accessors": ["env"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/sandbox/boot.ts", "lib/server/sandbox/config.ts"]
+	},
+	"STARTER_SUGGESTIONS": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/starterSuggestions.ts"]
+	},
+	"TASK_MODEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/models.ts",
+			"lib/server/textGeneration/title.ts",
+			"routes/api/v2/admin/title-model/+server.ts",
+			"routes/api/v2/feature-flags/+server.ts"
+		]
+	},
+	"TITLE_MODEL": {
+		"accessors": ["config", "getSaved"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/titleModel.ts"]
+	},
+	"TRANSCRIPTION_BASE_URL": {
+		"accessors": ["config.get"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/transcription.ts"]
+	},
+	"TRANSCRIPTION_MODEL": {
+		"accessors": ["config.get"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/transcription.ts", "routes/api/transcribe/+server.ts"]
+	},
+	"USAGE_LIMITS": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": "{}"
+		},
+		"files": ["lib/server/usageLimits.ts"]
+	},
+	"USE_USER_TOKEN": {
+		"accessors": ["config"],
+		"compares": ["===true"],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": [
+			"lib/server/apiToken.ts",
+			"lib/server/backgroundTasks/runner.ts",
+			"lib/server/endpoints/openai/endpointOai.ts",
+			"lib/server/gatewaySession.ts",
+			"lib/server/identity/gatewayLogin.ts",
+			"lib/server/textGeneration/mcp/runMcpFlow.ts",
+			"lib/server/turnCostSettle.ts",
+			"routes/api/v2/trackio/status/+server.ts"
+		]
+	},
+	"WEB_SEARCH_MODEL": {
+		"accessors": ["config"],
+		"compares": [],
+		"dotenv": {
+			"state": "set",
+			"value": ""
+		},
+		"files": ["lib/server/webSearch/config.ts"]
+	}
+}

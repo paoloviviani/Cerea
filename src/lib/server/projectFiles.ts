@@ -30,6 +30,14 @@
  * upload never fails the owner's index.
  */
 
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
+import {
+	hasOwnerKey,
+	ownerIdentity,
+	ownerKeysFor,
+	usersByOwnerKey,
+	writeOwnerKey,
+} from "#lib/server/identity/personKey.ts";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -87,13 +95,13 @@ export async function listProjectFileRows(
 		.toArray();
 }
 
-/** Whether `userId` may remove or pin this file: its uploader, or the project's owner. */
+/** Whether the user with these owner keys (`ownerKeysFor`) may remove or pin this file: its uploader, or the project's owner. */
 export function mayManageFile(
 	row: Pick<KnowledgeDocument, "projectFile">,
-	userId: User["_id"],
+	userKeys: readonly OwnerKey[],
 	owned: boolean
 ): boolean {
-	return owned || row.projectFile?.addedByUserId.equals(userId) === true;
+	return owned || hasOwnerKey(userKeys, row.projectFile?.addedByUserId);
 }
 
 /** Characters the pinned files put in every prompt. */
@@ -118,27 +126,15 @@ export async function projectFileViews(
 	viewerId: User["_id"],
 	owned: boolean
 ): Promise<ProjectFileView[]> {
-	const ids = [
-		...new Map(
-			rows.flatMap((row) =>
-				row.projectFile
-					? [[row.projectFile.addedByUserId.toString(), row.projectFile.addedByUserId] as const]
-					: []
-			)
-		).values(),
-	];
-	const users =
-		ids.length > 0
-			? await collections.users
-					.find({ _id: { $in: ids } })
-					.project<{ _id: ObjectId; name?: string; username?: string }>({ name: 1, username: 1 })
-					.toArray()
-			: [];
-	const names = new Map(users.map((user) => [user._id.toString(), user.name || user.username]));
+	const users = await usersByOwnerKey(
+		rows.flatMap((row) => (row.projectFile ? [row.projectFile.addedByUserId] : []))
+	);
+	const viewerKeys = await ownerKeysFor(viewerId);
 	return rows.flatMap((row): ProjectFileView[] => {
 		const info = row.projectFile;
 		if (!info) return [];
-		const key = info.addedByUserId.toString();
+		const uploader = users.get(ownerIdentity(info.addedByUserId));
+		const mine = hasOwnerKey(viewerKeys, info.addedByUserId);
 		return [
 			{
 				id: row._id.toString(),
@@ -152,14 +148,12 @@ export async function projectFileViews(
 				pinned: info.pinned,
 				origin: info.origin,
 				// The chat an assistant-written file came from, for the member whose chat it was.
-				...(info.origin === "assistant" &&
-				info.conversationId &&
-				info.addedByUserId.equals(viewerId)
+				...(info.origin === "assistant" && info.conversationId && mine
 					? { chatId: info.conversationId.toString() }
 					: {}),
-				addedBy: names.has(key) ? (names.get(key) ?? "a member") : DELETED_UPLOADER,
-				mine: info.addedByUserId.equals(viewerId),
-				canManage: mayManageFile(row, viewerId, owned),
+				addedBy: uploader ? uploader.name || uploader.username || "a member" : DELETED_UPLOADER,
+				mine,
+				canManage: mayManageFile(row, viewerKeys, owned),
 				createdAt: row.createdAt.toISOString(),
 			},
 		];
@@ -289,7 +283,7 @@ export async function addProjectFile(options: {
 		embeddingModel: null,
 		indexedAt: null,
 		projectFile: {
-			addedByUserId: userId,
+			addedByUserId: await writeOwnerKey(userId),
 			origin: options.conversationId ? "assistant" : "upload",
 			...(options.conversationId ? { conversationId: options.conversationId } : {}),
 			pinned: false,
@@ -329,7 +323,8 @@ export async function setFilePinned(options: {
 }): Promise<KnowledgeDocument> {
 	const { project, pinned, userId, owned } = options;
 	const row = await fileRow(project, options.id);
-	if (!mayManageFile(row, userId, owned)) throw new ProjectFileError(NOT_YOURS, 403);
+	if (!mayManageFile(row, await ownerKeysFor(userId), owned))
+		throw new ProjectFileError(NOT_YOURS, 403);
 	if (row.projectFile?.pinned === pinned) return row;
 	if (pinned) {
 		if (!row.text) {
@@ -371,9 +366,10 @@ export async function removeProjectFile(options: {
 }): Promise<void> {
 	const { project, userId, owned } = options;
 	const row = await fileRow(project, options.id);
-	if (!mayManageFile(row, userId, owned)) throw new ProjectFileError(NOT_YOURS, 403);
+	if (!mayManageFile(row, await ownerKeysFor(userId), owned))
+		throw new ProjectFileError(NOT_YOURS, 403);
 	const { deleteDocument } = await import("#lib/server/knowledge/service.ts");
-	await deleteDocument(row.storeId.toString(), row._id.toString(), asOwner(project.userId));
+	await deleteDocument(row.storeId.toString(), row._id.toString(), await asOwner(project.userId));
 }
 
 /** Index a file that failed again (the same claim and queue as a base's Retry). */
@@ -386,12 +382,13 @@ export async function retryProjectFile(options: {
 }): Promise<KnowledgeDocument> {
 	const { project, userId, owned } = options;
 	const row = await fileRow(project, options.id);
-	if (!mayManageFile(row, userId, owned)) throw new ProjectFileError(NOT_YOURS, 403);
+	if (!mayManageFile(row, await ownerKeysFor(userId), owned))
+		throw new ProjectFileError(NOT_YOURS, 403);
 	const { retryDocument } = await import("#lib/server/knowledge/service.ts");
 	await retryDocument(
 		row.storeId.toString(),
 		row._id.toString(),
-		asOwner(project.userId),
+		await asOwner(project.userId),
 		options.token
 	);
 	return (await collections.knowledgeDocuments.findOne({ _id: row._id })) ?? row;

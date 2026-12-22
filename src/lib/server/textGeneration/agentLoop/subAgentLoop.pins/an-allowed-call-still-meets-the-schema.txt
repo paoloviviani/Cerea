@@ -1,0 +1,28 @@
+#1 lease "own scope created"
+#2 thread
+  {"role":"user","content":"the brief"}
+#3 observer-activity "started"
+#4 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":0,"total":6,"message":"started"}
+#5 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+#6 usage {"inputTokens":9,"outputTokens":1}
+#7 reviewer-ask {"ask":{"tool":"srv:strict","args":{"bad":1},"context":{"userWords":null,"targets":"Outbound targets of the action: none found.","agentDid":"No earlier calls in this run.","modelPrompts":"Prompt written by the assistant that started this helper (not the user): the brief"}},"signal":"user"}
+#8 observer-calling [{"id":"c1_0","name":"srv_strict","arguments":"{\"bad\":1}"}]
+#9 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":1,"total":6,"message":"▸ srv_strict {\"bad\":1}"}
+#10 observer-step {"id":"c1_0","name":"srv_strict","arguments":"{\"bad\":1}","outcome":"error","error":"strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+#11 log-rows [{"conversationId":"aaaaaaaaaaaaaaaaaaaaaaaa","messageId":"message-1","generationId":"generation-1","label":"delegate","iteration":0,"toolName":"srv_strict","arguments":"{\"bad\":1}","repeatCount":1,"status":"error","error":"strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}]
+#12 thread
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+#13 model-request {"at":0,"params":{"model":"test/model","stream":false,"temperature":0.2,"reasoning_effort":"low","tool_choice":"auto"},"tools":["web_search","srv_get","srv_write","srv_send","srv_strict"],"headers":{"Authorization":"Bearer person","ChatUI-Conversation-ID":"conv"},"timeout":120000,"signal":"user"}
+  {"role":"system","content":"system\n\n<UNTRUSTED_SYSTEM_LINE>"}
+  {"role":"user","content":"the brief"}
+  {"role":"assistant","tool_calls":[{"id":"c1_0","type":"function","function":{"name":"srv_strict","arguments":"{\"bad\":1}"}}],"content":null}
+  {"role":"tool","tool_call_id":"c1_0","content":"Error: strict was not called: these arguments do not match the schema it publishes — data must have required property 'q', data must NOT have additional properties. Nothing was sent to the server. Re-read this tool's parameters and call it again with arguments that fit them."}
+#14 usage {"inputTokens":9,"outputTokens":1}
+#15 observer-activity "finished"
+#16 progress {"type":"tool","subtype":"progress","uuid":"card-1","progress":2,"total":6,"message":"finished"}
+#17 lease "own scope released"
+#18 result {"resultText":"the answer"}

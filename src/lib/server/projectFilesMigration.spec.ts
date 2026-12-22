@@ -129,7 +129,7 @@ describe("migrating a project's context documents", () => {
 		const space = await spaceOf(p);
 		expect(space).toBeTruthy();
 		const owner = await collections.vectorStores.findOne({ _id: new ObjectId(space) });
-		expect(owner?.ownerId.equals(p.userId)).toBe(true);
+		expect(owner?.ownerId).toStrictEqual(p.userId);
 		const rows = await collections.knowledgeDocuments
 			.find({ storeId: new ObjectId(space) })
 			.sort({ createdAt: 1 })
@@ -144,7 +144,7 @@ describe("migrating a project's context documents", () => {
 			sourceRef: `legacy-document:${a}`,
 		});
 		expect(style?.projectFile).toMatchObject({ origin: "migrated", pinned: true });
-		expect(style?.projectFile?.addedByUserId.equals(member)).toBe(true);
+		expect(style?.projectFile?.addedByUserId.toString()).toBe(member.toString());
 		expect(style?.createdAt.toISOString()).toBe(when.toISOString());
 		// The original was copied into the space's own file store, owned by the project's owner.
 		const blob = await collections.blobStore.stat("files", style?.fileId as ObjectId);

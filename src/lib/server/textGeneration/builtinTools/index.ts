@@ -31,7 +31,7 @@ import type { KnowledgeScope } from "#lib/server/projects.ts";
 import type { Caller } from "#lib/server/knowledge/service.ts";
 import type { WriteTargets } from "#lib/server/knowledge/assistantFiles.ts";
 import { WEB_FETCH_TOOL_NAME } from "./fetchUrlUtils";
-import { configuredBackend } from "#lib/server/fetching/index.ts";
+import { rendererConfigured } from "#lib/server/fetching/index.ts";
 import type { BuiltinTool } from "./types";
 import { EXTERNAL_BUILTIN_TOOLS, withUntrustedSuffix } from "../untrusted";
 
@@ -398,8 +398,7 @@ export function getEnabledBuiltinTools(params: {
 				toolApprovalPolicy: params.toolApprovalPolicy,
 				approvedTools: params.approvedTools,
 				token: params.token,
-				renderAvailable:
-					configuredBackend() === "playwright" && params.playwrightReachable === true,
+				renderAvailable: rendererConfigured() && params.playwrightReachable === true,
 				persist: params.webFetchCache
 					? { conversationId: params.conv._id, userId: params.webFetchCache.userId }
 					: undefined,
@@ -444,28 +443,22 @@ export function getEnabledBuiltinTools(params: {
 	// `page.ariaSnapshot()`, which only exists because a page was actually
 	// rendered) — two separate conditions, both required:
 	//
-	// 1. The configured fetch backend is specifically `playwright`. `direct`
-	//    has no browser at all, and `pystino` is a deliberate stub that
-	//    refuses with a message rather than working. `web_fetch` itself needs
-	//    no such check: `direct` is a perfectly good way to read a static
-	//    page, so it stays offered on every backend (the condition just above
-	//    this one). Read fresh on every call rather than cached: `FETCH_BACKEND`
-	//    is the one config key the admin panel writes at runtime
-	//    (Administration → Fetching), and the tool list is rebuilt once per
-	//    turn, so a live switch to `direct` must stop advertising a tool that
-	//    would immediately fail — not leave it offered until a restart.
-	// 2. `playwrightReachable`, the caller's recent liveness probe. Selecting
-	//    `playwright` is a configuration a deployment can hold before the
-	//    overlay is even deployed — a legitimate order of operations, and one
-	//    the admin panel deliberately still allows (see its own route) — so
-	//    the backend being *configured* is not evidence it currently *works*.
-	//    Advertising the tool anyway costs the model a wasted round on a call
-	//    that cannot succeed; `renderWithPlaywright`'s own "may not be
-	//    deployed" error is the backstop for a renderer that dies between
-	//    this check and the call, not a substitute for making the check.
+	// 1. A renderer is configured (`PLAYWRIGHT_WS_ENDPOINT` is set, ADR 0167).
+	//    Without one there is no browser at all. `web_fetch` itself needs no
+	//    such check: a direct read is a perfectly good way to read a static
+	//    page, so it stays offered either way (the condition just above this
+	//    one). Read fresh on every call rather than cached: the stored
+	//    configuration can change at runtime, and the tool list is rebuilt once
+	//    per turn.
+	// 2. `playwrightReachable`, the caller's recent liveness probe. A renderer
+	//    being *configured* is not evidence it currently *works*, and
+	//    advertising the tool anyway costs the model a wasted round on a call
+	//    that cannot succeed; `renderWithPlaywright`'s own error is the
+	//    backstop for a renderer that dies between this check and the call, not
+	//    a substitute for making the check.
 	if (
 		webAccessEnabled &&
-		configuredBackend() === "playwright" &&
+		rendererConfigured() &&
 		params.playwrightReachable &&
 		params.allowedFetchUrls &&
 		(params.allowedFetchUrls.size > 0 || (params.searchModelIds?.length ?? 0) > 0)

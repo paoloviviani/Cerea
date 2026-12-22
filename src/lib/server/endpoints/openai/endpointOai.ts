@@ -1,4 +1,5 @@
 import { endOnUserTurn } from "#lib/server/textGeneration/utils/endOnUserTurn.ts";
+import { gatewayFetch } from "#lib/server/gatewayFetch.ts";
 import { z } from "zod";
 import { openAICompletionToTextGenerationStream } from "./openAICompletionToTextGenerationStream";
 import {
@@ -11,7 +12,6 @@ import type {
 	ChatCompletionCreateParamsStreaming,
 } from "openai/resources/chat/completions";
 import { buildPrompt } from "#lib/buildPrompt.ts";
-import { config } from "#lib/server/config.ts";
 import { billToHeader } from "#lib/server/billTo.ts";
 import { redactionRequestHeaders } from "#lib/server/turnStats.ts";
 import { turnTagHeader } from "#lib/server/turnCost.ts";
@@ -32,6 +32,7 @@ import {
 	streamIdleTimeoutMs,
 	withIdleTimeout,
 } from "#lib/server/textGeneration/utils/idleTimeout.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 // uuid import removed (no tool call ids)
 
 export const endpointOAIParametersSchema = z.object({
@@ -39,7 +40,7 @@ export const endpointOAIParametersSchema = z.object({
 	model: z.any().optional(),
 	type: z.literal("openai"),
 	baseURL: z.string().url().default("https://api.openai.com/v1"),
-	apiKey: z.string().default(config.OPENAI_API_KEY || "sk-"),
+	apiKey: z.string().default(appConfig.OPENAI_API_KEY || "sk-"),
 	completion: z
 		.union([z.literal("completions"), z.literal("chat_completions")])
 		.default("chat_completions"),
@@ -58,6 +59,14 @@ export const endpointOAIParametersSchema = z.object({
 	useCompletionTokens: z.boolean().default(false),
 	streamingSupported: z.boolean().default(true),
 });
+
+/** True when `baseURL` is the gateway (`OPENAI_BASE_URL`, trailing slashes ignored) or under it. */
+function isGatewayBase(baseURL: string): boolean {
+	const gateway = appConfig.OPENAI_BASE_URL?.trim().replace(/\/+$/, "");
+	if (!gateway) return false;
+	const base = baseURL.trim().replace(/\/+$/, "");
+	return base === gateway || base.startsWith(`${gateway}/`);
+}
 
 export async function endpointOai(
 	input: z.input<typeof endpointOAIParametersSchema>
@@ -87,7 +96,11 @@ export async function endpointOai(
 
 	// Custom fetch wrapper to capture response headers for router metadata
 	const customFetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-		const response = await fetch(url, withoutContentLength(init));
+		// The request id is for the gateway; an endpoint elsewhere gets a plain fetch.
+		const response = await (isGatewayBase(baseURL) ? gatewayFetch : fetch)(
+			url,
+			withoutContentLength(init)
+		);
 
 		// Capture router headers if present (fallback for non-streaming)
 		const routeHeader = response.headers.get("X-Router-Route");
@@ -168,7 +181,7 @@ export async function endpointOai(
 				body: { ...body, ...extraBody },
 				headers: {
 					"ChatUI-Conversation-ID": conversationId?.toString() ?? "",
-					...(config.USE_USER_TOKEN === "true" && locals?.token
+					...(appConfig.USE_USER_TOKEN && locals?.token
 						? { Authorization: `Bearer ${locals.token}` }
 						: {}),
 					// Which group pays, when the person chose one (ADR 0061).
@@ -280,7 +293,7 @@ export async function endpointOai(
 						body: { ...body, ...extraBody },
 						headers: {
 							"ChatUI-Conversation-ID": conversationId?.toString() ?? "",
-							...(config.USE_USER_TOKEN === "true" && locals?.token
+							...(appConfig.USE_USER_TOKEN && locals?.token
 								? { Authorization: `Bearer ${locals.token}` }
 								: {}),
 							// Which group pays, when the person chose one (ADR 0061).
@@ -302,7 +315,7 @@ export async function endpointOai(
 						body: { ...body, ...extraBody },
 						headers: {
 							"ChatUI-Conversation-ID": conversationId?.toString() ?? "",
-							...(config.USE_USER_TOKEN === "true" && locals?.token
+							...(appConfig.USE_USER_TOKEN && locals?.token
 								? { Authorization: `Bearer ${locals.token}` }
 								: {}),
 							// Which group pays, when the person chose one (ADR 0061).

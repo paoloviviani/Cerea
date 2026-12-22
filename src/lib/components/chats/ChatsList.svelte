@@ -604,7 +604,7 @@
 								class="{s.card(false)} block no-underline hover:border-line-strong {selected[
 									String(row.id)
 								]
-									? 'border-accent'
+									? 'border-accent!'
 									: ''}"
 								onclick={(event) => {
 									if (!selecting) return;

@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
 import { regenerateTitle } from "#lib/server/textGeneration/title.ts";
 
@@ -19,7 +19,7 @@ export const POST: RequestHandler = async ({ locals, params }) => {
 	if (!ObjectId.isValid(id)) error(400, "Invalid conversation ID");
 	const conv = await collections.conversations.findOne({
 		_id: new ObjectId(id),
-		...authCondition(locals),
+		...ownerCondition(locals),
 	});
 	if (!conv) error(404, "Conversation not found");
 

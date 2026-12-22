@@ -24,6 +24,7 @@ import (
 	"galopin/internal/policy"
 	"galopin/internal/sessions"
 	"galopin/internal/terminal"
+	"galopin/internal/transfer"
 	"galopin/internal/turnchanges"
 	"galopin/internal/workspaces"
 )
@@ -53,6 +54,9 @@ type machine struct {
 	// protected is galopin's own paths and the credential stores (decide.Protected).
 	protected decide.Protected
 	files     *files.Service
+	// xfer is the client of Cerea's ticketed transfer endpoint (files_transfer.go); nil until
+	// AttachTransfer.
+	xfer      *transfer.Client
 	watcher   *files.Watcher
 	terminals *terminal.Manager
 	// turnRec records each turn's workspace snapshots for session.changes
@@ -294,6 +298,8 @@ func (mc *machine) Handle(ctx context.Context, op string, args json.RawMessage) 
 		return mc.opFiles(ctx, op, args)
 	case "files.find", "files.grep", "files.watch", "files.unwatch":
 		return mc.opFilesSearch(ctx, op, args)
+	case "files.push", "files.pull":
+		return mc.opFilesTransfer(ctx, op, args)
 	case "files.write":
 		return mc.opFilesWrite(args)
 	case "files.delete":

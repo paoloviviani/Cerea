@@ -34,6 +34,7 @@ import {
 } from "./scheduleTool";
 import { saveGrant } from "#lib/server/schedules/grants.ts";
 import { resumeParkedToolCall } from "#lib/server/mcp/resumeElicitation.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 await ready;
 
@@ -199,7 +200,7 @@ describe("confirming the card", () => {
 			target: { mode: "continue", conversationId: conversationId.toString() },
 			createdBy: { kind: "chat", conversationId: conversationId.toString(), title: "Planning" },
 		});
-		expect(rows[0].userId.equals(person.user._id)).toBe(true);
+		expect(String(rows[0].userId)).toBe(String(await writeOwnerKey(person.user._id)));
 		// Ask: this person is on the manual approval policy, so nothing looser is made.
 		expect(rows[0].target).toMatchObject({ permissionMode: "ask" });
 		const result = outcome.updates.find((u) => "subtype" in u && u.subtype === "result");
@@ -287,6 +288,16 @@ describe("confirming the card", () => {
 			await collections.schedules.deleteMany({});
 			expect(await makeWith(withMode("ask"), { toolApprovalOverride: "always-allow" })).toBe("ask");
 		});
+	});
+
+	it("stamps the assistant as the writer of the prompt, though the person confirmed it (ADR 0156)", async () => {
+		await createScheduleFromApproval({
+			args: proposal,
+			conversationId,
+			userId: person.user._id,
+			token: "t",
+		});
+		expect((await collections.schedules.findOne({}))?.promptWrittenBy).toBe("chat");
 	});
 
 	it("applies the API's gates: the switch, and a sign-in within 7 days", async () => {

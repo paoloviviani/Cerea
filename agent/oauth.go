@@ -1,11 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 // discovery is the slice of the IdP metadata this client actually uses. The
@@ -290,24 +293,6 @@ func fetchDiscovery(ctx context.Context, issuer string) (*discovery, error) {
 	return &doc, nil
 }
 
-// pkceVerifier mints a high-entropy code verifier. The unreserved alphabet
-// keeps it legal in both the query string and the token POST body with no
-// further encoding to get wrong.
-func pkceVerifier() (string, error) {
-	raw := make([]byte, 48)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("minting PKCE verifier: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
-}
-
-// pkceChallenge derives the S256 challenge. Plain PKCE is never offered: the
-// client is public, so the verifier is the only per-flow secret it has.
-func pkceChallenge(verifier string) string {
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
 // randomHex is state/nonce material: unpredictable per flow, single use.
 func randomHex(bytes int) (string, error) {
 	raw := make([]byte, bytes)
@@ -317,10 +302,129 @@ func randomHex(bytes int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// exchange posts one token request and decodes the success body. Error bodies
-// follow RFC 6749 (error/error_description), returned typed as *oauth2Error
-// so callers can branch on the code — the device flow's polling loop and the
-// shim's revoked-refresh handling both do — instead of matching strings.
+// oauthContext hands golang.org/x/oauth2 this client's http.Client through its
+// HTTPClient context key, so every request it makes keeps the one 30-second
+// timeout httpClient sets (x/oauth2 would otherwise use http.DefaultClient,
+// which has none), wrapped in jsonBodyTransport.
+func oauthContext(ctx context.Context) context.Context {
+	c := *httpClient
+	c.Transport = jsonBodyTransport{base: httpClient.Transport}
+	return context.WithValue(ctx, oauth2.HTTPClient, &c)
+}
+
+// jsonBodyTransport keeps one behaviour of the hand-written client that
+// x/oauth2 does not have: it read every IdP answer as JSON, whatever the
+// Content-Type. x/oauth2 decodes text/plain and form-encoded answers as a
+// query string, so an IdP (or a proxy in front of one) that sends a JSON body
+// labelled text/plain, or no type, would stop signing in. A body that starts
+// with '{' is JSON and is relabelled application/json; anything else is left
+// alone, so a form-encoded answer still decodes the way x/oauth2 does it.
+type jsonBodyTransport struct{ base http.RoundTripper }
+
+func (t jsonBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	if err != nil {
+		return resp, err
+	}
+	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/json") {
+		return resp, nil
+	}
+	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	if rerr != nil {
+		resp.Body = io.NopCloser(&errReader{rerr})
+		return resp, nil
+	}
+	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '{' {
+		resp.Header.Set("Content-Type", "application/json")
+	}
+	return resp, nil
+}
+
+type errReader struct{ err error }
+
+func (e *errReader) Read([]byte) (int, error) { return 0, e.err }
+
+// oauthConfig is the x/oauth2 Config for one public client. AuthStyleInParams
+// pins client_id into the form body: AuthStyleAutoDetect would first try HTTP
+// basic auth, which changes what an IdP sees and is wrong for a public client
+// with no secret.
+func oauthConfig(clientID string, endpoint oauth2.Endpoint, scope string) *oauth2.Config {
+	endpoint.AuthStyle = oauth2.AuthStyleInParams
+	return &oauth2.Config{ClientID: clientID, Endpoint: endpoint, Scopes: strings.Fields(scope)}
+}
+
+// asOAuthError turns what x/oauth2 returned into this client's own error
+// types, so the message and kind every caller acts on stay exactly what they
+// were: *oauth2Error for a refusal (code, status, Retry-After; the shim and
+// the device poll branch on it), and the old wording for a transport or parse
+// failure. label names the endpoint in the message.
+func asOAuthError(label, transport, parse string, err error) error {
+	var rerr *oauth2.RetrieveError
+	if errors.As(err, &rerr) {
+		// x/oauth2 also reports a 2xx answer that carries an "error" field as a
+		// RetrieveError. The hand-written client read that as a token response
+		// with no access token: untyped, so retryable. Keep it that way: typed,
+		// {"error":"invalid_grant"} would become permanent and sign the machine out.
+		if rerr.Response != nil && rerr.Response.StatusCode/100 == 2 {
+			return fmt.Errorf("token response carried no access token")
+		}
+		e := &oauth2Error{label: label, Code: rerr.ErrorCode, Description: rerr.ErrorDescription}
+		if rerr.Response != nil {
+			e.Status = rerr.Response.StatusCode
+			e.RetryAfter = parseRetryAfter(rerr.Response.Header.Get("Retry-After"), time.Now())
+		}
+		return e
+	}
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return fmt.Errorf("%s: %w", transport, err)
+	}
+	if strings.Contains(err.Error(), "missing access_token") {
+		return fmt.Errorf("token response carried no access token")
+	}
+	return fmt.Errorf("%s: %w", parse, err)
+}
+
+// tokenSetFromOAuth2 maps an x/oauth2 token back to the on-disk shape. A
+// token with no expires_in gets the conservative default, as before.
+func tokenSetFromOAuth2(tok *oauth2.Token) *tokenSet {
+	ts := &tokenSet{AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, ExpiresIn: int(tok.ExpiresIn)}
+	if ts.ExpiresIn <= 0 {
+		ts.ExpiresIn = defaultExpiresIn
+	}
+	return ts
+}
+
+// refreshTokens trades a refresh token for a fresh access token through
+// x/oauth2. Config.TokenSource returns a reuse wrapper, but it is built per
+// call around a token with no access token, so it never serves a cached
+// token: every call refreshes. The shim owns the real cache, the lock, the
+// cross-process adoption of a token another galopin rotated, and the
+// rate-limit backoff, and its credentials file is the durable store. When the
+// server does not rotate, x/oauth2 returns the refresh token it was given.
+func refreshTokens(ctx context.Context, tokenEndpoint, clientID, refreshToken string) (*tokenSet, error) {
+	cfg := oauthConfig(clientID, oauth2.Endpoint{TokenURL: tokenEndpoint}, "")
+	tok, err := cfg.TokenSource(oauthContext(ctx), &oauth2.Token{RefreshToken: refreshToken}).Token()
+	if err != nil {
+		return nil, asOAuthError("token endpoint", "token request", "parsing token response", err)
+	}
+	return tokenSetFromOAuth2(tok), nil
+}
+
+// exchange posts one raw token request and decodes the success body. It is
+// what the device flow's polling loop uses, and only that: x/oauth2's
+// DeviceAccessToken polls on its own timer (no Retry-After or 429/5xx
+// backoff, no clock hook for the tests, and it ends the wait on the first
+// non-standard error), and its Config.Exchange cannot send a device_code
+// grant without a stray empty code field. Error bodies follow RFC 6749
+// (error/error_description), returned typed as *oauth2Error so callers can
+// branch on the code instead of matching strings.
 func exchange(ctx context.Context, tokenEndpoint string, form url.Values) (*tokenSet, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint,
 		strings.NewReader(form.Encode()))
@@ -446,10 +550,10 @@ func runLoopbackFlow(ctx context.Context, doc *discovery, clientID string) (*tok
 	defer listener.Close()
 	redirectURI := "http://" + listener.Addr().String() + "/callback"
 
-	verifier, err := pkceVerifier()
-	if err != nil {
-		return nil, err
-	}
+	// PKCE and the code exchange are x/oauth2's. GenerateVerifier mints 32
+	// random bytes (a 43-character verifier; the hand-written one was 64
+	// characters, both inside RFC 7636's 43-128).
+	verifier := oauth2.GenerateVerifier()
 	state, err := randomHex(16)
 	if err != nil {
 		return nil, fmt.Errorf("minting state: %w", err)
@@ -460,17 +564,11 @@ func runLoopbackFlow(ctx context.Context, doc *discovery, clientID string) (*tok
 	}
 
 	scope, _ := requestScopes(doc)
-	authQuery := url.Values{
-		"response_type":         {"code"},
-		"client_id":             {clientID},
-		"redirect_uri":          {redirectURI},
-		"scope":                 {scope},
-		"state":                 {state},
-		"nonce":                 {nonce},
-		"code_challenge":        {pkceChallenge(verifier)},
-		"code_challenge_method": {"S256"},
-	}
-	authURL := doc.AuthorizationEndpoint + "?" + authQuery.Encode()
+	cfg := oauthConfig(clientID, oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint}, scope)
+	cfg.RedirectURL = redirectURI
+	// nonce is OpenID Connect, not OAuth 2.0, so x/oauth2 has no option for it:
+	// SetAuthURLParam carries it. Plain PKCE is never offered, only S256.
+	authURL := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce))
 	if noBrowser() {
 		fmt.Fprintf(os.Stderr, "authorize-url: %s\n", authURL)
 	} else {
@@ -482,13 +580,11 @@ func runLoopbackFlow(ctx context.Context, doc *discovery, clientID string) (*tok
 	if err != nil {
 		return nil, err
 	}
-	return exchange(ctx, doc.TokenEndpoint, url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {code},
-		"redirect_uri":  {redirectURI},
-		"client_id":     {clientID},
-		"code_verifier": {verifier},
-	})
+	tok, err := cfg.Exchange(oauthContext(ctx), code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return nil, asOAuthError("token endpoint", "token request", "parsing token response", err)
+	}
+	return tokenSetFromOAuth2(tok), nil
 }
 
 // hasDisplay reports whether a browser opener has any chance of working.

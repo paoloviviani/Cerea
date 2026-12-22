@@ -117,7 +117,13 @@
 	import AgentPresentedCard from "./AgentPresentedCard.svelte";
 	import { setArtifactsContext } from "#lib/utils/artifactsContext.ts";
 	import { presentedFilesOf, type PresentedFile } from "#lib/utils/presentedFile.ts";
-	import { buildPresentedRegistry } from "#lib/utils/presentedArtifacts.ts";
+	import {
+		buildPresentedFileRegistry,
+		buildPresentedRegistry,
+	} from "#lib/utils/presentedArtifacts.ts";
+	import { agentVersionUrl } from "#lib/utils/agentArtifactsApi.ts";
+	import { agentEditCheck, AgentEditRefused, type AgentEditHooks } from "#lib/utils/agentEdit.ts";
+	import { copyKey } from "#lib/utils/presentedArtifacts.ts";
 	import { PresentedFilesStore } from "#lib/utils/presentedFiles.svelte.ts";
 	import SidePane from "#lib/components/chat/SidePane.svelte";
 	import AgentHeaderRow, { type PaneId, type PaneItem } from "./AgentHeaderRow.svelte";
@@ -153,7 +159,6 @@
 
 	/** The chat's file-artifact registry has nothing here: files the agent showed are
 	 * cards read from the computer, not outputs of a run. */
-	const NO_FILE_ARTIFACTS = { artifacts: new Map() };
 
 	interface Props {
 		deviceId: string;
@@ -363,15 +368,90 @@
 	let presentedWorkspaceId = $derived(workspace?.id ?? workspaceId ?? agent?.workspaceId);
 	let presentedStore = $derived(
 		deviceId && presentedWorkspaceId
-			? new PresentedFilesStore(deviceId, presentedWorkspaceId)
+			? new PresentedFilesStore(deviceId, presentedWorkspaceId, agentId)
 			: null
 	);
-	let presentedRegistry = $derived(buildPresentedRegistry(shownFiles, presentedStore?.live ?? {}));
+	let presentedRegistry = $derived(
+		buildPresentedRegistry(shownFiles, presentedStore?.live ?? {}, presentedStore?.kept)
+	);
+	/** Images, PDFs and Office files Cerea kept a copy of: the chat's file view opens them. */
+	let presentedFileRegistry = $derived(
+		buildPresentedFileRegistry(shownFiles, presentedStore?.kept)
+	);
+	/** A kept file's version is served from Cerea's copy, by its artifact and digest. */
+	function presentedFileUrl(version: { name: string; sha256: string }): string | undefined {
+		const copy = presentedStore?.copies[version.name];
+		return copy ? agentVersionUrl(copy.id, version.sha256) : undefined;
+	}
+	/**
+	 * Share link… (ADR 0150 item 3): only a version Cerea holds a copy of. The panel's version
+	 * numbers count the copies first, so number n is the n-th copy; one past them is the file as
+	 * it is on the computer, which has no copy to share.
+	 */
+	function presentedAgentShare(
+		identifier: string,
+		version: number
+	): { fileId: string; sha256: string; latest: number } | undefined {
+		const path = identifier.startsWith("show:") ? identifier.slice(5) : identifier;
+		const copy = presentedStore?.copies[path];
+		const held = copy?.versions[version - 1];
+		return copy && held
+			? { fileId: copy.id, sha256: held.sha256, latest: copy.versions.length }
+			: undefined;
+	}
+	/** "Delete older versions" of a shown file's copies. */
+	async function presentedDeleteOlder(
+		identifier: string
+	): Promise<{ deleted: number; keptShared: number }> {
+		const path = identifier.startsWith("show:") ? identifier.slice(5) : identifier;
+		return (await presentedStore?.deleteOlder(path)) ?? { deleted: 0, keptShared: 0 };
+	}
+	/**
+	 * Edit… for a file the agent showed (ADR 0150 item 4): the chat's Markdown editor and table grid,
+	 * saved by writing the file back to the computer. Offered only where files may be written (the
+	 * deployment's switch, this galopin and the machine's policy), for the newest copy Cerea holds,
+	 * and only when no later "current file" follows it (that one has no copy to guard the write).
+	 * With the computer offline Edit is still there: saving is refused with a plain message.
+	 */
+	const pathOf = (identifier: string) =>
+		identifier.startsWith("show:") ? identifier.slice(5) : identifier;
+	const editCheck = (identifier: string, versionNumber: number) => {
+		const path = pathOf(identifier);
+		const copy = presentedStore?.copies[path];
+		const sha = copy?.versions[versionNumber - 1]?.sha256;
+		return agentEditCheck({
+			path,
+			versionNumber,
+			copy,
+			listed: presentedRegistry.artifacts.get(identifier)?.versions.length ?? 0,
+			writable: filesOffered && !filesVetoed && fileSaveBlocked === null,
+			text: copy && sha ? presentedStore?.texts[copyKey(copy.id, sha)] : undefined,
+		});
+	};
+	const presentedEdit: AgentEditHooks = {
+		canEdit: (identifier, versionNumber) => editCheck(identifier, versionNumber).kind,
+		editNote: (identifier, versionNumber) => editCheck(identifier, versionNumber).note,
+		baseSha(identifier, versionNumber) {
+			return (
+				presentedStore?.copies[pathOf(identifier)]?.versions[versionNumber - 1]?.sha256 ?? null
+			);
+		},
+		async save(identifier, content, session, baseSha256) {
+			if (!presentedStore) throw new AgentEditRefused("failed");
+			return presentedStore.saveEdit(pathOf(identifier), content, session, baseSha256);
+		},
+		async reload(identifier) {
+			const shown = [...shownFiles].reverse().find((p) => `show:${p.path}` === identifier);
+			if (shown) await presentedStore?.refresh(shown);
+		},
+	};
 	setArtifactsContext({
 		get registry() {
 			return presentedRegistry;
 		},
-		fileRegistry: NO_FILE_ARTIFACTS,
+		get fileRegistry() {
+			return presentedFileRegistry;
+		},
 		panel: sidePane,
 	});
 	// Ask the computer about what the transcript names, once per file shown (and
@@ -391,7 +471,24 @@
 		const id = sidePane.open && sidePane.view === "artifact" ? sidePane.identifier : null;
 		if (!store || !id?.startsWith("show:") || skipMachineFetches) return;
 		const wanted = untrack(() => [...shownFiles].reverse().find((p) => `show:${p.path}` === id));
-		if (wanted) untrack(() => void store.refresh(wanted));
+		// Then the first open keeps a copy in Cerea (ADR 0150 item 3), after the computer's file
+		// was read, so a page's files are known.
+		if (wanted) untrack(() => void store.refresh(wanted).then(() => store.openCopy(wanted)));
+	});
+	// The version on show is read back from Cerea's copy, so it opens with the computer offline.
+	$effect(() => {
+		const store = presentedStore;
+		void sidePane.revealNonce;
+		const id = sidePane.open && sidePane.view === "artifact" ? sidePane.identifier : null;
+		const pinned = sidePane.version;
+		if (!store || !id?.startsWith("show:")) return;
+		const wanted = untrack(() => [...shownFiles].reverse().find((p) => `show:${p.path}` === id));
+		if (!wanted) return;
+		void store.loadCopies();
+		// Read here, not after the load: a copy made by this open lands in `copies` and re-runs this.
+		const versions = store.copies[wanted.path]?.versions ?? [];
+		const shownVersion = versions[Math.min(pinned ?? versions.length, versions.length) - 1];
+		if (shownVersion) untrack(() => void store.readCopy(wanted, shownVersion.sha256));
 	});
 	/** The explorer's editor (files.write): the deployment's switch, this
 	 * galopin implementing it, and the machine's policy allowing it. */
@@ -1824,7 +1921,15 @@
 		</ChatMessageColumn>
 
 		<!-- The chat's own artifact panel, for a page or document the agent showed -->
-		<ArtifactPanel registry={presentedRegistry} fileRegistry={NO_FILE_ARTIFACTS} items={[]} />
+		<ArtifactPanel
+			registry={presentedRegistry}
+			fileRegistry={presentedFileRegistry}
+			items={[]}
+			fileUrlFor={presentedFileUrl}
+			deleteOlder={presentedDeleteOlder}
+			agentShare={presentedAgentShare}
+			agentEdit={presentedEdit}
+		/>
 
 		{#if sidePane.open && sidePane.view === "tasks"}
 			<SidePane label={m["code.view.tasks"]()} title={m["code.view.tasks"]()}>

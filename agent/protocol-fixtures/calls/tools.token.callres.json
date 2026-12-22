@@ -1,0 +1,17 @@
+{
+	"_meta": {
+		"spec": "§5 Run tools",
+		"direction": "C→M",
+		"op": "tools.token"
+	},
+	"frame": {
+		"type": "callres",
+		"id": "t1",
+		"ok": true,
+		"result": {
+			"token": "fixture-run-token",
+			"runId": "9f2c1a7be0d44c1f8a3b5c6d7e8f9012",
+			"expiresInSeconds": 600
+		}
+	}
+}

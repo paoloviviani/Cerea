@@ -1,8 +1,9 @@
+import { ownerKeysFor, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { error } from "@sveltejs/kit";
-import type { ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * The owner's download of a file a privacy rule withheld (C99c).
@@ -52,7 +53,7 @@ export function assertGestureRequest(request: Request): void {
 	if (origin) {
 		const valid = [
 			new URL(request.url).host,
-			...(config.PUBLIC_ORIGIN ? [new URL(config.PUBLIC_ORIGIN).host] : []),
+			...(appConfig.PUBLIC_ORIGIN ? [new URL(appConfig.PUBLIC_ORIGIN).host] : []),
 		];
 		let host = "";
 		try {
@@ -62,6 +63,14 @@ export function assertGestureRequest(request: Request): void {
 		}
 		if (!valid.includes(host)) error(403, "Invalid origin for this request.");
 	}
+}
+
+/** The strings an owner's token may carry, the write key first. A session id names only itself. */
+async function ownerStrings(owner: string): Promise<string[]> {
+	if (owner.length !== 24 || !ObjectId.isValid(owner)) return [owner];
+	const id = new ObjectId(owner);
+	const keys = [await writeOwnerKey(id), ...(await ownerKeysFor(id))];
+	return [...new Set(keys.map(String))];
 }
 
 /** Mint a token for this owner, conversation and file. Returns the secret, once. */
@@ -74,7 +83,7 @@ export async function mintWithheldDownloadToken(args: {
 	const now = new Date();
 	await collections.withheldDownloadTokens.insertOne({
 		tokenHash: hash(token),
-		owner: args.owner,
+		owner: (await ownerStrings(args.owner))[0],
 		conversationId: args.conversationId,
 		sha256: args.sha256,
 		createdAt: now,
@@ -99,7 +108,7 @@ export async function consumeWithheldDownloadToken(
 	if (!row) error(403, "This download link was already used or has expired.");
 	if (row.expiresAt.getTime() < Date.now()) error(403, "This download link has expired.");
 	if (
-		row.owner !== expected.owner ||
+		!(await ownerStrings(expected.owner)).includes(row.owner) ||
 		!row.conversationId.equals(expected.conversationId) ||
 		(expected.sha256 !== undefined && row.sha256 !== expected.sha256)
 	) {

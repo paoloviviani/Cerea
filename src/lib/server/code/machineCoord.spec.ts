@@ -290,6 +290,24 @@ describe("the same owner, on every call", () => {
 		expect(errOf(res).code).toBe("forbidden");
 	});
 
+	it("leaves out a connectors computer: it is not listed, and a relay to it is refused", async () => {
+		await collections.codeDevices.updateOne(
+			{ _id: new ObjectId(world.c.deviceId) },
+			{ $set: { machine: { mode: "connectors", capabilities: { mcp: true } } } }
+		);
+		world.b.machine.onOp("coord.list", () => ({ sessions: [], workspaces: [] }));
+		const list = okResult<{ computers: Array<{ name: string }> }>(
+			await world.a.machine.call("coord.list", {}, { sessionId: "ses_caller" })
+		);
+		expect(list.computers.map((c) => c.name)).toEqual(["laptop"]);
+		const res = await world.a.machine.call(
+			"coord.resolve",
+			{ computerId: world.c.deviceId, op: "send", sessionId: "ses_caller" },
+			{ sessionId: "ses_caller" }
+		);
+		expect(errOf(res).message).toBe("No such computer.");
+	});
+
 	it("refuses a computer addressing itself", async () => {
 		const res = await world.a.machine.call(
 			"coord.resolve",

@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "./OwnerKey";
 import type { Timestamps } from "./Timestamps";
 
 /** Automatic wakes (turns) a chat gets per hour from its sessions ending; past it an end only notifies. */
@@ -12,7 +13,7 @@ export const WAKE_MAX_PER_HOUR = 20;
  */
 export interface AgentSessionChat extends Timestamps {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	conversationId: ObjectId;
@@ -53,7 +54,7 @@ export interface WakeTask {
  */
 export interface ChatWake extends Timestamps {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	conversationId: ObjectId;
 	sessions: WakeSession[];
 	/** Background tasks that ended, joined into the same wake as sessions. Absent on rows made before tasks. */

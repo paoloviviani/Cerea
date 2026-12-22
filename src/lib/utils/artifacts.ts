@@ -312,6 +312,12 @@ export interface ArtifactVersion {
 	title: string;
 	language?: string;
 	content: string;
+	/**
+	 * What the Preview tab renders, when that is not `content` itself: a page the coding agent
+	 * showed, bundled with the files it names (ADR 0150 item 2). Never the source: the Code tab,
+	 * Copy, Download and the diff all use `content`.
+	 */
+	previewContent?: string;
 	complete: boolean;
 	/** Generation ended (abort/error) before the closing tag arrived */
 	interrupted?: boolean;
@@ -339,14 +345,22 @@ export interface ArtifactVersion {
 	 * "version" is the file itself, read from the computer: how it stands now.
 	 * `gone`: no longer on the computer; `changed`: not the revision the agent
 	 * showed (the card and panel show the current file); `error`: could not be
-	 * read. `relativeFiles`: the page names files of its own, which the
-	 * sandboxed preview cannot load.
+	 * read. `notLoaded`: files a page names that were not bundled into it
+	 * (ADR 0150 item 2: outside its folder, absolute, refused, past the bounds).
+	 * `content` is always the file as it is (Code tab, Copy, Download, diff).
 	 */
 	presented?: {
 		path: string;
 		state?: "gone" | "changed" | "error";
-		relativeFiles?: boolean;
+		notLoaded?: string[];
+		/** No copy of the file is kept in Cerea (past a cap): it opens from the computer. */
+		notKept?: true;
 	};
+	/**
+	 * The name of the computer whose agent made this version, on a version Cerea kept a copy of
+	 * (ADR 0150 item 3): the panel's history says "Agent on <computer>".
+	 */
+	agentOn?: string;
 }
 
 export interface Artifact {

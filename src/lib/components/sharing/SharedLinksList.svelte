@@ -41,9 +41,18 @@
 				<tr class="border-b border-line-quiet last:border-0" data-testid="shared-link-row">
 					<td class={td}>{link.title}</td>
 					<td class={td}>
-						<a class="text-accent hover:underline" href="{base}/conversation/{link.conversationId}">
-							{link.conversationTitle}
-						</a>
+						{#if link.source === "agent"}
+							{link.conversationTitle
+								? m["share.list.agent_on"]({ computer: link.conversationTitle })
+								: m["share.list.agent"]()}
+						{:else}
+							<a
+								class="text-accent hover:underline"
+								href="{base}/conversation/{link.conversationId}"
+							>
+								{link.conversationTitle}
+							</a>
+						{/if}
 					</td>
 					{#if showOwner}<td class={td}>{link.ownerName}</td>{/if}
 					<td class={td}>

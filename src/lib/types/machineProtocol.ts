@@ -11,349 +11,57 @@
  */
 
 import { z } from "zod";
+import type { CoordinationKey } from "./machineProtocolConstants.ts";
+import {
+	COORDINATION_KEYS,
+	PERMISSION_CLASSES,
+	PERMISSION_MODES,
+	PERMISSION_STEPS,
+	BIN_TERM_ACK,
+	BIN_TERM_INPUT,
+	BIN_TERM_OUTPUT,
+	DELEGATE_PROFILE_NAME,
+	MACHINE_PATH,
+	MACHINE_PROTOCOL,
+	MAX_CHANNEL_ID_LEN,
+	MAX_DELEGATE_PROFILES,
+	MAX_INPUT_FRAME_PAYLOAD,
+	MAX_OUTPUT_FRAME_PAYLOAD,
+	TERMINAL_PATH,
+	machineMode,
+	stepOf,
+	stepToWire,
+} from "./machineProtocolConstants.ts";
+export {
+	COORDINATION_KEYS,
+	PERMISSION_CLASSES,
+	PERMISSION_MODES,
+	PERMISSION_STEPS,
+	BIN_TERM_ACK,
+	BIN_TERM_INPUT,
+	BIN_TERM_OUTPUT,
+	DELEGATE_PROFILE_NAME,
+	MACHINE_PATH,
+	MACHINE_PROTOCOL,
+	MAX_CHANNEL_ID_LEN,
+	MAX_DELEGATE_PROFILES,
+	MAX_INPUT_FRAME_PAYLOAD,
+	MAX_OUTPUT_FRAME_PAYLOAD,
+	TERMINAL_PATH,
+	machineMode,
+	stepOf,
+	stepToWire,
+};
+export type {
+	CoordinationKey,
+	MachineMode,
+	PermissionClass,
+	PermissionStep,
+} from "./machineProtocolConstants.ts";
 
 // -- backend/policy, reported once in `hello` --------------------------------
 
-export interface Backend {
-	id: string;
-	version: string;
-	capabilities: {
-		diff: boolean;
-		children: boolean;
-		usage: boolean;
-		compact: boolean;
-		images: boolean;
-		files: boolean;
-		worktrees: boolean;
-		/** The user-question tool design: a native multiple-choice question
-		 * mechanism (opencode: its built-in "question" tool). ACP reports
-		 * false — it has no wire message for this. */
-		questions: boolean;
-		/** Roll a session back to before one of its user messages (session.revert). */
-		revert?: boolean;
-		/** Whether a revert also restores files (opencode: in a git repository). */
-		revertFiles?: boolean;
-		/** A per-session thinking effort (session.setEffort). */
-		efforts?: boolean;
-		/** Tool calls list their images on the part (`attachments`) and
-		 * `session.attachment` serves the bytes (§6/§7). */
-		toolImages?: boolean;
-		/** galopin installed its agent-coordination tools into the backend
-		 * (§6 "Agent tools"): `session_list`/`session_spawn`/`session_send`. */
-		agentTools?: boolean;
-		/** `session.grantCoordination` works on this machine (§6): the agent tools
-		 * are installed and the session's rules are galopin's to compose. A
-		 * galopin older than the op omits it, and answers the op `unsupported`. */
-		coordinationGrant?: boolean;
-		/** A `session.prompt` sent mid-turn is accepted and folded into the
-		 * running turn (steering) rather than refused. Older machines omit
-		 * it: read as false. */
-		steer?: boolean;
-		/** `session.unrevert` works (a rollback can be undone before the next prompt). Absent
-		 * on an older machine, which had it with `revert`: read as true when `revert` is. */
-		unrevert?: boolean;
-		/** `session.fork` works: a native copy of the session up to a turn (Mistral Vibe). */
-		fork?: boolean;
-		/** A `session.prompt` sent mid-turn is held by the machine and sent when
-		 * the turn ends (a backend without steering): `queue` events list what is
-		 * waiting and `session.dequeue` withdraws one. Older machines omit it. */
-		queue?: boolean;
-		/** galopin installed the schedule tools (`schedule_list`, `_create`,
-		 * `_update`, `_delete`), which reach Cerea as `call` frames (§5). */
-		scheduleTools?: boolean;
-		/** galopin installed `show_user` and lists the file a call showed on the tool
-		 * part (`presented`, §7). Older machines omit it: Cerea shows no card. */
-		showUser?: boolean;
-		/** galopin installed `transcribe` and `extract_document` (§6 "Agent tools"): the agent
-		 * sends a file of its workspace to this deployment's gateway and gets text back. They
-		 * show as ordinary tool rows. Older machines omit it. */
-		gatewayTools?: boolean;
-		/** A session's older transcript can be paged (§6 `session.history`, and
-		 * the `limit`/`hasMore`/`before` trim on `session.sync`'s snapshot).
-		 * Older machines omit it: read as false — the whole snapshot arrives
-		 * as before, and nothing pages. */
-		historyPaging?: boolean;
-	};
-}
-
-/** The coordination tools `session.grantCoordination` accepts (§6): the only
- * keys it takes, in the order Cerea lists them. */
-export const COORDINATION_KEYS = [
-	"session_list",
-	"session_read",
-	"session_send",
-	"session_spawn",
-] as const;
-export type CoordinationKey = (typeof COORDINATION_KEYS)[number];
-
-/** The eight permission classes of a machine's policy (ADR 0107). */
-export const PERMISSION_CLASSES = [
-	"edit",
-	"command",
-	"web",
-	"outside",
-	"secrets",
-	"agents",
-	"tools",
-	"loop",
-] as const;
-export type PermissionClass = (typeof PERMISSION_CLASSES)[number];
-
-export interface Policy {
-	/** Retired. The machine still sends the constant "denied" for one
-	 * release; nothing reads it. */
-	autoAccept?: "allowed" | "denied";
-	/** The machine's permission policy: `max` is the ceiling, `rules` the
-	 * machine's own rules. None of it is writable over the link. */
-	permission?: {
-		max?: Record<string, string>;
-		rules?: Record<string, string>;
-	};
-	// A machine that still sends `limits` (an older galopin) is ignored: ADR 0109, no machine limits.
-	workspaceRoots: string[];
-	allowFreeModels: boolean;
-	/** The explorer's read access (§9): "read" (default) or "off" (--no-files). */
-	files?: "read" | "off";
-	/** The secret deny list in force (globs; "!" exempts). */
-	fileDeny?: string[];
-	/** Write access (§9): "allowed" or "denied" (default; --allow-file-write). */
-	fileWrite?: "allowed" | "denied";
-	/** The terminal veto (§9): "allowed" or "denied" (when absent; enroll writes "allowed" unless --no-terminal). */
-	terminal?: "allowed" | "denied";
-	/** `terminal.open` beyond this count answers `invalid` (default 8). */
-	maxTerminals?: number;
-	/** The agent-coordination tools' opt-out (§4): "denied" installs none of
-	 * session_list/session_read/session_send/session_spawn. Older machines
-	 * omit it: read as allowed. */
-	agentTools?: "allowed" | "denied";
-	/** The relayed-coordination veto (§4, ADR 0121): "denied" refuses every
-	 * inbound `coord.*` request, `coord.list` included. Absent reads allowed;
-	 * `agentTools: "denied"` implies denied. */
-	relayedCoordination?: "allowed" | "denied";
-	/** Whether opencode may run background subagents (task background:true):
-	 * "allowed" (enroll's default) or "denied" (--no-background-subagents; also what an absent field means).
-	 * Older machines omit it: read as denied. */
-	backgroundSubagents?: "allowed" | "denied";
-}
-
-export type MachineMode = "agent" | "connectors";
-
-/** A hello's mode: anything but "connectors" (absent, null, a mode this build does not know)
- * reads as an agent machine. */
-export function machineMode(machine: Machine | undefined | null): MachineMode {
-	return machine?.mode === "connectors" ? "connectors" : "agent";
-}
-
-/** hello.machine (§9): what this galopin build implements on this OS. */
-export interface Machine {
-	/** `"connectors"` for a connectors-only galopin (§10.2): no coding agent, only local MCP
-	 * servers. Absent (an older galopin) reads as `"agent"`. */
-	mode?: string | null;
-	capabilities: {
-		/** The machine has an `mcp.json` and answers the `mcp.*` ops (§10). */
-		mcp?: boolean;
-		files?: boolean;
-		fileSearch?: boolean;
-		fileWatch?: boolean;
-		/** `browser.stage` / `browser.unstage` work (§10.7): a conversation file written to a private
-		 * folder of the browser state, for a browser tool that takes a path. Absent: an older galopin. */
-		browserStage?: boolean;
-		fileWrite?: boolean;
-		/** `git.*` work (§9.3, ADR 0135): the small git panel. Absent reads false. */
-		git?: boolean;
-		/** `files.upload.*` work (§9.3): chunked upload of any file, up to 200 MiB. */
-		fileUpload?: boolean;
-		/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
-		fileDownload?: boolean;
-		/** `files.delete` works (§9.3): removes one regular file against its revision (the change
-		 * review's revert of a file the agent created). Absent: an older galopin. */
-		fileDelete?: boolean;
-		/** `files.zip.*` work (§9.3): a folder as a streamed zip. */
-		folderDownload?: boolean;
-		terminal?: boolean;
-		/** `profiles.list` / `profiles.set` work (§6 "Delegate profiles"): the
-		 * machine's delegate profiles, editable by its owner. A galopin older
-		 * than the ops omits it, and answers both `unsupported`. */
-		delegateProfiles?: boolean;
-		/** This galopin sends `coord.*` machine calls and answers the `coord.*`
-		 * requests (§5, §6, ADR 0121). Whether the owner allows it is the policy's
-		 * `relayedCoordination`. Absent reads false: an older galopin, local only. */
-		relayedCoordination?: boolean;
-		/** `session.changes` works (§6): what the agent changed in one turn, from
-		 * git snapshots. Absent (an older galopin): the review falls back to
-		 * `session.diff`'s uncommitted changes, and says to update galopin. */
-		sessionChanges?: boolean;
-		/** The Auto map's `outside` class accepts the word `rules` (Secret rules, C175).
-		 * Absent (an older galopin): it reads any word but `run` as `ask`, so Cerea sends
-		 * `ask` for that row instead and the user answers every outside card. */
-		secretRules?: boolean;
-	};
-}
-
-export type CredentialState = "ok" | "expiring" | "expired";
-
 // -- domain types (§6 result shapes) -----------------------------------------
-
-export interface Workspace {
-	id: string;
-	name: string;
-	path: string;
-	createdAt: string;
-	isGitRepo: boolean;
-	worktreeOf?: string;
-	branch?: string;
-}
-
-/** One `workspace.suggest` result: a directory autocomplete candidate. */
-export interface Directory {
-	path: string;
-	name: string;
-	isGitRepo: boolean;
-}
-
-export type SessionStatus = "idle" | "busy" | "retry" | "error";
-
-export interface Usage {
-	input: number;
-	output: number;
-	reasoning: number;
-	cacheRead: number;
-	cacheWrite: number;
-	cost: number;
-	contextUsed: number;
-	contextMax: number | null;
-}
-
-/** The composer's selector: what a session does about a tool ask it has no
- * rule for. A new session starts on "ask". */
-export type PermissionMode = "deny" | "ask" | "allow";
-
-export const PERMISSION_MODES: readonly PermissionMode[] = ["deny", "ask", "allow"];
-
-/**
- * What the composer and a project's agent profile offer (ADR 0109 amendment): Plan · Ask · Auto ·
- * Allow. Auto is the wire word `ask` plus the per-class map (`autoClasses`, PROTOCOL.md §6): the
- * map's presence makes the session Auto, and `permissionMode` stays "ask". Allow is `allow` with
- * no map: hands off apart from the machine's fixed floor.
- */
-export type PermissionStep = "deny" | "ask" | "auto" | "allow";
-export const PERMISSION_STEPS: readonly PermissionStep[] = ["deny", "ask", "auto", "allow"];
-
-/** One class of an Auto session: `run` needs no card, `ask` raises one (Cerea routes it).
- * `rules` is Secret rules (C175) and exists for the `outside` class only: a card only when a
- * secret would leave the computer; every other request on that class runs. */
-export type AutoClassWord = "run" | "ask" | "rules";
-/** The per-class map Cerea sends with the word `ask` (`session.setPermissionMode`'s
- * `autoClasses`; its presence is Auto). Read back as `Session.autoClasses`. */
-export type AutoClasses = Partial<Record<PermissionClass, AutoClassWord>>;
-
-/** The wire word and map a step stands for; `auto` needs the user's map. */
-export function stepToWire(
-	step: PermissionStep,
-	autoClasses: AutoClasses | undefined
-): { mode: PermissionMode; autoClasses?: AutoClasses } {
-	if (step === "auto") return { mode: "ask", ...(autoClasses ? { autoClasses } : {}) };
-	return { mode: step };
-}
-
-/** The step a session reads as: `allow` with a map is Auto, without one Allow. */
-export function stepOf(
-	mode: PermissionMode | undefined | null,
-	autoClasses: AutoClasses | undefined | null
-): PermissionStep | null {
-	if (!mode) return null;
-	// The map's presence (even empty) is Auto; it is only ever sent with the word `ask`.
-	if (mode === "ask" && autoClasses) return "auto";
-	return mode;
-}
-
-export interface Session {
-	id: string;
-	workspaceId: string;
-	backend: string;
-	title: string;
-	status: SessionStatus;
-	pendingPermissions: number;
-	modeId: string | null;
-	modelId: string | null;
-	/** The session's blanket permission setting (`session.setPermissionMode`).
-	 * A child reports its root's. Absent on a machine that predates the
-	 * selector: the panel then draws no selector at all. */
-	permissionMode?: PermissionMode;
-	/** The Auto map (ADR 0109): present, with `permissionMode: "ask"`, only on an Auto session. */
-	autoClasses?: AutoClasses;
-	/** An earlier Deny stuck in this session's stored rules (opencode keeps
-	 * them forever): subagents started from here have their first turn
-	 * refused. Absent on a machine that predates the verdict. */
-	staleDeny?: boolean;
-	/** A deny in the stored rules that the machine's ceiling no longer
-	 * imposes (an earlier machine policy). Absent like staleDeny. */
-	stalePolicy?: boolean;
-	/** A subagent idle after a turn a Stop cut short: its work did not finish
-	 * (background tasks are cancelled with their parent). Absent otherwise and
-	 * on a machine that predates it, which then reads as finished. */
-	cancelled?: boolean;
-	parentId: string | null;
-	/** For a child session (session.children): the parent's tool call that spawned it. */
-	parentToolCallId?: string;
-	/** The top-level ancestor (the session itself when it has no parent). */
-	rootId?: string;
-	/** A parent's subagents: direct children, those mid-turn, and descendants
-	 * waiting on a permission reply. Absent when it spawned none. */
-	childSummary?: { children: number; running: number; waiting: number };
-	/** The thinking effort chosen for this session (session.setEffort). */
-	effort?: string;
-	/** A top-level session another session created with `session_spawn`
-	 * (PROTOCOL.md §6/§7): the spawner and its title at that moment. Not a
-	 * tree edge — `parentId` stays null. */
-	spawnedBy?: {
-		sessionId: string;
-		title: string;
-		/** Set when a session of ANOTHER computer started this one (ADR 0121): that
-		 * computer's Cerea device id and name, and the hop of the first message. */
-		computerId?: string;
-		computer?: string;
-		hop?: number;
-	};
-	createdAt: string;
-	updatedAt: string;
-	usage: Usage | null;
-}
-
-export interface Mode {
-	id: string;
-	label: string;
-	description?: string;
-}
-
-export interface Model {
-	id: string;
-	label: string;
-	providerId: string;
-	isDefault?: boolean;
-	contextWindow?: number;
-	images?: boolean;
-	reasoning?: boolean;
-	/** The model's thinking-effort levels, low to high (opencode variants). */
-	efforts?: string[];
-}
-
-export interface Attachment {
-	type: "file";
-	mime: string;
-	filename: string;
-	/** A data: URL for P0; later a Cerea attachment-store URL. */
-	url: string;
-}
-
-export interface FileDiff {
-	path: string;
-	status: "added" | "modified" | "deleted";
-	before: string;
-	after: string;
-	additions: number;
-	deletions: number;
-}
 
 /** One file of a `session.changes` answer (§6). `before` and `after` are the whole text, or a
  * marker when the file is binary, large or redacted (the flags). Every field a newer or older
@@ -378,206 +86,6 @@ export const sessionChangesResultSchema = z.object({
 	files: z.array(sessionChangeSchema).nullish(),
 	truncated: z.boolean().nullish(),
 });
-
-export interface Todo {
-	id: string;
-	content: string;
-	status: "pending" | "in_progress" | "completed" | "cancelled";
-	priority?: string;
-}
-
-export interface Message {
-	id: string;
-	role: "user" | "assistant";
-	parentId?: string;
-	createdAt: string;
-	modeId?: string;
-	modelId?: string;
-	completedAt?: string;
-	error?: string;
-	/** Echoed back on the user message the machine creates from a
-	 * `session.prompt` call — always present on a message this deployment
-	 * originated, since `session.prompt` always carries one (minted
-	 * server-side when the browser's request omits it). The key later
-	 * attachments (images/files) key off, once the attachment store lands. */
-	clientMessageId?: string;
-	/** The transcript marker on the user message a `session.command`
-	 * produced (PROTOCOL.md §7): the panel renders "/name args" as the
-	 * bubble and folds the expanded template beneath it. Never the expanded
-	 * text itself — that travels as the message's own content. */
-	/** Another session wrote this user message with `session_send`
-	 * (PROTOCOL.md §7): the sender, its title at that moment, and the
-	 * message's hop count (1..3). The bubble is the sender's, not the
-	 * person's. */
-	sentBy?: {
-		sessionId: string;
-		title: string;
-		hop: number;
-		/** Set when the sender is a session of ANOTHER computer of the owner (ADR 0121):
-		 * Cerea's device id and name for it. The bubble is labelled from these alone. */
-		computerId?: string;
-		computer?: string;
-	};
-	command?: { name: string; arguments: string };
-}
-
-/** One listed slash command (PROTOCOL.md §6 backend.commands). A command
- * has a prompt's power once run; these fields exist so the panel can show
- * what a run would do without ever carrying the template — the shell
- * snippets and file refs are what a person must see. */
-export interface Command {
-	name: string;
-	description?: string;
-	source: "command" | "mcp" | "skill";
-	/** builtin (opencode's own init/review), project (this repo's — code
-	 * the person may never have reviewed), machine (user-level or config),
-	 * or absent when the backend cannot say (ACP). */
-	origin?: "builtin" | "machine" | "project";
-	hints: string[];
-	/** The command's own `agent:` frontmatter — the escalation gate's input
-	 * on the machine; informational here. */
-	agent?: string;
-	/** The command's own `model:` frontmatter, "provider/model". */
-	model?: string;
-	subtask?: boolean;
-	/** true = the template expands a `` !`…` `` snippet; false = provably
-	 * not; absent = unknown (an MCP prompt, an ACP command) — the machine's
-	 * commandShell policy refuses unknown and true alike while denied. */
-	shell?: boolean;
-	shellSnippets?: string[];
-	fileRefs?: string[];
-	/** sha256 of the template: what a first-run confirmation carries back,
-	 * and what answers 409 when the template changed since. */
-	templateHash?: string;
-}
-
-/** One image a tool call produced (§7). No bytes; `sha256` is the lowercase
- * hex digest of the decoded image, computed on the machine. */
-/** What a `show_user` call showed (§7 "Presented files"). */
-export interface ToolPresented {
-	path: string;
-	kind: string;
-	title?: string;
-	note?: string;
-	mime?: string;
-	size: number;
-	revision: string;
-}
-
-export interface ToolAttachment {
-	sha256: string;
-	mime: string;
-	size: number;
-	filename?: string;
-}
-
-export type Part =
-	| ({ id: string; messageId: string; role: string; type: "text" } & {
-			text: string;
-			synthetic?: boolean;
-	  })
-	| ({ id: string; messageId: string; role: string; type: "reasoning" } & { text: string })
-	| ({ id: string; messageId: string; role: string; type: "tool" } & {
-			callId: string;
-			tool: string;
-			status: "pending" | "running" | "completed" | "error";
-			title?: string;
-			input: Record<string, unknown>;
-			output?: string;
-			error?: string;
-			/** Images the call produced, by reference (§7): the bytes are
-			 * fetched with `session.attachment` by sha256. */
-			attachments?: ToolAttachment[];
-			/** Images the call produced that `attachments` does not list (over
-			 * the per-call cap, over 8 MiB, or not a raster type). */
-			attachmentsOmitted?: number;
-			/** The file a completed `show_user` call showed the user (capability
-			 * `showUser`, §7): named, never carried. Cerea validates it. */
-			presented?: ToolPresented;
-	  })
-	| ({ id: string; messageId: string; role: string; type: "file" } & {
-			mime: string;
-			filename?: string;
-			url?: string;
-	  })
-	| ({ id: string; messageId: string; role: string; type: "subtask" } & {
-			sessionId?: string;
-			description?: string;
-			agent?: string;
-	  })
-	| ({ id: string; messageId: string; role: string; type: "compaction" } & { auto: boolean });
-
-/** One choice offered for a Question (opencode's own QuestionOption). */
-export interface QuestionOption {
-	label: string;
-	description?: string;
-}
-
-/** One question of a (possibly multi-question) ask — opencode's own
- * built-in "question" tool, verified live against 1.18.31. */
-export interface Question {
-	question: string;
-	header?: string;
-	options: QuestionOption[];
-	multiple?: boolean;
-	/** opencode's own flag, on unless false: its tool description tells the
-	 * model a "Type your own answer" choice is added automatically. */
-	custom?: boolean;
-}
-
-export interface PermissionRequest {
-	id: string;
-	sessionId: string;
-	tool: string;
-	title: string;
-	patterns: string[];
-	metadata: Record<string, unknown>;
-	callId?: string;
-	messageId?: string;
-	always: string[];
-	/** The permission class the machine put this ask in (ADR 0107); absent on
-	 * a machine older than classes. */
-	class?: PermissionClass;
-	/** Set by the machine alone (never from agent metadata): a bash command provably a plain read
-	 * inside the workspace (ADR 0107 amendment). Null on the wire from a gateway is the same as absent. */
-	readOnly?: boolean | null;
-	/** Set by the machine alone (C73): the call carries the value of this key from this local file.
-	 * Names only, never the value. Null on the wire from a gateway is the same as absent. */
-	secretKey?: string | null;
-	secretFile?: string | null;
-	/** Added by Cerea, never sent by a machine: why the reviewer sent this ask to the user (ADR 0107). */
-	reviewNote?: string;
-	/** Added by Cerea, never sent by a machine: the reviewer is still deciding, so this is not yet the user's to answer. */
-	reviewing?: boolean;
-}
-
-/**
- * One waiting tool approval with the session context the Needs-you inbox
- * renders and deep-links it from (`permissions.pending`, PROTOCOL.md §6).
- * `sessionId` owns the ask (a subagent's own id when it asked); `rootId`
- * names its top-level ancestor for display.
- */
-export interface PendingPermission {
-	sessionId: string;
-	workspaceId: string;
-	sessionTitle: string;
-	rootId?: string;
-	request: PermissionRequest;
-}
-
-/** The same, for a waiting question-tool ask. */
-export interface PendingQuestion {
-	sessionId: string;
-	workspaceId: string;
-	sessionTitle: string;
-	rootId?: string;
-	request: { id: string; questions: Question[]; callId?: string };
-}
-
-export interface PermissionsPendingResult {
-	permissions: PendingPermission[];
-	questions: PendingQuestion[];
-}
 
 // -- permission.rules / permission.saved.remove / session.setPermissionMode --
 //
@@ -645,14 +153,14 @@ export interface PermissionRulesResult {
 	safeDirs?: string[];
 }
 
-const permissionRuleSchema = z.object({
+export const permissionRuleSchema = z.object({
 	permission: z.string(),
 	pattern: z.string(),
 	action: z.enum(["allow", "deny", "ask"]),
 	source: z.string().optional(),
 });
 
-const savedApprovalSchema = z.object({
+export const savedApprovalSchema = z.object({
 	id: z.string(),
 	// The machine names the tool `action` and the covered resource `resource`
 	// (PROTOCOL.md); `permission`/`patterns` is the panel's own spelling.
@@ -726,52 +234,7 @@ export function parsePermissionRules(raw: unknown): PermissionRulesResult {
 	};
 }
 
-export interface Transcript {
-	messages: Array<{ message: Message; parts: Part[] }>;
-	permissions: PermissionRequest[];
-	/** Unanswered question-tool asks; a machine older than this field omits it. */
-	questions?: Array<{ id: string; questions: Question[]; callId?: string }>;
-	/** Follow-ups the machine holds for the running turn (capability `queue`); absent when none. */
-	queued?: QueuedPrompt[];
-	status: SessionStatus;
-	/** Why a `retry` status waits (PROTOCOL.md §7); a machine older than this omits it. */
-	retry?: RetryInfo;
-	usage: Usage | null;
-	todos: Todo[];
-	/** History paging (§6): when session.sync carried a `limit`, the
-	 * snapshot holds only the newest limit messages, and `hasMore` says
-	 * whether older ones exist behind the page — `before` naming the page's
-	 * oldest message, the cursor session.history continues from. Absent
-	 * when no limit was asked (an older galopin, or an unlimited sync). */
-	hasMore?: boolean;
-	before?: string;
-}
-
 // -- normalized events (§7) --------------------------------------------------
-
-export type NormalizedEvent =
-	| { kind: "message"; message: Message }
-	| { kind: "part"; part: Part }
-	| { kind: "delta"; messageId: string; partId: string; role: string; field: "text"; delta: string }
-	| { kind: "part.removed"; messageId: string; partId: string }
-	| { kind: "status"; status: SessionStatus; detail?: string; retry?: RetryInfo }
-	| { kind: "permission.asked"; request: PermissionRequest }
-	| { kind: "permission.replied"; requestId: string; decision: string; by: "user" | "auto" }
-	| { kind: "usage"; usage: Usage }
-	| { kind: "session"; session: Session }
-	| { kind: "error"; message: string; code?: string }
-	| { kind: "todo"; todos: Todo[] }
-	| { kind: "question.asked"; request: { id: string; questions: Question[]; callId?: string } }
-	| { kind: "question.resolved"; requestId: string; answers?: string[][]; rejected?: true }
-	| { kind: "queue"; queued: QueuedPrompt[] };
-
-/** A follow-up the machine is holding until the running turn ends (§6 capability `queue`);
- * `id` is the `clientMessageId` the prompt was sent with, what `session.dequeue` takes. */
-export interface QueuedPrompt {
-	id: string;
-	text: string;
-	files?: number;
-}
 
 /** Every `NormalizedEvent` kind, as a runtime list. The type below it fails to compile when
  * a kind joins the union without joining the list, which is what keeps the shared protocol
@@ -796,18 +259,6 @@ export type EventKindsAreComplete = AssertNever<
 	Exclude<NormalizedEvent["kind"], (typeof NORMALIZED_EVENT_KINDS)[number]>
 >;
 type AssertNever<T extends never> = T;
-
-export interface Envelope {
-	sessionId: string;
-	epoch: string;
-	seq: number;
-	/** The top-level ancestor of `sessionId` (itself for a top-level
-	 * session) — what lets a root's watchers receive a subagent's
-	 * envelopes mid-turn. Absent from machines that predate the field;
-	 * those fall back to matching `sessionId` (see `machines.ts`). */
-	rootSessionId?: string;
-	event: NormalizedEvent;
-}
 
 // -- operations (§6) ----------------------------------------------------------
 
@@ -873,6 +324,8 @@ export const OP_NAMES = [
 	"files.zip.read",
 	"files.zip.abort",
 	"files.download",
+	"files.push",
+	"files.pull",
 	"session.setEffort",
 	"session.unrevert",
 	"backend.modes",
@@ -949,20 +402,17 @@ export function parseMcpList(raw: unknown): McpServer[] {
 }
 
 /** The `mcp` frame, both directions (§10.3): a JSON-RPC message for a channel, or (M→C) the
- * channel's end. */
-export interface McpFrame {
-	type: "mcp";
-	channelId: string;
-	message?: unknown;
-	closed?: { reason: McpClosedReason; detail?: string | null };
-}
-
+ * channel's end. `closed.reason` is read as a string, so a newer galopin's extra reason never
+ * drops the frame; `McpFrame` narrows it to the reasons this build knows. */
 export const mcpFrameSchema = z.object({
 	type: z.literal("mcp"),
 	channelId: z.string().min(1).max(256),
 	message: z.unknown().optional(),
 	closed: z.object({ reason: z.string(), detail: z.string().nullish() }).nullish(),
 });
+export type McpFrame = Omit<z.infer<typeof mcpFrameSchema>, "closed"> & {
+	closed?: { reason: McpClosedReason; detail?: string | null };
+};
 
 export const ERROR_CODES = [
 	"not_found",
@@ -1001,114 +451,15 @@ export function opDeadlineMs(op: OpName): number {
 	if (op === "machine.upgrade") return 60_000;
 	// A search runs 5 s machine-side (§9.3); Cerea gives it 10 s.
 	if (op === "files.find" || op === "files.grep") return 10_000;
+	// A transfer streams up to 50 MiB over HTTPS to Cerea's origin (§9.3, ADR 0152).
+	if (op === "files.push" || op === "files.pull") return 300_000;
 	// A commit runs the repository's hooks, which galopin stops after 120 s (§9.3).
 	if (op === "git.commit") return 130_000;
 	if (op === "coord.read" || op === "coord.send" || op === "coord.spawn") return 20_000;
 	return 15_000;
 }
 
-export type SyncResult =
-	| { epoch: string; seq: number; events: Envelope[] }
-	| { epoch: string; seq: number; snapshot: Transcript };
-
-/** `session.history`'s answer (§6): the page's messages oldest first —
- * whole messages, so a tool call and its result are never split — whether
- * still older messages exist behind it, and the cursor the next request
- * names (the page's oldest message id; empty when the page is empty). */
-export interface HistoryPage {
-	messages: Array<{ message: Message; parts: Part[] }>;
-	hasMore: boolean;
-	before?: string;
-}
-
 // -- frames -------------------------------------------------------------------
-
-/** M→C, the first frame on every connection. */
-export interface HelloFrame {
-	type: "hello";
-	protocol: number;
-	agent: {
-		version: string;
-		os: string;
-		arch: string;
-		hostname: string;
-		container?: boolean;
-		/** How galopin is kept running there: "service", "terminal", "mac_app" or "docker". */
-		runMode?: string | null;
-		/** Whether this galopin can upgrade itself when Cerea asks (§6 `machine.upgrade`). */
-		upgrade?: { inPlace: boolean; reason: string } | null;
-	};
-	backends: Backend[];
-	machine?: Machine;
-	policy: Policy;
-	credential: { state: CredentialState };
-}
-
-/** C→M, answering `hello`. */
-export interface WelcomeFrame {
-	type: "welcome";
-	deviceId: string;
-	status: "pending" | "paired";
-	/** What this Cerea answers beyond the ops it sends: `machineCalls` lists
-	 * the `call` op families (§5) it serves. Absent on an older Cerea. */
-	features?: { machineCalls: string[] };
-}
-
-/** C→M, sent once the browser confirms a pending machine. */
-export interface StatusFrame {
-	type: "status";
-	status: "paired";
-}
-
-/** C→M, one outstanding operation. */
-export interface ReqFrame {
-	type: "req";
-	id: string;
-	op: OpName;
-	args: unknown;
-}
-
-/** M→C, answering a `req` by id. */
-export type ResFrame =
-	| { type: "res"; id: string; ok: true; result: unknown }
-	| {
-			type: "res";
-			id: string;
-			ok: false;
-			error: { code: ErrorCode; message: string; details?: Record<string, unknown> };
-	  };
-
-/** M→C, pushed for every session of the machine. */
-export interface EventFrame {
-	type: "event";
-	sessionId: string;
-	epoch: string;
-	seq: number;
-	/** The top-level ancestor of `sessionId` (itself for a top-level
-	 * session). Optional for forward compatibility: older machines omit
-	 * it and Cerea falls back to `sessionId`. */
-	rootSessionId?: string;
-	event: NormalizedEvent;
-}
-
-/** M→C, a request the machine makes of Cerea on behalf of one of its
- * sessions (§5): Cerea acts as the device's owner and answers `callres`. */
-export interface CallFrame {
-	type: "call";
-	id: string;
-	op: string;
-	sessionId: string;
-	rootSessionId: string;
-	caller: CallCaller;
-	args: Record<string, unknown>;
-}
-
-/** The calling session's facts as galopin knows them (its root's selector). */
-export interface CallCaller {
-	workspaceId: string;
-	permissionMode: PermissionMode;
-	coordination: CoordinationKey[];
-}
 
 export const CALL_ERROR_CODES = [
 	"invalid",
@@ -1119,24 +470,6 @@ export const CALL_ERROR_CODES = [
 	"unsupported",
 ] as const;
 export type CallErrorCode = (typeof CALL_ERROR_CODES)[number];
-
-/** C→M, answering a `call` by id. */
-export type CallResFrame =
-	| { type: "callres"; id: string; ok: true; result: unknown }
-	| { type: "callres"; id: string; ok: false; error: { code: CallErrorCode; message: string } };
-
-/** M→C, the gateway/enrollment credential's health. */
-export interface CredentialFrame {
-	type: "credential";
-	state: CredentialState;
-	detail?: string;
-}
-
-/** M→C, token renewal. */
-export interface AuthFrame {
-	type: "auth";
-	token: string;
-}
 
 export type MachineToCereaFrame =
 	| HelloFrame
@@ -1189,6 +522,7 @@ export const MACHINE_CALL_OPS = [
 	"schedule.delete",
 	"connector.list",
 	"connector.call",
+	"tools.token",
 	"coord.list",
 	"coord.resolve",
 	"coord.read",
@@ -1197,164 +531,1147 @@ export const MACHINE_CALL_OPS = [
 ] as const;
 export type MachineCallOp = (typeof MACHINE_CALL_OPS)[number];
 
+// -- the schemas: the source of every wire shape (ADR 0165) ------------------
+//
+// Each shape below is a zod schema, and its TypeScript type is `z.infer` of it. The schemas
+// are also emitted as JSON Schema (`npm run protocol-schema` → `agent/protocol-schema/`), and
+// galopin's conformance test checks its Go structs against that file. A protocol field is
+// added here first. A schema says what a receiver may rely on: a field an older galopin (or a
+// gateway that nulls what is unset) can leave out is optional here even when current galopin
+// always sends it. Where Go and a schema differ on purpose, the conformance test's
+// `protoSchemaAllowed` says why. Receivers stay lenient at runtime (`parseMachineFrame`): zod
+// strips what it does not know and a newer machine's extra field is never an error.
+
+/** Every named shape, by the id it has in the emitted schema (`$defs`). */
+export const protocolRegistry = z.registry<{ id: string }>();
+
+function def<T extends z.ZodType>(id: string, schema: T): T {
+	protocolRegistry.add(schema, { id });
+	return schema;
+}
+
+export const permissionModeSchema = z.enum(["deny", "ask", "allow"]);
+export const permissionClassSchema = z.enum(PERMISSION_CLASSES);
+export const autoClassWordSchema = z.enum(["run", "ask", "rules"]);
+export const autoClassesSchema = z.partialRecord(permissionClassSchema, autoClassWordSchema);
+export const sessionStatusSchema = z.enum(["idle", "busy", "retry", "error"]);
+export const credentialStateSchema = z.enum(["ok", "expiring", "expired"]);
+export const errorCodeSchema = z.enum(ERROR_CODES);
+export const callErrorCodeSchema = z.enum(CALL_ERROR_CODES);
+export const terminalStateSchema = z.enum(["running", "exited"]);
+
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
+export type AutoClassWord = z.infer<typeof autoClassWordSchema>;
+export type AutoClasses = z.infer<typeof autoClassesSchema>;
+export type SessionStatus = z.infer<typeof sessionStatusSchema>;
+export type CredentialState = z.infer<typeof credentialStateSchema>;
+export type TerminalState = z.infer<typeof terminalStateSchema>;
+
+/** hello.backends[]: a backend and what it can do. The first eight capabilities are always
+ * sent; every other one is absent on a galopin older than it, and absent reads false. */
+export const backendSchema = def(
+	"Backend",
+	z.object({
+		id: z.string(),
+		version: z.string(),
+		capabilities: z.object({
+			diff: z.boolean(),
+			children: z.boolean(),
+			usage: z.boolean(),
+			compact: z.boolean(),
+			images: z.boolean(),
+			files: z.boolean(),
+			worktrees: z.boolean(),
+			/** The user-question tool design: a native multiple-choice question mechanism
+			 * (opencode: its built-in "question" tool). ACP reports false. */
+			questions: z.boolean(),
+			/** Roll a session back to before one of its user messages (session.revert). */
+			revert: z.boolean().optional(),
+			/** Whether a revert also restores files (opencode: in a git repository). */
+			revertFiles: z.boolean().optional(),
+			/** A per-session thinking effort (session.setEffort). */
+			efforts: z.boolean().optional(),
+			/** Tool calls list their images on the part (`attachments`) and `session.attachment`
+			 * serves the bytes (§6/§7). */
+			toolImages: z.boolean().optional(),
+			/** galopin installed its agent-coordination tools into the backend (§6 "Agent
+			 * tools"): `session_list`/`session_spawn`/`session_send`. */
+			agentTools: z.boolean().optional(),
+			/** `session.grantCoordination` works on this machine (§6). */
+			coordinationGrant: z.boolean().optional(),
+			/** A `session.prompt` sent mid-turn is accepted and folded into the running turn
+			 * (steering) rather than refused. */
+			steer: z.boolean().optional(),
+			/** `session.unrevert` works. Absent on an older machine, which had it with `revert`:
+			 * read as true when `revert` is. */
+			unrevert: z.boolean().optional(),
+			/** `session.fork` works: a native copy of the session up to a turn (Mistral Vibe). */
+			fork: z.boolean().optional(),
+			/** A `session.prompt` sent mid-turn is held by the machine and sent when the turn
+			 * ends: `queue` events list what is waiting and `session.dequeue` withdraws one. */
+			queue: z.boolean().optional(),
+			/** galopin installed the schedule tools, which reach Cerea as `call` frames (§5). */
+			scheduleTools: z.boolean().optional(),
+			/** galopin installed `show_user` and lists the file a call showed on the tool part
+			 * (`presented`, §7). */
+			showUser: z.boolean().optional(),
+			/** galopin installed `transcribe` and `extract_document` (§6 "Agent tools"). */
+			gatewayTools: z.boolean().optional(),
+			/** A session's older transcript can be paged (§6 `session.history`). */
+			historyPaging: z.boolean().optional(),
+		}),
+	})
+);
+export type Backend = z.infer<typeof backendSchema>;
+
+/** hello.policy: the machine owner's say over what Cerea may do there. */
+export const policySchema = def(
+	"Policy",
+	z.object({
+		/** Retired. The machine still sends the constant "denied" for one release; nothing reads it. */
+		autoAccept: z.enum(["allowed", "denied"]).optional(),
+		/** The machine's permission policy: `max` is the ceiling, `rules` the machine's own
+		 * rules. None of it is writable over the link. */
+		permission: z
+			.object({
+				max: z.record(z.string(), z.string()).optional(),
+				rules: z.record(z.string(), z.string()).optional(),
+			})
+			.optional(),
+		// `limits` (an older galopin still sends it) is not read: ADR 0109, no machine limits.
+		workspaceRoots: z.array(z.string()),
+		allowFreeModels: z.boolean(),
+		/** The explorer's read access (§9): "read" (default) or "off" (--no-files). */
+		files: z.enum(["read", "off"]).optional(),
+		/** The secret deny list in force (globs; "!" exempts). */
+		fileDeny: z.array(z.string()).optional(),
+		/** Write access (§9): "allowed" or "denied" (default; --allow-file-write). */
+		fileWrite: z.enum(["allowed", "denied"]).optional(),
+		/** The terminal veto (§9): "allowed" or "denied" (when absent; enroll writes "allowed"
+		 * unless --no-terminal). */
+		terminal: z.enum(["allowed", "denied"]).optional(),
+		/** `terminal.open` beyond this count answers `invalid` (default 8). */
+		maxTerminals: z.number().optional(),
+		/** The agent-coordination tools' opt-out (§4): "denied" installs none of
+		 * session_list/session_read/session_send/session_spawn. Older machines omit it: read as allowed. */
+		agentTools: z.enum(["allowed", "denied"]).optional(),
+		/** The relayed-coordination veto (§4, ADR 0121): "denied" refuses every inbound
+		 * `coord.*` request, `coord.list` included. Absent reads allowed; `agentTools:
+		 * "denied"` implies denied. */
+		relayedCoordination: z.enum(["allowed", "denied"]).optional(),
+		/** Whether opencode may run background subagents (task background:true): "allowed"
+		 * (enroll's default) or "denied" (--no-background-subagents; also what an absent field means). */
+		backgroundSubagents: z.enum(["allowed", "denied"]).optional(),
+	})
+);
+export type Policy = z.infer<typeof policySchema>;
+
+/** hello.machine (§9): what this galopin build implements on this OS. A capability this
+ * build does not know is carried through untouched (`delegateProfiles` among the known
+ * ones: absent reads false). */
+const machineCapabilitiesSchema = z.object({
+	/** The machine has an `mcp.json` and answers the `mcp.*` ops (§10). */
+	mcp: z.boolean().optional(),
+	files: z.boolean().optional(),
+	fileSearch: z.boolean().optional(),
+	fileWatch: z.boolean().optional(),
+	/** `browser.stage` / `browser.unstage` work (§10.7): a conversation file written to a
+	 * private folder of the browser state, for a browser tool that takes a path. */
+	browserStage: z.boolean().optional(),
+	fileWrite: z.boolean().optional(),
+	/** `git.*` work (§9.3, ADR 0135): the small git panel. Absent reads false. */
+	git: z.boolean().optional(),
+	/** `files.upload.*` work (§9.3): chunked upload of any file, up to 200 MiB. */
+	fileUpload: z.boolean().optional(),
+	/** `files.download` works (§9.3): raw bytes of any file, in chunks. */
+	fileDownload: z.boolean().optional(),
+	/** `files.delete` works (§9.3): removes one regular file against its revision. */
+	fileDelete: z.boolean().optional(),
+	/** `files.push` / `files.pull` work (§9.3, ADR 0152): a file moves to or from Cerea
+	 * over HTTPS with a ticket, not as base64 on the link. */
+	fileTransfer: z.boolean().optional(),
+	/** `files.zip.*` work (§9.3): a folder as a streamed zip. */
+	folderDownload: z.boolean().optional(),
+	terminal: z.boolean().optional(),
+	/** `profiles.list` / `profiles.set` work (§6 "Delegate profiles"). */
+	delegateProfiles: z.boolean().optional(),
+	/** This galopin sends `coord.*` machine calls and answers the `coord.*` requests
+	 * (§5, §6, ADR 0121). Whether the owner allows it is the policy's `relayedCoordination`. */
+	relayedCoordination: z.boolean().optional(),
+	/** `session.changes` works (§6): what the agent changed in one turn, from git snapshots. */
+	sessionChanges: z.boolean().optional(),
+	/** The Auto map's `outside` class accepts the word `rules` (Secret rules, C175). */
+	secretRules: z.boolean().optional(),
+	/** galopin calls a session's Cerea connectors on the run's own MCP endpoint, with a token from
+	 * the `tools.token` call (§5, ADR 0166). Absent reads false: `connector.call`. */
+	runTools: z.boolean().optional(),
+});
+
+export const machineSchema = def(
+	"Machine",
+	z.object({
+		/** `"connectors"` for a connectors-only galopin (§10.2): no coding agent, only local MCP
+		 * servers. Absent (an older galopin) reads as `"agent"`. */
+		mode: z.string().nullish(),
+		capabilities: machineCapabilitiesSchema.catchall(z.boolean()),
+	})
+);
+/** The type leaves out the index signature the schema adds for capabilities this build does not know. */
+export type Machine = Omit<z.infer<typeof machineSchema>, "capabilities"> & {
+	capabilities: z.infer<typeof machineCapabilitiesSchema>;
+};
+
+// -- domain types (§6 result shapes) -----------------------------------------
+
+export const workspaceSchema = def(
+	"Workspace",
+	z.object({
+		id: z.string(),
+		name: z.string(),
+		path: z.string(),
+		createdAt: z.string(),
+		isGitRepo: z.boolean(),
+		worktreeOf: z.string().optional(),
+		branch: z.string().optional(),
+	})
+);
+export type Workspace = z.infer<typeof workspaceSchema>;
+
+/** One `workspace.suggest` result: a directory autocomplete candidate. */
+export const directorySchema = def(
+	"Directory",
+	z.object({ path: z.string(), name: z.string(), isGitRepo: z.boolean() })
+);
+export type Directory = z.infer<typeof directorySchema>;
+
+export const usageSchema = def(
+	"Usage",
+	z.object({
+		input: z.number(),
+		output: z.number(),
+		reasoning: z.number(),
+		cacheRead: z.number(),
+		cacheWrite: z.number(),
+		cost: z.number(),
+		contextUsed: z.number(),
+		/** The model's context size; null or absent when it published no limit (Go leaves the field
+		 * out then). */
+		contextMax: z.number().nullish(),
+	})
+);
+export type Usage = z.infer<typeof usageSchema>;
+
+/** A parent's subagents: direct children, those mid-turn, and descendants waiting on a
+ * permission reply. */
+const childSummarySchema = z.object({
+	children: z.number(),
+	running: z.number(),
+	waiting: z.number(),
+});
+
+export const sessionSchema = def(
+	"Session",
+	z.object({
+		id: z.string(),
+		workspaceId: z.string(),
+		backend: z.string(),
+		title: z.string(),
+		status: sessionStatusSchema,
+		pendingPermissions: z.number(),
+		modeId: z.string().nullable(),
+		modelId: z.string().nullable(),
+		/** The session's blanket permission setting (`session.setPermissionMode`). A child reports
+		 * its root's. Absent on a machine that predates the selector. */
+		permissionMode: permissionModeSchema.optional(),
+		/** The Auto map (ADR 0109): present, with `permissionMode: "ask"`, only on an Auto session. */
+		autoClasses: autoClassesSchema.optional(),
+		/** An earlier Deny stuck in this session's stored rules (opencode keeps them forever):
+		 * subagents started from here have their first turn refused. */
+		staleDeny: z.boolean().optional(),
+		/** A deny in the stored rules that the machine's ceiling no longer imposes. */
+		stalePolicy: z.boolean().optional(),
+		/** A subagent idle after a turn a Stop cut short: its work did not finish. */
+		cancelled: z.boolean().optional(),
+		parentId: z.string().nullable(),
+		/** For a child session (session.children): the parent's tool call that spawned it. */
+		parentToolCallId: z.string().optional(),
+		/** The top-level ancestor (the session itself when it has no parent). */
+		rootId: z.string().optional(),
+		childSummary: childSummarySchema.optional(),
+		/** The thinking effort chosen for this session (session.setEffort). */
+		effort: z.string().optional(),
+		/** A top-level session another session created with `session_spawn` (PROTOCOL.md §6/§7):
+		 * the spawner and its title at that moment. Not a tree edge — `parentId` stays null. */
+		spawnedBy: z
+			.object({
+				sessionId: z.string(),
+				title: z.string(),
+				/** Set when a session of ANOTHER computer started this one (ADR 0121): that computer's
+				 * Cerea device id and name, and the hop of the first message. */
+				computerId: z.string().optional(),
+				computer: z.string().optional(),
+				hop: z.number().optional(),
+			})
+			.optional(),
+		createdAt: z.string(),
+		updatedAt: z.string(),
+		usage: usageSchema.nullable(),
+	})
+);
+export type Session = z.infer<typeof sessionSchema>;
+
+export const modeSchema = def(
+	"Mode",
+	z.object({ id: z.string(), label: z.string(), description: z.string().optional() })
+);
+export type Mode = z.infer<typeof modeSchema>;
+
+export const modelSchema = def(
+	"Model",
+	z.object({
+		id: z.string(),
+		label: z.string(),
+		providerId: z.string(),
+		isDefault: z.boolean().optional(),
+		contextWindow: z.number().optional(),
+		images: z.boolean().optional(),
+		reasoning: z.boolean().optional(),
+		/** The model's thinking-effort levels, low to high (opencode variants). */
+		efforts: z.array(z.string()).optional(),
+	})
+);
+export type Model = z.infer<typeof modelSchema>;
+
+/** A prompt's non-text input. */
+export const attachmentSchema = def(
+	"Attachment",
+	z.object({
+		type: z.literal("file"),
+		mime: z.string(),
+		filename: z.string(),
+		/** A data: URL for P0; later a Cerea attachment-store URL. */
+		url: z.string(),
+	})
+);
+export type Attachment = z.infer<typeof attachmentSchema>;
+
+export const fileDiffSchema = def(
+	"FileDiff",
+	z.object({
+		path: z.string(),
+		status: z.enum(["added", "modified", "deleted"]),
+		before: z.string(),
+		after: z.string(),
+		additions: z.number(),
+		deletions: z.number(),
+	})
+);
+export type FileDiff = z.infer<typeof fileDiffSchema>;
+
+export const todoSchema = def(
+	"Todo",
+	z.object({
+		id: z.string(),
+		content: z.string(),
+		status: z.enum(["pending", "in_progress", "completed", "cancelled"]),
+		priority: z.string().optional(),
+	})
+);
+export type Todo = z.infer<typeof todoSchema>;
+
+export const messageSchema = def(
+	"Message",
+	z.object({
+		id: z.string(),
+		role: z.enum(["user", "assistant"]),
+		parentId: z.string().optional(),
+		createdAt: z.string(),
+		modeId: z.string().optional(),
+		modelId: z.string().optional(),
+		completedAt: z.string().optional(),
+		error: z.string().optional(),
+		/** Echoed back on the user message the machine creates from a `session.prompt` call. The
+		 * key later attachments (images/files) key off. */
+		clientMessageId: z.string().optional(),
+		/** Another session wrote this user message with `session_send` (PROTOCOL.md §7): the
+		 * sender, its title at that moment, and the message's hop count (1..3). The bubble is
+		 * the sender's, not the person's. */
+		sentBy: z
+			.object({
+				sessionId: z.string(),
+				title: z.string(),
+				hop: z.number(),
+				/** Set when the sender is a session of ANOTHER computer of the owner (ADR 0121):
+				 * Cerea's device id and name for it. The bubble is labelled from these alone. */
+				computerId: z.string().optional(),
+				computer: z.string().optional(),
+			})
+			.optional(),
+		/** The transcript marker on the user message a `session.command` produced (PROTOCOL.md
+		 * §7): the panel renders "/name args" as the bubble and folds the expanded template
+		 * beneath it. */
+		command: z.object({ name: z.string(), arguments: z.string() }).optional(),
+	})
+);
+export type Message = z.infer<typeof messageSchema>;
+
+/** One listed slash command (PROTOCOL.md §6 backend.commands). A command has a prompt's
+ * power once run; these fields exist so the panel can show what a run would do without
+ * ever carrying the template — the shell snippets and file refs are what a person must see. */
+export const commandSchema = def(
+	"Command",
+	z.object({
+		name: z.string(),
+		description: z.string().optional(),
+		source: z.enum(["command", "mcp", "skill"]),
+		/** builtin (opencode's own init/review), project (this repo's — code the person may never
+		 * have reviewed), machine (user-level or config), or null when the backend cannot say (ACP; a gateway
+		 * also nulls an absent field). */
+		origin: z.enum(["builtin", "machine", "project"]).nullish(),
+		hints: z.array(z.string()),
+		/** The command's own `agent:` frontmatter — the escalation gate's input on the machine. */
+		agent: z.string().optional(),
+		/** The command's own `model:` frontmatter, "provider/model". */
+		model: z.string().optional(),
+		subtask: z.boolean().optional(),
+		/** true = the template expands a `` !`…` `` snippet; false = provably not; null (or absent) =
+		 * unknown (an MCP prompt, an ACP command). */
+		shell: z.boolean().nullish(),
+		shellSnippets: z.array(z.string()).optional(),
+		fileRefs: z.array(z.string()).optional(),
+		/** sha256 of the template: what a first-run confirmation carries back, and what answers
+		 * 409 when the template changed since. */
+		templateHash: z.string().optional(),
+	})
+);
+/** `origin` and `shell` may arrive as null (the schema says so); the type keeps them optional, as
+ * the panel's code reads them (`toCommand` in the code API drops a null `shell`). */
+export type Command = Omit<z.infer<typeof commandSchema>, "origin" | "shell"> & {
+	origin?: "builtin" | "machine" | "project";
+	shell?: boolean;
+};
+
+/** What a `show_user` call showed (§7 "Presented files"). */
+export const toolPresentedSchema = def(
+	"ToolPresented",
+	z.object({
+		path: z.string(),
+		kind: z.string(),
+		title: z.string().optional(),
+		note: z.string().optional(),
+		mime: z.string().optional(),
+		size: z.number(),
+		revision: z.string(),
+	})
+);
+export type ToolPresented = z.infer<typeof toolPresentedSchema>;
+
+/** One image a tool call produced (§7). No bytes; `sha256` is the lowercase hex digest of the
+ * decoded image, computed on the machine. */
+export const toolAttachmentSchema = def(
+	"ToolAttachment",
+	z.object({
+		sha256: z.string(),
+		mime: z.string(),
+		size: z.number(),
+		filename: z.string().optional(),
+	})
+);
+export type ToolAttachment = z.infer<typeof toolAttachmentSchema>;
+
+const partBase = { id: z.string(), messageId: z.string(), role: z.string() };
+
+export const partSchema = def(
+	"Part",
+	z.discriminatedUnion("type", [
+		z.object({
+			...partBase,
+			type: z.literal("text"),
+			text: z.string(),
+			synthetic: z.boolean().optional(),
+		}),
+		z.object({ ...partBase, type: z.literal("reasoning"), text: z.string() }),
+		z.object({
+			...partBase,
+			type: z.literal("tool"),
+			callId: z.string(),
+			tool: z.string(),
+			status: z.enum(["pending", "running", "completed", "error"]),
+			title: z.string().optional(),
+			input: z.record(z.string(), z.unknown()),
+			output: z.string().optional(),
+			error: z.string().optional(),
+			/** Images the call produced, by reference (§7): the bytes are fetched with
+			 * `session.attachment` by sha256. */
+			attachments: z.array(toolAttachmentSchema).optional(),
+			/** Images the call produced that `attachments` does not list (over the per-call cap,
+			 * over 8 MiB, or not a raster type). */
+			attachmentsOmitted: z.number().optional(),
+			/** The file a completed `show_user` call showed the user (capability `showUser`, §7):
+			 * named, never carried. Cerea validates it. */
+			presented: toolPresentedSchema.optional(),
+		}),
+		z.object({
+			...partBase,
+			type: z.literal("file"),
+			mime: z.string(),
+			filename: z.string().optional(),
+			url: z.string().optional(),
+		}),
+		z.object({
+			...partBase,
+			type: z.literal("subtask"),
+			sessionId: z.string().optional(),
+			description: z.string().optional(),
+			agent: z.string().optional(),
+		}),
+		z.object({ ...partBase, type: z.literal("compaction"), auto: z.boolean() }),
+	])
+);
+export type Part = z.infer<typeof partSchema>;
+
+/** One choice offered for a Question (opencode's own QuestionOption). */
+export const questionOptionSchema = def(
+	"QuestionOption",
+	z.object({ label: z.string(), description: z.string().optional() })
+);
+export type QuestionOption = z.infer<typeof questionOptionSchema>;
+
+/** One question of a (possibly multi-question) ask — opencode's own built-in "question" tool,
+ * verified live against 1.18.31. */
+export const questionSchema = def(
+	"Question",
+	z.object({
+		question: z.string(),
+		header: z.string().optional(),
+		options: z.array(questionOptionSchema),
+		multiple: z.boolean().optional(),
+		/** opencode's own flag, on unless false: its tool description tells the model a "Type your
+		 * own answer" choice is added automatically. */
+		custom: z.boolean().optional(),
+	})
+);
+export type Question = z.infer<typeof questionSchema>;
+
+/** One pending question-tool ask, as `question.asked` carries it. */
+export const questionRequestSchema = def(
+	"QuestionRequest",
+	z.object({ id: z.string(), questions: z.array(questionSchema), callId: z.string().optional() })
+);
+
+/** What the machine sends of one pending tool ask (§6/§7). */
+export const permissionRequestWireSchema = def(
+	"PermissionRequest",
+	z.object({
+		id: z.string(),
+		sessionId: z.string(),
+		tool: z.string(),
+		title: z.string(),
+		patterns: z.array(z.string()),
+		metadata: z.record(z.string(), z.unknown()),
+		callId: z.string().optional(),
+		messageId: z.string().optional(),
+		always: z.array(z.string()),
+		/** The permission class the machine put this ask in (ADR 0107); absent on a machine
+		 * older than classes. */
+		class: permissionClassSchema.optional(),
+		/** Set by the machine alone (never from agent metadata): a bash command provably a plain
+		 * read inside the workspace (ADR 0107 amendment). Null on the wire from a gateway is the
+		 * same as absent. */
+		readOnly: z.boolean().nullish(),
+		/** Set by the machine alone (C73): the call carries the value of this key from this local
+		 * file. Names only, never the value. Null from a gateway is the same as absent. */
+		secretKey: z.string().nullish(),
+		secretFile: z.string().nullish(),
+	})
+);
+export type PermissionRequest = z.infer<typeof permissionRequestWireSchema> & {
+	/** Added by Cerea, never sent by a machine: why the reviewer sent this ask to the user (ADR 0107). */
+	reviewNote?: string;
+	/** Added by Cerea, never sent by a machine: the reviewer is still deciding, so this is not
+	 * yet the user's to answer. */
+	reviewing?: boolean;
+};
+
+/** One waiting tool approval with the session context the Needs-you inbox renders and
+ * deep-links it from (`permissions.pending`, PROTOCOL.md §6). `sessionId` owns the ask (a
+ * subagent's own id when it asked); `rootId` names its top-level ancestor for display. */
+export const pendingPermissionSchema = def(
+	"PendingPermission",
+	z.object({
+		sessionId: z.string(),
+		workspaceId: z.string(),
+		sessionTitle: z.string(),
+		rootId: z.string().optional(),
+		request: permissionRequestWireSchema,
+	})
+);
+export type PendingPermission = z.infer<typeof pendingPermissionSchema>;
+
+/** The same, for a waiting question-tool ask. */
+export const pendingQuestionSchema = def(
+	"PendingQuestion",
+	z.object({
+		sessionId: z.string(),
+		workspaceId: z.string(),
+		sessionTitle: z.string(),
+		rootId: z.string().optional(),
+		request: questionRequestSchema,
+	})
+);
+export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
+
+export const permissionsPendingResultSchema = def(
+	"PermissionsPendingResult",
+	z.object({
+		permissions: z.array(pendingPermissionSchema),
+		questions: z.array(pendingQuestionSchema),
+	})
+);
+export type PermissionsPendingResult = z.infer<typeof permissionsPendingResultSchema>;
+
+/** A follow-up the machine is holding until the running turn ends (§6 capability `queue`);
+ * `id` is the `clientMessageId` the prompt was sent with, what `session.dequeue` takes. */
+export const queuedPromptSchema = def(
+	"QueuedPrompt",
+	z.object({ id: z.string(), text: z.string(), files: z.number().optional() })
+);
+export type QueuedPrompt = z.infer<typeof queuedPromptSchema>;
+
+/** The model provider is refusing or failing and the backend is waiting to try again
+ * (PROTOCOL.md §7): `message` is the provider's own text, `next` the epoch milliseconds of
+ * the next try when known. */
+export const retryInfoSchema = def(
+	"RetryInfo",
+	z.object({ attempt: z.number(), message: z.string(), next: z.number().optional() })
+);
+export type RetryInfo = z.infer<typeof retryInfoSchema>;
+
+/** A message with its parts, as a snapshot and a history page shape it. */
+export const transcriptEntrySchema = def(
+	"TranscriptEntry",
+	z.object({ message: messageSchema, parts: z.array(partSchema) })
+);
+
+export const transcriptSchema = def(
+	"Transcript",
+	z.object({
+		messages: z.array(transcriptEntrySchema),
+		permissions: z.array(permissionRequestWireSchema),
+		/** Unanswered question-tool asks; a machine older than this field omits it. */
+		questions: z.array(questionRequestSchema).optional(),
+		/** Follow-ups the machine holds for the running turn (capability `queue`); absent when none. */
+		queued: z.array(queuedPromptSchema).optional(),
+		status: sessionStatusSchema,
+		/** Why a `retry` status waits (PROTOCOL.md §7); a machine older than this omits it. */
+		retry: retryInfoSchema.optional(),
+		usage: usageSchema.nullable(),
+		todos: z.array(todoSchema),
+		/** History paging (§6): when session.sync carried a `limit`, the snapshot holds only the
+		 * newest limit messages, and `hasMore` says whether older ones exist behind the page —
+		 * `before` naming the page's oldest message, the cursor session.history continues from.
+		 * Absent when no limit was asked (an older galopin, or an unlimited sync). */
+		hasMore: z.boolean().optional(),
+		before: z.string().optional(),
+	})
+);
+export type Transcript = z.infer<typeof transcriptSchema>;
+
+// -- normalized events (§7) --------------------------------------------------
+
+export const normalizedEventSchema = def(
+	"NormalizedEvent",
+	z.discriminatedUnion("kind", [
+		z.object({ kind: z.literal("message"), message: messageSchema }),
+		z.object({ kind: z.literal("part"), part: partSchema }),
+		z.object({
+			kind: z.literal("delta"),
+			messageId: z.string(),
+			partId: z.string(),
+			role: z.string(),
+			field: z.literal("text"),
+			delta: z.string(),
+		}),
+		z.object({ kind: z.literal("part.removed"), messageId: z.string(), partId: z.string() }),
+		z.object({
+			kind: z.literal("status"),
+			status: sessionStatusSchema,
+			detail: z.string().optional(),
+			retry: retryInfoSchema.optional(),
+		}),
+		z.object({ kind: z.literal("permission.asked"), request: permissionRequestWireSchema }),
+		z.object({
+			kind: z.literal("permission.replied"),
+			requestId: z.string(),
+			decision: z.string(),
+			by: z.enum(["user", "auto"]),
+		}),
+		z.object({ kind: z.literal("usage"), usage: usageSchema }),
+		z.object({ kind: z.literal("session"), session: sessionSchema }),
+		z.object({ kind: z.literal("error"), message: z.string(), code: z.string().optional() }),
+		z.object({ kind: z.literal("todo"), todos: z.array(todoSchema) }),
+		z.object({ kind: z.literal("question.asked"), request: questionRequestSchema }),
+		z.object({
+			kind: z.literal("question.resolved"),
+			requestId: z.string(),
+			answers: z.array(z.array(z.string())).optional(),
+			rejected: z.literal(true).optional(),
+		}),
+		z.object({ kind: z.literal("queue"), queued: z.array(queuedPromptSchema) }),
+	])
+);
+export type NormalizedEvent = z.infer<typeof normalizedEventSchema>;
+
+export const envelopeSchema = def(
+	"Envelope",
+	z.object({
+		sessionId: z.string(),
+		epoch: z.string(),
+		seq: z.number(),
+		/** The top-level ancestor of `sessionId` (itself for a top-level session) — what lets a
+		 * root's watchers receive a subagent's envelopes mid-turn. Absent from machines that
+		 * predate the field; those fall back to matching `sessionId` (see `machines.ts`). */
+		rootSessionId: z.string().nullish(),
+		event: normalizedEventSchema,
+	})
+);
+export type Envelope = z.infer<typeof envelopeSchema>;
+
+/** `session.sync`'s answer: the events after `afterSeq`, or a whole snapshot. */
+export const syncResultSchema = def(
+	"SyncResult",
+	z.union([
+		z.object({ epoch: z.string(), seq: z.number(), events: z.array(envelopeSchema) }),
+		z.object({ epoch: z.string(), seq: z.number(), snapshot: transcriptSchema }),
+	])
+);
+export type SyncResult = z.infer<typeof syncResultSchema>;
+
+/** `session.history`'s answer (§6): the page's messages oldest first — whole messages, so a
+ * tool call and its result are never split — whether still older messages exist behind it,
+ * and the cursor the next request names (the page's oldest message id; empty when the page
+ * is empty). */
+export const historyPageSchema = def(
+	"HistoryPage",
+	z.object({
+		messages: z.array(transcriptEntrySchema),
+		hasMore: z.boolean(),
+		before: z.string().optional(),
+	})
+);
+export type HistoryPage = z.infer<typeof historyPageSchema>;
+
+// -- machine powers: files (§9.3), git, terminal ------------------------------
+
+export const fileEntrySchema = def(
+	"FileEntry",
+	z.object({
+		name: z.string(),
+		path: z.string(),
+		type: z.enum(["file", "dir", "symlink", "other"]),
+		size: z.number(),
+		mtime: z.string(),
+		revision: z.string().optional(),
+		hidden: z.boolean(),
+		ignored: z.boolean(),
+		redacted: z.boolean(),
+		symlink: z
+			.object({ target: z.string(), escapes: z.boolean(), dangling: z.boolean() })
+			.optional(),
+	})
+);
+export type FileEntry = z.infer<typeof fileEntrySchema>;
+
+export const filesListResultSchema = def(
+	"FilesListResult",
+	z.object({ path: z.string(), entries: z.array(fileEntrySchema), truncated: z.boolean() })
+);
+export type FilesListResult = z.infer<typeof filesListResultSchema>;
+
+export const filesReadResultSchema = def(
+	"FilesReadResult",
+	z.object({
+		path: z.string(),
+		revision: z.string(),
+		size: z.number(),
+		offset: z.number(),
+		length: z.number(),
+		eof: z.boolean(),
+		kind: z.enum(["text", "binary", "image"]),
+		mime: z.string(),
+		encoding: z.enum(["utf-8", "base64", "none"]),
+		content: z.string().optional(),
+	})
+);
+export type FilesReadResult = z.infer<typeof filesReadResultSchema>;
+
+const statusEntrySchema = z.object({
+	path: z.string(),
+	x: z.string(),
+	y: z.string(),
+	origPath: z.string().optional(),
+});
+
+export const filesStatusResultSchema = def(
+	"FilesStatusResult",
+	z.object({
+		isGitRepo: z.boolean(),
+		branch: z.string().optional(),
+		head: z.string().optional(),
+		entries: z.array(statusEntrySchema),
+		truncated: z.boolean(),
+	})
+);
+export type FilesStatusResult = z.infer<typeof filesStatusResultSchema>;
+
+/** files.find (§9.3, ADR 0135): workspace-relative paths, best match first. */
+export const filesFindResultSchema = def(
+	"FilesFindResult",
+	z.object({ paths: z.array(z.string()), truncated: z.boolean() })
+);
+export type FilesFindResult = z.infer<typeof filesFindResultSchema>;
+
+/** One matching line of files.grep: 1-based line and column, `text` at most 512 characters. */
+export const grepMatchSchema = def(
+	"GrepMatch",
+	z.object({ path: z.string(), line: z.number(), column: z.number(), text: z.string() })
+);
+export type GrepMatch = z.infer<typeof grepMatchSchema>;
+
+export const filesGrepResultSchema = def(
+	"FilesGrepResult",
+	z.object({
+		matches: z.array(grepMatchSchema),
+		truncated: z.boolean(),
+		engine: z.enum(["git", "walk", "rg"]),
+	})
+);
+export type FilesGrepResult = z.infer<typeof filesGrepResultSchema>;
+
+/** files.watch (§9.3): a 60 s lease, renewed by calling again with the id. */
+export const filesWatchResultSchema = def(
+	"FilesWatchResult",
+	z.object({ watchId: z.string(), ttlSeconds: z.number() })
+);
+export type FilesWatchResult = z.infer<typeof filesWatchResultSchema>;
+
+/** git.status (§9.3, ADR 0135): files.status's shape for a work tree, denied files left out. */
+export const gitStatusResultSchema = def(
+	"GitStatusResult",
+	z.object({
+		branch: z.string(),
+		head: z.string().optional(),
+		detached: z.boolean(),
+		entries: z.array(statusEntrySchema),
+		truncated: z.boolean(),
+	})
+);
+export type GitStatusResult = z.infer<typeof gitStatusResultSchema>;
+
+/** git.diff: the two sides of one file as text, for a side-by-side view. */
+export const gitDiffResultSchema = def(
+	"GitDiffResult",
+	z.object({
+		path: z.string(),
+		base: z.string(),
+		current: z.string(),
+		staged: z.boolean(),
+		binary: z.boolean(),
+		newFile: z.boolean(),
+		deleted: z.boolean(),
+		baseName: z.enum(["index", "HEAD"]),
+	})
+);
+export type GitDiffResult = z.infer<typeof gitDiffResultSchema>;
+
+export const gitBranchResultSchema = def(
+	"GitBranchResult",
+	z.object({
+		current: z.string(),
+		detached: z.boolean(),
+		branches: z.array(z.object({ name: z.string(), current: z.boolean() })),
+	})
+);
+export type GitBranchResult = z.infer<typeof gitBranchResultSchema>;
+
+export const gitCommitResultSchema = def(
+	"GitCommitResult",
+	z.object({
+		commit: z.string(),
+		summary: z.string(),
+		/** What the repository's hooks printed, when they printed anything. */
+		output: z.string().optional(),
+	})
+);
+export type GitCommitResult = z.infer<typeof gitCommitResultSchema>;
+
+export const terminalSchema = def(
+	"Terminal",
+	z.object({
+		id: z.string(),
+		workspaceId: z.string(),
+		title: z.string(),
+		cwd: z.string(),
+		shell: z.string(),
+		cols: z.number(),
+		rows: z.number(),
+		pid: z.number(),
+		createdAt: z.string(),
+		state: terminalStateSchema,
+		exitCode: z.number().optional(),
+		signal: z.string().optional(),
+		/** Bytes produced so far — the ring's absolute offset space. */
+		offset: z.number(),
+		viewers: z.number(),
+	})
+);
+export type Terminal = z.infer<typeof terminalSchema>;
+
+export const terminalAttachResultSchema = def(
+	"TerminalAttachResult",
+	z.object({
+		terminal: terminalSchema,
+		from: z.number(),
+		reset: z.boolean(),
+		/** Base64. Present only when `reset`: the tracked modes to replay before the stream
+		 * (alternate screen, bracketed paste, cursor, app-cursor). */
+		prelude: z.string().optional(),
+	})
+);
+export type TerminalAttachResult = z.infer<typeof terminalAttachResultSchema>;
+
+// -- frames (§5) --------------------------------------------------------------
+
+/** M→C, the first frame on every connection. */
+export const helloFrameSchema = def(
+	"HelloFrame",
+	z.object({
+		type: z.literal("hello"),
+		protocol: z.number(),
+		agent: z.object({
+			// A version is a short string; the bound keeps one hello from storing a long value.
+			version: z.string().max(64),
+			os: z.string(),
+			arch: z.string(),
+			hostname: z.string(),
+			container: z.boolean().optional(),
+			/** How galopin is kept running there: "service", "terminal", "mac_app" or "docker". */
+			runMode: z.string().max(32).nullish(),
+			/** Whether this galopin can upgrade itself when Cerea asks (§6 `machine.upgrade`). */
+			upgrade: z.object({ inPlace: z.boolean(), reason: z.string().max(32) }).nullish(),
+		}),
+		backends: z.array(backendSchema),
+		machine: machineSchema.optional(),
+		policy: policySchema,
+		credential: z.object({ state: credentialStateSchema }),
+	})
+);
+export type HelloFrame = Omit<z.infer<typeof helloFrameSchema>, "machine"> & { machine?: Machine };
+
+/** C→M, answering `hello`. */
+export const welcomeFrameSchema = def(
+	"WelcomeFrame",
+	z.object({
+		type: z.literal("welcome"),
+		deviceId: z.string(),
+		status: z.enum(["pending", "paired"]),
+		/** What this Cerea answers beyond the ops it sends: `machineCalls` lists the `call` op
+		 * families (§5) it serves. Absent on an older Cerea. */
+		features: z.object({ machineCalls: z.array(z.string()) }).optional(),
+	})
+);
+export type WelcomeFrame = z.infer<typeof welcomeFrameSchema>;
+
+/** C→M, sent once the browser confirms a pending machine. */
+export const statusFrameSchema = def(
+	"StatusFrame",
+	z.object({ type: z.literal("status"), status: z.literal("paired") })
+);
+export type StatusFrame = z.infer<typeof statusFrameSchema>;
+
+/** C→M, one outstanding operation. `args` is the op's request schema (`machineOps.ts`). */
+export const reqFrameSchema = def(
+	"ReqFrame",
+	z.object({ type: z.literal("req"), id: z.string(), op: z.enum(OP_NAMES), args: z.unknown() })
+);
+export type ReqFrame = Omit<z.infer<typeof reqFrameSchema>, "args"> & { args: unknown };
+
+/** M→C, answering a `req` by id. `result` is the op's result schema (`machineOps.ts`). */
+export const resFrameSchema = def(
+	"ResFrame",
+	z.union([
+		z.object({ type: z.literal("res"), id: z.string(), ok: z.literal(true), result: z.unknown() }),
+		z.object({
+			type: z.literal("res"),
+			id: z.string(),
+			ok: z.literal(false),
+			error: z.object({
+				code: errorCodeSchema,
+				message: z.string(),
+				/** The error's optional `details` (§5): `files.write`'s `conflict` carries
+				 * `{revision}`, what is on disk now. */
+				details: z.record(z.string(), z.unknown()).optional(),
+			}),
+		}),
+	])
+);
+export type ResFrame = z.infer<typeof resFrameSchema>;
+
+/** M→C, pushed for every session of the machine. */
+export const eventFrameSchema = def(
+	"EventFrame",
+	z.object({
+		type: z.literal("event"),
+		sessionId: z.string(),
+		epoch: z.string(),
+		seq: z.number(),
+		/** The top-level ancestor of `sessionId` (itself for a top-level session). Optional for
+		 * forward compatibility: older machines omit it and Cerea falls back to `sessionId`. */
+		rootSessionId: z.string().nullish(),
+		event: normalizedEventSchema,
+	})
+);
+export type EventFrame = z.infer<typeof eventFrameSchema>;
+
+/** The calling session's facts as galopin knows them (its root's selector). */
+export const callCallerSchema = def(
+	"CallCaller",
+	z.object({
+		workspaceId: z.string().max(256),
+		permissionMode: permissionModeSchema,
+		coordination: z.array(z.enum(COORDINATION_KEYS)).max(COORDINATION_KEYS.length),
+	})
+);
+export type CallCaller = z.infer<typeof callCallerSchema>;
+
+/** M→C, a request the machine makes of Cerea on behalf of one of its sessions (§5): Cerea
+ * acts as the device's owner and answers `callres`. */
+export const callFrameSchema = def(
+	"CallFrame",
+	z.object({
+		type: z.literal("call"),
+		id: z.string().min(1).max(128),
+		op: z.string().min(1).max(64),
+		sessionId: z.string().min(1).max(256),
+		rootSessionId: z.string().min(1).max(256),
+		caller: callCallerSchema,
+		args: z.record(z.string(), z.unknown()),
+	})
+);
+export type CallFrame = z.infer<typeof callFrameSchema>;
+
+/** `tools.token`'s `args` (§5): the session the token is for, the calling one. */
+export const toolsTokenArgsSchema = def(
+	"ToolsTokenArgs",
+	z.object({ sessionId: z.string().min(1).max(256) })
+);
+
+/** `tools.token`'s `result`: the bearer for `POST /api/v2/runs/<runId>/mcp` and how long it lasts. */
+export const toolsTokenResultSchema = def(
+	"ToolsTokenResult",
+	z.object({
+		token: z.string().min(1),
+		runId: z.string().min(1),
+		expiresInSeconds: z.number().int().positive(),
+	})
+);
+export type ToolsTokenResult = z.infer<typeof toolsTokenResultSchema>;
+
+/** C→M, answering a `call` by id. */
+export const callResFrameSchema = def(
+	"CallResFrame",
+	z.union([
+		z.object({
+			type: z.literal("callres"),
+			id: z.string(),
+			ok: z.literal(true),
+			result: z.unknown(),
+		}),
+		z.object({
+			type: z.literal("callres"),
+			id: z.string(),
+			ok: z.literal(false),
+			error: z.object({ code: callErrorCodeSchema, message: z.string() }),
+		}),
+	])
+);
+export type CallResFrame = z.infer<typeof callResFrameSchema>;
+
+/** M→C, the gateway/enrollment credential's health. */
+export const credentialFrameSchema = def(
+	"CredentialFrame",
+	z.object({
+		type: z.literal("credential"),
+		state: credentialStateSchema,
+		detail: z.string().optional(),
+	})
+);
+export type CredentialFrame = z.infer<typeof credentialFrameSchema>;
+
+/** M→C, token renewal. */
+export const authFrameSchema = def(
+	"AuthFrame",
+	z.object({ type: z.literal("auth"), token: z.string() })
+);
+export type AuthFrame = z.infer<typeof authFrameSchema>;
+
+/** A machine-level, lossy notice (§7.1/§9.5): no epoch or seq, no replay. */
+const filesChangedNoticeSchema = z.object({
+	kind: z.literal("files.changed"),
+	paths: z.array(z.string()),
+	overflow: z.boolean().optional(),
+});
+const terminalExitNoticeSchema = z.object({
+	kind: z.literal("terminal.exit"),
+	exitCode: z.number().optional(),
+	signal: z.string().optional(),
+});
+const terminalTitleNoticeSchema = z.object({
+	kind: z.literal("terminal.title"),
+	title: z.string(),
+});
+const noticeSchema = def(
+	"Notice",
+	z.union([
+		filesChangedNoticeSchema,
+		terminalExitNoticeSchema,
+		terminalTitleNoticeSchema,
+		z.object({ kind: z.literal("terminal.state"), terminal: terminalSchema }),
+	])
+);
+export type Notice = z.infer<typeof noticeSchema>;
+
+/** M→C, machine-level and lossy (§9.5): `scope.workspaceId` for `files.*`, `scope.terminalId`
+ * for `terminal.*`. */
+export const noticeFrameSchema = def(
+	"NoticeFrame",
+	z.object({
+		type: z.literal("notice"),
+		scope: z.object({ workspaceId: z.string().optional(), terminalId: z.string().optional() }),
+		event: noticeSchema,
+	})
+);
+export type NoticeFrame = z.infer<typeof noticeFrameSchema>;
+
+// The frames above describe what the machine sends. Two are read more loosely than they are
+// written, so one malformed part does not drop the whole frame: an event body is passed on
+// as it came (the timeline folds what it knows), and a `terminal.state` notice's terminal is
+// any object (§9.5: a receiver that gets a malformed one re-queries `terminal.list`).
+const eventFrameRuntimeSchema = eventFrameSchema.extend({ event: z.any() });
+const noticeFrameRuntimeSchema = noticeFrameSchema.extend({
+	event: z.union([
+		filesChangedNoticeSchema,
+		terminalExitNoticeSchema,
+		terminalTitleNoticeSchema,
+		z.object({ kind: z.literal("terminal.state"), terminal: z.record(z.string(), z.unknown()) }),
+	]),
+});
+
 // -- zod parsing for frames arriving from the machine ------------------------
 //
 // The machine is authenticated (§3) but its frames are still untrusted input
 // off a socket; a malformed frame is dropped or closes the connection with
 // 4000, never a thrown 500 deep in a handler.
-
-const backendSchema = z.object({
-	id: z.string(),
-	version: z.string(),
-	capabilities: z.object({
-		diff: z.boolean(),
-		children: z.boolean(),
-		usage: z.boolean(),
-		compact: z.boolean(),
-		images: z.boolean(),
-		files: z.boolean(),
-		worktrees: z.boolean(),
-		questions: z.boolean(),
-		toolImages: z.boolean().optional(),
-		agentTools: z.boolean().optional(),
-		coordinationGrant: z.boolean().optional(),
-		steer: z.boolean().optional(),
-		queue: z.boolean().optional(),
-		unrevert: z.boolean().optional(),
-		fork: z.boolean().optional(),
-		scheduleTools: z.boolean().optional(),
-		showUser: z.boolean().optional(),
-		gatewayTools: z.boolean().optional(),
-		historyPaging: z.boolean().optional(),
-	}),
-});
-
-const policySchema = z.object({
-	autoAccept: z.enum(["allowed", "denied"]).optional(),
-	permission: z
-		.object({
-			max: z.record(z.string(), z.string()).optional(),
-			rules: z.record(z.string(), z.string()).optional(),
-		})
-		.optional(),
-	// `limits` (an older galopin still sends it) is not read: ADR 0109, no machine limits.
-	workspaceRoots: z.array(z.string()),
-	allowFreeModels: z.boolean(),
-	files: z.enum(["read", "off"]).optional(),
-	fileDeny: z.array(z.string()).optional(),
-	fileWrite: z.enum(["allowed", "denied"]).optional(),
-	terminal: z.enum(["allowed", "denied"]).optional(),
-	maxTerminals: z.number().optional(),
-	agentTools: z.enum(["allowed", "denied"]).optional(),
-	relayedCoordination: z.enum(["allowed", "denied"]).optional(),
-	backgroundSubagents: z.enum(["allowed", "denied"]).optional(),
-});
-
-const machineSchema = z.object({
-	mode: z.string().nullish(),
-	// A capability this build does not know is carried through untouched
-	// (`delegateProfiles` among the known ones: absent reads false).
-	capabilities: z.record(z.string(), z.boolean()),
-});
-
-export const helloFrameSchema: z.ZodType<HelloFrame> = z.object({
-	type: z.literal("hello"),
-	protocol: z.number(),
-	agent: z.object({
-		// A version is a short string; the bound keeps one hello from storing a long value.
-		version: z.string().max(64),
-		os: z.string(),
-		arch: z.string(),
-		hostname: z.string(),
-		container: z.boolean().optional(),
-		runMode: z.string().max(32).nullish(),
-		upgrade: z.object({ inPlace: z.boolean(), reason: z.string().max(32) }).nullish(),
-	}),
-	backends: z.array(backendSchema),
-	machine: machineSchema.optional(),
-	policy: policySchema,
-	credential: z.object({ state: z.enum(["ok", "expiring", "expired"]) }),
-});
-
-// Not annotated `z.ZodType<ResFrame>`: zod infers an object's `unknown`-typed
-// field as optional (it accepts `undefined`), which the strict `ResFrame`
-// union (`result: unknown`, always present) then rejects on assignment.
-// `parseMachineFrame` below casts through the runtime check instead.
-export const resFrameSchema = z.union([
-	z.object({ type: z.literal("res"), id: z.string(), ok: z.literal(true), result: z.unknown() }),
-	z.object({
-		type: z.literal("res"),
-		id: z.string(),
-		ok: z.literal(false),
-		error: z.object({
-			code: z.enum(ERROR_CODES),
-			message: z.string(),
-			details: z.record(z.string(), z.unknown()).optional(),
-		}),
-	}),
-]);
-
-const normalizedEventSchema: z.ZodType<NormalizedEvent> = z.any();
-
-export const eventFrameSchema: z.ZodType<EventFrame> = z.object({
-	type: z.literal("event"),
-	sessionId: z.string(),
-	epoch: z.string(),
-	seq: z.number(),
-	event: normalizedEventSchema,
-});
-
-export const callFrameSchema: z.ZodType<CallFrame> = z.object({
-	type: z.literal("call"),
-	id: z.string().min(1).max(128),
-	op: z.string().min(1).max(64),
-	sessionId: z.string().min(1).max(256),
-	rootSessionId: z.string().min(1).max(256),
-	caller: z.object({
-		workspaceId: z.string().max(256),
-		permissionMode: z.enum(["deny", "ask", "allow"]),
-		coordination: z.array(z.enum(COORDINATION_KEYS)).max(COORDINATION_KEYS.length),
-	}),
-	args: z.record(z.string(), z.unknown()),
-});
-
-export const credentialFrameSchema: z.ZodType<CredentialFrame> = z.object({
-	type: z.literal("credential"),
-	state: z.enum(["ok", "expiring", "expired"]),
-	detail: z.string().optional(),
-});
-
-export const authFrameSchema: z.ZodType<AuthFrame> = z.object({
-	type: z.literal("auth"),
-	token: z.string(),
-});
-
-// `Notice` and `NoticeFrame` are not annotated `z.ZodType<...>`: the
-// `terminal.state` case's `terminal` (a full `Terminal`) is validated only
-// loosely here (any object) rather than field-by-field — this frame is
-// machine-level and lossy by design (§9.5), and a receiver that gets a
-// malformed one is meant to fall back to re-querying `terminal.list`, not to
-// have the whole frame dropped over one unexpected field.
-const noticeSchema = z.union([
-	z.object({
-		kind: z.literal("files.changed"),
-		paths: z.array(z.string()),
-		overflow: z.boolean().optional(),
-	}),
-	z.object({
-		kind: z.literal("terminal.exit"),
-		exitCode: z.number().optional(),
-		signal: z.string().optional(),
-	}),
-	z.object({ kind: z.literal("terminal.title"), title: z.string() }),
-	z.object({ kind: z.literal("terminal.state"), terminal: z.record(z.string(), z.unknown()) }),
-]);
-
-export const noticeFrameSchema = z.object({
-	type: z.literal("notice"),
-	scope: z.object({ workspaceId: z.string().optional(), terminalId: z.string().optional() }),
-	event: noticeSchema,
-});
 
 /** Parse one machine→Cerea frame; `null` for anything unrecognized (dropped,
  * never thrown — forward compatibility per the spec). */
@@ -1369,7 +1686,7 @@ export function parseMachineFrame(raw: unknown): MachineToCereaFrame | null {
 		case "res":
 			return resFrameSchema.safeParse(raw).success ? (raw as unknown as ResFrame) : null;
 		case "event":
-			return eventFrameSchema.safeParse(raw).success ? (raw as unknown as EventFrame) : null;
+			return eventFrameRuntimeSchema.safeParse(raw).success ? (raw as unknown as EventFrame) : null;
 		case "credential":
 			return credentialFrameSchema.safeParse(raw).success
 				? (raw as unknown as CredentialFrame)
@@ -1377,7 +1694,9 @@ export function parseMachineFrame(raw: unknown): MachineToCereaFrame | null {
 		case "auth":
 			return authFrameSchema.safeParse(raw).success ? (raw as unknown as AuthFrame) : null;
 		case "notice":
-			return noticeFrameSchema.safeParse(raw).success ? (raw as unknown as NoticeFrame) : null;
+			return noticeFrameRuntimeSchema.safeParse(raw).success
+				? (raw as unknown as NoticeFrame)
+				: null;
 		case "call": {
 			const parsed = callFrameSchema.safeParse(raw);
 			return parsed.success ? parsed.data : null;
@@ -1392,161 +1711,9 @@ export function parseMachineFrame(raw: unknown): MachineToCereaFrame | null {
 	}
 }
 
-/** WS subprotocol and endpoint path from the spec's §3. */
-export const MACHINE_PROTOCOL = "pystino-machine.v1";
-export const MACHINE_PATH = "/api/v2/code/machine";
-
-/** The browser-facing terminal WebSocket (§9.6, ADR 0090 §5): a single-use
- * ticket in the query string, redeemed at the upgrade. */
-export const TERMINAL_PATH = "/api/v2/code/terminal";
-
 // -- machine powers: files (§9.3) --------------------------------------------
 
-export interface FileEntry {
-	name: string;
-	path: string;
-	type: "file" | "dir" | "symlink" | "other";
-	size: number;
-	mtime: string;
-	revision?: string;
-	hidden: boolean;
-	ignored: boolean;
-	redacted: boolean;
-	symlink?: { target: string; escapes: boolean; dangling: boolean };
-}
-
-export interface FilesListResult {
-	path: string;
-	entries: FileEntry[];
-	truncated: boolean;
-}
-
-export interface FilesReadResult {
-	path: string;
-	revision: string;
-	size: number;
-	offset: number;
-	length: number;
-	eof: boolean;
-	kind: "text" | "binary" | "image";
-	mime: string;
-	encoding: "utf-8" | "base64" | "none";
-	content?: string;
-}
-
-export interface FilesStatusResult {
-	isGitRepo: boolean;
-	branch?: string;
-	head?: string;
-	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
-	truncated: boolean;
-}
-
-/** files.find (§9.3, ADR 0135): workspace-relative paths, best match first. */
-export interface FilesFindResult {
-	paths: string[];
-	truncated: boolean;
-}
-
-/** One matching line of files.grep: 1-based line and column, `text` at most 512 characters. */
-export interface GrepMatch {
-	path: string;
-	line: number;
-	column: number;
-	text: string;
-}
-
-export interface FilesGrepResult {
-	matches: GrepMatch[];
-	truncated: boolean;
-	engine: "git" | "walk" | "rg";
-}
-
-/** files.watch (§9.3): a 60 s lease, renewed by calling again with the id. */
-export interface FilesWatchResult {
-	watchId: string;
-	ttlSeconds: number;
-}
-
-/** git.status (§9.3, ADR 0135): files.status's shape for a work tree, denied files left out. */
-export interface GitStatusResult {
-	branch: string;
-	head?: string;
-	detached: boolean;
-	entries: Array<{ path: string; x: string; y: string; origPath?: string }>;
-	truncated: boolean;
-}
-
-/** git.diff: the two sides of one file as text, for a side-by-side view. */
-export interface GitDiffResult {
-	path: string;
-	base: string;
-	current: string;
-	staged: boolean;
-	binary: boolean;
-	newFile: boolean;
-	deleted: boolean;
-	baseName: "index" | "HEAD";
-}
-
-export interface GitBranchResult {
-	current: string;
-	detached: boolean;
-	branches: Array<{ name: string; current: boolean }>;
-}
-
-export interface GitCommitResult {
-	commit: string;
-	summary: string;
-	/** What the repository's hooks printed, when they printed anything. */
-	output?: string;
-}
-
 // -- machine powers: terminal (§9.2, §9.3) ------------------------------------
-
-export type TerminalState = "running" | "exited";
-
-export interface Terminal {
-	id: string;
-	workspaceId: string;
-	title: string;
-	cwd: string;
-	shell: string;
-	cols: number;
-	rows: number;
-	pid: number;
-	createdAt: string;
-	state: TerminalState;
-	exitCode?: number;
-	signal?: string;
-	/** Bytes produced so far — the ring's absolute offset space. */
-	offset: number;
-	viewers: number;
-}
-
-export interface TerminalAttachResult {
-	terminal: Terminal;
-	from: number;
-	reset: boolean;
-	/** Base64. Present only when `reset`: the tracked modes to replay before
-	 * the stream (alternate screen, bracketed paste, cursor, app-cursor). */
-	prelude?: string;
-}
-
-/** A machine-level, lossy notice (§7.1/§9.5): no epoch or seq, no replay. */
-export type Notice =
-	| { kind: "files.changed"; paths: string[]; overflow?: boolean }
-	| { kind: "terminal.exit"; exitCode?: number; signal?: string }
-	| { kind: "terminal.title"; title: string }
-	| { kind: "terminal.state"; terminal: Terminal };
-
-/** M→C, machine-level and lossy (§9.5): `scope.workspaceId` for `files.*`,
- * `scope.terminalId` for `terminal.*`. */
-export interface NoticeFrame {
-	type: "notice";
-	scope: { workspaceId?: string; terminalId?: string };
-	event: Notice;
-}
 
 // -- binary terminal-stream frames (§9.2) -------------------------------------
 //
@@ -1561,14 +1728,6 @@ export interface NoticeFrame {
 //   bytes 2..L+1  channel id, ASCII [A-Za-z0-9_-]
 //   next 8 bytes  u64 big-endian offset
 //   rest          payload
-
-export const BIN_TERM_OUTPUT = 0x01;
-export const BIN_TERM_INPUT = 0x02;
-export const BIN_TERM_ACK = 0x03;
-
-export const MAX_CHANNEL_ID_LEN = 32;
-export const MAX_OUTPUT_FRAME_PAYLOAD = 32 * 1024;
-export const MAX_INPUT_FRAME_PAYLOAD = 16 * 1024;
 
 export interface BinaryFrame {
 	kind: number;
@@ -1619,15 +1778,6 @@ export function decodeBinaryFrame(raw: Buffer): BinaryFrame | null {
 	return { kind, channel, offset: Number(offset), payload: Buffer.from(payload) };
 }
 
-/** The model provider is refusing or failing and the backend is waiting to try
- * again (PROTOCOL.md §7): `message` is the provider's own text, `next` the
- * epoch milliseconds of the next try when known. */
-export interface RetryInfo {
-	attempt: number;
-	message: string;
-	next?: number;
-}
-
 // -- profiles.list / profiles.set (§6 "Delegate profiles") --------------------
 
 /** A machine's delegate profiles: a name and a model each, and at most one
@@ -1637,12 +1787,7 @@ export interface DelegateProfiles {
 	profiles: Array<{ name: string; model: string }>;
 }
 
-/** The most profiles a machine keeps, and the shape a name must have: the
- * machine enforces both, the panel only mirrors them to say so early. */
-export const MAX_DELEGATE_PROFILES = 32;
-export const DELEGATE_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-
-const delegateProfilesSchema = z.object({
+export const delegateProfilesSchema = z.object({
 	// Optional fields arrive as null from some peers: every one is `.nullish()`.
 	default: z.string().nullish(),
 	profiles: z.record(z.string(), z.object({ model: z.string().nullish() })).nullish(),

@@ -132,6 +132,13 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run check
+      # ADR 0165: the machine protocol's JSON Schema is generated from the zod schemas and
+      # committed; galopin's `go test` checks its structs against the committed file.
+      - name: The machine protocol schema is up to date
+        run: |
+          npm run protocol-schema
+          git diff --exit-code -- agent/protocol-schema
+          test -z "$(git status --porcelain -- agent/protocol-schema)"
       # galopinUpgrade.spec.ts runs the installer's --upgrade tests under busybox ash too.
       - run: command -v busybox >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static)
       # One shared Mongo, no per-file isolation: the files run serially.

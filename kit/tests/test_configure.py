@@ -494,27 +494,25 @@ class TestFreshInstall(unittest.TestCase):
 
     def _fetch_state(self, values):
         profiles = [p for p in values["COMPOSE_PROFILES"].split(",") if p]
-        return ("fetch" in profiles, values.get("FETCH_BACKEND"), values.get("PLAYWRIGHT_WS_ENDPOINT"))
+        return ("fetch" in profiles, values.get("PLAYWRIGHT_WS_ENDPOINT"))
 
     def test_fetch_flag_adds_and_removes_the_browser(self):
         team = dict(build().values)
-        self.assertEqual(self._fetch_state(team), (False, "direct", None))
+        self.assertEqual(self._fetch_state(team), (False, None))
         on = dict(build(existing=team, fetch=True).values)
-        self.assertEqual(self._fetch_state(on), (True, "playwright", cfg.PLAYWRIGHT_ENDPOINT))
+        self.assertEqual(self._fetch_state(on), (True, cfg.PLAYWRIGHT_ENDPOINT))
         # A re-run without the flag keeps the choice.
         self.assertEqual(self._fetch_state(build(existing=on).values), self._fetch_state(on))
         off = build(existing=on, fetch=False).values
-        self.assertEqual(self._fetch_state(off), (False, "direct", None))
+        self.assertEqual(self._fetch_state(off), (False, None))
 
     def test_a_foreign_renderer_is_kept_by_both_flags(self):
         foreign = "ws://render.example.org:3000/"
         existing = dict(build().values) | {"PLAYWRIGHT_WS_ENDPOINT": foreign}
         on = build(existing=existing, fetch=True).values
         self.assertEqual(on["PLAYWRIGHT_WS_ENDPOINT"], foreign)
-        self.assertEqual(on["FETCH_BACKEND"], "playwright")
         result = build(existing=dict(on), fetch=False)
         self.assertEqual(result.values["PLAYWRIGHT_WS_ENDPOINT"], foreign)
-        self.assertEqual(result.values["FETCH_BACKEND"], "playwright")
         self.assertNotIn("fetch", result.values["COMPOSE_PROFILES"].split(","))
         self.assertTrue(any(foreign in n for n in result.notes), result.notes)
 
@@ -522,12 +520,12 @@ class TestFreshInstall(unittest.TestCase):
         ent = dict(build(preset="enterprise").values)
         self.assertEqual(self._fetch_state(ent)[0], True)
         off = build(existing=ent, preset="enterprise", fetch=False).values
-        self.assertEqual(self._fetch_state(off), (False, "direct", None))
+        self.assertEqual(self._fetch_state(off), (False, None))
         sat_kw = dict(preset="satellite", central_url="https://central.example.org",
                       oidc_chat_client_secret="c")
         sat = dict(build(**sat_kw).values)
         on = build(existing=sat, fetch=True, **sat_kw).values
-        self.assertEqual(self._fetch_state(on), (True, "playwright", cfg.PLAYWRIGHT_ENDPOINT))
+        self.assertEqual(self._fetch_state(on), (True, cfg.PLAYWRIGHT_ENDPOINT))
 
     def test_fetch_flag_leaves_check_quiet(self):
         existing = dict(build().values)
@@ -536,7 +534,7 @@ class TestFreshInstall(unittest.TestCase):
             existing = dict(values)
             report = cfg.Report()
             cfg.check_values(values, report)
-            self.assertFalse(any("PLAYWRIGHT" in w or "FETCH_BACKEND" in w for w in report.warnings),
+            self.assertFalse(any("PLAYWRIGHT" in w for w in report.warnings),
                              report.warnings)
 
     def _office_state(self, values):
@@ -761,15 +759,15 @@ class TestReRun(unittest.TestCase):
     def test_operator_edits_survive_unless_their_answer_changed(self):
         first = dict(build().values)
         first["COMPOSE_PROFILES"] += ",fetch"
-        first["FETCH_BACKEND"] = "playwright"
+        first["PLAYWRIGHT_WS_ENDPOINT"] = cfg.PLAYWRIGHT_ENDPOINT
         first["ACME_EMAIL"] = "certs@example.org"
         v = build(existing=first).values
         self.assertIn("fetch", v["COMPOSE_PROFILES"])
-        self.assertEqual(v["FETCH_BACKEND"], "playwright")
+        self.assertEqual(v["PLAYWRIGHT_WS_ENDPOINT"], cfg.PLAYWRIGHT_ENDPOINT)
         self.assertEqual(v["ACME_EMAIL"], "certs@example.org")
         v = build(existing=first, preset="homelab").values
         self.assertEqual(v["COMPOSE_PROFILES"], "gateway,chat,authelia,documents")
-        self.assertEqual(v["FETCH_BACKEND"], "direct")
+        self.assertNotIn("PLAYWRIGHT_WS_ENDPOINT", v)
 
     def test_a_pystino_only_env_moves_over(self):
         # Pystino's deploy/.env.example: the same names, no preset, no chat.
@@ -941,6 +939,15 @@ class TestCommands(Deploy):
         self.assertTrue(any("COMPOSE_FILE" in w for w in report.warnings))
         self.assertTrue(any("PYSTINO_VERSION" in w for w in report.warnings))
 
+    def test_check_flags_the_retired_fetch_backend(self):
+        self.configure()
+        values = self.env()
+        values.update(FETCH_BACKEND="playwright")
+        report = cfg.Report()
+        cfg.check_values(values, report)
+        self.assertTrue(any("FETCH_BACKEND" in w and "PLAYWRIGHT_WS_ENDPOINT" in w
+                            for w in report.warnings))
+
     def test_check_wants_providers_dir(self):
         self.configure("--tls", "internal")
         shutil.rmtree(self.dir / "providers.d")
@@ -1092,7 +1099,7 @@ class TestCommands(Deploy):
         self.assertEqual(code, 0, err)
         after = self.env()
         self.assertIn("fetch", after["COMPOSE_PROFILES"].split(","))
-        self.assertEqual(after["FETCH_BACKEND"], "playwright")
+        self.assertNotIn("FETCH_BACKEND", after)
         self.assertEqual(after["PLAYWRIGHT_WS_ENDPOINT"], cfg.PLAYWRIGHT_ENDPOINT)
         self.assertEqual(after["PUBLIC_ORIGIN"], before["PUBLIC_ORIGIN"])
         self.assertIn("fetch", out)
@@ -1103,7 +1110,7 @@ class TestCommands(Deploy):
         gone = self.env()
         self.assertNotIn("fetch", gone["COMPOSE_PROFILES"].split(","))
         self.assertNotIn("PLAYWRIGHT_WS_ENDPOINT", gone)
-        self.assertEqual(gone["FETCH_BACKEND"], "direct")
+        self.assertNotIn("FETCH_BACKEND", gone)
         code, out, err = self.run_cli("--check", "--offline")
         self.assertNotIn("PLAYWRIGHT", out + err)
 

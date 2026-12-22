@@ -24,7 +24,7 @@
 		PERMISSION_CLASSES,
 		type PermissionClass,
 		type PermissionStep,
-	} from "#lib/types/machineProtocol.ts";
+	} from "#lib/types/machineProtocolConstants.ts";
 	import {
 		INSTRUCTIONS_MAX,
 		PER_CLASS_DEFAULTS,

@@ -31,6 +31,13 @@ type Policy struct {
 	Permission      Permission `json:"permission"`
 	WorkspaceRoots  []string   `json:"workspaceRoots"`
 	AllowFreeModels bool       `json:"allowFreeModels"`
+	// AllowEngineProviders (`enroll --allow-opencode-provider`, recorded here for Mistral
+	// Vibe machines only) keeps the engine's own built-in providers next to the gateway's:
+	// on Vibe, its Mistral provider and two default models, which the user signs in to with
+	// Vibe itself. They are not gateway models: the deployment neither bills nor tracks
+	// them (ADR 0089, 0125, 0158), so Cerea lists them only with AllowFreeModels. opencode keeps
+	// the same choice in its opencode.json (enabled_providers), not here.
+	AllowEngineProviders bool `json:"allowEngineProviders,omitempty"`
 	// Files is the /code explorer's read access to workspace files: "read"
 	// (the default, confined and redacted) or "off" (`enroll --no-files`).
 	Files string `json:"files,omitempty"`

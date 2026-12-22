@@ -66,3 +66,32 @@ describe("gateway.post with a deadline", () => {
 		expect(AbortSignal.timeout).not.toHaveBeenCalled();
 	});
 });
+
+describe("gateway calls and the request id", () => {
+	it("sends x-request-id, and a failure carries the gateway's own id", async () => {
+		vi.useRealTimers();
+		const fetchMock = vi.fn(
+			async () =>
+				new Response(JSON.stringify({ error: { message: "nope", code: "quota_exceeded" } }), {
+					status: 429,
+					headers: { "x-pystino-request-id": "pys-42" },
+				})
+		);
+		globalThis.fetch = fetchMock as unknown as typeof fetch;
+		const { runWithRequestContext } = await import("./requestContext.ts");
+		const failure = await runWithRequestContext(
+			() => gateway.get("t", "me/usage").catch((err: unknown) => err),
+			{ requestId: "req-5" }
+		);
+		const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+		const sent = new Headers(init.headers).get("x-request-id");
+		expect(sent).toMatch(/^req-5\.[0-9a-f]{12}$/);
+		expect(failure).toMatchObject({
+			name: "GatewayCallFailed",
+			status: 429,
+			code: "quota_exceeded",
+			pystinoRequestId: "pys-42",
+			requestIdSent: sent,
+		});
+	});
+});

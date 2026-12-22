@@ -20,6 +20,8 @@ type fakeCerea struct {
 	redeemed  atomic.Int32
 	refreshed atomic.Int32
 	code      string
+	// rotateTo, when set, is the refresh token the token endpoint hands back.
+	rotateTo string
 }
 
 func newFakeCerea(t *testing.T) *fakeCerea {
@@ -53,7 +55,11 @@ func newFakeCerea(t *testing.T) *fakeCerea {
 			return
 		}
 		f.refreshed.Add(1)
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "short-lived-access", "token_type": "Bearer", "expires_in": 600})
+		resp := map[string]any{"access_token": "short-lived-access", "token_type": "Bearer", "expires_in": 600}
+		if f.rotateTo != "" {
+			resp["refresh_token"] = f.rotateTo
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	})
 	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer short-lived-access" {
@@ -109,6 +115,35 @@ func TestCloudEnrollTradesTheCodeForACredentialWithNoIdPToken(t *testing.T) {
 
 // The guard: the code leaves this process's environment as soon as it is read, so the agent and
 // the tools it spawns never inherit it.
+// A token endpoint that rotates its refresh token on the first refresh: the
+// rotated one is what must be stored, the old one is spent. One that does not
+// rotate leaves the credential as it was.
+func TestCloudEnrollKeepsARotatedRefreshTokenAndOtherwiseTheOriginal(t *testing.T) {
+	for _, tc := range []struct{ name, rotateTo, want string }{
+		{"rotated", "cenv_rotated-abc", "cenv_rotated-abc"},
+		{"not rotated", "", "cenv_credential-xyz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeCerea(t)
+			f.rotateTo = tc.rotateTo
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("GALOPIN_ENROL_CODE", f.code)
+			creds := filepath.Join(t.TempDir(), "credentials.json")
+			if err := runCloudEnroll(cloudArgs(f, creds)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := loadCredentials(creds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.RefreshToken != tc.want {
+				t.Errorf("stored refresh token = %q, want %q", got.RefreshToken, tc.want)
+			}
+		})
+	}
+}
+
 func TestCloudEnrollCreatesTheDefaultWorkspaceOnceOnTheVolume(t *testing.T) {
 	f := newFakeCerea(t)
 	home := t.TempDir()

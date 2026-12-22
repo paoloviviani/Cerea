@@ -1,0 +1,1093 @@
+[1] client {
+  "baseURL": "https://router.test/v1",
+  "timeout": 300000,
+  "defaultHeaders": {
+    "x-pystino-redaction-summary": "1",
+    "x-pystino-tag": "turn:c0c0c0c0c0c0c0c0c0c0c0c0:m-1"
+  }
+}
+[2] request {
+  "n": 1,
+  "at": 0,
+  "body": {
+    "model": "test/model",
+    "stream": true,
+    "tool_choice": "auto",
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "tools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file",
+    "do_thing",
+    "other_thing"
+  ],
+  "messages": {
+    "keptFromPrevious": 0,
+    "then": [
+      {
+        "role": "system",
+        "content": "«system prompt»"
+      },
+      {
+        "role": "user",
+        "content": "Do the job.\n\nCurrent date and time: Monday, December 21, 2026 at 12:00 PM (2026-12-21). User's timezone: UTC."
+      }
+    ]
+  },
+  "headers": {
+    "ChatUI-Conversation-ID": "c0c0c0c0c0c0c0c0c0c0c0c0"
+  },
+  "signal": "the request's own",
+  "abortedAlready": false
+}
+[3] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[4] stream 1 closed {"at":0,"how":"read to the end"}
+[5] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[6] executeToolCalls {
+  "calls": [
+    {
+      "id": "c1",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": {
+    "policy": "manual",
+    "approvedTools": [
+      "hf:do_thing",
+      "hf:other_thing"
+    ],
+    "unattended": "«undefined»",
+    "askBeforeImages": "«undefined»",
+    "reviewer": false,
+    "webFetchAllowedUrls": []
+  },
+  "owner": {
+    "userId": "«undefined»",
+    "sessionId": "«undefined»"
+  },
+  "elicitation": {
+    "conversationId": "c0c0c0c0c0c0c0c0c0c0c0c0",
+    "generationId": "g-1",
+    "messageId": "m-1"
+  },
+  "gatewayToken": "«undefined»",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": [
+    "do_thing",
+    "other_thing"
+  ],
+  "builtinTools": [
+    "update_plan",
+    "ask_user_question",
+    "execute_code",
+    "load_skill",
+    "load_skill_file"
+  ],
+  "toolDefinitions": "«undefined»"
+}
+[7] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 1>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c1",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[8] update {"type":"tool","subtype":"eta","uuid":"<uuid 1>","eta":10}
+[9] MCP call {"tool":"do_thing","args":{"q":"a"}}
+[10] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 1>",
+  "message": "no such a"
+}
+[11] request {
+  "n": 2,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 2,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "Error: no such a"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[12] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[13] stream 2 closed {"at":0,"how":"read to the end"}
+[14] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[15] executeToolCalls {
+  "calls": [
+    {
+      "id": "c2",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"b\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[16] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 2>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "b"
+    }
+  },
+  "originalId": "c2",
+  "argumentsRaw": "{\"q\":\"b\"}"
+}
+[17] update {"type":"tool","subtype":"eta","uuid":"<uuid 2>","eta":10}
+[18] MCP call {"tool":"do_thing","args":{"q":"b"}}
+[19] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 2>",
+  "message": "no such b"
+}
+[20] request {
+  "n": 3,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 4,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c2",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"b\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c2",
+        "content": "Error: no such b"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[21] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[22] stream 3 closed {"at":0,"how":"read to the end"}
+[23] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[24] executeToolCalls {
+  "calls": [
+    {
+      "id": "c3",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[25] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 3>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c3",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[26] update {"type":"tool","subtype":"eta","uuid":"<uuid 3>","eta":10}
+[27] MCP call {"tool":"do_thing","args":{"q":"a"}}
+[28] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 3>",
+  "message": "no such a"
+}
+[29] request {
+  "n": 4,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 6,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c3",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c3",
+        "content": "Error: no such a"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[30] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[31] stream 4 closed {"at":0,"how":"read to the end"}
+[32] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[33] executeToolCalls {
+  "calls": [
+    {
+      "id": "c4",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"b\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[34] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 4>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "b"
+    }
+  },
+  "originalId": "c4",
+  "argumentsRaw": "{\"q\":\"b\"}"
+}
+[35] update {"type":"tool","subtype":"eta","uuid":"<uuid 4>","eta":10}
+[36] MCP call {"tool":"do_thing","args":{"q":"b"}}
+[37] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 4>",
+  "message": "no such b"
+}
+[38] request {
+  "n": 5,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 8,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c4",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"b\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c4",
+        "content": "Error: no such b"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[39] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[40] stream 5 closed {"at":0,"how":"read to the end"}
+[41] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[42] executeToolCalls {
+  "calls": [
+    {
+      "id": "c5",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[43] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 5>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c5",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[44] update {"type":"tool","subtype":"eta","uuid":"<uuid 5>","eta":10}
+[45] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 5>",
+  "message": "This exact call to do_thing failed 2 times in a row with the same error, so it was not sent this time: no such a\nChange the arguments, or reach the goal another way. If you are waiting on something to finish, wait first — repeating the call unchanged will keep failing."
+}
+[46] request {
+  "n": 6,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 10,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c5",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c5",
+        "content": "Error: This exact call to do_thing failed 2 times in a row with the same error, so it was not sent this time: no such a\nChange the arguments, or reach the goal another way. If you are waiting on something to finish, wait first — repeating the call unchanged will keep failing."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[47] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[48] stream 6 closed {"at":0,"how":"read to the end"}
+[49] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[50] executeToolCalls {
+  "calls": [
+    {
+      "id": "c6",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[51] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 6>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c6",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[52] update {"type":"tool","subtype":"eta","uuid":"<uuid 6>","eta":10}
+[53] MCP call {"tool":"do_thing","args":{"q":"a"}}
+[54] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 6>",
+  "message": "no such a"
+}
+[55] request {
+  "n": 7,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 12,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c6",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c6",
+        "content": "Error: no such a"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[56] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[57] stream 7 closed {"at":0,"how":"read to the end"}
+[58] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[59] executeToolCalls {
+  "calls": [
+    {
+      "id": "c7",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"b\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[60] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 7>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "b"
+    }
+  },
+  "originalId": "c7",
+  "argumentsRaw": "{\"q\":\"b\"}"
+}
+[61] update {"type":"tool","subtype":"eta","uuid":"<uuid 7>","eta":10}
+[62] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 7>",
+  "message": "This exact call to do_thing failed 2 times in a row with the same error, so it was not sent this time: no such b\nChange the arguments, or reach the goal another way. If you are waiting on something to finish, wait first — repeating the call unchanged will keep failing."
+}
+[63] request {
+  "n": 8,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 14,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c7",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"b\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c7",
+        "content": "Error: This exact call to do_thing failed 2 times in a row with the same error, so it was not sent this time: no such b\nChange the arguments, or reach the goal another way. If you are waiting on something to finish, wait first — repeating the call unchanged will keep failing."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[64] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[65] stream 8 closed {"at":0,"how":"read to the end"}
+[66] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[67] executeToolCalls {
+  "calls": [
+    {
+      "id": "c8",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[68] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 8>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c8",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[69] update {"type":"tool","subtype":"eta","uuid":"<uuid 8>","eta":10}
+[70] MCP call {"tool":"do_thing","args":{"q":"a"}}
+[71] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 8>",
+  "message": "no such a"
+}
+[72] request {
+  "n": 9,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 16,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c8",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c8",
+        "content": "Error: no such a"
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[73] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[74] stream 9 closed {"at":0,"how":"read to the end"}
+[75] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[76] executeToolCalls {
+  "calls": [
+    {
+      "id": "c9",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"b\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[77] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 9>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "b"
+    }
+  },
+  "originalId": "c9",
+  "argumentsRaw": "{\"q\":\"b\"}"
+}
+[78] update {"type":"tool","subtype":"eta","uuid":"<uuid 9>","eta":10}
+[79] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 9>",
+  "message": "This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+}
+[80] request {
+  "n": 10,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 18,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c9",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"b\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c9",
+        "content": "Error: This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[81] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[82] stream 10 closed {"at":0,"how":"read to the end"}
+[83] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[84] executeToolCalls {
+  "calls": [
+    {
+      "id": "c10",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[85] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 10>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c10",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[86] update {"type":"tool","subtype":"eta","uuid":"<uuid 10>","eta":10}
+[87] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 10>",
+  "message": "This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+}
+[88] request {
+  "n": 11,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 20,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c10",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c10",
+        "content": "Error: This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[89] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[90] stream 11 closed {"at":0,"how":"read to the end"}
+[91] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[92] executeToolCalls {
+  "calls": [
+    {
+      "id": "c11",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"b\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[93] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 11>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "b"
+    }
+  },
+  "originalId": "c11",
+  "argumentsRaw": "{\"q\":\"b\"}"
+}
+[94] update {"type":"tool","subtype":"eta","uuid":"<uuid 11>","eta":10}
+[95] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 11>",
+  "message": "This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+}
+[96] request {
+  "n": 12,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 22,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c11",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"b\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c11",
+        "content": "Error: This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[97] update {"type":"toolDraft","toolCallId":"index-0","name":"do_thing","bytes":9}
+[98] stream 12 closed {"at":0,"how":"read to the end"}
+[99] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[100] executeToolCalls {
+  "calls": [
+    {
+      "id": "c12",
+      "name": "do_thing",
+      "arguments": "{\"q\":\"a\"}"
+    }
+  ],
+  "roundReasoning": "",
+  "roundContent": "",
+  "unknownToolNotes": {},
+  "toolApproval": "=",
+  "owner": "=",
+  "elicitation": "=",
+  "gatewayToken": "=",
+  "guard": true,
+  "toolBlocker": true,
+  "browserLeases": true,
+  "abortSignal": false,
+  "imageProcessor": true,
+  "imageBudgetBytes": 45000000,
+  "servers": [
+    "hf"
+  ],
+  "mapping": "=",
+  "builtinTools": "=",
+  "toolDefinitions": "="
+}
+[101] update {
+  "type": "tool",
+  "subtype": "call",
+  "uuid": "<uuid 12>",
+  "call": {
+    "name": "do_thing",
+    "parameters": {
+      "q": "a"
+    }
+  },
+  "originalId": "c12",
+  "argumentsRaw": "{\"q\":\"a\"}"
+}
+[102] update {"type":"tool","subtype":"eta","uuid":"<uuid 12>","eta":10}
+[103] update {
+  "type": "tool",
+  "subtype": "error",
+  "uuid": "<uuid 12>",
+  "message": "This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+}
+[104] request {
+  "n": 13,
+  "at": 0,
+  "body": "=",
+  "tools": "=",
+  "messages": {
+    "keptFromPrevious": 24,
+    "then": [
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "id": "c12",
+            "type": "function",
+            "function": {
+              "name": "do_thing",
+              "arguments": "{\"q\":\"a\"}"
+            }
+          }
+        ],
+        "content": null
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c12",
+        "content": "Error: This tool is unavailable for the rest of this turn (same error twice: no such a). Continue without it and tell the person."
+      }
+    ]
+  },
+  "headers": "=",
+  "signal": "=",
+  "abortedAlready": false
+}
+[105] update {"type":"stream","token":"done"}
+[106] stream 13 closed {"at":0,"how":"read to the end"}
+[107] update {"type":"turnStats","stats":{"model":"Test model","firstTokenMs":0,"at":1797854400000}}
+[108] update {"type":"finalAnswer","text":"done","interrupted":false}
+[109] browser leases released null
+[110] returned "completed"

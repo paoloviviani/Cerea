@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -518,11 +517,7 @@ func refreshCredential(credsPath string, creds *credentials) error {
 	// blocked on.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	tokens, err := exchange(ctx, creds.TokenEndpoint, url.Values{
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {creds.RefreshToken},
-		"client_id":     {creds.ClientID},
-	})
+	tokens, err := refreshTokens(ctx, creds.TokenEndpoint, creds.ClientID, creds.RefreshToken)
 	if err != nil {
 		var oauthErr *oauth2Error
 		if errors.As(err, &oauthErr) {

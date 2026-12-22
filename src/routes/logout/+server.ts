@@ -19,9 +19,9 @@
 import { base } from "#lib/utils/base.ts";
 import { collections } from "#lib/server/database.ts";
 import { redirect } from "@sveltejs/kit";
-import { config } from "#lib/server/config.ts";
 import { BACKGROUND_COOKIE, sameSite, secure, getOIDCLogoutUrl } from "#lib/server/auth.ts";
 import { cookiesToClear } from "#lib/server/oidcLogout.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export async function POST({ locals, cookies, url }) {
 	// Read before the session row goes: the id token identifies the session
@@ -31,7 +31,7 @@ export async function POST({ locals, cookies, url }) {
 
 	await collections.sessions.deleteOne({ sessionId: locals.sessionId });
 
-	cookies.delete(config.COOKIE_NAME, {
+	cookies.delete(appConfig.COOKIE_NAME, {
 		path: "/",
 		// So that it works inside the space's iframe
 		sameSite,
@@ -43,11 +43,11 @@ export async function POST({ locals, cookies, url }) {
 	cookies.delete(BACKGROUND_COOKIE, { path: "/" });
 	// The other applications on this origin (the Pystino console): one
 	// sign-out, not a chat signed out beside a console still signed in.
-	for (const cookie of cookiesToClear(config.LOGOUT_ALSO_CLEAR_COOKIES ?? "")) {
+	for (const cookie of cookiesToClear(appConfig.LOGOUT_ALSO_CLEAR_COOKIES ?? "")) {
 		cookies.delete(cookie.name, { path: cookie.path, secure, httpOnly: true });
 	}
 
-	const origin = config.PUBLIC_ORIGIN || url.origin;
+	const origin = appConfig.PUBLIC_ORIGIN || url.origin;
 	const home = `${origin}${base}/`;
 	const providerLogout = await getOIDCLogoutUrl(
 		{ redirectURI: `${origin}${base}/login/callback` },

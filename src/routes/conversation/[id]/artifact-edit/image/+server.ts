@@ -1,4 +1,4 @@
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import {
 	AttachmentTooLargeError,
@@ -24,7 +24,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!ObjectId.isValid(params.id)) error(404, "Conversation not found");
 	const conversationId = new ObjectId(params.id);
 	const conversation = await collections.conversations.findOne(
-		{ _id: conversationId, ...authCondition(locals) },
+		{ _id: conversationId, ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conversation) error(404, "Conversation not found");

@@ -2,6 +2,10 @@
  * Where an authorization server's own habits are handled, so `oauth.ts` stays
  * the protocol and not a list of vendors.
  *
+ * `oauth.ts` maps these onto the MCP SDK's provider hooks: `sendsResource`
+ * decides what `validateResourceURL` returns, and `authorizationParams` are put
+ * on the authorization URL before the redirect.
+ *
  * Only add a rule here for a provider that breaks without it, with the reason.
  */
 

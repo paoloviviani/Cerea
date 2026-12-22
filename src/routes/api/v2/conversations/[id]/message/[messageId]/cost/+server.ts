@@ -11,7 +11,7 @@ import { ObjectId } from "mongodb";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { resolveConversation } from "#lib/server/api/utils/resolveConversation.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { turnGatewayCost } from "#lib/server/turnCost.ts";
 import { storeSettledCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
 
@@ -52,7 +52,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 		return superjsonResponse(provisional ?? { available: true, cost: null });
 
 	await storeSettledCost(
-		{ _id: new ObjectId(conversation._id), ...authCondition(locals) },
+		{ _id: new ObjectId(conversation._id), ...ownerCondition(locals) },
 		messageId,
 		result
 	);

@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Whether `ask_user_question` joins every conversation, not only the ML
@@ -8,5 +8,5 @@ import { config } from "#lib/server/config.ts";
  * way to keep a model that over-asks, or cannot call tools reliably, out of it.
  */
 export function askUserQuestionEnabled(): boolean {
-	return config.CHAT_ASK_USER_QUESTION_ENABLED !== "false";
+	return appConfig.CHAT_ASK_USER_QUESTION_ENABLED;
 }

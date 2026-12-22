@@ -73,6 +73,18 @@ prints the local commands to run (install that release, the full suite, the
 TS spec). Review the opencode release notes too: the suite cannot see a new
 behaviour it does not test. Commit; the `pinned` job re-runs on the merge.
 
+## Installing an engine on a computer that has galopin
+
+`galopin engine install goose|vibe` (`engine_cmd.go`) puts the pinned engine beside
+the galopin binary, where `run` looks for it, with the guarantees of the served
+`install.sh`: the same release, checksums and lock (compiled into the binary), built in a
+private directory beside it, run once to check it, then swapped in. It does nothing when
+that release is there and runs, and a failure leaves the previous copy. Vibe needs `uv`
+(on `PATH`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`);
+galopin does not install it. The desktop app runs it before it enrols a goose or Vibe
+pairing and before it starts one. A change to the install steps in
+`src/lib/server/galopinInstall.sh` belongs here too.
+
 ## goose releases
 
 `galopin enroll --engine goose` runs goose (`goose acp`) instead of opencode
@@ -103,6 +115,38 @@ sha256 for the served `install.sh`. The installer needs `uv`; it builds
 `GALOPIN_VIBE_IT=1 GALOPIN_VIBE_BIN=<venv>/bin/vibe-acp go test -run Vibe .`. There is
 no `galopin vibe setup` (pointing the user's own Vibe at the proxy): it would mean
 writing a provider into the user's `~/.vibe/config.toml`, and is not built.
+
+`enroll --allow-opencode-provider` ("Keep the engine's own providers") also applies to Vibe,
+as it does to opencode: it adds Vibe 3.1.3's built-in Mistral provider and its two default
+models (`vibeMistralModels` in `vibe_engine.go`, under Vibe's own display names) to the
+generated `config.toml` (`engines/vibe/config.toml.tmpl`). Vibe's llamacpp built-in has no
+default model and is not added. It is recorded as policy `allowEngineProviders` (never sent to
+Cerea) so `run` and `models refresh` render the same file. Like opencode, which rebuilds
+`opencode.json` from the flag on every enroll, a re-enroll without the flag turns it off.
+It does not need `--allow-free-models` (independent, like opencode): without it the
+models are filtered as non-gateway models (ADR 0089, 0125, 0158). `allowed_models` lists model
+names (Vibe matches the name, not the alias).
+
+galopin has no login: the user signs in with Vibe itself (`vibe --setup`). Credentials come
+only from the OS keyring (service `ai.mistral.vibe`, `vibe/utils/keyring.py`), which Vibe reads
+without putting the key in `os.environ` (checked in 3.1.3: `resolve_api_key` reads the keyring
+on demand; only the `.env` loader and `vibe --setup` write `os.environ`). galopin passes on
+neither `MISTRAL_API_KEY` nor the user's `~/.vibe/.env`: `MISTRAL_` is stripped from the child's
+environment always (`engines/vibe.json`). So the key is never in the environment of the commands
+the agent runs and is not exposed passively; a command can still ask an unlocked keyring for it
+(Bash asks by default). A computer with no OS keyring (some headless Linux) cannot use this: Vibe then
+stores the key in `~/.vibe/.env`, which galopin deliberately does not pass on. Re-check this on
+every Vibe bump. A missing key answers `Missing API key for mistral provider.` (JSON-RPC
+-32000), which `vibeErrorHint` (set only with the flag on) turns into a pointer to `vibe --setup` followed by a restart of `galopin run`: Vibe caches a keyring
+miss for the life of its process (`get_api_key_from_keyring`), so a running vibe-acp keeps
+answering "Missing API key" after the sign-in, and keeps using a rotated or signed-out key until
+restarted.
+
+Vibe's `web_search` tool becomes available whenever a Mistral key resolves and calls Mistral's
+API, i.e. spend outside the gateway, which only a machine that allows free models accepts
+(ADR 0158). galopin's template therefore sets
+`disabled_tools = ["web_search"]` unless the flag AND allow-free-models are both on (so the flag-off file is no longer
+byte-identical to before: a deliberate fix, `testdata/vibe-config-off.golden.toml`).
 
 ## Engine manifests
 
@@ -184,6 +228,10 @@ pairing, no machine link, nothing in the Agents panel. It uses
 - the machine's project-config setting (`--allow-project-config`; off by
   default, in which case opencode starts with `--pure`), and a private
   `TMPDIR` of its own, so it never disturbs a running `galopin run`.
+
+`launch` also looks for the tool in `~/.opencode/bin`, `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin` and `~/.claude/local`, after your `PATH` (the
+desktop app starts it with a short one).
 
 Everything after `--` goes to opencode untouched, and galopin exits with
 opencode's exit code; SIGINT, SIGTERM and SIGHUP are forwarded. A machine that
@@ -449,12 +497,13 @@ PATH` may only remove from it.
   session another computer started); a local `--deny agents` and Plan refuse it
   too. Sessions it started on another computer are named in its answer, not
   deleted: the relay carries no delete.
-- **`show_user {path, title?, note?}`** (installed with the agent tools): the
-  agent shows the user a file of its workspace (a page, report, table, drawing,
-  image, PDF, any file) as a card in the conversation. It names the file and
+- **`show_user {path, title?, note?, as?}`** (installed with the agent tools): the
+  agent shows the user a file of its workspace (a page, deck, report, table,
+  diagram, component, source file, drawing, image, PDF, any file; `as` picks the
+  kind where the extension cannot, ADR 0150) as a card in the conversation. It names the file and
   never sends it: Cerea reads it when the user looks. Inside the workspace only
   (`os.Root`: a `..` or a symlink that leaves it, a link to a deny-listed file,
-  `.git` and the machine's deny list are refused); html, svg, markdown and csv
+  `.git`, a secrets file and the machine's deny list are refused); every text kind
   up to 2 MiB, images up to 8 MiB; never a card on any mode (it changes
   nothing). PROTOCOL.md "Presented files".
 - **`transcribe {path, language?, model?, offset?}`** and **`extract_document {path,

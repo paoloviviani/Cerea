@@ -1,0 +1,43 @@
+# Written by galopin (enroll / run / models refresh); edits are overwritten.
+active_model = "alpha"
+allowed_models = ["alpha", "beta"]
+enable_telemetry = false
+enable_update_checks = false
+enable_auto_update = false
+enable_auto_approve = false
+enable_connectors = false
+experimental_enable_model_catalog = false
+applied_migrations = ["bash_read_only_defaults_v1"]
+outside_workdir = "ask"
+default_agent = "ask"
+# web_search calls Mistral with whatever Mistral key Vibe finds (its keyring): spend outside the gateway.
+disabled_tools = ["web_search"]
+
+[tools.bash]
+permission = "ask"
+allowlist = []
+
+[tools.read_file]
+permission = "ask"
+
+[tools.galopin_ask_user]
+permission = "always"
+[[providers]]
+name = "galopin"
+api_base = "http://127.0.0.1:41871/v1"
+api_style = "openai"
+extra_headers = { Authorization = "Bearer sec" }
+
+[[models]]
+name = "alpha"
+provider = "galopin"
+alias = "alpha"
+display_name = "Alpha"
+max_context_length = 50000
+supports_images = true
+
+[[models]]
+name = "beta"
+provider = "galopin"
+alias = "beta"
+max_context_length = 20000

@@ -76,25 +76,44 @@ describe("completing an authorization", () => {
 		return row;
 	}
 
-	it("refuses a code arriving in a different session", async () => {
-		// The bug this exists for. Without the check, an attacker completes a
-		// flow they started and the tokens land on whoever's browser followed
-		// the link — their account, the victim's connector.
-		const { completeAuthorization } = await import("./oauth");
+	it("refuses a code arriving for a different user", async () => {
+		// The bug this exists for. Without the check, an attacker sends a victim
+		// their own authorize URL; the victim consents, and the tokens land on
+		// the attacker's user (tokens are stored under `pending.userId`).
+		const { completeAuthorization, OAuthUserMismatchError } = await import("./oauth");
 		await pending();
 
 		await expect(
 			completeAuthorization({
 				state: "a-state-we-issued",
 				code: "whatever",
+				userId: new ObjectId(),
 				sessionId: "somebody-else's-session",
 			})
-		).rejects.toThrow(/different session/i);
+		).rejects.toBeInstanceOf(OAuthUserMismatchError);
+		// Consumed even when refused, so the state cannot be tried again.
+		expect(await collections.mcpOauthPending.findOne({ state: "a-state-we-issued" })).toBeNull();
+	});
+
+	it("lets a different session of the same user complete (desktop app, system browser)", async () => {
+		const { completeAuthorization, OAuthUserMismatchError } = await import("./oauth");
+		const row = await pending();
+
+		// It passes the binding check and reaches the connector lookup, which
+		// fails only because this test stored no connector.
+		const attempt = completeAuthorization({
+			state: "a-state-we-issued",
+			code: "c",
+			userId: row.userId,
+			sessionId: "the-system-browser-session",
+		});
+		await expect(attempt).rejects.toThrow(/connector is gone/i);
+		await expect(attempt).rejects.not.toBeInstanceOf(OAuthUserMismatchError);
 	});
 
 	it("consumes the state, so a replayed code finds nothing", async () => {
 		const { completeAuthorization } = await import("./oauth");
-		await pending();
+		const row = await pending();
 
 		// The first attempt fails for a later reason — there is no connector —
 		// but it must still have consumed the state.
@@ -102,6 +121,7 @@ describe("completing an authorization", () => {
 			completeAuthorization({
 				state: "a-state-we-issued",
 				code: "c",
+				userId: row.userId,
 				sessionId: "the-session-that-started-it",
 			})
 		).rejects.toThrow();
@@ -112,6 +132,7 @@ describe("completing an authorization", () => {
 			completeAuthorization({
 				state: "a-state-we-issued",
 				code: "c",
+				userId: row.userId,
 				sessionId: "the-session-that-started-it",
 			})
 		).rejects.toThrow(/expired or was already completed/i);
@@ -120,18 +141,19 @@ describe("completing an authorization", () => {
 	it("refuses an unknown state", async () => {
 		const { completeAuthorization } = await import("./oauth");
 		await expect(
-			completeAuthorization({ state: "never-issued", code: "c", sessionId: "s" })
+			completeAuthorization({ state: "never-issued", code: "c", userId: new ObjectId() })
 		).rejects.toThrow(/expired or was already completed/i);
 	});
 
 	it("refuses a state that has expired", async () => {
 		const { completeAuthorization } = await import("./oauth");
-		await pending({ state: "stale", expiresAt: new Date(Date.now() - 1000) });
+		const row = await pending({ state: "stale", expiresAt: new Date(Date.now() - 1000) });
 
 		await expect(
 			completeAuthorization({
 				state: "stale",
 				code: "c",
+				userId: row.userId,
 				sessionId: "the-session-that-started-it",
 			})
 		).rejects.toThrow(/expired/i);

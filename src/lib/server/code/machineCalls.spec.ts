@@ -24,6 +24,7 @@ import {
 	releaseDeviceScheduleClaim,
 } from "./deviceScheduleSlots";
 import { MAX_ACTIVE_AGENT_SCHEDULES, MAX_CALLS_PER_HOUR } from "./machineCalls";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({ schedules: true }));
 vi.mock("#lib/server/codeEnabled.ts", async (original) => ({
@@ -178,6 +179,19 @@ describe("the link", () => {
 	it("advertises schedule, connector and coord calls in the welcome", () => {
 		expect(machine.features).toEqual({
 			machineCalls: ["schedule", "connector", "coord"],
+		});
+	});
+
+	it("offers the tools family only to a machine whose hello says runTools", async () => {
+		const m = new FakeMachine(
+			`ws://127.0.0.1:${port}/api/v2/code/machine`,
+			{},
+			{ machine: { capabilities: { runTools: true } } }
+		);
+		machines.push(m);
+		await m.hello();
+		expect(m.features).toEqual({
+			machineCalls: ["schedule", "connector", "coord", "tools"],
 		});
 	});
 
@@ -412,7 +426,10 @@ describe("schedule.create", () => {
 		);
 		// However the refusals went, the cap counter still matches the rows.
 		const rows = await collections.schedules.countDocuments({ userId: person.user._id });
-		expect((await collections.scheduleCounts.findOne({ _id: person.user._id }))?.count).toBe(rows);
+		const counted = await collections.scheduleCounts.findOne({
+			_id: await writeOwnerKey(person.user._id),
+		});
+		expect(counted?.count).toBe(rows);
 	});
 
 	it("never lets two creates racing for the last slot both through", async () => {
@@ -505,6 +522,16 @@ describe("schedule.list, update and delete", () => {
 			self: false,
 		});
 		expect(schedules[1].createdBy).toMatchObject({ kind: "agent", sessionId: session.id });
+	});
+
+	it("stamps the agent as the writer of a prompt it creates or rewrites (ADR 0156)", async () => {
+		const item = await createViaCall();
+		expect((await getSchedule(person.user._id, item.id)).promptWrittenBy).toBe("agent");
+		// A person's own schedule (unstamped, as before the field existed), then an agent rewriting its prompt.
+		const mine = (await personSchedule(deviceId))._id.toString();
+		expect((await getSchedule(person.user._id, mine)).promptWrittenBy).toBeUndefined();
+		ok(await machine.call("schedule.update", { id: mine, prompt: "Something the agent wrote" }));
+		expect((await getSchedule(person.user._id, mine)).promptWrittenBy).toBe("agent");
 	});
 
 	it("updates the timetable and pauses", async () => {

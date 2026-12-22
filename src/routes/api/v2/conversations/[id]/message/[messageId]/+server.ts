@@ -3,7 +3,7 @@ import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
 import { resolveConversation } from "#lib/server/api/utils/resolveConversation.ts";
 import { collections } from "#lib/server/database.ts";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { ObjectId } from "mongodb";
 
 export const DELETE: RequestHandler = async ({ locals, params }) => {
@@ -31,7 +31,7 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
 		});
 
 	const res = await collections.conversations.updateOne(
-		{ _id: new ObjectId(conversation._id), ...authCondition(locals) },
+		{ _id: new ObjectId(conversation._id), ...ownerCondition(locals) },
 		{ $set: { messages: filteredMessages } }
 	);
 

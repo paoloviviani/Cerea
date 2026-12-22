@@ -53,9 +53,10 @@ log:
 
 authentication_backend:
   password_reset:
-    # Self-service reset needs SMTP; without it, an administrator issues
+    # Self-service reset needs SMTP and the reset secret below; without both
+    # (an older .env may set SMTP_HOST and no secret), an administrator issues
     # one-time passwords from the console instead.
-    disable: {{ if env "X_PYSTINO_SMTP_HOST" }}false{{ else }}true{{ end }}
+    disable: {{ if and (env "X_PYSTINO_SMTP_HOST") (env "X_PYSTINO_RESET_PASSWORD_JWT_SECRET") }}false{{ else }}true{{ end }}
   file:
     path: '/config/users_database.yml'
     watch: true
@@ -109,7 +110,7 @@ identity_validation:
     jwt_secret: {{ env "X_PYSTINO_RESET_PASSWORD_JWT_SECRET" | msquote }}
 
 notifier:
-{{ if env "X_PYSTINO_SMTP_HOST" }}
+{{ if and (env "X_PYSTINO_SMTP_HOST") (env "X_PYSTINO_RESET_PASSWORD_JWT_SECRET") }}
 {{ $scheme := "submission" }}
 {{ if eq (env "X_PYSTINO_SMTP_SECURITY") "tls" }}{{ $scheme = "submissions" }}{{ else if eq (env "X_PYSTINO_SMTP_SECURITY") "none" }}{{ $scheme = "smtp" }}{{ end }}
   smtp:

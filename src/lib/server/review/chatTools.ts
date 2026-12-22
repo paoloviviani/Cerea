@@ -26,14 +26,10 @@ import {
 	THRESHOLD_MAX,
 	THRESHOLD_MIN,
 } from "#lib/types/AgentReview.ts";
-import type {
-	ChatToolAutoConfig,
-	ToolReview,
-	ToolReviewAsk,
-	ToolReviewer,
-} from "#lib/types/ChatToolReview.ts";
+import type { ChatToolAutoConfig, ToolReview, ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { askDecisionModel } from "./call";
-import { tooLong, type AskFields } from "./frame";
+import { askFieldsFor, ARGS_SHOWN_MAX } from "./askFields";
+import { tooLong } from "./frame";
 import { mayCall, noteCallFailed, noteCallOk } from "./health";
 import { storedChatPolicy } from "./policyText";
 
@@ -146,26 +142,7 @@ function underCap(userId: string, cap: number, now: number): boolean {
 	return true;
 }
 
-const ARGS_SHOWN_MAX = 3500;
-
-/** The call as the reviewer reads it: the tool, a title, and its arguments as JSON. */
-export function askFieldsFor(ask: ToolReviewAsk, conversationTitle: string): AskFields {
-	let args = "";
-	try {
-		args = JSON.stringify(ask.args) ?? "";
-	} catch {
-		args = "";
-	}
-	return {
-		class: "tools",
-		scope: "write",
-		tool: ask.tool,
-		title: `Tool call: ${ask.tool}`,
-		command: args.length > ARGS_SHOWN_MAX ? args.slice(0, ARGS_SHOWN_MAX * 2) : args,
-		sessionTitle: conversationTitle.slice(0, 200),
-		workspace: "chat",
-	};
-}
+export { askFieldsFor, ARGS_SHOWN_MAX };
 
 export interface ChatReviewDeps {
 	call: typeof askDecisionModel;
@@ -249,6 +226,7 @@ export function chatToolReviewer(
 				modelId: cfg.decisionModelId,
 				instructions: cfg.instructions,
 				fields,
+				...(ask.context ? { context: ask.context } : {}),
 				frame: "chat",
 			});
 			if (!result.ok) {

@@ -3,6 +3,7 @@ import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
 import { recordCodeAuditRow } from "#lib/server/code/audit.ts";
 import type { CodeRelayTicket, RelayCardFacts } from "#lib/types/CodeRelay.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 /**
  * The approval ticket (ADR 0121 section 5): Cerea, not galopin, proves the owner approved.
@@ -39,7 +40,7 @@ export async function recordTicket(t: NewTicket, now = Date.now()): Promise<Code
 	const doc: CodeRelayTicket = {
 		_id: new ObjectId(),
 		deviceId: t.deviceId,
-		userId: t.userId,
+		userId: await writeOwnerKey(t.userId),
 		requestId: t.requestId,
 		hash: t.hash,
 		callerSessionId: t.callerSessionId,
@@ -94,7 +95,7 @@ export async function approveTicket(
 		{
 			deviceId,
 			requestId,
-			userId,
+			userId: await ownerFilterValue(userId),
 			callerSessionId: sessionId,
 			hash: hash ?? "\u0000none",
 			state: "asked",
@@ -104,7 +105,7 @@ export async function approveTicket(
 			$set: {
 				state: "approved",
 				approvedAt: new Date(now),
-				approvedBy: userId,
+				approvedBy: await writeOwnerKey(userId),
 				expiresAt: new Date(now + APPROVED_TTL_MS),
 			},
 		},
@@ -141,7 +142,7 @@ export async function rejectTicket(
 	requestId: string
 ): Promise<void> {
 	const ticket = await collections.codeRelayTickets.findOneAndDelete(
-		{ deviceId, requestId, userId },
+		{ deviceId, requestId, userId: await ownerFilterValue(userId) },
 		{ includeResultMetadata: false }
 	);
 	if (ticket) await auditApproval(ticket, "rejected");
@@ -172,9 +173,10 @@ export async function consumeTicket(
 
 /** Delete every open ticket of a user (the switch went off), audited as expired. */
 export async function deleteTicketsOf(userId: ObjectId): Promise<number> {
-	const open = await collections.codeRelayTickets.find({ userId }).toArray();
+	const owner = await ownerFilterValue(userId);
+	const open = await collections.codeRelayTickets.find({ userId: owner }).toArray();
 	if (open.length === 0) return 0;
-	const res = await collections.codeRelayTickets.deleteMany({ userId });
+	const res = await collections.codeRelayTickets.deleteMany({ userId: owner });
 	for (const ticket of open) await auditApproval(ticket, "expired");
 	return res.deletedCount;
 }

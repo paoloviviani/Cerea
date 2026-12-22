@@ -5,7 +5,7 @@
  */
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { latestArtifactFile } from "#lib/server/artifactsList.ts";
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -13,7 +13,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	const id = url.searchParams.get("conversation") ?? "";
 	const identifier = url.searchParams.get("identifier") ?? "";
 	if (!ObjectId.isValid(id) || !identifier) error(404, "No such artifact.");
-	const file = await latestArtifactFile(authCondition(locals), new ObjectId(id), identifier);
+	const file = await latestArtifactFile(ownerCondition(locals), new ObjectId(id), identifier);
 	if (!file) error(404, "No such artifact.");
 	return new Response(file.content, {
 		headers: {

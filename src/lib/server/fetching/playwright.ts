@@ -13,12 +13,16 @@
  * with a caret: a caret range against this protocol is an outage waiting for an
  * unrelated `npm install`.
  *
- * The SSRF guard still applies. A browser is a far better SSRF primitive than
- * `fetch` — it follows redirects, runs scripts that can fetch again, and
- * resolves DNS itself — so the URL is checked before it is handed over. What
- * this cannot check is where the *page* then goes, which is the residual risk
- * of rendering at all and the reason the renderer has no credentials and sits
- * on no network but the compose one.
+ * The SSRF guard still applies. A browser follows redirects, runs scripts that
+ * can fetch again, and resolves DNS itself, so the URL is checked before it is
+ * handed over, and the browser's own requests are checked as they happen: a
+ * route handler for each request it routes, and a listener that checks every
+ * redirect hop (the route handler sees only the first URL of a redirect
+ * chain). The hop check is made as the hop is announced, so the request may
+ * already have been sent when it fails; the page is then closed and its result
+ * discarded. Service workers are blocked so no request bypasses these checks.
+ * Beyond that the residual risk of rendering at all remains, which is why the
+ * renderer has no credentials and sits on no network but the compose one.
  */
 
 import { FetchStatusError } from "./status";
@@ -27,7 +31,6 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { assertSafeBrowserRequest, isValidUrl } from "#lib/server/urlSafety.ts";
-import { config } from "#lib/server/config.ts";
 import { logger } from "#lib/server/logger.ts";
 import type { FetchedPage } from "./index";
 import {
@@ -41,6 +44,7 @@ import type { Page } from "playwright";
 import { readablePageText } from "./readable";
 import { extractMainLinks } from "./links";
 import { handleConsent, prepareConsent } from "./consent";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /**
  * Where the renderer listens, inside the compose network only. Empty means no
@@ -50,7 +54,7 @@ import { handleConsent, prepareConsent } from "./consent";
  * it is not configured.
  */
 function endpoint(): string {
-	return (config.PLAYWRIGHT_WS_ENDPOINT || "").trim();
+	return (appConfig.PLAYWRIGHT_WS_ENDPOINT || "").trim();
 }
 
 /** The reason reported when PLAYWRIGHT_WS_ENDPOINT is empty. */
@@ -207,6 +211,39 @@ async function extractMainContent(pageHandle: Page): Promise<ReadabilityArticle 
 }
 
 /**
+ * Check every redirect hop the page makes against the same host check as the
+ * route handler. Playwright's route handler sees only the first URL of a
+ * redirect chain, so each hop is checked as its request is announced. A hop
+ * that fails closes the page; `assertClean` then throws, so the result of a
+ * page that followed one is never returned. The request itself may already be
+ * on the wire when its check fails: this limits what the fetch returns, it does
+ * not undo the request.
+ */
+export function guardRedirectHops(page: Page): { assertClean: () => Promise<void> } {
+	const checks: Promise<void>[] = [];
+	let blocked: string | null = null;
+	page.on("request", (request) => {
+		if (!request.redirectedFrom()) return;
+		const hop = request.url();
+		checks.push(
+			assertSafeBrowserRequest(hop).catch((err) => {
+				blocked ??= hop;
+				logger.warn({ err: String(err) }, "playwright_redirect_blocked");
+				return page.close().catch(() => {});
+			})
+		);
+	});
+	return {
+		async assertClean() {
+			await Promise.all(checks);
+			if (blocked !== null) {
+				throw new Error("Blocked: the page redirected to an address that is not allowed.");
+			}
+		},
+	};
+}
+
+/**
  * Connect, navigate one page to `url`, run `render` against it, and always
  * tear down — the one isolation recipe every capture in this file shares: a
  * fresh context per call (no cookies, no storage, no state carried from
@@ -258,11 +295,14 @@ async function withRenderedPage<T>(url: string, render: (page: Page) => Promise<
 			// Brotli is unverified, so never advertise `br`. Chromium offers it on its own
 			// over HTTPS; a well-behaved server then answers gzip or deflate instead.
 			extraHTTPHeaders: BROWSER_EXTRA_HEADERS,
+			// A service worker's requests are not seen by the route handler below.
+			serviceWorkers: "block",
 		});
-		// The initial URL was validated above, but the browser follows redirects and loads
-		// subresources on its own. Every request, redirect hops included, goes through the
-		// same host check. The route runs in this process (Playwright's client side), so the
-		// name resolution is the chat container's, the one that sees the compose hosts.
+		// The initial URL was validated above, but the browser loads subresources on its own.
+		// Each request the route handler sees goes through the same host check (redirect hops
+		// are checked separately, see `guardRedirectHops`). The route runs in this process
+		// (Playwright's client side), so the name resolution is the chat container's, the one
+		// that sees the compose hosts.
 		await context.route("**/*", async (route) => {
 			try {
 				await assertSafeBrowserRequest(route.request().url());
@@ -276,11 +316,13 @@ async function withRenderedPage<T>(url: string, render: (page: Page) => Promise<
 		// Cookies and autoconsent go on the context before the first navigation.
 		const consent = await prepareConsent(context, url);
 		const pageHandle = await context.newPage();
+		const hops = guardRedirectHops(pageHandle);
 		try {
 			const response = await pageHandle.goto(url, {
 				waitUntil: "domcontentloaded",
 				timeout: NAVIGATION_TIMEOUT_MS,
 			});
+			await hops.assertClean();
 			if (response && !response.ok()) {
 				throw new FetchStatusError(response.status());
 			}
@@ -291,7 +333,13 @@ async function withRenderedPage<T>(url: string, render: (page: Page) => Promise<
 
 			await handleConsent(pageHandle, consent);
 
-			return await render(pageHandle);
+			const result = await render(pageHandle);
+			await hops.assertClean();
+			return result;
+		} catch (err) {
+			// Closing the page on a refused hop makes the navigation itself fail; say why.
+			await hops.assertClean();
+			throw err;
 		} finally {
 			await context.close().catch(() => {});
 		}

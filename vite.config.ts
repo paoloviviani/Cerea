@@ -14,6 +14,7 @@ import { defineConfig } from "vitest/config";
 import { config } from "dotenv";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
+import { resolve } from "path";
 
 config({ path: "./.env.local" });
 config({ path: "./.env" });
@@ -54,6 +55,21 @@ function loadTTFAsArrayBuffer() {
 			${new Uint8Array(await promises.readFile(id))}
 		  ]).buffer`;
 			}
+		},
+	};
+}
+
+// pdf.js ships its viewer's stylesheet written for a page of its own: `:root` variables (with a
+// `color-scheme` that would restyle the whole app) and bare class names such as `.dialog` and
+// `.page`. Every rule is nested under `.cerea-pdf`, the viewer's own element, so none of it reaches
+// the rest of the app. The file has no @keyframes or @font-face, which could not be nested.
+function scopePdfViewerCss() {
+	return {
+		name: "cerea-scope-pdf-viewer-css",
+		enforce: "pre" as const,
+		transform(source: string, id: string) {
+			if (!id.split("?")[0].endsWith("/pdfjs-dist/legacy/web/pdf_viewer.css")) return null;
+			return { code: `.cerea-pdf {\n${source.replaceAll(":root", "&")}\n}\n`, map: null };
 		},
 	};
 }
@@ -126,6 +142,48 @@ function clientTestBundledMessages() {
 				],
 			}).then((result) => result.outputFiles[0].text);
 			return bundled;
+		},
+	};
+}
+
+// A Node worker thread's script, built to one self-contained CommonJS string at build time:
+// `import source from "./x.worker.ts?nodeWorkerSource"` then `new Worker(source, { eval: true })`.
+// The server bundle has no separate file for a worker to load, and this needs none.
+function nodeWorkerSource() {
+	const suffix = "?nodeWorkerSource";
+	return {
+		name: "node-worker-source",
+		enforce: "pre" as const,
+		async resolveId(
+			this: { resolve: (...a: unknown[]) => Promise<{ id: string } | null> },
+			id: string,
+			importer?: string
+		) {
+			if (!id.endsWith(suffix)) return null;
+			const resolved = await this.resolve(id.slice(0, -suffix.length), importer, {
+				skipSelf: true,
+			});
+			return resolved ? resolved.id + suffix : null;
+		},
+		async load(this: { addWatchFile: (f: string) => void }, id: string) {
+			if (!id.endsWith(suffix)) return null;
+			const file = id.slice(0, -suffix.length);
+			this.addWatchFile(file);
+			const out = await build({
+				metafile: true,
+				entryPoints: [file],
+				bundle: true,
+				write: false,
+				platform: "node",
+				format: "cjs",
+				target: "node22",
+				logLevel: "silent",
+				minify: true,
+				external: ["canvas"],
+			});
+			// Rebuild in dev when the worker's own file or any module it imports changes.
+			for (const input of Object.keys(out.metafile.inputs)) this.addWatchFile(resolve(input));
+			return `export default ${JSON.stringify(out.outputFiles[0].text)};`;
 		},
 	};
 }
@@ -203,6 +261,7 @@ const clientTestDeps = [
 	"@xterm/addon-web-links",
 	"@xterm/xterm",
 	"pdfjs-dist/legacy/build/pdf.mjs",
+	"pdfjs-dist/legacy/web/pdf_viewer.mjs",
 	"bits-ui",
 	"bson-objectid",
 	"devalue",
@@ -307,6 +366,8 @@ export default defineConfig({
 		}),
 		Icons({ compiler: "svelte" }),
 		loadTTFAsArrayBuffer(),
+		scopePdfViewerCss(),
+		nodeWorkerSource(),
 		machineLinkDevUpgrade(),
 	],
 	// Allow external access via ngrok tunnel host

@@ -32,8 +32,8 @@
 	import {
 		DELEGATE_PROFILE_NAME,
 		MAX_DELEGATE_PROFILES,
-		type DelegateProfiles,
-	} from "#lib/types/machineProtocol.ts";
+	} from "#lib/types/machineProtocolConstants.ts";
+	import type { DelegateProfiles } from "#lib/types/machineProtocol.ts";
 	import { delegateProfilesSupport } from "#lib/utils/delegateProfiles.ts";
 	/** The sentence for each reason a machine cannot be edited. */
 	const PROFILES_DETAIL = {

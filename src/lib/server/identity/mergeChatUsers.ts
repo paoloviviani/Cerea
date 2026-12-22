@@ -46,6 +46,13 @@ export async function mergeChatUsers(
 		counts[entry.name] = await entry.merge(stray, target);
 	}
 
+	// An interrupted merge into the stray (S -> stray, now stray -> target) must go on to name an
+	// account that exists, or nothing would ever finish it.
+	await collections.users.updateMany(
+		{ mergedInto: stray, _id: { $ne: target } },
+		{ $set: { mergedInto: target } }
+	);
+
 	await collections.users.deleteOne({ _id: stray });
 
 	logger.info({ stray: stray.toString(), target: target.toString(), counts }, "chat_user_merged");

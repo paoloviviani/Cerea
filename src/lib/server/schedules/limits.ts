@@ -17,16 +17,16 @@
  * `CHAT_SCHEDULES_MAX_PER_USER`: schedules one person may have (default 20).
  */
 
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 export const DEFAULT_MAX_SCHEDULES_PER_USER = 20;
 
 export function schedulesEnabled(): boolean {
-	return config.CHAT_SCHEDULES_ENABLED !== "false";
+	return appConfig.CHAT_SCHEDULES_ENABLED;
 }
 
 export function maxSchedulesPerUser(): number {
-	const raw = (config.CHAT_SCHEDULES_MAX_PER_USER ?? "").trim();
+	const raw = (appConfig.CHAT_SCHEDULES_MAX_PER_USER ?? "").trim();
 	const parsed = /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : 0;
 	return parsed > 0 ? parsed : DEFAULT_MAX_SCHEDULES_PER_USER;
 }

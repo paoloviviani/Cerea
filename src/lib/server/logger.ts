@@ -1,7 +1,7 @@
 import pino from "pino";
 import { dev } from "$app/env";
-import { config } from "#lib/server/config.ts";
 import { getRequestContext } from "#lib/server/requestContext.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Credential fields masked in every log line, whatever object carries them. */
 export const logRedact = {
@@ -48,7 +48,7 @@ const baseLogger = pino({
 	messageKey: "message",
 	// Second layer: whatever object reaches the logger, credentials are masked.
 	redact: logRedact,
-	level: config.LOG_LEVEL || "info",
+	level: appConfig.LOG_LEVEL || "info",
 	formatters: {
 		level: (label) => {
 			return { level: label };

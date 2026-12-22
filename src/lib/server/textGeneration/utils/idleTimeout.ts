@@ -1,4 +1,4 @@
-import { config } from "#lib/server/config.ts";
+import { appConfig } from "#lib/server/appConfig.ts";
 
 /** The message a person reads when the model went quiet mid-answer. */
 export const STREAM_IDLE_MESSAGE =
@@ -13,7 +13,7 @@ const MIN_IDLE_MS = 30_000;
  * purpose: slow reasoning models are silent for a while before the first chunk.
  */
 export function streamIdleTimeoutMs(): number {
-	const parsed = parseInt(config.CHAT_STREAM_IDLE_TIMEOUT_MS ?? "", 10);
+	const parsed = parseInt(appConfig.CHAT_STREAM_IDLE_TIMEOUT_MS ?? "", 10);
 	if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_IDLE_MS;
 	return Math.max(parsed, MIN_IDLE_MS);
 }
@@ -28,7 +28,7 @@ const DEFAULT_TOOLCALL_IDLE_MS = 1_200_000;
  * stack holds the arguments back until the call is complete.
  */
 export function streamToolCallIdleTimeoutMs(): number {
-	const parsed = parseInt(config.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS ?? "", 10);
+	const parsed = parseInt(appConfig.CHAT_STREAM_TOOLCALL_IDLE_TIMEOUT_MS ?? "", 10);
 	const configured = !Number.isFinite(parsed) || parsed <= 0 ? DEFAULT_TOOLCALL_IDLE_MS : parsed;
 	return Math.max(configured, streamIdleTimeoutMs());
 }

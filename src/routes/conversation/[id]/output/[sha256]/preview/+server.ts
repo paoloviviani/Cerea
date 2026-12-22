@@ -1,4 +1,4 @@
-import { authCondition } from "#lib/server/auth.ts";
+import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { collections } from "#lib/server/database.ts";
 import { error } from "@sveltejs/kit";
 import { ObjectId } from "mongodb";
@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ locals, params, url, request }) => {
 
 	if (!ObjectId.isValid(params.id)) error(404, "Conversation not found");
 	const conv = await collections.conversations.findOne(
-		{ _id: new ObjectId(params.id), ...authCondition(locals) },
+		{ _id: new ObjectId(params.id), ...ownerCondition(locals) },
 		{ projection: { _id: 1 } }
 	);
 	if (!conv) error(404, "Conversation not found");

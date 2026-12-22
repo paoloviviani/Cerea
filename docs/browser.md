@@ -4,15 +4,17 @@
 
     Turning on the headless browser for web fetch is a deployment change.
 
-When someone asks Cerea to read a page at a URL, the chat fetches it. By
-default it fetches directly over HTTPS (`FETCH_BACKEND=direct`). That returns
-nothing useful for the growing share of pages that are empty until
-JavaScript has run. With the **headless browser** turned on, the chat renders
-the page in a real browser and reads what a user would see.
+When someone asks Cerea to read a page at a URL, the chat fetches it. It
+first fetches it directly over HTTPS. That returns nothing useful for the
+growing share of pages that are empty until JavaScript has run. Where a
+**headless browser** is deployed, the chat renders those pages in a real
+browser and reads what a user would see. There is no setting to choose: the
+browser is used whenever `PLAYWRIGHT_WS_ENDPOINT` is set, and never when it is
+not.
 
 ## PDFs, documents and long pages
 
-With either backend, a URL that is a PDF, Word, Excel, PowerPoint or epub file
+Whether or not a browser is deployed, a URL that is a PDF, Word, Excel, PowerPoint or epub file
 is not read as text: it is fetched as a file and read with the same document
 reader an attached file uses, as the user asking, so it is metered and
 access-checked the same way. If the reader cannot read it, the assistant is
@@ -23,10 +25,10 @@ read-on call does not count toward the per-turn limit of 20 fetches.
 
 ## How a page is read
 
-With the headless browser turned on, a page is read in two steps:
+A page is read in two steps (without a browser, only the first):
 
-1. **Directly first.** The chat fetches the page over HTTPS, through the same
-   address checks and document handling as the direct backend. The result is
+1. **Directly first.** The chat fetches the page over HTTPS, through the address
+   checks and document handling every fetch goes through. The result is
    used when it is a real page: at least about 600 characters of readable text,
    not made of cookie-notice wording, not a known consent redirect (such as
    `consent.google.com` or `consent.yahoo.com`) and not an empty JavaScript
@@ -36,13 +38,26 @@ With the headless browser turned on, a page is read in two steps:
 2. **The browser as the fallback.** When the direct result is thin, is a
    notice or a shell, or the fetch fails outright (a 403 from a bot wall, a
    timeout), the page is rendered. If the renderer is down, a thin direct
-   result is returned rather than nothing.
+   result is returned rather than nothing; and when the renderer's last
+   health check (kept for 30 seconds) says it is not answering, the browser
+   step is skipped and the direct result or error comes back at once instead
+   of after a connection timeout.
 
-With `FETCH_BACKEND=direct`, nothing changes: there is no browser step.
+A document (PDF, Word, Excel, PowerPoint, epub), a feed and any response that
+is not HTML (JSON, plain text) is never rendered. The same rule reads the URLs
+a user pastes or attaches in the composer: only HTML goes through it, and the
+page as sent is used if rendering fails. Both paths refuse internal addresses
+before connecting. The browser's own requests are checked the same way, each
+redirect hop is checked as it is announced (the page is then closed and its
+result discarded), and service workers are blocked in the browser.
+
+`FETCH_BACKEND`, which used to choose between direct fetching and the browser,
+is no longer read. If it is still set, the chat logs one warning at boot and
+Administration → Fetching says so; the saved value is left in place.
 
 ### Refused addresses, feeds and feed links
 
-These apply to every fetch backend.
+These apply to every fetch.
 
 - **One retry with the slash toggled.** When an address answers 403, 404 or
   410, the chat tries it once more with the path's trailing slash toggled
@@ -65,7 +80,7 @@ These apply to every fetch backend.
 
 ### The `render` option
 
-When the renderer is selected and answering, `web_fetch` takes an optional
+When a renderer is configured and answering, `web_fetch` takes an optional
 `render: true`. It skips the direct attempt and reads the page in the browser.
 The assistant is told to use it when a page looks incomplete, is a JavaScript
 shell, or is a consent or cookie notice. Without the renderer the option is not
@@ -123,17 +138,17 @@ That runs one more service, a Playwright `launch-server` (one Chromium) on port 
 `PLAYWRIGHT_WS_ENDPOINT` (`ws://playwright:3000/`), which `./configure` sets
 while the profile is on and removes when it is off.
 
-The admin screen **Admin → Web → Fetching** shows which backend is selected and whether
-the renderer answers:
+The admin screen **Admin → Web → Fetching** shows whether the browser is set up
+and whether it answers:
 
 | Status         | Meaning                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------- |
-| Reachable      | the renderer answers; `playwright` works                                                |
+| Reachable      | the renderer answers; pages that need it are read in it                                 |
 | Unreachable: … | an address is set but nothing answers there (still starting, stopped, or wrong address) |
 | Not configured | no address is set: the `fetch` profile is off                                           |
 
-You can select `playwright` before the service is up; the tool that uses it
-is only offered to the model while the renderer answers.
+Until the service is up, pages are read directly; the `render` option and
+`web_fetch_structured` are only offered to the model while the renderer answers.
 
 ## Slide decks as PDF
 

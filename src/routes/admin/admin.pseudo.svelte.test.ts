@@ -165,14 +165,13 @@ describe("Administration, in the pseudo-locale", () => {
 				stale: true,
 			},
 			"/admin/fetching": {
-				backend: "playwright",
-				configurable: false,
-				playwright: { reachable: false, reason: "refused" },
+				renderer: { configured: true, reachable: false, reason: "refused" },
+				retiredSetting: true,
 			},
 		});
 		await renderWithApp(Web, {});
 		await expect.element(page.getByText(en("admin.web_search.backend.label"))).toBeVisible();
-		await expect.element(page.getByText(en("admin.fetch.option.direct.title"))).toBeVisible();
+		await expect.element(page.getByText(en("admin.fetch.browser"))).toBeVisible();
 		expect(unbracketedWords(["FETCH_BACKEND", "PLAYWRIGHT_WS_ENDPOINT", "refused"])).toEqual([]);
 	});
 

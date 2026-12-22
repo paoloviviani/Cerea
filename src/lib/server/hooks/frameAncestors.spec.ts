@@ -3,7 +3,7 @@ import { frameAncestorsPolicy } from "./frameAncestors";
 
 describe("frameAncestorsPolicy", () => {
 	it("allows only this origin by default, with no third-party host", () => {
-		for (const v of [undefined, "", "false"]) {
+		for (const v of [false]) {
 			const policy = frameAncestorsPolicy(v);
 			expect(policy).toBe("frame-ancestors 'self';");
 			expect(policy).not.toContain("huggingface.co");
@@ -11,6 +11,6 @@ describe("frameAncestorsPolicy", () => {
 	});
 
 	it("sends no header when embedding is explicitly allowed", () => {
-		expect(frameAncestorsPolicy("true")).toBeNull();
+		expect(frameAncestorsPolicy(true)).toBeNull();
 	});
 });
