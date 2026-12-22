@@ -1,0 +1,411 @@
+/** Conversations, their helpers and tasks under `/api/v3`, through the real request hook. */
+import { ObjectId } from "mongodb";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("#lib/server/auth.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/auth.ts")>()),
+	loginEnabled: true,
+}));
+vi.mock("#lib/server/models.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/models.ts")>()),
+	validateModel: () => ({ safeParse: (id: string) => ({ success: id !== "hidden" }) }),
+}));
+vi.mock("#lib/server/hiddenModels.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/hiddenModels.ts")>()),
+	isUnlistedForUsers: () => false,
+}));
+vi.mock("#lib/server/customModels.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/customModels.ts")>()),
+	conversationOwnerFilter: async () => ({}),
+	isSelectableModel: async (id: string) => id !== "hidden",
+	resolveConversationModel: async () => ({ model: { id: "m", preprompt: "Be kind." } }),
+}));
+vi.mock("#lib/server/visibleModels.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/visibleModels.ts")>()),
+	isSelectableCatalogueId: async () => true,
+	modelsFor: async () => [],
+}));
+vi.mock("#lib/server/textGeneration/title.ts", () => ({
+	regenerateTitle: async (conv: { titleSource?: string }) =>
+		conv.titleSource === "user"
+			? { ok: false, reason: "user-title" }
+			: { ok: true, title: "A new title" },
+}));
+
+const database = await import("#lib/server/database.ts");
+await database.ready;
+const { collections } = database;
+const { CONVERSATION_TEXT_INDEX_KEYS, CONVERSATION_TEXT_INDEX_OPTIONS } =
+	await import("#lib/server/conversationTextIndex.ts");
+const { cleanupTestData } = await import("#lib/server/api/__tests__/testHelpers.ts");
+const { appToken, call, conversationOf, message, twoUsers } = await import("./apiHarness.ts");
+const R = "../../../../../routes/api/v3";
+const list = await import(`${R}/conversations/+server.ts`);
+const one = await import(`${R}/conversations/[id]/+server.ts`);
+const title = await import(`${R}/conversations/[id]/title/+server.ts`);
+const msg = await import(`${R}/conversations/[id]/messages/[messageId]/+server.ts`);
+const cost = await import(`${R}/conversations/[id]/messages/[messageId]/cost/+server.ts`);
+const subs = await import(`${R}/conversations/[id]/subagents/+server.ts`);
+const sub = await import(`${R}/conversations/[id]/subagents/[uuid]/+server.ts`);
+const subBg = await import(`${R}/conversations/[id]/subagents/[uuid]/background/+server.ts`);
+const tasks = await import(`${R}/conversations/[id]/tasks/+server.ts`);
+const task = await import(`${R}/conversations/[id]/tasks/[taskId]/+server.ts`);
+const cancel = await import(`${R}/conversations/[id]/tasks/[taskId]/cancel/+server.ts`);
+const { registerLiveSubAgent } = await import("#lib/server/backgroundTasks/liveSubAgents.ts");
+
+beforeAll(async () => {
+	await collections.conversations.createIndex(
+		CONVERSATION_TEXT_INDEX_KEYS,
+		CONVERSATION_TEXT_INDEX_OPTIONS
+	);
+}, 60_000);
+afterEach(async () => {
+	await cleanupTestData();
+	await Promise.all([
+		collections.backgroundTasks.deleteMany({}),
+		collections.subAgentTranscripts.deleteMany({}),
+		collections.turnStates.deleteMany({}),
+		collections.scheduleGrants.deleteMany({}),
+		collections.projects.deleteMany({}),
+	]);
+});
+
+const taskOf = async (userId: ObjectId, conversationId: ObjectId) => {
+	const _id = new ObjectId();
+	await collections.backgroundTasks.insertOne({
+		_id,
+		userId,
+		conversationId,
+		title: "Sky",
+		task: "Find it",
+		tools: [],
+		state: "running",
+		thread: [
+			{ role: "user", content: "Find it" },
+			{ role: "assistant", content: "Blue" },
+		],
+		runs: 1,
+		runId: "r",
+		createdAt: new Date(),
+		updatedAt: new Date(),
+	});
+	return _id.toString();
+};
+
+const transcriptOf = (conversationId: ObjectId, uuid = "sub-1") =>
+	collections.subAgentTranscripts.insertOne({
+		_id: new ObjectId(),
+		conversationId,
+		messageId: "a",
+		uuid,
+		title: "Look it up",
+		model: "m",
+		status: "done",
+		entries: [
+			{ kind: "asked", text: "Look" },
+			{ kind: "wrote", text: "Found" },
+			{ kind: "note", text: "Stopped" },
+		],
+		createdAt: new Date(),
+		updatedAt: new Date(),
+	});
+
+describe("who may use each endpoint", () => {
+	it("is 401 signed out, 404 for another user, and works for the owner's app", async () => {
+		const { owner, stranger } = await twoUsers();
+		const id = (await conversationOf(owner)).toString();
+		const taskId = await taskOf(owner.user._id, new ObjectId(id));
+		await transcriptOf(new ObjectId(id));
+		const app = await appToken(owner);
+		const cases: {
+			handler: typeof one.GET;
+			params: Record<string, string>;
+			body?: unknown;
+			missingForOwner?: boolean;
+		}[] = [
+			{ handler: one.GET, params: { id } },
+			{ handler: title.POST, params: { id } },
+			{ handler: one.PATCH, params: { id }, body: { title: "x" } },
+			{ handler: cost.GET, params: { id, messageId: "a" } },
+			{ handler: subs.GET, params: { id } },
+			{ handler: sub.GET, params: { id, uuid: "sub-1" } },
+			{ handler: subBg.POST, params: { id, uuid: "sub-1" }, missingForOwner: true },
+			{ handler: tasks.GET, params: { id } },
+			{ handler: task.GET, params: { id, taskId } },
+			{ handler: cancel.POST, params: { id, taskId } },
+			{ handler: msg.DELETE, params: { id, messageId: "a" } },
+			{ handler: one.DELETE, params: { id } },
+		];
+		for (const { handler, params, body, missingForOwner } of cases) {
+			const name = `${handler.name} ${JSON.stringify(params)}`;
+			expect((await call(handler, "signedOut", { params, body })).status, name).toBe(401);
+			expect((await call(handler, stranger, { params, body })).status, name).toBe(404);
+			const own = await call(handler, app, { params, body });
+			if (missingForOwner) expect(own.status).toBe(404);
+			else expect(own.status, `${name} ${JSON.stringify(own.body)}`).toBeLessThan(300);
+		}
+		for (const [handler, extra] of [
+			[list.GET, {}],
+			[list.POST, { body: { model: "m" } }],
+			[list.DELETE, { query: "confirm=delete-all" }],
+		] as const) {
+			expect((await call(handler, "signedOut", extra)).status).toBe(401);
+			expect((await call(handler, app, extra)).status).toBeLessThan(300);
+		}
+	});
+});
+
+describe("the list", () => {
+	it("pages newest first by cursor, ties and old rows included, only the caller's", async () => {
+		const { owner, stranger } = await twoUsers();
+		const stamp = (n: number) => new Date(Date.UTC(2026, 0, n));
+		for (const [name, day] of [
+			["d", 4],
+			["c1", 3],
+			["c2", 3],
+			["c3", 3],
+			["b", 2],
+		] as const) {
+			await conversationOf(owner, {
+				title: name,
+				lastActivityAt: stamp(day),
+				updatedAt: stamp(day),
+			});
+		}
+		await conversationOf(owner, { title: "old", lastActivityAt: undefined, updatedAt: stamp(9) });
+		await conversationOf(stranger, { title: "theirs" });
+		await conversationOf(owner, { title: "gone", archivedAt: stamp(5) });
+		const seen: string[] = [];
+		let cursor = "";
+		for (let i = 0; i < 6; i++) {
+			const page = await call(list.GET, owner, {
+				query: `limit=2${cursor ? `&cursor=${cursor}` : ""}`,
+			});
+			expect(page.status).toBe(200);
+			seen.push(...page.body.items.map((c: { title: string }) => c.title));
+			cursor = page.body.nextCursor;
+			if (!cursor) break;
+		}
+		expect([...seen].sort()).toEqual(["b", "c1", "c2", "c3", "d", "old"]);
+		expect(seen[0]).toBe("d");
+		expect(seen.at(-1)).toBe("old");
+		const archived = await call(list.GET, owner, { query: "archived=true" });
+		expect(archived.body.items.map((c: { title: string }) => c.title)).toEqual(["gone"]);
+		expect((await call(list.GET, owner, { query: "cursor=nonsense" })).body.code).toBe(
+			"invalid_cursor"
+		);
+	});
+
+	it("searches titles and text, with a typed snippet", async () => {
+		const { owner } = await twoUsers();
+		await conversationOf(owner, { title: "Giraffes" });
+		await conversationOf(owner, {
+			title: "Zoo",
+			messages: [message("u", "user", "Tell me about the giraffe please")],
+		});
+		const res = await call(list.GET, owner, { query: "q=giraffe&limit=1" });
+		expect(res.body.items[0].title).toBe("Giraffes");
+		const second = await call(list.GET, owner, {
+			query: `q=giraffe&limit=1&cursor=${res.body.nextCursor}`,
+		});
+		const [hit] = second.body.items;
+		expect(hit.title).toBe("Zoo");
+		const [span] = hit.snippet.spans;
+		expect(hit.snippet.text.slice(span.start, span.end).toLowerCase()).toBe("giraffe");
+		expect(second.body.nextCursor).toBeNull();
+		const titlesOnly = await call(list.GET, owner, { query: "q=giraffe&content=false" });
+		expect(titlesOnly.body.items).toHaveLength(1);
+	});
+
+	it("narrows to a project the user can read", async () => {
+		const { owner, stranger } = await twoUsers();
+		const projectId = new ObjectId();
+		await collections.projects.insertOne({
+			_id: projectId,
+			userId: owner.user._id,
+			name: "P",
+			shares: [],
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		await conversationOf(owner, { title: "in", projectId });
+		await conversationOf(owner, { title: "out" });
+		const res = await call(list.GET, owner, { query: `projectId=${projectId}` });
+		expect(res.body.items.map((c: { title: string }) => c.title)).toEqual(["in"]);
+		expect((await call(list.GET, stranger, { query: `projectId=${projectId}` })).status).toBe(404);
+	});
+});
+
+describe("create", () => {
+	it("makes one conversation for repeats of a key, per user", async () => {
+		const { owner, stranger } = await twoUsers();
+		const body = { model: "m", toolApproval: "manual", idempotencyKey: "key-12345678" };
+		const [a, b] = await Promise.all([
+			call(list.POST, owner, { body }),
+			call(list.POST, owner, { body }),
+		]);
+		expect(a.status).toBe(201);
+		expect(b.body.id).toBe(a.body.id);
+		expect((await call(list.POST, owner, { body })).body.id).toBe(a.body.id);
+		expect(a.body).toMatchObject({ model: "m", toolApproval: "manual", title: "New Chat" });
+		expect((await call(list.POST, stranger, { body })).body.id).not.toBe(a.body.id);
+		expect(await collections.conversations.countDocuments({ userId: owner.user._id })).toBe(1);
+	});
+
+	it("refuses a model the user may not pick, and another user's project", async () => {
+		const { owner, stranger } = await twoUsers();
+		expect((await call(list.POST, owner, { body: { model: "hidden" } })).status).toBe(400);
+		const projectId = new ObjectId();
+		await collections.projects.insertOne({
+			_id: projectId,
+			userId: stranger.user._id,
+			name: "P",
+			shares: [],
+		} as never);
+		const res = await call(list.POST, owner, {
+			body: { model: "m", projectId: projectId.toString() },
+		});
+		expect(res.body.code).toBe("forbidden");
+	});
+});
+
+describe("one conversation", () => {
+	it("gives settings and state, no messages, and marks it read", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, { scheduledUnread: true, webSearch: true });
+		await collections.turnStates.insertOne({
+			_id: new ObjectId(),
+			conversationId: _id,
+			messageId: "a",
+			userId: owner.user._id,
+			status: "awaiting_input",
+			producerId: "g",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		const res = await call(one.GET, owner, { params: { id: _id.toString() } });
+		expect(res.body.reply).toEqual({ messageId: "a", status: "awaiting_input" });
+		expect(res.body.webSearch).toBe(true);
+		expect(res.body).not.toHaveProperty("messages");
+		const stored = await collections.conversations.findOne({ _id });
+		expect(stored).not.toHaveProperty("scheduledUnread");
+	});
+
+	it("changes only the fields sent", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, { webSearch: true, reasoningEffort: "high" });
+		const params = { id: _id.toString() };
+		let res = await call(one.PATCH, owner, { params, body: { title: "Renamed" } });
+		expect(res.body).toMatchObject({
+			title: "Renamed",
+			titleByUser: true,
+			webSearch: true,
+			reasoningEffort: "high",
+			model: "m",
+		});
+		res = await call(one.PATCH, owner, {
+			params,
+			body: { reasoningEffort: null, model: "other", archived: true },
+		});
+		expect(res.body.model).toBe("other");
+		expect(res.body.archivedAt).not.toBeNull();
+		expect(res.body).not.toHaveProperty("reasoningEffort");
+		expect(res.body.title).toBe("Renamed");
+		// A refused field leaves the others unwritten.
+		res = await call(one.PATCH, owner, { params, body: { archived: false, model: "hidden" } });
+		expect(res.status).toBe(400);
+		expect((await collections.conversations.findOne({ _id }))?.archivedAt).toBeTruthy();
+	});
+
+	it("is deleted, and all of them only with the confirmation", async () => {
+		const { owner, stranger } = await twoUsers();
+		const id = (await conversationOf(owner)).toString();
+		await conversationOf(owner);
+		await conversationOf(stranger);
+		expect((await call(one.DELETE, owner, { params: { id } })).status).toBe(204);
+		expect((await call(list.DELETE, owner)).status).toBe(400);
+		const res = await call(list.DELETE, owner, { query: "confirm=delete-all" });
+		expect(res.body).toEqual({ deleted: 1 });
+		expect(await collections.conversations.countDocuments({})).toBe(1);
+	});
+
+	it("gets a title again, keeps a typed one, and deletes a message with what follows", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		const params = { id: _id.toString() };
+		expect((await call(title.POST, owner, { params })).body).toEqual({ title: "A new title" });
+		await collections.conversations.updateOne({ _id }, { $set: { titleSource: "user" } });
+		expect((await call(title.POST, owner, { params })).body.code).toBe("conflict");
+		const res = await call(msg.DELETE, owner, { params: { ...params, messageId: "u" } });
+		expect(res.status).toBe(204);
+		const stored = await collections.conversations.findOne({ _id });
+		expect(stored?.messages.map((m) => m.id)).toEqual(["s"]);
+	});
+
+	it("gives a settled cost, and refuses one for a user's message", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner, {
+			messages: [
+				message("u", "user", "q"),
+				message("a", "assistant", "x", {
+					stats: { cost: "0.0042", costCurrency: "EUR", costSource: "gateway" },
+				}),
+			],
+		});
+		const id = _id.toString();
+		const res = await call(cost.GET, owner, { params: { id, messageId: "a" } });
+		expect(res.body).toEqual({ available: true, cost: "0.0042", currency: "EUR" });
+		expect((await call(cost.GET, owner, { params: { id, messageId: "u" } })).status).toBe(400);
+	});
+});
+
+describe("sub-agents and tasks", () => {
+	it("lists and pages a transcript", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		await transcriptOf(_id);
+		const id = _id.toString();
+		const listed = await call(subs.GET, owner, { params: { id } });
+		expect(listed.body.items[0]).toMatchObject({ uuid: "sub-1", kind: "delegate", status: "done" });
+		const first = await call(sub.GET, owner, { params: { id, uuid: "sub-1" }, query: "limit=2" });
+		expect(first.body.transcript.items.map((e: { text: string }) => e.text)).toEqual([
+			"Look",
+			"Found",
+		]);
+		const next = await call(sub.GET, owner, {
+			params: { id, uuid: "sub-1" },
+			query: `limit=2&cursor=${first.body.transcript.nextCursor}`,
+		});
+		expect(next.body.transcript).toMatchObject({ nextCursor: null });
+		expect(next.body.transcript.items).toHaveLength(1);
+	});
+
+	it("moves a working sub-agent to the background", async () => {
+		const { owner } = await twoUsers();
+		const id = (await conversationOf(owner)).toString();
+		const handoff = vi.fn(async () => ({ ok: true as const }));
+		registerLiveSubAgent({
+			uuid: "live-1",
+			userId: owner.user._id.toString(),
+			conversationId: id,
+			handoff,
+		});
+		const res = await call(subBg.POST, owner, { params: { id, uuid: "live-1" } });
+		expect(res.status).toBe(204);
+		expect(handoff).toHaveBeenCalled();
+	});
+
+	it("reads a task and cancels it", async () => {
+		const { owner } = await twoUsers();
+		const _id = await conversationOf(owner);
+		const taskId = await taskOf(owner.user._id, _id);
+		const params = { id: _id.toString(), taskId };
+		const detail = await call(task.GET, owner, { params, query: "limit=1" });
+		expect(detail.body.transcript.items).toHaveLength(1);
+		expect(detail.body.transcript.nextCursor).not.toBeNull();
+		expect(detail.body.task).not.toHaveProperty("thread");
+		expect((await call(cancel.POST, owner, { params })).body.state).toBe("cancelled");
+		const other = (await conversationOf(owner)).toString();
+		expect((await call(task.GET, owner, { params: { ...params, id: other } })).status).toBe(404);
+	});
+});

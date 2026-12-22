@@ -1068,6 +1068,11 @@ export class Database {
 			.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 })
 			.catch((e) => logger.error(e, "Error creating TTL index for mcpElicitations by expiresAt"));
 
+		// What is waiting in one user's conversations (`GET /api/v3/approvals` and its feed).
+		mcpElicitations
+			.createIndex({ conversationId: 1, status: 1 })
+			.catch((e) => logger.error(e, "Error creating index for mcpElicitations by conversationId"));
+
 		// The Needs-you inbox's browse asks (ADR 0116): one user's pending rows, sparse because
 		// only the browse approver stores a `userId`.
 		mcpElicitations

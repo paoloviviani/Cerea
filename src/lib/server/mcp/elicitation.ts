@@ -263,7 +263,13 @@ export async function handleElicitationRequest(
 
 export type SubmitResult =
 	| { ok: true; resume: boolean; messageId?: string }
-	| { ok: false; status: 400 | 404 | 409 | 500; error: string };
+	| {
+			ok: false;
+			status: 400 | 404 | 409 | 500;
+			error: string;
+			/** Which 409: somebody answered first, or nothing waits for an answer any more. */
+			reason?: "answered" | "closed";
+	  };
 
 export async function submitElicitationAnswer({
 	elicitationId,
@@ -285,11 +291,12 @@ export async function submitElicitationAnswer({
 		ok: false as const,
 		status: 409 as const,
 		error: m["chat.errors.no_longer_waiting"](),
+		reason: "closed" as const,
 	});
 	if (doc.status !== "pending") {
 		return doc.action === "cancel"
 			? closed()
-			: { ok: false, status: 409, error: "Already answered." };
+			: { ok: false, status: 409, error: "Already answered.", reason: "answered" };
 	}
 	if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) return closed();
 
@@ -303,7 +310,7 @@ export async function submitElicitationAnswer({
 			},
 			{ projection: { _id: 1 } }
 		);
-		if (ended) return { ok: false, status: 409, error: "This turn has ended." };
+		if (ended) return { ok: false, status: 409, error: "This turn has ended.", reason: "closed" };
 	}
 
 	let validated: Record<string, ElicitationValue> | undefined;
@@ -333,7 +340,7 @@ export async function submitElicitationAnswer({
 		const now = await collections.mcpElicitations.findOne({ elicitationId, conversationId });
 		return now?.action === "cancel"
 			? closed()
-			: { ok: false, status: 409, error: "Already answered." };
+			: { ok: false, status: 409, error: "Already answered.", reason: "answered" };
 	}
 
 	// A tool approval is applied by the server, not by the browser's next request: the approved

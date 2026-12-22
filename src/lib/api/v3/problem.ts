@@ -15,6 +15,8 @@ export const ERROR_CODES = {
 	not_found: { status: 404, title: "Not found" },
 	method_not_allowed: { status: 405, title: "Method not allowed" },
 	conflict: { status: 409, title: "Conflict" },
+	already_answered: { status: 409, title: "Already answered" },
+	no_longer_waiting: { status: 409, title: "No longer waiting" },
 	body_too_large: { status: 413, title: "Request too large" },
 	unsupported_media_type: { status: 415, title: "Unsupported media type" },
 	rate_limited: { status: 429, title: "Too many requests" },
