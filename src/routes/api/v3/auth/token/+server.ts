@@ -5,9 +5,15 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { exchangeCode, rotateRefresh, type Grant } from "#lib/server/appSignIn/store.ts";
 import { addressAllowed, clientAddress, userAllowed } from "#lib/server/appSignIn/limits.ts";
-import { oauthError, oauthJson, rateLimited, readForm } from "#lib/server/appSignIn/oauthHttp.ts";
+import {
+	oauthError,
+	oauthJson,
+	oauthRoute,
+	rateLimited,
+	readForm,
+} from "#lib/server/appSignIn/oauthHttp.ts";
 
-export const POST: RequestHandler = async (event) => {
+export const POST: RequestHandler = oauthRoute(async (event) => {
 	if (!addressAllowed("token", clientAddress(event))) return rateLimited();
 	const form = await readForm(event.request);
 	if (!form) return oauthError("invalid_request", "Send one form-encoded value per parameter.");
@@ -56,4 +62,4 @@ export const POST: RequestHandler = async (event) => {
 		// For renewing this sign-in later (`/app-sign-in?sign_in_id=`).
 		sign_in_id: grant.tokens.signInId,
 	});
-};
+});

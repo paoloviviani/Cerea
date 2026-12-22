@@ -115,9 +115,20 @@ describe("what a bearer request can be refused with", () => {
 		}
 	});
 
-	it("is left off the public entries", () => {
+	it("is published on the public entries too: a bad token is refused there", () => {
 		const doc = buildOpenApi(ENDPOINTS) as Json;
-		expect(responsesOf(doc, "/api/v3/discovery", "get")).not.toHaveProperty("401");
+		for (const path of ["/api/v3/discovery", "/api/v3/openapi.json"]) {
+			const responses = responsesOf(doc, path, "get");
+			expect(responses["401"]["description"]).toContain("invalid_token");
+			expect(responses["401"]["description"]).not.toContain("unauthenticated");
+			expect(responses["503"]["description"]).toContain(" unavailable");
+		}
+	});
+
+	it("says a challenge's parameters may be reordered or added to", () => {
+		const doc = buildOpenApi(ENDPOINTS) as Json;
+		const headers = responsesOf(doc, "/api/v3/me", "get")["401"]["headers"] as Json;
+		expect(headers["WWW-Authenticate"]["description"]).toContain("any order");
 	});
 });
 
@@ -130,18 +141,29 @@ describe("the OAuth endpoints", () => {
 			expect(Object.keys(operation["requestBody"]["content"])).toEqual([
 				"application/x-www-form-urlencoded",
 			]);
-			expect(Object.keys(operation["responses"])).toEqual(["200", "400", "429"]);
-			for (const status of ["400", "429"]) {
+			expect(Object.keys(operation["responses"])).toEqual(["200", "400", "429", "503"]);
+			for (const status of ["400", "429", "503"]) {
 				expect(operation["responses"][status]["content"]).toEqual({
 					"application/json": { schema: { $ref: "#/components/schemas/OAuthError" } },
 				});
 			}
 			expect(operation["responses"]["429"]["headers"]).toHaveProperty("Retry-After");
 		}
-		expect(schemasOf(doc)["TokenRequest"]["discriminator"]["propertyName"]).toBe("grant_type");
-		expect(Object.keys(schemasOf(doc)["TokenRequest"]["discriminator"]["mapping"] as Json)).toEqual(
-			["authorization_code", "refresh_token"]
-		);
+	});
+
+	it("publish the token request as one flat object with both grant types", () => {
+		const doc = buildOpenApi(ENDPOINTS) as Json;
+		const request = schemasOf(doc)["TokenRequest"] as Json;
+		expect(request["type"]).toBe("object");
+		expect(request).not.toHaveProperty("oneOf");
+		expect(request["required"]).toEqual(["grant_type", "client_id"]);
+		expect(request["properties"]["grant_type"]["enum"]).toEqual([
+			"authorization_code",
+			"refresh_token",
+		]);
+		for (const name of ["code", "redirect_uri", "code_verifier", "refresh_token"]) {
+			expect(request["properties"][name]["description"]).toContain("Required for");
+		}
 	});
 });
 

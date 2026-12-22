@@ -9,29 +9,27 @@ import { openEnum } from "./schema.ts";
 const required = (description?: string) =>
 	description ? z.string().min(1).describe(description) : z.string().min(1);
 
-const clientId = () =>
-	required("The name the app signed in with. A refresh or a renewal must send the same one.");
-
-const authorizationCodeGrant = z
-	.object({
-		grant_type: z.literal("authorization_code"),
-		code: required("The `code` sent to the return address. Good once, for 60 seconds."),
-		client_id: clientId(),
-		redirect_uri: required("The same return address as the sign-in's."),
-		code_verifier: required("PKCE (RFC 7636)."),
-	})
-	.meta({ id: "AuthorizationCodeGrant" });
-
-const refreshTokenGrant = z
-	.object({
-		grant_type: z.literal("refresh_token"),
-		refresh_token: required("Replaced by every refresh: send one refresh at a time."),
-		client_id: clientId(),
-	})
-	.meta({ id: "RefreshTokenGrant" });
-
+/**
+ * One flat object, not a `oneOf` per grant: generators merge a form-encoded union into optional
+ * parameters and keep only one `grant_type`. The route checks what each grant requires.
+ */
 const tokenRequest = z
-	.discriminatedUnion("grant_type", [authorizationCodeGrant, refreshTokenGrant])
+	.object({
+		grant_type: z.enum(["authorization_code", "refresh_token"]),
+		client_id: required(
+			"The name the app signed in with. A refresh or a renewal must send the same one."
+		),
+		code: required(
+			"Required for `authorization_code`: the `code` sent to the return address. Good once, for 60 seconds."
+		).optional(),
+		redirect_uri: required(
+			"Required for `authorization_code`: the same return address as the sign-in's."
+		).optional(),
+		code_verifier: required("Required for `authorization_code`: PKCE (RFC 7636).").optional(),
+		refresh_token: required(
+			"Required for `refresh_token`. Replaced by every refresh: send one refresh at a time."
+		).optional(),
+	})
 	.meta({ id: "TokenRequest" });
 
 const tokenResponse = z

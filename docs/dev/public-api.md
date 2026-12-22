@@ -69,7 +69,10 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   authentication. `appContract.spec.ts` checks the real answers against the published schemas.
 - Every entry with `access: "user"` publishes what an app's token can be refused with
   (`invalid_token`, `reauth_required`, `unavailable`) from `document.ts`; an entry lists none of
-  them. A token sent to a public address is checked all the same.
+  them.
+- An app sends no token to a public address (discovery, `openapi.json`). One that is sent is checked
+  all the same, so those entries publish its refusals too. The two OAuth routes skip the bearer
+  check.
 
 ## Compatibility
 

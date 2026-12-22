@@ -21,11 +21,24 @@ tokens never reach an app. Code: `src/lib/server/appSignIn/`, `src/routes/app-si
    server's code and the PKCE verifier. So an app connects only by the server's public address
    (`PUBLIC_ORIGIN`), not by another name for the same server.
 
+   What a user types is normalised before discovery, and the result is used both for the request
+   and for the comparison: parse it as a URL (https when it has no scheme); put the host in lower
+   case and punycode; drop the default port, the query, the fragment and trailing slashes; keep the
+   base path. `serverAddress` in `tests/native-client.ts` does this. A redirect from http to https
+   does not count as the same address: asked with `http://`, a server whose issuer is `https://`
+   is refused.
+
 4. `POST /api/v3/auth/token` (form-encoded) exchanges the code (`authorization_code`,
    `code_verifier`) and later rotates (`refresh_token`). The answer also has `sign_in_id`.
    A refresh, and a renewal (`sign_in_id` on the sign-in page), must send the same `client_id` as
    the first sign-in: another one is `invalid_grant` for a refresh and an unknown id for a renewal.
 5. `POST /api/v3/auth/revoke` (RFC 7009) ends the sign-in of either token.
+
+Both answer an unexpected failure (the database, say) with 503 `temporarily_unavailable` and
+`Retry-After`. After one on a refresh the app does not know whether the token was rotated: it sends
+the same refresh token again, within the 30 s under Rotation below. Later than that, a rotated
+token counts as reused and ends the sign-in. A code is different: it may be spent, so the repeat of
+an exchange can be `invalid_grant`, and the app starts the sign-in again.
 
 Written by hand: `@node-oauth/oauth2-server` revokes the old refresh token and saves the new one as
 two calls with no link between them, so it can neither rotate atomically nor tell a retry from

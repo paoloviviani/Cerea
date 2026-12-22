@@ -27,6 +27,7 @@ const { acquireLock, releaseLock } = await import("#lib/migrations/lock.ts");
 const tokenRoute = await import("../../../../../routes/api/v3/auth/token/+server.ts");
 const revokeRoute = await import("../../../../../routes/api/v3/auth/revoke/+server.ts");
 const meRoute = await import("../../../../../routes/api/v3/me/+server.ts");
+const { RETRY_MS } = await import("#lib/server/appSignIn/store.ts");
 const { resetAppSignInLimits } = await import("#lib/server/appSignIn/limits.ts");
 const { APP, makeCode, REDIRECT, signIn } = await import("#lib/server/appSignIn/testSignIn.ts");
 
@@ -174,6 +175,52 @@ describe("the token and revocation endpoints", () => {
 			expect(response.status).toBe(429);
 			await check(path, "post", response);
 		}
+	});
+});
+
+describe("a failing database", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const refreshOf = (token: string) =>
+		post(tokenRoute.POST, TOKEN, {
+			grant_type: "refresh_token",
+			refresh_token: token,
+			client_id: APP,
+		});
+
+	/** The answer is OAuth's, and asks for a retry while the old token is still taken. */
+	async function unavailable(path: typeof TOKEN | typeof REVOKE, response: Response) {
+		expect(response.status).toBe(503);
+		expect(Number(response.headers.get("retry-after")) * 1000).toBeLessThan(RETRY_MS / 2);
+		expect((await check(path, "post", response)).error).toBe("temporarily_unavailable");
+	}
+
+	it.each(["before", "after"])(
+		"leaves a refresh repeatable when it fails %s the write",
+		async (when) => {
+			const tokens = await signIn(userId);
+			const collection = collections.appSignIns;
+			const write = collection.updateOne.bind(collection);
+			vi.spyOn(collection, "updateOne").mockImplementationOnce(async (...args) => {
+				if (when === "after") await write(...args);
+				throw new Error("connection lost");
+			});
+			await unavailable(TOKEN, await refreshOf(tokens.refreshToken));
+
+			const again = await refreshOf(tokens.refreshToken);
+			expect(again.status).toBe(200);
+		}
+	);
+
+	it("answers a revocation that did not happen the same way", async () => {
+		const tokens = await signIn(userId);
+		vi.spyOn(collections.appSignIns, "findOne").mockRejectedValueOnce(new Error("down"));
+		const revoke = () => post(revokeRoute.POST, REVOKE, { token: tokens.refreshToken });
+		await unavailable(REVOKE, await revoke());
+		expect((await revoke()).status).toBe(200);
+		expect((await me(tokens.accessToken)).status).toBe(401);
 	});
 });
 

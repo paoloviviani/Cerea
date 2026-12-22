@@ -24,7 +24,7 @@ export const discoveryEndpoint = defineEndpoint({
 		issuer: z
 			.string()
 			.describe(
-				"The server's public address, without a trailing slash. An app refuses the server unless this is the address it asked (RFC 8414), and refuses a sign-in whose `iss` is not this (RFC 9207)."
+				"The server's public address, without a trailing slash. An app first normalises the address it was given: a URL, https without a scheme, host in lower case and punycode, no default port, query, fragment or trailing slash, base path kept. It asks that address and refuses the server unless this equals it (RFC 8414); a redirect from http to https does not make them equal. It refuses a sign-in whose `iss` is not this (RFC 9207)."
 			),
 		signIn: z.object({
 			available: z

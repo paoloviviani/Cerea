@@ -2,9 +2,15 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { ownerOfToken, revokeByToken } from "#lib/server/appSignIn/store.ts";
 import { addressAllowed, clientAddress, userAllowed } from "#lib/server/appSignIn/limits.ts";
-import { oauthError, oauthJson, rateLimited, readForm } from "#lib/server/appSignIn/oauthHttp.ts";
+import {
+	oauthError,
+	oauthJson,
+	oauthRoute,
+	rateLimited,
+	readForm,
+} from "#lib/server/appSignIn/oauthHttp.ts";
 
-export const POST: RequestHandler = async (event) => {
+export const POST: RequestHandler = oauthRoute(async (event) => {
 	if (!addressAllowed("revoke", clientAddress(event))) return rateLimited();
 	const form = await readForm(event.request);
 	const token = form?.get("token");
@@ -13,4 +19,4 @@ export const POST: RequestHandler = async (event) => {
 	if (owner && !userAllowed("revoke", owner)) return rateLimited();
 	await revokeByToken(token);
 	return oauthJson({});
-};
+});

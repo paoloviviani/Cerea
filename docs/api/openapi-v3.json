@@ -75,6 +75,24 @@
 								}
 							}
 						}
+					},
+					"503": {
+						"description": "`temporarily_unavailable`: send the same request again after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
 					}
 				}
 			}
@@ -121,6 +139,24 @@
 					},
 					"429": {
 						"description": "Too many requests.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "`temporarily_unavailable`: send the same request again after `Retry-After`.",
 						"headers": {
 							"Retry-After": {
 								"description": "Seconds to wait.",
@@ -196,7 +232,7 @@
 										},
 										"issuer": {
 											"type": "string",
-											"description": "The server's public address, without a trailing slash. An app refuses the server unless this is the address it asked (RFC 8414), and refuses a sign-in whose `iss` is not this (RFC 9207)."
+											"description": "The server's public address, without a trailing slash. An app first normalises the address it was given: a URL, https without a scheme, host in lower case and punycode, no default port, query, fragment or trailing slash, base path kept. It asks that address and refuses the server unless this equals it (RFC 8414); a redirect from http to https does not make them equal. It refuses a sign-in whose `iss` is not this (RFC 9207)."
 										},
 										"signIn": {
 											"type": "object",
@@ -232,6 +268,24 @@
 							}
 						}
 					},
+					"401": {
+						"description": "Codes: invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"500": {
 						"description": "Codes: internal.",
 						"content": {
@@ -243,7 +297,7 @@
 						}
 					},
 					"503": {
-						"description": "Codes: gateway_unavailable.",
+						"description": "Codes: unavailable, gateway_unavailable.",
 						"headers": {
 							"Retry-After": {
 								"description": "Seconds to wait.",
@@ -427,7 +481,7 @@
 						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
 						"headers": {
 							"WWW-Authenticate": {
-								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account.",
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
 								"schema": {
 									"type": "string"
 								}
@@ -497,6 +551,24 @@
 							}
 						}
 					},
+					"401": {
+						"description": "Codes: invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account. Parameters may come in any order, and others may be added.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						}
+					},
 					"500": {
 						"description": "Codes: internal.",
 						"content": {
@@ -508,7 +580,7 @@
 						}
 					},
 					"503": {
-						"description": "Codes: gateway_unavailable.",
+						"description": "Codes: unavailable, gateway_unavailable.",
 						"headers": {
 							"Retry-After": {
 								"description": "Seconds to wait.",
@@ -538,42 +610,6 @@
 			}
 		},
 		"schemas": {
-			"AuthorizationCodeGrant": {
-				"type": "object",
-				"properties": {
-					"grant_type": {
-						"type": "string",
-						"const": "authorization_code"
-					},
-					"code": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The `code` sent to the return address. Good once, for 60 seconds."
-					},
-					"client_id": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The name the app signed in with. A refresh or a renewal must send the same one."
-					},
-					"redirect_uri": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The same return address as the sign-in's."
-					},
-					"code_verifier": {
-						"type": "string",
-						"minLength": 1,
-						"description": "PKCE (RFC 7636)."
-					}
-				},
-				"required": [
-					"grant_type",
-					"code",
-					"client_id",
-					"redirect_uri",
-					"code_verifier"
-				]
-			},
 			"OAuthError": {
 				"type": "object",
 				"properties": {
@@ -657,30 +693,6 @@
 					"requestId"
 				]
 			},
-			"RefreshTokenGrant": {
-				"type": "object",
-				"properties": {
-					"grant_type": {
-						"type": "string",
-						"const": "refresh_token"
-					},
-					"refresh_token": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Replaced by every refresh: send one refresh at a time."
-					},
-					"client_id": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The name the app signed in with. A refresh or a renewal must send the same one."
-					}
-				},
-				"required": [
-					"grant_type",
-					"refresh_token",
-					"client_id"
-				]
-			},
 			"RevokeRequest": {
 				"type": "object",
 				"properties": {
@@ -694,21 +706,45 @@
 				]
 			},
 			"TokenRequest": {
-				"oneOf": [
-					{
-						"$ref": "#/components/schemas/AuthorizationCodeGrant"
+				"type": "object",
+				"properties": {
+					"grant_type": {
+						"type": "string",
+						"enum": [
+							"authorization_code",
+							"refresh_token"
+						]
 					},
-					{
-						"$ref": "#/components/schemas/RefreshTokenGrant"
+					"client_id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The name the app signed in with. A refresh or a renewal must send the same one."
+					},
+					"code": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Required for `authorization_code`: the `code` sent to the return address. Good once, for 60 seconds."
+					},
+					"redirect_uri": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Required for `authorization_code`: the same return address as the sign-in's."
+					},
+					"code_verifier": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Required for `authorization_code`: PKCE (RFC 7636)."
+					},
+					"refresh_token": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Required for `refresh_token`. Replaced by every refresh: send one refresh at a time."
 					}
-				],
-				"discriminator": {
-					"propertyName": "grant_type",
-					"mapping": {
-						"authorization_code": "#/components/schemas/AuthorizationCodeGrant",
-						"refresh_token": "#/components/schemas/RefreshTokenGrant"
-					}
-				}
+				},
+				"required": [
+					"grant_type",
+					"client_id"
+				]
 			},
 			"TokenResponse": {
 				"type": "object",

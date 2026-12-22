@@ -237,6 +237,10 @@ function errorCodes(entry: Endpoint): ErrorCode[] {
 		// A web session, or an app's token: the request hook refuses that one before the route.
 		codes.add("unauthenticated").add("invalid_token").add("reauth_required").add("unavailable");
 	}
+	// The hook checks a token sent to a public address too.
+	if (entry.access === "public") {
+		codes.add("invalid_token").add("reauth_required").add("unavailable");
+	}
 	if (entry.recentSignIn) codes.add("reauth_required");
 	if (entry.params || entry.query || entry.body) codes.add("invalid_request");
 	if (entry.body) {
@@ -257,6 +261,7 @@ const CHALLENGE = {
 			'`Bearer`; `Bearer error="invalid_token"`; or, for `reauth_required`,',
 			'`Bearer error="insufficient_user_authentication", max_age="<seconds>"`: the app signs in',
 			"again with that `max_age`. It is 0 when the server lost its access to the user's account.",
+			"Parameters may come in any order, and others may be added.",
 		].join(" "),
 		schema: { type: "string" },
 	},
@@ -289,7 +294,7 @@ function errorResponses(entry: Endpoint): Json {
 	);
 }
 
-/** The errors of an OAuth endpoint: a request it cannot grant, and its rate limits. */
+/** The errors of an OAuth endpoint: a request it cannot grant, its rate limits, and a failure. */
 function oauthErrorResponses(schemas: Schemas): Json {
 	const content = {
 		"application/json": { schema: jsonSchema(oauthErrorSchema, "output", schemas) },
@@ -297,6 +302,11 @@ function oauthErrorResponses(schemas: Schemas): Json {
 	return {
 		"400": { description: "Refused (RFC 6749 section 5.2).", content },
 		"429": { description: "Too many requests.", ...headersFor(429), content },
+		"503": {
+			description: "`temporarily_unavailable`: send the same request again after `Retry-After`.",
+			...headersFor(503),
+			content,
+		},
 	};
 }
 
