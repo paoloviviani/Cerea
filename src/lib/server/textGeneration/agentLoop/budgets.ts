@@ -108,3 +108,61 @@ export function estimateTokens(messages: ReadonlyArray<ChatCompletionMessagePara
 	}
 	return Math.ceil(characters / 4) + pictures * PICTURE_TOKENS;
 }
+
+/** What the tool definitions of a request add to the estimate. */
+export function toolDefinitionTokens(tools: ReadonlyArray<unknown> | undefined): number {
+	return tools?.length ? Math.ceil(JSON.stringify(tools).length / 4) : 0;
+}
+
+/** What `estimateTokens` misses of `characters` of dense text, at 2.5 characters a token. */
+export const denseExtraTokens = (characters: number) =>
+	Math.ceil(characters / DENSE_CHARS_PER_TOKEN - characters / 4);
+
+export const DENSE_CHARS_PER_TOKEN = 2.5;
+
+/** The part of the window kept for the answer that ends a turn whose context is full. */
+export const answerAllowance = (windowTokens: number) =>
+	Math.min(4096, Math.floor(windowTokens / 8));
+
+/** Whether a request the provider refused may have been refused for its size. */
+export const mayBeTooLarge = (size: number, maxTokens: number | undefined, windowTokens: number) =>
+	size + (maxTokens ?? 0) > windowTokens || size >= windowTokens * 0.6;
+
+/**
+ * The largest length, at least `floor`, to which all texts over it can be cut so that together they
+ * hold in `budget` characters. A cut text takes `overhead` more, for the mark that says so.
+ */
+export function commonCap(
+	lengths: readonly number[],
+	budget: number,
+	floor: number,
+	overhead: number
+): number {
+	let low = floor;
+	let high = Math.max(floor, ...lengths);
+	while (low < high) {
+		const cap = Math.ceil((low + high) / 2);
+		const total = lengths.reduce((sum, length) => sum + Math.min(length, cap + overhead), 0);
+		if (total <= budget) low = cap;
+		else high = cap - 1;
+	}
+	return low;
+}
+
+/**
+ * The token limits a request carries, lowered to what a request of `size` leaves of the window
+ * (1,024 at least). Never raised, and none is added.
+ */
+export function loweredTokenLimits(
+	base: object,
+	size: number,
+	windowTokens: number
+): Record<string, number> {
+	const left = Math.max(1024, Math.floor(windowTokens - size) - 256);
+	return Object.fromEntries(
+		["max_tokens", "max_completion_tokens", "max_new_tokens"].flatMap((key) => {
+			const configured = (base as Record<string, unknown>)[key];
+			return typeof configured === "number" ? [[key, Math.min(configured, left)]] : [];
+		})
+	);
+}

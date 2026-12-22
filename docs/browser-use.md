@@ -63,8 +63,8 @@ address. Browser use _acts_.
 - **One task at a time per computer.** A second chat, or a background task, that needs the same
   browser is told it is busy and tries again later.
 - **Stop works.** Stopping the turn stops the calls; a long task runs up to the turn's limits (80
-  rounds, 20 minutes, 2.5 million tokens, or a nearly full context window where its size is known)
-  and then says where it got to.
+  rounds, 20 minutes, 2.5 million tokens, or a full context window where its size is known) and then
+  says where it got to, or shows an error if a full context window leaves no room even for that.
 
 ### What asks
 

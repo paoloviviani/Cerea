@@ -3078,12 +3078,12 @@ describe("runMcpFlow and the note about a PDF the user edited (ADR 0168)", () =>
 });
 
 describe("runMcpFlow context limit", () => {
-	it("stops on the model's window, keeping its reply allowance free", async () => {
+	it("stops on the model's window, keeping no reply allowance free", async () => {
 		scriptRounds([
 			{
 				toolCalls: [{ id: "call_1", name: "do_thing", arguments: "{}" }],
-				// 95 % of 10,000 - 4,000 is 5,700.
-				report: { usage: { prompt_tokens: 5700, completion_tokens: 10 } },
+				// 95 % of 10,000 is 9,500.
+				report: { usage: { prompt_tokens: 9500, completion_tokens: 10 } },
 			},
 			{ content: "so far" },
 		]);
