@@ -16,7 +16,28 @@ const ERROR_MAX = 600;
  * also why arguments are truncated and outputs are never stored at all.
  */
 const QUOTED_OR_BARE = `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;}]+)`;
-const SECRET_WORD = `(?:token|secret|password|passwd|(?:api|access|private)[_-]?key|credential)s?`;
+const SECRET_WORD = `(?:token|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|password|passwd|passphrase|(?:api|access|private)[_-]?key|credential)s?`;
+
+/**
+ * A private key in PEM form, to its END line, or to the end of a text that was cut. Linear: the
+ * first BEGIN with no END takes everything after it.
+ */
+const PEM_LABEL = `[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`;
+const PEM_BLOCK = new RegExp(
+	`-----BEGIN ${PEM_LABEL}(?:[\\s\\S]*?-----END ${PEM_LABEL}|[\\s\\S]*$)`,
+	"g"
+);
+const PEM_END = new RegExp(`-----END ${PEM_LABEL}`);
+
+/** The second half of a text cut in two: a key that began in the first half ends at its END. */
+export function redactKeyTail(text: string): string {
+	const end = PEM_END.exec(text);
+	if (!end || text.slice(0, end.index).includes("-----BEGIN ")) return text;
+	return `<redacted>${text.slice(end.index + end[0].length)}`;
+}
+
+/** A count of tokens ("max_tokens": 4096) is not a secret. */
+const TOKEN_COUNT = /tokens\\?["']?(?:\s*[:=]\s*|\s+)["']?\d+["')\]\\.]*$/i;
 
 const SECRET_PATTERNS: RegExp[] = [
 	// KEY="value with spaces", KEY='...', KEY=bare
@@ -25,11 +46,15 @@ const SECRET_PATTERNS: RegExp[] = [
 	new RegExp(`(^|\\s)--?[A-Za-z0-9-]*${SECRET_WORD}[=\\s]+${QUOTED_OR_BARE}`, "gi"),
 	// "password": "…" and password: … in JSON or prose
 	new RegExp(`("|')?${SECRET_WORD}\\1?\\s*[:=]\\s*${QUOTED_OR_BARE}`, "gi"),
+	// DB_PASS=… ; only after an underscore and with no space, so "pass: 3 tests" and "bypass" stay.
+	/\b[A-Za-z0-9_]*_(?:PASS|pass)=(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}]+)/g,
+	// A Cookie or Set-Cookie header, to the end of its line. It must hold a name=value.
+	/\b(?:set-)?cookie[ \t]*:[ \t]*(?=[^\s="';,:]{1,200}=)(?:="[^"\r\n]*"|[^\r\n"'\\])+/gi,
 	/\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/gi,
 	// Basic only as an Authorization header's value: "Basic understanding" is prose.
 	/\bauthorization\b[\\"']{0,8}\s*[:=]\s*[\\"']{0,8}Basic\s+[A-Za-z0-9+/_-]{4,}={0,2}/gi,
 	// Well-known prefixes.
-	/\b(?:hf_|github_pat_|gh[a-z]_|glpat-|sk-|xox[a-z]-|AIza)[A-Za-z0-9_-]{8,}/g,
+	/\b(?:hf_|github_pat_|gh[a-z]_|glpat-|sk-|[sr]k_(?:live|test)_|xox[a-z]-|AIza)[A-Za-z0-9_-]{8,}/g,
 	/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
 	// A JWT. The lookbehind keeps one attempt per run of its characters, so a long run stays linear.
 	/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g,
@@ -42,7 +67,12 @@ const URL_CREDENTIALS =
 /** A quoted key and the quote that opens its value, at any depth of JSON escaping. */
 const QUOTED_PAIR = /(\\{0,15})(["'])([A-Za-z0-9_.-]{1,80})\1\2\s*[:=]\s*\1\2/g;
 /** A key with one of these anywhere in it names a secret: access_token, client_secret, x-api-key. */
-const SECRET_KEY = new RegExp(`${SECRET_WORD}|authorization|private[_-]?key`, "i");
+const SECRET_KEY = new RegExp(
+	`${SECRET_WORD}|authorization|private[_-]?key|_pass$|^(?:set-)?cookie$`,
+	"i"
+);
+/** Words that hold "token" and name no secret. */
+const NOT_SECRET = /tokeni[sz](?:er|ation|e)|token[_-]?type/gi;
 
 /** Where the string opened by `quote` after `depth` backslashes ends; the text's end if it does not. */
 function closingQuote(text: string, from: number, quote: string, depth: number): number {
@@ -62,10 +92,11 @@ function redactQuotedPairs(text: string): string {
 	let kept = 0;
 	for (let match = pair.exec(text); match; match = pair.exec(text)) {
 		const [, slashes, quote, key] = match;
-		if (!SECRET_KEY.test(key)) continue;
+		if (!SECRET_KEY.test(key.replace(NOT_SECRET, ""))) continue;
 		const from = match.index + match[0].length;
 		const end = closingQuote(text, from, quote, slashes.length);
 		if (end === from) continue;
+		if (/tokens$/i.test(key) && /^\d+$/.test(text.slice(from, end))) continue;
 		out += `${text.slice(kept, from)}<redacted>`;
 		kept = end;
 		pair.lastIndex = end;
@@ -74,8 +105,13 @@ function redactQuotedPairs(text: string): string {
 }
 
 export function redactSecrets(text: string): string {
-	const paired = redactQuotedPairs(text).replace(URL_CREDENTIALS, "$1<redacted>@");
-	return SECRET_PATTERNS.reduce((acc, re) => acc.replace(re, "<redacted>"), paired);
+	// Keys first: a later pattern would take the BEGIN line alone and leave the body.
+	const keyless = text.replace(PEM_BLOCK, "<redacted>");
+	const paired = redactQuotedPairs(keyless).replace(URL_CREDENTIALS, "$1<redacted>@");
+	return SECRET_PATTERNS.reduce(
+		(acc, re) => acc.replace(re, (found) => (TOKEN_COUNT.test(found) ? found : "<redacted>")),
+		paired
+	);
 }
 
 function clamp(text: string, max: number): string {

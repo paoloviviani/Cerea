@@ -147,4 +147,59 @@ test.describe("sub-agent transcript", () => {
 		await expect(reasons.filter({ hasText: repeated })).toHaveCount(9);
 		for (const index of [0, 3, 4]) await expect(reasons.nth(index)).not.toContainText(repeated);
 	});
+
+	test("on a phone, the open transcript stays when the helper ends, and Back returns to the list", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+	}) => {
+		await page.setViewportSize({ width: 412, height: 915 });
+		await seedUser(db, session.sessionId, `e2e-${randomUUID()}`);
+		const res = await page.request.post(`${E2E_APP_URL}/conversation`, {
+			headers: { origin: E2E_APP_URL, "content-type": "application/json" },
+			data: { model: "test-org/test-model" },
+		});
+		expect(res.ok(), await res.text()).toBe(true);
+		const { conversationId } = (await res.json()) as { conversationId: string };
+		const urls = Array.from({ length: 25 }, (_, i) => `https://10.0.0.1/page-${i + 1}`);
+		await mockOpenAI.setScenario(conversationId, {
+			toolCalls: [call("delegate", { title: "Many pages", task: `Read ${urls.join(" ")}` })],
+			content: ["The helper reported."],
+			finishReason: "stop",
+			routes: [
+				{
+					contains: HELPER_PROMPT,
+					scenario: {
+						toolCalls: urls.map((url) => call("web_fetch", { url })),
+						nonStreamContent: "I read what I could.",
+						nonStreamDelayMs: 4_000,
+					},
+				},
+			],
+		} satisfies ScenarioSelector);
+		await page.goto(`${E2E_APP_BASE}/conversation/${conversationId}`);
+		await page.getByPlaceholder("Ask anything").fill(`delegate: ${urls.join(" ")}`);
+		await page.getByRole("button", { name: "Send message" }).click();
+		await expect(page.getByTestId("subagent-card")).toBeVisible({ timeout: 60_000 });
+
+		await openPanel(page);
+		await page.getByRole("button", { name: "Open Many pages" }).click();
+		const pane = page.getByTestId("subagent-pane");
+		await expect(pane.getByTestId("subagent-pane-state")).toHaveText("Working");
+		await expect(pane.getByTestId("subagent-pane-state")).toHaveText("Done", { timeout: 60_000 });
+		// Past the limit of 20 pages, the other five say so.
+		await expect(
+			pane.getByTestId("transcript-reason").filter({ hasText: "20 pages is the most" })
+		).toHaveCount(5);
+		// The turn has ended and its data was loaded again.
+		await expect(page.getByRole("button", { name: "Turn details" })).toBeAttached();
+		await expect(pane).toBeVisible();
+
+		await page.goBack();
+		await expect(page.getByTestId("subagent-row")).toContainText("Many pages");
+		await page.goBack();
+		await expect(page.getByTestId("subagent-row")).toHaveCount(0);
+		await expect(page.getByTestId("subagent-card")).toBeVisible();
+	});
 });

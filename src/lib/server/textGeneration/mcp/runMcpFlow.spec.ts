@@ -107,6 +107,12 @@ vi.mock("#lib/server/review/chatTools.ts", async (importOriginal) => {
 	};
 });
 
+vi.mock("#lib/server/textGeneration/utils/freshAuth.ts", async (importOriginal) => {
+	const real =
+		await importOriginal<typeof import("#lib/server/textGeneration/utils/freshAuth.ts")>();
+	return { ...real, createRefreshAuth: vi.fn(real.createRefreshAuth) };
+});
+
 vi.mock("#lib/server/review/runHistory.ts", async (importOriginal) => {
 	const real = await importOriginal<typeof import("#lib/server/review/runHistory.ts")>();
 	return { ...real, recordRound: vi.fn(real.recordRound) };
@@ -246,6 +252,7 @@ vi.mock("#lib/server/abortedGenerations.ts", () => ({
 
 const { runMcpFlow, truncatedToolCallNudge } = await import("./runMcpFlow");
 const { recordRound } = await import("#lib/server/review/runHistory.ts");
+const { createRefreshAuth } = await import("#lib/server/textGeneration/utils/freshAuth.ts");
 
 type ScriptedCall = { id?: string; name?: string; arguments: string };
 
@@ -2344,6 +2351,17 @@ describe("runMcpFlow and sub-agents", () => {
 			.filter((request) => request.stream !== false);
 		const toolMessage = mainRequests[1].messages.findLast((m) => m.role === "tool");
 		expect(toolMessage?.content).toBe("A is MIT.");
+	});
+
+	it("refreshes a resumed scheduled turn's token as background use", async () => {
+		mocks.useUserToken = "true";
+		scriptRounds([{ content: "done" }]);
+		const user = { _id: new ObjectId() };
+		await runFlow({
+			locals: { token: "person-token", user, forSchedule: true },
+		} as unknown as Partial<Parameters<typeof runMcpFlow>[0]>);
+
+		expect(createRefreshAuth).toHaveBeenLastCalledWith(user._id, { forSchedule: true });
 	});
 
 	it("keeps a sub-agent from running an MCP tool the person has not approved", async () => {

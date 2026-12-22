@@ -548,6 +548,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// The stamp is what tells a reader a log exists; every run records one.
 	const effectiveGenerationId = generationId ?? randomUUID();
 	messageToWriteTo.generationId = effectiveGenerationId;
+	// Kept for a resume (`parkedSweeper.ts`); a browser continuing the answer clears it.
+	if (locals.scheduledRun) messageToWriteTo.scheduledTurn = true;
+	else delete messageToWriteTo.scheduledTurn;
 
 	// update the conversation with the new messages
 	await collections.conversations.updateOne(

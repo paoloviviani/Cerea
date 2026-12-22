@@ -174,8 +174,13 @@ async function sweepTranscripts(counts: SweepCounts): Promise<void> {
 /** A transcript written as its conversation was deleted (`subAgentTranscripts/writer.ts`). */
 async function sweepSubAgentTranscripts(counts: SweepCounts, now: Date): Promise<void> {
 	const old = { createdAt: { $lt: new Date(now.getTime() - UPLOAD_GRACE_MS) } };
+	// Sorted, then grouped on the same field: the {conversationId, uuid} index gives one key per
+	// conversation and no transcript is read. The age is asked at the delete instead.
 	const conversations = await collections.subAgentTranscripts
-		.aggregate<{ _id: ObjectId }>([{ $match: old }, { $group: { _id: "$conversationId" } }])
+		.aggregate<{ _id: ObjectId }>([
+			{ $sort: { conversationId: 1 } },
+			{ $group: { _id: "$conversationId" } },
+		])
 		.toArray();
 	const gone = await missingFrom(
 		conversations.map((row) => row._id),

@@ -1,6 +1,6 @@
 /** The sweep's backstop for a sub-agent transcript written as its chat was deleted. */
 import { ObjectId } from "mongodb";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
 import { sweepKnowledgeOrphans } from "./orphanSweep";
@@ -33,6 +33,28 @@ async function keep(conversationId: ObjectId, uuid: string, ageMs: number) {
 }
 
 describe("orphaned sub-agent transcripts", () => {
+	it("are listed by conversation from the index alone, reading no transcript", async () => {
+		await collections.subAgentTranscripts.createIndex(
+			{ conversationId: 1, uuid: 1 },
+			{ unique: true }
+		);
+		const gone = new ObjectId();
+		for (let i = 0; i < 20; i += 1) await keep(gone, `u${i}`, 2 * DAY);
+		const aggregate = vi.spyOn(collections.subAgentTranscripts, "aggregate");
+
+		await sweepKnowledgeOrphans();
+
+		const [pipeline] = aggregate.mock.calls[0] as [object[]];
+		aggregate.mockRestore();
+		await keep(gone, "again", 2 * DAY);
+		await keep(gone, "and-again", 2 * DAY);
+		const plan = JSON.stringify(
+			await collections.subAgentTranscripts.aggregate(pipeline as never).explain("executionStats")
+		);
+		expect(plan).toContain("DISTINCT_SCAN");
+		expect(plan.match(/"totalDocsExamined":\d+/g)).toEqual(['"totalDocsExamined":0']);
+	});
+
 	it("go once a day old, and those of a chat that is there stay", async () => {
 		const live = new ObjectId();
 		const gone = new ObjectId();

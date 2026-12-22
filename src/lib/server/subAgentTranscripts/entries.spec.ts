@@ -266,3 +266,34 @@ describe("credentials in a transcript", () => {
 		expect(text).not.toContain("C3d4A1b2");
 	});
 });
+
+describe("ordinary text that holds one of the loop's marks", () => {
+	const kept = (content: string) => {
+		const [entry] = buildEntries([calls(["a", "srv_do"]), result("a", content)]);
+		return entry.kind === "call" ? (entry.result ?? "") : "";
+	};
+
+	it("is redacted and capped like any other when it does not end with the compaction note", () => {
+		const text = kept(`first\n…(see below)\npassword=hunter2\n${"x".repeat(100_000)}`);
+		expect(text).not.toContain("hunter2");
+		expect(text.length).toBeLessThanOrEqual(20_001);
+	});
+
+	it("keeps the note of a result compaction cut, and drops the line at its cut", () => {
+		const long = `start\nk: ghp_A1b2\n…(1234 characters of an earlier result left out)`;
+		expect(kept(long)).toBe("start\n…(1234 characters of an earlier result left out)");
+	});
+
+	it("is capped as a whole around the truncation mark", () => {
+		const half = "line\n".repeat(30_000);
+		expect(kept(`${half}\n...(truncated)...\n${half}`).length).toBeLessThanOrEqual(20_001);
+	});
+
+	it("drops the end of a key whose start the cut took", () => {
+		const text = kept(
+			"out\n\n...(truncated)...\nx\nMIIEsecretbody\n-----END RSA PRIVATE KEY-----\ndone"
+		);
+		expect(text).not.toContain("MIIEsecretbody");
+		expect(text).toContain("done");
+	});
+});

@@ -264,6 +264,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	if (ended) return abandon(park, "the turn already ended");
 
 	const { locals, settings, tokenExpired } = await rebuildIdentity(park);
+	if (message.scheduledTurn) locals.forSchedule = true;
 	// One per resumed turn: its helpers, the model call after them and the cost read share it.
 	const subAgentTime = createSubAgentTime();
 

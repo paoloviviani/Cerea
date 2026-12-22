@@ -140,4 +140,13 @@ describe("the token the cost is read with", () => {
 		accessTokenFor.mockRejectedValue(new Error("no grant"));
 		expect(await settlementToken(locals, worked(true))).toBe("turn");
 	});
+
+	it("is asked for as background use on a resumed scheduled turn", async () => {
+		accessTokenFor.mockResolvedValue({ value: "fresh", expiresAt: new Date(Date.now() + 3e6) });
+		await settlementToken({ ...locals, forSchedule: true }, worked(true));
+		expect(accessTokenFor).toHaveBeenLastCalledWith(
+			locals.user?._id,
+			expect.objectContaining({ forSchedule: true })
+		);
+	});
 });

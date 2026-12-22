@@ -10,7 +10,8 @@ vi.mock("#lib/server/logger.ts", () => ({
 	logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const { createRefreshAuth, freshTokenFrom, tokenNow, AUTH_LEEWAY_MS } = await import("./freshAuth");
+const { createRefreshAuth, freshTokenFrom, tokenNow, AUTH_LEEWAY_MS, AUTH_RETRY_MS } =
+	await import("./freshAuth");
 
 const MIN = 60_000;
 const userId = new ObjectId();
@@ -51,6 +52,32 @@ describe("the token of a long run", () => {
 			userId,
 			expect.objectContaining({ forSchedule: true })
 		);
+	});
+
+	it("is refreshed once for calls made together", async () => {
+		accessTokenFor.mockResolvedValue(grant("one", 20 * MIN));
+		const refresh = createRefreshAuth(userId);
+		const all = await Promise.all([refresh(turn), refresh(turn), refresh(turn)]);
+		expect(all.map((h) => h.Authorization)).toEqual(Array(3).fill("Bearer one"));
+		expect(accessTokenFor).toHaveBeenCalledTimes(1);
+	});
+
+	it("is not asked for again for a minute after a failure", async () => {
+		accessTokenFor.mockResolvedValueOnce(grant("one", 4 * MIN));
+		const refresh = createRefreshAuth(userId);
+		await refresh(turn);
+		accessTokenFor.mockRejectedValue(new Error("down"));
+		expect((await refresh(turn)).Authorization).toBe("Bearer one");
+		vi.advanceTimersByTime(AUTH_RETRY_MS - 1);
+		expect((await refresh(turn)).Authorization).toBe("Bearer one");
+		expect(accessTokenFor).toHaveBeenCalledTimes(2);
+		vi.advanceTimersByTime(1);
+		await refresh(turn);
+		expect(accessTokenFor).toHaveBeenCalledTimes(3);
+		// Expired while waiting: the turn's own token stands again.
+		vi.advanceTimersByTime(4 * MIN);
+		accessTokenFor.mockRejectedValue(new Error("down"));
+		expect(await refresh(turn)).toEqual(turn);
 	});
 
 	it("leaves headers without a token alone", async () => {

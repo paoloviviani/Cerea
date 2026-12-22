@@ -32,7 +32,7 @@ export async function settlementToken(
 	const held = turnGatewayToken(locals);
 	if (!appConfig.USE_USER_TOKEN || !held || !locals?.user?._id || !subAgentTime?.used) return held;
 	const refresh = createRefreshAuth(locals.user._id, {
-		forSchedule: Boolean(locals.scheduledRun),
+		forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
 	});
 	return tokenNow(held, freshTokenFrom(refresh));
 }

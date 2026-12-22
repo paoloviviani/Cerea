@@ -873,7 +873,9 @@ async function* runMcpFlowInner({
 		// A long sub-agent can outlast the token the turn started with (`utils/freshAuth.ts`).
 		const refreshAuth =
 			appConfig.USE_USER_TOKEN && locals?.token && locals.user?._id
-				? createRefreshAuth(locals.user._id, { forSchedule: Boolean(locals.scheduledRun) })
+				? createRefreshAuth(locals.user._id, {
+						forSchedule: Boolean(locals.scheduledRun || locals.forSchedule),
+					})
 				: undefined;
 		const nestedAgentDeps = {
 			openai,

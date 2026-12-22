@@ -10,6 +10,8 @@ import { logger } from "#lib/server/logger.ts";
 
 /** Refresh when less than this is left, as a session does. */
 export const AUTH_LEEWAY_MS = 5 * 60_000;
+/** After a failed refresh, how long before the grant is asked again. */
+export const AUTH_RETRY_MS = 60_000;
 
 /** The headers for the next model request. */
 export type RefreshAuth = (headers: Record<string, string>) => Promise<Record<string, string>>;
@@ -23,22 +25,33 @@ export function createRefreshAuth(
 	options: { forSchedule?: boolean } = {}
 ): RefreshAuth {
 	let current: { value: string; expiresAt: Date } | undefined;
+	let failedAt = 0;
+	// Parallel calls share one refresh.
+	let pending: Promise<void> | undefined;
+	const renew = async () => {
+		try {
+			const grants = await import("#lib/server/schedules/grants.ts");
+			current = await grants.accessTokenFor(userId, {
+				leewayMs: AUTH_LEEWAY_MS,
+				lockWaitMs: grants.SESSION_LOCK_WAIT_MS,
+				...(options.forSchedule ? { forSchedule: true } : {}),
+			});
+		} catch (err) {
+			failedAt = Date.now();
+			// The error's name only: nothing of a token or of the identity provider's answer.
+			logger.debug({ reason: (err as Error).name }, "run_token_refresh_skipped");
+		}
+	};
 	return async (headers) => {
 		if (!headers.Authorization) return headers;
-		if (!current || current.expiresAt.getTime() - Date.now() <= AUTH_LEEWAY_MS) {
-			try {
-				const grants = await import("#lib/server/schedules/grants.ts");
-				current = await grants.accessTokenFor(userId, {
-					leewayMs: AUTH_LEEWAY_MS,
-					lockWaitMs: grants.SESSION_LOCK_WAIT_MS,
-					...(options.forSchedule ? { forSchedule: true } : {}),
-				});
-			} catch (err) {
-				// The error's name only: nothing of a token or of the identity provider's answer.
-				logger.debug({ reason: (err as Error).name }, "run_token_refresh_skipped");
-				if (current && current.expiresAt.getTime() <= Date.now()) current = undefined;
-			}
+		const due = !current || current.expiresAt.getTime() - Date.now() <= AUTH_LEEWAY_MS;
+		if (due && Date.now() - failedAt >= AUTH_RETRY_MS) {
+			pending ??= renew().finally(() => {
+				pending = undefined;
+			});
+			await pending;
 		}
+		if (current && current.expiresAt.getTime() <= Date.now()) current = undefined;
 		return current ? { ...headers, Authorization: `Bearer ${current.value}` } : headers;
 	};
 }

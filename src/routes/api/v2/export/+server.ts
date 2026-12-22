@@ -77,10 +77,13 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 	// What each sub-agent of the user's chats did: its transcript. Streamed from a cursor as the
 	// zip reaches it, since each one can hold a megabyte.
-	zipfile.addReadStream(
-		Readable.from(subAgentTranscripts(locals), { objectMode: false }),
-		"sub-agents.json"
-	);
+	const transcripts = Readable.from(subAgentTranscripts(locals), { objectMode: false });
+	zipfile.addReadStream(transcripts, "sub-agents.json");
+	// A cancelled download closes the zip's output but leaves its sources paused: destroying this
+	// one ends the generator, and with it the cursor.
+	zipfile.outputStream.once("close", () => {
+		if (!transcripts.readableEnded) transcripts.destroy();
+	});
 
 	const promises = [
 		collections.conversations

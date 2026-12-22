@@ -170,3 +170,72 @@ describe("a refused call's reason", () => {
 		expect(rows[0].error).toBe("Not run: the limit was reached.");
 	});
 });
+
+describe("more kinds of secret", () => {
+	it.each([
+		["SECRET_KEY=abc123def", "abc123def"],
+		["AWS_SECRET_KEY: abc123def", "abc123def"],
+		["STRIPE_SECRET_KEY=abc123def", "abc123def"],
+		["SECRET_KEY_BASE=abc123def", "abc123def"],
+		["const c = { secretKey: abc123def };", "abc123def"],
+		["passphrase: abc123def", "abc123def"],
+		["DB_PASS=abc123def", "abc123def"],
+		['{"SMTP_PASS": "abc123def"}', "abc123def"],
+		["use sk_live_abc123def456", "abc123def456"],
+		["use sk_test_abc123def456", "abc123def456"],
+		["use rk_live_abc123def456", "abc123def456"],
+		["Cookie: theme=dark; sid=abc123def", "abc123def"],
+		["< Set-Cookie: sid=abc123def; HttpOnly", "abc123def"],
+		['curl -H "Cookie: sid=abc123def" https://x.test', "abc123def"],
+		['{"cookie": "sid=abc123def"}', "abc123def"],
+		["-----BEGIN PRIVATE KEY-----\nabc123def\n-----END PRIVATE KEY-----", "abc123def"],
+		[
+			"private_key=-----BEGIN RSA PRIVATE KEY-----\nabc123def\n-----END RSA PRIVATE KEY-----",
+			"abc123def",
+		],
+		["-----BEGIN OPENSSH PRIVATE KEY-----\nabc123def (cut", "abc123def"],
+		["max_tokens: hunter2abc", "hunter2abc"],
+		['{"tokenizer_secret": "abc123def"}', "abc123def"],
+	])("redacts %j", (text, secret) => {
+		expect(redactSecrets(text)).not.toContain(secret);
+		expect(redactSecrets(text)).toContain("<redacted>");
+	});
+
+	it.each([
+		"pass: 3 tests",
+		"the bypass = x",
+		"all_pass = True",
+		"Cookie: a small file a site stores.",
+		"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+		"max_tokens=4096",
+		"train(max_tokens=4096) --max-tokens 512",
+		"prompt_tokens: 12, completion_tokens: 7",
+		'{"max_tokens": "4096", "prompt_tokens": 12}',
+		'{"tokenizer": "gpt2", "token_type": "bearer"}',
+	])("leaves %j", (text) => {
+		expect(redactSecrets(text)).toBe(text);
+	});
+
+	it("stays linear on about a megabyte of hostile input", () => {
+		const units = [
+			"-----BEGIN PRIVATE KEY-----\n",
+			"-----BEGIN ",
+			"a",
+			"a_",
+			"a-",
+			"_PASS",
+			"token",
+			"tokens: 1 ",
+			"cookie: ",
+			"cookie:a=",
+			"secret_key",
+			"sk_live_",
+		];
+		for (const unit of units) {
+			const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+			const started = Date.now();
+			redactSecrets(text);
+			expect(Date.now() - started, unit).toBeLessThan(1_000);
+		}
+	}, 30_000);
+});

@@ -6,14 +6,17 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { APPROVAL_REFUSAL_PREFIX } from "#lib/server/approval/decide.ts";
 import { describeCall } from "#lib/server/textGeneration/builtinTools/describeCall.ts";
-import { redactSecrets } from "#lib/server/textGeneration/builtinTools/nestedAgentCallLog.ts";
+import {
+	redactKeyTail,
+	redactSecrets,
+} from "#lib/server/textGeneration/builtinTools/nestedAgentCallLog.ts";
 import { stripLoneSurrogates } from "#lib/server/textGeneration/utils/loneSurrogates.ts";
 import { UNTRUSTED_PICTURE_INTRO_START } from "#lib/server/textGeneration/untrusted.ts";
 import type { TranscriptEntry, TranscriptOutcome } from "#lib/types/SubAgentTranscript.ts";
 import {
 	CALL_LIMIT_PREFIX,
 	COMPACTED_NOTE,
-	COMPACTED_RESULT_MARK,
+	COMPACTED_RESULT_END,
 	MOVED_NOTE,
 	TRUNCATED_MARK,
 } from "./notes";
@@ -46,25 +49,31 @@ function cleanResult(text: string, max: number): string {
 		const line = tail.indexOf("\n");
 		return tail.slice(line >= 0 && line < CUT_EDGE ? line + 1 : CUT_EDGE);
 	};
-	const middle = text.indexOf(TRUNCATED_MARK);
-	if (middle >= 0) {
-		const head = cleanText(upTo(text.slice(0, middle)), max);
-		const tail = cleanText(from(text.slice(middle + TRUNCATED_MARK.length)), max);
-		return `${head}${TRUNCATED_MARK}${tail}`;
+	const compacted = COMPACTED_RESULT_END.exec(text);
+	if (compacted) {
+		return `${cleanResult(upTo(text.slice(0, compacted.index)), max)}${compacted[0]}`;
 	}
-	const end = text.lastIndexOf(COMPACTED_RESULT_MARK);
-	if (end >= 0) return `${cleanText(upTo(text.slice(0, end)), max)}${text.slice(end)}`;
-	return cleanText(text, max);
+	const middle = text.indexOf(TRUNCATED_MARK);
+	if (middle < 0) return cleanText(text, max);
+	const head = cleanText(upTo(text.slice(0, middle)), max);
+	// A key whose BEGIN line was in the part cut away.
+	const rest = from(text.slice(middle + TRUNCATED_MARK.length));
+	const tail = cleanText(redactKeyTail(rest), max);
+	// Ordinary text can hold the mark too, so the two sides share one cap.
+	return clip(`${head}${TRUNCATED_MARK}${tail}`, max);
 }
 
+/** Cut on whole characters. Only for text already redacted. */
+const clip = (text: string, max: number): string =>
+	stripLoneSurrogates(text.length > max ? `${text.slice(0, max)}…` : text);
+
 /**
- * Redacted before it is cut to `max` here, so that this cut cannot split a secret; then cut on
- * whole characters. A result that arrives already cut goes through `cleanResult`.
+ * Redacted before it is cut to `max` here, so that this cut cannot split a secret. A result that
+ * arrives already cut goes through `cleanResult`.
  */
 export function cleanText(text: string, max = TEXT_MAX): string {
 	// Terminal colour codes (a tool's error often carries them) would show as boxes.
-	const clean = redactSecrets(text.replace(ANSI_COLOURS, ""));
-	return stripLoneSurrogates(clean.length > max ? `${clean.slice(0, max)}…` : clean);
+	return clip(redactSecrets(text.replace(ANSI_COLOURS, "")), max);
 }
 
 const textOf = (content: unknown): string => {

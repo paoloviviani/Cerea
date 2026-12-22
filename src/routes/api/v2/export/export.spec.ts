@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
 vi.mock("yazl", () => ({
 	default: {
 		ZipFile: class {
-			outputStream = {};
+			outputStream = { once() {} };
 			addBuffer(buf: Buffer, name: string) {
 				state.added.push({ name, text: buf.toString() });
 			}
