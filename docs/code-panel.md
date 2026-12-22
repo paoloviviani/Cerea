@@ -54,7 +54,7 @@ kit, set the `OIDC_` names in brackets instead.
 
 `CODE_AGENTS_ENABLED` wins: off, nobody sees the panel. On, a deployment with a Pystino gateway also asks
 the gateway for the user's coding-agents right (`code_agents`), granted per group in its console; see
-[chat-only users](https://github.com/paoloviviani/Pystino/blob/main/docs/identity.md). The kit
+[chat-only users](https://paoloviviani.github.io/Pystino/groups/#chat-only-people). The kit
 gives it to new groups by default (`ACCESS_CODE_AGENTS`).
 
 A user without it sees no Agents switch, gets "not available for your account", and every pairing, file,

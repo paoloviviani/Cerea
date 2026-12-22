@@ -60,5 +60,5 @@ Before committing, prove it locally (real goose, one at a time on a shared box):
   put the goose $version binary on PATH, then
   cd agent && GALOPIN_GOOSE_IT=1 go test -count=1 -v -timeout 15m -run Goose ./...
   cd .. && npx vitest run --project=server src/lib/gooseVersion.spec.ts
-Then update prose that names the release (docs/galopin.md, docs/agent-engines.md) and commit.
+Then update prose that names the release (docs/agent-machines-reference.md) and commit.
 MSG

@@ -278,7 +278,7 @@ This is the list a reader choosing between these projects should read first.
   lists (Agent Router); reconciliation of recorded spend against the provider's own invoices; direct LDAP
   group sync (Pystino takes groups from the sign-in claim and by SCIM); and multimodal pricing catalogues.
   Pystino does have a **Reconcile** action, but it rebuilds quota counters from its own ledger, not from
-  provider bills ([accounting and quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md)).
+  provider bills ([accounting and quotas](https://paoloviviani.github.io/Pystino/quotas/)).
 - **Larger user bases and more integrations.** Open WebUI is the most widely installed open-source chat
   UI. Most projects above have more connectors, languages and community plugins than Cerea.
 - **Office AI inside the editor.** ONLYOFFICE 10.0 ships context-aware AI across its editors, as a
@@ -332,23 +332,23 @@ noted against the code, for the current release (0.90.x for Cerea, 0.41.x for Py
 These come from Pystino's own documentation, linked from each item.
 
 - **Per-user spend, quotas and model access.** Each call carries the user's own token, so the ledger,
-  quota rules and group access follow the user ([accounting and quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md),
-  [identity](https://github.com/paoloviviani/Pystino/blob/main/docs/identity.md)).
+  quota rules and group access follow the user ([accounting and quotas](https://paoloviviani.github.io/Pystino/quotas/),
+  [identity](https://paoloviviani.github.io/Pystino/identity/)).
 - **Cost-cap refusal before the call.** For a cost cap, a request is refused when the headroom left is
   smaller than the least the request can cost, such as its prompt or a search's fixed price. The completion
   of a chat request is a reservation based on recent history, not a guarantee, so a cap can be passed by a
-  bounded amount ([what a request reserves](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md#what-a-request-reserves-and-how-far-a-cap-can-be-passed)).
+  bounded amount ([what a request reserves](https://paoloviviani.github.io/Pystino/quotas/)).
   The survey found no other open-source gateway that documents this check; that is an inference from
   their documentation, not a tested comparison.
 - **Redaction before the model.** Administrators write policies and pipelines; rules can redact, anonymise
   with the real value restored in the answer, or refuse. Nothing is redacted until an administrator
-  writes a policy ([redaction](https://github.com/paoloviviani/Pystino/blob/main/docs/redaction.md)).
+  writes a policy ([redaction](https://paoloviviani.github.io/Pystino/redaction/)).
 - **One sign-in.** The chat, the gateway console and the agents sign in through one identity provider
-  ([identity](https://github.com/paoloviviani/Pystino/blob/main/docs/identity.md)).
+  ([identity](https://paoloviviani.github.io/Pystino/identity/)).
 - **Chaining.** Another Pystino can be an upstream, and its cost is passed back
-  ([Pystino as an upstream](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md#pystino-as-an-upstream)).
+  ([Pystino as an upstream](https://paoloviviani.github.io/Pystino/routers/#pystino-as-an-upstream)).
 - **Streaming transcription.** Live speech to text over the OpenAI Realtime transcription contract, for
-  models whose provider has a live mode ([gateway](https://github.com/paoloviviani/Pystino/blob/main/docs/gateway.md#streaming-transcription-v1realtime)).
+  models whose provider has a live mode ([gateway](https://paoloviviani.github.io/Pystino/speech/#streaming-transcription-v1realtime)).
 - **Licence.** Apache-2.0, with no paid tier, for Cerea (this repository's [LICENSE](https://github.com/paoloviviani/Cerea/blob/main/LICENSE))
   and Pystino.
 
@@ -408,7 +408,7 @@ Things Cerea does not do, or does only partly, as of 0.90.x.
 - **Browser use needs the browser extension, the desktop app or a paired computer**
   ([browser use](browser-use.md)). The extension cannot upload or download into the chat.
 - **Agents run only on computers the user pairs.** There is no Windows build of galopin; on Windows it
-  runs inside WSL ([agent computers reference](agent-machines-reference.md)).
+  runs inside WSL ([Coding agents: getting started](agent-machines.md)).
 - **The desktop app is a preview, and unsigned on macOS.** It is not notarised and has no automatic
   updates; a new version is a new download, and the first open needs the steps in
   [agent computers](agent-machines.md#on-a-mac). Linux has packages; there is no Windows build.

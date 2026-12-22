@@ -137,7 +137,7 @@ figures.
 
 **Set your own quota** in the console (**Add a quota**, or **Quotas** on an API key). It can only
 make your limits tighter, never looser.
-[Quotas you set yourself](https://paoloviviani.github.io/Pystino/accounting-and-quotas/#quotas-users-set-on-themselves)
+[Quotas you set yourself](https://paoloviviani.github.io/Pystino/your-quotas/)
 explains the options.
 
 **When you reach a limit,** the reply that crosses it still completes. The next one fails and says

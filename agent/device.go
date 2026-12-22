@@ -147,7 +147,7 @@ func runDeviceFlowWithHooks(ctx context.Context, doc *discovery, clientID string
 		if limited {
 			msg = fmt.Sprintf("the sign-in server kept rate-limiting this sign-in until the code %s expired. "+
 				"Wait a few minutes and run it again; an administrator can raise the token endpoint's rate limit "+
-				"(see \"Too many requests\" in docs/galopin.md)", authz.UserCode)
+				"(see \"Too many requests\" in docs/agent-machines-reference.md)", authz.UserCode)
 		}
 		return errors.New(msg)
 	}

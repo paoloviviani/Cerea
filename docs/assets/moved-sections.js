@@ -11,7 +11,8 @@ const MOVED_SECTIONS = {
 	"agent-machines": {
 		"*": "agent-machines/#coding-agents-getting-started",
 		"agent-computers-getting-started": "agent-machines/#coding-agents-getting-started",
-		"claude-code-with-your-own-subscription": "agent-engines/#claude-code-with-your-own-subscription",
+		"claude-code-with-your-own-subscription":
+			"agent-engines/#claude-code-with-your-own-subscription",
 		"delegating-work": "agent-delegation/",
 		"keep-it-running": "galopin/#keeping-it-running",
 		"keeping-it-running": "galopin/#keeping-it-running",
@@ -23,7 +24,8 @@ const MOVED_SECTIONS = {
 		setup: "agent-engines/#claude-code-with-your-own-subscription",
 		"terms-of-use": "agent-engines/#claude-code-with-your-own-subscription",
 		"the-panel": "agent-machines/#around-the-panel",
-		"through-the-gateway-instead-of-a-subscription": "agent-engines/#claude-code-through-your-gateway",
+		"through-the-gateway-instead-of-a-subscription":
+			"agent-engines/#claude-code-through-your-gateway",
 		"updating-galopin": "galopin/#updating-and-upgrading",
 		"upgrading-galopin": "galopin/#updating-and-upgrading",
 		"what-works": "agent-engines/#claude-code-with-your-own-subscription",
@@ -107,7 +109,8 @@ const MOVED_SECTIONS = {
 		"your-own-goose-through-galopin": "agent-engines/#your-own-goose",
 	},
 	artifacts: {
-		"documents-tables-and-decks-and-when-you-get-a-word-excel-or-powerpoint-file": "office/#when-you-get-an-office-file",
+		"documents-tables-and-decks-and-when-you-get-a-word-excel-or-powerpoint-file":
+			"office/#when-you-get-an-office-file",
 		"word-and-pdf-of-a-document": "documents/#word-and-pdf",
 	},
 	browser: {
@@ -135,7 +138,8 @@ const MOVED_SECTIONS = {
 		"in-the-desktop-app": "browser-use/#the-desktop-apps-panel",
 		"moving-from-the-old-browser": "browser-use/#if-something-is-off",
 		"settings-operators": "browser-use/#for-administrators",
-		"sites-that-block-anonymous-browsers-verifications": "browser-use/#sites-that-refuse-automated-browsers",
+		"sites-that-block-anonymous-browsers-verifications":
+			"browser-use/#sites-that-refuse-automated-browsers",
 		"what-it-needs": "browser-use/#which-browser",
 		"what-users-see": "browser-use/#use-it-in-a-chat",
 	},
@@ -258,7 +262,8 @@ const MOVED_SECTIONS = {
 		"keeping-the-image-current-the-operators-job": "cloud-environments/#keeping-the-image-current",
 		"network-isolation": "cloud-environments/#network-isolation",
 		"not-built-yet": "sandboxes/#sizing",
-		"reaching-services-from-a-cloud-environment": "cloud-environments/#reaching-services-from-a-cloud-environment",
+		"reaching-services-from-a-cloud-environment":
+			"cloud-environments/#reaching-services-from-a-cloud-environment",
 		"run-execute_code-on-the-server": "sandboxes/#turn-it-on",
 		"server-api": "cloud-environments/#cloud-environments",
 		"the-api-for-the-curious": "sandboxes/#how-the-host-is-protected",
