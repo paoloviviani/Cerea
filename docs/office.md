@@ -48,7 +48,7 @@ matters.
 In your own chat, open the newest version of a PDF, whether you attached it or the assistant made
 it, and press **Edit**.
 
-<!-- shot: the PDF editing toolbar over a form, with a highlight, a text note and a signature -->
+![A PDF in Edit mode: a filled form, a highlight, a comment and a signature.](assets/screenshots/pdf-edit.webp){ loading=lazy }
 
 | Tool                   | What it does                                        |
 | ---------------------- | --------------------------------------------------- |

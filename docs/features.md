@@ -79,12 +79,12 @@ need the gateway; the rest work with any OpenAI-compatible endpoint.
   [Administering the chat](chat-admin.md), [Configuration](configuration.md).
 - **Per-user spend, model access and quotas** _(Pystino)_; users can also set quotas on themselves and
   on their API keys in the gateway console: [Pystino
-  quotas](https://github.com/paoloviviani/Pystino/blob/main/docs/accounting-and-quotas.md).
+  quotas](https://paoloviviani.github.io/Pystino/quotas/).
 - **Privacy rules** that redact or refuse content before it reaches a model _(Pystino)_:
-  [Pystino redaction](https://github.com/paoloviviani/Pystino/blob/main/docs/redaction.md).
+  [Pystino redaction](https://paoloviviani.github.io/Pystino/privacy/).
 - **Your own provider keys** and **self-hosted model servers** _(Pystino)_: [Bring your own
-  key](https://github.com/paoloviviani/Pystino/blob/main/docs/byok.md), [Provider
-  catalogue](https://github.com/paoloviviani/Pystino/blob/main/docs/provider-catalogue.md).
+  key](https://paoloviviani.github.io/Pystino/byok/), [Self-hosted
+  servers](https://paoloviviani.github.io/Pystino/self-hosted/).
 - **Running the Agents panel, sandboxes, cloud environments, web page reading and file storage**:
   [Agents](code-panel.md), [Sandboxes](sandboxes.md), [Cloud environments](cloud-environments.md),
   [Headless browser](browser.md), [Storage](storage.md), [Office editor setup](office-editor-setup.md).

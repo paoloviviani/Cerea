@@ -1,21 +1,8 @@
 # The Cerea browser extension
 
-!!! info "For operators"
+!!! info "For users; administrators, see the last section"
 
-    The extension needs browser use turned on (Administration, Assistant, Browser use) and local
-    connectors (`LOCAL_CONNECTORS_ENABLED`). Users need the same permission as for local connectors.
-    With the deploy kit's own proxy and sign-in there is nothing else to set up.
-
-    It signs in with the identity provider and client that galopin uses, by the device flow only: no
-    redirect URI is needed, but the client must allow the device flow and refresh tokens, and
-    `OIDC_MACHINE_FLOW` must not be `loopback`. Your own reverse proxy must let
-    `/api/v2/browser-extension/config` and the WebSocket `/api/v2/code/browser` through (under `/chat`
-    with the deploy kit), and must not add `X-Frame-Options` or a framing policy of its own.
-
-    Cerea runs one browser engine for each browser in use: at most 20 per server and 3 per user,
-    each with up to 256 MB of heap. The server's temporary folder must allow executing files (not
-    mounted `noexec`). Connections still signing in are limited per client address, so behind your
-    own reverse proxy set `ADDRESS_HEADER` (the deploy kit does), or all users count as one.
+    Letting the assistant work in the Chrome or Edge you already use.
 
 With the extension, the assistant can do a task in the Chrome or Edge browser you already use, signed
 in as you are, without installing anything else on your computer. It works in one tab group of that
@@ -38,6 +25,8 @@ release and choose **Reload** on the extensions page.
 
 ## Sign in
 
+![The extension asking for the address of your Cerea.](assets/screenshots/browser-extension-setup.webp){ loading=lazy width=360 }
+
 Click the Cerea button in the toolbar. A side panel opens. Type the address of your Cerea, allow the
 extension to reach it when the browser asks, and sign in in the tab that opens. The sign-in page may ask
 you to approve this browser. The panel shows a code: if the page asks for one, enter it, and if the
@@ -57,7 +46,7 @@ open Cerea in a tab when you are not.
 
 ## The Cerea tab group
 
-<!-- shot: Chrome with the Cerea tab group and the side panel open on a chat -->
+![The extension's panel: a chat with an approval card for a browser action.](assets/screenshots/browser-extension-panel.webp){ loading=lazy width=360 }
 
 Opening the extension creates a tab group called **Cerea**, starting from a new empty tab.
 
@@ -75,9 +64,6 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
 
 ## What it can and cannot do
 
-**Stop** in the chat while a page is still loading ends the turn, and the page finishes loading in
-the tab.
-
 It can open pages, read them, click, type, fill in forms and take screenshots. Cerea asks you before
 anything that commits, as in [browser use](browser-use.md).
 
@@ -92,7 +78,9 @@ It cannot:
 - **bring a downloaded file into the chat.** A file that a page downloads stays with your browser,
   usually in your Downloads folder;
 - work while the browser is closed. Cerea then shows the browser as offline;
-- do two tasks at once in one browser. A second chat is told the browser is busy.
+- do two tasks at once in one browser. A second chat is told the browser is busy;
+- cancel a page that is already loading. **Stop** in the chat ends the answer, and the page finishes
+  loading in the tab.
 
 For uploads and downloads into a chat, use [the desktop app or galopin](browser-use.md) instead.
 
@@ -108,3 +96,20 @@ developer tools. The extension cannot work there. Ask whoever manages the browse
 - In the browser, open the extensions page and remove **Cerea**. Then you can delete the folder.
 
 **Sign out**, in the side panel's menu, disconnects the browser without removing the extension.
+
+## For administrators
+
+The extension needs browser use turned on (Administration, Assistant, Browser use) and local
+connectors (`LOCAL_CONNECTORS_ENABLED`). Users need the same permission as for local connectors.
+With the deploy kit's own proxy and sign-in there is nothing else to set up.
+
+It signs in with the identity provider and client that galopin uses, by the device flow only: no
+redirect URI is needed, but the client must allow the device flow and refresh tokens, and
+`OIDC_MACHINE_FLOW` must not be `loopback`. Your own reverse proxy must let
+`/api/v2/browser-extension/config` and the WebSocket `/api/v2/code/browser` through (under `/chat`
+with the deploy kit), and must not add `X-Frame-Options` or a framing policy of its own.
+
+Cerea runs one browser engine for each browser in use: at most 20 per server and 3 per user,
+each with up to 256 MB of heap. The server's temporary folder must allow executing files (not
+mounted `noexec`). Connections still signing in are limited per client address, so behind your
+own reverse proxy set `ADDRESS_HEADER` (the deploy kit does), or all users count as one.

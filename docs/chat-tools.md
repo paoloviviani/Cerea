@@ -78,6 +78,8 @@ side pane what it was asked, what it wrote and each tool call, with arguments an
 refused call shows why. It updates while the helper works. Recognised passwords and keys are hidden
 (not all may be), long results are shortened, and the transcript is kept as long as the chat.
 
+![A helper's transcript open beside the chat.](assets/screenshots/helper-transcript.webp){ loading=lazy }
+
 ### What a helper can use
 
 Web search, reading pages and your [connectors](connectors.md). It cannot run code in your browser,
@@ -102,7 +104,7 @@ ask one at a time. The time you take does not count against the helper's limits.
 - There is no token limit of its own, so a helper can cost much more than one answer. Your quotas
   apply.
 - Its page reads are counted apart from your message's own 20 and from other helpers. After 20 it can
-  still search. Where a headless browser is set up, reading a page's structure has a separate count of 20.
+  still search. Reading a page's structure, where a headless browser is set up, counts towards the same 20.
 - A page that failed for good (not found, refused, too large) is not fetched again; after a timeout it
   gets one more try.
 - Helper time does not count against the message's time limit, so such a message can run much longer

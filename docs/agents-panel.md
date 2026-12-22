@@ -245,6 +245,8 @@ like the chat's own [artifacts](artifacts.md). Showing a file never needs approv
 nothing, and it can show only what the Files view could open. A secret file or a path outside the
 workspace is refused. An older galopin cannot show files.
 
+![A report an agent showed, open beside its session.](assets/screenshots/agent-shown-file.webp){ loading=lazy }
+
 - **Pages** run in a sandbox with no network, no cookies and no access to the app. Files the page names
   by relative path, in its folder and below, are put into it (up to 64 files and 16 MiB), as are
   scripts and styles from the allowed CDNs. The panel lists what it could not load. Module imports

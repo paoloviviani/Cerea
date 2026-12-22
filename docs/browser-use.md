@@ -85,6 +85,8 @@ To sign in to a site, do it once by hand in the window. The profile is
    **Browser · on** followed by the computer or browser name. The desktop app's is on already.
 2. Ask for the task, for example "Find the cheapest train to Milan on Friday on this site".
 
+![Resources, Connectors, with a connected browser listed.](assets/screenshots/connectors-browser.webp){ loading=lazy }
+
 Each step the assistant takes shows in the chat. If several browsers are on, it uses the one marked
 **Use for browsing by default** when that one is ready, otherwise another ready one.
 
@@ -120,7 +122,7 @@ order or booking). This works in English, Italian, Spanish, French and German.
   form, downloads, leads to another site or is titled with one of those words.
 - Dragging, closing one of your own tabs, a script, and anything the browser cannot identify also ask.
 
-<!-- shot: a browser approval card in a chat, with the site, the reason, the page picture and Allow again in this task -->
+![An approval card for a click, with a picture of the button and Allow again in this task.](assets/screenshots/browser-approval.webp){ loading=lazy }
 
 The card says what will happen (for example "Click 'Pay €120' on shop.example.com"), why you are
 asked, and shows a picture of the page. **Allow this action** runs that one action. **Deny** tells the
