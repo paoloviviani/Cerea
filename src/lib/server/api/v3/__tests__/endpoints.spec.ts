@@ -1,0 +1,132 @@
+/** Discovery, `me` and the served OpenAPI file, through the real request hook. */
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { discoveryEndpoint } from "#lib/api/v3/discovery.ts";
+import { meEndpoint } from "#lib/api/v3/me.ts";
+import { buildOpenApi } from "#lib/api/v3/document.ts";
+import { ENDPOINTS } from "#lib/api/v3/registry.ts";
+import { testRequest } from "#lib/server/__tests__/testRequest.ts";
+import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
+import { issuerFor, signInInfo } from "#lib/server/api/v3/signIn.ts";
+import { APP_VERSION } from "#lib/utils/appVersion.ts";
+import { GET as discovery } from "../../../../../routes/api/v3/discovery/+server.ts";
+import { GET as me } from "../../../../../routes/api/v3/me/+server.ts";
+import { GET as openapi } from "../../../../../routes/api/v3/openapi.json/+server.ts";
+
+const origin = vi.hoisted(() => ({ value: "" }));
+
+vi.mock("#lib/server/appConfig.ts", async (importOriginal) => {
+	const module = await importOriginal<typeof import("#lib/server/appConfig.ts")>();
+	return {
+		...module,
+		appConfig: new Proxy(module.appConfig, {
+			get: (target, key) => (key === "PUBLIC_ORIGIN" ? origin.value : Reflect.get(target, key)),
+		}),
+	};
+});
+
+afterAll(async () => {
+	await cleanupTestData();
+});
+
+const get = (handler: typeof me, path: string, extra: Parameters<typeof testRequest>[1] | object) =>
+	testRequest(handler, { path, routeId: path as never, ...extra });
+
+describe("discovery", () => {
+	it("gives the name, the preview contract and the sign-in paths, and nothing else", async () => {
+		const res = await get(discovery, "/api/v3/discovery", {});
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(discoveryEndpoint.response.strict().safeParse(body).success).toBe(true);
+		expect(body.versions).toEqual([{ version: "v3", status: "preview", revision: 1 }]);
+		expect(body.apiBasePath).toBe("/api/v3");
+		// No sign-in routes yet: nothing for an app to open.
+		expect(body.signIn).toEqual({ available: false });
+		expect(JSON.stringify(body)).not.toContain(APP_VERSION);
+	});
+});
+
+describe("sign-in in discovery", () => {
+	it("gives the addresses only where apps can sign in", () => {
+		expect(signInInfo(false)).toEqual({ available: false });
+		expect(signInInfo(true)).toEqual({
+			available: true,
+			authorize: "/app-sign-in",
+			token: "/api/v3/auth/token",
+			revoke: "/api/v3/auth/revoke",
+		});
+	});
+
+	it("names the issuer from PUBLIC_ORIGIN, else from the request", async () => {
+		const read = async () => (await (await get(discovery, "/api/v3/discovery", {})).json()).issuer;
+		expect(await read()).toBe("http://localhost:5173");
+		origin.value = "https://chat.example.org/";
+		expect(await read()).toBe("https://chat.example.org");
+		expect(issuerFor("http://other.invalid")).toBe("https://chat.example.org");
+		origin.value = "";
+		expect(issuerFor("http://localhost:5173")).toBe("http://localhost:5173");
+	});
+});
+
+describe("me", () => {
+	it("gives the user without ids, the version, the limits and the features", async () => {
+		const { user, cookie } = await createTestUser();
+		const res = await get(me, "/api/v3/me", { headers: { cookie } });
+		expect(res.status).toBe(200);
+		const text = await res.text();
+		expect(text).not.toContain(user._id.toString());
+		const body = meEndpoint.response.parse(JSON.parse(text));
+		expect(body.user?.name).toBe(user.name);
+		expect(body.version).toBe(APP_VERSION);
+		expect(body.client).toEqual({ kind: "web", appName: null, deviceName: null });
+		expect(body.limits.maxAttachmentBytes).toBe(30 * 1024 * 1024);
+		expect(body.features).toMatchObject({ serverPython: false, serverPreviews: false });
+		expect(typeof body.features["knowledge"]).toBe("boolean");
+	});
+
+	it("names the app when the request is an app sign-in", async () => {
+		const { user } = await createTestUser();
+		const res = await get(me, "/api/v3/me", {
+			locals: {
+				sessionId: "app:1",
+				user,
+				appSignIn: { id: "1", appName: "Notes", deviceName: "Laptop" },
+			},
+		});
+		expect((await res.json()).client).toEqual({
+			kind: "app",
+			appName: "Notes",
+			deviceName: "Laptop",
+		});
+	});
+});
+
+describe("openapi.json", () => {
+	it("serves the generated document", async () => {
+		const res = await get(openapi, "/api/v3/openapi.json", {});
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual(buildOpenApi(ENDPOINTS));
+	});
+
+	it("is revalidated by ETag, answering 304 when unchanged", async () => {
+		const first = await get(openapi, "/api/v3/openapi.json", {});
+		const etag = first.headers.get("etag") as string;
+		expect(etag).toMatch(/^"[\w-]+"$/);
+		expect(first.headers.get("cache-control")).toBe("no-cache");
+		for (const value of [etag, `"old", W/${etag}`, "*"]) {
+			const res = await get(openapi, "/api/v3/openapi.json", {
+				headers: { "if-none-match": value },
+			});
+			expect(res.status).toBe(304);
+			expect(res.headers.get("etag")).toBe(etag);
+			expect(await res.text()).toBe("");
+		}
+		const stale = await get(openapi, "/api/v3/openapi.json", {
+			headers: { "if-none-match": '"old"' },
+		});
+		expect(stale.status).toBe(200);
+	});
+
+	it("skips the parse only for public entries", () => {
+		expect(ENDPOINTS.filter((e) => e.ownResponse && e.access !== "public")).toEqual([]);
+	});
+});

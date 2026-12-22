@@ -1,0 +1,43 @@
+import { z } from "zod";
+import { defineEndpoint } from "./define.ts";
+import { openEnum } from "./schema.ts";
+
+export const meEndpoint = defineEndpoint({
+	name: "getMe",
+	method: "GET",
+	path: "/api/v3/me",
+	area: "account",
+	access: "user",
+	recentSignIn: false,
+	summary: "The signed-in user, the server's version and limits, and which features are on.",
+	errors: [],
+	response: z.object({
+		user: z
+			.object({
+				username: z.string().nullable(),
+				name: z.string(),
+				email: z.string().nullable(),
+				avatarUrl: z.string().nullable(),
+			})
+			.nullable()
+			.describe("Null for a web session on an instance without sign-in."),
+		version: z.string().describe("The Cerea version."),
+		client: z.object({
+			kind: openEnum(["web", "app"]),
+			appName: z.string().nullable(),
+			deviceName: z.string().nullable(),
+		}),
+		limits: z.object({
+			maxAttachmentBytes: z.number().int(),
+			maxAudioAttachmentBytes: z.number().int(),
+			maxMessageAttachmentsBytes: z.number().int(),
+			maxDocumentBytes: z.number().int().describe("A file added to a project or knowledge base."),
+			messagesPerMinute: z.number().int().nullable().describe("Null when there is no limit."),
+		}),
+		features: z
+			.record(z.string(), z.boolean())
+			.describe(
+				"What is on for this user, by name. A client hides what is missing or false, and never guesses from the version."
+			),
+	}),
+});

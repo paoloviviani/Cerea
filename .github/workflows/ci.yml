@@ -30,17 +30,23 @@ on:
   # nothing else tested main between releases.
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
+    # `paths` with exclusions, as `paths-ignore` cannot take a file back. Order matters.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
       # The deploy kit has its own workflow, kit.yml.
-      - "kit/**"
+      - "!kit/**"
+      # The public API's contract: a change to it alone is still checked (ADR 0169).
+      - "docs/api/openapi-v3.json"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
-      # The deploy kit has its own workflow, kit.yml.
-      - "kit/**"
+    # As for push.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "!kit/**"
+      - "docs/api/openapi-v3.json"
   workflow_dispatch:
     inputs:
       full:
@@ -176,6 +182,21 @@ jobs:
             echo "::warning::vitest died with a V8 fatal (exit 133), retrying ($attempt/3)"
           done
           exit 133
+
+  # ADR 0169: the public API against the latest release's committed OpenAPI file (a spec in
+  # `check` already tests that the committed file is what the code generates). Its own job: it
+  # downloads oasdiff through the Go proxy, whose outage must not hide the test results.
+  api-compat:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - run: npm ci
+      - name: The public API stays compatible with the last release
+        run: scripts/api-compat.sh
 
   go:
     if: github.event_name != 'schedule'

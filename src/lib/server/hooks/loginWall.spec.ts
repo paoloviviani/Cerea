@@ -153,7 +153,9 @@ describe("login wall: route tree", () => {
 				expect([401, 302]).toContain(res.status);
 				if (route.id.startsWith("/api/")) {
 					expect(res.status).toBe(401);
-					expect(res.headers.get("content-type")).toContain("application/json");
+					expect(res.headers.get("content-type")).toContain(
+						route.id.startsWith("/api/v3/") ? "application/problem+json" : "application/json"
+					);
 				}
 			}
 		});
@@ -179,6 +181,22 @@ describe("login wall: other methods and signed-in use", () => {
 		const res = await testRequest(stub(calls), { path: "/api/v2/not-a-route" });
 		expect(res.status).toBe(401);
 		expect(calls).toEqual([]);
+	});
+
+	it("opens the public API to a stranger only where the entry says public", async () => {
+		const { ENDPOINTS } = await import("#lib/api/v3/registry.ts");
+		const { routeIdOf } = await import("#lib/api/v3/define.ts");
+		const v3 = routes.filter((route) => route.id.startsWith("/api/v3/"));
+		expect(v3.map((r) => r.id).sort()).toEqual(
+			ENDPOINTS.filter((e) => e.method === "GET")
+				.map(routeIdOf)
+				.sort()
+		);
+		for (const entry of ENDPOINTS) {
+			expect(SIGNED_OUT_GET_ROUTES.has(routeIdOf(entry)), entry.name).toBe(
+				entry.access === "public"
+			);
+		}
 	});
 
 	it("lets a signed-in session reach every route the wall refuses to a stranger", async () => {
