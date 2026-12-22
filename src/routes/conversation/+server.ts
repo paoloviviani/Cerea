@@ -1,37 +1,13 @@
-import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
-import { thinkTagPattern } from "#lib/utils/thinkTags.ts";
 import type { RequestHandler } from "./$types";
-import { collections } from "#lib/server/database.ts";
-import { ObjectId } from "mongodb";
 import { error, redirect } from "@sveltejs/kit";
 import { base } from "#lib/utils/base.ts";
 import { z } from "zod";
-import type { Message } from "#lib/types/Message.ts";
-import { defaultModel, models, validateModel } from "#lib/server/models.ts";
-import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
-import {
-	conversationOwnerFilter,
-	isSelectableModel,
-	resolveConversationModel,
-} from "#lib/server/customModels.ts";
-import {
-	projectAccess,
-	viewerPrincipals,
-	parseAttachedKnowledgeBaseIds,
-	knowledgeBaseViews,
-} from "#lib/server/projects.ts";
-import { isSelectableCatalogueId, modelsFor } from "#lib/server/visibleModels.ts";
-import { v4 } from "uuid";
-import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
-import { usageLimits } from "#lib/server/usageLimits.ts";
-import { MetricsServer } from "#lib/server/metrics.ts";
 import superjson from "superjson";
-import { removeAbandonedFirstChats } from "#lib/server/abandonedFirstChats.ts";
+import { knowledgeBaseViews } from "#lib/server/projects.ts";
+import { createConversation } from "#lib/server/conversation/create.ts";
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const body = await request.text();
-
-	const title = "";
 
 	const parsedBody = z
 		.object({
@@ -70,148 +46,21 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	}
 	const values = parsedBody.data;
 
-	const convCount = await collections.conversations.countDocuments(ownerCondition(locals));
-
-	if (usageLimits?.conversations && convCount > usageLimits?.conversations) {
-		error(429, "You have reached the maximum number of chats. Delete some to continue.");
-	}
-
-	// A custom model starts the conversation on itself (`conversation.model`
-	// keeps the custom id) while the checks below and the preprompt default look at
-	// its base.
-	const owner = await conversationOwnerFilter({
-		userId: locals.user?._id,
-		sessionId: locals.sessionId,
-	});
-	if (
-		!(await isSelectableModel(values.model, owner, (id) =>
-			isSelectableCatalogueId(locals, id, (i) => validateModel(models).safeParse(i).success)
-		))
-	) {
-		error(400, "Invalid request");
-	}
-	const model = (
-		await resolveConversationModel(values.model, owner, await modelsFor(locals, values.model))
-	)?.model;
-
-	if (!model) {
-		error(400, "Invalid model");
-	}
-
-	const messages: Message[] = [
-		{
-			id: v4(),
-			from: "system",
-			content: "",
-			createdAt: new Date(),
-			updatedAt: new Date(),
-			children: [],
-			ancestors: [],
-		},
-	];
-
-	const rootMessageId: Message["id"] = messages[0].id;
-
-	if (model && isUnlistedForUsers(model, defaultModel?.id)) {
-		error(400, "This model is not available for new chats.");
-	}
-
-	// The model's own preprompt, never the body's.
-	values.preprompt = model?.preprompt ?? "";
-
-	if (messages && messages.length > 0 && messages[0].from === "system") {
-		messages[0].content = values.preprompt;
-	}
-
-	// The project, if one was named and this person may use it. Checked here
-	// rather than trusted from the body: the id arrives from the browser, and a
-	// conversation stamped with a project somebody cannot see would retrieve
-	// from that project's knowledge on every turn.
-	//
-	// A named project that is not visible is a 403 rather than a silent
-	// downgrade to a project-less chat. Losing the standing context without
-	// being told is how somebody spends an afternoon wondering why the
-	// assistant has forgotten their instructions.
-	let projectId: ObjectId | undefined;
-	let projectName: string | undefined;
-	if (values.projectId) {
-		if (!locals.user) {
-			error(401, "Projects need a signed-in account.");
-		}
-		const principals = await viewerPrincipals(locals.user, locals.token);
-		const access = await projectAccess(values.projectId, locals.user._id, principals);
-		if (!access) {
-			error(403, "That project is not available to you.");
-		}
-		projectId = access.project._id;
-		projectName = access.project.name || undefined;
-	}
-
-	// Bases attached from the composer ride in with the conversation's first
-	// turn. Shape, count and reach are checked here rather than trusted from
-	// the body, and the validation needs the caller — which also settles that
-	// attaching requires a signed-in account, like starting in a project does.
-	const attachedKnowledgeBaseIds = await parseAttachedKnowledgeBaseIds(
-		values.knowledgeBaseIds,
-		locals
-	);
-
-	// Web search has no per-chat state any more (the user's setting and the
-	// project's default decide at turn time), but the client still seeds the
-	// project's defaults into the new chat's first render.
-	let seedProjectDefaults: { defaultWebSearch?: boolean } | undefined;
-	try {
-		const projectDoc =
-			projectId !== undefined
-				? await collections.projects.findOne(
-						{ _id: projectId },
-						{ projection: { defaultWebSearch: 1 } }
-					)
-				: null;
-		if (projectDoc) {
-			seedProjectDefaults = {
-				...(typeof projectDoc.defaultWebSearch === "boolean"
-					? { defaultWebSearch: projectDoc.defaultWebSearch }
-					: {}),
-			};
-		}
-	} catch {
-		// A project that cannot be read contributes no defaults.
-	}
-
-	// Always store sanitized titles
-	const storedTitle = (title || "New Chat").replace(thinkTagPattern("gi"), "").trim();
-	const now = new Date();
-
-	// A first send that failed without a word is replaced by this one, not
-	// stacked beside it (see abandonedFirstChats).
-	const replaced = projectId ? [] : await removeAbandonedFirstChats(ownerCondition(locals), now);
-
-	const res = await collections.conversations.insertOne({
-		_id: new ObjectId(),
-		title: storedTitle,
-		rootMessageId,
+	const {
+		conversationId,
+		replaced,
 		messages,
-		model: values.model,
-		preprompt: values.preprompt,
-		createdAt: now,
-		updatedAt: now,
-		lastActivityAt: now,
+		title,
+		preprompt,
+		rootMessageId,
+		projectId,
+		projectName,
+		seedProjectDefaults,
+		attachedKnowledgeBaseIds,
+		now,
+	} = await createConversation(locals, values, {
 		userAgent: request.headers.get("User-Agent") ?? undefined,
-		...(locals.user
-			? { userId: await writeOwnerKey(locals.user._id) }
-			: { sessionId: locals.sessionId }),
-		...(projectId ? { projectId } : {}),
-		...(attachedKnowledgeBaseIds?.length ? { knowledgeBaseIds: attachedKnowledgeBaseIds } : {}),
-		// An explicit up-front choice only; absent inherits the setting.
-		...(values.toolApprovalOverride !== undefined
-			? { toolApprovalOverride: values.toolApprovalOverride }
-			: {}),
 	});
-
-	if (MetricsServer.isEnabled()) {
-		MetricsServer.getMetrics().model.conversationsTotal.inc({ model: values.model });
-	}
 
 	// Alongside the id (the stable public shape of this legacy endpoint), embed
 	// the same payload GET /api/v2/conversations/[id] would return, so the
@@ -219,16 +68,15 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	// otherwise sits between conversation creation and the first generation
 	// request. superjson-encoded (as a string field) to preserve Dates exactly
 	// like the v2 endpoint does.
-	const conversationId = res.insertedId.toString();
 	return new Response(
 		JSON.stringify({
 			conversationId,
 			replaced,
 			conversation: superjson.stringify({
 				messages,
-				title: storedTitle,
+				title,
 				model: values.model,
-				preprompt: values.preprompt,
+				preprompt,
 				rootMessageId,
 				id: conversationId,
 				// An explicit up-front choice only; absent inherits the setting.

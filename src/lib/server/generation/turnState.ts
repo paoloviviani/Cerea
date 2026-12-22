@@ -162,12 +162,13 @@ export async function turnAwaitingInput(key: TurnKey): Promise<MessageTurnStateU
 export async function turnAbandoned(
 	conversationId: Conversation["_id"],
 	messageId: Message["id"],
-	error: string
+	error: string,
+	from: TurnStatus[] = ["waiting", "running"]
 ): Promise<MessageTurnStateUpdate | null> {
 	const now = new Date();
 	try {
 		const result = await collections.turnStates.updateOne(
-			{ conversationId, messageId, status: { $in: ["waiting", "running"] } },
+			{ conversationId, messageId, status: { $in: from } },
 			{ $set: { status: "failed" satisfies TurnStatus, endedAt: now, updatedAt: now, error } }
 		);
 		if (result.matchedCount === 0) return null;
