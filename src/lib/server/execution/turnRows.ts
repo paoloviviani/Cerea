@@ -61,6 +61,20 @@ export function turnLockKey(conversationId: ObjectId, name: string, turnId: stri
 }
 
 /**
+ * One write of a PDF name at a time: the user's saves in the PDF viewer and the assistant's
+ * writes (`storeDeliverable`). Other names run at once, as they always did.
+ */
+export function withPdfNameLock<T>(
+	conversationId: ObjectId,
+	name: string,
+	work: () => Promise<T>
+): Promise<T> {
+	return /\.pdf$/i.test(name)
+		? withTurnLock(`${conversationId.toString()}\u0000${name}`, work)
+		: work();
+}
+
+/**
  * A share link made to the turn's version keeps pointing at that version, whatever bytes the
  * version has when the turn ends: its snapshot follows the row.
  */

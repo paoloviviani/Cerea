@@ -110,6 +110,20 @@ export function createMockDocuments(): { server: Server; calls: RecordedDocument
 							},
 							track_changes: true,
 						},
+						// A PDF can be filled in (the PDF viewer's specs have the assistant write one).
+						pdf: {
+							outline: true,
+							read: true,
+							operations: ["fill_form"],
+							operation_schemas: {
+								fill_form: {
+									type: "object",
+									properties: { op: { type: "string" }, values: { type: "object" } },
+									required: ["op", "values"],
+								},
+							},
+							track_changes: false,
+						},
 					},
 					create: true,
 					create_from_template: true,

@@ -482,15 +482,15 @@ describe("SlidesView", { timeout: 60_000 }, () => {
 			stubServer(true);
 			const { screen } = await mount({ content: "<section>One</section>" });
 			await expect.element(screen.getByTestId("slides-counter")).toMatchTextContent("1 / 1");
+			await expect.element(screen.getByRole("button", { name: "PDF", exact: true })).toBeEnabled();
+			// One click: each one clears the message, so clicking until it shows can miss it for ever.
+			await screen.getByRole("button", { name: "PDF", exact: true }).click();
 			await vi.waitFor(
-				async () => {
-					await screen.getByRole("button", { name: "PDF", exact: true }).click();
-					expect(screen.baseElement.querySelector("[role=alert]")).toBeTruthy();
-				},
-				{ timeout: 15_000, interval: 250 }
-			);
-			expect(screen.baseElement.querySelector("[role=alert]")?.textContent).toContain(
-				"Try Print or save as PDF"
+				() =>
+					expect(screen.baseElement.querySelector("[role=alert]")?.textContent).toContain(
+						"Try Print or save as PDF"
+					),
+				{ timeout: 15_000 }
 			);
 			await expect.element(screen.getByRole("button", { name: "PDF", exact: true })).toBeEnabled();
 		});

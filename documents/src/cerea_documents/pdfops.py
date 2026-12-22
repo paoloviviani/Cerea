@@ -1,4 +1,4 @@
-"""PDF in the document tools: `doc_outline` lists the pages and the form fields, `doc_edit` has one operation,
+"""PDF in the document tools: `doc_outline` lists the pages, the notes (`pdfnotes.py`) and the form fields, `doc_edit` has one operation,
 `fill_form`. A PDF has no other edit operations and no `doc_read`. The form logic itself is `pdfform.py`."""
 
 from __future__ import annotations
@@ -204,8 +204,12 @@ def outline(data: bytes, limits: Limits) -> dict[str, Any]:
             entry["lines"] = rows
     if not form["fields"] and not form["xfa"]:
         _read_scans(reader, sizes)
+    from .pdfnotes import read_notes
+
     out: dict[str, Any] = {
         "page_count": pages,
+        # before the pages: a long outline is cut at its end, and the notes are what the user added
+        **read_notes(reader, data),
         "pages": sizes,
         "form": form,
         "operations": _operations(form),
