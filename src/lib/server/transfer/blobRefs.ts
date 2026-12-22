@@ -1,8 +1,8 @@
 /**
  * Who references a content-addressed blob of an owner, and releasing the ones nobody does.
- * Two kinds of row name a blob: the file registry (a version's file and its manifest) and the
+ * Three kinds of row name a blob: the file registry (a version's file and its manifest), the
  * link of an agent's page (`SharedArtifact.agent.bundleSha256`: the page bundled once, ADR 0150
- * item 3). Kept apart from `fileRegistry.ts` so the share helpers can release without a cycle.
+ * item 3) and a user's finished upload, until it expires. Kept apart from `fileRegistry.ts` so the share helpers can release without a cycle.
  */
 import { ownerFilterValue, ownerKeysFor } from "#lib/server/identity/personKey.ts";
 import type { OwnerKey } from "#lib/types/OwnerKey.ts";
@@ -32,6 +32,18 @@ export async function isReferenced(
 			{ limit: 1 }
 		)) > 0;
 	if (inRegistry) return true;
+	const uploaded =
+		(await collections.transferTickets.countDocuments(
+			{
+				userId: owner,
+				userUpload: { $exists: true },
+				"upload.status": "complete",
+				"upload.sha256": sha256,
+				expiresAt: { $gt: now },
+			},
+			{ limit: 1 }
+		)) > 0;
+	if (uploaded) return true;
 	return (
 		(await collections.sharedArtifacts.countDocuments(
 			{

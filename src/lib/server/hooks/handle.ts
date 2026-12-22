@@ -164,6 +164,7 @@ export function bodyTooLarge(options: {
 	const uploadRoute =
 		(options.method === "POST" && parts.length === 2 && parts[0] === "conversation") ||
 		rest === "/api/transcribe" ||
+		(options.method === "PATCH" && /^\/api\/v3\/uploads\/[^/]+$/.test(rest)) ||
 		(options.method === "POST" &&
 			parts.length === 3 &&
 			parts[0] === "conversation" &&
@@ -325,7 +326,11 @@ function unsupportedBody(event: RequestEvent): string | null {
 					type === "application/x-www-form-urlencoded") ||
 				(isUploadChunkPath &&
 					event.request.method === "POST" &&
-					type === "application/octet-stream");
+					type === "application/octet-stream") ||
+				// tus's bytes (`/api/v3/uploads`): not CORS-safelisted either, so as safe as above.
+				(event.route.id === "/api/v3/uploads/[id]" &&
+					event.request.method === "PATCH" &&
+					type === "application/offset+octet-stream");
 			if (!allowed) {
 				return "Unsupported Media Type: /api requests with a body need Content-Type: application/json (or multipart/form-data for uploads)";
 			}

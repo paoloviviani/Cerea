@@ -1,3 +1,4 @@
+import type { MessageFile } from "./Message";
 import type { ObjectId } from "mongodb";
 
 import type { OwnerKey } from "./OwnerKey.ts";
@@ -168,6 +169,31 @@ export interface TransferTicket {
 		claimedSha256?: string;
 		/** Set at completion: what Cerea computed over the bytes it stored. */
 		sha256?: string;
+	};
+	/** Set on a user's own upload (`uploads/userUploads.ts`): no ticket secret was given out. */
+	userUpload?: UserUpload;
+}
+
+export interface UserUpload {
+	name: string;
+	/** What the client said the file is; `mime` is what its bytes are. */
+	declaredType: string;
+	/** `Upload-Metadata` as sent, which tus gives back. */
+	metadata: string;
+	/** The app sign-in that made it: the upload ends with it. */
+	appSignInId?: string;
+	/** Set once the finished bytes passed the checks. */
+	mime?: string;
+	/** The request checking the finished bytes, so that only one does. */
+	checkingAt?: Date;
+	error?: { code: "unsupported_file_type" | "file_too_large" | "internal"; detail: string };
+	/** The one message the upload went to. `file` is set once it has become that message's file. */
+	claim?: {
+		messageId: string;
+		conversationId: ObjectId;
+		token: string;
+		at: Date;
+		file?: MessageFile;
 	};
 }
 

@@ -34,6 +34,10 @@ from the same entries.
    of the app a step or a place outside the API. The same holds for any new, renamed or removed
    route, in or outside `/api/v3`: `routeTable.spec.ts` fails until the table agrees.
 
+A `raw` entry is for a request or an answer that is not JSON (a file's bytes, tus): the handler
+reads the body and answers its own `Response` after the usual checks of the caller, path and query;
+`raw` describes the headers and media types for the OpenAPI file.
+
 `ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
 from code, as `openapi.json` is, never for anything of a user's.
 

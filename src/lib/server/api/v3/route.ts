@@ -5,7 +5,7 @@
  * In order: the caller (access, then a recent sign-in where the entry asks for one), the content
  * type, then the path, query and body against the entry's schemas. The handler returns a value,
  * which is sent as plain JSON with only the fields of the entry's response schema, or, for a
- * stream or an `ownResponse` entry, its own `Response`. Every failure is a problem document.
+ * stream, an `ownResponse` or a `raw` entry, its own `Response`. Every failure is a problem document.
  */
 import { isRedirect, type RequestEvent, type RequestHandler } from "@sveltejs/kit";
 import type { z } from "zod";
@@ -35,7 +35,8 @@ export interface ApiContext<E extends Endpoint> {
 	headers: Headers;
 }
 
-type Result<E extends Endpoint> = E extends { events: object } | { ownResponse: true }
+type Result<E extends Endpoint> = E extends
+	{ events: object } | { ownResponse: true } | { raw: object }
 	? Response
 	: WithDates<z.input<E["response"]>>;
 
@@ -146,7 +147,7 @@ export function apiRoute<E extends Endpoint>(
 
 			const status = entry.status ?? 200;
 			let response: Response;
-			if (entry.events || entry.ownResponse) {
+			if (entry.events || entry.ownResponse || entry.raw) {
 				if (!(result instanceof Response)) {
 					throw new Error(`${entry.name} must answer a Response.`);
 				}
@@ -180,7 +181,7 @@ export const apiMethodNotAllowed: RequestHandler = ({ route }) => {
 	const allowed: string[] = ENDPOINTS.filter((entry) => routeIdOf(entry) === route.id).map(
 		(entry) => entry.method
 	);
-	if (allowed.includes("GET")) allowed.push("HEAD");
+	if (allowed.includes("GET") && !allowed.includes("HEAD")) allowed.push("HEAD");
 	return problemResponse(
 		new ApiProblem("method_not_allowed", "This address does not answer that method.", {
 			headers: { allow: allowed.join(", ") },

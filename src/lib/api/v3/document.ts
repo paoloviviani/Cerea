@@ -310,6 +310,32 @@ function oauthErrorResponses(schemas: Schemas): Json {
 	};
 }
 
+const BYTES = { type: "string", format: "binary" };
+
+const headerObjects = (headers: Readonly<Record<string, string>>): Json =>
+	Object.fromEntries(
+		Object.entries(headers).map(([name, description]) => [
+			name,
+			{ description, schema: { type: "string" } },
+		])
+	);
+
+/** The success answers of a `raw` entry: bytes or nothing, and their headers. */
+function rawResponses(status: number, raw: NonNullable<Endpoint["raw"]>): Json {
+	const answer = (description: string, body: boolean): Json => ({
+		description,
+		...(raw.responseHeaders ? { headers: headerObjects(raw.responseHeaders) } : {}),
+		...(body && raw.responseType ? { content: { [raw.responseType]: { schema: BYTES } } } : {}),
+	});
+	return Object.fromEntries([
+		[String(status), answer("Success.", true)],
+		...Object.entries(raw.alsoStatuses ?? {}).map(([code, description]) => [
+			code,
+			answer(description, code.startsWith("2")),
+		]),
+	]);
+}
+
 function operation(entry: Endpoint, schemas: Schemas): Json {
 	const status = entry.status ?? 200;
 	const success: Json = { description: "Success." };
@@ -325,16 +351,26 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 		}
 		success.description = `A stream of server-sent events. Event kinds and their data (ignore kinds you do not know):\n\n${lines.join("\n")}`;
 		success.content = { "text/event-stream": { schema: { type: "string" } } };
-	} else if (status !== 204) {
+	} else if (status !== 204 && !entry.raw) {
 		success.content = {
 			"application/json": { schema: jsonSchema(entry.response, "output", schemas) },
 		};
 	}
 
-	const params = parameters(entry, schemas);
+	const params = [
+		...parameters(entry, schemas),
+		...Object.entries(entry.raw?.requestHeaders ?? {}).map(([name, header]) => ({
+			name,
+			in: "header",
+			required: header.required ?? false,
+			description: header.description,
+			schema: { type: "string" },
+		})),
+	];
 	return {
 		operationId: entry.name,
 		summary: entry.summary,
+		...(entry.raw?.description ? { description: entry.raw.description } : {}),
 		tags: [entry.area],
 		security: entry.access === "public" ? [] : [{ appToken: [] }],
 		"x-recent-sign-in": entry.recentSignIn,
@@ -352,8 +388,16 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 					},
 				}
 			: {}),
+		...(entry.raw?.requestType
+			? {
+					requestBody: {
+						required: true,
+						content: { [entry.raw.requestType]: { schema: BYTES } },
+					},
+				}
+			: {}),
 		responses: {
-			[String(status)]: success,
+			...(entry.raw ? rawResponses(status, entry.raw) : { [String(status)]: success }),
 			...(entry.oauth ? oauthErrorResponses(schemas) : errorResponses(entry)),
 		},
 	};
