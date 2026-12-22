@@ -17,6 +17,129 @@
 		}
 	],
 	"paths": {
+		"/api/v3/auth/revoke": {
+			"post": {
+				"operationId": "revokeToken",
+				"summary": "Ends the sign-in of an access or refresh token (RFC 7009). An unknown token is a 200.",
+				"tags": [
+					"account"
+				],
+				"security": [],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"$ref": "#/components/schemas/RevokeRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Refused (RFC 6749 section 5.2).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v3/auth/token": {
+			"post": {
+				"operationId": "createToken",
+				"summary": "Exchanges an authorization code for tokens, or a refresh token for new ones. Send each parameter once.",
+				"tags": [
+					"account"
+				],
+				"security": [],
+				"x-recent-sign-in": false,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"$ref": "#/components/schemas/TokenRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Success.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TokenResponse"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Refused (RFC 6749 section 5.2).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Too many requests.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OAuthError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v3/discovery": {
 			"get": {
 				"operationId": "getDiscovery",
@@ -123,6 +246,7 @@
 						"description": "Codes: gateway_unavailable.",
 						"headers": {
 							"Retry-After": {
+								"description": "Seconds to wait.",
 								"schema": {
 									"type": "integer"
 								}
@@ -167,6 +291,10 @@
 												"null"
 											],
 											"properties": {
+												"id": {
+													"type": "string",
+													"description": "Opaque: do not read anything into it. Stable for this user on this server only, and it changes when their account is merged into another."
+												},
 												"username": {
 													"type": [
 														"string",
@@ -190,6 +318,7 @@
 												}
 											},
 											"required": [
+												"id",
 												"username",
 												"name",
 												"email",
@@ -295,7 +424,15 @@
 						}
 					},
 					"401": {
-						"description": "Codes: unauthenticated.",
+						"description": "Codes: unauthenticated, invalid_token, reauth_required.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer`; `Bearer error=\"invalid_token\"`; or, for `reauth_required`, `Bearer error=\"insufficient_user_authentication\", max_age=\"<seconds>\"`: the app signs in again with that `max_age`. It is 0 when the server lost its access to the user's account.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -315,9 +452,10 @@
 						}
 					},
 					"503": {
-						"description": "Codes: gateway_unavailable.",
+						"description": "Codes: unavailable, gateway_unavailable.",
 						"headers": {
 							"Retry-After": {
+								"description": "Seconds to wait.",
 								"schema": {
 									"type": "integer"
 								}
@@ -373,6 +511,7 @@
 						"description": "Codes: gateway_unavailable.",
 						"headers": {
 							"Retry-After": {
+								"description": "Seconds to wait.",
 								"schema": {
 									"type": "integer"
 								}
@@ -399,6 +538,64 @@
 			}
 		},
 		"schemas": {
+			"AuthorizationCodeGrant": {
+				"type": "object",
+				"properties": {
+					"grant_type": {
+						"type": "string",
+						"const": "authorization_code"
+					},
+					"code": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The `code` sent to the return address. Good once, for 60 seconds."
+					},
+					"client_id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The name the app signed in with. A refresh or a renewal must send the same one."
+					},
+					"redirect_uri": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The same return address as the sign-in's."
+					},
+					"code_verifier": {
+						"type": "string",
+						"minLength": 1,
+						"description": "PKCE (RFC 7636)."
+					}
+				},
+				"required": [
+					"grant_type",
+					"code",
+					"client_id",
+					"redirect_uri",
+					"code_verifier"
+				]
+			},
+			"OAuthError": {
+				"type": "object",
+				"properties": {
+					"error": {
+						"type": "string",
+						"x-extensible-enum": [
+							"invalid_request",
+							"invalid_grant",
+							"unsupported_grant_type",
+							"temporarily_unavailable"
+						],
+						"description": "Known values: invalid_request, invalid_grant, unsupported_grant_type, temporarily_unavailable. More may be added."
+					},
+					"error_description": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"error",
+					"error_description"
+				]
+			},
 			"Problem": {
 				"type": "object",
 				"properties": {
@@ -458,6 +655,91 @@
 					"detail",
 					"code",
 					"requestId"
+				]
+			},
+			"RefreshTokenGrant": {
+				"type": "object",
+				"properties": {
+					"grant_type": {
+						"type": "string",
+						"const": "refresh_token"
+					},
+					"refresh_token": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Replaced by every refresh: send one refresh at a time."
+					},
+					"client_id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The name the app signed in with. A refresh or a renewal must send the same one."
+					}
+				},
+				"required": [
+					"grant_type",
+					"refresh_token",
+					"client_id"
+				]
+			},
+			"RevokeRequest": {
+				"type": "object",
+				"properties": {
+					"token": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"required": [
+					"token"
+				]
+			},
+			"TokenRequest": {
+				"oneOf": [
+					{
+						"$ref": "#/components/schemas/AuthorizationCodeGrant"
+					},
+					{
+						"$ref": "#/components/schemas/RefreshTokenGrant"
+					}
+				],
+				"discriminator": {
+					"propertyName": "grant_type",
+					"mapping": {
+						"authorization_code": "#/components/schemas/AuthorizationCodeGrant",
+						"refresh_token": "#/components/schemas/RefreshTokenGrant"
+					}
+				}
+			},
+			"TokenResponse": {
+				"type": "object",
+				"properties": {
+					"access_token": {
+						"type": "string"
+					},
+					"token_type": {
+						"type": "string",
+						"const": "Bearer"
+					},
+					"expires_in": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991,
+						"description": "Seconds the access token is good for."
+					},
+					"refresh_token": {
+						"type": "string"
+					},
+					"sign_in_id": {
+						"type": "string",
+						"description": "Sent as `sign_in_id` to the sign-in page to renew this sign-in."
+					}
+				},
+				"required": [
+					"access_token",
+					"token_type",
+					"expires_in",
+					"refresh_token",
+					"sign_in_id"
 				]
 			}
 		}

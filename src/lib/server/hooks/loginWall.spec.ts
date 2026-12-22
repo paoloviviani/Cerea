@@ -193,8 +193,9 @@ describe("login wall: other methods and signed-in use", () => {
 				.sort()
 		);
 		for (const entry of ENDPOINTS) {
+			// The list is of reads: a public write (the OAuth endpoints) is not on it.
 			expect(SIGNED_OUT_GET_ROUTES.has(routeIdOf(entry)), entry.name).toBe(
-				entry.access === "public"
+				entry.access === "public" && entry.method === "GET"
 			);
 		}
 	});

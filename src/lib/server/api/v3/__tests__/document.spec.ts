@@ -93,6 +93,58 @@ describe("the OpenAPI document", () => {
 	});
 });
 
+describe("what a bearer request can be refused with", () => {
+	const responsesOf = (doc: Json, path: string, method: string) =>
+		doc.paths[path][method]["responses"] as Json;
+
+	it("is published on every entry that takes an app's token, with its headers", () => {
+		const doc = buildOpenApi(ENDPOINTS) as Json;
+		const user = ENDPOINTS.filter((entry) => entry.access === "user");
+		expect(user.length).toBeGreaterThan(0);
+		for (const entry of user) {
+			const responses = responsesOf(doc, entry.path, entry.method.toLowerCase());
+			for (const code of ["unauthenticated", "invalid_token", "reauth_required"]) {
+				expect(responses["401"]["description"], entry.name).toContain(code);
+			}
+			expect(responses["503"]["description"], entry.name).toContain(" unavailable");
+			const challenge = responses["401"]["headers"]["WWW-Authenticate"] as Json;
+			expect(challenge["description"]).toContain("max_age");
+			expect(responses["503"]["headers"]).toHaveProperty("Retry-After");
+			// No limit is applied to a bearer request.
+			expect(responses).not.toHaveProperty("429");
+		}
+	});
+
+	it("is left off the public entries", () => {
+		const doc = buildOpenApi(ENDPOINTS) as Json;
+		expect(responsesOf(doc, "/api/v3/discovery", "get")).not.toHaveProperty("401");
+	});
+});
+
+describe("the OAuth endpoints", () => {
+	it("are described with a form body, RFC 6749 errors and no authentication", () => {
+		const doc = buildOpenApi(ENDPOINTS) as Json;
+		for (const path of ["/api/v3/auth/token", "/api/v3/auth/revoke"]) {
+			const operation = doc.paths[path]["post"] as Json;
+			expect(operation["security"]).toEqual([]);
+			expect(Object.keys(operation["requestBody"]["content"])).toEqual([
+				"application/x-www-form-urlencoded",
+			]);
+			expect(Object.keys(operation["responses"])).toEqual(["200", "400", "429"]);
+			for (const status of ["400", "429"]) {
+				expect(operation["responses"][status]["content"]).toEqual({
+					"application/json": { schema: { $ref: "#/components/schemas/OAuthError" } },
+				});
+			}
+			expect(operation["responses"]["429"]["headers"]).toHaveProperty("Retry-After");
+		}
+		expect(schemasOf(doc)["TokenRequest"]["discriminator"]["propertyName"]).toBe("grant_type");
+		expect(Object.keys(schemasOf(doc)["TokenRequest"]["discriminator"]["mapping"] as Json)).toEqual(
+			["authorization_code", "refresh_token"]
+		);
+	});
+});
+
 describe("nullable values", () => {
 	it("leaves no {type: null} member anywhere, so generators keep the property", () => {
 		const doc = buildOpenApi(ENDPOINTS) as Json;
@@ -103,7 +155,7 @@ describe("nullable values", () => {
 		const body = me["content"]["application/json"]["schema"] as Json;
 		const user = body["properties"]["user"] as Json;
 		expect(user["type"]).toEqual(["object", "null"]);
-		expect(user["required"]).toEqual(["username", "name", "email", "avatarUrl"]);
+		expect(user["required"]).toEqual(["id", "username", "name", "email", "avatarUrl"]);
 		expect(user["properties"]["name"]).toEqual({ type: "string" });
 		expect(user).toHaveProperty("description");
 		const rate = body["properties"]["limits"]["properties"]["messagesPerMinute"] as Json;

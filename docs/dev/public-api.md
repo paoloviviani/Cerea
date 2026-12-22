@@ -64,8 +64,12 @@ The builder (`document.ts`) fails on the first two and the last two of these, na
   `signInInfo` there leaves the sign-in addresses out until `APP_SIGN_IN_BUILT` is true.
 - Only `GET` of a public entry, and public writes, pass the login wall signed out. No answer under
   `/api/v3` carries cross-origin permission.
-- The OAuth endpoints (`/api/v3/auth/*`) keep OAuth's own formats and are listed in
-  `oauthRoutes.ts` instead of the registry.
+- The OAuth endpoints (`/api/v3/auth/*`) keep OAuth's own formats and their own handlers. Their
+  entries (`auth.ts`, `oauth: true`) only describe them: a form-encoded body, RFC 6749 errors, no
+  authentication. `appContract.spec.ts` checks the real answers against the published schemas.
+- Every entry with `access: "user"` publishes what an app's token can be refused with
+  (`invalid_token`, `reauth_required`, `unavailable`) from `document.ts`; an entry lists none of
+  them. A token sent to a public address is checked all the same.
 
 ## Compatibility
 

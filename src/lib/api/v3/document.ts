@@ -7,6 +7,7 @@
  * `components.schemas`, named by `x-events` and the response's description.
  */
 import { z } from "zod";
+import { oauthErrorSchema } from "./auth.ts";
 import type { Endpoint } from "./define.ts";
 import { ERROR_CODES, problemSchema, PROBLEM_CONTENT_TYPE, type ErrorCode } from "./problem.ts";
 import { API_REVISION, API_STATUS } from "./version.ts";
@@ -232,7 +233,10 @@ function parameters(entry: Endpoint, schemas: Schemas): Json[] {
 /** Every code an operation can answer: its own, and those its access and input imply. */
 function errorCodes(entry: Endpoint): ErrorCode[] {
 	const codes = new Set<ErrorCode>(entry.errors);
-	if (entry.access === "user") codes.add("unauthenticated");
+	if (entry.access === "user") {
+		// A web session, or an app's token: the request hook refuses that one before the route.
+		codes.add("unauthenticated").add("invalid_token").add("reauth_required").add("unavailable");
+	}
 	if (entry.recentSignIn) codes.add("reauth_required");
 	if (entry.params || entry.query || entry.body) codes.add("invalid_request");
 	if (entry.body) {
@@ -241,6 +245,26 @@ function errorCodes(entry: Endpoint): ErrorCode[] {
 	}
 	codes.add("internal").add("gateway_unavailable");
 	return [...codes];
+}
+
+const RETRY_AFTER = {
+	"Retry-After": { description: "Seconds to wait.", schema: { type: "integer" } },
+};
+
+const CHALLENGE = {
+	"WWW-Authenticate": {
+		description: [
+			'`Bearer`; `Bearer error="invalid_token"`; or, for `reauth_required`,',
+			'`Bearer error="insufficient_user_authentication", max_age="<seconds>"`: the app signs in',
+			"again with that `max_age`. It is 0 when the server lost its access to the user's account.",
+		].join(" "),
+		schema: { type: "string" },
+	},
+};
+
+function headersFor(status: number): Json {
+	if (status === 401) return { headers: CHALLENGE };
+	return status === 429 || status === 503 ? { headers: RETRY_AFTER } : {};
 }
 
 function errorResponses(entry: Endpoint): Json {
@@ -256,15 +280,24 @@ function errorResponses(entry: Endpoint): Json {
 				String(status),
 				{
 					description: `Codes: ${codes.join(", ")}.`,
-					...(status === 429 || status === 503
-						? { headers: { "Retry-After": { schema: { type: "integer" } } } }
-						: {}),
+					...headersFor(status),
 					content: {
 						[PROBLEM_CONTENT_TYPE]: { schema: { $ref: "#/components/schemas/Problem" } },
 					},
 				},
 			])
 	);
+}
+
+/** The errors of an OAuth endpoint: a request it cannot grant, and its rate limits. */
+function oauthErrorResponses(schemas: Schemas): Json {
+	const content = {
+		"application/json": { schema: jsonSchema(oauthErrorSchema, "output", schemas) },
+	};
+	return {
+		"400": { description: "Refused (RFC 6749 section 5.2).", content },
+		"429": { description: "Too many requests.", ...headersFor(429), content },
+	};
 }
 
 function operation(entry: Endpoint, schemas: Schemas): Json {
@@ -302,12 +335,17 @@ function operation(entry: Endpoint, schemas: Schemas): Json {
 					requestBody: {
 						required: true,
 						content: {
-							"application/json": { schema: jsonSchema(entry.body, "input", schemas) },
+							[entry.oauth ? "application/x-www-form-urlencoded" : "application/json"]: {
+								schema: jsonSchema(entry.body, "input", schemas),
+							},
 						},
 					},
 				}
 			: {}),
-		responses: { [String(status)]: success, ...errorResponses(entry) },
+		responses: {
+			[String(status)]: success,
+			...(entry.oauth ? oauthErrorResponses(schemas) : errorResponses(entry)),
+		},
 	};
 }
 
