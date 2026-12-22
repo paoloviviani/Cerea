@@ -21,6 +21,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "prettier --check . && eslint . && npm run i18n:check --silent",
 		"protocol-schema": "vite-node scripts/emit-protocol-schema.ts",
+		"api-schema": "vite-node scripts/emit-api-schema.ts",
 		"pwmcp:install": "node scripts/pwmcp-install.mjs",
 		"format": "prettier --write .",
 		"test": "vitest --project=server --project=ssr",

@@ -1,0 +1,44 @@
+/**
+ * The one error shape (RFC 9457, ADR 0169 section 10) and the codes it can carry. A code is
+ * stable; clients treat one they do not know by its HTTP status.
+ */
+import { z } from "zod";
+
+export const ERROR_CODES = {
+	invalid_request: { status: 400, title: "Invalid request" },
+	invalid_cursor: { status: 400, title: "Invalid cursor" },
+	unauthenticated: { status: 401, title: "Sign-in required" },
+	reauth_required: { status: 401, title: "Recent sign-in required" },
+	forbidden: { status: 403, title: "Not allowed" },
+	forbidden_origin: { status: 403, title: "Origin not allowed" },
+	not_found: { status: 404, title: "Not found" },
+	method_not_allowed: { status: 405, title: "Method not allowed" },
+	conflict: { status: 409, title: "Conflict" },
+	body_too_large: { status: 413, title: "Request too large" },
+	unsupported_media_type: { status: 415, title: "Unsupported media type" },
+	rate_limited: { status: 429, title: "Too many requests" },
+	internal: { status: 500, title: "Internal error" },
+	upstream_error: { status: 502, title: "Upstream error" },
+	unavailable: { status: 503, title: "Temporarily unavailable" },
+	gateway_unavailable: { status: 503, title: "Gateway unreachable" },
+	upstream_timeout: { status: 504, title: "Upstream timed out" },
+} as const;
+
+export type ErrorCode = keyof typeof ERROR_CODES;
+
+export const PROBLEM_CONTENT_TYPE = "application/problem+json";
+
+export const problemSchema = z.object({
+	type: z.string().describe("A URI naming the kind of problem."),
+	title: z.string(),
+	status: z.number().int(),
+	detail: z.string(),
+	code: z.string().meta({ "x-extensible-enum": Object.keys(ERROR_CODES) }),
+	requestId: z.string(),
+	fields: z
+		.array(z.string())
+		.optional()
+		.describe("For `invalid_request`: the paths of the fields that failed, such as `body.name`."),
+});
+
+export type Problem = z.infer<typeof problemSchema>;

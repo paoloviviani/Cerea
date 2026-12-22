@@ -1,0 +1,89 @@
+# The public API (`/api/v3`)
+
+The API native apps and, area by area, the web interface use (ADR 0169). One entry per endpoint
+describes it; the server checks every request against the entry, and the OpenAPI file is generated
+from the same entries.
+
+| Where                      | What                                                       |
+| -------------------------- | ---------------------------------------------------------- |
+| `src/lib/api/v3/`          | The contract: entries, `registry.ts`, the document builder |
+| `src/lib/server/api/v3/`   | `apiRoute`, the error shape, the list cursor               |
+| `src/routes/api/v3/`       | One route file per path                                    |
+| `docs/api/openapi-v3.json` | The generated OpenAPI 3.1 document, committed              |
+| `GET /api/v3/openapi.json` | The same document, served                                  |
+
+## Adding an endpoint
+
+1. Write the entry with `defineEndpoint` in `src/lib/api/v3/` and add it to `registry.ts`. Shared
+   code: no server imports. `recentSignIn` has no default: say `true` for whatever needs a sign-in
+   from the last 7 days in the web interface (agents, computers, terminals, schedules, and turning
+   on shared folders or the browser for a computer).
+2. Add `src/routes/<path>/+server.ts`, with `{id}` in the path as an `[id]` directory:
+
+   ```ts
+   export const GET = apiRoute(entry, ({ locals, params, query }) => value);
+   export const fallback = apiMethodNotAllowed;
+   ```
+
+3. Return the value; the wrapper sends the fields the response schema names and no others. A `Date`
+   is sent as ISO 8601. Only a stream (an entry with `events`) returns its own `Response`.
+4. Refuse with `throw new ApiProblem(code, detail)`. `detail` reaches the user's app. A new code
+   goes into `ERROR_CODES` (`problem.ts`), and into the entry's `errors`.
+5. Run `npm run api-schema` and commit `docs/api/openapi-v3.json`.
+6. Add the route file's row to [public-api-routes.md](public-api-routes.md), which gives every route
+   of the app a step or a place outside the API. The same holds for any new, renamed or removed
+   route, in or outside `/api/v3`: `routeTable.spec.ts` fails until the table agrees.
+
+`ownResponse: true` lets a handler answer its own `Response`, unparsed: only for a body built once
+from code, as `openapi.json` is, never for anything of a user's.
+
+A handler that needs a web session refuses when `locals.appSignIn` is set (see `src/app.d.ts`).
+
+`locals.token` is the user's full gateway token, for an app's request as for the web's. A v3 route
+never forwards it to a gateway administration endpoint and never derives administrator rights from
+it: an app has none, even when its user is an administrator.
+
+## Writing schemas
+
+The builder (`document.ts`) fails on the first two and the last two of these, naming the entry.
+
+- **Nullable** is for inline values only (`z.string().nullable()`, an inline object), published as
+  `type: [T, "null"]`. A named schema or a union cannot be nullable: make the field optional.
+  Apple's generator drops a property written as `anyOf` with `{type: "null"}`.
+- **Recursive** schemas need `.meta({ id })`.
+- **Names:** a named schema used in a request whose input form differs from its output form is
+  published as `<id>Input` too.
+- **Unions of objects** are `z.discriminatedUnion`, and every member has `.meta({ id })`. A plain
+  union of objects would lose fields when the response is parsed.
+
+- Lists use `pageQuery` and `pageOf` (`pagination.ts`), with `encodeCursor` and `decodeCursor` on
+  the server.
+- A field that may gain values is `openEnum([...])`, not `z.enum`.
+- A schema a zod transform or `z.custom` cannot describe in JSON Schema cannot be used.
+- Discovery's `issuer` and sign-in's `iss` come from one function, `issuerFor` (`signIn.ts`).
+  `signInInfo` there leaves the sign-in addresses out until `APP_SIGN_IN_BUILT` is true.
+- Only `GET` of a public entry, and public writes, pass the login wall signed out. No answer under
+  `/api/v3` carries cross-origin permission.
+- The OAuth endpoints (`/api/v3/auth/*`) keep OAuth's own formats and are listed in
+  `oauthRoutes.ts` instead of the registry.
+
+## Compatibility
+
+Allowed within `v3`: new endpoints, new optional inputs, new response fields, new event kinds, new
+error codes, new values of an open enum. Clients ignore what they do not know. Anything else needs
+`/api/v4` beside `v3`, for the areas that change.
+
+`v3` is `preview` (`API_STATUS` in `version.ts`): breaking changes are possible and are listed in
+the release notes. Once it says `stable`, a replaced endpoint keeps working for at least 6 months.
+
+CI runs `scripts/api-compat.sh` (job `api-compat`), which compares the committed file with the latest release tag's:
+
+- `oasdiff breaking` for requests and responses;
+- `eventCompat.ts` for the events of streams, which oasdiff does not see;
+- `API_REVISION` must be higher than the release's once the contract differs from it. One raise
+  per release is enough.
+
+Breaking changes are warnings while the status is `preview` and fail the build once it is `stable`.
+A tag without the file is skipped. The script leaves the clone it runs in as it was.
+
+`scripts/release/api-assets.sh` attaches the file to each release (`release.sh` runs it).
