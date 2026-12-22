@@ -42,7 +42,8 @@ the gateway.
   new version and leaving the original alone. Styling by asking, or from a
   template you upload; designed slides with backgrounds and shapes; native
   charts; Word edits as **tracked changes by "Cerea assistant"** and comments
-  when you ask for suggestions ([docs/office.md](office.md)).
+  when you ask for suggestions ([docs/office.md](office.md)). You can highlight, comment on,
+  sign with a picture and fill in a PDF yourself in the side pane.
 - **The Office editor**: with a Euro-Office server (the kit can run one, or you
   connect your own), Word, Excel and PowerPoint files open for editing in the side
   pane: reading first, then **Edit**; **Full** or **Text view**; a phone editor on
