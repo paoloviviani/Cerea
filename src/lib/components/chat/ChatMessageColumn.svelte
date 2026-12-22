@@ -24,6 +24,12 @@
 	import ScrollToBottomBtn from "../ScrollToBottomBtn.svelte";
 	import ScrollToPreviousBtn from "../ScrollToPreviousBtn.svelte";
 	import { createChatScroll } from "#lib/utils/scroll/chatScroll.svelte.ts";
+	import {
+		batchStart,
+		drawnWindow,
+		windowAt,
+		type DrawnWindow,
+	} from "#lib/utils/scroll/drawnTurns.ts";
 	import { provideRevealAsk } from "#lib/utils/scroll/revealAsk.ts";
 	import { isAssistantGenerationTerminal, lastFailedTurnId } from "#lib/utils/generationState.ts";
 	import { NAV_EDGE_SWIPE_ZONE_PX } from "#lib/constants/gestures.ts";
@@ -50,6 +56,9 @@
 		/** What the person sees while `historyPending` (the agent panel's
 		 * "Loading conversation…" skeleton). */
 		historyLoading?: Snippet;
+		/** Mount only the newest turns, and older ones as the reader goes up
+		 * (the chat: a long one is slow to open otherwise). */
+		drawNewestOnly?: boolean;
 		/** Identity the scroll controller re-initializes on — a conversation id,
 		 * or any stable key for a non-conversation surface. */
 		conversationKey?: string;
@@ -120,6 +129,7 @@
 		showPlaceholder = false,
 		historyPending = false,
 		historyLoading,
+		drawNewestOnly = false,
 		conversationKey = undefined,
 		onretry,
 		onchangeeffort,
@@ -164,10 +174,13 @@
 	/** For callers that must land the view with their own send (the send is
 	 * the request to see the exchange). */
 	export function notifySend() {
+		// A hold on the last prepend would pull the view back from the send.
+		settleToken += 1;
 		chatScroll.notifySend();
 	}
 
 	export function notifyBranchSwitch() {
+		branchSwitched = true;
 		chatScroll.notifyBranchSwitch();
 	}
 
@@ -187,18 +200,24 @@
 	 * heights stop moving. It never fights the reader: their own scroll
 	 * cancels it, and a newer prepend supersedes it. */
 	export function prependWithAnchor(apply: () => void) {
+		const turnsBefore = shownTurns.length;
+		// The anchored turn's new position is set in the same flush as the turns
+		// appear, so what is measured below is the final layout.
+		const mount = () =>
+			flushSync(() => {
+				apply();
+				chatScroll.notifyPrepended(shownTurns.length - turnsBefore);
+			});
 		const container = scrollContainerEl;
 		if (!container) {
-			apply();
+			mount();
 			return;
 		}
-		const anchorId = messages[0]?.id;
+		const anchorId = shownTurns[0]?.messages[0]?.id;
 		const anchorBefore = anchorId === undefined ? null : messageViewportTop(container, anchorId);
 		const top = container.scrollTop;
 		const height = container.scrollHeight;
-		const turnsBefore = turns.length;
-		flushSync(() => apply());
-		chatScroll.notifyPrepended(turns.length - turnsBefore);
+		mount();
 		// Through the controller, so its attribution baselines adopt the
 		// move — and absolute: native scroll anchoring may already have
 		// shifted the position, and this same target is correct either way.
@@ -321,6 +340,7 @@
 		const container = scrollContainerEl;
 		if (!container) return;
 		scrolledOffTop = container.scrollTop > 0;
+		scheduleReveal();
 		if (!onScrollNearTop) return;
 		if (container.scrollTop <= container.clientHeight) onScrollNearTop();
 	}
@@ -360,6 +380,109 @@
 		return groups;
 	});
 
+	// The window of drawn turns (see drawnTurns.ts). Worked out here, not in an
+	// effect, so the first render after a chat switch (and the server's) is
+	// already right. A reveal moves `drawn.start` and bumps `reveals`.
+	let drawn: DrawnWindow | undefined;
+	let branchSwitched = false;
+	let reveals = $state(0);
+	let firstDrawn = $derived.by(() => {
+		if (!drawNewestOnly) return 0;
+		void reveals;
+		const all = turns;
+		const key = conversationKey;
+		// Untracked: what a message holds is read when the list changes shape,
+		// never once per streamed token.
+		drawn = untrack(() => drawnWindow(drawn, key, all, branchSwitched));
+		branchSwitched = false;
+		return drawn.start;
+	});
+	let shownTurns = $derived(firstDrawn > 0 ? turns.slice(firstDrawn) : turns);
+
+	/** Draw from turn `start` on, holding what the reader sees. */
+	function revealFrom(start: number) {
+		const apply = () => {
+			drawn = windowAt(conversationKey, turns, start);
+			reveals += 1;
+		};
+		// A view that follows the end stays there; holding a message instead
+		// would stop it following.
+		if (chatScroll.state.pinned) {
+			const before = shownTurns.length;
+			flushSync(() => {
+				apply();
+				chatScroll.notifyPrepended(shownTurns.length - before);
+			});
+			chatScroll.landAtBottom();
+		} else {
+			prependWithAnchor(apply);
+		}
+	}
+
+	// Looked at on the next frame: the scroll controller hears a scroll event
+	// after this component does, and until then still takes a reader on their
+	// way up for one following the end.
+	let revealFrame: number | undefined;
+	function scheduleReveal() {
+		if (firstDrawn === 0 || revealFrame !== undefined) return;
+		revealFrame = requestAnimationFrame(() => {
+			revealFrame = undefined;
+			revealIfNearTop();
+		});
+	}
+	$effect(() => () => {
+		if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
+	});
+
+	/** Also covers a window too short to scroll. A glide is left to land first:
+	 * moving the content would send it to the wrong place. */
+	function revealIfNearTop() {
+		const container = scrollContainerEl;
+		if (!container || !messagesEl || firstDrawn === 0 || chatScroll.state.gliding) return;
+		// A followed view is, or is about to be, at the end: right after a chat
+		// switch the scroll position still belongs to what was there before.
+		const top = chatScroll.state.pinned
+			? container.scrollHeight - container.clientHeight
+			: container.scrollTop;
+		if (top <= container.clientHeight) revealFrom(batchStart(turns, firstDrawn));
+	}
+
+	// After a change of the drawn turns or of the space, not of their text.
+	$effect(() => {
+		void shownTurns;
+		void chatScroll.viewportHeightPx;
+		void chatScroll.state.gliding;
+		if (firstDrawn > 0) untrack(scheduleReveal);
+	});
+
+	// The browser's find only sees what is mounted: draw the rest as it opens.
+	$effect(() => {
+		if (firstDrawn === 0) return;
+		const onFind = (event: KeyboardEvent) => {
+			if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+				revealFrom(0);
+			}
+		};
+		window.addEventListener("keydown", onFind);
+		return () => window.removeEventListener("keydown", onFind);
+	});
+
+	function scrollToPrevious() {
+		const container = scrollContainerEl;
+		if (container && firstDrawn > 0) {
+			const top = container.getBoundingClientRect().top;
+			const above = [...container.querySelectorAll('[data-message-type="user"]')].some(
+				(el) => el.getBoundingClientRect().top - top < -1
+			);
+			if (!above) {
+				revealFrom(batchStart(turns, firstDrawn));
+				// The glide takes over from the hold on the old position.
+				settleToken += 1;
+			}
+		}
+		chatScroll.scrollToPreviousMessage();
+	}
+
 	// The transcript's most recent failed turn: its banner is the one that
 	// starts expanded, and a newer failure folds the older ones — a session
 	// that kept failing does not stack a paragraph per turn.
@@ -373,14 +496,14 @@
 	// reply — from anchoring that turn.
 	$effect(() => {
 		const lastMessage = messages.at(-1);
-		const lastTurnKey = turns.at(-1)?.key ?? null;
+		const lastTurnKey = shownTurns.at(-1)?.key ?? null;
 		const streaming =
 			loading &&
 			lastMessage?.from === "assistant" &&
 			untrack(() => !isAssistantGenerationTerminal(lastMessage));
 		chatScroll.sync({
 			conversationKey,
-			turnCount: turns.length,
+			turnCount: shownTurns.length,
 			lastTurnKey,
 			streamingTurnKey: streaming ? lastTurnKey : null,
 			// Untracked like the terminal check: read once at the streaming flip,
@@ -484,7 +607,7 @@
 					     synchronously mid-DOM-swap). Messages inside stay keyed by id;
 					     the group's reservation binds to the anchored INDEX for the same
 					     reason. -->
-					{#each turns as turn, turnIdx (turn.slot)}
+					{#each shownTurns as turn, turnIdx (turn.slot)}
 						<div
 							class="flex flex-col gap-10"
 							style:min-height={turnIdx === chatScroll.anchoredTurnIndex
@@ -497,7 +620,7 @@
 									{message}
 									alternatives={messagesAlternatives.find((a) => a.includes(message.id)) ?? []}
 									{readOnly}
-									isLast={turnIdx === turns.length - 1 && msgIdx === turn.messages.length - 1}
+									isLast={turnIdx === shownTurns.length - 1 && msgIdx === turn.messages.length - 1}
 									isLatestFailedTurn={message.id === latestFailedId}
 									bind:editMsdgId
 									{onanswerElicitation}
@@ -513,20 +636,20 @@
 												// Edit-with-content mounts a fresh turn like a send; a
 												// plain regenerate needs nothing — the reservation
 												// absorbs the old reply's collapse either way.
-												if (payload.content !== undefined) chatScroll.notifySend();
+												if (payload.content !== undefined) notifySend();
 												onretry?.(payload);
 											}
 										: undefined}
 									{onchangeeffort}
 									{providerRecovery}
 									onshowAlternateMsg={(payload) => {
-										chatScroll.notifyBranchSwitch();
+										notifyBranchSwitch();
 										onshowAlternateMsg?.(payload);
 									}}
 								/>
 								{@render afterMessage?.(message)}
 							{/each}
-							{#if turnIdx === turns.length - 1 && showPlaceholder}
+							{#if turnIdx === shownTurns.length - 1 && showPlaceholder}
 								<ChatMessage
 									loading={true}
 									message={{
@@ -576,7 +699,7 @@
 		<ScrollToPreviousBtn
 			class="fixed right-4 bottom-48 lg:right-10"
 			visible={chatScroll.showJumpToPrevious}
-			onclick={() => chatScroll.scrollToPreviousMessage()}
+			onclick={scrollToPrevious}
 		/>
 
 		<ScrollToBottomBtn

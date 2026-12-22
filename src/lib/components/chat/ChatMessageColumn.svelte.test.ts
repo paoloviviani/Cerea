@@ -297,3 +297,177 @@ function first_wrapper(scrollEl: HTMLElement): HTMLElement | null {
 	}
 	return null;
 }
+
+describe("drawing only the newest turns of a long chat", () => {
+	/** `count` turns of two one-line messages: `<prefix>u0`, `<prefix>a0`, … */
+	const chat = (prefix: string, count: number): Message[] =>
+		Array.from({ length: count }, (_, i) => [
+			user(`${prefix}u${i}`, `${prefix} prompt ${i}`),
+			assistant(`${prefix}a${i}`, `${prefix} answer ${i}`),
+		]).flat();
+
+	type Host = {
+		setConversationKey(key: string): void;
+		setMessages(messages: Message[]): void;
+		append(...messages: Message[]): void;
+	};
+
+	const nodes = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-message-id]")];
+	const ids = (root: HTMLElement) => nodes(root).map((n) => n.dataset.messageId as string);
+	const node = (root: HTMLElement, id: string) =>
+		root.querySelector<HTMLElement>(`[data-message-id="${id}"]`) as HTMLElement;
+	const offset = (el: HTMLElement, target: HTMLElement) =>
+		target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+
+	/** Scrolls as a reader does: with a wheel behind it. */
+	function scrollAsReader(el: HTMLElement, top: number) {
+		el.dispatchEvent(new WheelEvent("wheel", { deltaY: -500, bubbles: true, cancelable: true }));
+		el.scrollTop = top;
+	}
+
+	async function open(initial: Message[], extra: Record<string, unknown> = {}) {
+		const view = await renderWithApp(ChatMessageColumnTestHost, {
+			initial,
+			page: [],
+			drawNewestOnly: true,
+			...extra,
+		});
+		const el = scroller(view.container);
+		await rested(el);
+		return { view, el, host: view.component as unknown as Host, root: view.container };
+	}
+
+	it("opens on the newest turns, at the bottom", async () => {
+		const { el, root } = await open(chat("l", 60));
+		expect(ids(root)).toHaveLength(40);
+		expect(ids(root)[0]).toBe("lu40");
+		expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2);
+	});
+
+	it("leaves a caller that does not ask for it (the agent panel) with everything mounted", async () => {
+		const { el, root } = await open(chat("l", 60), { drawNewestOnly: false });
+		expect(ids(root)).toHaveLength(120);
+		scrollAsReader(el, 0);
+		await settled();
+		expect(ids(root)).toHaveLength(120);
+	});
+
+	it("draws older turns near the top, holding the visible message and keeping its node", async () => {
+		const { el, root } = await open(chat("l", 60));
+		const anchor = node(root, "lu40");
+		const last = node(root, "la59");
+		// Just inside the near-top zone, so one batch is enough.
+		scrollAsReader(el, 300);
+		const before = offset(el, anchor);
+		await vi.waitFor(() => expect(ids(root)).toHaveLength(80));
+		await rested(el);
+		expect(ids(root)[0]).toBe("lu20");
+		expect(node(root, "lu40")).toBe(anchor);
+		expect(node(root, "la59")).toBe(last);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+
+		scrollAsReader(el, 0);
+		await vi.waitFor(() => expect(ids(root)).toHaveLength(120));
+		expect(ids(root)[0]).toBe("lu0");
+	});
+
+	it("fills a window too short to scroll without being asked", async () => {
+		const { el, root } = await open(chat("l", 60), { height: 2500 });
+		await vi.waitFor(() => expect(ids(root).length).toBeGreaterThan(40));
+		await rested(el);
+		expect(ids(root).length === 120 || el.scrollTop > el.clientHeight).toBe(true);
+		// Still following the end.
+		expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2);
+	});
+
+	it.each([
+		["short to long", chat("s", 2), chat("l", 60), 40],
+		["long to short", chat("l", 60), chat("s", 2), 4],
+		["long to long", chat("m", 90), chat("l", 60), 40],
+	])(
+		"switches %s, key first and messages after, without mounting more or less than the window",
+		async (_, from, to, expected) => {
+			const { el, root, host } = await open(from);
+			const fresh = new Set(to.map((m) => m.id));
+			const mounted = new Set<string>();
+			const observer = new MutationObserver(() => {
+				for (const id of ids(root)) if (fresh.has(id)) mounted.add(id);
+			});
+			observer.observe(root, { childList: true, subtree: true });
+			host.setConversationKey("other");
+			await settled();
+			host.setMessages(to);
+			await rested(el);
+			observer.disconnect();
+			expect(mounted.size).toBe(expected);
+			expect(ids(root)).toHaveLength(expected);
+		}
+	);
+
+	it("keeps the drawn turns when new ones arrive", async () => {
+		const { el, root, host } = await open(chat("l", 60));
+		const first = node(root, "lu40");
+		host.append(...chat("n", 25));
+		await rested(el);
+		expect(ids(root)).toHaveLength(90);
+		expect(node(root, "lu40")).toBe(first);
+	});
+
+	it("does not pull the view back from a message sent right after a reveal", async () => {
+		const { el, root, host } = await open(chat("l", 60));
+		scrollAsReader(el, 0);
+		await vi.waitFor(() => expect(ids(root).length).toBeGreaterThan(40));
+		await rested(el);
+		(host as Host & { send(...messages: Message[]): void }).send(...chat("n", 1));
+		await rested(el);
+		await vi.waitFor(
+			() => expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThan(2),
+			{
+				timeout: 5000,
+			}
+		);
+	});
+
+	it("draws more for the previous-message button at the first drawn turn", async () => {
+		const { view, el, root } = await open(chat("l", 60));
+		scrollAsReader(el, el.scrollHeight - el.clientHeight - 800);
+		const button = await vi.waitFor(() => {
+			const found = view.container.querySelector<HTMLButtonElement>(
+				'button[aria-label="Scroll to previous message"]'
+			);
+			if (!found) throw new Error("no button yet");
+			return found;
+		});
+		expect(ids(root)).toHaveLength(40);
+		// Clicked before the scroll event of this move is delivered.
+		scrollAsReader(el, 0);
+		button.click();
+		expect(ids(root)).toHaveLength(80);
+		await vi.waitFor(() => expect(Math.abs(offset(el, node(root, "lu39")))).toBeLessThan(80), {
+			timeout: 5000,
+		});
+	});
+
+	it.each([
+		["ctrlKey", { ctrlKey: true }],
+		["metaKey", { metaKey: true }],
+	])("draws everything for the browser's find (%s), holding the position", async (_, mod) => {
+		const { el, root } = await open(chat("l", 60));
+		scrollAsReader(el, el.scrollHeight - el.clientHeight - 500);
+		await settled();
+		const anchor = node(root, "la55");
+		const before = offset(el, anchor);
+		const event = new KeyboardEvent("keydown", {
+			key: "f",
+			bubbles: true,
+			cancelable: true,
+			...mod,
+		});
+		document.body.dispatchEvent(event);
+		// At once: the find box searches what is there when it opens.
+		expect(ids(root)).toHaveLength(120);
+		expect(event.defaultPrevented).toBe(false);
+		await rested(el);
+		expect(Math.abs(offset(el, anchor) - before)).toBeLessThan(2);
+	});
+});

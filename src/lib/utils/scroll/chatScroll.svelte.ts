@@ -342,7 +342,7 @@ export class ChatScroll {
 		this.lastStreamingTurnKey = streamingTurnKey;
 
 		if (streamingTurnKey) {
-			if (streamingTurnKey !== this.anchoredTurnKey) {
+			if (streamingTurnKey !== this.anchoredTurnKey || this.anchoredTurnIndex !== turnCount - 1) {
 				this.setAnchor(streamingTurnKey, turnCount - 1);
 			}
 			if (streamStarted && !resumedStream && this.state.pinned) {
@@ -367,11 +367,15 @@ export class ChatScroll {
 		}
 
 		if (this.anchoredTurnKey === null) return;
-		if (this.anchoredTurnIndex !== null && this.anchoredTurnIndex >= turnCount) {
+		if (lastTurnKey === this.anchoredTurnKey) {
+			// Still the trailing turn. Its position moves when turns above it are
+			// drawn or dropped.
+			this.anchoredTurnIndex = turnCount - 1;
+		} else if (this.anchoredTurnIndex !== null && this.anchoredTurnIndex >= turnCount) {
 			// The anchored position no longer exists (a branch switch onto a
 			// shorter path): nothing to reserve.
 			this.setAnchor(null, null);
-		} else if (lastTurnKey !== this.anchoredTurnKey) {
+		} else {
 			if (wasBranchSwitch) {
 				// Switched to a branch whose trailing turn is a different one:
 				// the reservation does not follow the user across branches.
@@ -496,20 +500,31 @@ export class ChatScroll {
 			this.previousAbove(container, "[data-message-id]", containerTop);
 		if (previous === undefined) return;
 		this.controller?.setReaderScrolled(true);
-		this.controller?.animateTo(container.scrollTop + previous - PREVIOUS_TOP_OFFSET_PX);
+		// Read every frame: messages just drawn above are still taking their height.
+		let target = container.scrollTop;
+		this.controller?.animateTo(() => {
+			// A node replaced mid-glide keeps the last position it gave.
+			if (previous.isConnected) {
+				target =
+					container.scrollTop +
+					previous.getBoundingClientRect().top -
+					container.getBoundingClientRect().top -
+					PREVIOUS_TOP_OFFSET_PX;
+			}
+			return target;
+		});
 	}
 
-	/** Viewport-relative top of the last `selector` element above the viewport
-	 * top, or undefined when there is none. */
+	/** The last `selector` element above the viewport top, if any. */
 	private previousAbove(
 		container: HTMLElement,
 		selector: string,
 		containerTop: number
-	): number | undefined {
+	): Element | undefined {
 		const elements = container.querySelectorAll(selector);
 		for (let i = elements.length - 1; i >= 0; i--) {
 			const top = elements[i].getBoundingClientRect().top - containerTop;
-			if (top < -1) return top;
+			if (top < -1) return elements[i];
 		}
 		return undefined;
 	}
