@@ -89,14 +89,14 @@ export type ArtifactSegment =
 // Some models double the opening bracket of tags they were taught
 // (`<<artifact …>`, `<<old_str>`), so every opening matcher tolerates a run of
 // `<` and consumes it whole — otherwise the extra bracket leaks into the prose
-// and, worse, `<old_str>…<new_str>` adjacency silently stops matching.
-export const OPEN_TAG_REGEX = /<+artifact\b([^>]*)>/i;
-export const CLOSE_TAG_REGEX = /<+\/artifact>/i;
+// and, worse, `<old_str>…<new_str>` adjacency silently stops matching. The
+// lookbehinds start a run of `<` once, so that a long run is read once.
+export const OPEN_TAG_REGEX = /(?<!<)<+artifact\b([^>]*)>/i;
+export const CLOSE_TAG_REGEX = /(?<!<)<+\/artifact>/i;
 // Accept either closer for each half: models under token pressure routinely swap
 // them (`<old_str>A</new_str>` or `<new_str>B</old_str>`), which a strict
 // `</old_str>`-then-`</new_str>` matcher silently drops. Observed live with both
-// GLM-5.2 and Kimi-K2.6. The lookbehind starts a run of `<` once, so that a long
-// run is read once.
+// GLM-5.2 and Kimi-K2.6.
 const UPDATE_TAG_REGEX = /(?<!<)<+(\/?)(old|new)_str>/g;
 
 export function parseAttributes(raw: string): Record<string, string> {
@@ -223,7 +223,7 @@ export function splitArtifactSegments(text: string): ArtifactSegment[] {
 		const openMatch = OPEN_TAG_REGEX.exec(remaining);
 		if (!openMatch) {
 			// Hide a trailing partially-streamed opening tag (e.g. "<artifact iden…")
-			const partialAttr = remaining.search(/<+artifact\b[^>]*$/i);
+			const partialAttr = remaining.search(/(?<!<)<+artifact\b[^>]*$/i);
 			if (partialAttr !== -1) {
 				pushText(remaining.slice(0, partialAttr));
 			} else {
