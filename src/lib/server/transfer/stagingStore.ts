@@ -129,10 +129,15 @@ export class StagingStore extends DataStore {
 
 		try {
 			for await (const piece of stream) {
-				const buf = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
-				pending.push(buf);
-				pendingBytes += buf.length;
-				if (pendingBytes >= CHUNK_BYTES) await flush();
+				let buf = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
+				// A piece can be larger than a document may be: no chunk passes `CHUNK_BYTES`.
+				while (buf.length > 0) {
+					const part = buf.subarray(0, CHUNK_BYTES - pendingBytes);
+					buf = buf.subarray(part.length);
+					pending.push(part);
+					pendingBytes += part.length;
+					if (pendingBytes >= CHUNK_BYTES) await flush();
+				}
 			}
 		} catch (err) {
 			// A dropped connection keeps what arrived, so the client resumes from there.
