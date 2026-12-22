@@ -1,3 +1,4 @@
+import { PDF_EDITOR_TOOL } from "./pdfEditorTool";
 import type { Message } from "#lib/types/Message.ts";
 import { followsOneVersionPerTurn, versionWriteFor, type VersionAuthor } from "./turnVersions";
 import { chatRunKey, isCodeRunKey } from "./execution/keys";
@@ -61,9 +62,14 @@ export interface FileArtifactVersion {
 	author?: VersionAuthor;
 }
 
-/** Whether an outputs record is the user's own doing (a run they started, the editor's save). */
+/** Whether an outputs record is the user's own doing (a run they started, an editor's save). */
 function isUserRunKey(runKey: string | undefined): boolean {
-	return !!runKey && (isCodeRunKey(runKey) || runKey.startsWith("office_editor:"));
+	return (
+		!!runKey &&
+		(isCodeRunKey(runKey) ||
+			runKey.startsWith("office_editor:") ||
+			runKey.startsWith(`${PDF_EDITOR_TOOL}:`))
+	);
 }
 
 /** The key under which a deleted file version is recorded on the conversation. */
@@ -115,7 +121,7 @@ export function collectFileArtifacts(
 			}
 			// The assistant's own runs and tools are assistant writes (`execute_code` resolves;
 			// the document tools and image generation record outputs). What the user did is not: a
-			// run they started on a code block or cell, and the Office editor's saves.
+			// run they started on a code block or cell, and the Office editor's and PDF viewer's saves.
 			const author: VersionAuthor =
 				update.subtype === MessageCodeExecutionUpdateType.Resolved
 					? "assistant"

@@ -12,6 +12,7 @@ import {
 } from "#lib/server/office/gotenberg.ts";
 import { getOrCreatePreview, previewOwner } from "#lib/server/office/previewStore.ts";
 import { logger } from "#lib/server/logger.ts";
+import { pdfNewsFor } from "#lib/server/pdfEditor/save.ts";
 import {
 	VERSION_PROPERTY,
 	branchOfCall,
@@ -364,6 +365,11 @@ export function createLookDocBuiltins(
 						};
 					}
 					shownState.shown = (shownState.shown ?? 0) + rendered.pages.length;
+					const news =
+						ext === "pdf"
+							? await pdfNewsFor(ctx.conversationId, file.name, file.sha256).catch(() => null)
+							: null;
+					await news?.markSeen();
 					const shown = rendered.pages.map((p) => p.page);
 					const more = rendered.page_count - shown.length;
 					const formats = [...new Set(rendered.pages.map((p) => p.format.toUpperCase()))].join(
@@ -372,6 +378,7 @@ export function createLookDocBuiltins(
 					const first = rendered.pages[0];
 					return {
 						resultText:
+							(news ? `${news.text} ` : "") +
 							`${file.name}${file.version === file.currentVersion ? "" : ` (version ${file.version})`} has ${rendered.page_count} ${noun}${rendered.page_count === 1 ? "" : "s"}. ` +
 							`Showing ${noun}${shown.length === 1 ? "" : "s"} ${shown.join(", ")} as ${formats} image${shown.length === 1 ? "" : "s"} ` +
 							`(${first ? `${first.width}x${first.height} px` : ""}), next to this result. ` +

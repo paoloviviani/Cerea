@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	direct: vi.fn(),
 	withholdStored: vi.fn(),
 	withholdOutput: vi.fn(),
+	pdfNews: vi.fn(),
 	blobs: [] as {
 		key: string;
 		value: { text?: string; pages?: Record<number, string>; total?: number; readerModel?: string };
@@ -31,6 +32,7 @@ vi.mock("#lib/server/files/extractDocument.ts", async (importOriginal) => ({
 	readerSelectsPages: mocks.selects,
 	directOcrConfigured: mocks.direct,
 }));
+vi.mock("#lib/server/pdfEditor/save.ts", () => ({ pdfNewsFor: mocks.pdfNews }));
 vi.mock("#lib/server/files/pdfPageCount.ts", () => ({ pdfPageCount: mocks.pageCount }));
 vi.mock("#lib/server/files/withholdRefusedImages.ts", () => ({
 	withholdStoredFile: mocks.withholdStored,
@@ -141,10 +143,12 @@ beforeEach(() => {
 		mocks.direct,
 		mocks.withholdStored,
 		mocks.withholdOutput,
+		mocks.pdfNews,
 	]) {
 		m.mockReset();
 	}
 	mocks.blobs.length = 0;
+	mocks.pdfNews.mockResolvedValue(null);
 	mocks.listing.mockResolvedValue(undefined);
 	mocks.pageCount.mockResolvedValue(null);
 	mocks.selects.mockResolvedValue(true);
@@ -188,6 +192,18 @@ describe("doc_extract", () => {
 		expect(out).toContain("pages 1-3 of 3");
 		expect(out).toContain("with ocr-1");
 		expect(out).toContain("billed per page");
+	});
+
+	it("says first that the user edited the PDF in the viewer, and uses the news up", async () => {
+		const markSeen = vi.fn(async () => undefined);
+		mocks.pdfNews.mockResolvedValueOnce({ text: "The user edited this PDF.", markSeen });
+		mocks.find.mockResolvedValue(pdf());
+		mocks.pageCount.mockResolvedValue(1);
+		mocks.extract.mockResolvedValue(perPage([1]));
+		const out = text(await run({ file: "scan.pdf" }));
+		expect(out).toMatch(/^The user edited this PDF\.\n\n\[scan\.pdf/);
+		expect(markSeen).toHaveBeenCalledTimes(1);
+		expect(mocks.pdfNews).toHaveBeenCalledWith(conversationId, "scan.pdf", "abc");
 	});
 
 	it("sends the reader only the pages asked for, and keeps those pages", async () => {

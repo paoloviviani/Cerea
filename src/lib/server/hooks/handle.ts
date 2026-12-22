@@ -121,8 +121,8 @@ const INTERNAL_SERVICE_ROUTES = new Set([
  * What a request body may weigh. The server's `BODY_SIZE_LIMIT` is 100 MB so a
  * 30 MB attachment (binary multipart, plus its overhead) fits with room for
  * several files in one request, but only the routes that take attachments
- * need that: the conversation POST, dictation, the /code attachment upload and
- * a project's documents. Every other route (skills, code-execution outputs,
+ * need that: the conversation POST, a PDF viewer save, dictation, the /code
+ * attachment upload and a project's documents. Every other route (skills, code-execution outputs,
  * the gateway proxy, JSON) keeps the old 15 MB. A request without a
  * Content-Length is left to `BODY_SIZE_LIMIT`, which stops it at 100 MB.
  */
@@ -144,6 +144,10 @@ export function bodyTooLarge(options: {
 	const uploadRoute =
 		(options.method === "POST" && parts.length === 2 && parts[0] === "conversation") ||
 		rest === "/api/transcribe" ||
+		(options.method === "POST" &&
+			parts.length === 3 &&
+			parts[0] === "conversation" &&
+			parts[2] === "pdf-edit") ||
 		(options.method === "POST" &&
 			parts.length === 5 &&
 			parts[0] === "api" &&

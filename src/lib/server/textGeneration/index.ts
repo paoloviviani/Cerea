@@ -23,6 +23,7 @@ import { userPromptsFor } from "./userPrompts";
 import { adminInstructionsBlock } from "#lib/server/adminInstructions.ts";
 import { executionBackend } from "#lib/server/codeExecution/backend.ts";
 import { releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
+import { pendingPdfEditsNote } from "#lib/server/pdfEditor/save.ts";
 
 /** Updates that mean the user has already been shown something for this turn. */
 function isVisibleWork(update: MessageUpdate): boolean {
@@ -263,6 +264,14 @@ async function* textGenerationWithoutTitle(
 			if (retrieved) turnContext = retrieved;
 		}
 	}
+
+	// A PDF the user edited in the viewer and no tool has read since (ADR 0168): an attached PDF's
+	// text is already in the conversation without the notes, so the turn says there is more.
+	const pdfEdits = await pendingPdfEditsNote(
+		convId,
+		new Set(messages.map((message) => message.id))
+	).catch(() => null);
+	if (pdfEdits) turnContext = turnContext ? `${turnContext}\n\n${pdfEdits}` : pdfEdits;
 
 	const processedMessages = await preprocessMessages(
 		messages,
