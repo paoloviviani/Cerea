@@ -1009,13 +1009,14 @@ describe("replay budget", { concurrent: false }, () => {
 		await setReasoningOverride(locals, true);
 		// The test model's window (262,144 tokens) leaves about 760k characters of history, so
 		// three turns of ~300k reasoning force the oldest one over the edge. Such a chat is summarised
-		// first; here the summary comes back empty, which leaves the budget as the fallback.
+		// first; here the summary (asked for before the third answer) comes back empty, which leaves
+		// the budget as the fallback.
 		const big = (tag: string) => `${tag} `.repeat(50_000);
 		scriptRounds([
 			{ reasoning: big("first"), content: "Answer one." },
 			{ reasoning: big("second"), content: "Answer two." },
-			{ reasoning: big("third"), content: "Answer three." },
 			{ content: "" },
+			{ reasoning: big("third"), content: "Answer three." },
 			{ content: "Answer four." },
 		]);
 
