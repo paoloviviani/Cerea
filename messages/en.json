@@ -1708,6 +1708,7 @@
 	"chat.elicitation.url_private": "This link goes to a private network, not the public web.",
 	"chat.elicitation.url_unreadable": "This link could not be read.",
 	"chat.errors.answer_not_sent": "Could not send your answer.",
+	"chat.errors.no_longer_waiting": "This request is no longer waiting for an answer.",
 	"chat.errors.approximate": "Approximate preview: this deck uses features the preview cannot show. Download it to see it exactly.",
 	"chat.errors.capture_failed": "the picture could not be taken",
 	"chat.errors.capture_invalid": "the picture could not be used",

@@ -1789,6 +1789,7 @@
 	"chat.elicitation.url_private": "[Ťȟíś ľíńķ ǧóéś ťó á þŕíǚáťé ńéťŵóŕķ, ńóť ťȟé þúƀľíć ŵéƀ.]",
 	"chat.elicitation.url_unreadable": "[Ťȟíś ľíńķ ćóúľď ńóť ƀé ŕéáď.]",
 	"chat.errors.answer_not_sent": "[Ćóúľď ńóť śéńď ýóúŕ áńśŵéŕ.]",
+	"chat.errors.no_longer_waiting": "[Ťȟíś ŕéǫúéśť íś ńó ľóńǧéŕ ŵáíťíńǧ ƒóŕ áń áńśŵéŕ.]",
 	"chat.errors.approximate": "[Áþþŕóẋíḿáťé þŕéǚíéŵ: ťȟíś ďéćķ úśéś ƒéáťúŕéś ťȟé þŕéǚíéŵ ćáńńóť śȟóŵ. Ďóŵńľóáď íť ťó śéé íť éẋáćťľý.]",
 	"chat.errors.capture_failed": "[ťȟé þíćťúŕé ćóúľď ńóť ƀé ťáķéń]",
 	"chat.errors.capture_invalid": "[ťȟé þíćťúŕé ćóúľď ńóť ƀé úśéď]",

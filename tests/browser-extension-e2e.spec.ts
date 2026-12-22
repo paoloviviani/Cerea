@@ -479,6 +479,28 @@ test.describe("the browser extension with the built app", () => {
 		await finished("Saved after all.");
 		await expect.poll(() => target.posts).toEqual(["/save note=hello", "/save note="]);
 
+		// The page is reloaded while a card waits, then the user stops the turn there.
+		await turn(
+			[{ name: "browser_click", args: { element: "Save", target: refs.save } }],
+			"Never sent."
+		);
+		await expect(card).toBeVisible({ timeout: 90_000 });
+		await elsewhere.bringToFront();
+		await elsewhere.goto(`${cerea}/conversation/${conversation}`);
+		await elsewhere.reload();
+		await expect(elsewhere.locator('html[data-hydrated="true"]')).toBeAttached();
+		await expect(elsewhere.getByRole("button", { name: "Allow this action" })).toBeVisible({
+			timeout: 30_000,
+		});
+		await elsewhere.locator(".stop-generating-btn").click();
+		await expect(elsewhere.getByTestId("browse-approval")).toHaveCount(0);
+		await expect(elsewhere.locator('[data-message-role="assistant"]').last()).toContainText(
+			"Cancelled with the response"
+		);
+		await expect(chat.getByTestId("browse-approval")).toHaveCount(0);
+		expect(target.posts).toEqual(["/save note=hello", "/save note="]);
+		await elsewhere.goto(`${cerea}/resources?tab=mcp`);
+
 		// 6. Signing out and in again is the same browser in Cerea, its switch still on.
 		const signOut = async () => {
 			await panel.bringToFront();

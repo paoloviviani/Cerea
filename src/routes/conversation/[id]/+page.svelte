@@ -741,6 +741,9 @@
 				: undefined;
 
 		stopRequestedFor = convId;
+		const stoppedConvId = convId;
+		// A turn this tab sent is refreshed when its send returns (writeMessage's finally).
+		const followedBySend = writeMessageInFlight;
 		$isAborted = true;
 		$loading = false;
 		messageUpdatesAbortController.abort();
@@ -789,6 +792,28 @@
 		})();
 
 		await stopRequestPromise;
+
+		if (!followedBySend) await refreshAfterStop(stoppedConvId);
+	}
+
+	// A re-attached turn (after a reload, from another device) has no send to refresh it,
+	// and Stop has just closed its stream: what the stop changed, such as a card that was
+	// waiting for an answer, only arrives by loading the conversation again.
+	async function refreshAfterStop(id: string) {
+		if (convId !== id) return;
+		const sync = (async () => {
+			await waitForTerminalPersist(id);
+			if (convId !== id) return;
+			await Promise.all([safeInvalidate(UrlDependency.Conversation), convsStore.refresh()]);
+			await tick();
+		})();
+		// A send in between waits for it, as after any turn.
+		postTurnSync = sync;
+		try {
+			await sync;
+		} finally {
+			if (postTurnSync === sync) postTurnSync = undefined;
+		}
 	}
 
 	function handleKeydown(event: KeyboardEvent) {

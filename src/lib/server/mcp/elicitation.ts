@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
+import { m } from "#lib/paraglide/messages.js";
 import type { Client } from "@modelcontextprotocol/client";
 import { collections } from "#lib/server/database.ts";
 import { queueApprovalResume } from "#lib/server/generation/roundJoin.ts";
@@ -278,10 +279,19 @@ export async function submitElicitationAnswer({
 	// Scoped by conversation: holding an id is not authority to answer someone else's prompt.
 	const doc = await collections.mcpElicitations.findOne({ elicitationId, conversationId });
 	if (!doc) return { ok: false, status: 404, error: "Unknown elicitation." };
-	if (doc.status !== "pending") return { ok: false, status: 409, error: "Already answered." };
-	if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) {
-		return { ok: false, status: 409, error: "This request has expired." };
+	// Closed by Cerea (withdrawn, expired, the turn stopped) reads `cancel`; only an answer
+	// that somebody gave is "already answered".
+	const closed = () => ({
+		ok: false as const,
+		status: 409 as const,
+		error: m["chat.errors.no_longer_waiting"](),
+	});
+	if (doc.status !== "pending") {
+		return doc.action === "cancel"
+			? closed()
+			: { ok: false, status: 409, error: "Already answered." };
 	}
+	if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) return closed();
 
 	// An approval of a turn that ended (stopped, failed) is not answerable: nothing would apply it.
 	if (doc.pending?.kind === "tool-approval") {
@@ -318,7 +328,13 @@ export async function submitElicitationAnswer({
 			},
 		}
 	);
-	if (updated.matchedCount === 0) return { ok: false, status: 409, error: "Already answered." };
+	if (updated.matchedCount === 0) {
+		// Lost the race since the read above: to another answer, or to Cerea closing it.
+		const now = await collections.mcpElicitations.findOne({ elicitationId, conversationId });
+		return now?.action === "cancel"
+			? closed()
+			: { ok: false, status: 409, error: "Already answered." };
+	}
 
 	// A tool approval is applied by the server, not by the browser's next request: the approved
 	// call runs even if the tab is closed, and the turn resumes only when its round is complete.
