@@ -1,3 +1,4 @@
+import { heldSignIn } from "#lib/server/code/stepUp.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
@@ -84,6 +85,9 @@ export async function parkCodeCall(
 	const executionId = randomUUID();
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + limits.deadlineMs);
+	// A turn held to a sign-in stays held to it after the run.
+	const held = heldSignIn();
+	const askedIn = held ? held.sessionId : call.sessionId;
 	await collections.parkedCalls.insertOne({
 		_id: new ObjectId(),
 		parkedCallId: executionId,
@@ -100,7 +104,9 @@ export async function parkCodeCall(
 		...(runner ? { runner } : {}),
 		...(notice ? { notice } : {}),
 		...(call.userId ? { userId: await writeOwnerKey(call.userId) } : {}),
-		...(call.sessionId ? { sessionId: call.sessionId } : {}),
+		...(askedIn ? { sessionId: askedIn } : {}),
+		...(held ? { heldToSignIn: true } : {}),
+		...(held?.authTime ? { authTime: held.authTime } : {}),
 		attempts: 0,
 		createdAt: now,
 		updatedAt: now,

@@ -20,6 +20,7 @@ import {
 	SESSION_LOCK_WAIT_MS,
 } from "#lib/server/schedules/grants.ts";
 import { collections } from "#lib/server/database.ts";
+import { heldSignIn, withTurnSignIn } from "#lib/server/code/stepUp.ts";
 import { logger } from "#lib/server/logger.ts";
 import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
 import { claim, every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
@@ -368,6 +369,28 @@ async function endWithoutToken(
 	);
 }
 
+/** Holds the round's other parked rows to the sign-in this approval's resume is held to. */
+async function holdSiblings(park: ParkedCall): Promise<void> {
+	const held = heldSignIn();
+	if (!held) return;
+	await collections.parkedCalls.updateMany(
+		{
+			conversationId: park.conversationId,
+			messageId: park.messageId,
+			status: "waiting",
+			kind: { $ne: "approval" },
+		},
+		{
+			$set: {
+				heldToSignIn: true,
+				...(held.sessionId ? { sessionId: held.sessionId } : {}),
+				...(held.authTime ? { authTime: held.authTime } : {}),
+			},
+			...(held.authTime ? {} : { $unset: { authTime: "" } }),
+		}
+	);
+}
+
 /** Wake one parked turn: inject the tool result it parked on, then let it continue. */
 export async function resumeParkedCall(park: ParkedCall): Promise<void> {
 	// The claim lease exists to recover a resume whose pod DIED — but a live
@@ -385,7 +408,13 @@ export async function resumeParkedCall(park: ParkedCall): Promise<void> {
 			status: "resuming",
 		});
 		if (stillClaimed === 0) return;
-		await resumeParkedCallInner(park);
+		// An approval's turn stays with whoever answered it, or with the asker when it expired: the
+		// user's newest session speaks only for a turn nobody had to answer.
+		const held =
+			(park.kind === "approval" || park.heldToSignIn) && (park.sessionId || park.authTime)
+				? { sessionId: park.sessionId, authTime: park.authTime }
+				: undefined;
+		await withTurnSignIn(held, () => resumeParkedCallInner(park));
 	} finally {
 		stopRenewing();
 	}
@@ -569,6 +598,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			}
 			skipModel =
 				outcome.parkedAgain === true || (await otherParkedRows(conv._id, message.id, park._id)) > 0;
+			// A sibling that carries the turn on also runs what was approved here for a helper.
+			if (skipModel) await holdSiblings(park);
 			if (skipModel && !(await stop.check())) apply(await turnAwaitingInput(turnKey));
 		}
 

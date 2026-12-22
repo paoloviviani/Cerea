@@ -112,6 +112,13 @@ export interface ParkedCall extends Timestamps {
 	 */
 	userId?: OwnerKey;
 	sessionId?: string;
+	/** When the sign-in of `sessionId` was made, stored with the answer: it stands after the session. */
+	authTime?: Date;
+	/**
+	 * A row other than an approval's, parked by a turn held to a sign-in: its resume is held to the
+	 * same one. An approval's row always is.
+	 */
+	heldToSignIn?: boolean;
 
 	/**
 	 * Set when the user asked not to wait out the rest of the timer. The wake

@@ -1,3 +1,4 @@
+import type { McpElicitation } from "#lib/types/McpElicitation.ts";
 import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -128,6 +129,18 @@ export async function roundBlocker(
 }
 
 /**
+ * The parked call with the identity of whoever answered it. Their sign-in replaces the asker's
+ * whole: a stored time never goes with another session.
+ */
+export function answeredPending<P extends object>(
+	pending: P,
+	by: (NonNullable<McpElicitation["serverResume"]> & McpElicitation["answeredBy"]) | undefined
+): P & { sessionId?: string; authTime?: Date; userId?: ObjectId } {
+	if (!by?.sessionId) return { ...pending, ...by };
+	return { ...pending, authTime: undefined, ...by };
+}
+
+/**
  * Record that a tool approval was answered so the SERVER applies it: a parked
  * row of kind `approval`, due now. The sweeper runs the approved call (or
  * records the refusal) and, when the round is complete, the model. Idempotent on
@@ -141,6 +154,7 @@ export async function queueApprovalResume(row: {
 	pending: { messageId: string; toolCallId: string; toolUuid: string; tool?: string } & {
 		userId?: ObjectId;
 		sessionId?: string;
+		authTime?: Date;
 	};
 }): Promise<void> {
 	const now = new Date();
@@ -161,6 +175,7 @@ export async function queueApprovalResume(row: {
 				reason: `tool approval${row.pending.tool ? `: ${row.pending.tool}` : ""}`,
 				...(row.pending.userId ? { userId: await writeOwnerKey(row.pending.userId) } : {}),
 				...(row.pending.sessionId ? { sessionId: row.pending.sessionId } : {}),
+				...(row.pending.authTime ? { authTime: row.pending.authTime } : {}),
 				attempts: 0,
 				createdAt: now,
 				updatedAt: now,
@@ -211,7 +226,7 @@ export async function backfillApprovalResumes({ minAgeMs = 0 } = {}): Promise<nu
 			elicitationId: row.elicitationId,
 			conversationId: row.conversationId,
 			...(row.generationId ? { generationId: row.generationId } : {}),
-			pending: { ...pending, ...row.serverResume, ...row.answeredBy },
+			pending: answeredPending(pending, row.answeredBy ?? row.serverResume),
 		});
 		queued += 1;
 	}

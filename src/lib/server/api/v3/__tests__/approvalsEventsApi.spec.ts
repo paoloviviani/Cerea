@@ -109,6 +109,19 @@ async function waiting(user: Person, request: object = toolAsk, extra: object = 
 }
 
 describe("approvals", () => {
+	it("keeps the sign-in time of a browser with its answer, and no app's", async () => {
+		const { owner } = await twoUsers();
+		const stored = async (caller: Parameters<typeof call>[1]) => {
+			const { _id, id, approvalId } = await waiting(owner);
+			await call(answer.POST, caller, { params: { id, approvalId }, body: { action: "decline" } });
+			return (await collections.mcpElicitations.findOne({ conversationId: _id }))?.serverResume;
+		};
+		const authTime = new Date(Date.now() - 1_000);
+		await collections.sessions.updateMany({}, { $set: { authTime } });
+		expect(await stored(owner)).toMatchObject({ authTime });
+		expect(await stored(await appToken(owner))).not.toHaveProperty("authTime");
+	});
+
 	it("lists the caller's open asks with everything the card says", async () => {
 		const { owner, stranger } = await twoUsers();
 		const { id, approvalId } = await waiting(owner);
