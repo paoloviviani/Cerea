@@ -30,7 +30,8 @@ The writers of a turn are in `src/lib/server/conversation/messageStore.ts`.
    turn, together with the chat's `projectId`: at the end of a turn it is the current one that
    counts. An answer whose run is still going is left out; that run's own end indexes it. After
    writing it reads again: a delete or another branch's answer in between means writing again
-   (at most three times), and after a delete what is left is always written again. A chat that
+   (at most three times), and after a delete what is left is always written again, also
+   when the deleted answer was still being written. A chat that
    moved or went meanwhile has its transcript removed from that project only.
 5. **The title** is written only where it is generated (`saveGeneratedTitle`, which never
    replaces one the user typed), not by the saves.

@@ -1072,9 +1072,18 @@ export async function indexConversation(options: {
 			// Deleted text goes at once, and what is left is written whatever the attempts: each
 			// such round needs another deletion, so this ends.
 			if (lost) await forget();
-			else if (after.transcript === transcript || attempt >= INDEX_ATTEMPTS) {
-				if (failure) throw failure.err;
-				return;
+			else {
+				// Deleting an answer that was still being written removes the document too, although
+				// its text was never in it: write it again.
+				const removed =
+					(await collections.knowledgeDocuments.countDocuments(
+						{ storeId: new ObjectId(baseId), sourceRef },
+						{ limit: 1 }
+					)) === 0;
+				if ((after.transcript === transcript && !removed) || attempt >= INDEX_ATTEMPTS) {
+					if (failure) throw failure.err;
+					return;
+				}
 			}
 			read = after;
 		}

@@ -1277,6 +1277,27 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			expect(await ready(project._id, id)).toContain("quarterly budget");
 		});
 
+		it("deleting an answer still being written keeps the rest of the chat in memory", async () => {
+			const { DELETE } =
+				await import("../../../routes/api/v2/conversations/[id]/message/[messageId]/+server");
+			const { project, ownerId, locals } = await projectWithOwner("Streaming");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "assistant", "Half of the zebra answ", ["m1"]),
+			]);
+			await collections.generations.insertOne({
+				_id: new ObjectId(),
+				conversationId: id,
+				messageId: "m3",
+				status: "running",
+			} as never);
+			midIndex(() => DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never));
+			await index(id, project._id, locals);
+			const text = await ready(project._id, id);
+			expect(text).toContain("quarterly budget");
+			expect(text).not.toContain("zebra");
+		});
+
 		it("writes what is left after a delete, also when the attempts are used up", async () => {
 			const { deleteMessageSubtree } = await import("#lib/server/conversation/messageStore.ts");
 			const { project, ownerId, locals } = await projectWithOwner("Busy");
