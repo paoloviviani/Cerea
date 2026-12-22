@@ -111,7 +111,8 @@ upstream repository.
 
 PDF previews are drawn in the page by pdf.js (the pdfjs-dist package, version
 6.3.289, Apache-2.0, Copyright Mozilla Foundation), unmodified, bundled into the
-build with its worker served from the same origin; nothing is loaded from a CDN.
+build (with the viewer's and editor's icons and cursors) with its worker served
+from the same origin; nothing is loaded from a CDN.
   source: https://github.com/mozilla/pdf.js
 The data files it reads are served from static/pdfjs/ (copied from the package
 at build time, unmodified, each licence text beside its files): the JBIG2 and

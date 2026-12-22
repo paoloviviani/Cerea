@@ -32,9 +32,17 @@ import {
 import { lockActive, releaseTurnLock } from "#lib/server/documents/live/turnLock.ts";
 import { documentKey } from "#lib/server/euroOffice/tokens.ts";
 import { makeOffice } from "#lib/server/euroOffice/testOoxml.ts";
+import { commitPdfSave } from "#lib/server/pdfEditor/save.ts";
+import { annotatedPdf, plainPdf } from "#lib/server/pdfEditor/testPdfs.ts";
 
 vi.mock("#lib/server/documents/client.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/server/documents/client.ts")>()),
+	renderPdf: vi.fn(async () => ({
+		page_count: 1,
+		pages: [
+			{ page: 1, width: 10, height: 10, format: "png", content_type: "image/png", base64: "" },
+		],
+	})),
 	outlineDocument: vi.fn(async () => ({ format: "docx", blocks: [{ id: "p1" }] })),
 	readDocument: vi.fn(async (_file: unknown, targets: unknown[]) => {
 		if (targets.includes("p99")) throw new Error("no block p99");
@@ -54,6 +62,7 @@ vi.mock("#lib/server/documents/client.ts", async (importOriginal) => ({
 }));
 
 const { createDocumentBuiltins } = await import("./documentTools");
+const { createLookDocBuiltins } = await import("./lookDocTool");
 
 const CAPS = {
 	engine: "test",
@@ -341,3 +350,79 @@ async function setupRunFor(conversationId: ObjectId) {
 				} as never),
 	};
 }
+
+describe("the tools say that the user edited a PDF in the PDF viewer", () => {
+	const PDF = "report.pdf";
+	const PDF_CAPS = {
+		engine: "test",
+		render: { formats: ["pdf"], image_types: ["png"] },
+		formats: {
+			pdf: {
+				outline: true,
+				read: false,
+				operations: ["fill_form"],
+				operation_schemas: {
+					fill_form: { type: "object", properties: { op: { type: "string" } } },
+				},
+			},
+		},
+	};
+
+	/** The assistant's PDF, then the user's save of it from the viewer. */
+	async function saved() {
+		const { conversationId } = await setup();
+		const base = await storeDeliverable({
+			conversationId,
+			name: PDF,
+			mime: "application/pdf",
+			bytes: plainPdf(),
+			tool: "doc_create",
+		});
+		if (!base.ok) throw new Error("store failed");
+		const bytes = await annotatedPdf(plainPdf(), "note");
+		const result = await commitPdfSave({
+			conversationId,
+			messageId: "m1",
+			name: PDF,
+			baseSha: base.ref.sha256,
+			bytes,
+		});
+		expect(result.kind).toBe("stored");
+		const ctx = { uuid: "u", toolCallId: "t", conversationId, userId: new ObjectId() } as never;
+		const builtins = [
+			...createDocumentBuiltins(PDF_CAPS as never),
+			...createLookDocBuiltins(PDF_CAPS as never),
+		];
+		const run = (tool: string, args: Record<string, unknown>) => {
+			const found = builtins.find((t) => t.name === tool);
+			if (!found) throw new Error(`${tool} is not offered`);
+			return found.execute(args, ctx);
+		};
+		return { run, conversationId };
+	}
+
+	it("doc_outline leads with it once", async () => {
+		const { run } = await saved();
+		const outline = body(await run("doc_outline", { file: PDF }));
+		expect(Object.keys(outline)[0]).toBe("user_edit");
+		expect(outline.user_edit).toContain("in the PDF viewer (version 2");
+		expect(body(await run("doc_outline", { file: PDF })).user_edit).toBeUndefined();
+	});
+
+	it("doc_edit carries it when it is the first to read the user's version", async () => {
+		const { run } = await saved();
+		const edited = body(await run("doc_edit", { file: PDF, operations: [{ op: "fill_form" }] }));
+		expect(edited.user_edit).toContain("in the PDF viewer");
+		expect(edited.started_from).toContain("version 2");
+	});
+
+	it("look_doc says it too, once, and then no other tool repeats it", async () => {
+		const { run } = await saved();
+		const first = (await run("look_doc", { file: PDF })) as { resultText: string };
+		expect(first.resultText).toMatch(/^The user edited this PDF in the PDF viewer/);
+		expect(first.resultText).toContain("report.pdf has 1 page");
+		const again = (await run("look_doc", { file: PDF })) as { resultText: string };
+		expect(again.resultText).not.toContain("The user edited");
+		expect(body(await run("doc_outline", { file: PDF })).user_edit).toBeUndefined();
+	});
+});

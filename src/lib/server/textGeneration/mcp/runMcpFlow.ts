@@ -1,49 +1,21 @@
-import { endOnUserTurn } from "#lib/server/textGeneration/utils/endOnUserTurn.ts";
 import { gatewayFetch } from "#lib/server/gatewayFetch.ts";
-import {
-	THINK_CLOSE,
-	THINK_OPEN,
-	thinkBlockCapturePattern,
-	thinkBlockPattern,
-} from "#lib/utils/thinkTags.ts";
 import { collections } from "#lib/server/database.ts";
-import { m } from "#lib/paraglide/messages.js";
-import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.ts";
+import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { McpServerConfig } from "#lib/server/mcp/httpClient.ts";
 import { mcpLocalsFor, type ResolvedServer } from "#lib/server/mcp/selection.ts";
 import { createConnectorRuntime, type TurnConnectorRuntime } from "./connectorRuntime";
 import { connectorCatalogNotice, createLoadToolsBuiltin } from "../builtinTools/loadToolsTool";
 import { callableServers } from "#lib/server/mcp/serverOverlays.ts";
 import { getOpenAiToolsForMcp } from "#lib/server/mcp/tools.ts";
-import type {
-	ChatCompletionChunk,
-	ChatCompletionCreateParamsStreaming,
-	ChatCompletionMessageFunctionToolCall,
-	ChatCompletionMessageParam,
-} from "openai/resources/chat/completions";
-import type { Stream } from "openai/streaming";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { isPlaywrightConfig } from "#lib/server/browser/playwrightHints.ts";
 import { buildToolPreprompt, unavailableConnectorsNotice } from "../utils/toolPrompt";
 import type { EndpointMessage } from "../../endpoints/endpoints";
-import { executeToolCalls, type NormalizedToolCall } from "./toolInvocation";
 import {
 	createBrowserLeaseScope,
 	type BrowserLeaseScope,
 } from "#lib/server/browser/playwrightLease.ts";
-import {
-	hasPictureMessage,
-	isPictureMessage,
-	isRejectedRequest,
-	withoutOlderPictures,
-	withoutPictures,
-	type PictureState,
-} from "./pictureMessages";
-import {
-	functionToolCalls,
-	hasTruncatedToolCall,
-	parseToolArguments,
-	withParseableArguments,
-} from "./toolArgs";
+import type { PictureState } from "./pictureMessages";
 import { createToolBlocker } from "./toolBlocker";
 import type { TextGenerationContext } from "../types";
 import { buildImageRefResolver } from "./fileRefs";
@@ -53,7 +25,6 @@ import {
 	historyImageOptions,
 	imageProcessorOptionsFor,
 	makeImageProcessor,
-	remainingImageBudget,
 } from "#lib/server/endpoints/images.ts";
 import { logger } from "#lib/server/logger.ts";
 import { AbortedGenerations } from "#lib/server/abortedGenerations.ts";
@@ -63,28 +34,17 @@ import { createRepeatedCallGuard } from "./repeatedCallGuard";
 import { withRepairedToolSchemas } from "#lib/server/mcp/schemaRepair.ts";
 import { createSchemaPreflightGuard } from "#lib/server/mcp/preflightGuard.ts";
 import { composeGuards } from "./toolGuard";
-import { withUpstreamRetry } from "../utils/upstreamRetry";
-import {
-	linkedRequestSignal,
-	StreamIdleError,
-	streamIdleTimeoutMs,
-	streamToolCallIdleTimeoutMs,
-	withIdleTimeout,
-} from "../utils/idleTimeout";
-import { stripThink } from "#lib/utils/stripThink.ts";
+import { StreamIdleError, streamIdleTimeoutMs } from "../utils/idleTimeout";
 import { getEnabledBuiltinTools, isNestedAgentTool, shouldSkipMcpFlow } from "../builtinTools";
-import { ARTIFACT_TOOL_NAME } from "../builtinTools/artifactTool";
 import { artifactsEnabledForTurn, artifactsModeForTurn, type ArtifactsMode } from "../artifacts";
-import { extractArtifactDraft } from "./artifactDraft";
 import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
 import { DELEGATE_TOOL_NAME } from "../builtinTools/delegateTool";
 import { backgroundTasksEnabled } from "#lib/server/backgroundTasks/limits.ts";
 import { VIEW_IMAGE_TOOL_NAME } from "../builtinTools/viewImageTool";
+import { DOC_OUTLINE_TOOL_NAME } from "../builtinTools/documentTools";
+import { DOC_EXTRACT_TOOL_NAME } from "../builtinTools/docExtractTool";
+import { DOC_READ_TOOL_NAME, LOOK_DOC_TOOL_NAME } from "../builtinTools/toolNames";
 import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
-import {
-	MAX_RECOVERED_EXECUTE_CODE_CALLS,
-	recoverLeakedExecuteCodeCall,
-} from "./leakedExecuteCode";
 import { UNTRUSTED_SYSTEM_LINE } from "../untrusted";
 import { urlsInUserText } from "../builtinTools/webFetchTool";
 import { injectPlanState, PLAN_TOOL_NAME } from "../builtinTools/planTool";
@@ -93,7 +53,6 @@ import { turnTagHeader } from "#lib/server/turnCost.ts";
 import {
 	TurnStatsCollector,
 	type CallReport,
-	redactionFromError,
 	redactionRequestHeaders,
 } from "#lib/server/turnStats.ts";
 import { rendererConfigured } from "#lib/server/fetching/index.ts";
@@ -103,14 +62,17 @@ import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { chatToolReviewer, gateFor, getChatToolAutoConfig } from "#lib/server/review/chatTools.ts";
 import type { ModelPromptInput, PriorCall } from "#lib/server/review/context.ts";
 import type { Message } from "#lib/types/Message.ts";
-import { recordRound, userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts";
-import { codeModeAvailable } from "#lib/server/codeExecution/codeMode.ts";
+import { userMessagesOf, withRunContext } from "#lib/server/review/runHistory.ts";
 import { resumeAnsweredSubAgents } from "../builtinTools/subAgentApprovals";
 import { schedulesEnabled } from "#lib/server/schedules/limits.ts";
-import { toPrimitive } from "./toolParams";
-import { agentSessionsOffer, AGENT_SESSION_TOOL_NAMES } from "../builtinTools/agentSessionTools";
-import { notOfferedNotes } from "../builtinTools/notOffered";
+import { agentSessionsOffer } from "../builtinTools/agentSessionTools";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { runAgentLoop } from "../agentLoop/engine";
+import {
+	buildTurnPolicy,
+	type McpFlowResult,
+	type TurnCompletionBase,
+} from "../agentLoop/turnPolicy";
 import { findSettings } from "#lib/server/settingsStore.ts";
 
 export type RunMcpFlowContext = Pick<
@@ -129,185 +91,17 @@ export type RunMcpFlowContext = Pick<
 
 // Only "not_applicable" means MCP never ran and the caller should generate normally.
 // Every other result has already emitted its own final answer.
-export type McpFlowResult =
-	| "completed"
-	| "not_applicable"
-	| "aborted"
-	| "exhausted"
-	/** A 2026-era prompt is open; the run ends here and resumes when it is answered. */
-	| "awaiting_input";
+export type { McpFlowResult };
 
-// Rounds with parallel tool calls are cheap, and a long tool phase that is
-// getting somewhere should not be cut short; when the budget does run out the
-// turn still answers — the no-tools call after the loop asks for the answer
-// itself instead of leaving the person with the last round's preamble.
-//
-// A turn stops at whichever of three limits comes first: the round ceiling, a
-// wall-clock budget for the whole turn, or a token budget (input plus output
-// over the main model's rounds; each round re-sends the context, so this is
-// what the turn costs). Constants, not settings.
-export const MAX_TOOL_ROUNDS = 80;
-/** The tool phase of one turn, from its start; matches the 20-minute per-round idle limit. */
-export const MAX_TURN_MS = 20 * 60 * 1000;
-export const MAX_TURN_TOKENS = 2_500_000;
-
-/** Which limit ended a tool phase. */
-export type TurnLimit = "rounds" | "time" | "tokens";
-
-/**
- * What the model is told when the turn hit its limit. It goes to the model, not
- * the UI. It must never promise to continue: nothing runs after this answer
- * until the person sends another message.
- */
-export function turnLimitInstruction(limit: TurnLimit): string {
-	const what =
-		limit === "rounds"
-			? "its limit on tool rounds"
-			: limit === "time"
-				? "its time limit"
-				: "its limit on work";
-	return `[SYSTEM: This turn has reached ${what}, so no more tools can be used in it, and nothing will run after this reply until the person writes again. Answer the person now. Say that you stopped at the turn's limit, say exactly how far you got and what is still left to do, and tell them they can write "continue" to carry on from there. Do not say you will carry on or keep working on it in this reply; you will not.]`;
-}
-
-/**
- * What the model is told when a tool call was cut off by the output limit. The cause is nearly
- * always an argument that is too large for one reply (file content pasted inline), so the way out
- * is named: a `{"$file": ...}` reference, a split, or asking the person. Exported for the test.
- */
-export function truncatedToolCallNudge(fileRefs: boolean): string {
-	const way = fileRefs
-		? 'If the content is a file (an attachment, or one you saved in the sandbox), pass it by reference instead: use {"$file": "<name>"} for text, or {"$file": "<name>", "encoding": "base64"} for binary, where the argument expects the content, and the server fills it in. Otherwise split the work across several smaller calls, or tell the user it is too large to send.'
-		: "Split the work across several smaller calls, or tell the user it is too large to send.";
-	return `[SYSTEM: Your previous response hit the output limit before the tool call was complete, so the call was discarded and nothing was sent. The arguments were too large for one reply. Do not inline large or binary content again. ${way}]`;
-}
-
-// Each retry costs a tool round, so give up quickly and answer without the tool.
-const MAX_TRUNCATED_TOOL_CALL_RETRIES = 2;
-
-// One more attempt after a final answer ends before any visible content —
-// cut by the output limit, or a stream that died mid-think-block with no "length"
-// signal. If the nudged retry is cut too, the budget is simply too small for
-// this answer and retrying again just burns rounds — finalize what exists,
-// marked interrupted.
-const MAX_CUT_ANSWER_RETRIES = 1;
-
-// One more attempt after a final answer that writes a tool call as text markup
-// (<tool_name> tags) instead of making it: nothing ran, the user would see
-// broken markup in place of a working control, and the turn usually hinges on
-// the call actually happening. Observed with GLM-class models whose provider
-// template leaks their native tool syntax into content. A second leak
-// finalizes as-is rather than looping on a model that cannot comply.
-const MAX_LEAKED_TOOL_CALL_RETRIES = 1;
-/**
- * The `<tool_call>name<arg_key>k</arg_key><arg_value>v</arg_value>` dialect, for
- * a leak that carries no advertised tool name to match on.
- *
- * Two adjacent tags, never one: a single `</function>` or `</tool_call>` appears
- * in an answer that documents this syntax or quotes sample XML, and treating
- * that as a leak would throw the answer away and tell the model to make a call
- * it was never asked for. The pairs below are the structure a half-parsed call
- * leaves behind and are not something prose produces.
- */
-const LEAKED_CALL_MARKUP =
-	/<\/arg_key>\s*<arg_value>|<\/arg_value>\s*(?:<arg_key>|<\/(?:tool_call|function)>)|<\/function>\s*<\/tool_call>/;
-
-// When a turn would otherwise end without an answer — the tool-round budget
-// ran out, or the model put its answer only in its reasoning after tools ran
-// — one last call goes out with the tools taken away, asking for the answer
-// itself. Every tool result already produced stays in the conversation.
-const ANSWER_NOW_INSTRUCTION =
-	"[SYSTEM: The tool phase of this turn is over. Answer the person now with what you have; say plainly what you couldn't find or do.]";
-
-/** The part of a completion's reply a person reads, with reasoning blocks removed. */
-const visibleOf = (text: string) => text.replace(thinkBlockPattern("g"), "").trim();
-
-/** The text deltas of one streaming chunk, however the provider shapes them. */
-function deltaText(delta: { content?: string | Array<{ text?: string }> | null }): string {
-	if (typeof delta.content === "string") return delta.content;
-	const maybeParts = delta.content as unknown;
-	if (Array.isArray(maybeParts)) {
-		return maybeParts
-			.map((part) =>
-				typeof part === "object" &&
-				part !== null &&
-				"text" in part &&
-				typeof (part as Record<string, unknown>).text === "string"
-					? String((part as Record<string, unknown>).text)
-					: ""
-			)
-			.join("");
-	}
-	return "";
-}
-
-/** The reasoning deltas of one streaming chunk, under any provider's field name. */
-function deltaReasoning(delta: object): string {
-	// Not in the OpenAI delta type; each field is set by some gateway or other.
-	const fields = delta as {
-		reasoning?: unknown;
-		reasoning_content?: unknown;
-		reasoning_text?: unknown;
-	};
-	for (const value of [fields.reasoning, fields.reasoning_content, fields.reasoning_text]) {
-		if (typeof value === "string") return value;
-	}
-	return "";
-}
-
-/**
- * Folds one stream's provider reasoning deltas and content deltas into the
- * single token stream the client reads, reasoning wrapped in the think tag.
- * A blank reasoning delta cannot open a block on its own, but is not thrown
- * away either: whitespace-only deltas are held until a non-blank one opens the
- * block, so the persisted trace stays byte-exact. Once a block is open every
- * reasoning delta counts, blank or not, and the first content delta closes it.
- */
-function createReasoningMerger() {
-	let open = false;
-	let pendingWhitespace = "";
-	return {
-		/** Whether the stream is inside a reasoning block right now. */
-		get open() {
-			return open;
-		},
-		/** The tokens one chunk's deltas add to the stream ("" when it adds none). */
-		push(content: string, reasoning: string): string {
-			let combined = "";
-			if (reasoning.length > 0) {
-				if (open) {
-					combined += reasoning;
-				} else if (reasoning.trim().length > 0) {
-					combined += THINK_OPEN + pendingWhitespace + reasoning;
-					pendingWhitespace = "";
-					open = true;
-				} else {
-					pendingWhitespace += reasoning;
-				}
-			}
-			if (content.length > 0) {
-				if (open) {
-					combined += THINK_CLOSE + content;
-					open = false;
-				} else {
-					combined += content;
-				}
-			}
-			return combined;
-		},
-		/** The closing tag when a block is still open (and the block is then closed), else "". */
-		close(): string {
-			if (!open) return "";
-			open = false;
-			return THINK_CLOSE;
-		},
-	};
-}
-
-/** Whether a chunk holds anything of what the gateway reports besides text. */
-function carriesReport(chunk: unknown): boolean {
-	const c = chunk as { usage?: unknown; pystino_redaction?: unknown; pystino_cost?: unknown };
-	return Boolean(c.usage || c.pystino_redaction || c.pystino_cost);
-}
+// The turn's limits and the truncated-call nudge live with the agent loop (ADR 0164).
+export {
+	MAX_TOOL_ROUNDS,
+	MAX_TURN_MS,
+	MAX_TURN_TOKENS,
+	turnLimitInstruction,
+	type TurnLimit,
+} from "../agentLoop/budgets";
+export { truncatedToolCallNudge } from "../agentLoop/repairs";
 
 /**
  * One turn of the tool loop. The turn holds the lease on the computers whose Playwright browser it
@@ -328,6 +122,8 @@ type RunMcpFlowInnerArgs = RunMcpFlowContext & {
 	preprompt?: string;
 	/** What was retrieved for this turn's question: sent on the latest user message, not in the system prompt. */
 	turnContext?: string;
+	/** The line about PDFs the user edited, given the tool of this turn that reads them (ADR 0168). */
+	pdfEditsNote?: (readWith: string | null) => Promise<string | null>;
 	/** The administrator's block, already at the start of `preprompt`: moved to the very front here. */
 	adminInstructions?: string;
 	abortSignal?: AbortSignal;
@@ -357,7 +153,8 @@ async function* runMcpFlowInner({
 	generationId,
 	messageId,
 	preprompt,
-	turnContext,
+	turnContext: givenTurnContext,
+	pdfEditsNote,
 	adminInstructions,
 	abortSignal,
 	abortController,
@@ -793,6 +590,15 @@ async function* runMcpFlowInner({
 			...shapedMcpTools.filter((tool) => !builtinNames.has(tool.function.name)),
 		];
 		let advertisedToolNames = oaTools.map((tool) => tool.function.name);
+		// The note about PDFs the user edited names the tool of this turn that reads them.
+		const readsPdf = [
+			...(documentCapabilities?.formats.pdf?.outline ? [DOC_OUTLINE_TOOL_NAME] : []),
+			...(documentCapabilities?.formats.pdf?.read ? [DOC_READ_TOOL_NAME] : []),
+			DOC_EXTRACT_TOOL_NAME,
+			LOOK_DOC_TOOL_NAME,
+		].find((name) => builtinNames.has(name));
+		const pdfEdits = await pdfEditsNote?.(readsPdf ?? null);
+		const turnContext = [givenTurnContext, pdfEdits].filter(Boolean).join("\n\n") || undefined;
 		// What the model reads of the managed Playwright server's page text (ADR 0144 section 5):
 		// old snapshots replaced by a note, a huge one cut. A pure function of the messages, applied
 		// to every request, so a later turn's rebuilt history gets the same prefix; what is stored,
@@ -1047,12 +853,7 @@ async function* runMcpFlowInner({
 
 		const modelId = model.id ?? model.name;
 
-		const completionBase: Omit<
-			ChatCompletionCreateParamsStreaming,
-			"messages" | "reasoning_effort"
-		> & {
-			reasoning_effort?: SdkEffort;
-		} = {
+		const completionBase: TurnCompletionBase = {
 			model: modelId,
 			stream: true,
 			temperature: typeof parameters?.temperature === "number" ? parameters.temperature : undefined,
@@ -1140,935 +941,50 @@ async function* runMcpFlowInner({
 			return "completed";
 		}
 
-		const parseArgs = parseToolArguments;
-
-		const processToolOutput = (
-			text: string
-		): {
-			annotated: string;
-			sources: { index: number; link: string }[];
-		} => ({ annotated: text, sources: [] });
-
-		const maxToolRounds = MAX_TOOL_ROUNDS;
-		const turnStartedAt = Date.now();
-		/** The limit that ended the tool phase, when one did. */
-		let hitLimit: TurnLimit | undefined;
-
-		let lastAssistantContent = "";
-		let streamedContent = false;
-		// Whether the CLIENT currently has an unbalanced think opener. Diverges
-		// from the round's merger once tool-call deltas stop the content stream: the close
-		// may then land only in lastAssistantContent, and a client left with an
-		// unclosed block renders that reasoning as still streaming for the rest
-		// of the turn.
-		let clientThinkOpen = false;
-		let truncatedToolCallRetries = 0;
-		let cutAnswerRetries = 0;
-		let leakedToolCallRetries = 0;
-		// Rounds that ran tool calls. Gates the empty-final-round rescue: without
-		// tools in the turn there is nothing to answer "with what you have", and
-		// the cut-answer retry below already covers it.
-		let roundsWithTools = 0;
-		// Recovered execute_code calls this run has already dispatched — bounded by
-		// MAX_RECOVERED_EXECUTE_CODE_CALLS, which is why the counter exists at all.
-		let recoveredExecuteCodeCalls = 0;
-		// For the leaked-markup check: only names that are really callable this
-		// run can make "<name" in a final answer mean a call that never happened.
-		/**
-		 * The turn's last resort, run when it would otherwise end without an
-		 * answer: one completion with the tools taken away and a short
-		 * instruction to answer with what it has, streamed like a tool round.
-		 * Every tool result already produced stays in the conversation. Returns
-		 * what the model wrote, or null when the request itself failed; a stream
-		 * that dies mid-way returns what arrived, so a partial answer still
-		 * beats the canned fallback.
-		 */
-		const answerWithoutTools = async function* (
-			instruction: string = ANSWER_NOW_INSTRUCTION
-		): AsyncGenerator<MessageUpdate, string | null> {
-			// Pictures from look_doc ride along unless the endpoint already refused them this turn.
-			const rescueMessages = (): ChatCompletionMessageParam[] => [
-				...forModel(pictureState.unavailable ? withoutPictures(messagesOpenAI) : messagesOpenAI),
-				{ role: "user" as const, content: instruction },
-			];
-			const request: ChatCompletionCreateParamsStreaming = {
-				...completionBase,
-				tools: undefined,
-				tool_choice: undefined,
-				messages: rescueMessages(),
-				stream_options: { include_usage: true },
-			};
-			const rescueCall = turnStats.begin();
-			const rescueReq = linkedRequestSignal(abortSignal);
-			let stream: Stream<ChatCompletionChunk>;
-			try {
-				const send = (req: ChatCompletionCreateParamsStreaming) =>
-					withUpstreamRetry(
-						() =>
-							openai.chat.completions.create(req, {
-								signal: rescueReq.signal,
-								headers: {
-									"ChatUI-Conversation-ID": conv._id.toString(),
-									...(appConfig.USE_USER_TOKEN && locals?.token
-										? { Authorization: `Bearer ${locals.token}` }
-										: {}),
-								},
-							}),
-						{
-							signal: abortSignal,
-							onBackoff: (attempt, delayMs, err) =>
-								logger.warn(
-									{ attempt, delayMs, err: String(err) },
-									"[mcp] upstream failure on the no-tools answer; backing off"
-								),
-						}
-					);
-				try {
-					stream = await send(request);
-				} catch (err) {
-					if (!isRejectedRequest(err) || !hasPictureMessage(messagesOpenAI)) throw err;
-					logger.warn(
-						{ model: model.id ?? model.name, status: (err as { status?: number }).status },
-						"[mcp] the no-tools request with look_doc images was refused (400/413/422); retrying without them"
-					);
-					pictureState.unavailable = true;
-					messagesOpenAI = withoutPictures(messagesOpenAI);
-					stream = await send({ ...request, messages: rescueMessages() });
-				}
-			} catch (err) {
-				logger.warn({ err: String(err) }, "[mcp] the no-tools answer request failed");
-				return null;
-			}
-			const merger = createReasoningMerger();
-			let text = "";
-			try {
-				for await (const chunk of withIdleTimeout(stream, { onIdle: rescueReq.abort })) {
-					if (carriesReport(chunk)) rescueCall.absorb(chunk);
-					const delta = chunk.choices?.[0]?.delta;
-					if (!delta) continue;
-					const combined = merger.push(deltaText(delta), deltaReasoning(delta));
-					if (combined.length > 0) {
-						rescueCall.token();
-						text += combined;
-						producedOutput = true;
-						yield { type: MessageUpdateType.Stream, token: combined };
-					}
-					if (checkAborted()) return null;
-				}
-			} catch (err) {
-				// A silent model is not "cut mid-stream": say so instead of serving half an answer.
-				if (err instanceof StreamIdleError) throw err;
-				logger.warn({ err: String(err) }, "[mcp] the no-tools answer was cut mid-stream");
-			}
-			text += merger.close();
-			yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-			return text;
-		};
-
-		/**
-		 * Ends the turn through the no-tools call: its text is the answer when a
-		 * person could read any of it, else `fallbackText` (what the last round
-		 * wrote, if that was readable) or the canned message.
-		 */
-		const endWithAnswerWithoutTools = async function* (
-			reason: "budget_exhausted" | "empty_final_round",
-			rounds: number,
-			lastRoundText: string,
-			limit?: TurnLimit
-		): AsyncGenerator<MessageUpdate, McpFlowResult> {
-			logger.warn({ reason, rounds, limit }, "[mcp] answering without tools");
-			if (limit) turnStats.markLimit(limit);
-			const text = yield* answerWithoutTools(
-				limit ? turnLimitInstruction(limit) : ANSWER_NOW_INSTRUCTION
-			);
-			if (checkAborted()) return "aborted";
-			if (text !== null && visibleOf(text).length > 0) {
-				yield { type: MessageUpdateType.FinalAnswer, text, interrupted: false };
-				logger.info(
-					{ reason, rounds, length: text.length },
-					"[mcp] final answer emitted (no tools)"
-				);
-				return "completed";
-			}
-			const lastRoundReadable = visibleOf(lastRoundText).length > 0;
-			const fallback = lastRoundReadable ? lastRoundText : m["chat.no_answer"]();
-			if (!lastRoundReadable || !streamedContent) {
-				yield { type: MessageUpdateType.Stream, token: fallback };
-			}
-			yield { type: MessageUpdateType.FinalAnswer, text: fallback, interrupted: false };
-			logger.warn({ reason, rounds }, "[mcp] final answer is the fallback (no-tools call empty)");
-			return reason === "budget_exhausted" ? "exhausted" : "completed";
-		};
-
-		for (let loop = 0; ; loop += 1) {
-			// Check for abort at the start of each loop iteration
-			if (checkAborted()) {
-				logger.info({ loop }, "[mcp] aborting at start of loop iteration");
-				return "aborted";
-			}
-			// The limits are checked between rounds, so a round in flight finishes.
-			hitLimit =
-				loop >= maxToolRounds
-					? "rounds"
-					: Date.now() - turnStartedAt >= MAX_TURN_MS
-						? "time"
-						: turnStats.mainTokens >= MAX_TURN_TOKENS
-							? "tokens"
-							: undefined;
-			if (hitLimit) break;
-
-			lastAssistantContent = "";
-			streamedContent = false;
-			// Per round: whitespace-only reasoning buffered but never flushed by a
-			// non-blank delta never became part of a real trace.
-			const reasoningMerger = createReasoningMerger();
-
-			const completionRequest: ChatCompletionCreateParamsStreaming = {
-				...completionBase,
+		return yield* runAgentLoop(
+			buildTurnPolicy({
+				openai,
+				completionBase,
 				messages: messagesOpenAI,
-				stream_options: { include_usage: true },
-			};
-			const roundCall = turnStats.begin();
-
-			// A turn several productive rounds deep must not die on one throttled
-			// request, or on a gateway that has no backend ready for a moment;
-			// absorb what outlasts the SDK's quick retries.
-			const roundReq = linkedRequestSignal(abortSignal);
-			const startRound = (round: ChatCompletionCreateParamsStreaming) => {
-				// Every round, whatever built its messages: a request ending on an assistant
-				// message is a prefill, which recent Anthropic models reject with a 400.
-				const request = {
-					...round,
-					messages: forModel(endOnUserTurn(round.messages, "tool-loop")),
-				};
-				return withUpstreamRetry(
-					() =>
-						openai.chat.completions.create(request, {
-							signal: roundReq.signal,
-							headers: {
-								"ChatUI-Conversation-ID": conv._id.toString(),
-								...(appConfig.USE_USER_TOKEN && locals?.token
-									? { Authorization: `Bearer ${locals.token}` }
-									: {}),
-							},
-						}),
-					{
-						signal: abortSignal,
-						onBackoff: (attempt, delayMs, err) =>
-							logger.warn(
-								{ loop, attempt, delayMs, err: String(err) },
-								"[mcp] upstream failure; backing off in-loop"
-							),
-					}
-				);
-			};
-			let completionStream: Stream<ChatCompletionChunk>;
-			try {
-				completionStream = await startRound(completionRequest);
-			} catch (err) {
-				// A refused request (403) still says what the gateway did: the dot turns red.
-				const refused = redactionFromError(err);
-				if (refused) {
-					roundCall.report = { redaction: refused };
-					yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-				}
-				// A model or chat template that rejects pictures in a tool turn must not end the turn:
-				// retry once without them, and offer none for the rest of the turn.
-				if (!isRejectedRequest(err) || !hasPictureMessage(messagesOpenAI)) throw err;
-				logger.warn(
-					{
-						model: model.id ?? model.name,
-						status: (err as { status?: number }).status,
-						err: String(err),
-					},
-					"[mcp] the request with look_doc images was refused (400/413/422); retrying without them"
-				);
-				pictureState.unavailable = true;
-				messagesOpenAI = withoutPictures(messagesOpenAI);
-				completionStream = await startRound({ ...completionRequest, messages: messagesOpenAI });
-			}
-
-			// If provider header was exposed, notify UI so it can render "via {provider}".
-			if (providerHeader) {
-				yield {
-					type: MessageUpdateType.RouterMetadata,
-					route: "",
-					model: "",
-					provider: providerHeader,
-				};
-				logger.debug({ provider: providerHeader }, "[mcp] provider metadata emitted");
-			}
-
-			const toolCallState: Record<number, { id?: string; name?: string; arguments: string }> = {};
-			let firstToolDeltaLogged = false;
-			let sawToolCall = false;
-			let tokenCount = 0;
-			let finishReason: string | null | undefined;
-			// Streaming artifact preview: last emission per tool-call index, what
-			// it carried, and whether the "Writing…" placeholder went out. Per
-			// round — a new round brings new calls.
-			const draftEmitAt: Record<number, number> = {};
-			const lastDraftSig: Record<number, string> = {};
-			const emptyDraftSent: Record<number, boolean> = {};
-			// Throttle for ArtifactDraft emissions while arguments stream.
-			const ARTIFACT_DRAFT_THROTTLE_MS = 250;
-			const TOOL_DRAFT_INTERVAL_MS = 2000;
-			// "Writing <tool>… N KB": per tool-call index, the argument bytes so far and the
-			// last time a progress update went out (see TOOL_DRAFT_INTERVAL_MS).
-			const argBytes: Record<number, number> = {};
-			const toolDraftAt: Record<number, number> = {};
-			// Any chunk is activity (content, reasoning, tool-call name or arguments, usage).
-			// Once a tool call has a name the limit is the longer tool-call one: a model
-			// writing a whole file into one call may be held back by the serving stack until
-			// the call is complete.
-			// A round that offered tools gets the longer limit from its start: some servers
-			// (vLLM's Qwen4 tool parser, measured 2026-12-04) send no chunk at all, not even
-			// the call's name, while a call's arguments are generated.
-			const toolsOffered = (completionRequest.tools?.length ?? 0) > 0;
-			const roundIdleLimit = () =>
-				toolsOffered || Object.values(toolCallState).some((s) => s.name)
-					? streamToolCallIdleTimeoutMs()
-					: streamIdleTimeoutMs();
-			for await (const chunk of withIdleTimeout(completionStream, {
-				timeoutMs: roundIdleLimit,
-				onIdle: roundReq.abort,
-			})) {
-				if (carriesReport(chunk)) roundCall.absorb(chunk);
-				const choice = chunk.choices?.[0];
-				// Before the delta guard: the terminal chunk can carry only a finish_reason.
-				if (choice?.finish_reason) finishReason = choice.finish_reason;
-				const delta = choice?.delta;
-				if (!delta) continue;
-
-				const chunkToolCalls = delta.tool_calls ?? [];
-				if (chunkToolCalls.length > 0) {
-					roundCall.token();
-					sawToolCall = true;
-					for (const call of chunkToolCalls) {
-						const toolCall = call;
-						const index = toolCall.index ?? 0;
-						const current = toolCallState[index] ?? { arguments: "" };
-						if (toolCall.id) current.id = toolCall.id;
-						if (toolCall.function?.name) current.name = toolCall.function.name;
-						if (toolCall.function?.arguments) {
-							current.arguments += toolCall.function.arguments;
-							argBytes[index] =
-								(argBytes[index] ?? 0) + Buffer.byteLength(toolCall.function.arguments);
-						}
-						toolCallState[index] = current;
-					}
-					// Progress for a call being written, so a long one never looks hung: the
-					// first time its name is known, then at most every TOOL_DRAFT_INTERVAL_MS.
-					const draftNow = Date.now();
-					for (const [indexStr, state] of Object.entries(toolCallState)) {
-						if (!state.name) continue;
-						const index = Number(indexStr);
-						const last = toolDraftAt[index];
-						if (last !== undefined && draftNow - last < TOOL_DRAFT_INTERVAL_MS) continue;
-						toolDraftAt[index] = draftNow;
-						yield {
-							type: MessageUpdateType.ToolDraft,
-							// The index, not the id: the id can arrive a chunk after the name.
-							toolCallId: `index-${index}`,
-							name: state.name,
-							bytes: argBytes[index] ?? 0,
-						};
-					}
-					if (!firstToolDeltaLogged) {
-						try {
-							const first =
-								toolCallState[
-									Object.keys(toolCallState)
-										.map((k) => Number(k))
-										.sort((a, b) => a - b)[0] ?? 0
-								];
-							logger.info(
-								{ firstCallName: first?.name, hasId: Boolean(first?.id) },
-								"[mcp] observed streamed tool_call delta"
-							);
-							firstToolDeltaLogged = true;
-						} catch {}
-					}
-					// Streaming artifact preview (tool mode only): while an
-					// `artifact` call's arguments stream in, emit a throttled
-					// ArtifactDraft the panel shows as a growing block. The
-					// executed call's canonical block replaces it; an `update`
-					// draft (no content) renders as an "Editing…" placeholder,
-					// and a call with no parsed args yet as "Writing…".
-					if (artifactsMode === "tool") {
-						const nowMs = Date.now();
-						for (const [indexStr, state] of Object.entries(toolCallState)) {
-							if (state.name !== ARTIFACT_TOOL_NAME || !state.id) continue;
-							const index = Number(indexStr);
-							// Throttle the parse, not only the emit: the arguments are
-							// re-decoded from the start each time, so parsing on every
-							// chunk would be quadratic over a long artifact.
-							if (
-								lastDraftSig[index] !== undefined &&
-								nowMs - (draftEmitAt[index] ?? 0) < ARTIFACT_DRAFT_THROTTLE_MS
-							) {
-								continue;
-							}
-							const draft = extractArtifactDraft(state.arguments);
-							if (!draft) {
-								if (!emptyDraftSent[index]) {
-									emptyDraftSent[index] = true;
-									draftEmitAt[index] = nowMs;
-									yield {
-										type: MessageUpdateType.ArtifactDraft,
-										toolCallId: state.id,
-										content: "",
-									};
-								}
-								continue;
-							}
-							const sig = JSON.stringify(draft);
-							if (sig === lastDraftSig[index]) continue;
-							const first = lastDraftSig[index] === undefined;
-							if (!first && nowMs - (draftEmitAt[index] ?? 0) < ARTIFACT_DRAFT_THROTTLE_MS) {
-								continue;
-							}
-							lastDraftSig[index] = sig;
-							draftEmitAt[index] = nowMs;
-							yield {
-								type: MessageUpdateType.ArtifactDraft,
-								toolCallId: state.id,
-								...(draft.command ? { command: draft.command } : {}),
-								...(draft.identifier ? { identifier: draft.identifier } : {}),
-								...(draft.artifactType ? { artifactType: draft.artifactType } : {}),
-								...(draft.title ? { title: draft.title } : {}),
-								content: draft.content,
-								...(draft.contentComplete ? { contentComplete: true } : {}),
-							};
-						}
-					}
-				}
-
-				// Merge reasoning + content into a single combined token stream, mirroring
-				// the OpenAI adapter so the UI can auto-detect think blocks.
-				const combined = reasoningMerger.push(deltaText(delta), deltaReasoning(delta));
-
-				if (combined.length > 0) {
-					roundCall.token();
-					lastAssistantContent += combined;
-					if (!sawToolCall) {
-						streamedContent = true;
-						producedOutput = true;
-						yield { type: MessageUpdateType.Stream, token: combined };
-						tokenCount += combined.length;
-						clientThinkOpen = reasoningMerger.open;
-					} else if (clientThinkOpen && !reasoningMerger.open) {
-						// The close landed in `combined` after tool-call deltas already
-						// stopped the content stream. The client saw the opener, so it
-						// must see the closer too, or it renders that reasoning block as
-						// still streaming for the rest of the turn.
-						yield { type: MessageUpdateType.Stream, token: THINK_CLOSE };
-						clientThinkOpen = false;
-					}
-				}
-
-				// Periodic abort check during streaming
-				if (checkAborted()) {
-					logger.info({ loop, tokenCount }, "[mcp] aborting during stream");
-					return "aborted";
-				}
-			}
-			logger.info(
-				{ sawToolCalls: Object.keys(toolCallState).length > 0, tokens: tokenCount, loop },
-				"[mcp] completion stream closed"
-			);
-			// Cumulative, after every call: the last one stands however the turn ends.
-			yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-
-			// Check abort after stream completes
-			if (checkAborted()) {
-				logger.info({ loop }, "[mcp] aborting after stream completed");
-				return "aborted";
-			}
-
-			// Auto-close any unclosed think block so reasoning from this loop
-			// doesn't swallow content from subsequent iterations.  The client-side
-			// regex matches an opening think tag to end-of-string, so an unclosed block would
-			// hide everything that follows.
-			const closer = reasoningMerger.close();
-			if (closer) {
-				// Gate on what the client saw, not on streamedContent: a round can
-				// stream content early and open the think block only after tool-call
-				// deltas muted the stream — a bare closer then shows up as literal
-				// text.
-				if (clientThinkOpen) {
-					yield { type: MessageUpdateType.Stream, token: closer };
-					clientThinkOpen = false;
-				}
-				lastAssistantContent += closer;
-			}
-
-			// Final artifact drafts: the arguments are complete once the round's
-			// stream ends, but the throttled loop above may have skipped the tail
-			// — and the contentComplete flag with it — with no further chunk to
-			// re-trigger a parse. Emit one last draft per artifact call so the
-			// panel previews at argument completion, before the call executes.
-			if (artifactsMode === "tool") {
-				for (const [indexStr, state] of Object.entries(toolCallState)) {
-					if (state.name !== ARTIFACT_TOOL_NAME || !state.id) continue;
-					const index = Number(indexStr);
-					const draft = extractArtifactDraft(state.arguments);
-					if (!draft) continue;
-					const sig = JSON.stringify(draft);
-					if (lastDraftSig[index] === sig) continue;
-					lastDraftSig[index] = sig;
-					draftEmitAt[index] = Date.now();
-					yield {
-						type: MessageUpdateType.ArtifactDraft,
-						toolCallId: state.id,
-						...(draft.command ? { command: draft.command } : {}),
-						...(draft.identifier ? { identifier: draft.identifier } : {}),
-						...(draft.artifactType ? { artifactType: draft.artifactType } : {}),
-						...(draft.title ? { title: draft.title } : {}),
-						content: draft.content,
-						...(draft.contentComplete ? { contentComplete: true } : {}),
-					};
-				}
-			}
-
-			let discardedTruncatedToolCalls = false;
-			if (hasTruncatedToolCall(finishReason, Object.values(toolCallState))) {
-				if (truncatedToolCallRetries < MAX_TRUNCATED_TOOL_CALL_RETRIES) {
-					truncatedToolCallRetries += 1;
-					logger.warn(
-						{ loop, attempt: truncatedToolCallRetries },
-						"[mcp] tool call truncated by the output limit; retrying"
-					);
-					const visibleContent = lastAssistantContent.replace(thinkBlockPattern("g"), "").trim();
-					messagesOpenAI = [
-						...messagesOpenAI,
-						// Not optional: a tool-only response leaves no visible content, and
-						// without this turn the nudge below is a second consecutive user
-						// message, which providers enforcing alternating roles reject —
-						// failing the very retry meant to recover the call.
-						{
-							role: "assistant" as const,
-							content: visibleContent || "(Tool call cut off by the output limit.)",
-						},
-						{
-							role: "user" as const,
-							// This flow always runs inside a conversation, so `$file` references resolve.
-							content: truncatedToolCallNudge(true),
-						},
-					];
-					continue;
-				}
-				discardedTruncatedToolCalls = true;
-				logger.warn({ loop }, "[mcp] tool call truncated repeatedly; answering without running it");
-			}
-
-			// Recovery: the round produced no real tool calls, but the model wrote
-			// the execute_code call as markup in its reply. Recorded live
-			// (2026-09-15, glm-5.3-flash): the same prompt made a real tool call in
-			// one conversation and, in the next, leaked the markup twice across two
-			// turns — the leaked-markup correction below fired and did not help,
-			// because a model that re-invents the syntax cannot be corrected into
-			// compliance. Parsing the block out and dispatching it as an ordinary
-			// tool call is the only fallback that gets that model the result;
-			// everything downstream (parking row, card, cap, resume) is the
-			// standard path. The guards — offered tool, well-formed block, not
-			// inside a fence or code span, exactly one, once per run — live in
-			// recoverLeakedExecuteCodeCall, because a false positive runs code the
-			// model never meant to run.
-			const recoveredExecuteCodeCall =
-				!discardedTruncatedToolCalls &&
-				Object.keys(toolCallState).length === 0 &&
-				recoveredExecuteCodeCalls < MAX_RECOVERED_EXECUTE_CODE_CALLS
-					? recoverLeakedExecuteCodeCall({
-							content: stripThink(lastAssistantContent),
-							toolOffered: advertisedToolNames.includes(EXECUTE_CODE_TOOL_NAME),
-						})
-					: undefined;
-
-			if (
-				!discardedTruncatedToolCalls &&
-				(Object.keys(toolCallState).length > 0 || recoveredExecuteCodeCall)
-			) {
-				// If any streamed call is missing id, perform a quick non-stream retry to recover full tool_calls with ids
-				const missingId = Object.values(toolCallState).some((c) => c?.name && !c?.id);
-				let calls: NormalizedToolCall[];
-				if (recoveredExecuteCodeCall && Object.keys(toolCallState).length === 0) {
-					calls = [recoveredExecuteCodeCall];
-					recoveredExecuteCodeCalls += 1;
-					logger.warn(
-						{ loop },
-						"[mcp] execute_code call recovered from reply markup; dispatching it as a real call"
-					);
-				} else if (missingId) {
-					logger.debug(
-						{ loop },
-						"[mcp] missing tool_call id in stream; retrying non-stream to recover ids"
-					);
-					// Same absorption as the streaming call above: this recovery
-					// request is mid-round, where a surfaced failure costs the whole turn.
-					const nonStream = await withUpstreamRetry(
-						() =>
-							openai.chat.completions.create(
-								{
-									...completionBase,
-									messages: forModel(endOnUserTurn(messagesOpenAI, "tool-loop")),
-									stream: false,
-								},
-								{
-									signal: abortSignal,
-									headers: {
-										"ChatUI-Conversation-ID": conv._id.toString(),
-										...(appConfig.USE_USER_TOKEN && locals?.token
-											? { Authorization: `Bearer ${locals.token}` }
-											: {}),
-									},
-								}
-							),
-						{
-							signal: abortSignal,
-							onBackoff: (attempt, delayMs, err) =>
-								logger.warn(
-									{ loop, attempt, delayMs, err: String(err) },
-									"[mcp] upstream failure on id recovery; backing off in-loop"
-								),
-						}
-					);
-					const recoveryCall = turnStats.begin();
-					recoveryCall.absorb(nonStream);
-					yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-					const tc = functionToolCalls(nonStream.choices?.[0]?.message?.tool_calls);
-					calls = tc.map((t) => ({
-						id: t.id,
-						name: t.function?.name ?? "",
-						arguments: t.function?.arguments ?? "",
-					}));
-				} else {
-					calls = Object.values(toolCallState)
-						.map((c) => (c?.id && c?.name ? c : undefined))
-						.filter(Boolean)
-						.map((c) => ({
-							id: c?.id ?? "",
-							name: c?.name ?? "",
-							arguments: c?.arguments ?? "",
-						})) as NormalizedToolCall[];
-				}
-
-				// Include the assistant message with tool_calls so the next round
-				// sees both the calls and their outputs, matching MCP branch behavior.
-				const toolCalls: ChatCompletionMessageFunctionToolCall[] = calls.map((call) => ({
-					id: call.id,
-					type: "function",
-					function: { name: call.name, arguments: call.arguments },
-				}));
-
-				// Move think content out of `content` and echo it back as
-				// `reasoning_content`: preserved-thinking models (e.g. Kimi K2/K3)
-				// condition their next tool round on prior reasoning and degrade
-				// when it's dropped; other providers ignore the field.
-				const thinkParts: string[] = [];
-				const assistantContentForToolMsg = lastAssistantContent.replace(
-					thinkBlockCapturePattern("g"),
-					(_match, inner: string) => {
-						thinkParts.push(inner);
-						return "";
-					}
-				);
-				// Trim only to TEST for emptiness — the joined value itself must stay
-				// byte-exact once it's echoed back and persisted: vendors documenting
-				// preserved thinking (e.g. Z.ai's "must return the complete,
-				// unmodified reasoning_content") can condition on or cache against the
-				// exact bytes, so stripping whitespace here would send a corrupted
-				// trace on the next round/turn.
-				const reasoningForToolMsg = thinkParts.join("\n");
-				// `content` is always present — text when a preamble was streamed,
-				// else null. Omitting the key entirely reads as `undefined` on
-				// OpenAI-compatible backends that validate presence (llmbase 400s:
-				// "messages[2].content must be a string, array, or null"), and an
-				// empty string breaks the other kind that 400s on "" next to
-				// tool_calls. null is the OpenAI-canonical shape for a tool-call turn
-				// and satisfies both.
-				const assistantToolMessage: ChatCompletionMessageParam & { reasoning_content?: string } = {
-					role: "assistant",
-					// Never the raw calls: one unparseable payload in the history 400s
-					// every later request of this turn. See withParseableArguments.
-					tool_calls: withParseableArguments(toolCalls),
-					content: assistantContentForToolMsg.trim().length > 0 ? assistantContentForToolMsg : null,
-					// Gated by mayEchoReasoning — see where it is defined. Still
-					// persisted below regardless of the gate: recording what the model
-					// thought is inert, and only sending it can break a request.
-					...(mayEchoReasoning && reasoningForToolMsg.trim().length > 0
-						? { reasoning_content: reasoningForToolMsg }
-						: {}),
-				};
-
-				// A call to a tool of a connector that is not loaded loads it, then runs, rather than
-				// failing: the assistant knows the tool name from its list.
-				const autoLoads =
-					(await connectorRuntime?.loadForCalls(calls.map((call) => call.name))) ?? [];
-				// A tool name more than one unloaded connector offers is not guessed at: the call fails
-				// with the choice, and the model loads the one it means.
-				const unknownToolNotes = Object.fromEntries([
-					// A known builtin this turn does not offer is unavailable, not unknown.
-					...Object.entries(
-						notOfferedNotes(
-							new Set(builtinTools.map((tool) => tool.name)),
-							agentToolsWhy
-								? Object.fromEntries([...AGENT_SESSION_TOOL_NAMES].map((n) => [n, agentToolsWhy]))
-								: {}
-						)
-					),
-					...autoLoads
-						.filter((report) => report.status === "ambiguous")
-						.map((report) => [
-							report.name,
-							`${report.name} is offered by more than one connector (ambiguous: ${
-								"candidates" in report ? report.candidates.join(", ") : ""
-							}). Call load_tools with the one you mean, then call it again.`,
-						]),
-				]);
-				// What the reviewer is told about this round's calls: the model's own line before them.
-				reviewRun.explanation = assistantContentForToolMsg.trim();
-				const exec = executeToolCalls({
-					calls,
-					unknownToolNotes,
-					mapping,
-					servers,
-					parseArgs,
-					resolveFileRef,
-					toPrimitive,
-					processToolOutput,
-					abortSignal,
-					// Persisted on the round's first Call update so history replay
-					// can re-attach this round's reasoning and preamble text to its
-					// own message instead of moving them onto the final answer.
-					roundReasoning: reasoningForToolMsg,
-					roundContent: assistantContentForToolMsg,
-					elicitation: { conversationId: conv._id, generationId, messageId },
-					// A parked call resumes with no request behind it, so the identity it
-					// should act as has to be recorded now, while there still is one.
-					owner: {
-						userId: locals?.user?._id,
-						sessionId: locals?.sessionId,
-					},
-					browserLeases,
-					...(locals?.token ? { gatewayToken: locals.token } : {}),
-					builtinTools,
-					// Code mode (ADR 0141): a code run may call this turn's tools, the set the model was sent.
-					...(codeModeAvailable() ? { toolDefinitions: oaTools } : {}),
-					guard,
-					toolBlocker,
-					// Pictures a tool returns are fitted to the same image limits as the user's attachments.
-					imageProcessor,
-					imageBudget: {
-						bytes: remainingImageBudget(imageTotalBytes, imageStats.bytes),
-						historyProcessor,
-					},
-					// The pre-call checkpoint (ADR 0075): every MCP call is gated the
-					// same way `web_fetch` already is, under the policy resolved above.
-					toolApproval: {
-						policy: gatePolicy,
-						approvedTools,
-						...(toolReviewer ? { reviewer: toolReviewer } : {}),
-						webFetchAllowedUrls: allowedFetchUrls,
-						...(imageGeneration?.askFirst ? { askBeforeImages: true } : {}),
-						// Nobody to ask: a call that needs approval is refused, as a sub-agent's is.
-						// (A woken chat parks on a card instead: its person is told by push.)
-						...(locals?.scheduledRun && !locals.scheduledRun.parkApprovals
-							? { unattended: true }
-							: {}),
-					},
-				});
-				let toolMsgCount = 0;
-				let toolRunCount = 0;
-				let subAgentCallsSeen = turnStats.subAgentCallCount;
-				// Stop is noticed by polling the abort record, and the loop only polls
-				// as events arrive. A sub-agent can sit in one model call for a long
-				// time, so while one runs the poll also runs on a timer, which is
-				// what lets Stop reach every sub-agent through the shared signal.
-				const stopWatch = calls.some((call) => nestedAgentNames.has(call.name))
-					? setInterval(() => {
-							checkAborted();
-						}, 500)
-					: undefined;
-				try {
-					for await (const event of exec) {
-						// Sub-agent usage lands while a tool runs (a browse task can run for
-						// minutes): send the cumulative stats as it grows, not only after the round.
-						if (turnStats.subAgentCallCount !== subAgentCallsSeen) {
-							subAgentCallsSeen = turnStats.subAgentCallCount;
-							yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-						}
-						if (event.type === "update") {
-							producedOutput = true;
-							yield event.update;
-						} else {
-							if (event.summary.awaitingInput) {
-								logger.info({ loop }, "[mcp] parked on a durable prompt; run ends until answered");
-								return "awaiting_input";
-							}
-							const roundMessages = event.summary.toolMessages ?? [];
-							messagesOpenAI = [
-								// Only the latest look_doc pictures stay in the request: older ones cost tokens
-								// every round and are one call away.
-								...(roundMessages.some(isPictureMessage)
-									? withoutOlderPictures(messagesOpenAI)
-									: messagesOpenAI),
-								assistantToolMessage,
-								...roundMessages,
-							];
-							// Only a run with a reviewer keeps its results, for matching targets.
-							if (toolReviewer) recordRound(reviewRun.calls, calls, roundMessages);
-							toolMsgCount = event.summary.toolMessages?.length ?? 0;
-							toolRunCount = event.summary.toolRuns?.length ?? 0;
-							logger.info(
-								{ toolMsgCount, toolRunCount },
-								"[mcp] tools executed; continuing loop for follow-up completion"
-							);
-						}
-
-						// Check abort during tool execution
-						if (checkAborted()) {
-							logger.info({ loop, toolMsgCount }, "[mcp] aborting during tool execution");
-							return "aborted";
-						}
-					}
-				} finally {
-					if (stopWatch) clearInterval(stopWatch);
-				}
-				if (turnStats.subAgentCallCount !== subAgentCallsSeen) {
-					yield { type: MessageUpdateType.TurnStats, stats: turnStats.snapshot() };
-				}
-
-				roundsWithTools += 1;
-
-				// Check abort after all tools complete before continuing loop
-				if (checkAborted()) {
-					logger.info({ loop }, "[mcp] aborting after tool execution");
-					return "aborted";
-				}
-				// Continue loop: next iteration will use tool messages to get the final content
-				continue;
-			}
-
-			// No tool calls: finalize and return
-			// If a think block is still open, close it for the final output
-			lastAssistantContent += reasoningMerger.close();
-			// A response cut by the output limit is not an answer. With a reasoning
-			// model it usually ends inside the think block, so finalizing it
-			// reports a half-thought as a finished turn. The same failure arrives
-			// without the "length" signal when the stream dies mid-think, so a
-			// think-only response counts as cut regardless of finish_reason. Retry
-			// once, telling the model to answer with its remaining budget; a second
-			// cut finalizes as interrupted rather than pretending completion.
-			const visibleContent = visibleOf(lastAssistantContent);
-			// Tools ran and the model then wrote nothing a person can read (its answer,
-			// if any, is in its reasoning): asking the same model again with the same
-			// tools is how this turn got here. One call with the tools taken away.
-			if (roundsWithTools > 0 && visibleContent.length === 0 && !discardedTruncatedToolCalls) {
-				return yield* endWithAnswerWithoutTools(
-					"empty_final_round",
-					loop + 1,
-					lastAssistantContent
-				);
-			}
-			const thinkOnlyAnswer = visibleContent.length === 0 && lastAssistantContent.trim().length > 0;
-			const cutMidAnswer =
-				(finishReason === "length" || thinkOnlyAnswer) && !discardedTruncatedToolCalls;
-			if (cutMidAnswer && cutAnswerRetries < MAX_CUT_ANSWER_RETRIES) {
-				cutAnswerRetries += 1;
-				logger.warn(
-					{ loop, attempt: cutAnswerRetries, finishReason, thinkOnlyAnswer },
-					"[mcp] response ended before a visible answer; retrying"
-				);
-				messagesOpenAI = [
-					...messagesOpenAI,
-					{
-						role: "assistant" as const,
-						content: visibleContent || "(Response ended mid-reasoning, before a visible answer.)",
-					},
-					{
-						role: "user" as const,
-						content:
-							finishReason === "length"
-								? "[SYSTEM: Your previous response hit the output limit before it finished — most of it was internal reasoning. Give your final answer now, with minimal further reasoning and the answer itself kept concise.]"
-								: "[SYSTEM: Your previous response ended while still inside internal reasoning, so no visible answer was produced. Give your final answer now, with minimal further reasoning and the answer itself kept concise.]",
-					},
-				];
-				continue;
-			}
-			// A tool call written into the reply as markup called nothing: the
-			// round ended with no tool_calls, so whatever the text promises never
-			// happened, and the user would get broken markup instead of a working
-			// control. Retry once with the correction; the retried round's
-			// FinalAnswer replaces the leaked text client-side.
-			// A whole opening tag, not a prefix: content like <hf_jobs_output> is
-			// ordinary text, not a leaked call to hf_jobs.
-			const leakedToolName = advertisedToolNames.find((name) =>
-				new RegExp(`<${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s/>]`).test(visibleContent)
-			);
-			// The name is not always there to find. GLM-class templates write it as
-			// plain text after `<tool_call>`, so a provider that half-parses the
-			// block strips the name along with the opening tag and leaks the tail —
-			// `args</arg_key><arg_value>{…}</arg_value></tool_call>`, which names
-			// nothing this loop advertises. The closing markers are what survive, so
-			// they are what this matches; an opening tag alone stays ordinary text,
-			// which keeps prose that merely mentions the syntax out of it.
-			const leakedMarkup = !leakedToolName && LEAKED_CALL_MARKUP.test(visibleContent);
-			if (
-				(leakedToolName || leakedMarkup) &&
-				leakedToolCallRetries < MAX_LEAKED_TOOL_CALL_RETRIES
-			) {
-				leakedToolCallRetries += 1;
-				logger.warn(
-					{ loop, tool: leakedToolName ?? "(unnamed)", attempt: leakedToolCallRetries },
-					"[mcp] final answer contains tool-call markup; retrying"
-				);
-				messagesOpenAI = [
-					...messagesOpenAI,
-					{ role: "assistant" as const, content: lastAssistantContent },
-					{
-						role: "user" as const,
-						content: `[SYSTEM: Your previous response wrote a tool call as text markup (${leakedToolName ? `<${leakedToolName}> tags` : "tool-call tags such as <arg_value> and </tool_call>"}). That text called nothing — no tool ran, and the user saw broken markup instead of a working control. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.]`,
-					},
-				];
-				continue;
-			}
-			// Without this the turn finalizes empty and the route reports a bare
-			// "No output was generated" instead of what actually happened.
-			if (discardedTruncatedToolCalls && lastAssistantContent.trim().length === 0) {
-				lastAssistantContent =
-					"I couldn't complete that tool call — the request kept exceeding the output limit. Try breaking it into smaller steps.";
-			}
-			if (!streamedContent && lastAssistantContent.trim().length > 0) {
-				yield { type: MessageUpdateType.Stream, token: lastAssistantContent };
-			}
-			yield {
-				type: MessageUpdateType.FinalAnswer,
-				text: lastAssistantContent,
-				interrupted: cutMidAnswer,
-			};
-			logger.info(
-				{ length: lastAssistantContent.length, loop },
-				"[mcp] final answer emitted (no tool_calls)"
-			);
-			return "completed";
-		}
-		// The budget ran out. Not "not_applicable": that re-runs the turn with no
-		// tools and discards every tool result this turn produced.
-		logger.warn(
-			{
-				limit: hitLimit,
-				rounds: roundsWithTools,
-				elapsedMs: Date.now() - turnStartedAt,
-				tokens: turnStats.mainTokens,
-			},
-			"[mcp] turn budget exhausted"
-		);
-		return yield* endWithAnswerWithoutTools(
-			"budget_exhausted",
-			roundsWithTools,
-			lastAssistantContent,
-			hitLimit ?? "rounds"
+				modelId: model.id ?? model.name,
+				mayEchoReasoning,
+				artifactsMode,
+				forModel,
+				conversationId: conv._id,
+				generationId,
+				messageId,
+				locals,
+				abortSignal,
+				checkAborted,
+				turnStats,
+				providerHeader: () => providerHeader,
+				onOutput: () => {
+					producedOutput = true;
+				},
+				pictureState,
+				oaTools,
+				advertisedToolNames: () => advertisedToolNames,
+				builtinTools,
+				mapping,
+				servers,
+				connectorRuntime,
+				agentToolsWhy,
+				nestedAgentNames,
+				guard,
+				toolBlocker,
+				resolveFileRef,
+				imageProcessor,
+				historyProcessor,
+				imageTotalBytes,
+				imageStats,
+				browserLeases,
+				gatePolicy,
+				approvedTools,
+				toolReviewer,
+				reviewRun,
+				allowedFetchUrls,
+				askBeforeImages: Boolean(imageGeneration?.askFirst),
+			})
 		);
 	} catch (err) {
 		const msg = String(err ?? "");

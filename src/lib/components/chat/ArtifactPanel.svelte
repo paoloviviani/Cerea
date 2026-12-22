@@ -81,6 +81,7 @@
 	import DeleteOlderVersionsModal from "./DeleteOlderVersionsModal.svelte";
 	import { deleteOlderVersions } from "#lib/utils/artifactVersions.ts";
 	import { prunedVersions } from "#lib/stores/prunedVersions.svelte.ts";
+	import { pdfDraft } from "#lib/stores/pdfDraft.svelte.ts";
 
 	import TypeTile from "#lib/components/artifacts/TypeTile.svelte";
 	import { artifactIcon, artifactTag, fileIcon, fileTag } from "#lib/utils/artifactIcons.ts";
@@ -198,6 +199,16 @@
 			? fileArtifact.versions[fileDisplayVersionNumber - 1]
 			: undefined
 	);
+	// A PDF with unsaved changes stays on the pane: a newer version that arrives, or a gap while
+	// the conversation is fetched again, never takes its place (a switch the user makes asks
+	// first, and lets go of it).
+	let heldFile = $derived(
+		pdfDraft.held && pdfDraft.held.identifier === sidePane.identifier
+			? pdfDraft.held.version
+			: undefined
+	);
+	let shownFileVersion = $derived(heldFile ?? fileVersion);
+	let newerFile = $derived(!!heldFile && !!fileVersion && fileVersion.sha256 !== heldFile.sha256);
 	let liveVersions = $derived(artifact?.versions.filter((v) => !v.deleted).length ?? 0);
 	// Only the newest version of a file opens in the Office editor for editing; an older one opens read-only.
 	let fileIsLatest = $derived(
@@ -970,6 +981,8 @@
 	function gotoFileVersion(n: number) {
 		if (!fileArtifact) return;
 		const clamped = Math.max(1, Math.min(n, fileTotalVersions));
+		// Another version takes the place of the one shown: unsaved changes are asked about.
+		if (!sidePane.mayLeaveVersion()) return;
 		sidePane.version = clamped >= fileTotalVersions ? null : clamped;
 	}
 
@@ -1721,13 +1734,14 @@
 					></div>
 				</div>
 			</div>
-		{:else if fileVersion}
+		{:else if shownFileVersion}
 			<FileArtifactView
-				version={fileVersion}
+				version={shownFileVersion}
+				newer={newerFile}
 				{conversationId}
 				editable={canPersistFiles && fileIsLatest}
 				ownFile={canPersistFiles}
-				fileUrl={fileUrlFor?.(fileVersion)}
+				fileUrl={fileUrlFor?.(shownFileVersion)}
 			/>
 		{:else if !version}
 			<div class="flex h-full items-center justify-center text-sm text-ink-faint">

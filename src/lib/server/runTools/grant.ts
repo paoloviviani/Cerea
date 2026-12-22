@@ -31,6 +31,10 @@ export interface RunGrant {
 	refusal?: (name: string) => string;
 }
 
+/** What a refused call is told when its grant says nothing else. */
+export const defaultRefusal = (name: string): string =>
+	`${name} is not a tool this run is offered.`;
+
 export const codeRunRefusal = (name: string): string =>
 	`${name} is not a tool this turn offers to code. Call tools.list() for the ones it does.`;
 
@@ -45,6 +49,41 @@ export function codeRunGrant(
 		excluded: NESTED_EXCLUDED_TOOLS,
 		limits,
 		refusal: codeRunRefusal,
+	};
+}
+
+/** Who a run of the in-process loops is for. */
+interface RunOwner {
+	userId?: string;
+	conversationId?: string;
+	sessionId?: string;
+}
+
+/**
+ * The grant of a chat turn: the turn's own listing is the offer, read at each call (connectors join
+ * mid-turn, and an unknown tool keeps the invocation path's own error text), and nothing is excluded.
+ */
+export function turnGrant({ unattended, ...who }: RunOwner & { unattended?: boolean }): RunGrant {
+	return {
+		...who,
+		runKind: unattended ? "scheduled" : "interactive",
+		excluded: new Set(),
+		limits: {},
+	};
+}
+
+/** The grant of a sub-agent's run. `offered` is the live set of its tools: `load_tools` adds to it. */
+export function subAgentGrant(
+	who: RunOwner & { runKind: "subAgent" | "scheduled" },
+	offered: ReadonlySet<string>,
+	label: string
+): RunGrant {
+	return {
+		...who,
+		offered,
+		excluded: new Set(),
+		limits: {},
+		refusal: (name) => `Tool '${name}' not available for ${label}.`,
 	};
 }
 

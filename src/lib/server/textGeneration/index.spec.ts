@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { ready } from "#lib/server/database.ts";
+import { collections, ready } from "#lib/server/database.ts";
 import { ObjectId } from "mongodb";
 import {
 	MessageToolUpdateType,
@@ -163,6 +163,31 @@ describe("textGeneration MCP fallback", () => {
 		await collect(makeContext());
 
 		expect(mocks.generate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("textGeneration and a PDF the user edited (ADR 0168)", () => {
+	it("tells a generation without tools once that it cannot read the notes", async () => {
+		const ctx = makeContext();
+		await collections.codeExecutionOutputs.insertOne({
+			_id: new ObjectId(),
+			conversationId: ctx.conv._id,
+			name: "report.pdf",
+			sha256: "1".repeat(64),
+			mime: "application/pdf",
+			size: 1,
+			gridFsId: new ObjectId(),
+			version: 2,
+			tool: "pdf_editor",
+			createdAt: new Date(),
+		});
+		mocks.runMcpFlow.mockImplementation(mcpFlow({ result: "not_applicable" }));
+
+		await collect(ctx);
+		await collect(ctx);
+
+		expect(mocks.generate.mock.calls[0][2]).toContain("You have no tool here");
+		expect(mocks.generate.mock.calls[1][2]).toBeUndefined();
 	});
 });
 

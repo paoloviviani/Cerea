@@ -69,6 +69,10 @@ export interface CodeExecutionOutput {
 	 */
 	supersededSha256?: string;
 	supersededVersion?: number;
+	/** A PDF viewer save: the browser's name for it, so a retry finds this version again. */
+	saveKey?: string;
+	/** The model was told it has no tool to read this save (`pendingPdfEditsNote`). */
+	modelToldUnreadable?: boolean;
 	/** The assistant has read this version; a user's save the assistant has not read is news to it. */
 	modelSeen?: boolean;
 	/**
