@@ -3,13 +3,9 @@ import type { RequestHandler } from "@sveltejs/kit";
 import { guardAnonymousSettingsRow } from "#lib/server/anonymousSettings.ts";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
 import { authCondition } from "#lib/server/auth.ts";
-import { onRelaySwitchChanged, relayedCoordinationOn } from "#lib/server/code/relay/switch.ts";
 import { requireAuth } from "#lib/server/api/utils/requireAuth.ts";
-import { defaultModel, models, validateModel } from "#lib/server/models.ts";
-import { isUnlistedForUsers } from "#lib/server/hiddenModels.ts";
-import { callerByokModels } from "#lib/server/visibleModels.ts";
-import { findCustomModel, ownerFilter } from "#lib/server/customModels.ts";
-import { isCustomModelId } from "#lib/utils/customModelId.ts";
+import { withRelaySwitch } from "#lib/server/code/relay/switch.ts";
+import { usableDefaultModel } from "#lib/server/defaultModel.ts";
 import { GLOBAL_SYSTEM_PROMPT_MAX } from "#lib/types/CustomModel.ts";
 import { DEFAULT_SETTINGS, type SettingsEditable } from "#lib/types/Settings.ts";
 import { resolveStreamingMode } from "#lib/utils/messageUpdates.ts";
@@ -68,42 +64,10 @@ export const GET: RequestHandler = async ({ locals }) => {
 	requireAuth(locals);
 	const settings = await findSettings(authCondition(locals));
 
-	// Empty catalogue: `validateModel`/`defaultModel` degrade (see models.ts),
-	// so there's no id to fall back to yet — leave the stored value alone
-	// until the operator adds a model and the TTL refresh picks it up.
-	//
-	// A custom model is a valid default when it is this person's own; one that
-	// has gone (deleted behind the app's back) resets like any retired model.
-	const activeIsCustom = isCustomModelId(settings?.activeModel);
-	// A user's own-key model (`my/<name>`) is valid while it is in their gateway
-	// list. If the gateway cannot be asked, leave the stored choice alone rather
-	// than reset it over an outage.
-	const activeIsOwn = Boolean(settings?.activeModel?.startsWith("my/"));
-	const ownList = activeIsOwn ? await callerByokModels(locals) : [];
-	const activeValid = activeIsCustom
-		? Boolean(await findCustomModel(ownerFilter(locals), settings?.activeModel))
-		: activeIsOwn
-			? ownList === null || ownList.some((m) => m.id === settings?.activeModel)
-			: validateModel(models).safeParse(settings?.activeModel).success;
-	if (defaultModel && settings && !activeValid) {
-		settings.activeModel = defaultModel.id;
-		await updateSettings(authCondition(locals), {
-			$set: { activeModel: defaultModel.id },
-		});
-	}
-
-	// if the model is unlisted, set the active model to the default model
-	const activeEntry = models.find((m) => m.id === settings?.activeModel);
-	if (
-		defaultModel &&
-		settings?.activeModel &&
-		activeEntry &&
-		isUnlistedForUsers(activeEntry, defaultModel.id)
-	) {
-		settings.activeModel = defaultModel.id;
-		await updateSettings(authCondition(locals), {
-			$set: { activeModel: defaultModel.id },
-		});
+	const activeModel = settings && (await usableDefaultModel(locals, settings.activeModel));
+	if (settings && activeModel && activeModel !== settings.activeModel) {
+		settings.activeModel = activeModel;
+		await updateSettings(authCondition(locals), { $set: { activeModel } });
 	}
 
 	const streamingMode = resolveStreamingMode(settings ?? {});
@@ -168,33 +132,24 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 	} satisfies SettingsEditable;
 
 	await guardAnonymousSettingsRow(locals, getClientAddress);
-	// The relayed-coordination switch (ADR 0121): a change is audited, and turning it off deletes
-	// the user's open approval tickets so a card already waiting can no longer be used.
-	const userId = locals.user?._id;
-	const switchBefore =
-		userId && parsedSettings.relayedCoordinationEnabled !== undefined
-			? await relayedCoordinationOn(userId)
-			: undefined;
-	await updateSettings(
-		authCondition(locals),
-		{
-			$set: {
-				...settings,
-				...palettePatch({ accent, sidebar, background }),
-				...localePatch({ locale }),
-				updatedAt: new Date(),
+	await withRelaySwitch(locals.user?._id, parsedSettings.relayedCoordinationEnabled, () =>
+		updateSettings(
+			authCondition(locals),
+			{
+				$set: {
+					...settings,
+					...palettePatch({ accent, sidebar, background }),
+					...localePatch({ locale }),
+					updatedAt: new Date(),
+				},
+				$setOnInsert: {
+					createdAt: new Date(),
+				},
+				...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
 			},
-			$setOnInsert: {
-				createdAt: new Date(),
-			},
-			...(localeUnset({ locale }) ? { $unset: localeUnset({ locale }) } : {}),
-		},
-		{ upsert: true }
+			{ upsert: true }
+		)
 	);
-	if (userId && switchBefore !== undefined) {
-		const switchAfter = parsedSettings.relayedCoordinationEnabled !== false;
-		if (switchAfter !== switchBefore) await onRelaySwitchChanged(userId, switchAfter);
-	}
 
 	return new Response();
 };
