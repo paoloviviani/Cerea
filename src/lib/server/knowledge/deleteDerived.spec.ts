@@ -704,6 +704,10 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 		}
 		const convOf = (id: ObjectId, userId: ObjectId, projectId: ObjectId) =>
 			({ _id: id, userId, projectId, title: "Budget talk" }) as never;
+		const talk = [
+			{ from: "user", content: "What is the plan for the quarterly budget review?" },
+			{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
+		] as never;
 		// Indexing runs after a turn, so the conversation row always exists —
 		// and the delete-during-index guard (H1) removes the transcript when
 		// it does not. Every indexing below therefore inserts its row first.
@@ -714,14 +718,10 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				projectId,
 				title: "Budget talk",
 				model: "m",
-				messages: [],
+				messages: talk,
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			} as never);
-		const talk = [
-			{ from: "user", content: "What is the plan for the quarterly budget review?" },
-			{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
-		] as never;
 
 		it("indexes a member's conversation into a base the project's owner owns, retrievable by another member", async () => {
 			const { indexConversation, projectContext } = await import("#lib/server/projects.ts");
@@ -731,7 +731,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			await indexConversation({
 				project: project as never,
 				conversation: convOf(conv, memberId, project._id),
-				messages: talk,
 				token: "member-token",
 				locals: memberLocals,
 			});
@@ -784,7 +783,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			await indexConversation({
 				project: stored,
 				conversation: convOf(conv, memberId, project._id),
-				messages: talk,
 				token: "t",
 				locals: memberLocals,
 			});
@@ -810,14 +808,12 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				indexConversation({
 					project: project as never,
 					conversation: convOf(convA, memberId, project._id),
-					messages: talk,
 					token: "t",
 					locals: memberLocals,
 				}),
 				indexConversation({
 					project: project as never,
 					conversation: convOf(convB, ownerId, project._id),
-					messages: talk,
 					token: "t",
 					locals: ownerLocals,
 				}),
@@ -835,7 +831,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			await indexConversation({
 				project: project as never,
 				conversation: convOf(first, memberId, project._id),
-				messages: talk,
 				token: "t",
 				locals: memberLocals,
 			});
@@ -847,15 +842,12 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				{ $unset: { embeddingModel: "" } }
 			);
 			const conv = new ObjectId();
-			await collections.conversations.insertOne(
-				convOf(conv, memberId, project._id) as unknown as never
-			);
+			await insertConv(conv, memberId, project._id);
 			const gone = new ObjectId();
 			for (const id of [conv, gone]) {
 				await indexConversation({
 					project: stored,
 					conversation: convOf(id, memberId, project._id),
-					messages: talk,
 					token: "t",
 					locals: memberLocals,
 				});
@@ -899,7 +891,10 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				projectId: project._id,
 				title: "t",
 				model: "m",
-				messages: [],
+				messages: [
+					{ from: "user", content: "What is the plan for the quarterly budget review?" },
+					{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
+				],
 				createdAt: now,
 				updatedAt: now,
 			} as never);
@@ -911,10 +906,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 					projectId: project._id,
 					title: "t",
 				} as never,
-				messages: [
-					{ from: "user", content: "What is the plan for the quarterly budget review?" },
-					{ from: "assistant", content: "The plan is to review the quarterly budget in March." },
-				] as never,
 				token: "t",
 				locals,
 			});
@@ -982,7 +973,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 				projectId: project._id,
 				title: "doomed",
 				model: "m",
-				messages: [],
+				messages: talkAbout("the mid-index deletion race"),
 				createdAt: now,
 				updatedAt: now,
 			} as never);
@@ -1000,7 +991,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 					projectId: project._id,
 					title: "doomed",
 				} as never,
-				messages: talkAbout("the mid-index deletion race"),
 				token: "t",
 				locals,
 			});
@@ -1076,7 +1066,6 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 					projectId: project._id,
 					title: "redactable",
 				} as never,
-				messages,
 				token: "t",
 				locals,
 			});
@@ -1090,6 +1079,245 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			const after = await svc.search(baseId.toString(), caller(ownerId), "tok", { query: seed });
 			expect(after.data.some((hit) => hit.text.includes(seed))).toBe(false);
 			expect(await docFor(baseId, conv)).toBeNull();
+		});
+
+		it("H4: a message deleted while the transcript is indexed does not stay in memory", async () => {
+			const { indexConversation } = await import("#lib/server/projects.ts");
+			const { DELETE } =
+				await import("../../../routes/api/v2/conversations/[id]/message/[messageId]/+server");
+			const { project, ownerId, locals } = await projectWithOwner("H4");
+			const conv = new ObjectId();
+			const now = new Date();
+			const message = (id: string, from: string, content: string, ancestors: string[]) => ({
+				id,
+				from,
+				content,
+				ancestors,
+				children: [],
+			});
+			await collections.conversations.insertOne({
+				_id: conv,
+				userId: ownerId,
+				projectId: project._id,
+				rootMessageId: "m1",
+				title: "redactable",
+				model: "m",
+				messages: [
+					message("m1", "user", "What is the plan for the quarterly budget review?", []),
+					message("m2", "assistant", "It is to review the quarterly budget in March.", ["m1"]),
+					message("m3", "user", "And the zebra password is stripes.", ["m1", "m2"]),
+				],
+				createdAt: now,
+				updatedAt: now,
+			} as never);
+			// Delete lands after the transcript was read and before its chunks do.
+			embedMock.mockImplementationOnce(async (_t: string, _m: string, texts: string[]) => {
+				await DELETE({ locals, params: { id: conv.toString(), messageId: "m3" } } as never);
+				return texts.map(vectorFor);
+			});
+			await indexConversation({
+				project: project as never,
+				conversation: { _id: conv, title: "redactable" } as never,
+				token: "t",
+				locals,
+			});
+			const stored = need(await collections.projects.findOne({ _id: project._id }));
+			const baseId = new ObjectId(stored.memoryBaseId);
+			const rows = await pg.query("SELECT text FROM knowledge_chunks WHERE store_id = $1", [
+				svcToUuid(baseId),
+			]);
+			const text = rows.rows.map((row) => row.text).join("\n");
+			expect(text).toContain("quarterly budget");
+			expect(text).not.toContain("zebra");
+			expect((await docFor(baseId, conv))?.status).toBe("ready");
+		});
+
+		const line = (id: string, from: string, content: string, ancestors: string[] = []) => ({
+			id,
+			from,
+			content,
+			ancestors,
+			children: [],
+		});
+		const budget = () => [
+			line("m1", "user", "What is the plan for the quarterly budget review?"),
+			line("m2", "assistant", "It is to review the quarterly budget in March.", ["m1"]),
+		];
+		async function chatIn(
+			project: { _id: ObjectId },
+			ownerId: ObjectId,
+			messages: ReturnType<typeof line>[] = budget()
+		) {
+			const _id = new ObjectId();
+			const now = new Date();
+			await collections.conversations.insertOne({
+				_id,
+				userId: ownerId,
+				projectId: project._id,
+				rootMessageId: "m1",
+				title: "Secret title",
+				model: "m",
+				messages,
+				createdAt: now,
+				updatedAt: now,
+			} as never);
+			return _id;
+		}
+		/** Index into the project as it is stored now; a first one is made a space. */
+		async function index(id: ObjectId, projectId: ObjectId, locals: App.Locals) {
+			const { indexConversation } = await import("#lib/server/projects.ts");
+			await indexConversation({
+				project: need(await collections.projects.findOne({ _id: projectId })),
+				conversation: { _id: id, title: "Secret title" } as never,
+				token: "t",
+				locals,
+			});
+		}
+		const spaceOf = async (projectId: ObjectId) =>
+			new ObjectId(need(await collections.projects.findOne({ _id: projectId })).memoryBaseId);
+		/** Runs `hook` between a transcript being read and its chunks landing. */
+		const midIndex = (hook: () => Promise<unknown>) =>
+			embedMock.mockImplementationOnce(async (_t: string, _m: string, texts: string[]) => {
+				await hook();
+				return texts.map(vectorFor);
+			});
+		const ready = async (projectId: ObjectId, id: ObjectId) => {
+			const doc = need(await docFor(await spaceOf(projectId), id));
+			expect(doc.status).toBe("ready");
+			return doc.text;
+		};
+
+		it("a chat taken out of its project while being indexed leaves nothing there", async () => {
+			const { detachConversation } = await import("#lib/server/conversationProject.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Out");
+			const id = await chatIn(project, ownerId);
+			midIndex(() => detachConversation(id));
+			await index(id, project._id, locals);
+			expect(await docFor(await spaceOf(project._id), id)).toBeNull();
+		});
+
+		it("a chat moved to another project keeps only that project's transcript", async () => {
+			const { detachConversation } = await import("#lib/server/conversationProject.ts");
+			const p = await projectWithOwner("P");
+			const q = await projectWithOwner("Q");
+			await collections.projects.updateOne({ _id: q.project._id }, { $set: { userId: p.ownerId } });
+			const id = await chatIn(p.project, p.ownerId);
+			const move = async () => {
+				await detachConversation(id);
+				await collections.conversations.updateOne(
+					{ _id: id },
+					{ $set: { projectId: q.project._id } }
+				);
+				await index(id, q.project._id, p.locals);
+			};
+			midIndex(move);
+			await index(id, p.project._id, p.locals);
+			expect(await docFor(await spaceOf(p.project._id), id)).toBeNull();
+			expect(await ready(q.project._id, id)).toContain("quarterly budget");
+
+			// And a turn end that still holds the old project.
+			await index(id, p.project._id, p.locals);
+			expect(await docFor(await spaceOf(p.project._id), id)).toBeNull();
+			expect(await ready(q.project._id, id)).toContain("quarterly budget");
+		});
+
+		it("a project deleted while a chat is indexed gets no row for it", async () => {
+			const { DELETE } = await import("../../../routes/api/v2/projects/[id]/+server");
+			const { project, ownerId, locals } = await projectWithOwner("Doomed");
+			const id = await chatIn(project, ownerId);
+			await index(id, project._id, locals);
+			const space = await spaceOf(project._id);
+			await collections.conversations.updateOne({ _id: id }, {
+				$push: { messages: line("m3", "user", "And the next one?", ["m1", "m2"]) },
+			} as never);
+			const stale = need(await collections.projects.findOne({ _id: project._id }));
+			midIndex(() =>
+				Promise.resolve(
+					DELETE({
+						locals,
+						params: { id: project._id.toString() },
+						url: new URL("http://localhost/x?keepChats=1"),
+					} as never)
+				)
+			);
+			const { indexConversation } = await import("#lib/server/projects.ts");
+			await indexConversation({
+				project: stale,
+				conversation: { _id: id, title: "Secret title" } as never,
+				token: "t",
+				locals,
+			});
+			expect(await collections.knowledgeDocuments.countDocuments({ storeId: space })).toBe(0);
+			// Nor is a space made for a project that is gone.
+			const stores = await collections.vectorStores.countDocuments({});
+			await indexConversation({
+				project: { ...stale, memoryBaseId: undefined },
+				conversation: { _id: id } as never,
+				token: "t",
+				locals,
+			});
+			expect(await collections.vectorStores.countDocuments({})).toBe(stores);
+		});
+
+		it("deleting a message with no text keeps the memory", async () => {
+			const { DELETE } =
+				await import("../../../routes/api/v2/conversations/[id]/message/[messageId]/+server");
+			const { deleteMessageSubtree } = await import("#lib/server/conversation/messageStore.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Empty");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "assistant", "", ["m1"]),
+				line("m4", "user", "", ["m1"]),
+			]);
+			// While it is being indexed, and afterwards through the route.
+			midIndex(() => deleteMessageSubtree(id, "m4"));
+			await index(id, project._id, locals);
+			expect(await ready(project._id, id)).toContain("quarterly budget");
+			await DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never);
+			expect(await ready(project._id, id)).toContain("quarterly budget");
+		});
+
+		it("deleting an answer still being written keeps the rest of the chat in memory", async () => {
+			const { DELETE } =
+				await import("../../../routes/api/v2/conversations/[id]/message/[messageId]/+server");
+			const { project, ownerId, locals } = await projectWithOwner("Streaming");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "assistant", "Half of the zebra answ", ["m1"]),
+			]);
+			await collections.generations.insertOne({
+				_id: new ObjectId(),
+				conversationId: id,
+				messageId: "m3",
+				status: "running",
+			} as never);
+			midIndex(async () =>
+				DELETE({ locals, params: { id: id.toString(), messageId: "m3" } } as never)
+			);
+			await index(id, project._id, locals);
+			const text = await ready(project._id, id);
+			expect(text).toContain("quarterly budget");
+			expect(text).not.toContain("zebra");
+		});
+
+		it("writes what is left after a delete, also when the attempts are used up", async () => {
+			const { deleteMessageSubtree } = await import("#lib/server/conversation/messageStore.ts");
+			const { project, ownerId, locals } = await projectWithOwner("Busy");
+			const id = await chatIn(project, ownerId, [
+				...budget(),
+				line("m3", "user", "And the zebra password is stripes.", ["m1", "m2"]),
+			]);
+			const grow = (n: number) => () =>
+				collections.conversations.updateOne({ _id: id }, {
+					$push: { messages: line(`n${n}`, "user", `Another question ${n}?`, ["m1"]) },
+				} as never);
+			midIndex(grow(1));
+			midIndex(grow(2));
+			midIndex(() => deleteMessageSubtree(id, "m3"));
+			await index(id, project._id, locals);
+			const text = await ready(project._id, id);
+			expect(text).toContain("Another question 2");
+			expect(text).not.toContain("zebra");
 		});
 	});
 });
