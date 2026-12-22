@@ -143,6 +143,8 @@ jobs:
       # checks that the committed file is what the code generates).
       - name: The public API stays compatible with the last release
         run: scripts/api-compat.sh
+      # The browser extension's integration spec runs the pinned @playwright/mcp (ADR 0149).
+      - run: npm run pwmcp:install
       # galopinUpgrade.spec.ts runs the installer's --upgrade tests under busybox ash too.
       - run: command -v busybox >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq busybox-static)
       # One shared Mongo, no per-file isolation: the files run serially.
@@ -273,6 +275,7 @@ jobs:
       browser: ${{ steps.diff.outputs.browser }}
       sandbox: ${{ steps.diff.outputs.sandbox }}
       e2e: ${{ steps.diff.outputs.e2e }}
+      extension: ${{ steps.diff.outputs.extension }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -287,6 +290,7 @@ jobs:
             echo "browser=true" >> "$GITHUB_OUTPUT"
             echo "sandbox=true" >> "$GITHUB_OUTPUT"
             echo "e2e=false" >> "$GITHUB_OUTPUT"
+            echo "extension=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
@@ -296,10 +300,10 @@ jobs:
             echo "client=false" >> "$GITHUB_OUTPUT"
           fi
           # the whole e2e suite: a PR that touches what it runs against (the app,
-          # its messages, the specs and harness, galopin, the Playwright config,
+          # its messages, the specs and harness, galopin, the browser extension, the Playwright config,
           # the dependencies, the kit's compose/config the stack reads, or this
           # workflow). Docs-only and changelog-only PRs keep just the smoke run.
-          if grep -qE '^(src/|messages/|tests/|agent/|static/|playwright\.config\.ts$|package(-lock)?\.json$|svelte\.config\.js$|vite\.config\.ts$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(src/|messages/|tests/|agent/|extension/|static/|playwright\.config\.ts$|package(-lock)?\.json$|svelte\.config\.js$|vite\.config\.ts$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "e2e=false" >> "$GITHUB_OUTPUT"
@@ -321,6 +325,14 @@ jobs:
             echo "browser=true" >> "$GITHUB_OUTPUT"
           else
             echo "browser=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # the browser extension (ADR 0149): its sources, the constants and the Playwright MCP
+          # pin it is tested against, the protocol's fixtures, or this workflow
+          if grep -qE '^(extension/|src/lib/types/browserExtension\.ts$|agent/internal/pwmcp/|agent/protocol-fixtures/|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+            echo "extension=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "extension=false" >> "$GITHUB_OUTPUT"
           fi
 
   # The sandbox manager and its Docker socket proxy (ADR 0115), sandbox/: format, strict types, the
@@ -463,6 +475,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The browser extension (ADR 0149), extension/: types, unit tests, then the unpacked extension
+  # in Chromium, driven by the pinned Playwright MCP through a stand-in Cerea and identity
+  # provider. A Playwright MCP bump that needs a debugger method the extension does not allow
+  # fails here.
+  extension:
+    needs: changes
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      options: --user root
+    env:
+      HOME: /root
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - run: npm ci
+      - run: npm ci --prefix extension/test
+      - run: extension/test/node_modules/.bin/tsc -p extension/tsconfig.json
+      - run: node --test extension/test/unit/*.test.js
+      - run: node --experimental-strip-types --test --test-concurrency=1 extension/test/e2e/extension.test.mjs
+
   # The end-to-end smoke subset: the specs tagged @smoke (sign-in-free landing,
   # a chat turn against the mock upstream, sidebar and projects, workspace
   # tabs, settings, the /code panel's basics, file cards). Builds once, then
@@ -595,6 +632,8 @@ jobs:
           git config --global user.name ci
           git config --global user.email ci@example.invalid
       - run: npm ci
+      # tests/browser-extension-e2e.spec.ts: the app runs the pinned @playwright/mcp (ADR 0149).
+      - run: npm run pwmcp:install
       - run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=6144

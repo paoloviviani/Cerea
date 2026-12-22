@@ -27,6 +27,8 @@ const NOT_CONFIGURATION = new Set([
 	"MODE", // Vite
 	"DEV", // Vite (import.meta.env.DEV)
 	"PORT", // the HTTP server's port, read from the process environment
+	"ADDRESS_HEADER", // the HTTP server's own (SvelteKit's Node adapter): where a proxy puts the client
+	"XFF_DEPTH", // the same
 	"PUBLIC_VERSION", // injected by the build
 	"LD_LIBRARY_PATH", // the container's library path
 	"XDG_CACHE_HOME", // the container's cache directory

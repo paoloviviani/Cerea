@@ -64,29 +64,35 @@ type Reply = { content?: string | null; calls?: Array<{ name: string; args?: obj
 /** A model that answers from a script; a function step may wait (a task that is still working). */
 function scripted(script: Array<Reply | (() => Promise<Reply>)>) {
 	let next = 0;
-	const requests: Array<{ messages: Array<{ role: string; content?: unknown }> }> = [];
-	const create = vi.fn(async (req: { messages: Array<{ role: string; content?: unknown }> }) => {
-		requests.push({ messages: [...req.messages] });
-		const step = script[Math.min(next, script.length - 1)];
-		next += 1;
-		const reply = typeof step === "function" ? await step() : step;
-		return {
-			choices: [
-				{
-					finish_reason: reply.calls?.length ? "tool_calls" : "stop",
-					message: {
-						content: reply.content ?? null,
-						tool_calls: (reply.calls ?? []).map((call, index) => ({
-							id: `call_${next}_${index}`,
-							type: "function",
-							function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
-						})),
+	type Msgs = Array<{ role: string; content?: unknown }>;
+	const requests: Array<{ messages: Msgs; tools?: string[] }> = [];
+	const create = vi.fn(
+		async (req: { messages: Msgs; tools?: { function: { name: string } }[] }) => {
+			requests.push({
+				messages: [...req.messages],
+				tools: req.tools?.map((tool) => tool.function.name),
+			});
+			const step = script[Math.min(next, script.length - 1)];
+			next += 1;
+			const reply = typeof step === "function" ? await step() : step;
+			return {
+				choices: [
+					{
+						finish_reason: reply.calls?.length ? "tool_calls" : "stop",
+						message: {
+							content: reply.content ?? null,
+							tool_calls: (reply.calls ?? []).map((call, index) => ({
+								id: `call_${next}_${index}`,
+								type: "function",
+								function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+							})),
+						},
 					},
-				},
-			],
-			usage: { total_tokens: 10 },
-		};
-	});
+				],
+				usage: { total_tokens: 10 },
+			};
+		}
+	);
 	return { openai: { chat: { completions: { create } } } as unknown as OpenAI, requests };
 }
 
@@ -510,7 +516,6 @@ describe("the background grant", () => {
 			title: "Later",
 			task: "Find the sky colour",
 			tools: ["web_search"],
-			budgets: { maxSteps: 5, maxTokens: 1000, timeoutMs: 10000 },
 		});
 		flags.token = { ok: false, reason: "missing", message: "x" };
 		startRun(created.task, created.runId, {
@@ -581,7 +586,6 @@ describe("restart", () => {
 			title: "Long read",
 			task: "read it all",
 			tools: ["web_search"],
-			budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 			state: "running",
 			thread: [{ role: "user", content: "read it all" }],
 			runs: 1,
@@ -604,7 +608,6 @@ describe("restart", () => {
 			title: "t",
 			task: "t",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 			state: "running" as const,
 			thread: [],
 			runs: 1,
@@ -730,7 +733,6 @@ describe("deleting the chat", () => {
 			title: "t",
 			task: "t",
 			tools: [],
-			budgets: { maxSteps: 1, maxTokens: 1, timeoutMs: 1 },
 			state: "running",
 			thread: [],
 			runs: 1,
@@ -746,6 +748,77 @@ describe("deleting the chat", () => {
 });
 
 describe("task_send", () => {
+	it("resumes a task stored before the limits changed on the current ones", async () => {
+		const conversationId = await seedConversation();
+		const _id = new ObjectId();
+		await collections.backgroundTasks.insertOne({
+			_id,
+			userId: person.user._id,
+			conversationId,
+			originMessageId: "a1",
+			title: "Old task",
+			task: "read it all",
+			tools: ["web_search"],
+			// As stored before the update: one round, ten tokens and one millisecond.
+			budgets: { maxSteps: 1, maxTokens: 10, timeoutMs: 1 },
+			state: "done",
+			thread: [{ role: "user", content: "read it all" }],
+			runs: 1,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		} as never);
+		const search = { calls: [{ name: "web_search", args: { query: "a" } }] };
+		const { openai, requests } = scripted([search, search, { content: "all of it" }]);
+		const tools = toolsFor(depsFor(openai));
+		await tools.send.execute({ task_id: _id.toString(), message: "go on" }, ctxFor(conversationId));
+		await until(async () => (await stateOf(_id.toString())) === "done" && requests.length >= 3);
+		const row = await collections.backgroundTasks.findOne({ _id });
+		expect(row?.result).toBe("all of it");
+	});
+
+	it("keeps the connector tools a run loaded for the next one", async () => {
+		const conversationId = await seedConversation();
+		const { openai, requests } = scripted([
+			{ calls: [{ name: "load_tools" }] },
+			{ content: "Loaded and done." },
+			{ content: "Again." },
+		]);
+		const connectors = { version: 0 };
+		const deps: NestedAgentDeps = { ...depsFor(openai), connectors };
+		deps.hostBuiltinTools.push({
+			name: "load_tools",
+			definition: {
+				type: "function",
+				function: { name: "load_tools", description: "load", parameters: { type: "object" } },
+			},
+			execute: async () => {
+				deps.mapping.maps_find = { fnName: "maps_find", server: "maps", tool: "find" };
+				deps.mcpTools.push({
+					type: "function",
+					function: { name: "maps_find", description: "find", parameters: { type: "object" } },
+				});
+				connectors.version += 1;
+				return { resultText: "Loaded." };
+			},
+		});
+		const { start, send } = toolsFor(deps);
+		const id = idOf(
+			text(
+				await start.execute(
+					{ title: "Map", task: "Find the place on the map", tools: ["load_tools"] },
+					ctxFor(conversationId)
+				)
+			)
+		);
+		await until(async () => (await stateOf(id)) === "done");
+		expect((await taskById(id)).tools).toEqual(["load_tools", "maps_find"]);
+
+		await send.execute({ task_id: id, message: "And the next one?" }, ctxFor(conversationId));
+		await until(async () => (await taskById(id)).runs === 2 && (await stateOf(id)) === "done");
+		// `web_search` was on offer and left out from the start: still out.
+		expect(requests.at(-1)?.tools).toEqual(["load_tools", "maps_find"]);
+	});
+
 	it("continues a finished task on its own thread, with a fresh run, and wakes the chat again", async () => {
 		const conversationId = await seedConversation();
 		const { openai, requests } = scripted([
@@ -814,7 +887,6 @@ describe("task_send", () => {
 			title: "Long read",
 			task: "read it all",
 			tools: ["web_search"],
-			budgets: { maxSteps: 25, maxTokens: 400000, timeoutMs: 480000 },
 			state: "interrupted",
 			thread: [
 				{ role: "user", content: "read it all" },

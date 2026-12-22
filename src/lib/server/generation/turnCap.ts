@@ -1,4 +1,5 @@
 import { appConfig } from "#lib/server/appConfig.ts";
+import type { SubAgentTime } from "./subAgentTime";
 
 const DEFAULT_TURN_MAX_MINUTES = 30;
 const MIN_TURN_MAX_MINUTES = 1;
@@ -22,16 +23,36 @@ export function turnMaxMinutes(): number {
 
 /**
  * Arms the cap on `ctrl`: after the limit it aborts with a `TurnTimeoutError`.
- * Returns the timer to clear where the turn ends. `unref`ed, so it never keeps
- * the process alive.
+ * Returns how to disarm it where the turn ends. The timer is `unref`ed, so it
+ * never keeps the process alive. While a sub-agent works (`subAgents`) the cap
+ * stands still, and then goes on with what was left.
  */
 export function armTurnCap(
 	ctrl: AbortController,
-	minutes: number = turnMaxMinutes()
-): ReturnType<typeof setTimeout> {
-	const timer = setTimeout(() => ctrl.abort(new TurnTimeoutError(minutes)), minutes * 60_000);
-	timer.unref?.();
-	return timer;
+	minutes: number = turnMaxMinutes(),
+	subAgents?: SubAgentTime
+): () => void {
+	let remaining = minutes * 60_000;
+	let armedAt = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const run = () => {
+		armedAt = Date.now();
+		timer = setTimeout(() => ctrl.abort(new TurnTimeoutError(minutes)), remaining);
+		timer.unref?.();
+	};
+	const hold = () => {
+		if (!timer) return;
+		clearTimeout(timer);
+		timer = undefined;
+		remaining = Math.max(0, remaining - (Date.now() - armedAt));
+	};
+	const unsubscribe = subAgents?.subscribe((busy) => (busy ? hold() : run()));
+	if (!subAgents?.busy) run();
+	return () => {
+		unsubscribe?.();
+		clearTimeout(timer);
+		timer = undefined;
+	};
 }
 
 /**

@@ -2,7 +2,7 @@ import { browser } from "$app/env";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { tick, untrack } from "svelte";
-import { sidePane } from "#lib/stores/sidePane.svelte.ts";
+import { sidePane, type SidePaneView } from "#lib/stores/sidePane.svelte.ts";
 
 /**
  * The browser history behind the phone's full-screen side pane.
@@ -28,6 +28,12 @@ import { sidePane } from "#lib/stores/sidePane.svelte.ts";
  * a pane that is gone; `settleStalePaneEntries` (root layout, on load) goes back
  * over it.
  */
+
+/**
+ * Views opened to follow work. The reload at the end of the turn, just when that work reports, must
+ * not close them, so they are held through any reload of the page's data.
+ */
+const FOLLOWS_WORK: ReadonlySet<SidePaneView> = new Set(["subAgent", "backgroundTask", "library"]);
 
 export interface PaneHistoryAdapter {
 	/** Push entry number `step` (1 = the pane is open). */
@@ -218,10 +224,11 @@ export class PaneHistory {
 	/** The page's state now says the pane holds `step` entries. */
 	observe(step: number) {
 		if (this.broken || step === this.pushed) return;
-		// The pane itself asked for the page's data to be loaded again (`holdThrough`) and SvelteKit
-		// dropped the page's state, but the browser's entry is still the pane's: nobody pressed Back.
-		// Put the state back; the pane stays.
-		if (this.holding > 0 && step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
+		// The page's data was loaded again, by the pane itself (`holdThrough`) or under a view that
+		// follows work, and SvelteKit dropped the page's state, but the browser's entry is still the
+		// pane's: nobody pressed Back. Put the state back; the pane stays.
+		const held = this.holding > 0 || (sidePane.open && FOLLOWS_WORK.has(sidePane.view));
+		if (held && step < this.pushed && this.adapter.entryStep?.() === this.pushed) {
 			try {
 				this.adapter.restore?.(this.pushed);
 			} catch {

@@ -37,6 +37,7 @@
 		revokeLocalMachine,
 	} from "#lib/localConnectorsApi.ts";
 	import type { LocalMachineView } from "#lib/types/LocalConnectors.ts";
+	import LucideGlobe from "~icons/lucide/globe";
 	import LucideLaptop from "~icons/lucide/laptop";
 	import LucideTriangleAlert from "~icons/lucide/triangle-alert";
 	import LucideCheck from "~icons/lucide/check";
@@ -76,6 +77,7 @@
 	/** Browser use (ADR 0116): the card that sets up a browser on a connectors computer. */
 	const BROWSER_DOCS_URL = "https://paoloviviani.github.io/Cerea/docs/browser-use/";
 	const showBrowserCard = $derived(Boolean(page.data.browserUseEnabled) && !denied);
+	const EXTENSION_DOCS_URL = "https://paoloviviani.github.io/Cerea/docs/browser-extension/";
 	const browserSetup = `${GALOPIN_BIN} browser setup`;
 	const browserEnable = `${GALOPIN_BIN} browser enable`;
 
@@ -121,7 +123,7 @@
 	const pending = $derived(machines.filter((m) => m.status === "pending"));
 	const paired = $derived(machines.filter((m) => m.status === "paired"));
 	/** The how-to is the page until a connectors machine is paired. */
-	const hasMachine = $derived(paired.some((m) => m.mode === "connectors"));
+	const hasMachine = $derived(paired.some((m) => m.mode === "connectors" && !m.extension));
 	let showAdd = $state(false);
 	let showBrowserSetup = $state(false);
 	let showHowto = $state(false);
@@ -172,10 +174,10 @@
 	}
 
 	async function remove(machine: LocalMachineView, verb: "reject" | "revoke") {
-		if (
-			verb === "revoke" &&
-			!confirm(m["workspace.local.revoke_confirm"]({ name: machine.name }))
-		) {
+		const question = machine.extension
+			? m["workspace.local.extension.remove_confirm"]
+			: m["workspace.local.revoke_confirm"];
+		if (verb === "revoke" && !confirm(question({ name: machine.name }))) {
 			return;
 		}
 		busy = machine.id;
@@ -252,6 +254,12 @@ loginctl enable-linger "$USER"`;
 {#snippet nodeLink(text: string)}<a
 		class="text-accent hover:underline"
 		href="https://nodejs.org/en/download"
+		target="_blank"
+		rel="noopener noreferrer">{text}</a
+	>{/snippet}
+{#snippet extensionLink(text: string)}<a
+		class="text-accent underline"
+		href={EXTENSION_DOCS_URL}
 		target="_blank"
 		rel="noopener noreferrer">{text}</a
 	>{/snippet}
@@ -402,6 +410,9 @@ loginctl enable-linger "$USER"`;
 	<div class="rounded-lg border border-line bg-surface p-4 sm:p-6" data-testid="local-browser-card">
 		<h3 class="{s.CARD_TITLE} !whitespace-normal">{m["workspace.local.browser.title"]()}</h3>
 		<p class="{s.SUBTITLE} mt-1 break-words">{m["workspace.local.browser.intro"]()}</p>
+		<p class="mt-2 text-xs text-ink-muted" data-testid="local-browser-extension">
+			<Rich parts={m["workspace.local.extension.hint"].parts()} tags={{ link: extensionLink }} />
+		</p>
 
 		<button
 			type="button"
@@ -542,15 +553,21 @@ loginctl enable-linger "$USER"`;
 			>
 				<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
 					<div class="flex min-w-0 items-start gap-2">
-						<LucideLaptop class="mt-0.5 size-4 shrink-0 text-ink-muted" />
+						{#if machine.extension}
+							<LucideGlobe class="mt-0.5 size-4 shrink-0 text-ink-muted" />
+						{:else}
+							<LucideLaptop class="mt-0.5 size-4 shrink-0 text-ink-muted" />
+						{/if}
 						<div class="min-w-0">
 							<h3 id="local-machine-{machine.id}" class="{s.SECTION_TITLE} !mb-0 break-words">
 								{machine.name}
 							</h3>
 							<p class="text-xs text-ink-muted">
-								{machine.mode === "connectors"
-									? m["workspace.local.mode_connectors"]()
-									: m["workspace.local.mode_agent"]()}
+								{machine.extension
+									? m["workspace.local.extension.mode"]()
+									: machine.mode === "connectors"
+										? m["workspace.local.mode_connectors"]()
+										: m["workspace.local.mode_agent"]()}
 							</p>
 						</div>
 					</div>
@@ -567,7 +584,9 @@ loginctl enable-linger "$USER"`;
 								onclick={() => void remove(machine, "revoke")}
 							>
 								<LucideTrash2 class="size-3" />
-								{m["workspace.local.revoke"]()}
+								{machine.extension
+									? m["workspace.local.extension.remove"]()
+									: m["workspace.local.revoke"]()}
 							</button>
 						{:else}
 							<a
@@ -591,8 +610,12 @@ loginctl enable-linger "$USER"`;
 									: machine.browser === "busy"
 										? m["workspace.local.browser.line_busy"]()
 										: machine.browser === "offline"
-											? m["workspace.local.browser.line_offline"]()
-											: m["workspace.local.browser.line_problem"]()}
+											? machine.extension
+												? m["workspace.local.extension.line_offline"]()
+												: m["workspace.local.browser.line_offline"]()
+											: machine.extension
+												? m["workspace.local.extension.line_unavailable"]()
+												: m["workspace.local.browser.line_problem"]()}
 						</p>
 						{#if (machine.browser === "ready" || machine.browser === "busy") && machine.online && page.data.browserUseEnabled && !machine.browserRetired}
 							<button
@@ -624,7 +647,9 @@ loginctl enable-linger "$USER"`;
 
 				{#if !machine.online && mine.length > 0}
 					<p class="mt-3 text-xs text-ink-muted" data-testid="local-machine-offline-note">
-						{m["workspace.local.offline_note"]()}
+						{machine.extension
+							? m["workspace.local.extension.offline_note"]()
+							: m["workspace.local.offline_note"]()}
 					</p>
 				{/if}
 				{#if mine.length > 0}

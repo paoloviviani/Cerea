@@ -21,10 +21,10 @@ export function isApiV3(event: Pick<RequestEvent, "route" | "url">): boolean {
 }
 
 /** An app token anywhere but under `/api/v3/` is refused, never ignored. */
-export function refuseAppToken(event: RequestEvent, requestId: string): Response | null {
+export function refuseAppToken(event: RequestEvent): Response | null {
 	if (isApiV3(event)) return null;
 	const header = event.request.headers.get("authorization");
-	return header && /cerea_[ar]t_/i.test(header) ? invalidToken(requestId) : null;
+	return header && /cerea_[ar]t_/i.test(header) ? invalidToken() : null;
 }
 
 /** The token and revocation endpoints: no session is looked up or made, no cookie is set. */
@@ -37,12 +37,11 @@ export async function handleAppOAuth(event: RequestEvent, resolve: Resolve): Pro
 /** A bearer request under `/api/v3/`; null for every other request. */
 export async function handleAppBearer(
 	event: RequestEvent,
-	resolve: Resolve,
-	requestId: string
+	resolve: Resolve
 ): Promise<Response | null> {
 	if (!isApiV3(event)) return null;
 	if (!/(^|,)\s*bearer(\s|$)/i.test(event.request.headers.get("authorization") ?? "")) return null;
-	const refused = await authenticateApp(event, requestId);
+	const refused = await authenticateApp(event);
 	if (refused) return refused;
 	const response = await resolve(event);
 	if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");

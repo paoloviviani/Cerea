@@ -159,7 +159,12 @@ function viewOf(
 		...(description ? { description } : {}),
 		state,
 		...(state === "offline"
-			? { detail: `${device.name} is not connected. Start galopin there to use it.` }
+			? {
+					detail:
+						device.machine?.capabilities?.browserPipe === true
+							? `${device.name} is not connected. Open that browser to use it.`
+							: `${device.name} is not connected. Start galopin there to use it.`,
+				}
 			: server.detail
 				? { detail: server.detail }
 				: {}),

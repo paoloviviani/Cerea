@@ -3,6 +3,7 @@ import type { OpenAiTool } from "#lib/server/mcp/tools.ts";
 import type { MessageUpdate } from "#lib/types/MessageUpdate.ts";
 import type { ElicitationSink } from "#lib/server/mcp/elicitation.ts";
 import type { BridgeCallOutcome, BridgeToolView } from "#lib/server/codeExecution/toolBridge.ts";
+import type { FreshToken } from "../utils/freshAuth.ts";
 
 /** A call a code run makes that needs the person's approval, as the card shows it. */
 export interface NestedApprovalTarget {
@@ -97,6 +98,11 @@ export interface BuiltinToolContext {
 	abortSignal?: AbortSignal;
 	/** Present when the turn can run a code run's calls (code mode): see `NestedTools`. */
 	nestedTools?: NestedTools;
+	/**
+	 * A current gateway token in place of the one the tool was built with, for a run long enough
+	 * to outlast it (`utils/freshAuth.ts`). Read through `tokenNow`; absent, keep the held one.
+	 */
+	freshToken?: FreshToken;
 }
 
 /**
@@ -114,4 +120,14 @@ export interface BuiltinTool {
 	/** Refusal sent for a second parking-capable call in the same round. */
 	parkRefusalMessage?: string;
 	execute(args: Record<string, unknown>, ctx: BuiltinToolContext): Promise<BuiltinToolResult>;
+	/**
+	 * A fresh instance for one sub-agent run, with its own counters and memory; what it allows,
+	 * who it acts as and any persistent cache are this one's. `state` is what `runState` returned
+	 * before the run paused. Tools without it are shared with the turn.
+	 */
+	forSubAgent?(state?: unknown): BuiltinTool;
+	/** True once the run has used all this instance allows: it is then no longer offered. */
+	usedUp?(): boolean;
+	/** What must survive a pause of the run, as plain JSON. */
+	runState?(): unknown;
 }

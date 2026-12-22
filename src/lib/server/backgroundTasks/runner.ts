@@ -43,11 +43,15 @@ import {
 	failureMessages,
 	singleLine,
 	stopMessages,
+	SUBAGENT_MAX_CALLS,
+	SUBAGENT_MAX_ROUNDS,
+	SUBAGENT_TIMEOUT_MS,
 	type DelegateModel,
 } from "#lib/server/textGeneration/builtinTools/delegateTool.ts";
 import { onBackgroundTaskEnded } from "#lib/server/code/chatWake.ts";
 import type { BackgroundTask, BackgroundTaskOutcome } from "#lib/types/BackgroundTask.ts";
 import { getRequestContext, runWithRequestContext } from "#lib/server/requestContext.ts";
+import { createRefreshAuth } from "#lib/server/textGeneration/utils/freshAuth.ts";
 import { heartbeatIntervalMs } from "./heartbeatInterval";
 import { compactThread } from "./compact";
 import {
@@ -263,15 +267,23 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 		}
 		// A task outlives the turn that started it: it never uses that turn's hold on the browser
 		// (the turn gave it back), it takes its own (ADR 0144).
-		const ownDeps: NestedAgentDeps = { ...deps, browserLeases: undefined };
+		// Nor its token refresh or its clock: a run refreshes as a background run, below.
+		const ownDeps: NestedAgentDeps = {
+			...deps,
+			browserLeases: undefined,
+			refreshAuth: undefined,
+			subAgentTime: undefined,
+		};
 		const runDeps: NestedAgentDeps =
 			access.ok && access.token && appConfig.USE_USER_TOKEN
 				? {
 						...ownDeps,
 						requestHeaders: { ...deps.requestHeaders, Authorization: `Bearer ${access.token}` },
+						refreshAuth: createRefreshAuth(userId, { forSchedule: true }),
 					}
 				: ownDeps;
 
+		let toolList = () => task.tools;
 		const spec: NestedAgentSpec = {
 			label: "task",
 			displayName: "Background task",
@@ -279,9 +291,14 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			task: "",
 			history: task.thread,
 			allowedTools: env.allowed,
-			maxIterations: task.budgets.maxSteps,
-			maxTotalTokens: task.budgets.maxTokens,
-			deadlineMs: task.budgets.timeoutMs,
+			onToolList: (current) => {
+				// What this turn could not offer stays on the task's list for a later one.
+				toolList = () => [...new Set([...task.tools, ...current()])];
+			},
+			// The current limits for every run, whatever a task stored before an update says.
+			maxIterations: SUBAGENT_MAX_ROUNDS,
+			maxCalls: SUBAGENT_MAX_CALLS,
+			deadlineMs: SUBAGENT_TIMEOUT_MS,
 			observer,
 			truncateOutput: makeTruncator(12_000, 8_000, 3_000),
 			stop: stopMessages("the task"),
@@ -289,7 +306,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			progress: { start: "Background task started", done: "Background task finished" },
 			onThread: async (thread) => {
 				lastThread = thread;
-				await saveThread(task._id, runId, thread);
+				await saveThread(task._id, runId, thread, toolList());
 			},
 			pullMessages: async () => {
 				const sent = await takePending(task._id, runId);

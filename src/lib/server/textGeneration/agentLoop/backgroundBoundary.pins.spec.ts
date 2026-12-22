@@ -23,6 +23,16 @@ const h = vi.hoisted(() => ({
 	finishedPending: [] as string[][],
 }));
 
+const refresh = vi.hoisted(() => ({ made: vi.fn(async (headers: unknown) => headers) }));
+const createRefreshAuth = vi.hoisted(() => vi.fn());
+vi.mock("#lib/server/textGeneration/utils/freshAuth.ts", () => ({
+	createRefreshAuth: createRefreshAuth.mockReturnValue(refresh.made),
+}));
+// A task may be stored under the person key (ADR 0161): the run acts as the Cerea user.
+vi.mock("#lib/server/identity/personKey.ts", async (original) => ({
+	...(await original<typeof import("#lib/server/identity/personKey.ts")>()),
+	userIdOfOwner: async () => USER_ID,
+}));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: { backgroundTasks: { countDocuments: async () => 0 } },
 }));
@@ -353,6 +363,22 @@ describe("the runner around runNestedAgent", () => {
 		// answer once the run is done, so that it is always the last entry.
 		await settle();
 		h.log("moved", moved);
+	});
+});
+
+describe("the token of a background run", () => {
+	it("is refreshed from the background grant of the task's user, stored under either key", async () => {
+		createRefreshAuth.mockClear();
+		let given: NestedAgentDeps | undefined;
+		h.loop = async (_spec, _ctx, d) => {
+			given = d as NestedAgentDeps;
+			return { resultText: "ok" };
+		};
+		startRun(baseTask({ userId: "person-key" }), "run-1", env());
+		await settle();
+		expect(createRefreshAuth).toHaveBeenCalledExactlyOnceWith(USER_ID, { forSchedule: true });
+		expect(given?.refreshAuth).toBe(refresh.made);
+		expect(given?.requestHeaders.Authorization).toBe("Bearer background-token");
 	});
 });
 

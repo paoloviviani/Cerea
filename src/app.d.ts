@@ -56,6 +56,11 @@ declare global {
 				 */
 				promptWriter?: "chat" | "agent";
 			};
+			/**
+			 * Set on a resumed scheduled or woken turn: its token refresh asks the grant as background
+			 * use. Nothing else reads it; approvals follow `scheduledRun`, which a resume does not set.
+			 */
+			forSchedule?: true;
 			/** The MCP servers this turn runs with (`mcpLocalsFor`). */
 			mcp?: McpLocals;
 			/** The language this request is rendered in (`#lib/i18n/resolve.ts`); set for page requests. */

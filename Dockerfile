@@ -105,6 +105,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     echo "${ver:-0.1.0}" > /out/GALOPIN_VERSION; \
     cd /out && sha256sum galopin-* vibe-requirements.txt > SHA256SUMS
 
+# Playwright MCP for the browser extension (ADR 0149), at galopin's pin and lockfile
+# (agent/internal/pwmcp: the only one). No browser is downloaded: the browser is the user's.
+FROM node:24.22.2 AS pwmcp
+WORKDIR /pwmcp
+COPY --link agent/internal/pwmcp/package.json agent/internal/pwmcp/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
+
 # mongo image
 FROM mongo:7 AS mongo
 
@@ -139,6 +146,7 @@ ENV BODY_SIZE_LIMIT=104857600
 #import the build & dependencies
 COPY --from=builder --chown=1000 /app/build /app/build
 COPY --from=prod-deps --chown=1000 /app/node_modules /app/node_modules
+COPY --from=pwmcp --chown=1000 /pwmcp /app/pwmcp
 COPY --from=builder --chown=1000 /app/server.js /app/server.js
 # The GridFS -> S3 migration tool (docs/storage.md): a plain Node script that
 # needs only the runtime dependencies above and the settings parser it shares

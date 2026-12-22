@@ -128,4 +128,65 @@ test.describe("a helper that needs approval", () => {
 		expect((await mockMcp.calls()).filter((c) => c.name === "add")).toHaveLength(0);
 		await expect(last.getByTestId("subagent-status")).toContainText("Done");
 	});
+
+	test("Stop ends a helper that carried on after Allow: the turn does not answer, and the next message works", async ({
+		page,
+		db,
+		session,
+		mockOpenAI,
+		mockMcp,
+	}) => {
+		await setup(db, session.sessionId);
+		await mockMcp.reset();
+		const last = await delegateAndAsk(page, mockOpenAI, "Helper reported.");
+		const allow = last.getByRole("button", { name: "Allow once" });
+		await expect(allow).toBeVisible({ timeout: 60_000 });
+
+		// From here the helper's model takes its time, so the Stop finds it at work.
+		await mockOpenAI.setDefaultScenario({
+			content: ["The turn went on."],
+			chunkDelayMs: 10,
+			finishReason: "stop",
+			routes: [
+				{
+					contains: HELPER_PROMPT,
+					scenario: { nonStreamContent: "Too late.", nonStreamDelayMs: 20_000 },
+				},
+			],
+		});
+		await allow.click();
+		await expect
+			.poll(async () => (await mockMcp.calls()).filter((c) => c.name === "add").length, {
+				timeout: 60_000,
+			})
+			.toBe(1);
+		await page.getByRole("button", { name: "Stop generating" }).click();
+
+		await expect(last.getByTestId("subagent-status")).toContainText("Stopped", { timeout: 10_000 });
+		const conversationId = new ObjectId(page.url().split("/").at(-1));
+		await expect
+			.poll(
+				async () => (await db.collection("turnStates").findOne({ conversationId }))?.status ?? null
+			)
+			.not.toBe("running");
+
+		await page.getByPlaceholder("Ask anything").fill("never mind");
+		await page.getByRole("button", { name: "Send message" }).click();
+		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(
+			"The turn went on.",
+			{ timeout: 60_000 }
+		);
+
+		// Longer than the helper's model would have taken: nothing came back to the stopped turn.
+		await page.waitForTimeout(20_000);
+		await page.reload();
+		await expect(page.getByText("delegate the sum", { exact: true }).last()).toBeVisible();
+		await expect(page.getByText("never mind", { exact: true }).last()).toBeVisible();
+		await expect(page.locator('[data-message-role="assistant"]')).toHaveCount(2);
+		await expect(page.locator('[data-message-role="assistant"]').first()).not.toContainText(
+			"The turn went on."
+		);
+		await expect(page.getByText("Too late.")).toHaveCount(0);
+		await expect(last).toContainText("The turn went on.");
+	});
 });

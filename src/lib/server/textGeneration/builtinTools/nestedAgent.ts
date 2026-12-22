@@ -1,4 +1,5 @@
 import type { OpenAI } from "openai";
+import { TRUNCATED_MARK } from "#lib/server/subAgentTranscripts/notes.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
 import type {
 	ChatCompletionCreateParamsStreaming,
@@ -21,6 +22,8 @@ import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import type { UserMessageInput } from "#lib/server/review/context.ts";
 import { APPROVAL_REFUSAL_PREFIX } from "#lib/server/approval/decide.ts";
 import { runAgentLoop } from "../agentLoop/engine";
+import type { RefreshAuth } from "../utils/freshAuth";
+import type { SubAgentTime } from "#lib/server/generation/subAgentTime.ts";
 import { buildSubAgentPolicy, type SubAgentCallAsk } from "../agentLoop/subAgentPolicy";
 
 export {
@@ -113,6 +116,16 @@ export interface NestedAgentDeps {
 	 * turn's; a run with none (a background task) takes its own and gives it back when it ends.
 	 */
 	browserLeases?: BrowserLeaseScope;
+	/**
+	 * A valid `Authorization` for the next model request, when the run may outlast the token the
+	 * turn started with (`utils/freshAuth.ts`). Gives the headers back as they are when it cannot.
+	 */
+	refreshAuth?: RefreshAuth;
+	/**
+	 * Where a foreground sub-agent says it is working, so the turn's own clocks do not count that
+	 * time (`generation/subAgentTime.ts`).
+	 */
+	subAgentTime?: SubAgentTime;
 }
 
 /** What a run reports as it goes, for a surface that shows it live. */
@@ -156,6 +169,12 @@ export interface NestedAgentSpec {
 	pullMessages?(): string[] | Promise<string[]>;
 	allowedTools: ReadonlySet<string>;
 	/**
+	 * Given, once, a way to read the names the run may use at that moment: `allowedTools` plus what
+	 * it has loaded since with `load_tools`. Whoever keeps the run to carry on elsewhere (a pause, a
+	 * move to the background, a task) keeps this list, or the tools it loaded would be gone for it.
+	 */
+	onToolList?(current: () => string[]): void;
+	/**
 	 * Where an allowlisted MCP tool has to come from, when the name alone is not
 	 * proof. Any selected server may export a tool called `hf_sandbox_exec`, and
 	 * a name only gets a collision suffix when two servers offer it at once — so
@@ -184,13 +203,13 @@ export interface NestedAgentSpec {
 	};
 	/** Carry on a paused run: its state, and what the person decided about the call it asked on. */
 	resume?: { paused: PausedNestedRun; allow: boolean };
+	/** Rounds, the engine's structural bound: repair rounds make no calls. */
 	maxIterations: number;
 	/**
-	 * Cumulative tokens (every request's `total_tokens`, summed) after which the
-	 * run stops working and answers with what it has. Absent means no budget
-	 * beyond the context window.
+	 * Tool calls the run may make, refused ones included; the run then answers with what it has.
+	 * Absent means no limit but the rounds.
 	 */
-	maxTotalTokens?: number;
+	maxCalls?: number;
 	/** Wall-clock limit for the whole run, in ms; the run then answers with what it has. */
 	deadlineMs?: number;
 	observer?: NestedAgentObserver;
@@ -202,7 +221,7 @@ export interface NestedAgentSpec {
 		iterationLimit: string;
 		repetition: string;
 		/** Falls back to `iterationLimit` when absent. */
-		budget?: string;
+		callLimit?: string;
 		timeLimit?: string;
 	};
 	/** Returned when a run ends with nothing usable. */
@@ -212,7 +231,6 @@ export interface NestedAgentSpec {
 		iterationLimit: string;
 		noSummary: string;
 		rateLimited: string;
-		budget?: string;
 		timeLimit?: string;
 	};
 	progress: { start: string; done: string };
@@ -245,9 +263,7 @@ export function makeTruncator(maxChars: number, head: number, tail: number) {
 		if (output.length <= maxChars) return output;
 		// Both slice points can land mid-surrogate-pair; see loneSurrogates.ts for
 		// why one such character 400s every request that carries the message.
-		return stripLoneSurrogates(
-			output.slice(0, head) + "\n...(truncated)...\n" + output.slice(-tail)
-		);
+		return stripLoneSurrogates(output.slice(0, head) + TRUNCATED_MARK + output.slice(-tail));
 	};
 }
 

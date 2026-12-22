@@ -43,6 +43,41 @@ var fxRetiredOps = map[string]bool{"session.setAutoAccept": true, "session.setRu
 // materializer consumes resync itself.
 var eventKindsOffTheWire = map[string]bool{"resync": true}
 
+// extensionOnlyFixtures are the frames of the Cerea browser extension's endpoint (PROTOCOL.md
+// §10.9, ADR 0149): galopin never sends or reads them, so they are not held against its code.
+var extensionOnlyFixtures = map[string]bool{
+	"frames/connect.browser.json":            true,
+	"frames/connected.browser.json":          true,
+	"frames/hello.browser.json":              true,
+	"frames/welcome.browser.json":            true,
+	"frames/browser.open.json":               true,
+	"frames/browser.ready.json":              true,
+	"frames/browser.message.c2m.json":        true,
+	"frames/browser.message.m2c.json":        true,
+	"frames/browser.closed.idle.json":        true,
+	"frames/browser.closed.unsupported.json": true,
+	"frames/ping.browser.json":               true,
+	"frames/pong.browser.json":               true,
+}
+
+// galopinFixtures is every fixture but the extension's; a listed file that is gone fails.
+func galopinFixtures(t *testing.T) []protofix.Fixture {
+	t.Helper()
+	var out []protofix.Fixture
+	seen := 0
+	for _, f := range protofix.Load(t) {
+		if extensionOnlyFixtures[f.File] {
+			seen++
+			continue
+		}
+		out = append(out, f)
+	}
+	if seen != len(extensionOnlyFixtures) {
+		t.Fatalf("extensionOnlyFixtures lists %d files, %d exist", len(extensionOnlyFixtures), seen)
+	}
+	return out
+}
+
 func fxParseGo(t *testing.T, path string) *ast.File {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
@@ -316,7 +351,7 @@ func fxDiffSets(want, got map[string]bool) (missing, extra []string) {
 }
 
 func TestProtocolFixturesAreComplete(t *testing.T) {
-	fixtures := protofix.Load(t)
+	fixtures := galopinFixtures(t)
 
 	t.Run("every dispatched op has a req and a res fixture", func(t *testing.T) {
 		code := dispatchedOps(t)
@@ -762,7 +797,7 @@ func resultTarget(op string) any {
 }
 
 func TestProtocolFixturesDecodeIntoGoStructs(t *testing.T) {
-	for _, f := range protofix.Load(t) {
+	for _, f := range galopinFixtures(t) {
 		f := f
 		h := f.Head(t)
 		t.Run(f.File, func(t *testing.T) {

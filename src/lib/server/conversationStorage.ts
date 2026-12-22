@@ -93,6 +93,15 @@ async function deleteConversationSubAgentRuns(
 	await collections.subAgentRuns.deleteMany({ conversationId: { $in: ids } });
 }
 
+/** What each sub-agent did (its transcript): conversation content, deleted with it. */
+async function deleteConversationSubAgentTranscripts(
+	conversationId: Conversation["_id"] | Conversation["_id"][]
+): Promise<void> {
+	const ids = Array.isArray(conversationId) ? conversationId : [conversationId];
+	if (ids.length === 0) return;
+	await collections.subAgentTranscripts.deleteMany({ conversationId: { $in: ids } });
+}
+
 export async function deleteConversationStorage(
 	conversationId: Conversation["_id"] | Conversation["_id"][]
 ): Promise<void> {
@@ -108,6 +117,7 @@ export async function deleteConversationStorage(
 		deleteTurnRecords(conversationId),
 		deleteConversationTasks(conversationId),
 		deleteConversationSubAgentRuns(conversationId),
+		deleteConversationSubAgentTranscripts(conversationId),
 	]);
 	// The first two log their own failures. These do not, and they are the
 	// privacy ones; the daily orphan sweep retries what they leave.
@@ -148,6 +158,10 @@ export async function deleteConversationStorage(
 	const tasks = results[9];
 	if (tasks.status === "rejected") {
 		logger.error({ err: tasks.reason }, "conversation_background_tasks_delete_failed");
+	}
+	const transcripts = results[11];
+	if (transcripts.status === "rejected") {
+		logger.error({ err: transcripts.reason }, "conversation_sub_agent_transcripts_delete_failed");
 	}
 	if (derived.status === "rejected") {
 		logger.error(

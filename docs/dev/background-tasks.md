@@ -6,7 +6,7 @@ durable record. Files:
 
 - `src/lib/types/BackgroundTask.ts`: the record. One row in `backgroundTasks`
   per task: conversation, `originMessageId` (the branch the result goes to),
-  title, brief, model, tool allowlist, per-run budgets, state, result, `thread`
+  title, brief, model, tool allowlist, state, result, `thread`
   (the sub-agent's messages without its system message), `runs`, and the live
   run's `runId` and heartbeat. Owner-keyed (`identity/userKeyedCollections.ts`),
   deleted with the conversation (`conversationStorage.ts`), in the data export.
@@ -19,9 +19,12 @@ durable record. Files:
   from the turn, saves the thread after each round (`onThread`), beats a
   heartbeat, takes messages queued for it (`pullMessages`), and on its end writes
   the outcome and calls `onBackgroundTaskEnded`. A run asks the background grant
-  for a fresh token first (the turn's may expire). `BackgroundTaskRunner` (in
+  for a fresh token first (the turn's may expire), and during the run its requests, tools and
+  reviewer ask for a current one from the same grant ([plan-and-subagents.md](plan-and-subagents.md)). `BackgroundTaskRunner` (in
   `hooks/init.ts`) marks every running task interrupted at start-up and sweeps
   those whose heartbeat stopped (another instance died).
+  Every run, a resumed one included, has the sub-agent's current limits
+  ([plan-and-subagents.md](plan-and-subagents.md)); tasks stored with older `budgets` ignore them.
 - `builtinTools/backgroundTaskTools.ts`: `task_start`, `task_read`, `tasks`,
   `task_send`, `task_cancel`. They are bound to the turn's request plumbing like `delegate`
   (`NestedAgentBuiltinTool`): the run keeps using that turn's model client and tool
@@ -32,6 +35,12 @@ durable record. Files:
   `task_read`, untrusted) and tells the model to present it in the conversation's
   current context. The turn continues the branch holding the task's origin
   (`wakeParent`). Same cap (20 per chat per hour) and same background-grant check.
+
+**Side view.** `GET .../tasks/:taskId` turns the stored raw thread into transcript entries on
+read (`view.ts`, the builder described in
+[plan-and-subagents.md](plan-and-subagents.md#transcripts)), so it shows each call's
+arguments and result, redacted. A call moved to the background leaves its own transcript row
+behind with status `background`; the task's thread is what carries on.
 
 **Approvals.** (Auto, ADR 0147: the turn's `toolApproval.reviewer` also stands in front of a task's writing call, in `runNestedAgent`; a call it allows runs, one it sends on is refused as below. Its context (ADR 0156) is built the same way as a sub-agent's: the user's words are `deps.reviewUserMessages` of the turn whose deps started or resumed the run, the task's brief is labelled as written by a model.) A background task has no turn to park (a turn's sub-agent does:
 [plan-and-subagents.md](plan-and-subagents.md#approvals), ADR 0147), so its

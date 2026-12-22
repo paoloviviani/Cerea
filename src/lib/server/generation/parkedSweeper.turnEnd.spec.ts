@@ -123,11 +123,11 @@ describe("a resumed turn's end follows its content", () => {
 		script.run = answer;
 		const writes = vi.spyOn(collections.conversations, "updateOne");
 		const carrying = () =>
-			writes.mock.calls.filter(([, update]) =>
-				(
-					update as { $set?: { messages?: { id: string; content: string }[] } }
-				).$set?.messages?.some((m) => m.id === "asst-1" && m.content === "the full answer")
-			).length;
+			// The turn's own save: the event writer's running copy never carries `interrupted`.
+			writes.mock.calls.filter(([, update]) => {
+				const set = (update as { $set?: Record<string, unknown> }).$set ?? {};
+				return set["messages.$.content"] === "the full answer" && "messages.$.interrupted" in set;
+			}).length;
 		let atCas = -1;
 		script.onEnd = () => {
 			atCas = carrying();
@@ -165,8 +165,8 @@ describe("a resumed turn's end follows its content", () => {
 			update: unknown,
 			...rest: unknown[]
 		) => {
-			const messages = (update as { $set?: { messages?: { content: string }[] } }).$set?.messages;
-			if (rejected === 0 && messages?.some((m) => m.content === "the full answer")) {
+			const content = (update as { $set?: Record<string, unknown> }).$set?.["messages.$.content"];
+			if (rejected === 0 && content === "the full answer") {
 				rejected++;
 				return Promise.reject(new Error("db down"));
 			}

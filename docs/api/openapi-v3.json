@@ -429,6 +429,7 @@
 							"invalid_request",
 							"invalid_cursor",
 							"unauthenticated",
+							"invalid_token",
 							"reauth_required",
 							"forbidden",
 							"forbidden_origin",

@@ -29,7 +29,9 @@ declare module "ws" {
 		/** The subprotocol the server chose ("" when none). */
 		readonly protocol: string;
 		readonly readyState: number;
+		static readonly CONNECTING: number;
 		static readonly OPEN: number;
+		readonly bufferedAmount: number;
 		readonly CONNECTING: number;
 		readonly OPEN: number;
 		readonly CLOSING: number;

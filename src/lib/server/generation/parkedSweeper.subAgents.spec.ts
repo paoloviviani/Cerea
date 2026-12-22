@@ -11,16 +11,22 @@ import { ObjectId } from "mongodb";
 const seen = vi.hoisted(() => ({
 	order: [] as string[],
 	/** What the probe for `resumeSubAgents` does, per test. */
-	onResume: undefined as undefined | (() => Promise<unknown[]>),
+	onResume: undefined as
+		undefined | ((signal: AbortSignal, generationId: string) => Promise<unknown[]>),
+	/** What the probe for the model does, per test. */
+	onModel: undefined as undefined | ((signal: AbortSignal) => AsyncGenerator<unknown>),
 }));
 
 vi.mock("#lib/server/textGeneration/index.ts", () => ({
-	async *textGeneration() {
+	async *textGeneration(ctx: { abortController: AbortController }) {
 		seen.order.push("model");
+		if (seen.onModel) yield* seen.onModel(ctx.abortController.signal);
 	},
-	async *resumeSubAgents() {
+	async *resumeSubAgents(ctx: { abortController: AbortController; generationId: string }) {
 		seen.order.push("helpers");
-		for (const update of (await seen.onResume?.()) ?? []) yield update;
+		for (const update of (await seen.onResume?.(ctx.abortController.signal, ctx.generationId)) ??
+			[])
+			yield update;
 	},
 }));
 vi.mock("#lib/server/models.ts", () => ({
@@ -29,7 +35,19 @@ vi.mock("#lib/server/models.ts", () => ({
 
 import { collections, ready } from "#lib/server/database.ts";
 import { queueApprovalResume } from "./roundJoin";
-import { sweepParkedCalls } from "./parkedSweeper";
+import {
+	CLAIM_LEASE_MS as ROW_LEASE_MS,
+	endRoundOnStop,
+	LEASE_RENEW_MS,
+	sweepParkedCalls,
+} from "./parkedSweeper";
+import {
+	CLAIM_LEASE_MS as HELPER_LEASE_MS,
+	pauseSubAgent,
+} from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
+import { POST as stopGenerating } from "../../../routes/conversation/[id]/stop-generating/+server";
+import { sweepExpiredToolApprovals } from "./toolApprovalSweeper";
+import { AbortRegistry } from "#lib/server/abortRegistry.ts";
 import { MessageToolUpdateType, MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 
 const userId = new ObjectId();
@@ -43,6 +61,10 @@ beforeAll(async () => {
 afterEach(async () => {
 	seen.order.length = 0;
 	seen.onResume = undefined;
+	seen.onModel = undefined;
+	await collections.abortedGenerations.deleteMany({ conversationId });
+	await collections.generations.deleteMany({ conversationId });
+	await collections.generationEvents.deleteMany({ conversationId });
 	await collections.parkedCalls.deleteMany({ conversationId });
 	await collections.turnStates.deleteMany({ conversationId });
 	await collections.mcpElicitations.deleteMany({ conversationId });
@@ -204,4 +226,290 @@ describe("the sweeper and a helper's answered approval", () => {
 
 		expect(seen.order).toEqual(["model"]);
 	});
+});
+
+/** Resolves once the run was told to stop; the test's own timeout fails it otherwise. */
+const aborted = (signal: AbortSignal) =>
+	new Promise<void>((resolve) => {
+		if (signal.aborted) resolve();
+		else signal.addEventListener("abort", () => resolve(), { once: true });
+	});
+
+const pressStop = () =>
+	stopGenerating({
+		params: { id: conversationId.toString() },
+		locals: { user: { _id: userId }, sessionId: "s" },
+		request: new Request("http://localhost", { method: "POST" }),
+	} as never);
+
+const card = (status: string) => ({
+	type: MessageUpdateType.SubAgent,
+	uuid: "d1",
+	title: "A job",
+	model: "m",
+	status,
+	steps: [],
+});
+
+const helperCall = {
+	type: MessageUpdateType.Tool,
+	subtype: MessageToolUpdateType.Call,
+	uuid: "d1",
+	call: { name: "delegate", parameters: {} },
+};
+
+describe("Stop while a helper carries on after its approval", () => {
+	async function seedRunningHelper() {
+		await seedAnsweredHelper();
+		await collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": "asst-1" },
+			{ $set: { "messages.$.updates": [helperCall, card("waiting")] as never } }
+		);
+	}
+
+	it("ends the helper, never asks the model, and leaves the turn stopped", async () => {
+		await seedRunningHelper();
+		seen.onResume = async (signal) => {
+			await pressStop();
+			// Told at once in this process, without waiting for the look at the database.
+			expect(signal.aborted).toBe(true);
+			// The marker is forgotten after a while: the stop must still hold.
+			await collections.abortedGenerations.deleteMany({ conversationId });
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(seen.order).toEqual(["helpers"]);
+		const stored = (
+			await collections.conversations.findOne({ _id: conversationId })
+		)?.messages.find((m) => m.id === "asst-1");
+		expect(stored?.interrupted).toBe(true);
+		const updates = stored?.updates ?? [];
+		expect(updates.filter((u) => u.type === MessageUpdateType.SubAgent)).toEqual([
+			expect.objectContaining({ uuid: "d1", status: "stopped" }),
+		]);
+		expect(updates).toContainEqual(
+			expect.objectContaining({
+				subtype: MessageToolUpdateType.Error,
+				uuid: "d1",
+				message: expect.stringContaining("the user stopped the turn"),
+			})
+		);
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("done");
+		expect((await collections.generations.findOne({ conversationId }))?.status).toBe("interrupted");
+		expect((await collections.parkedCalls.findOne({ conversationId }))?.status).toBe("abandoned");
+	});
+
+	it("sees a Stop taken by another process, which only leaves its mark in the database", async () => {
+		await seedRunningHelper();
+		seen.onResume = async (signal) => {
+			await endRoundOnStop(conversationId);
+			await aborted(signal);
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(seen.order).toEqual(["helpers"]);
+	});
+
+	it("is not brought back by a helper that asked again before it saw the Stop", async () => {
+		await seedRunningHelper();
+		seen.onResume = async (signal, generationId) => {
+			await endRoundOnStop(conversationId);
+			const updates: unknown[] = [];
+			await pauseSubAgent({
+				ctx: {
+					uuid: "d1",
+					toolCallId: "call-1",
+					conversationId,
+					messageId: "asst-1",
+					generationId,
+					userId,
+					elicitationSink: { conversationId, generationId, emit: (u: unknown) => updates.push(u) },
+				} as never,
+				tool: "delegate",
+				params: { title: "A job", allowed: ["srv_write"] },
+				paused: {} as never,
+				ask: { tool: "srv:write", args: {}, mcp: { server: "srv", toolName: "write" } },
+				card: {
+					waiting: () => updates.push(card("waiting")),
+					running: () => undefined,
+					snapshot: () => ({
+						title: "A job",
+						model: "m",
+						steps: [],
+						stepIndex: [],
+						fetched: [],
+						blocked: [],
+					}),
+				},
+			});
+			// It did ask: the turn is parked again, after the stop's own pass.
+			expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe(
+				"awaiting_input"
+			);
+			await aborted(signal);
+			return updates;
+		};
+
+		await sweepParkedCalls();
+
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("done");
+		expect(await collections.subAgentRuns.countDocuments({ status: "waiting" })).toBe(0);
+		expect(
+			await collections.mcpElicitations.countDocuments({ conversationId, status: "pending" })
+		).toBe(0);
+		expect(JSON.stringify(await storedUpdates())).not.toContain('"status":"waiting"');
+
+		// Nor by that approval expiring, had it stayed open.
+		await collections.mcpElicitations.updateMany(
+			{ conversationId, status: "pending" },
+			{ $set: { expiresAt: new Date(0), createdAt: new Date(0) } }
+		);
+		await sweepExpiredToolApprovals();
+		await sweepParkedCalls();
+		expect(seen.order).toEqual(["helpers"]);
+	});
+
+	it("leaves no stop marker behind for the next message", async () => {
+		await seedRunningHelper();
+		seen.onResume = async () => {
+			await pressStop();
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(await collections.abortedGenerations.countDocuments({ conversationId })).toBe(0);
+	});
+
+	it("does not ask the model when the Stop lands as the helper ends", async () => {
+		await seedRunningHelper();
+		seen.onResume = async () => {
+			await endRoundOnStop(conversationId);
+			return [];
+		};
+
+		await sweepParkedCalls();
+
+		expect(seen.order).toEqual(["helpers"]);
+	});
+
+	it("ends the model's own round too, and records a stop rather than a failure", async () => {
+		await seedRunningHelper();
+		seen.onModel = async function* (signal) {
+			yield { type: MessageUpdateType.Stream, token: "half an ans" };
+			await pressStop();
+			await aborted(signal);
+			throw new Error("Request was aborted.");
+		};
+
+		await sweepParkedCalls();
+
+		const stored = (
+			await collections.conversations.findOne({ _id: conversationId })
+		)?.messages.find((m) => m.id === "asst-1");
+		expect(stored).toMatchObject({ content: "half an ans", interrupted: true });
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("done");
+	});
+
+	it("lets go of the conversation's stop signal when the turn ends", async () => {
+		await seedRunningHelper();
+		let signal: AbortSignal | undefined;
+		seen.onResume = async (given) => {
+			signal = given;
+			return [];
+		};
+
+		await sweepParkedCalls();
+		AbortRegistry.getInstance().abort(conversationId.toString());
+
+		expect(signal?.aborted).toBe(false);
+	});
+});
+
+describe("what a resumed turn saves", () => {
+	it("keeps messages sent, a rename and a rating made while it ran", async () => {
+		await seedAnsweredHelper();
+		seen.onResume = async () => {
+			await collections.conversations.updateOne(
+				{ _id: conversationId, "messages.id": "asst-1" },
+				{
+					$set: {
+						title: "renamed",
+						titleSource: "user",
+						"messages.$.children": ["user-2"],
+						"messages.$.score": 1,
+					},
+				}
+			);
+			await collections.conversations.updateOne({ _id: conversationId }, {
+				$push: {
+					messages: {
+						id: "user-2",
+						from: "user",
+						content: "never mind",
+						ancestors: ["sys", "user-1", "asst-1"],
+						children: [],
+					},
+				},
+			} as never);
+			return [];
+		};
+		seen.onModel = async function* () {
+			yield { type: MessageUpdateType.Title, title: "from the model", source: "model" };
+			yield { type: MessageUpdateType.FinalAnswer, text: "the answer", interrupted: false };
+		};
+
+		await sweepParkedCalls();
+
+		const conv = await collections.conversations.findOne({ _id: conversationId });
+		expect(conv?.title).toBe("renamed");
+		expect(conv?.messages.map((m) => m.id)).toEqual(["sys", "user-1", "asst-1", "user-2"]);
+		expect(conv?.messages[2]).toMatchObject({
+			content: "the answer",
+			children: ["user-2"],
+			score: 1,
+		});
+	});
+
+	it.each([
+		["has taken the turn", true],
+		["has only registered", false],
+	])("does not write over a newer run that %s", async (_, holdsTurn) => {
+		await seedAnsweredHelper();
+		seen.onModel = async function* () {
+			yield { type: MessageUpdateType.FinalAnswer, text: "the old run", interrupted: false };
+			if (holdsTurn) {
+				await collections.turnStates.updateOne(
+					{ conversationId },
+					{ $set: { producerId: "newer", status: "running" } }
+				);
+			}
+			await collections.generations.insertOne({
+				_id: new ObjectId(),
+				generationId: "newer",
+				conversationId,
+				messageId: "asst-1",
+				status: "running",
+				startedAt: new Date(Date.now() + 1),
+			} as never);
+			await collections.conversations.updateOne(
+				{ _id: conversationId, "messages.id": "asst-1" },
+				{ $set: { "messages.$.content": "the newer run" } }
+			);
+		};
+
+		await sweepParkedCalls();
+
+		const conv = await collections.conversations.findOne({ _id: conversationId });
+		expect(conv?.messages[2].content).toBe("the newer run");
+	});
+});
+
+it("a helper whose process died is claimable before the turn that resumes it", () => {
+	// The row's last renewal may be one interval older than the helper's.
+	expect(HELPER_LEASE_MS).toBeLessThan(ROW_LEASE_MS - LEASE_RENEW_MS);
 });
