@@ -12,18 +12,43 @@ import { apiMethodNotAllowed, apiNotFound, apiRouteEntry } from "../route.ts";
 const CATCH_ALL = "/api/v3/[...path]";
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
-const modules = import.meta.glob("/src/routes/api/v3/**/+server.ts", { eager: true }) as Record<
-	string,
-	Record<string, RequestHandler>
->;
-const byId = new Map(
-	Object.entries(modules).map(([file, mod]) => [
-		file.replace("/src/routes", "").replace("/+server.ts", ""),
-		mod,
-	])
-);
+// Every route file of the app, not only `src/routes/api/v3`: a `(group)` directory puts a file
+// under the same address from elsewhere. Only the public API's are imported.
+const files = import.meta.glob(
+	"/src/routes/**/+{server,page.server,layout.server}.{ts,js}"
+) as Record<string, () => Promise<Record<string, RequestHandler>>>;
+
+/** The address a route file serves, group names left out; null outside the public API. */
+function apiFile(file: string) {
+	const match = /^\/src\/routes(.*)\/\+([\w.]+)\.[tj]s$/.exec(file);
+	if (!match) return null;
+	const [, dir, kind] = match;
+	const id = dir.replace(/\/\([^/]*\)(?=\/|$)/g, "");
+	if (id !== "/api/v3" && !id.startsWith("/api/v3/")) return null;
+	return { file, id, kind, grouped: id !== dir };
+}
+
+const found = Object.keys(files).flatMap((file) => apiFile(file) ?? []);
+const byId = new Map<string, Record<string, RequestHandler>>();
+for (const { file, id, kind } of found) {
+	if (kind === "server") byId.set(id, await files[file]());
+}
 
 describe("the public API's route files", () => {
+	it("finds them wherever a group directory puts them", () => {
+		expect(apiFile("/src/routes/(app)/api/(x)/v3/me/+server.ts")).toMatchObject({
+			id: "/api/v3/me",
+			grouped: true,
+		});
+		expect(apiFile("/src/routes/api/v3/me/+page.server.ts")).toMatchObject({ kind: "page.server" });
+		expect(apiFile("/src/routes/api/v2/me/+server.ts")).toBeNull();
+	});
+
+	it("has no page or layout code, and no group name, under /api/v3", () => {
+		// Pages skip `apiRoute`, and a group name changes `route.id`, which the request hook matches.
+		expect(found.filter((f) => f.kind !== "server" || f.grouped).map((f) => f.file)).toEqual([]);
+	});
+
 	it("has the catch-all that answers unknown paths", () => {
 		const mod = byId.get(CATCH_ALL);
 		expect(Object.keys(mod ?? {})).toEqual(["fallback"]);
