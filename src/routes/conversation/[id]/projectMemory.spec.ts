@@ -43,13 +43,32 @@ vi.mock("#lib/server/textGeneration/index.ts", () => ({
 }));
 vi.mock("#lib/server/knowledge/service.ts", async (orig) => ({
 	...(await orig<object>()),
-	addText: async (base: string, _caller: unknown, _token: string, body: { text: string }) => {
+	addText: async (
+		base: string,
+		_caller: unknown,
+		_token: string,
+		body: { text: string; source_ref: string }
+	) => {
 		const hook = store.before;
 		store.before = undefined;
 		await hook?.();
 		store.written.push(body.text);
 		store.into.push(base);
+		// The document's row, as the real one leaves it: one per source, still there afterwards.
+		await collections.knowledgeDocuments.updateOne(
+			{ storeId: new ObjectId(base), sourceRef: body.source_ref },
+			{ $set: { status: "ready" } },
+			{ upsert: true }
+		);
 		return {};
+	},
+}));
+// The rows only: the passages live in Postgres, which this stubbed store does without.
+vi.mock("#lib/server/knowledge/deleteDerived.ts", async (orig) => ({
+	...(await orig<object>()),
+	deleteDerived: async ({ documentIds }: { documentIds: ObjectId[] }) => {
+		await collections.knowledgeDocuments.deleteMany({ _id: { $in: documentIds } });
+		return { documents: documentIds.length, files: 0 };
 	},
 }));
 
@@ -71,6 +90,7 @@ afterEach(async () => {
 	await Promise.all([
 		collections.projects.deleteMany({}),
 		collections.vectorStores.deleteMany({}),
+		collections.knowledgeDocuments.deleteMany({}),
 		collections.generations.deleteMany({}),
 		collections.generationEvents.deleteMany({}),
 		collections.turnStates.deleteMany({}),
