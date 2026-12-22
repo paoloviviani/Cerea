@@ -36,7 +36,8 @@ release and choose **Reload** on the extensions page.
 Click the Cerea button in the toolbar. A side panel opens. Type the address of your Cerea, allow the
 extension to reach it when the browser asks, and sign in in the tab that opens. The sign-in page may ask
 you to approve this browser. The panel shows a code: if the page asks for one, enter it, and if the
-page shows one, check that they match. The browser then
+page shows one, check that they match. For a Cerea on the same computer, type `localhost` or
+`127.0.0.1`: `[::1]` is not accepted. The browser then
 appears in Cerea under **Resources**, **Connectors**, by its name, for example **Chrome on Windows**.
 There is nothing to approve in Cerea.
 

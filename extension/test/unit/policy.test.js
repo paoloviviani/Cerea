@@ -217,6 +217,15 @@ test("the Cerea address is accepted with or without a scheme and base path", () 
 	}
 });
 
+test("an [::1] address is refused with what to type instead", () => {
+	for (const input of ["[::1]:5173", "http://[::1]:5173/chat", "https://[::1]"]) {
+		assert.deepEqual(parseCereaAddress(input), {
+			ok: false,
+			error: "Use localhost or 127.0.0.1 instead of [::1].",
+		});
+	}
+});
+
 test("the link address, host permission pattern and TLS rule", () => {
 	assert.equal(linkUrl("https://c.org/chat"), "wss://c.org/chat/api/v2/code/browser");
 	assert.equal(linkUrl("http://localhost:1"), "ws://localhost:1/api/v2/code/browser");
