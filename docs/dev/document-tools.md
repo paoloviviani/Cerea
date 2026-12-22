@@ -68,6 +68,30 @@ files; the chat reaches it at `CHAT_DOCUMENTS_URL` with `CHAT_DOCUMENTS_SECRET`.
   chat page registers its conversation with `trackAttachmentSource`
   (`$effect.pre`): a plain `$effect` runs after a child code card's run and the
   first run saw an empty `/mnt/data`.
+- **PDF viewer saves** (ADR 0168, `server/pdfEditor/`). `POST /conversation/[id]/pdf-edit` (multipart: `file`, the
+  PDF pdf.js wrote; `name`; `baseSha`, the version that was open; `messageId`) is for the conversation's owner. It
+  answers `{ unchanged: true }` or `{ version, sha256, supersededVersion?, update: { messageId, runKey, files } }`,
+  or 4xx with `{ message, reason? }` (`signed`, `encrypted`, `not_pdf`, `too_large`, `base_missing`, `conflict`).
+  `baseSha` must be a readable version of `name` (an attachment or a stored file, not withheld; a hash the
+  assistant's turn has since replaced in place counts as that version). `inspect.ts` checks both the base and the
+  new bytes with pdf.js in a worker thread with a time and heap limit, and refuses a signed (a signature pdf.js
+  reports, or a `/ByteRange` over the file) or encrypted one. The version rules are the Office editor's
+  (`execution/userVersion.ts`, shared): tool `pdf_editor`, author "user", derived from the base, never overwrites;
+  a save that does not contain the newest version is stored as the newest and records `supersededSha256` and
+  `supersededVersion`. Writes of one PDF name, the user's and the assistant's, run one at a time
+  (`withPdfNameLock`; one process).
+- **What the assistant is told about them** (`pdfNewsFor`): the first `doc_outline`, `doc_edit`, `look_doc` or
+  `doc_extract` that reads the user's save starts with it, once; a read of another version points to the unread
+  save. An attached PDF's text is already in the conversation without the notes, so until a tool has read the save,
+  the latest user message also carries one line saying the file was edited (`pendingPdfEditsNote`, for the model
+  only, not stored).
+- **Notes in a PDF** (`documents/.../pdfnotes.py`): `doc_outline` returns `notes` before the pages: `page`, `kind`
+  (highlight, underline, strikeout, squiggly, text on page, comment, drawing, image, signature picture, stamp),
+  `text`, `marked_text` (the words under a text markup, from its QuadPoints), `author`, `color`, `replies`. Links,
+  form fields and popups are not notes. At most 100 notes and 12,000 characters (`notes_truncated`), with limits on
+  annotations looked at, quads and time (`notes_incomplete`). The text is the file's: `doc_outline` is outside
+  content (`textGeneration/untrusted.ts`).
+
 - Creation (step 3): `doc_create` and `doc_create_from_template` are offered
   when the service reports `create` / `create_from_template`. `doc_create`'s
   definition is **short** (format, `spec` as an object, names the skill of each

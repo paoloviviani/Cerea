@@ -23,6 +23,7 @@ import {
 	repointShares,
 	turnIdFor,
 	turnLockKey,
+	withPdfNameLock,
 	withTurnLock,
 } from "./turnRows";
 import { sweepArtifactVersions } from "#lib/server/artifactVersions/prune.ts";
@@ -152,12 +153,17 @@ export async function storeDeliverable(
 ): Promise<StoreDeliverableResult> {
 	// ADR 0135 decision 3: all of one assistant turn's writes to a name are one version. The
 	// turn's writes to one name are applied one at a time (two parallel tool calls: last wins).
-	// A user's own save (the Office editor) is not an assistant write: it never joins a turn.
-	if (!args.messageId || args.appPage || args.author === "user") return storeDeliverableOnce(args);
+	// A user's own save (an editor) is not an assistant write: it never joins a turn.
+	if (args.author === "user" || args.appPage) return storeDeliverableOnce(args);
 	const { messageId } = args;
+	// A PDF can also be saved by the user while a turn writes it (the PDF viewer): each write of
+	// the name runs alone, so neither sees a half-made version of the other (`withPdfNameLock`).
+	const write = (turnId?: string) =>
+		withPdfNameLock(args.conversationId, args.name, () => storeDeliverableOnce(args, turnId));
+	if (!messageId) return write();
 	// Queued before anything is awaited, so the writes run in the order they were made.
 	return withTurnLock(turnLockKey(args.conversationId, args.name, messageId), async () =>
-		storeDeliverableOnce(args, await turnIdFor(args.conversationId, messageId))
+		write(await turnIdFor(args.conversationId, messageId))
 	);
 }
 

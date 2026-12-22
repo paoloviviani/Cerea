@@ -22,6 +22,19 @@ describe("bodyTooLarge", () => {
 		).toBe(false);
 	});
 
+	it("lets a PDF viewer save carry a whole PDF", () => {
+		expect(
+			bodyTooLarge({
+				method: "POST",
+				pathname: "/conversation/abc123/pdf-edit",
+				contentLength: big,
+			})
+		).toBe(false);
+		expect(
+			bodyTooLarge({ method: "POST", pathname: "/conversation/abc123/other", contentLength: big })
+		).toBe(true);
+	});
+
 	it("lets the /code attachment upload and a project's documents carry it too", () => {
 		for (const pathname of [
 			"/api/v2/code/attachments/code%3Adev%3Ases",
