@@ -184,7 +184,9 @@ export async function openToolApprovalPrompt({
 			return { opened: false, reason: "could not be recorded" };
 		}
 		if (signal?.aborted) {
-			await collections.mcpElicitations.deleteOne({ elicitationId, status: "pending" });
+			await collections.mcpElicitations
+				.deleteOne({ elicitationId, status: "pending" })
+				.catch((err) => logger.error({ err, tool }, "[tool-approval] failed to withdraw prompt"));
 			return { opened: false, reason: "the turn was stopped" };
 		}
 

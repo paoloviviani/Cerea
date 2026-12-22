@@ -1060,6 +1060,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					}
 				}
 
+				// Again, right before the end: a helper still at work when the loop left may have asked since.
+				if (abortedByUser) await closeOwnParks(turnKey);
+
 				// CAS: misses when a park moved the state on mid-run, and the parked
 				// state (waiting / awaiting_input) stands — nothing is emitted.
 				const endedUpdate = await turnEnded(turnKey, {
