@@ -71,12 +71,14 @@ export async function launchBrowser() {
 		ignoreDefaultArgs: ["--disable-extensions"],
 	});
 	// Playwright, which drives this test, would otherwise dismiss the dialogs itself.
-	const keepDialogs = (page) => page.on("dialog", () => {});
+	const keepDialogs = (/** @type {import("playwright").Page} */ page) =>
+		page.on("dialog", () => {});
 	context.pages().forEach(keepDialogs);
 	context.on("page", keepDialogs);
 	return { context, tmp };
 }
 
+/** @param {string} cli @param {string} announce host:port of the fake Cerea */
 export async function startMcp(cli, announce) {
 	const home = fs.mkdtempSync(path.join(os.tmpdir(), "cerea-ext-mcp-"));
 	const transport = new StdioClientTransport({
@@ -91,7 +93,7 @@ export async function startMcp(cli, announce) {
 			path.join(home, "out"),
 		],
 		env: {
-			PATH: process.env.PATH,
+			PATH: process.env.PATH ?? "",
 			HOME: home,
 			CEREA_ANNOUNCE: announce,
 			PLAYWRIGHT_MCP_EXTENSION_TOKEN: "unused-by-cerea",
@@ -103,7 +105,7 @@ export async function startMcp(cli, announce) {
 	const client = new Client({ name: "cerea-extension-test", version: "0.0.0" });
 	transport.stderr?.on("data", (d) => (stderr += d));
 	await client.connect(transport);
-	const call = async (name, args = {}) => {
+	const call = async (/** @type {string} */ name, args = {}) => {
 		const began = Date.now();
 		if (process.env.TRACE_CALLS) process.stderr.write(`call ${name} ${JSON.stringify(args)}\n`);
 		const result = await client.callTool({ name, arguments: args }, { timeout: 30_000 });

@@ -296,10 +296,10 @@ jobs:
             echo "client=false" >> "$GITHUB_OUTPUT"
           fi
           # the whole e2e suite: a PR that touches what it runs against (the app,
-          # its messages, the specs and harness, galopin, the Playwright config,
+          # its messages, the specs and harness, galopin, the browser extension, the Playwright config,
           # the dependencies, the kit's compose/config the stack reads, or this
           # workflow). Docs-only and changelog-only PRs keep just the smoke run.
-          if grep -qE '^(src/|messages/|tests/|agent/|static/|playwright\.config\.ts$|package(-lock)?\.json$|svelte\.config\.js$|vite\.config\.ts$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(src/|messages/|tests/|agent/|extension/|static/|playwright\.config\.ts$|package(-lock)?\.json$|svelte\.config\.js$|vite\.config\.ts$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "e2e=false" >> "$GITHUB_OUTPUT"
@@ -628,6 +628,8 @@ jobs:
           git config --global user.name ci
           git config --global user.email ci@example.invalid
       - run: npm ci
+      # tests/browser-extension-e2e.spec.ts: the app runs the pinned @playwright/mcp (ADR 0149).
+      - run: npm run pwmcp:install
       - run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=6144

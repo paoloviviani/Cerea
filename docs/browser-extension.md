@@ -30,8 +30,12 @@ release and choose **Reload** on the extensions page.
 
 Click the Cerea button in the toolbar. A side panel opens. Type the address of your Cerea, allow the
 extension to reach it when the browser asks, and sign in in the tab that opens. The browser then
-appears in Cerea under **Resources**, **Connectors**, as **Browser · on** followed by its name, and in
-the chat's list of connectors. There is nothing to approve.
+appears in Cerea under **Resources**, **Connectors**, by its name, for example **Chrome on Windows**.
+There is nothing to approve.
+
+It starts switched off. Turn on **Use in my chats** on its card. The assistant then knows it as
+**Browser · on** followed by its name. If you sign out and sign in again, the browser appears as a
+new entry: turn that one on, and **Remove** the old one.
 
 To chat in the side panel, you also need to be signed in to Cerea in this browser. The panel offers to
 open Cerea in a tab when you are not.

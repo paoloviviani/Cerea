@@ -353,13 +353,6 @@ export default defineConfig({
 				// handled in hooks.server.ts, because we can have multiple valid origins
 				trustedOrigins: ["*"],
 			},
-			csp: {
-				directives: {
-					...(process.env.ALLOW_IFRAME === "true"
-						? {}
-						: { "frame-ancestors": ["https://huggingface.co"] }),
-				},
-			},
 			// An open tab keeps running the client it loaded; polling lets it
 			// notice a deploy, and the root layout then makes its next navigation
 			// a full load, so fixes reach tabs left open across an upgrade.
