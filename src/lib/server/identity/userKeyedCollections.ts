@@ -49,6 +49,7 @@
  * at all, so this only matters for the (not yet built) erasure endpoint.
  */
 
+import { deleteAppSignInsOfUser } from "#lib/server/appSignIn/store.ts";
 import { dropGrant } from "#lib/server/schedules/grants.ts";
 import { dropScheduleCount } from "#lib/server/schedules/slots.ts";
 import type { Collection, Document, ObjectId } from "mongodb";
@@ -1269,6 +1270,29 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		// than reassigned, same as sessions.
 		merge: (stray) => deleteStrayRowsOwned(collections.messageEvents, "userId", stray),
 		erase: (userId) => eraseByOwnerKeys(collections.messageEvents, "userId", userId),
+	},
+	{
+		// Consent pages and one-time codes in flight, minutes long (used codes a day).
+		name: "appSignInRequests",
+		owner: "userId",
+		mergeRule: "delete-stray",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: (stray) => deleteStrayRowsOwned(collections.appSignInRequests, "userId", stray),
+		erase: (userId) => eraseByOwnerKeys(collections.appSignInRequests, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.appSignInRequests, "userId", userId),
+	},
+	{
+		// Native apps' sign-ins (ADR 0169). Those of the account that goes away END with it, on a
+		// merge as on an erasure: an app must not become another account's without a consent.
+		name: "appSignIns",
+		owner: "userId",
+		mergeRule: "delete-stray",
+		eraseRule: "by-owner",
+		ownerField: "userId",
+		merge: (stray) => deleteAppSignInsOfUser(stray),
+		erase: (userId) => deleteAppSignInsOfUser(userId),
+		count: (userId) => countByOwnerKeys(collections.appSignIns, "userId", userId),
 	},
 	{
 		name: "mcpOauthPending",

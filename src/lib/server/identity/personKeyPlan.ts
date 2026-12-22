@@ -186,6 +186,8 @@ export const PERSON_KEY_PLAN: Record<string, RekeyTarget[] | string> = {
 	abortedGenerations: "keyed by conversation id; carries no user",
 	// `userId` is an ObjectId or an anonymous session's id string; only the ObjectIds are rewritten.
 	messageEvents: [target("messageEvents", "userId")],
+	appSignInRequests: [target("appSignInRequests", "userId")],
+	appSignIns: [target("appSignIns", "userId")],
 	mcpOauthPending: [target("mcpOauthPending", "userId")],
 	localConnectorOauth: [target("localConnectorOauth", "userId")],
 	// A stringified user id (or an anonymous session id, which no user maps to and is left alone).
