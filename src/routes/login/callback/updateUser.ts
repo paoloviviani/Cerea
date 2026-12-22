@@ -295,7 +295,7 @@ export async function updateUser(params: {
 		await collections.sessions.insertOne({
 			_id: new ObjectId(),
 			sessionId: locals.sessionId,
-			userId: existingUser._id,
+			userId: await writeOwnerKey(existingUser._id),
 			createdAt: new Date(),
 			updatedAt: new Date(),
 			userAgent,
@@ -333,7 +333,7 @@ export async function updateUser(params: {
 		await collections.sessions.insertOne({
 			_id: new ObjectId(),
 			sessionId: locals.sessionId,
-			userId,
+			userId: userId && (await writeOwnerKey(userId)),
 			createdAt: new Date(),
 			updatedAt: new Date(),
 			userAgent,

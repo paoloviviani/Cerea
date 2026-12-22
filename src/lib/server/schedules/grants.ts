@@ -18,6 +18,7 @@
  * grant: chat behaves as it always did, and schedules explain what the administrator must allow.
  */
 
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import type { TokenSet } from "#lib/server/auth.ts";
 import type { ObjectId } from "mongodb";
 import { base } from "#lib/utils/base.ts";
@@ -167,7 +168,7 @@ export async function saveGrant(
 	if (replaced && tokens.access_token) {
 		await collections.sessions
 			.updateMany(
-				{ userId, "oauth.token": { $exists: true } },
+				{ userId: await ownerFilterValue(userId), "oauth.token": { $exists: true } },
 				{
 					$set: {
 						"oauth.token": {

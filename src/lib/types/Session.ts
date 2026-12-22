@@ -1,11 +1,11 @@
+import type { OwnerKey } from "./OwnerKey";
 import type { ObjectId } from "bson";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 export interface Session extends Timestamps {
 	_id: ObjectId;
 	sessionId: string;
-	userId: User["_id"];
+	userId: OwnerKey;
 	userAgent?: string;
 	ip?: string;
 	expiresAt: Date;

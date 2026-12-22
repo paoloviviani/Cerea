@@ -1,3 +1,5 @@
+import type { ObjectId } from "mongodb";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import {
 	Configuration,
 	ClientSecretBasic,
@@ -236,7 +238,7 @@ export function refreshSessionCookie(cookies: Cookies, sessionId: string) {
  * Loaded lazily: the grant module itself calls back into this one for the IdP's refresh and revoke.
  */
 async function refreshSessionViaGrant(
-	userId: Session["userId"],
+	userId: ObjectId,
 	current: NonNullable<Session["oauth"]>
 ): Promise<Session["oauth"] | "refused" | undefined> {
 	if (!userId) return undefined;
@@ -285,15 +287,18 @@ export async function findUser(
 		return { user: null, invalidateSession: true };
 	}
 
+	// The row may carry the person key (ADR 0161); the request acts as the Cerea user.
+	const userId = session.userId ? await userIdOfOwner(session.userId) : null;
+
 	// A person with a background grant (every login writes one when the IdP issues a refresh
 	// token) is refreshed through it, never with a copy of the session's own: IdPs rotate refresh
 	// tokens, so sessions and scheduled runs must share one serialised, rotating token.
 	if (
 		session.oauth?.token &&
-		session.userId &&
+		userId &&
 		differenceInMinutes(session.oauth.token.expiresAt, new Date()) < 5
 	) {
-		const viaGrant = await refreshSessionViaGrant(session.userId, session.oauth);
+		const viaGrant = await refreshSessionViaGrant(userId, session.oauth);
 		if (viaGrant === "refused") return { user: null, invalidateSession: true };
 		if (viaGrant) {
 			await collections.sessions.updateOne(
@@ -381,7 +386,7 @@ export async function findUser(
 	}
 
 	return {
-		user: await collections.users.findOne({ _id: session.userId }),
+		user: userId ? await collections.users.findOne({ _id: userId }) : null,
 		invalidateSession: false,
 		oauth: session.oauth,
 		authTime: session.authTime,

@@ -62,6 +62,7 @@ import {
 	saveThread,
 	takePending,
 } from "./store";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 export const TASK_SYSTEM_PROMPT = [
@@ -238,13 +239,14 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 	try {
 		// A fresh token for this run: the one the turn held may expire within it.
 		const deps = depsFor(task, env);
-		const access: BackgroundToken = await backgroundToken(task.userId).catch(
-			(err): BackgroundToken => ({
-				ok: false,
-				reason: "error",
-				message: err instanceof Error ? err.message : String(err),
-			})
-		);
+		// The task may be stored under the person key (ADR 0161); the turn acts as the Cerea user.
+		const userId = await userIdOfOwner(task.userId);
+		if (!userId) throw new Error("The user of this task no longer exists.");
+		const access: BackgroundToken = await backgroundToken(userId).catch((err): BackgroundToken => ({
+			ok: false,
+			reason: "error",
+			message: err instanceof Error ? err.message : String(err),
+		}));
 		if (!access.ok) {
 			// A refused grant ends the task. A missing one, or one that cannot be read now, is
 			// covered only while the turn that started the task is the one that holds the token.
@@ -311,7 +313,7 @@ async function executeRun(task: BackgroundTask, runId: string, env: RunEnv): Pro
 			{
 				uuid: key,
 				conversationId: task.conversationId,
-				userId: task.userId,
+				userId,
 				toolCallId: `task:${key}`,
 				...(task.originMessageId ? { messageId: task.originMessageId } : {}),
 				abortSignal: abort.signal,

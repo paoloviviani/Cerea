@@ -172,7 +172,7 @@ export async function createScheduleFromApproval(input: {
 	// The same gates as the schedules API: the switch, and a sign-in within the 7-day window.
 	if (!schedulesEnabled()) return { error: "Scheduled actions are switched off here." };
 	const session = await collections.sessions
-		.find({ userId: input.userId })
+		.find({ userId: await ownerFilterValue(input.userId) })
 		.sort({ updatedAt: -1 })
 		.next();
 	if (!authTimeFresh(session?.authTime)) {

@@ -146,10 +146,11 @@ function audienceFor(shares: (ProjectShare | VectorStoreShare)[]): string {
 
 async function sharedResourcesFor(userIds: ObjectId[]): Promise<SharedResource[]> {
 	if (userIds.length === 0) return [];
+	const keys = (await Promise.all(userIds.map(ownerKeysFor))).flat();
 	const resources: SharedResource[] = [];
 
 	const projects = await collections.projects
-		.find({ userId: { $in: userIds }, "shares.0": { $exists: true } })
+		.find({ userId: { $in: keys }, "shares.0": { $exists: true } })
 		.project<{ _id: ObjectId; name: string; shares: ProjectShare[] }>({
 			_id: 1,
 			name: 1,
@@ -166,7 +167,7 @@ async function sharedResourcesFor(userIds: ObjectId[]): Promise<SharedResource[]
 	}
 
 	const bases = await collections.vectorStores
-		.find({ ownerId: { $in: userIds }, "shares.0": { $exists: true } })
+		.find({ ownerId: { $in: keys }, "shares.0": { $exists: true } })
 		.project<{ _id: ObjectId; name: string; shares: VectorStoreShare[] }>({
 			_id: 1,
 			name: 1,

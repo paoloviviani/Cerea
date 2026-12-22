@@ -133,7 +133,7 @@ export const DELETE: RequestHandler = async ({ locals, params, url }) => {
 	const memoryId = project.memoryBaseId;
 	if (memoryId && ObjectId.isValid(memoryId)) {
 		const base = await collections.vectorStores.findOne({ _id: new ObjectId(memoryId) });
-		if (base?.ownerId.equals(project.userId)) {
+		if (base && hasOwnerKey(ownerKeys, base.ownerId)) {
 			await deleteDerived({ storeIds: base._id, dropStores: true });
 		}
 	}

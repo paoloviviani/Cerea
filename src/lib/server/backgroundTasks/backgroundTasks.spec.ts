@@ -10,6 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData, createTestUser } from "#lib/server/api/__tests__/testHelpers.ts";
 import { saveGrant } from "#lib/server/schedules/grants.ts";
+import { setPersonKeyMigrationEnabledForTests } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({
 	max: 3,
@@ -968,5 +969,38 @@ describe("task_send", () => {
 		expect(
 			text(await send.execute({ task_id: id, message: "hello there" }, ctxFor(other)))
 		).toContain("no such task");
+	});
+});
+
+describe("with the re-key on, on rows keyed by the person (ADR 0161)", () => {
+	beforeEach(() => setPersonKeyMigrationEnabledForTests(true));
+	afterEach(() => setPersonKeyMigrationEnabledForTests(undefined));
+
+	it("runs the task and the wake as the Cerea user behind the key", async () => {
+		await collections.users.updateOne(
+			{ _id: person.user._id },
+			{ $set: { gatewayUserId: "gw-bg" } }
+		);
+		// The re-key is over: no row of this user is left under their `ObjectId`.
+		const conversationId = await seedConversation();
+		await collections.conversations.updateOne(
+			{ _id: conversationId },
+			{ $set: { userId: "gw-bg" as never } }
+		);
+		const { openai } = scripted([{ content: "done" }]);
+		const { start } = toolsFor(depsFor(openai));
+		const id = idOf(
+			text(await start.execute({ task: "Find the colour of the sky" }, ctxFor(conversationId)))
+		);
+
+		await until(async () => (await stateOf(id)) === "done");
+		expect((await taskById(id)).userId).toBe("gw-bg");
+		expect((await wakeOf(conversationId))?.userId).toBe("gw-bg");
+
+		expect(await runDueWakes(new Date(Date.now() + 120_000))).toBe(1);
+		expect(flags.turn).toHaveBeenCalledTimes(1);
+		const event = flags.turn.mock.calls[0][0] as { locals: App.Locals };
+		expect(event.locals.user?._id).toStrictEqual(person.user._id);
+		expect((await collections.chatWakes.findOne({ conversationId }))?.result).toBe("turn");
 	});
 });

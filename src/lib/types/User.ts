@@ -66,6 +66,12 @@ export interface User extends Timestamps {
 	 * login, which clears this. Reads match its old key too until then.
 	 */
 	personKeyPending?: boolean;
+	/**
+	 * Gateway ids this account carried before its current one, whose rows are still keyed by them
+	 * (ADR 0161). Set with `personKeyPending` when a login adopts an account under a new gateway id
+	 * while the re-key is enabled; cleared by the per-user re-key. Reads match them until then.
+	 */
+	personKeyFormer?: string[];
 	/** Every `(issuer, sub)` this account has answered to — the generic
 	 * preset's own record of an issuer migration (§4.5), tracked because that
 	 * preset has no gateway to ask. Not written on a gateway preset. */

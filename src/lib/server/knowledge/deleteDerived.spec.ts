@@ -730,7 +730,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			const base = need(
 				await collections.vectorStores.findOne({ _id: new ObjectId(stored.memoryBaseId) })
 			);
-			expect(base.ownerId.equals(ownerId)).toBe(true);
+			expect(base.ownerId).toStrictEqual(ownerId);
 			expect(base.shares).toEqual([]);
 			expect(await docFor(base._id, conv)).not.toBeNull();
 
@@ -743,7 +743,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			] as const) {
 				const hits = await searchPastChats({
 					project: stored,
-					caller: asOwner(userId),
+					caller: await asOwner(userId),
 					token: locals.token as string,
 					query: "quarterly budget review",
 					limit: 5,
@@ -783,7 +783,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleteDerived and the knowledge lifecycle",
 			const fresh = need(
 				await collections.vectorStores.findOne({ _id: new ObjectId(after.memoryBaseId) })
 			);
-			expect(fresh.ownerId.equals(ownerId)).toBe(true);
+			expect(fresh.ownerId).toStrictEqual(ownerId);
 			expect(await docFor(fresh._id, conv)).not.toBeNull();
 			expect(await collections.knowledgeDocuments.countDocuments({ storeId: legacy })).toBe(0);
 			expect(await chunksOfStores([legacy])).toBe(0);
