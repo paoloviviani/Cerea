@@ -70,6 +70,11 @@ A paste's **name** is not fixed: it is the mount name on the branch asked about,
 leaf the one on the branch of its first message. It can differ between branches that carry the
 same text after different pastes, and deleting an earlier paste renumbers it.
 
+An id read **with a leaf** is asked for again with the same leaf. One case needs it: a result with
+no recorded message, named like a paste (`pasted-1.txt`), in a chat where one branch has that paste
+and another has not. On the branch without the paste the result is a file of its own; the list of
+the whole chat has it only as a version of the paste.
+
 ## For the endpoints that come later
 
 - **A version id does not name fixed bytes** while a turn runs: a turn rewrites its own version,
