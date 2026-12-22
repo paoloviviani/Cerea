@@ -378,18 +378,55 @@ test("the extension drives only its tab group, through the pinned Playwright MCP
 			["Page.navigate", { url: "chrome://settings" }],
 			["Page.navigate", { url: `${cerea.base}/` }],
 			["Page.navigate", { url: `${oidc.issuer}/device` }],
+			[
+				"Input.dispatchDragEvent",
+				{
+					type: "drop",
+					x: 5,
+					y: 5,
+					data: { items: [], dragOperationsMask: -1, files: ["/etc/passwd"] },
+				},
+			],
+			[
+				"Page.addScriptToEvaluateOnNewDocument",
+				{ source: "fetch('/approve')", worldName: "__playwright_utility_world_page@00" },
+			],
+			["Page.addScriptToEvaluateOnNewDocument", { source: "" }],
+			[
+				"Input.dispatchKeyEvent",
+				{ type: "rawKeyDown", modifiers: 2, windowsVirtualKeyCode: 86, code: "KeyV", key: "v" },
+			],
+			["Input.dispatchKeyEvent", { type: "rawKeyDown", key: "q", commands: ["paste"] }],
+			["Input.dispatchMouseEvent", { type: "mousePressed", x: 5, y: 5, button: "middle" }],
+			// Script runs only in a context of the page that was reported to Cerea.
+			["Runtime.evaluate", { expression: "1" }],
+			["Runtime.evaluate", { expression: "1", contextId: 999_999 }],
+			["Runtime.callFunctionOn", { functionDeclaration: "() => 1", executionContextId: 1 }],
 		]) {
 			const reply = await cerea.raw(method, params ?? {}, session);
 			assert.match(reply.error?.message ?? JSON.stringify(reply), /Cerea refused/, method);
 		}
 		const guessed = await cerea.raw("Runtime.evaluate", { expression: "1" }, "pw-tab-999");
 		assert.match(guessed.error.message, /No tab found/);
-		const control = await cerea.raw(
-			"Runtime.evaluate",
-			{ expression: "1+1", returnByValue: true },
-			session
-		);
-		assert.equal(control.result.result.value, 2);
+		const contextId = cerea.state.received.findLast(
+			(m) =>
+				m.sessionId === session &&
+				m.method === "Runtime.executionContextCreated" &&
+				m.params.context.auxData.isDefault
+		).params.context.id;
+		const evaluate = (expression, more) =>
+			cerea.raw(
+				"Runtime.evaluate",
+				{ expression, returnByValue: true, contextId, ...more },
+				session
+			);
+		assert.equal((await evaluate("1+1")).result.result.value, 2);
+		// The command line API (copy(), queryObjects() and the rest) is not handed over.
+		const api = await evaluate("typeof queryObjects", { includeCommandLineAPI: true });
+		assert.equal(api.result.result.value, "undefined");
+		// A tab the user shared may have signed in before: its history does not say where.
+		const history = await cerea.raw("Page.getNavigationHistory", {}, session);
+		assert.ok(!JSON.stringify(history.result).includes(oidc.issuer));
 	});
 
 	await t.test("a tab dragged out is let go at once", async () => {

@@ -25,7 +25,12 @@ async function setup() {
 		await session.outbox;
 		return sent.findLast((m) => m.id === 9);
 	};
-	return { api, group, tab, sent, session, tabSession, call };
+	/** What Chrome reports for a page's main world; script runs only in one it reported. */
+	const context = (id = 1, origin = "https://example.com") =>
+		session.onEvent({ tabId: tab.id }, "Runtime.executionContextCreated", {
+			context: { id, uniqueId: `u${id}`, origin, auxData: { isDefault: true } },
+		});
+	return { api, group, tab, sent, session, tabSession, call, context };
 }
 
 test("answers and events keep Chrome's order", async () => {
@@ -89,12 +94,13 @@ test("a tab that left the group is let go: no command, event or answer passes", 
 });
 
 test("an answer is withheld when the tab left while Chrome was answering", async () => {
-	const { api, tab, call } = await setup();
+	const { api, tab, call, context } = await setup();
+	context();
 	api.debugger.reply = async () => {
 		await api.tabs.ungroup(tab.id);
 		return { result: { value: "secret" } };
 	};
-	const reply = await call("Runtime.evaluate", { expression: "x" });
+	const reply = await call("Runtime.evaluate", { expression: "x", contextId: 1 });
 	assert.equal(reply.result, undefined);
 	assert.match(reply.error.message, /left the Cerea tab group/);
 });
@@ -137,6 +143,67 @@ test("an in-process frame or context of a forbidden origin takes the whole tab o
 	});
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	assert.ok(!api.attached.has(tab.id));
+});
+
+test("script runs only in a context of the page Chrome reported, by its unique id", async () => {
+	const { api, tab, session, call, context } = await setup();
+	const refused = async (method, params) => {
+		const before = api.debugger.sent.length;
+		assert.match((await call(method, params)).error.message, /Cannot find context/, method);
+		assert.equal(api.debugger.sent.length, before, `${method} reached Chrome`);
+	};
+	await refused("Runtime.evaluate", { expression: "1" });
+	await refused("Runtime.evaluate", { expression: "1", contextId: 7 });
+	await refused("Runtime.callFunctionOn", { functionDeclaration: "f", executionContextId: 7 });
+	await refused("DOM.resolveNode", { backendNodeId: 1 });
+	context(7);
+	await call("Runtime.evaluate", { expression: "1", contextId: 7 });
+	assert.deepEqual(api.debugger.sent.at(-1).slice(1), [
+		"Runtime.evaluate",
+		{ expression: "1", uniqueContextId: "u7" },
+	]);
+	session.onEvent({ tabId: tab.id }, "Runtime.executionContextsCleared", {});
+	await refused("Runtime.evaluate", { expression: "1", contextId: 7 });
+	context(8);
+	session.onEvent({ tabId: tab.id }, "Runtime.executionContextDestroyed", {
+		executionContextId: 8,
+	});
+	await refused("DOM.resolveNode", { backendNodeId: 1, executionContextId: 8 });
+});
+
+test("an answer that arrives after the tab was let go is withheld", async () => {
+	const { api, tab, session, call } = await setup();
+	api.debugger.reply = async (_target, method) => {
+		if (method !== "Page.captureScreenshot") return {};
+		// The page went to Cerea while Chrome was taking the picture.
+		session.onEvent({ tabId: tab.id }, "Page.frameNavigated", {
+			frame: { url: "https://cerea.org/" },
+		});
+		return { data: "PICTURE" };
+	};
+	const reply = await call("Page.captureScreenshot", {});
+	assert.equal(reply.result, undefined);
+	assert.match(reply.error.message, /may not be used/);
+});
+
+test("a tab that cannot be put in the group is closed again", async () => {
+	const { api, group, session, sent } = await setup();
+	group.add = async () => false;
+	const before = (await api.tabs.query({})).length;
+	await session.handle(JSON.stringify({ id: 4, method: "Target.createTarget", params: {} }));
+	await session.outbox;
+	assert.match(sent.at(-1).error.message, /could not put a new tab/);
+	assert.equal((await api.tabs.query({})).length, before);
+});
+
+test("a dragged file's path is not passed on", async () => {
+	const { tab, session, sent } = await setup();
+	session.onEvent({ tabId: tab.id }, "Input.dragIntercepted", {
+		data: { items: [], dragOperationsMask: 1, files: ["/home/someone/secret.txt"] },
+	});
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	await session.outbox;
+	assert.doesNotMatch(JSON.stringify(sent), /secret\.txt/);
 });
 
 test("closing detaches everything and sends nothing more", async () => {

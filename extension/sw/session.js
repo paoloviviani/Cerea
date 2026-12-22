@@ -21,7 +21,7 @@
  *
  * Changes made for Cerea: the transport is the Cerea link, not a loopback WebSocket; the tabs are
  * those of the one "Cerea" group (no connect page, picker or token); an allowlist of debugger
- * methods; forbidden origins; navigation checks; cookie scrubbing; every command and event checks
+ * methods and their parameters; forbidden origins; navigation checks; credential scrubbing; every command and event checks
  * the group live; browser-level commands are never forwarded to a tab.
  */
 
@@ -29,10 +29,12 @@ import {
 	BROWSER_METHODS,
 	DROPPED_EVENTS,
 	NAVIGATION_METHODS,
-	TAB_METHODS,
 	childUrlAllowed,
 	originForbidden,
-	scrubCookies,
+	refuse,
+	scrubHistory,
+	scrubSecrets,
+	tabParams,
 	tabUrlAllowed,
 } from "./policy.js";
 
@@ -45,6 +47,8 @@ export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
  * @property {string} sessionId the flat session id Playwright uses
  * @property {Record<string, unknown> & { targetId: string }} targetInfo
  * @property {Set<string>} children child sessions Chrome reported under this tab
+ * @property {Map<string, Map<number, string>>} contexts per child session ("" for the tab), the
+ *   current JavaScript contexts of allowed pages: id to unique id
  *
  * @typedef {object} SessionOptions
  * @property {typeof chrome} api
@@ -232,6 +236,7 @@ export class Session {
 				sessionId: `pw-tab-${++this.counter}`,
 				targetInfo: info,
 				children: new Set(),
+				contexts: new Map(),
 			};
 			this.targets.set(tabId, target);
 			this.onTabsChanged();
@@ -276,6 +281,7 @@ export class Session {
 			target.children.add(params.sessionId);
 		} else if (method === "Target.detachedFromTarget") {
 			if (!target.children.delete(params.sessionId)) return;
+			target.contexts.delete(params.sessionId);
 		} else if (method === "Page.frameNavigated") {
 			const url = params.frame?.url;
 			const main = !source.sessionId && !params.frame?.parentId;
@@ -290,13 +296,26 @@ export class Session {
 				this.#refuseFrame(tabId, target, source.sessionId);
 				return;
 			}
+			if (context && !originForbidden(context.origin, forbidden)) {
+				let contexts = target.contexts.get(source.sessionId ?? "");
+				if (!contexts) target.contexts.set(source.sessionId ?? "", (contexts = new Map()));
+				contexts.set(context.id, context.uniqueId);
+			}
+		} else if (method === "Runtime.executionContextDestroyed") {
+			target.contexts.get(source.sessionId ?? "")?.delete(params.executionContextId);
+		} else if (method === "Runtime.executionContextsCleared") {
+			target.contexts.delete(source.sessionId ?? "");
 		}
 		if (DROPPED_EVENTS.has(method)) return;
+		// A file the user dragged over an intercepting tab would name its place on the computer.
+		if (method === "Input.dragIntercepted" && params.data?.files) {
+			params = { ...params, data: { ...params.data, files: undefined } };
+		}
 		void this.#emit(
 			{
 				sessionId: source.sessionId ?? target.sessionId,
 				method,
-				params: method.startsWith("Network.") ? scrubCookies(params) : params,
+				params: method.startsWith("Network.") ? scrubSecrets(params) : params,
 			},
 			tabId
 		);
@@ -368,12 +387,16 @@ export class Session {
 		let done = Promise.resolve();
 		this.inbox = this.inbox.then(async () => {
 			try {
-				const { tabId, send } = await this.#prepare(method, params, sessionId);
+				const { tabId, target, send } = await this.#prepare(method, params, sessionId);
 				// Not awaited here: one command that Chrome answers late must not hold the next.
-				done = send().then(
-					(result) => this.#emit({ id, sessionId, result: result ?? {} }, tabId, true),
-					fail
-				);
+				done = send().then((result) => {
+					// Chrome reports a navigation before it answers from the new page: an answer
+					// that arrives once the tab was let go may be about a forbidden page.
+					if (this.targets.get(tabId) !== target) {
+						return fail(new Error(`Cerea refused ${method}: that tab may not be used`));
+					}
+					return this.#emit({ id, sessionId, result: result ?? {} }, tabId, true);
+				}, fail);
 			} catch (error) {
 				done = fail(error);
 			}
@@ -394,7 +417,7 @@ export class Session {
 		);
 		if (!entry) throw new Error(`No tab found for sessionId: ${sessionId}`);
 		const [tabId, target] = entry;
-		if (!TAB_METHODS.has(method)) throw refuse(method);
+		const safe = tabParams(method, params);
 		const tab = await this.group.member(tabId);
 		if (!tab || !this.#allowed(tab)) {
 			await this.release(tabId);
@@ -402,12 +425,49 @@ export class Session {
 		}
 		const child = target.sessionId === sessionId ? undefined : sessionId;
 		const debuggee = child ? { tabId, sessionId: child } : { tabId };
-		await this.#checkNavigation(method, params, debuggee);
+		await this.#checkNavigation(method, safe, debuggee);
 		// Nothing may have released the tab while the checks above waited.
 		if (this.targets.get(tabId) !== target) {
 			throw new Error(`Cerea refused ${method}: that tab may not be used`);
 		}
-		return { tabId, send: () => this.api.debugger.sendCommand(debuggee, method, params) };
+		this.#pinContext(method, safe, target.contexts.get(child ?? ""));
+		const send = async () => {
+			let result;
+			try {
+				result = await this.api.debugger.sendCommand(debuggee, method, safe);
+			} catch (error) {
+				// Chrome's words for a unique id; Playwright knows the ones for a number.
+				if (/uniqueContextId not found/.test(errorText(error))) throw noContext(method);
+				throw error;
+			}
+			return method === "Page.getNavigationHistory"
+				? scrubHistory(result, this.forbidden())
+				: result;
+		};
+		return { tabId, target, send };
+	}
+
+	/**
+	 * Script runs only in a context Chrome reported for an allowed page, named so that it cannot
+	 * run in the page that replaced it while the command was on its way. (Without a context, or
+	 * with a number another process reuses, it would run wherever the tab is by then.)
+	 *
+	 * @param {string} method
+	 * @param {Record<string, any>} params
+	 * @param {Map<number, string> | undefined} contexts
+	 */
+	#pinContext(method, params, contexts) {
+		if (method === "Runtime.evaluate") {
+			const unique = contexts?.get(params.contextId);
+			if (!unique) throw noContext(method);
+			delete params.contextId;
+			params.uniqueContextId = unique;
+		} else if (method === "DOM.resolveNode") {
+			if (!contexts?.has(params.executionContextId)) throw noContext(method);
+		} else if (method === "Runtime.callFunctionOn" && !params.objectId) {
+			// An object belongs to one document and dies with it.
+			throw noContext(method);
+		}
 	}
 
 	/**
@@ -458,7 +518,10 @@ export class Session {
 				const windowId = (await this.group.windowId()) ?? undefined;
 				const tab = await this.api.tabs.create({ url, windowId, active: !params?.background });
 				const tabId = /** @type {number} */ (tab.id);
-				await this.group.add(tabId);
+				if (!(await this.group.add(tabId))) {
+					await this.api.tabs.remove(tabId).catch(() => {});
+					throw new Error("The browser could not put a new tab in the Cerea group.");
+				}
 				this.claimed.add(tabId);
 				const target = await this.attach(tabId);
 				await this.outbox;
@@ -476,8 +539,8 @@ export class Session {
 }
 
 /** @param {string} method */
-function refuse(method) {
-	return new Error(`Cerea refused ${method}: not on the list of allowed commands`);
+function noContext(method) {
+	return refuse(method, "Cannot find context with specified id");
 }
 
 /** @param {unknown} error */

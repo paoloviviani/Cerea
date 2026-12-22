@@ -30,13 +30,20 @@ The version in `manifest.json` is the version of the root `package.json`. At a r
 ## Limits
 
 - Only tabs in the Cerea group are attached, never one on the origin of Cerea or of the identity
-  provider: those pages cannot be driven at all.
+  provider. A tab that goes there is let go as soon as the extension sees it, and Cerea cannot plant
+  a script that would run there. Script runs only in a page Chrome has already reported, so it
+  cannot follow a tab onto such a page. The one gap: a click or key press already on its way when
+  the page changes can reach the new page, because Chrome cannot tie input to a document. Cerea's
+  own pages are also blocked from loading in an attached tab; the identity provider's are not.
+- Each allowed debugger command keeps only the parameters the extension knows. Dragged files,
+  scripts for new pages, pasting (Ctrl+V, Shift+Insert, the macOS paste command) and the middle
+  mouse button (which pastes on Linux) are refused: they would reach the user's files or clipboard.
 - **Cancel** on the debugging bar stops the extension until **Resume** in the side panel, a new
   sign-in or a browser restart. Meanwhile every `browser` `open` is answered with `closed`.
 - The machine id is kept for the same user (the access token's `sub`) at the same Cerea and issuer.
   An opaque access token gets a new id at every sign-in.
 - A file input opens no file chooser, and files cannot be set on it.
-- Cookie headers are removed from the network events sent to Cerea.
+- Cookie and authorization headers are removed from the network events sent to Cerea.
 - Dragging (`browser_drag`) times out on a page that holds a frame of another site. The browser
   stays usable, and dragging works again on a page without one.
 

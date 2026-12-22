@@ -4,7 +4,9 @@ import {
 	BROWSER_METHODS,
 	TAB_METHODS,
 	childUrlAllowed,
-	scrubCookies,
+	scrubSecrets,
+	scrubHistory,
+	tabParams,
 	tabUrlAllowed,
 	browserPage,
 } from "../../sw/policy.js";
@@ -57,17 +59,116 @@ test("nothing browser-wide, cookie, storage, fetch, print or upload is allowed",
 	assert.equal(BROWSER_METHODS.size, 6);
 });
 
-test("cookies are cut out of network events", () => {
-	const scrubbed = scrubCookies({
+test("dragged data is rebuilt, and files of the computer are refused", () => {
+	const drag = (data) => tabParams("Input.dispatchDragEvent", { type: "drop", x: 1, y: 2, data });
+	for (const files of [["/etc/passwd"], "/etc/passwd", {}]) {
+		assert.throws(() => drag({ items: [], dragOperationsMask: 1, files }), /Cerea refused/);
+	}
+	const item = { mimeType: "text/plain", data: "d", title: "t", baseURL: "b", filePath: "/x" };
+	assert.deepEqual(drag({ items: [item], dragOperationsMask: -1, files: [], extra: 1 }).data, {
+		items: [{ mimeType: "text/plain", data: "d", title: "t", baseURL: "b" }],
+		dragOperationsMask: -1,
+	});
+});
+
+test("only Playwright's empty utility script may be planted in new pages", () => {
+	const method = "Page.addScriptToEvaluateOnNewDocument";
+	const worldName = "__playwright_utility_world_page@0123456789abcdef";
+	assert.deepEqual(tabParams(method, { source: "", worldName, runImmediately: true }), {
+		source: "",
+		worldName,
+	});
+	for (const params of [
+		{ source: "alert(1)", worldName },
+		{ source: " ", worldName },
+		{ source: "" },
+		{ source: "", worldName: "mine" },
+		{ worldName },
+	]) {
+		assert.throws(() => tabParams(method, params), /Cerea refused/, JSON.stringify(params));
+	}
+});
+
+test("parameters that reach past the tab's page are dropped", () => {
+	for (const [method, params, kept] of [
+		["Runtime.evaluate", { expression: "1", includeCommandLineAPI: true }, { expression: "1" }],
+		["Runtime.evaluate", { allowUnsafeEvalBlockedByCSP: true, objectGroup: "g" }, {}],
+		["Page.navigate", { url: "u", referrer: "https://bank.example/" }, { url: "u" }],
+		["Page.captureScreenshot", { format: "png", fromSurface: false }, { format: "png" }],
+		["Page.createIsolatedWorld", { frameId: "f", grantUniveralAccess: true }, { frameId: "f" }],
+		["Page.setInterceptFileChooserDialog", { enabled: false }, { enabled: true }],
+		["Network.enable", { maxPostDataSize: 1e9 }, {}],
+		[
+			"Target.setAutoAttach",
+			{ autoAttach: true, flatten: false, filter: [{ type: "browser" }] },
+			{ autoAttach: true, flatten: true },
+		],
+		["DOM.describeNode", { objectId: "o", backendNodeId: 1, pierce: true }, { objectId: "o" }],
+	]) {
+		assert.deepEqual(tabParams(method, params), kept, method);
+	}
+});
+
+test("keys and buttons that paste are refused, typing is not", () => {
+	const key = (params) => tabParams("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params });
+	for (const params of [
+		{ modifiers: 2, windowsVirtualKeyCode: 86 },
+		{ modifiers: 4, code: "KeyV" },
+		{ modifiers: 10, key: "V" },
+		{ modifiers: 8, windowsVirtualKeyCode: 45 },
+		{ type: "keyDown", modifiers: 8, key: "Insert" },
+		{ commands: ["paste"] },
+		{ type: "keyUp", commands: ["PasteAndMatchStyle"] },
+		{ commands: "paste" },
+	]) {
+		assert.throws(() => key(params), /Cerea refused/, JSON.stringify(params));
+	}
+	for (const params of [
+		{ windowsVirtualKeyCode: 86, key: "v", text: "v" },
+		{ modifiers: 3, key: "v", windowsVirtualKeyCode: 86 },
+		{ modifiers: 2, windowsVirtualKeyCode: 65, commands: ["selectAll"] },
+		{ windowsVirtualKeyCode: 45 },
+	]) {
+		assert.doesNotThrow(() => key(params), JSON.stringify(params));
+	}
+	const mouse = (button) => tabParams("Input.dispatchMouseEvent", { type: "mousePressed", button });
+	assert.throws(() => mouse("middle"), /Cerea refused/);
+	assert.equal(mouse("right").button, "right");
+});
+
+test("a tab's history does not name Cerea's or the identity provider's pages", () => {
+	const history = scrubHistory(
+		{
+			currentIndex: 1,
+			entries: [
+				{ id: 1, url: "https://id.example.org/cb?code=S3CRET", userTypedURL: "x", title: "S3CRET" },
+				{ id: 2, url: "https://example.com/", title: "ok" },
+			],
+		},
+		forbidden
+	);
+	assert.doesNotMatch(JSON.stringify(history), /S3CRET|id\.example/);
+	assert.deepEqual(
+		history.entries.map((e) => [e.id, e.url]),
+		[
+			[1, ""],
+			[2, "https://example.com/"],
+		]
+	);
+});
+
+test("cookies and authorization headers are cut out of network events", () => {
+	const scrubbed = scrubSecrets({
 		request: { headers: { Cookie: "a=1", Accept: "*" } },
 		associatedCookies: [{ cookie: { value: "v" } }],
 		blockedCookies: [1],
 		headers: { "set-cookie": "s=2", "Set-Cookie": "t=3", server: "x" },
 		headersText: "Cookie: a=1",
-		nested: [{ requestHeaders: { cookie: "c=4" } }],
+		nested: [{ requestHeaders: { cookie: "c=4", Authorization: "Bearer b5" } }],
+		response: { headers: { "proxy-authorization": "Basic p6" } },
 	});
 	const text = JSON.stringify(scrubbed);
-	assert.doesNotMatch(text, /a=1|s=2|t=3|c=4|"v"/);
+	assert.doesNotMatch(text, /a=1|s=2|t=3|c=4|b5|p6|"v"/);
 	assert.match(text, /Accept/);
 	assert.match(text, /server/);
 });
