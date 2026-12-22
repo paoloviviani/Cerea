@@ -70,7 +70,9 @@ describe("a task's run lease", () => {
 			{ $set: { heartbeatAt: quiet } }
 		);
 		const marked = await markInterrupted(120_000);
-		expect(marked.filter((t) => t.userId.equals(userId)).map((t) => t._id)).toEqual([task._id]);
+		expect(marked.filter((t) => String(t.userId) === String(userId)).map((t) => t._id)).toEqual([
+			task._id,
+		]);
 		const row = (await stored(task._id)) as Record<string, unknown>;
 		expect(row.state).toBe("interrupted");
 		expect("runId" in row || "heartbeatAt" in row).toBe(false);

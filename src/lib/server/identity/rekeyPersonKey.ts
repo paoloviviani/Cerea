@@ -343,7 +343,8 @@ async function rewriteCountBatch(
 	for (const row of rows) {
 		const hex = hexOf(row._id);
 		const newKey = hex === undefined ? undefined : map.get(hex);
-		if (!newKey || !(row._id instanceof ObjectId)) {
+		// A string `_id` here is an earlier gateway id (`rekeyUser`); a full run scans ObjectIds only.
+		if (!newKey) {
 			result.left++;
 			continue;
 		}
@@ -465,14 +466,15 @@ async function rekeyCasTarget(
 
 /**
  * One target: scan in `_id` order from the saved position, rewrite each batch, save the position.
- * `only` limits it to one user's rows (the per-user routine); the position is then not saved.
+ * `only` limits it to the rows under one old key (the per-user routine): a user's `ObjectId` and its
+ * hex, or an earlier gateway id, which is a string in every field. The position is then not saved.
  */
 async function rekeyTarget(
 	t: RekeyTarget,
 	map: KeyMap,
 	progress: PersonKeyTargetProgress,
 	options: RekeyOptions,
-	only?: { hex: string; oid: ObjectId }
+	only?: { hex: string; oid: ObjectId | string }
 ): Promise<PersonKeyTargetProgress> {
 	const save = async (p: PersonKeyTargetProgress) => {
 		if (!only) await saveTarget(t.id, p);
@@ -552,7 +554,12 @@ async function unflagMapped(map: KeyMap): Promise<void> {
 	const ids = [...map.keys()].map((hex) => new ObjectId(hex));
 	for (let i = 0; i < ids.length; i += 1000) {
 		await collections.users.updateMany(
-			{ _id: { $in: ids.slice(i, i + 1000) }, personKeyPending: true },
+			// Rows under an earlier gateway id are not this run's to move: the flag stays for them.
+			{
+				_id: { $in: ids.slice(i, i + 1000) },
+				personKeyPending: true,
+				personKeyFormer: { $exists: false },
+			},
 			{ $unset: { personKeyPending: "" } }
 		);
 	}
@@ -655,11 +662,25 @@ export async function rekeyUser(
 	const lock = await acquireLock(`person-key:${hex}`);
 	if (!lock) return false;
 	try {
-		const map: KeyMap = new Map([[hex, user.gatewayUserId]]);
-		for (const t of personKeyTargets()) {
-			await rekeyTarget(t, map, freshProgress(), options, { hex, oid: user._id });
+		const newKey = user.gatewayUserId;
+		const stored = await collections.users.findOne(
+			{ _id: user._id },
+			{ projection: { personKeyFormer: 1 } }
+		);
+		const olds: { hex: string; oid: ObjectId | string }[] = [{ hex, oid: user._id }];
+		for (const former of stored?.personKeyFormer ?? []) {
+			if (former !== newKey) olds.push({ hex: former, oid: former });
 		}
-		await collections.users.updateOne({ _id: user._id }, { $unset: { personKeyPending: "" } });
+		for (const only of olds) {
+			const map: KeyMap = new Map([[only.hex, newKey]]);
+			for (const t of personKeyTargets()) {
+				await rekeyTarget(t, map, freshProgress(), options, only);
+			}
+		}
+		await collections.users.updateOne(
+			{ _id: user._id },
+			{ $unset: { personKeyPending: "", personKeyFormer: "" } }
+		);
 		logger.info({ user: hex }, "person_key_rekey_user_done");
 		return true;
 	} finally {

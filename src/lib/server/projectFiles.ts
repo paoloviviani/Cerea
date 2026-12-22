@@ -369,7 +369,7 @@ export async function removeProjectFile(options: {
 	if (!mayManageFile(row, await ownerKeysFor(userId), owned))
 		throw new ProjectFileError(NOT_YOURS, 403);
 	const { deleteDocument } = await import("#lib/server/knowledge/service.ts");
-	await deleteDocument(row.storeId.toString(), row._id.toString(), asOwner(project.userId));
+	await deleteDocument(row.storeId.toString(), row._id.toString(), await asOwner(project.userId));
 }
 
 /** Index a file that failed again (the same claim and queue as a base's Retry). */
@@ -388,7 +388,7 @@ export async function retryProjectFile(options: {
 	await retryDocument(
 		row.storeId.toString(),
 		row._id.toString(),
-		asOwner(project.userId),
+		await asOwner(project.userId),
 		options.token
 	);
 	return (await collections.knowledgeDocuments.findOne({ _id: row._id })) ?? row;

@@ -1,3 +1,4 @@
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 import { error, isRedirect, redirect } from "@sveltejs/kit";
 import {
 	clearLoginRetryCookie,
@@ -195,9 +196,10 @@ export async function GET({ url, locals, cookies, request, getClientAddress }) {
 	// that did not ask). The extra round signs nobody in again: the IdP's session answers it.
 	try {
 		const session = await collections.sessions.findOne({ sessionId: locals.sessionId });
-		if (session?.userId) {
+		const signedInId = session?.userId ? await userIdOfOwner(session.userId) : null;
+		if (signedInId) {
 			const settings = { redirectURI: validatedToken.redirectUrl };
-			if (await hasGrant(session.userId)) {
+			if (await hasGrant(signedInId)) {
 				setBackgroundCookie(cookies, true);
 			} else if (validatedToken.offline) {
 				// Asked, and nothing came back: not asked again for a while.

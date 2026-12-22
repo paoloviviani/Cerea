@@ -46,7 +46,7 @@ export function personKeyMigrationEnabled(): boolean {
 	return enabledOverride ?? PERSON_KEY_MIGRATION_ENABLED;
 }
 
-type KeyedUser = Pick<User, "_id" | "gatewayUserId">;
+type KeyedUser = Pick<User, "_id" | "gatewayUserId" | "personKeyFormer">;
 
 /** The key this user's rows are stored under once re-keyed. */
 export function personKeyOf(user: KeyedUser): PersonId {
@@ -57,17 +57,20 @@ export function personKeyOf(user: KeyedUser): PersonId {
  * Every key this user's rows may carry right now, the person key first.
  *
  * `windowOpen` is true while the re-key is running (`personKeyWindowOpen`). A user flagged
- * `personKeyPending` has no gateway id yet: their rows still carry the `ObjectId` (and, on an install
- * that ran without a gateway, possibly its hex), and nothing else, until their next login.
+ * `personKeyPending` still has rows under the old key: the `ObjectId` (and, on an install that ran
+ * without a gateway, possibly its hex), and any gateway id in `personKeyFormer`. They may already
+ * have a gateway id, which new rows take (`windowWriteKeyForUserId`), so it is matched too.
  */
 export function ownerKeys(
 	user: KeyedUser & Pick<User, "personKeyPending">,
 	windowOpen: boolean
 ): (string | ObjectId)[] {
-	if (user.personKeyPending || !user.gatewayUserId) {
-		return [user._id, user._id.toHexString()];
+	const former = user.personKeyFormer ?? [];
+	if (!user.gatewayUserId) return [user._id, user._id.toHexString(), ...former];
+	if (user.personKeyPending) {
+		return [user.gatewayUserId, user._id, user._id.toHexString(), ...former];
 	}
-	return windowOpen ? [user.gatewayUserId, user._id] : [user.gatewayUserId];
+	return windowOpen ? [user.gatewayUserId, user._id, ...former] : [user.gatewayUserId, ...former];
 }
 
 /** Whether the re-key's progress record says it is not finished. False when it is not enabled, and without a gateway. */
@@ -92,7 +95,7 @@ export async function ownerKeysForUserId(userId: ObjectId): Promise<(string | Ob
 	if (!personKeyMigrationEnabled()) return [userId];
 	const user = await collections.users.findOne(
 		{ _id: userId },
-		{ projection: { gatewayUserId: 1, personKeyPending: 1 } }
+		{ projection: { gatewayUserId: 1, personKeyPending: 1, personKeyFormer: 1 } }
 	);
 	if (!user) return [userId];
 	return ownerKeys(user as User, await personKeyWindowOpen());
@@ -146,13 +149,10 @@ export async function ownerKeysFor(owner: OwnerKey): Promise<OwnerKey[]> {
 	if (!personKeyMigrationEnabled()) return [owner, ...hexAlias];
 	const user =
 		typeof owner === "string"
-			? await collections.users.findOne(
-					{ $or: [{ gatewayUserId: owner }, ...hexAlias.map((_id) => ({ _id: _id as ObjectId }))] },
-					{ projection: { gatewayUserId: 1, personKeyPending: 1 } }
-				)
+			? await userOfPersonKey(owner)
 			: await collections.users.findOne(
 					{ _id: owner },
-					{ projection: { gatewayUserId: 1, personKeyPending: 1 } }
+					{ projection: { gatewayUserId: 1, personKeyPending: 1, personKeyFormer: 1 } }
 				);
 	if (!user) return [owner, ...hexAlias];
 	const keys: OwnerKey[] = [owner];
@@ -236,12 +236,15 @@ export async function ownerToStore(owner: OwnerKey): Promise<OwnerKey> {
 }
 
 /**
- * The Cerea user id behind an owner key: the `ObjectId` itself, or the user whose gateway id (or hex
- * `_id`) the person key is. Null when no user has it. For the callers that still hold per-user
- * state keyed by `users._id` (the gateway outcome caches).
+ * The user a person key (a string) names: by gateway id or hex `_id`, else, with the re-key on, by
+ * an id they carried before (`personKeyFormer`). Two accounts can share a gateway id mid-merge: the
+ * surviving one (no `mergedInto`) answers.
  */
-export async function userIdOfOwner(owner: OwnerKey): Promise<ObjectId | null> {
-	if (typeof owner !== "string") return owner;
+async function userOfPersonKey(owner: string) {
+	const options = {
+		projection: { gatewayUserId: 1, personKeyPending: 1, personKeyFormer: 1 },
+		sort: { mergedInto: 1 },
+	} as const;
 	const user = await collections.users.findOne(
 		{
 			$or: [
@@ -249,9 +252,20 @@ export async function userIdOfOwner(owner: OwnerKey): Promise<ObjectId | null> {
 				...(/^[0-9a-f]{24}$/.test(owner) ? [{ _id: new ObjectId(owner) }] : []),
 			],
 		},
-		{ projection: { _id: 1 } }
+		options
 	);
-	return user?._id ?? null;
+	if (user || !personKeyMigrationEnabled()) return user;
+	return collections.users.findOne({ personKeyFormer: owner }, options);
+}
+
+/**
+ * The Cerea user id behind an owner key: the `ObjectId` itself, or the user the person key names.
+ * Null when no user has it. For the callers that still hold per-user state keyed by `users._id`
+ * (the gateway outcome caches).
+ */
+export async function userIdOfOwner(owner: OwnerKey): Promise<ObjectId | null> {
+	if (typeof owner !== "string") return owner;
+	return (await userOfPersonKey(owner))?._id ?? null;
 }
 
 /**
@@ -285,21 +299,25 @@ export async function existingOwnerKeys(owners: readonly OwnerKey[]): Promise<Se
 	const ors: Record<string, unknown>[] = [];
 	if (objectIds.length) ors.push({ _id: { $in: objectIds } });
 	if (strings.length) ors.push({ gatewayUserId: { $in: strings } });
+	// An orphan sweep must not take a row still under an earlier gateway id for nobody's.
+	if (strings.length && personKeyMigrationEnabled())
+		ors.push({ personKeyFormer: { $in: strings } });
 	if (hexIds.length) ors.push({ _id: { $in: hexIds } });
 	if (!ors.length) return live;
 	const users = await collections.users
 		.find(ors.length === 1 ? ors[0] : { $or: ors })
-		.project<Pick<User, "_id" | "gatewayUserId">>({ _id: 1, gatewayUserId: 1 })
+		.project<KeyedUser>({ _id: 1, gatewayUserId: 1, personKeyFormer: 1 })
 		.toArray();
 	for (const u of users) {
 		live.add(ownerIdentity(u._id));
 		live.add(ownerIdentity(u._id.toHexString()));
 		if (u.gatewayUserId) live.add(ownerIdentity(u.gatewayUserId));
+		for (const id of u.personKeyFormer ?? []) live.add(ownerIdentity(id));
 	}
 	return live;
 }
 
-type NamedUser = { _id: ObjectId; name?: string; username?: string };
+type NamedUser = { _id: ObjectId; name?: string; username?: string; email?: string };
 
 /**
  * The users behind a set of owner keys (`ObjectId`, gateway id or hex `_id`), looked up by
@@ -319,14 +337,18 @@ export async function usersByOwnerKey(
 	const ors: Record<string, unknown>[] = [];
 	if (ids.length) ors.push({ _id: { $in: ids } });
 	if (strings.length) ors.push({ gatewayUserId: { $in: strings } });
+	if (strings.length && personKeyMigrationEnabled())
+		ors.push({ personKeyFormer: { $in: strings } });
 	if (!ors.length) return found;
 	const users = await collections.users
 		.find(ors.length === 1 ? ors[0] : { $or: ors })
-		.project<NamedUser & Pick<User, "gatewayUserId" | "mergedInto">>({
+		.project<NamedUser & Pick<User, "gatewayUserId" | "mergedInto" | "personKeyFormer">>({
 			name: 1,
 			username: 1,
+			email: 1,
 			gatewayUserId: 1,
 			mergedInto: 1,
+			personKeyFormer: 1,
 		})
 		.toArray();
 	// Merged strays first, so the survivor's entry replaces theirs.
@@ -335,6 +357,7 @@ export async function usersByOwnerKey(
 		found.set(ownerIdentity(u._id), u);
 		found.set(ownerIdentity(u._id.toHexString()), u);
 		if (u.gatewayUserId) found.set(ownerIdentity(u.gatewayUserId), u);
+		for (const id of u.personKeyFormer ?? []) found.set(ownerIdentity(id), u);
 	}
 	return found;
 }

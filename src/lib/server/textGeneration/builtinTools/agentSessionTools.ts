@@ -1,3 +1,4 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { AGENT_DEVICE_FILTER } from "#lib/server/code/deviceMode.ts";
 import type { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -133,7 +134,10 @@ async function signInFresh(userId: ObjectId, sessionId: string | undefined): Pro
 	if (sessionId && (await collections.sessions.countDocuments({ sessionId }, { limit: 1 }))) {
 		return sessionAuthFresh(sessionId);
 	}
-	const newest = await collections.sessions.find({ userId }).sort({ updatedAt: -1 }).next();
+	const newest = await collections.sessions
+		.find({ userId: await ownerFilterValue(userId) })
+		.sort({ updatedAt: -1 })
+		.next();
 	return authTimeFresh(newest?.authTime);
 }
 

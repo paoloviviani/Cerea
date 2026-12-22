@@ -64,7 +64,7 @@ import {
 } from "#lib/server/office/previewStore.ts";
 import { legacyShares } from "#lib/server/legacyShares.ts";
 import { deleteToolRunsOfUser, toolRunOwnerKey } from "#lib/server/tools/runs.ts";
-import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
+import { ownerFilterValue, ownerKeysFor, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { eraseFileRegistry, mergeFileRegistry } from "#lib/server/transfer/fileRegistry.ts";
 
 export type MergeRuleKind =
@@ -238,7 +238,7 @@ async function reassignCustomModels(stray: ObjectId, target: ObjectId): Promise<
 
 async function ownedProjectIds(userId: ObjectId): Promise<ObjectId[]> {
 	const rows = await collections.projects
-		.find({ userId })
+		.find({ userId: await ownerFilterValue(userId) })
 		.project<{ _id: ObjectId }>({ _id: 1 })
 		.toArray();
 	return rows.map((row) => row._id);
@@ -392,6 +392,12 @@ async function deleteStrayRows<T extends Document>(
 	return deletedCount;
 }
 
+/** A user's knowledge uploads: `metadata.owner` holds a key as a string, either of them (ADR 0161). */
+async function uploadOwnerFilter(userId: ObjectId): Promise<Record<string, unknown>> {
+	const keys = [...new Set((await ownerKeysFor(userId)).map((key) => key.toString()))];
+	return { "metadata.owner": keys.length === 1 ? keys[0] : { $in: keys } };
+}
+
 /** The ids of a person's legacy share rows (the tags of their copied files). */
 async function legacyShareIds(userId: ObjectId): Promise<string[]> {
 	const rows = await (
@@ -459,16 +465,12 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		owner: "metadata.owner (a stringified userId, direct)",
 		mergeRule: "reassign",
 		eraseRule: "custom",
-		merge: async (stray, target) => {
-			return collections.blobStore.update(
-				"files",
-				{ "metadata.owner": stray.toString() },
-				{ $set: { "metadata.owner": target.toString() } }
-			);
-		},
-		erase: async (userId) => eraseBucketMatching({ "metadata.owner": userId.toString() }),
-		count: async (userId) =>
-			collections.blobStore.count("files", { "metadata.owner": userId.toString() }),
+		merge: async (stray, target) =>
+			collections.blobStore.update("files", await uploadOwnerFilter(stray), {
+				$set: { "metadata.owner": (await writeOwnerKey(target)).toString() },
+			}),
+		erase: async (userId) => eraseBucketMatching(await uploadOwnerFilter(userId)),
+		count: async (userId) => collections.blobStore.count("files", await uploadOwnerFilter(userId)),
 	},
 	{
 		name: "bucket:toolRunFiles",
@@ -696,8 +698,9 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		mergeRule: "reassign",
 		eraseRule: "by-owner",
 		ownerField: "userId",
-		merge: (stray, target) => reassignSimple(collections.chatWakes, "userId", stray, target),
-		erase: (userId) => eraseByField(collections.chatWakes, "userId", userId),
+		merge: (stray, target) => reassignSimpleOwned(collections.chatWakes, "userId", stray, target),
+		erase: (userId) => eraseByOwnerKeys(collections.chatWakes, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.chatWakes, "userId", userId),
 	},
 	{
 		name: "backgroundTasks",
@@ -706,8 +709,10 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		mergeRule: "reassign",
 		eraseRule: "by-owner",
 		ownerField: "userId",
-		merge: (stray, target) => reassignSimple(collections.backgroundTasks, "userId", stray, target),
-		erase: (userId) => eraseByField(collections.backgroundTasks, "userId", userId),
+		merge: (stray, target) =>
+			reassignSimpleOwned(collections.backgroundTasks, "userId", stray, target),
+		erase: (userId) => eraseByOwnerKeys(collections.backgroundTasks, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.backgroundTasks, "userId", userId),
 	},
 	{
 		name: "projects",
@@ -715,8 +720,9 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		mergeRule: "reassign",
 		eraseRule: "by-owner",
 		ownerField: "userId",
-		merge: (stray, target) => reassignSimple(collections.projects, "userId", stray, target),
-		erase: (userId) => eraseByField(collections.projects, "userId", userId),
+		merge: (stray, target) => reassignSimpleOwned(collections.projects, "userId", stray, target),
+		erase: (userId) => eraseByOwnerKeys(collections.projects, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.projects, "userId", userId),
 	},
 	{
 		name: "knowledgeDocuments",
@@ -744,7 +750,7 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		// too, for transcripts of theirs written into a base somebody else owns.
 		erase: async (userId, ctx) => {
 			const storeIds = await collections.vectorStores
-				.find({ ownerId: userId })
+				.find({ ownerId: await ownerFilterValue(userId) })
 				.project<{ _id: ObjectId }>({ _id: 1 })
 				.toArray()
 				.then((rows) => rows.map((r) => r._id));
@@ -756,7 +762,7 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		},
 		count: async (userId, ctx) => {
 			const storeIds = await collections.vectorStores
-				.find({ ownerId: userId })
+				.find({ ownerId: await ownerFilterValue(userId) })
 				.project<{ _id: ObjectId }>({ _id: 1 })
 				.toArray()
 				.then((rows) => rows.map((r) => r._id));
@@ -774,8 +780,10 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		mergeRule: "reassign",
 		eraseRule: "by-owner",
 		ownerField: "ownerId",
-		merge: (stray, target) => reassignSimple(collections.vectorStores, "ownerId", stray, target),
-		erase: (userId) => eraseByField(collections.vectorStores, "ownerId", userId),
+		merge: (stray, target) =>
+			reassignSimpleOwned(collections.vectorStores, "ownerId", stray, target),
+		erase: (userId) => eraseByOwnerKeys(collections.vectorStores, "ownerId", userId),
+		count: (userId) => countByOwnerKeys(collections.vectorStores, "ownerId", userId),
 	},
 	{
 		name: "customModels",
@@ -1128,8 +1136,9 @@ export const USER_KEYED_COLLECTIONS: UserKeyedCollectionEntry[] = [
 		mergeRule: "delete-stray",
 		eraseRule: "by-owner",
 		ownerField: "userId",
-		merge: (stray) => deleteStrayRows(collections.sessions, "userId", stray),
-		erase: (userId) => eraseByField(collections.sessions, "userId", userId),
+		merge: (stray) => deleteStrayRowsOwned(collections.sessions, "userId", stray),
+		erase: (userId) => eraseByOwnerKeys(collections.sessions, "userId", userId),
+		count: (userId) => countByOwnerKeys(collections.sessions, "userId", userId),
 	},
 	// Live-inference bookkeeping (ADR 0093 review: not exempt — several hold
 	// user content: generationEvents.event is the streamed output,

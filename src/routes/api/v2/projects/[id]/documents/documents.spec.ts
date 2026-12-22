@@ -174,7 +174,7 @@ describe("adding a file", () => {
 			_id: new ObjectId(project?.memoryBaseId),
 		});
 		// Owned by the project's owner, whoever added the file, and not shared.
-		expect(space?.ownerId.equals(owner._id)).toBe(true);
+		expect(space?.ownerId).toStrictEqual(owner._id);
 		expect(space?.shares).toEqual([]);
 
 		const row = await collections.knowledgeDocuments.findOne({

@@ -39,6 +39,8 @@ import {
 	ownerMatch,
 	ownerToStore,
 	personKeyMigrationEnabled,
+	userIdOfOwner,
+	writeOwnerKey,
 } from "#lib/server/identity/personKey.ts";
 import { claim, every, giveUp, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { codeAgentsEnabled } from "#lib/server/codeEnabled.ts";
@@ -99,9 +101,11 @@ const instanceId = new ObjectId().toHexString();
  * starts with this prefix are never picked up, so a spec that scripts every turn itself is not
  * raced by a wake. Unset (the default) the check costs nothing.
  */
-async function skippedForTest(userId: ObjectId): Promise<boolean> {
+async function skippedForTest(owner: OwnerKey): Promise<boolean> {
 	const prefix = appConfig.CHAT_WAKE_TEST_SKIP_SUB_PREFIX;
 	if (!prefix) return false;
+	const userId = await userIdOfOwner(owner);
+	if (!userId) return false;
 	const user = await collections.users.findOne({ _id: userId }, { projection: { hfUserId: 1 } });
 	return !!user?.hfUserId?.startsWith(prefix);
 }
@@ -185,7 +189,7 @@ export async function rememberChat(
 
 /** One chat's queued row gets this session; the row is made when there is none. */
 async function addToQueue(
-	userId: ObjectId,
+	userId: OwnerKey,
 	conversationId: ObjectId,
 	sessions: WakeSession[],
 	now: Date,
@@ -241,7 +245,7 @@ async function addToQueue(
 	try {
 		await collections.chatWakes.insertOne({
 			_id: new ObjectId(),
-			userId,
+			userId: await writeOwnerKey(userId),
 			conversationId,
 			sessions,
 			tasks,
@@ -265,7 +269,7 @@ async function addToQueue(
  * machine's own user.
  */
 export async function onAgentSessionEnded(
-	userId: ObjectId,
+	userId: OwnerKey,
 	deviceId: string,
 	sessionId: string,
 	outcome: WakeOutcome,
@@ -598,13 +602,13 @@ async function stillEnded(sessions: WakeSession[]): Promise<WakeSession[]> {
 }
 
 /** The tasks that are still ended: one that was resumed (or removed) meanwhile is dropped. */
-async function stillEndedTasks(userId: ObjectId, tasks: WakeTask[]): Promise<WakeTask[]> {
+async function stillEndedTasks(userId: OwnerKey, tasks: WakeTask[]): Promise<WakeTask[]> {
 	const kept: WakeTask[] = [];
 	for (const t of tasks) {
 		try {
 			if (!ObjectId.isValid(t.taskId)) continue;
 			const row = await collections.backgroundTasks.findOne(
-				{ _id: new ObjectId(t.taskId), userId },
+				{ _id: new ObjectId(t.taskId), userId: await ownerFilterValue(userId) },
 				{ projection: { state: 1 } }
 			);
 			// Gone, cancelled by the user, or working again: nothing to tell.
@@ -638,22 +642,24 @@ export function wakeParent(
 }
 
 async function processWake(row: ChatWake, now: Date, owner: string): Promise<void> {
-	const { userId, conversationId } = row;
-	const user = await collections.users.findOne({ _id: userId });
+	const { userId: rowOwner, conversationId } = row;
+	// The row may carry the person key (ADR 0161); the turn and the pushes are the Cerea user's.
+	const userId = await userIdOfOwner(rowOwner);
+	const user = userId ? await collections.users.findOne({ _id: userId }) : null;
 	const hasTasks = (row.tasks?.length ?? 0) > 0;
 	const conv = await collections.conversations.findOne(
-		{ _id: conversationId, userId: await ownerFilterValue(userId) },
+		{ _id: conversationId, userId: await ownerFilterValue(rowOwner) },
 		{
 			projection: hasTasks
 				? { title: 1, "messages.id": 1, "messages.children": 1 }
 				: { title: 1, messages: { $slice: -1 } },
 		}
 	);
-	if (!user || !conv) return finish(row, "gone");
+	if (!userId || !user || !conv) return finish(row, "gone");
 	if (!rowAvailable(row)) return finish(row, "switched-off");
 
 	const sessions = await stillEnded(row.sessions);
-	const tasks = await stillEndedTasks(userId, row.tasks ?? []);
+	const tasks = await stillEndedTasks(rowOwner, row.tasks ?? []);
 	if (sessions.length === 0 && tasks.length === 0) return finish(row, "nothing");
 
 	// A turn of this chat still generating: wait for it to end, then wake.

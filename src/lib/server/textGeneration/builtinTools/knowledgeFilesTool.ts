@@ -32,6 +32,7 @@ import {
 	PROJECT_FILES_MAX_COUNT,
 	PROJECT_FILE_MAX_MB,
 } from "#lib/types/Memory.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { Project } from "#lib/types/Project.ts";
 import type { KnowledgeDocument, VectorStore } from "#lib/types/VectorStore.ts";
 import { latestArtifactAsFile } from "./artifactTool";
@@ -290,7 +291,12 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 	function projectDest(): Dest {
 		const current = project as Project;
 		const id = current._id;
-		const ownedBy = (ctx: BuiltinToolContext) => Boolean(ctx.userId?.equals(current.userId));
+		// The caller's keys (ADR 0161) are a database read and `origin` runs per listed row: read once.
+		let keys: Promise<OwnerKey[]> | undefined;
+		const keysOf = (ctx: BuiltinToolContext): Promise<OwnerKey[]> =>
+			ctx.userId ? (keys ??= ownerKeysFor(ctx.userId)) : Promise.resolve([]);
+		const ownedBy = async (ctx: BuiltinToolContext) =>
+			hasOwnerKey(await keysOf(ctx), current.userId);
 		return {
 			key: `project:${id.toString()}`,
 			label: "the project",
@@ -302,7 +308,7 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 				`(${PROJECT_FILE_MAX_MB} MB each at most).`,
 			wroteItself: (row) => row.projectFile?.origin === "assistant",
 			replaceRefusal: async (row, ctx) =>
-				mayManageFile(row, ctx.userId ? await ownerKeysFor(ctx.userId) : [], ownedBy(ctx))
+				mayManageFile(row, await keysOf(ctx), await ownedBy(ctx))
 					? null
 					: `"${nameOf(row)}" was written in another member's chat, so only they or the project's owner can replace it. Add the new version under another name.`,
 			add: async (file, ctx, replacing) => {
@@ -330,7 +336,7 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 				const user = info
 					? (await usersByOwnerKey([info.addedByUserId])).get(ownerIdentity(info.addedByUserId))
 					: undefined;
-				const keys = ctx.userId ? await ownerKeysFor(ctx.userId) : [];
+				const keys = await keysOf(ctx);
 				const by = hasOwnerKey(keys, info?.addedByUserId)
 					? "you"
 					: user?.name || user?.username || "a former member";
@@ -339,7 +345,7 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 						? `added by the assistant in ${by === "you" ? "your" : `${by}'s`} chat`
 						: `added by ${by}`;
 				const replaceable =
-					info?.origin === "assistant" && mayManageFile(row, keys, ownedBy(ctx))
+					info?.origin === "assistant" && mayManageFile(row, keys, await ownedBy(ctx))
 						? " (you can replace it)"
 						: "";
 				return `${origin}${replaceable}`;
@@ -418,7 +424,7 @@ export function createKnowledgeFileBuiltins(params: KnowledgeFilesParams): Built
 		if (hits.length > 0) {
 			const row = await collections.vectorStores.findOne({ _id: new ObjectId(hits[0].id) });
 			// The owner, as of now: a base given away or removed since the turn began is not written.
-			if (!row || !ctx.userId || !row.ownerId.equals(ctx.userId)) {
+			if (!row || !ctx.userId || !hasOwnerKey(await ownerKeysFor(ctx.userId), row.ownerId)) {
 				return { error: `"${asked}" is not a knowledge base you can add to.` };
 			}
 			return { dest: baseDest(row) };

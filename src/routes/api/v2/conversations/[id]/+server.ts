@@ -1,3 +1,4 @@
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 import { withArtifactEdits } from "#lib/server/artifactEdits/rows.ts";
 import { reconcileWithTurnState } from "#lib/utils/generationState.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
@@ -76,7 +77,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 			// The owner needs no group lookup; anyone else is checked against the shares.
 			const access = !found
 				? null
-				: found.userId.equals(locals.user._id)
+				: isKeyOfUser(found.userId, locals.user)
 					? { project: found }
 					: await projectAccess(
 							conversation.projectId.toString(),

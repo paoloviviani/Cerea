@@ -19,7 +19,7 @@ import type { User } from "#lib/types/User.ts";
 import { normalizeIssuer } from "#lib/server/loginIdentity.ts";
 import { announce, type GatewayIdentityOptions } from "./gatewayIdentity";
 import { mergeChatUsers } from "./mergeChatUsers";
-import { personKeyWindowOpen } from "./personKey";
+import { personKeyMigrationEnabled, personKeyWindowOpen } from "./personKey";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 export function isGatewayPreset(): boolean {
@@ -108,6 +108,23 @@ export async function mergeStrays(strays: User[], targetId: ObjectId): Promise<v
 	}
 }
 
+/**
+ * What adopting an account under a new gateway id must keep (ADR 0161): with the re-key on, rows
+ * may already be keyed by the id it had. Recorded before it is overwritten, and flagged, so reads
+ * go on matching it and the login's per-user re-key moves the rows (`rekeyUser`), now or at a
+ * later login if it fails.
+ */
+function carriedKeys(
+	adopted: User,
+	gatewayUserId: string
+): Pick<User, "personKeyPending" | "personKeyFormer"> {
+	const old = adopted.gatewayUserId;
+	if (!personKeyMigrationEnabled() || !old || old === gatewayUserId) return {};
+	const former = new Set([...(adopted.personKeyFormer ?? []), old]);
+	former.delete(gatewayUserId);
+	return { personKeyPending: true, personKeyFormer: [...former] };
+}
+
 export async function resolveGatewayLogin(
 	accessToken: string | undefined,
 	options?: GatewayIdentityOptions
@@ -139,8 +156,9 @@ export async function resolveGatewayLogin(
 
 	if (!target && strays.length === 1) {
 		const adopted = strays[0];
-		await collections.users.updateOne({ _id: adopted._id }, { $set: { gatewayUserId: info.id } });
-		target = { ...adopted, gatewayUserId: info.id };
+		const changes = { gatewayUserId: info.id, ...carriedKeys(adopted, info.id) };
+		await collections.users.updateOne({ _id: adopted._id }, { $set: changes });
+		target = { ...adopted, ...changes };
 		strays = [];
 	}
 

@@ -462,9 +462,13 @@ export async function sweepTransfer(now = new Date()): Promise<{
 	const halfMoved = new Set<string>();
 	for await (const u of collections.users
 		.find({ personKeyPending: true })
-		.project<Pick<User, "_id" | "gatewayUserId">>({ gatewayUserId: 1 })) {
+		.project<Pick<User, "_id" | "gatewayUserId" | "personKeyFormer">>({
+			gatewayUserId: 1,
+			personKeyFormer: 1,
+		})) {
 		halfMoved.add(u._id.toHexString());
 		if (u.gatewayUserId) halfMoved.add(u.gatewayUserId);
+		for (const id of u.personKeyFormer ?? []) halfMoved.add(id);
 	}
 	for await (const blob of store.iterate(CAS_BUCKET, {
 		"metadata.cas.sha256": { $exists: true },

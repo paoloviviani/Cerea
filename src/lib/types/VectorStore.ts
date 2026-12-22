@@ -15,7 +15,7 @@ export interface VectorStore extends Timestamps {
 
 	name: string;
 	description?: string;
-	ownerId: ObjectId;
+	ownerId: OwnerKey;
 	/** The gateway model the vectors come from, by catalogue name. */
 	embeddingModel: string;
 	/**

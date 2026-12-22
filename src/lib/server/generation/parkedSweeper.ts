@@ -1,3 +1,4 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { conversationOwnerFilter, resolveConversationModel } from "#lib/server/customModels.ts";
 import { effectiveReasoningEffort } from "#lib/server/reasoningEffort.ts";
 import { randomUUID } from "crypto";
@@ -188,7 +189,10 @@ async function rebuildIdentity(park: ParkedCall) {
 		: undefined;
 
 	const session = park.userId
-		? await collections.sessions.find({ userId: park.userId }).sort({ updatedAt: -1 }).next()
+		? await collections.sessions
+				.find({ userId: await ownerFilterValue(park.userId) })
+				.sort({ updatedAt: -1 })
+				.next()
 		: park.sessionId
 			? await collections.sessions.findOne({ sessionId: park.sessionId })
 			: null;

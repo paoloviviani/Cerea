@@ -1,3 +1,4 @@
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
@@ -125,7 +126,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 			}),
 		// The chat's background tasks (ADR 0143), each with its thread.
 		collections.backgroundTasks
-			.find({ userId: locals.user._id })
+			.find({ userId: await ownerFilterValue(locals.user._id) })
 			.toArray()
 			.then((tasks) => {
 				zipfile.addBuffer(
