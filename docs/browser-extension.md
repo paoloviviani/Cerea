@@ -68,6 +68,9 @@ Opening the extension creates a tab group called **Cerea**, starting from a new 
 
 ## What it can and cannot do
 
+**Stop** in the chat while a page is still loading ends the turn, and the page finishes loading in
+the tab.
+
 It can open pages, read them, click, type, fill in forms and take screenshots. Cerea asks you before
 anything that commits, as in [browser use](browser-use.md).
 
