@@ -440,7 +440,7 @@ async function latest(at: Save, over: { sha?: string; name?: string; locals?: Ap
 }
 
 /** A second, different `report.pdf` attached later in the same chat. */
-async function attachAgain(at: Save & { id: ObjectId }, bytes: Buffer) {
+async function attachAgain(at: Save, bytes: Buffer) {
 	const sha = shaOf(bytes);
 	const user = message("user", {
 		files: [{ type: "hash", name: NAME, value: sha, mime: "application/pdf", version: 2 }],
@@ -481,8 +481,8 @@ describe("an attached PDF", () => {
 		});
 		expect((await latest(second)).body).toMatchObject({ latest: true, version: 2 });
 
-		const edited = await annotatedPdf(second.bytes, "on the second");
-		const made = await save({ ...second, bytes: plainPdf("A second report") }, edited);
+		const edited = await annotatedPdf(plainPdf("A second report"), "on the second");
+		const made = await save(second, edited);
 		expect(made.status).toBe(200);
 		expect(made.body).toMatchObject({ version: 3 });
 		expect(made.body.supersededVersion).toBeUndefined();
