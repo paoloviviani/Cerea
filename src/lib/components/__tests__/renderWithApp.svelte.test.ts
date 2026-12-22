@@ -5,7 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 
+import { navigating } from "$app/state";
 import ChatMessage from "#lib/components/chat/ChatMessage.svelte";
+import { safeInvalidate } from "#lib/utils/safeInvalidate.ts";
 import type { Message } from "#lib/types/Message.ts";
 import { appNavigation, renderWithApp } from "./renderWithApp";
 
@@ -103,5 +105,20 @@ describe("renderWithApp", () => {
 	it("restores stubbed navigation spies between tests", async () => {
 		expect(appNavigation().goto).not.toHaveBeenCalled();
 		await expect(appNavigation().goto()).resolves.toBeUndefined();
+	});
+});
+
+describe("the $app/state mock's navigating", () => {
+	it("has a pending complete that settles when the navigation ends", async () => {
+		navigating.to = { params: {} } as never;
+		const complete = navigating.complete;
+		expect(complete).toBeInstanceOf(Promise);
+		let settled = false;
+		const waited = safeInvalidate("app:test").then(() => (settled = true));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(settled).toBe(false);
+		Object.assign(navigating, { to: null });
+		await waited;
+		expect(navigating.complete).toBeNull();
 	});
 });

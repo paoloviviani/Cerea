@@ -4,10 +4,7 @@ import { appConfig } from "#lib/server/appConfig.ts";
 import { loginEnabled } from "#lib/server/auth.ts";
 import { base } from "#lib/utils/base.ts";
 
-/** Turn on with the change that adds the consent page and the token and revoke routes. */
-export const APP_SIGN_IN_BUILT: boolean = false;
-
-export function signInInfo(available: boolean = APP_SIGN_IN_BUILT && loginEnabled) {
+export function signInInfo(available: boolean = loginEnabled) {
 	if (!available) return { available };
 	return {
 		available,

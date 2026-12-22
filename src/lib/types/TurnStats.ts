@@ -80,8 +80,11 @@ export type TurnStats = {
 	costCurrency?: string;
 	/** Epoch milliseconds when the turn started. */
 	at?: number;
-	/** Set when the turn's tool phase ended at a limit: its rounds, its time or its tokens. */
-	stoppedAt?: "rounds" | "time" | "tokens";
+	/**
+	 * Set when the turn's tool phase ended at a limit: its rounds, its time, its tokens or a full
+	 * context window.
+	 */
+	stoppedAt?: "rounds" | "time" | "tokens" | "context";
 	/** Present only when the gateway ran redaction for this turn. */
 	redaction?: TurnRedaction;
 };

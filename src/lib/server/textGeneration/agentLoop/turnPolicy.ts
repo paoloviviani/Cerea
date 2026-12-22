@@ -31,12 +31,15 @@ import { redactionFromError, type TurnStatsCollector } from "#lib/server/turnSta
 import { remainingImageBudget, type makeImageProcessor } from "#lib/server/endpoints/images.ts";
 import type { SdkEffort } from "#lib/server/reasoningEffort.ts";
 import { endOnUserTurn } from "../utils/endOnUserTurn";
+import { stripLoneSurrogates } from "../utils/loneSurrogates";
 import { withUpstreamRetry } from "../utils/upstreamRetry";
 import { linkedRequestSignal, StreamIdleError } from "../utils/idleTimeout";
 import type { ArtifactsMode } from "../artifacts";
 import type { BuiltinTool } from "../builtinTools/types";
 import { notOfferedNotes } from "../builtinTools/notOffered";
 import { AGENT_SESSION_TOOL_NAMES } from "../builtinTools/agentSessionTools";
+import { makeTruncator } from "../builtinTools/nestedAgent";
+import { TRUNCATED_MARK } from "#lib/server/subAgentTranscripts/notes.ts";
 import { EXECUTE_CODE_TOOL_NAME } from "../builtinTools/executeCodeTool";
 import type { TurnConnectorRuntime } from "../mcp/connectorRuntime";
 import type {
@@ -61,6 +64,15 @@ import {
 	recoverLeakedExecuteCodeCall,
 } from "../mcp/leakedExecuteCode";
 import {
+	answerAllowance,
+	commonCap,
+	contextThresholds,
+	DENSE_CHARS_PER_TOKEN,
+	denseExtraTokens,
+	estimateTokens,
+	loweredTokenLimits,
+	mayBeTooLarge,
+	toolDefinitionTokens,
 	MAX_TOOL_ROUNDS,
 	MAX_TURN_MS,
 	MAX_TURN_TOKENS,
@@ -123,6 +135,10 @@ export interface TurnPolicyInput {
 	/** The model's id, for logs. */
 	modelId: string;
 	mayEchoReasoning: boolean;
+	/** The model's context window in tokens, when it is known: without it, no context limit. */
+	contextLength: number | undefined;
+	/** The reply allowance each request asks for. */
+	maxTokens: number | undefined;
 	artifactsMode: ArtifactsMode;
 	/** What is sent of the thread (old browser snapshots dropped). */
 	forModel(messages: ChatCompletionMessageParam[]): ChatCompletionMessageParam[];
@@ -192,6 +208,66 @@ function splitThink(text: string): { content: string; reasoning: string } {
 	return { content, reasoning: thinkParts.join("\n") };
 }
 
+/** A tool message without half characters, which some providers refuse; see loneSurrogates.ts. */
+function withWholeCharacters(message: ChatCompletionMessageParam): ChatCompletionMessageParam {
+	if (message.role !== "tool") return message;
+	if (typeof message.content === "string") {
+		const content = stripLoneSurrogates(message.content);
+		return content === message.content ? message : { ...message, content };
+	}
+	const parts = message.content.map((part) => {
+		const text = stripLoneSurrogates(part.text);
+		return text === part.text ? part : { ...part, text };
+	});
+	return parts.every((part, i) => part === message.content[i])
+		? message
+		: { ...message, content: parts };
+}
+
+/** The least a shortened tool result keeps, head and tail together. */
+const SHORTENED_MIN_CHARS = 200;
+
+/** The texts of the newest round's tool results, and where each sits. */
+function newestResultTexts(messages: ChatCompletionMessageParam[]) {
+	const round = messages.findLastIndex(
+		(message) => message.role === "assistant" && Boolean(message.tool_calls?.length)
+	);
+	return messages.flatMap((message, index) => {
+		if (index <= round || message.role !== "tool") return [];
+		if (typeof message.content === "string") return [{ index, part: -1, text: message.content }];
+		return message.content.flatMap((content, part) =>
+			content.type === "text" ? [{ index, part, text: content.text }] : []
+		);
+	});
+}
+
+/** The request with each of these texts cut to about `cap` characters, head and tail kept. */
+function cutTexts(
+	messages: ChatCompletionMessageParam[],
+	texts: ReturnType<typeof newestResultTexts>,
+	cap: number
+) {
+	const out = messages.slice();
+	const head = Math.ceil(cap * 0.7);
+	const truncate = makeTruncator(cap, head, cap - head);
+	let characters = 0;
+	for (const { index, part, text } of texts) {
+		// A text barely over the cap would grow with the cut mark.
+		const cut = text.length > cap + TRUNCATED_MARK.length ? truncate(text) : text;
+		characters += cut.length;
+		if (cut === text) continue;
+		const message = out[index] as Extract<ChatCompletionMessageParam, { role: "tool" }>;
+		out[index] = {
+			...message,
+			content:
+				typeof message.content === "string"
+					? cut
+					: message.content.map((p, i) => (i === part ? { ...p, text: cut } : p)),
+		};
+	}
+	return { messages: out, characters };
+}
+
 export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	const {
 		openai,
@@ -226,6 +302,14 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	let stoppedWhileReading = false;
 	let turnStartedAt = 0;
 	let excludedAtStart = 0;
+	// The last round's request as it was sent: our estimate of it, tool definitions included, and the
+	// input tokens the provider counted for it.
+	let last: { estimate: number; inputTokens: number | undefined } | undefined;
+	let contextStop = false;
+	// The context stop came from a refused request, so our estimate may be low.
+	let contextRefused = false;
+	// The token limits of the answer to a full context, lowered to what its request leaves.
+	let answerLimits: Record<string, number> = {};
 	// The request under way: its timer and its own signal, kept across its retries.
 	let pending: { call: CallTimer; req: ReturnType<typeof linkedRequestSignal> } | undefined;
 	// The messages as sent, built once per thread.
@@ -270,12 +354,56 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		pending ??= { call: turnStats.begin(), req: linkedRequestSignal(signal) };
 		const { call, req } = pending;
 		if (built?.from !== from) built = { from, sent: build() };
-		const stream = await openai.chat.completions.create(request(built.sent), {
+		const outgoing = request(built.sent);
+		// Taken now: tools loaded later in the turn join the next request, not this one.
+		const estimate = estimateTokens(built.sent) + toolDefinitionTokens(outgoing.tools);
+		const stream = await openai.chat.completions.create(outgoing, {
 			signal: req.signal,
 			headers: await requestHeaders(),
 		});
-		return { stream, call, abortRequest: req.abort };
+		return { stream, call, abortRequest: req.abort, estimate };
 	};
+
+	/**
+	 * The size of a request about to be sent: what the provider counted for the last one, plus how
+	 * much the estimate grew since. Without usage, the estimate. `definitions` are its tools'.
+	 */
+	const requestSize = (next: ChatCompletionMessageParam[], definitions: number) => {
+		const estimate = estimateTokens(next) + definitions;
+		return last?.inputTokens === undefined ? estimate : last.inputTokens + estimate - last.estimate;
+	};
+
+	/**
+	 * The request of the answer to a full context: the newest results are cut down if it does not fit
+	 * the window with room for the answer, and its token limits are lowered to what is left.
+	 */
+	const fitAnswer = (request: ChatCompletionMessageParam[], windowTokens: number) => {
+		const texts = newestResultTexts(request);
+		const characters = texts.reduce((sum, { text }) => sum + text.length, 0);
+		// Without the tools: this call sends none.
+		const size = requestSize(request, 0);
+		const dense = size + denseExtraTokens(characters);
+		const room = windowTokens - answerAllowance(windowTokens);
+		let fitted = { messages: request, size: contextRefused ? dense : size };
+		if (size > room || (contextRefused && dense > room)) {
+			const rest = size - characters / 4;
+			const cap = commonCap(
+				texts.map(({ text }) => text.length),
+				(room - rest) * DENSE_CHARS_PER_TOKEN,
+				SHORTENED_MIN_CHARS,
+				TRUNCATED_MARK.length
+			);
+			const cut = cutTexts(request, texts, cap);
+			fitted = { messages: cut.messages, size: rest + cut.characters / DENSE_CHARS_PER_TOKEN };
+		}
+		answerLimits = loweredTokenLimits(completionBase, fitted.size, windowTokens);
+		return fitted.messages;
+	};
+
+	// Every round, whatever built its messages: a request ending on an assistant
+	// message is a prefill, which recent Anthropic models reject with a 400.
+	const roundRequest = (messages: ChatCompletionMessageParam[]) => () =>
+		forModel(endOnUserTurn(messages, "tool-loop"));
 
 	const openRound = async (
 		messages: ChatCompletionMessageParam[],
@@ -284,9 +412,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	): Promise<ModelReader<MessageUpdate>> => {
 		const sent = await send(
 			messages,
-			// Every round, whatever built its messages: a request ending on an assistant
-			// message is a prefill, which recent Anthropic models reject with a 400.
-			() => forModel(endOnUserTurn(messages, "tool-loop")),
+			roundRequest(messages),
 			(outgoing) => ({
 				...completionBase,
 				messages: outgoing,
@@ -320,6 +446,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			}
 			lastAssistantContent = read.content;
 			streamedContent = read.streamedContent;
+			// This request's own usage, not the turn's sum.
+			last = { estimate: sent.estimate, inputTokens: sent.call.report.inputTokens };
 			return {
 				content: read.content,
 				finishReason: read.finishReason,
@@ -343,13 +471,16 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			() => {
 				const thread = messages.slice(0, -1);
 				// Pictures from look_doc ride along unless the endpoint already refused them this turn.
-				return [
+				const request = [
 					...forModel(pictureState.unavailable ? withoutPictures(thread) : thread),
 					...messages.slice(-1),
 				];
+				const { contextLength } = input;
+				return contextStop && contextLength ? fitAnswer(request, contextLength) : request;
 			},
 			(outgoing) => ({
 				...completionBase,
+				...answerLimits,
 				tools: undefined,
 				tool_choice: undefined,
 				messages: outgoing,
@@ -400,6 +531,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				}
 				logger.warn({ reason, rounds: roundCount, limit }, "[mcp] answering without tools");
 				if (limit) turnStats.markLimit(limit);
+				if (limit === "context") contextStop = true;
 			},
 			usable: (text) => visibleOf(text).length > 0,
 			async *answered(text) {
@@ -418,6 +550,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 					logger.warn({ err: String(failure.error) }, "[mcp] the no-tools answer request failed");
 				}
 				if (checkAborted()) return "aborted";
+				// A full window that even this call does not fit is an error, not an answer.
+				if (failure && limit === "context") throw failure.error;
 				const lastRoundReadable = visibleOf(lastAssistantContent).length > 0;
 				const fallback = lastRoundReadable ? lastAssistantContent : m["chat.no_answer"]();
 				if (!lastRoundReadable || !streamedContent) {
@@ -565,13 +699,52 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			logger.info({ loop: state.round }, "[mcp] aborting after tool execution");
 			return { ended: "aborted" };
 		}
-		const messages = summary?.toolMessages ?? [];
+		const messages = (summary?.toolMessages ?? []).map(withWholeCharacters);
 		return {
 			messages,
 			// Only the latest look_doc pictures stay in the request: older ones cost tokens
 			// every round and are one call away.
 			...(messages.some(isPictureMessage) ? { thread: withoutOlderPictures(thread) } : {}),
 		};
+	};
+
+	/** The ending for a round's request that the provider may have refused for its size. */
+	const overflowEnding = (err: unknown, state: RunState) => {
+		const { contextLength, maxTokens } = input;
+		// Not on the turn's first requests: there is nothing this turn added to cut or keep.
+		if (!contextLength || !built || state.roundsWithCalls === 0 || !isRejectedRequest(err)) {
+			return undefined;
+		}
+		const size = requestSize(built.sent, toolDefinitionTokens(completionBase.tools));
+		if (!mayBeTooLarge(size, maxTokens, contextLength)) return undefined;
+		logger.warn(
+			{ model: input.modelId, size, err: String(err) },
+			"[mcp] the request was refused and may be too large; answering without tools"
+		);
+		// The answer is a request of its own, not a retry of this one.
+		pending = undefined;
+		contextRefused = true;
+		return limitEnding("context");
+	};
+
+	// A nearly full window. No warning before it: a long chat's history often sits near there.
+	const contextLimits = (): TurnPolicy["budgets"]["limits"] => {
+		if (!input.contextLength) return [];
+		// The reply allowance is not kept free: a provider that refuses the sum is met when it does.
+		const { maxAt } = contextThresholds(input.contextLength, undefined);
+		return [
+			{
+				// Before the first reply there is nothing to go by.
+				reached: (_state, messages) => {
+					if (!last) return false;
+					if (built?.from !== messages) {
+						built = { from: messages, sent: roundRequest(messages)() };
+					}
+					return requestSize(built.sent, toolDefinitionTokens(completionBase.tools)) >= maxAt;
+				},
+				end: limitEnding("context"),
+			},
+		];
 	};
 
 	return {
@@ -597,6 +770,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				{ reached: () => turnTime() >= MAX_TURN_MS, end: limitEnding("time") },
 				// The main model's tokens only: helpers' are not counted here.
 				{ reached: () => turnStats.mainTokens >= MAX_TURN_TOKENS, end: limitEnding("tokens") },
+				...contextLimits(),
 			],
 			nudges: [],
 			roundNudges: [],
@@ -621,7 +795,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 					);
 				}
 			},
-			async *failed(err, _state, { call, messages }) {
+			async *failed(err, state, { call, messages }) {
 				// A refused request (403) still says what the gateway did: the dot turns red.
 				const refused = call === "round" ? redactionFromError(err) : undefined;
 				if (refused && pending) {
@@ -630,7 +804,11 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				}
 				// A model or chat template that rejects pictures in a tool turn must not end the turn:
 				// retry once without them, and offer none for the rest of the turn.
-				if (!isRejectedRequest(err) || !hasPictureMessage(messages)) throw err;
+				if (!isRejectedRequest(err) || !hasPictureMessage(messages)) {
+					const end = call === "round" ? overflowEnding(err, state) : undefined;
+					if (end) return { end };
+					throw err;
+				}
 				const status = (err as { status?: number }).status;
 				if (call === "round") {
 					logger.warn(
@@ -644,7 +822,10 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 					);
 				}
 				pictureState.unavailable = true;
-				return { retry: withoutPictures(messages) };
+				return {
+					retry: withoutPictures(messages),
+					again: (second: unknown) => overflowEnding(second, state),
+				};
 			},
 			// A streamed call missing its id: a quick non-stream request recovers full
 			// tool_calls with ids.

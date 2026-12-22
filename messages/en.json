@@ -3381,7 +3381,7 @@
 	],
 	"settings.schedule_access.not_granted": "Not available. It comes from signing in; if it is still missing after you sign in again, ask your administrator.",
 	"settings.schedule_access.stop": "Stop background access for schedules",
-	"settings.schedule_access.stop_hint": "Your chat schedules switch off and stop using it. It does not sign you out: your sign-in keeps working. Turning a chat schedule on again, or signing in again, gives it back.",
+	"settings.schedule_access.stop_hint": "Your chat schedules switch off and stop using it. It does not sign you out: your sign-in keeps working. Turning a chat schedule on again, or signing in again, gives it back. Connected apps ask you to sign in again.",
 	"settings.schedule_access.stopped": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -4901,5 +4901,38 @@
 				"countPlural=other": "Delete the {count} selected projects? Their chats, notes, files and search indexes are deleted too, unless you keep their chats below. This cannot be undone."
 			}
 		}
-	]
+	],
+	"app_sign_in.title": "Connect an app",
+	"app_sign_in.renew_title": "Sign in to an app again",
+	"app_sign_in.renew_reason": "The app needs a recent sign-in to keep using your account.",
+	"app_sign_in.app": "App name",
+	"app_sign_in.not_verified": "Given by the app, not verified by Cerea",
+	"app_sign_in.device": "Device name",
+	"app_sign_in.return_address": "The answer goes to",
+	"app_sign_in.account": "Your account",
+	"app_sign_in.warning": "If you allow it, the app acts as you: it can do everything you can do here, including running commands on your computers. Allow it only if you have just started this sign-in yourself, in an app you trust.",
+	"app_sign_in.allow": "Allow",
+	"app_sign_in.cancel": "Cancel",
+	"app_sign_in.sign_in_again": "Sign in again",
+	"app_sign_in.home": "Go to Cerea",
+	"app_sign_in.back_to_app": "Back to the app",
+	"app_sign_in.problem.title": "The app cannot be connected",
+	"app_sign_in.problem.request": "The app sent a sign-in request that is not valid. Update the app, then try again from it.",
+	"app_sign_in.problem.name": "The app's name or the device name cannot be shown: use up to 64 visible characters, with at least one letter or number.",
+	"app_sign_in.problem.renew": "This sign-in cannot be renewed with this account. In the app, sign out and sign in again.",
+	"app_sign_in.problem.reauth": "Your sign-in could not be confirmed as recent. Start again from the app.",
+	"app_sign_in.problem.access": "Apps need access that lasts while you are away, and your sign-in did not give it. Sign in again; if this message stays, ask your administrator.",
+	"app_sign_in.problem.expired": "This page is no longer valid. Start again from the app.",
+	"app_sign_in.problem.limited": "Too many attempts. Wait a minute, then try again from the app.",
+	"app_sign_in.problem.unavailable": "Apps can be connected only where users sign in.",
+	"settings.connected_apps.title": "Connected apps",
+	"settings.connected_apps.intro": "Apps you allowed to use your account. Signing out of the web interface does not remove them.",
+	"settings.connected_apps.empty": "No apps are connected.",
+	"settings.connected_apps.added": "Added {date}",
+	"settings.connected_apps.last_used": "Last used {date}",
+	"settings.connected_apps.remove": "Remove",
+	"settings.connected_apps.cancel": "Cancel",
+	"settings.connected_apps.confirm_title": "Remove {app}?",
+	"settings.connected_apps.confirm_body": "The app on {device} is signed out at once.",
+	"settings.connected_apps.failed": "Could not load or change the connected apps. Try again."
 }

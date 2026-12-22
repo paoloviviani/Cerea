@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSlidingWindowLimit } from "./slidingWindowLimit";
 
 describe("the sliding-window limit", () => {
@@ -30,5 +30,24 @@ describe("the sliding-window limit", () => {
 		expect(limit.allowed("a", 2_000)).toBe(true);
 		expect(limit.allowed("b", 2_000)).toBe(true);
 		limit.prune(2_000);
+	});
+
+	it("holds no more keys than its bound, giving up the longest unused", () => {
+		const limit = createSlidingWindowLimit([{ max: 1, windowMs: 60_000 }], { maxKeys: 2 });
+		expect(limit.allowed("a", 0)).toBe(true);
+		expect(limit.allowed("b", 1)).toBe(true);
+		// Used again, so "b" is now the longest unused.
+		expect(limit.allowed("a", 2)).toBe(false);
+		expect(limit.allowed("c", 3)).toBe(true);
+		expect(limit.allowed("a", 4)).toBe(false);
+		expect(limit.allowed("b", 5)).toBe(true);
+	});
+
+	it("does not walk every key on each call", () => {
+		const limit = createSlidingWindowLimit([{ max: 1, windowMs: 60_000 }], { maxKeys: 1 });
+		const walk = vi.spyOn(Map.prototype, Symbol.iterator);
+		for (let i = 0; i < 100; i++) limit.allowed(`k${i}`, i);
+		expect(walk).not.toHaveBeenCalled();
+		walk.mockRestore();
 	});
 });

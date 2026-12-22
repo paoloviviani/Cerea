@@ -194,6 +194,11 @@ export interface ScheduleGrant {
 	 * the account goes.
 	 */
 	scheduleUse?: boolean;
+	/**
+	 * Random, minted when the grant is made and kept while it stays. An app sign-in copies it, so it
+	 * stops working when its grant is gone even if a later login makes another. Older rows have none.
+	 */
+	generation?: string;
 	/** How long the cached access token lives, to size the refresh leeway for short-lived IdP tokens. */
 	accessLifetimeMs?: number;
 	/** The IdP's subject the login authenticated, and when that login happened (the newest login's token is the one kept). */

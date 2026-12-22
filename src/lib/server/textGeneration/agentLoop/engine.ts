@@ -74,7 +74,13 @@ export async function* runAgentLoop<U, R, K>(
 			const failure = yield* unwrap(model.failed(error, state, { call, messages }));
 			if (!("retry" in failure)) return { failure, error };
 			messages = failure.retry;
-			return { read: await openModel(call, round, model.signal(call)) };
+			try {
+				return { read: await openModel(call, round, model.signal(call)) };
+			} catch (second) {
+				const end = failure.again?.(second);
+				if (!end) throw second;
+				return { failure: { end }, error: second };
+			}
 		}
 	};
 
@@ -127,7 +133,7 @@ export async function* runAgentLoop<U, R, K>(
 				await save();
 			}
 
-			const limit = budgets.limits.find((candidate) => candidate.reached(state));
+			const limit = budgets.limits.find((candidate) => candidate.reached(state, messages));
 			if (limit) return yield* endWithoutTools(limit.end);
 			for (const nudge of budgets.nudges) {
 				if (nudged.has(nudge.name) || !nudge.due(state)) continue;
