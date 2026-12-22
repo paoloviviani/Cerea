@@ -126,7 +126,9 @@ export function holdView(
 		const max = container.scrollHeight - container.clientHeight;
 		const clamped = top > max && container.scrollTop >= max - 1;
 		const target = (clamped ? top : container.scrollTop) + shift;
-		if (Math.abs(shift) >= 0.5) write(target);
+		// Only when layout moved: what is owed waits for that. Safari drops the
+		// fraction of every position, so writing it alone would never end.
+		if (Math.abs(moved) >= 0.05 && Math.abs(shift) >= 0.5) write(target);
 		// More than a pixel short is a clamped or dropped write: not carried.
 		const left = target - container.scrollTop;
 		owed = Math.abs(left) < 1 ? left : 0;

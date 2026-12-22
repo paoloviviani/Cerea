@@ -666,6 +666,32 @@ describe("holding the view while older turns take their height", () => {
 		expect(Math.abs(offset(el, seen) - before)).toBeLessThan(1);
 	});
 
+	it("writes nothing while only the reader scrolls, where positions are whole pixels", async () => {
+		const { el, root } = await open(richChat("j", 60));
+		const real = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+		if (!real?.set || !real.get) throw new Error("no scrollTop");
+		await reveal(el, root);
+		await rested(el);
+		let writes = 0;
+		// As WebKit does: the fraction of a written position is dropped.
+		Object.defineProperty(el, "scrollTop", {
+			configurable: true,
+			get: () => real.get?.call(el),
+			set: (top: number) => {
+				writes += 1;
+				real.set?.call(el, Math.trunc(top));
+			},
+		});
+		node(root, "ja30").style.paddingBottom = "20.7px";
+		await vi.waitFor(() => expect(writes).toBe(1));
+		for (let i = 0; i < 8; i++) {
+			real.set.call(el, el.scrollTop + 10);
+			await frames(2);
+		}
+		expect(writes).toBe(1);
+		Reflect.deleteProperty(el, "scrollTop");
+	});
+
 	it("turns native anchoring off for the hold and back on after it", async () => {
 		const { el, root } = await open(richChat("f", 60));
 		await reveal(el, root);
