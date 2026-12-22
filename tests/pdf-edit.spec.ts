@@ -182,7 +182,7 @@ test("text typed on the page and a comment are in the saved file", async ({
 	if (!box) throw new Error("no page");
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.8);
 	await page.keyboard.type("My remark");
-	await viewer.getByRole("button", { name: "Select and fill in" }).click();
+	// Straight from a text box still being typed in to another tool.
 	await highlightTool(viewer);
 	await selectLine(page, "highlight this line");
 	await viewer.getByRole("button", { name: "Comment", exact: true }).click();
@@ -215,6 +215,8 @@ test("a form is filled in on the page and saved", async ({ page, db, seedConvers
 });
 
 test("a drawing and a typed signature are saved", async ({ page, db, seedConversation }) => {
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
 	const { cid } = await seedPdf(db, seedConversation, [minimalPdf(1)]);
 	const saves = await interceptSave(page, db, cid);
 	const viewer = await startEditing(page, cid);
@@ -238,6 +240,12 @@ test("a drawing and a typed signature are saved", async ({ page, db, seedConvers
 	// Nothing of the signature is left in the browser's storage.
 	const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
 	expect(stored).not.toContain("Ada Lovelace");
+	// Escape closes the signature dialog once, without an error.
+	await viewer.getByRole("button", { name: "Signature", exact: true }).click();
+	await expect(dialog).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	expect(errors).toEqual([]);
 });
 
 test("unsaved changes are asked about before they are lost, and kept when a save fails", async ({
@@ -401,14 +409,20 @@ test("a submit button and pasted or dropped content make no request", async ({
 	});
 	await page.keyboard.press("ControlOrMeta+v");
 	await expect(viewer.locator(".freeTextEditor .internal")).toContainText("hi");
-	// Dropped HTML into the same box, and a clipboard that names an address for pdf.js.
+	// Dropped HTML into the same box.
 	await page.evaluate(() => {
 		const transfer = new DataTransfer();
 		transfer.setData("text/html", '<img src="https://pdf-probe.invalid/dropped">');
-		const box = document.querySelector(".freeTextEditor .internal");
-		box?.dispatchEvent(
-			new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true })
-		);
+		document
+			.querySelector(".freeTextEditor .internal")
+			?.dispatchEvent(
+				new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true })
+			);
+	});
+	// A clipboard that names an address for pdf.js, pasted with no text box open: only then is
+	// pdf.js's own paste handler listening.
+	await highlightTool(viewer);
+	await page.evaluate(() => {
 		const clipboard = new DataTransfer();
 		clipboard.setData(
 			"application/pdfjs",

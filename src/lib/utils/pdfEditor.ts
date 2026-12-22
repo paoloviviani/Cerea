@@ -404,6 +404,13 @@ export function createPdfEditor(options: PdfEditorOptions): PdfEditorHandle {
 		const mode = modes[next];
 		// Read as a number, written as an object: the published types say otherwise.
 		if ((viewer.annotationEditorMode as unknown as number) !== mode) {
+			// A note still being typed in is left first. The toolbar's buttons do not take the
+			// focus, and pdf.js, finishing that note during the switch, would focus it again and
+			// switch straight back to the note's own tool.
+			const active = document.activeElement;
+			if (active?.closest(".annotationEditorLayer") && container.contains(active)) {
+				container.focus({ preventScroll: true });
+			}
 			const ready = modeReady(mode);
 			viewer.annotationEditorMode = { mode };
 			await ready;

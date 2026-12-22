@@ -921,13 +921,13 @@
 </div>
 
 {#if commentDialog}
-	<PdfCommentDialog initial={commentDialog.initial} onclose={commentDialog.done} />
+	<PdfCommentDialog initial={commentDialog.initial} onclose={(value) => commentDialog?.done(value)} />
 {/if}
 {#if signatureDialog}
-	<PdfSignatureDialog onclose={signatureDialog.done} />
+	<PdfSignatureDialog onclose={(value) => signatureDialog?.done(value)} />
 {/if}
 {#if altDialog}
-	<PdfAltTextDialog initial={altDialog.initial} onclose={altDialog.done} />
+	<PdfAltTextDialog initial={altDialog.initial} onclose={(value) => altDialog?.done(value)} />
 {/if}
 
 {#if linkUrl}
