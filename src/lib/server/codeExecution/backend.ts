@@ -8,6 +8,7 @@ import { sandboxSettings } from "#lib/server/sandbox/boot.ts";
 import type { RunToolServer } from "#lib/server/runTools/server.ts";
 import { sandboxHealthKnown, sandboxUsable } from "./sandboxHealth";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { runsPython } from "./abilities";
 
 /**
  * Where model-written code runs. One setting, read in this module only:
@@ -54,6 +55,8 @@ export interface BackendRunRequest {
 	call: BackendRunCall;
 	/** A scheduled run, with nobody's page to answer: a backend must not hand it to the browser. */
 	unattended?: boolean;
+	/** The client cannot run Python: a backend must not hand the run to it either. */
+	noBrowser?: boolean;
 	/** Something the model is told with this run's result (why it ran where it did). */
 	notice?: string;
 	code: string;
@@ -186,10 +189,17 @@ export function resetExecutionBackendWarning(): void {
 	fellBack = null;
 }
 
-/** The backend this deployment runs code on, read from the configuration each call. */
-export function executionBackend(): ExecutionBackend {
+/**
+ * The backend this deployment runs code on, read from the configuration each call. For a reply
+ * whose client cannot run Python only the server sandbox counts, where the administrator turned it
+ * on, however it is doing: a call that cannot use it fails at once.
+ */
+export function executionBackend(abilities?: readonly string[]): ExecutionBackend {
 	const setting = parseExecutionSetting(appConfig.CHAT_CODE_EXECUTION);
 	if (setting === "off") return offBackend;
+	if (!runsPython(abilities)) {
+		return setting === "server" && sandboxSettings().config ? serverBackend : offBackend;
+	}
 	if (setting === "server") {
 		// Forced to the browser when sandboxes are off or the manager is not answering.
 		if (sandboxUsable()) {

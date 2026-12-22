@@ -8,6 +8,7 @@ import { ObjectId } from "mongodb";
 const env = vi.hoisted(() => ({ userTokens: true }));
 const seen = vi.hoisted(() => ({
 	turns: [] as { token?: string; sessionId: string }[],
+	abilities: [] as (string[] | undefined)[],
 	approvals: [] as { token?: string; sessionId?: string }[],
 	/** What `agent_sessions`, run as the approved call, answered. */
 	tools: [] as object[],
@@ -26,7 +27,14 @@ vi.mock("#lib/server/appConfig.ts", async (original) => {
 });
 vi.mock("#lib/server/textGeneration/index.ts", () => ({
 	async *resumeSubAgents() {},
-	async *textGeneration({ locals }: { locals: App.Locals }) {
+	async *textGeneration({
+		locals,
+		clientAbilities,
+	}: {
+		locals: App.Locals;
+		clientAbilities?: string[];
+	}) {
+		seen.abilities.push(clientAbilities);
 		seen.turns.push({ token: locals.token, sessionId: locals.sessionId });
 		await seen.during?.(locals);
 		yield { type: "finalAnswer", text: "done", interrupted: false };
@@ -87,6 +95,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.restoreAllMocks();
 	seen.turns.length = 0;
+	seen.abilities.length = 0;
 	seen.approvals.length = 0;
 	seen.tools.length = 0;
 	seen.during = undefined;
@@ -180,6 +189,19 @@ async function park(over: Partial<ParkedCall> = {}) {
 
 const row = () => collections.parkedCalls.findOne({});
 const state = () => collections.turnStates.findOne({ conversationId });
+
+describe("a resumed turn's client abilities", () => {
+	it("are those stored on the reply", async () => {
+		await webSession(HOUR);
+		await park();
+		await collections.conversations.updateOne(
+			{ _id: conversationId, "messages.id": "a" },
+			{ $set: { "messages.$.clientAbilities": [] } }
+		);
+		await sweepParkedCalls();
+		expect(seen.abilities).toEqual([[]]);
+	});
+});
 
 describe("a resumed turn's token", () => {
 	it("is the web session's while that lasts", async () => {

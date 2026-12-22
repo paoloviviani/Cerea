@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * The shape of a code run's outcome, whoever produced it: the browser posting to
- * `code-execution/+server.ts`, or the server sandbox's exec daemon (`sandboxSessions.ts`). One
+ * `code-execution/+server.ts` (or its `/api/v3` twin), or the server sandbox's exec daemon (`sandboxSessions.ts`). One
  * schema, so a reply from either is held to the same bounds before it is recorded.
  */
 export const outcomeFieldsSchema = z.object({

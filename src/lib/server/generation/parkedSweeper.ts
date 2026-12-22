@@ -621,7 +621,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			park.kind === "approval"
 				? ""
 				: park.kind === "code"
-					? codeResumeResultText(park, tokenExpired)
+					? codeResumeResultText(park, tokenExpired, message.clientAbilities)
 					: `Waited for: ${park.reason}. You are now resumed.` +
 						(tokenExpired
 							? " NOTE: the signed-in session expired while you waited, so tools that need " +
@@ -664,6 +664,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			reasoningOverride: settings?.reasoningOverrides?.[model.id],
 			artifactsOverride: settings?.artifactsOverrides?.[model.id],
 			locals,
+			...(message.clientAbilities ? { clientAbilities: message.clientAbilities } : {}),
 			abortController,
 			// Shared by the helpers carried on below and the turn after them.
 			subAgentTime,

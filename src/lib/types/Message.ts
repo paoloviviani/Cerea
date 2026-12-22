@@ -44,6 +44,12 @@ export type Message = Partial<Timestamps> & {
 	 */
 	scheduledTurn?: true;
 
+	/**
+	 * On an answer: what the client that asked for it can run (ADR 0169, section 9), kept so a
+	 * resumed turn has the same. Absent on older answers and headless runs.
+	 */
+	clientAbilities?: string[];
+
 	// Optional server or client-side reasoning content (inside the think tag)
 	reasoning?: string;
 	score?: -1 | 0 | 1;
