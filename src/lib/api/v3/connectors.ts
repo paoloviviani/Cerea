@@ -44,9 +44,10 @@ export const updateConnectorEndpoint = defineEndpoint({
 	name: "updateConnector",
 	method: "PATCH",
 	path: "/api/v3/connectors",
-	summary: "Switch one connector on or off for all of the user's chats.",
+	summary:
+		"Switch one connector on or off for all of the user's chats. Turning on a `computer` connector needs a sign-in from the last 7 days.",
 	body: z.object({ id: z.string().min(1).max(512), enabled: z.boolean() }),
 	maxBodyBytes: 4096,
-	errors: ["forbidden", "not_found", "conflict"],
+	errors: ["forbidden", "not_found", "conflict", "reauth_required"],
 	response: connector,
 });
