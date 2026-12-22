@@ -151,6 +151,7 @@ personal tokens off; the other presets write no key.
 | `CODE_PAUSED_WAIT_MS`           | `900000`          | How long an answer waits for code while the user's page is in the background (2 to 60 minutes).                                          |
 | `CHAT_PYODIDE_PYPI_DISABLED`    | off               | `true` stops browser code installing packages from PyPI, for everyone. Built-in packages still work.                                     |
 | `CHAT_CODE_MODE`                | on                | `false` stops server sandbox code calling the chat's tools.                                                                              |
+| `CHAT_COMPACTION_PERCENT`       | `80`              | How full the model's context window gets (30 to 90) before a long chat is summarised for the model.                                      |
 
 ### Assistant
 

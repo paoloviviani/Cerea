@@ -369,6 +369,7 @@ WebSocket upgrades are not route files, so the check does not cover them.
 | `/api/v2/admin/chat-tool-approval` | GET PUT   | tool approval policy             | outside: administration    |
 | `/api/v2/admin/cloud-environments` | GET PUT   | cloud environments switch        | outside: administration    |
 | `/api/v2/admin/code-mode`          | GET PATCH | code mode switch                 | outside: administration    |
+| `/api/v2/admin/compaction`         | GET PATCH | long chat summary threshold      | outside: administration    |
 | `/api/v2/admin/connector-modes`    | PUT       | how connectors are offered       | outside: administration    |
 | `/api/v2/admin/delegation`         | GET PATCH | sub-agents switch                | outside: administration    |
 | `/api/v2/admin/dictation`          | GET PATCH | dictation mode                   | outside: administration    |

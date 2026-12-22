@@ -279,6 +279,24 @@ export class TurnStatsCollector {
 
 	private limit: TurnStats["stoppedAt"];
 
+	private tracksContext = false;
+
+	/**
+	 * Record `contextTokens` in the snapshots: the tool flow calls this when the history it prepared
+	 * was not flattened, so the figure says how large the conversation really is.
+	 */
+	trackContext(): void {
+		this.tracksContext = true;
+	}
+
+	/** The last main call's input plus output, when the collector tracks it and both were reported. */
+	private get contextTokens(): number | undefined {
+		if (!this.tracksContext || this.limit === "context") return undefined;
+		const report = this.calls.at(-1)?.report;
+		if (report?.inputTokens === undefined || report.outputTokens === undefined) return undefined;
+		return report.inputTokens + report.outputTokens;
+	}
+
 	/** The turn's tool phase ended at a limit (rounds, time, tokens or context) rather than naturally. */
 	markLimit(limit: NonNullable<TurnStats["stoppedAt"]>): void {
 		this.limit = limit;
@@ -363,6 +381,7 @@ export class TurnStatsCollector {
 						subAgentReasoningTokens: subReasoning,
 					}
 				: {}),
+			contextTokens: this.contextTokens,
 			firstTokenMs: first?.firstTokenMs,
 			tokensPerSecond,
 			cost,
