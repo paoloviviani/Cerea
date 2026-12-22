@@ -16,8 +16,7 @@ import {
 	startAgentSession,
 	workspaceNameOn,
 } from "#lib/server/code/agentSessions.ts";
-import { authTimeFresh, sessionAuthFresh } from "#lib/server/code/stepUp.ts";
-import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
+import { userSignInFresh } from "#lib/server/code/stepUp.ts";
 import { rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { scheduleGrantUsable } from "#lib/server/schedules/grants.ts";
@@ -129,25 +128,6 @@ export const AGENTS_REFUSED_MESSAGE = "Coding agents are not available to this a
 type ToolOutcome = { text: string; extraUpdates?: MessageAgentSessionUpdate[] } | { error: string };
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
-
-/**
- * Whether the user's sign-in is fresh: this request's session, else their newest one. A turn an app
- * runs is judged by that app's sign-in alone.
- */
-async function signInFresh(userId: ObjectId, sessionId: string | undefined): Promise<boolean> {
-	if (
-		sessionId &&
-		(isAppSessionId(sessionId) ||
-			(await collections.sessions.countDocuments({ sessionId }, { limit: 1 })))
-	) {
-		return sessionAuthFresh(sessionId);
-	}
-	const newest = await collections.sessions
-		.find({ userId: await ownerFilterValue(userId) })
-		.sort({ updatedAt: -1 })
-		.next();
-	return authTimeFresh(newest?.authTime);
-}
 
 /** The caller's device for an id from the model: not theirs, not paired or not there all read the same. */
 async function deviceFor(
@@ -679,7 +659,7 @@ export async function runAgentSessionTool(
 		if (access === "unconfirmed") return { error: AGENTS_UNREACHABLE_MESSAGE };
 		if (access !== "granted") return { error: AGENTS_REFUSED_MESSAGE };
 	}
-	if (!(await signInFresh(userId, ctx.sessionId))) return { error: SIGN_IN_REFUSAL };
+	if (!(await userSignInFresh(userId, ctx.sessionId))) return { error: SIGN_IN_REFUSAL };
 
 	try {
 		switch (name) {

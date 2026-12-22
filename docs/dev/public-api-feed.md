@@ -33,11 +33,22 @@ once an app has answered; the app only watches the events. Sending the same answ
 and queues the reply again, so a client whose first try was cut off just repeats it. The answer is
 marked on its row (`serverResume`), which is also how a restart finds one that was never queued.
 
-The server carries a reply on with the user's web token while it lasts, else with the background
-grant (`rebuildIdentity` in `generation/parkedSweeper.ts`). Without a grant the reply fails and asks
-the user to sign in again; while the identity provider does not answer, the resume waits, about ten
-minutes at most. A reply an app answered is judged, for agent tools and schedules, by that app
-sign-in's time of sign-in.
+An approval is judged by whoever answered it: the call and the rest of the reply run as that
+session, an app's sign-in or a web one (`answeredBy` on the ask's row for the web). One denied by
+timeout stays the asker's. Agent tools and schedules take that session's time of sign-in.
+
+The server carries a reply on (`rebuildIdentity` in `generation/parkedSweeper.ts`) with:
+
+- for an app's sign-in, the background grant it was allowed over, never a web token. A sign-in that
+  has ended, or a grant that was withdrawn or replaced, fails the reply.
+- for the web, the newest web token while it lasts, else the grant. A user with no live web session
+  who stopped background access is asked to sign in again.
+
+Without a grant the reply fails and asks the user to sign in again; while the identity provider does
+not answer, the resume waits, about ten minutes at most.
+
+An answer whose resume was never queued is queued by `backfillApprovalResumes`, at startup and by
+the approval sweeper once the answer is a minute old.
 
 ## Events
 
@@ -58,7 +69,8 @@ kinds and states you do not know. The server closes the stream after 10 minutes.
 
 ### How it stays right
 
-All streams of one user in one process share one reader (`UserFeed` in `server/api/v3/events.ts`):
+All streams of one user in one process share one reader (`UserFeed` in `server/api/v3/events.ts`),
+as long as the user record names the same owner keys:
 it reads the records, compares them with what it last saw ([event-bus.md](event-bus.md)) and hands
 the differences to every stream. A new stream waits for a read and starts with a snapshot of it.
 Doorbells (`liveChannelsFor`, and `chats:{owner}` for the conversation list) only make the reader

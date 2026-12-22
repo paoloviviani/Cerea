@@ -278,6 +278,7 @@ export async function submitElicitationAnswer({
 	action,
 	content,
 	serverResume,
+	answeredBy,
 }: {
 	elicitationId: string;
 	conversationId: ObjectId;
@@ -285,6 +286,8 @@ export async function submitElicitationAnswer({
 	content?: unknown;
 	/** The caller of `/api/v3`, for whom the server carries the turn on. */
 	serverResume?: NonNullable<McpElicitation["serverResume"]>;
+	/** The web page's session. Kept apart from `serverResume`: a web question resumes from the page. */
+	answeredBy?: NonNullable<McpElicitation["answeredBy"]>;
 }): Promise<SubmitResult> {
 	// Scoped by conversation: holding an id is not authority to answer someone else's prompt.
 	const doc = await collections.mcpElicitations.findOne({ elicitationId, conversationId });
@@ -309,11 +312,11 @@ export async function submitElicitationAnswer({
 		if (!pending || live || row.consumedAt) {
 			return { ok: true, resume: false, ...(pending ? { messageId: pending.messageId } : {}) };
 		}
-		return carryOn(row, row.serverResume);
+		return carryOn(row, row.answeredBy ?? row.serverResume);
 	};
 	const carryOn = async (
 		row: McpElicitation,
-		by: McpElicitation["serverResume"]
+		by: McpElicitation["answeredBy"]
 	): Promise<SubmitResult> => {
 		const pending = row.pending as PendingCall;
 		if (pending.kind !== "tool-approval") {
@@ -373,6 +376,7 @@ export async function submitElicitationAnswer({
 				updatedAt: new Date(),
 				...(validated ? { content: validated } : {}),
 				...(serverResume ? { serverResume } : {}),
+				...(answeredBy ? { answeredBy } : {}),
 			},
 		}
 	);
@@ -392,7 +396,7 @@ export async function submitElicitationAnswer({
 		// A code run is waiting live for this answer (ADR 0141): it reads the row. No turn resumes.
 		return { ok: true, resume: false, messageId: doc.pending.messageId };
 	}
-	if (doc.pending?.kind === "tool-approval") return carryOn(doc, serverResume);
+	if (doc.pending?.kind === "tool-approval") return carryOn(doc, answeredBy ?? serverResume);
 
 	return {
 		ok: true,

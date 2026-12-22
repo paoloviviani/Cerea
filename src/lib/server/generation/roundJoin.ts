@@ -205,7 +205,7 @@ export async function backfillApprovalResumes(): Promise<number> {
 			elicitationId: row.elicitationId,
 			conversationId: row.conversationId,
 			...(row.generationId ? { generationId: row.generationId } : {}),
-			pending: { ...pending, ...row.serverResume },
+			pending: { ...pending, ...row.serverResume, ...row.answeredBy },
 		});
 		queued += 1;
 	}

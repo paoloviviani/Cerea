@@ -161,6 +161,11 @@ export interface McpElicitation extends Timestamps {
 	 * question or a connector's form has none, because the page asks for the reply to go on itself.
 	 */
 	serverResume?: { sessionId?: string; userId?: ObjectId };
+	/**
+	 * The web session that gave the answer, when the server carries the turn on for it: the call and
+	 * the rest of the turn are judged by it, not by the session that asked.
+	 */
+	answeredBy?: { sessionId?: string };
 	/** Closed because the user stopped the turn: cancelled, never applied. */
 	stopped?: boolean;
 	pending?: PendingCall;
