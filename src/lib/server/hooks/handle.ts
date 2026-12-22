@@ -1,5 +1,5 @@
 import type { Handle } from "@sveltejs/kit/hooks";
-import type { RequestEvent } from "@sveltejs/kit";
+import { isRedirect, type RequestEvent } from "@sveltejs/kit";
 import { touchAnonymousSettings } from "#lib/server/anonymousSettings.ts";
 import { frameAncestorsPolicy } from "./frameAncestors";
 import { collections } from "#lib/server/database.ts";
@@ -32,6 +32,11 @@ import {
 	loggablePath,
 } from "#lib/server/euroOffice/hook.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { routeIdOf } from "#lib/api/v3/define.ts";
+import { ENDPOINTS } from "#lib/api/v3/registry.ts";
+import type { ErrorCode } from "#lib/api/v3/problem.ts";
+import { isPublicApiRequest } from "#lib/server/api/v3/paths.ts";
+import { ApiProblem, problemResponse, toProblem } from "#lib/server/api/v3/problem.ts";
 
 import { handleRunTools, RUN_TOOL_ROUTE } from "#lib/server/runTools/hook.ts";
 import { handleTransfer, isTransferRoute } from "#lib/server/transfer/hook.ts";
@@ -189,7 +194,27 @@ export const SIGNED_OUT_GET_ROUTES: ReadonlyMap<string, string> = new Map([
 	["/api/v2/models", "root layout: model catalogue the landing page renders"],
 	["/api/v2/conversations", "root layout: sidebar list, empty for a session with no account"],
 	["/api/v2/code/status", "answers {signedIn:false}, which drives the redirect to sign-in"],
+	// The public API: only the entries whose access is public (ADR 0169).
+	...ENDPOINTS.filter((entry) => entry.access === "public" && entry.method === "GET").map(
+		(entry) => [routeIdOf(entry), `public API: ${entry.summary}`] as const
+	),
 ]);
+
+/** Public API writes a signed-out client may send, as `METHOD route-id`. */
+const SIGNED_OUT_API_WRITES: ReadonlySet<string> = new Set(
+	ENDPOINTS.filter((entry) => entry.access === "public" && entry.method !== "GET").map(
+		(entry) => `${entry.method} ${routeIdOf(entry)}`
+	)
+);
+
+/** How the public API words the answers this hook gives itself. */
+const API_HOOK_CODES: Record<number, ErrorCode> = {
+	401: "unauthenticated",
+	403: "forbidden_origin",
+	413: "body_too_large",
+	415: "unsupported_media_type",
+	503: "gateway_unavailable",
+};
 
 /**
  * The /code stale-session guard. Everything under `/api/v2/code/` needs a
@@ -230,10 +255,23 @@ export function codeReauthResponse(): Response {
 	);
 }
 
-export async function handleRequest({ event, resolve }: HandleInput): Promise<Response> {
+export async function handleRequest(input: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
+	try {
+		return await handleInContext(input, requestId);
+	} catch (thrown) {
+		// The public API answers a failure of the hook itself in its own shape too.
+		const { url, route } = input.event;
+		if (!isPublicApiRequest(url.pathname, route.id) || isRedirect(thrown)) throw thrown;
+		return runWithRequestContext(() => problemResponse(toProblem(thrown)), { requestId });
+	}
+}
 
+async function handleInContext(
+	{ event, resolve }: HandleInput,
+	requestId: string
+): Promise<Response> {
 	// Run the entire request handling within the request context
 	return runWithRequestContext(
 		async () => {
@@ -269,7 +307,13 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				return handleRunTools(event, resolve);
 			}
 
+			// The public API answers every error in one shape (ADR 0169, section 10).
+			const isV3 = isPublicApiRequest(event.url.pathname, event.route.id);
+
 			function errorResponse(status: number, message: string) {
+				if (isV3) {
+					return problemResponse(new ApiProblem(API_HOOK_CODES[status] ?? "internal", message));
+				}
 				const sendJson =
 					event.request.headers.get("accept")?.includes("application/json") ||
 					event.request.headers.get("content-type")?.includes("application/json");
@@ -534,6 +578,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				// never reaches this hook at all, see `isApi` above.)
 				!MACHINE_ADMIN_PATHS.some((path) => event.url.pathname.startsWith(`${base}${path}`)) &&
 				!INTERNAL_SERVICE_ROUTES.has(event.route.id ?? "") &&
+				!SIGNED_OUT_API_WRITES.has(`${event.request.method} ${event.route.id}`) &&
 				// And `/logout` answers for itself: refusing a 401 to a session
 				// that is already gone is refusing to clean up after it.
 				event.url.pathname !== `${base}/logout` &&
@@ -547,7 +592,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			) {
 				// An /api caller always gets JSON, whatever Accept it sent: the
 				// wall now answers reads too, and a bare fetch has no Accept.
-				if (event.url.pathname.startsWith(`${base}/api/`)) {
+				if (!isV3 && event.url.pathname.startsWith(`${base}/api/`)) {
 					return new Response(JSON.stringify({ error: ERROR_MESSAGES.authOnly }), {
 						status: 401,
 						headers: { "content-type": "application/json" },
@@ -642,6 +687,10 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				) {
 					response.headers.set("Cache-Control", "no-store");
 				}
+			}
+
+			// No cross-origin permission for the public API, localhost included (ADR 0169).
+			if (!isV3 && event.url.pathname.startsWith(`${base}/api/`)) {
 				// get origin from the request
 				const requestOrigin = event.request.headers.get("origin");
 

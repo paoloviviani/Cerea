@@ -1,0 +1,60 @@
+/**
+ * One entry per public endpoint (ADR 0169, section 2), in the pattern of the code panel's contract
+ * (ADR 0165). `apiRoute` (server) reads the entry to check the caller and the input, and the
+ * OpenAPI file is generated from the same entries. Shared code: no server imports.
+ */
+import type { z } from "zod";
+import type { ErrorCode } from "./problem.ts";
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** What an endpoint is about, recorded so narrower access levels can be added without a new version. */
+export type Area =
+	| "server"
+	| "account"
+	| "conversations"
+	| "files"
+	| "models"
+	| "settings"
+	| "connectors"
+	| "computers"
+	| "agents"
+	| "schedules"
+	| "projects"
+	| "knowledge";
+
+interface EndpointBase {
+	/** The OpenAPI `operationId`. */
+	name: string;
+	method: Method;
+	/** Relative to the address Cerea is served from, with `{name}` for path parameters. */
+	path: `/api/v3/${string}`;
+	area: Area;
+	summary: string;
+	params?: z.ZodObject;
+	query?: z.ZodObject;
+	body?: z.ZodType;
+	response: z.ZodType;
+	/** Success status; 200 when absent. With 204, `response` is `z.undefined()`. */
+	status?: 200 | 201 | 202 | 204;
+	/** The codes this endpoint answers beyond those its access and input already imply. */
+	errors: readonly ErrorCode[];
+	/** For a stream: the event kinds and their data. The handler answers the `Response` itself. */
+	events?: Readonly<Record<string, z.ZodType>>;
+}
+
+/**
+ * `recentSignIn` has no default on purpose: forgetting it must not compile. A public endpoint has
+ * no sign-in to be recent.
+ */
+export type Endpoint = EndpointBase &
+	({ access: "public"; recentSignIn: false } | { access: "user"; recentSignIn: boolean });
+
+export function defineEndpoint<const E extends Endpoint>(entry: E): E {
+	return entry;
+}
+
+/** The SvelteKit route id serving an entry: `{id}` becomes `[id]`. */
+export function routeIdOf(entry: Pick<Endpoint, "path">): string {
+	return entry.path.replace(/\{([^}]+)\}/g, "[$1]");
+}
