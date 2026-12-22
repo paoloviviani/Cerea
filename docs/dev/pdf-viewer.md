@@ -72,6 +72,10 @@ editor and `ENABLE_FORMS` (see Editing below).
   no label.
 - **Destroying** is `handle.destroy()` (listeners and pages), then the loading task
   (`openPdf`'s `signal` or `destroy`). Both happen on every change of document.
+- **Pages that arrive late.** Once the first page is drawn pdf.js asks for all the others, and
+  closing the viewer does not take that back. `pagesUntilClosed` leaves those requests without an
+  answer: otherwise pdf.js throws (the document is still open, as when switching to editing) or
+  logs "Unable to get page" (the document was closed too).
 - **Data files.** `scripts/sync_pdfjs.mjs` (predev and prebuild) copies `cmaps/`,
   `standard_fonts/`, `wasm/` (JBIG2, JPEG 2000, colour; not the QuickJS scripting engine),
   `iccs/` and the one note icon into `static/pdfjs/<version>/`; `pdfAssetsPath` in
