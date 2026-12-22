@@ -9,6 +9,14 @@ import type { PausedNestedRun } from "#lib/types/SubAgentRun.ts";
 
 const fetchPage = vi.fn();
 vi.mock("#lib/server/fetching/index.ts", () => ({ fetchPage }));
+const snapshot = vi.fn(async (address: string) => ({
+	url: address,
+	title: "A page",
+	snapshot: "- heading",
+}));
+vi.mock("#lib/server/fetching/playwright.ts", () => ({
+	accessibilitySnapshotWithPlaywright: snapshot,
+}));
 vi.mock("#lib/server/files/extractDocument.ts", () => ({ extractDocument: vi.fn() }));
 vi.mock("#lib/server/database.ts", () => ({
 	collections: { nestedAgentCalls: { insertMany: () => Promise.resolve({}) } },
@@ -28,6 +36,7 @@ vi.mock("#lib/server/mcp/clientPool.ts", () => ({ getClient: async () => ({}) })
 
 const { createWebFetchBuiltin, MAX_FETCHES_PER_TURN, NOT_FETCHED_AGAIN_NOTE } =
 	await import("../builtinTools/webFetchTool");
+const { createWebFetchStructuredBuiltin } = await import("../builtinTools/webFetchStructuredTool");
 const { PermanentFetchError, isPermanentFetchFailure } =
 	await import("#lib/server/fetching/failure.ts");
 const { runNestedAgent } = await import("../builtinTools/nestedAgent");
@@ -123,6 +132,7 @@ const offered = (req: Req) => (req.tools ?? []).map((t) => t.function.name);
 
 beforeEach(() => {
 	fetchPage.mockReset();
+	snapshot.mockClear();
 	fetchPage.mockImplementation(async (address: string) => page(address));
 });
 
@@ -151,6 +161,59 @@ describe("page reads of sub-agents", () => {
 		expect(await tool.execute({ url: url(40) }, ctx)).toEqual({
 			error: "This turn may read at most 20 web pages.",
 		});
+	});
+
+	const structured = (from: number, n: number) => ({
+		calls: reads(from, n).calls.map((call) => ({ ...call, name: "web_fetch_structured" })),
+	});
+	const bothTools = () => [
+		fetchTool(),
+		createWebFetchStructuredBuiltin({ toolApprovalPolicy: "always-allow" }),
+	];
+	const both = new Set(["web_fetch", "web_fetch_structured", "srv_do"]);
+
+	it("counts both page-reading tools together and takes both away at 20", async () => {
+		const tools = bothTools();
+		const run = async () => {
+			const up = upstream([
+				reads(0, 12),
+				structured(12, 7),
+				reads(19, 1),
+				{ calls: [...reads(20, 1).calls, ...structured(21, 1).calls] },
+				{ content: "done" },
+			]);
+			await runNestedAgent(spec({ allowedTools: both }), ctx, {
+				...deps(up.openai, tools[0]),
+				hostBuiltinTools: tools,
+			});
+			return up.requests;
+		};
+		// The second run starts from zero.
+		for (const requests of [await run(), await run()]) {
+			expect(offered(requests[2])).toEqual(["web_fetch", "web_fetch_structured"]);
+			expect(offered(requests[3])).toEqual([]);
+			const texts = toolTexts(requests[4]);
+			expect(texts.filter((t) => t.includes("Title:"))).toHaveLength(MAX_FETCHES_PER_TURN);
+			expect(texts.slice(-2)).toEqual([
+				expect.stringContaining("20 pages is the most one sub-agent may read"),
+				expect.stringContaining("20 pages is the most one sub-agent may read"),
+			]);
+		}
+		expect(fetchPage).toHaveBeenCalledTimes(26);
+		expect(snapshot).toHaveBeenCalledTimes(14);
+	});
+
+	it("adds up what both tools had read before a pause", () => {
+		const pageReads = { used: 0 };
+		const [fetching, structure] = bothTools();
+		const first = fetching.forSubAgent?.({ uses: 12, read: [], failures: [] }, pageReads);
+		expect(first?.usedUp?.()).toBe(false);
+		const second = structure.forSubAgent?.({ uses: 8 }, pageReads);
+		expect([first?.usedUp?.(), second?.usedUp?.()]).toEqual([true, true]);
+		// Each keeps its own, so a second pause does not count them twice.
+		expect(first?.runState?.()).toMatchObject({ uses: 12 });
+		expect(second?.runState?.()).toEqual({ uses: 8 });
+		expect([fetching.usedUp?.(), structure.usedUp?.()]).toEqual([false, false]);
 	});
 
 	it("keeps the count and the failures across a pause, and reads a paused row without them", async () => {
@@ -260,7 +323,8 @@ describe("web_fetch and a page that failed", () => {
 	it("still counts a failure for a page read before a pause", async () => {
 		fail(new FetchStatusError(503));
 		const turnTool = fetchTool();
-		const tool = turnTool.forSubAgent?.({ uses: 1, read: [url(1)], failures: [] }) ?? turnTool;
+		const tool =
+			turnTool.forSubAgent?.({ uses: 1, read: [url(1)], failures: [] }, { used: 0 }) ?? turnTool;
 		for (let i = 0; i < 4; i += 1) await tool.execute({ url: url(1) }, ctx);
 		expect(fetchPage).toHaveBeenCalledTimes(2);
 		// Read before the pause: asking again is no new page.

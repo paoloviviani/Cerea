@@ -105,6 +105,11 @@ export interface BuiltinToolContext {
 	freshToken?: FreshToken;
 }
 
+/** The page reads one sub-agent run has used, counted over every tool that reads pages. */
+export interface PageReads {
+	used: number;
+}
+
 /**
  * A tool executed in-process instead of on an MCP server. Definitions are
  * static and hand-written — they never go through listing, caching or JSON
@@ -123,9 +128,10 @@ export interface BuiltinTool {
 	/**
 	 * A fresh instance for one sub-agent run, with its own counters and memory; what it allows,
 	 * who it acts as and any persistent cache are this one's. `state` is what `runState` returned
-	 * before the run paused. Tools without it are shared with the turn.
+	 * before the run paused. A tool that reads pages counts them in `pageReads`, which the run's
+	 * tools share. Tools without it are shared with the turn.
 	 */
-	forSubAgent?(state?: unknown): BuiltinTool;
+	forSubAgent?(state: unknown, pageReads: PageReads): BuiltinTool;
 	/** True once the run has used all this instance allows: it is then no longer offered. */
 	usedUp?(): boolean;
 	/** What must survive a pause of the run, as plain JSON. */
