@@ -4,9 +4,17 @@
  * version, the way the server answers.
  */
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { Locator, Page, Route } from "playwright/test";
 import type { Db, ObjectId } from "mongodb";
-import { test, expect, E2E_APP_BASE } from "./fixtures.ts";
+import { test, expect, E2E_APP_BASE, waitForHydration } from "./fixtures.ts";
+import { MOCK_DOCUMENTS_PORT } from "./mock-documents.ts";
+import {
+	emptySignatureFieldPdf,
+	ownerEncryptedPdf,
+	plainPdf,
+	signedPdf as serverSignedPdf,
+} from "../src/lib/server/pdfEditor/testPdfs.ts";
 import { codeRunUpdates, finalAnswer, seedStoredFile, setUpdates } from "./fileCardSeed.ts";
 import { minimalPdf, type MinimalPdfExtras } from "../src/lib/utils/minimalPdf.ts";
 
@@ -560,3 +568,288 @@ function encryptedPdf(): Uint8Array {
 	tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 6 0 R /ID [${hex(id)} ${hex(id)}] >>\nstartxref\n${xref}\n%%EOF\n`;
 	return new Uint8Array(Buffer.concat([out, Buffer.from(tail)]));
 }
+
+/**
+ * The same, on the real server: nothing here answers the save for it. The PDFs are attached in the
+ * composer and sent, so the built server stores, checks and lists them.
+ */
+test.describe("an attached PDF, saved for real", () => {
+	const contract = () =>
+		Buffer.from(minimalPdf(1, { text: { 1: "highlight this line" }, field: "Ada" }));
+
+	async function send(page: Page, text: string, answer: string) {
+		await page
+			.getByRole("textbox", { name: "Message" })
+			.or(page.locator("textarea"))
+			.last()
+			.fill(text);
+		await page.getByRole("button", { name: "Send message" }).click();
+		await expect(page.locator('[data-message-role="assistant"]').last()).toContainText(answer, {
+			timeout: 60_000,
+		});
+		await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
+	}
+
+	/** Attach a PDF to a new chat, send it and wait for the answer. */
+	async function attach(page: Page, bytes: Buffer, name = "contract.pdf") {
+		await page.goto(`${E2E_APP_BASE}/`);
+		await waitForHydration(page);
+		await page.getByLabel("Upload file").setInputFiles({
+			name,
+			mimeType: "application/pdf",
+			buffer: bytes,
+		});
+		await expect(page.getByText(name)).toBeVisible();
+		await send(page, "read this", "Hello from the mock server.");
+		return page.url().split("/").pop() ?? "";
+	}
+
+	/** Open the attachment chip of the n-th message that carries `name`. */
+	async function openChip(page: Page, name = "contract.pdf", nth = 0) {
+		await page
+			.locator('[data-message-type="user"]')
+			.getByRole("button")
+			.filter({ hasText: name })
+			.nth(nth)
+			.click();
+		const viewer = page.getByTestId("pdf-viewer");
+		await expect(viewer.locator(".textLayer").first()).not.toBeEmpty({ timeout: 30_000 });
+		return viewer;
+	}
+
+	async function edit(viewer: Locator) {
+		await viewer.getByTestId("pdf-edit").click();
+		await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+		await expect(viewer.locator(".textLayer").first()).toContainText("highlight this line", {
+			timeout: 30_000,
+		});
+	}
+
+	async function highlight(page: Page, viewer: Locator) {
+		await highlightTool(viewer);
+		await selectLine(page, "highlight this line");
+		await expect(viewer.getByTestId("pdf-save")).toBeEnabled();
+	}
+
+	async function comment(page: Page, viewer: Locator, text: string) {
+		await viewer.getByRole("button", { name: "Comment", exact: true }).click();
+		const dialog = page.getByTestId("pdf-comment-dialog");
+		await dialog.getByRole("textbox").fill(text);
+		await dialog.getByRole("button", { name: "Save comment" }).click();
+	}
+
+	async function downloaded(page: Page, click: () => Promise<void>): Promise<Buffer> {
+		const [file] = await Promise.all([page.waitForEvent("download"), click()]);
+		return readFile(await file.path());
+	}
+
+	const panelDownload = (page: Page) =>
+		downloaded(page, () =>
+			page
+				.getByRole("link", { name: /^Download / })
+				.last()
+				.click()
+		);
+
+	test("is marked up, commented and filled, saved twice, and reopened", async ({
+		page,
+		mockOpenAI,
+	}) => {
+		await mockOpenAI.setDefaultScenario("plainText");
+		const original = contract();
+		const cid = await attach(page, original);
+		let viewer = await openChip(page);
+		await edit(viewer);
+		await highlight(page, viewer);
+		await comment(page, viewer, "Check this clause");
+		await viewer.locator(".annotationLayer input").fill("Grace Hopper");
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 2.", {
+			timeout: 30_000,
+		});
+		// The file panel now, still editing.
+		await expect(viewer.getByTestId("pdf-edit-bar")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Open the newest version" })).toHaveCount(0);
+
+		const second = await panelDownload(page);
+		let annotations = await readPdf(new Uint8Array(second));
+		expect(annotations.find((a) => a.subtype === "Highlight")?.contentsObj.str).toBe(
+			"Check this clause"
+		);
+		expect(annotations.find((a) => a.fieldName === "name")?.fieldValue).toBe("Grace Hopper");
+
+		// Again, from the version just saved: no "made meanwhile".
+		await viewer.locator(".annotationLayer input").fill("Alan Turing");
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 3.", {
+			timeout: 30_000,
+		});
+		await expect(page.getByText("2 / 2")).toBeVisible();
+
+		// After a reload, the attachment is as it was sent, read only, and leads to the newest.
+		await page.reload();
+		await waitForHydration(page);
+		viewer = await openChip(page);
+		await expect(page.getByTestId("pdf-newer-version")).toContainText("newer version");
+		await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+		const first = await downloaded(page, () => page.getByTestId("file-download").last().click());
+		expect(first.equals(original)).toBe(true);
+		await page.getByRole("button", { name: "Open the newest version" }).click();
+		await expect(viewer.locator(".highlightAnnotation")).toHaveCount(1, { timeout: 30_000 });
+		await expect(viewer.getByTestId("pdf-edit")).toBeVisible();
+		annotations = await readPdf(new Uint8Array(await panelDownload(page)));
+		expect(annotations.filter((a) => a.subtype === "Highlight")).toHaveLength(1);
+		expect(annotations.find((a) => a.fieldName === "name")?.fieldValue).toBe("Alan Turing");
+		expect(cid).toMatch(/^[a-f0-9]{24}$/);
+	});
+
+	test("the assistant writes a version while the user marks: both are kept", async ({
+		page,
+		request,
+		mockOpenAI,
+	}) => {
+		const control = `http://127.0.0.1:${MOCK_DOCUMENTS_PORT}/__control`;
+		await request.post(`${control}/reset`, { data: {} });
+		await request.post(`${control}/edit-result`, {
+			data: { base64: plainPdf("The assistant's own version").toString("base64") },
+		});
+		await mockOpenAI.setDefaultScenario("plainText");
+		await attach(page, contract());
+		const viewer = await openChip(page);
+		await edit(viewer);
+		await highlight(page, viewer);
+		await expect(viewer.getByTestId("pdf-unsaved")).toBeVisible();
+
+		await mockOpenAI.setDefaultScenario({
+			toolCalls: [
+				{
+					id: "call_fill",
+					name: "doc_edit",
+					arguments: JSON.stringify({
+						file: "contract.pdf",
+						operations: [{ op: "fill_form", values: { name: "Bob" } }],
+					}),
+				},
+			],
+			content: ["Filled", " it", " in."],
+			chunkDelayMs: 10,
+			finishReason: "stop",
+		});
+		await send(page, "fill in the form", "Filled it in.");
+		// The unsaved marks are still on screen.
+		await expect(viewer.locator(".highlightEditor")).toHaveCount(1);
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText(
+			"Saved as version 3. The assistant's version 2 is kept in the list.",
+			{ timeout: 30_000 }
+		);
+		const annotations = await readPdf(new Uint8Array(await panelDownload(page)));
+		expect(annotations.filter((a) => a.subtype === "Highlight")).toHaveLength(1);
+		await request.post(`${control}/reset`, { data: {} });
+	});
+
+	test("a second attachment of the same name is the editable one", async ({ page, mockOpenAI }) => {
+		await mockOpenAI.setDefaultScenario("plainText");
+		await attach(page, contract());
+		await page.getByLabel("Upload file").setInputFiles({
+			name: "contract.pdf",
+			mimeType: "application/pdf",
+			buffer: Buffer.from(minimalPdf(1, { text: { 1: "highlight this line" } })),
+		});
+		await send(page, "and this one", "Hello from the mock server.");
+
+		let viewer = await openChip(page, "contract.pdf", 0);
+		await expect(page.getByTestId("pdf-newer-version")).toContainText("attached later");
+		await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+		viewer = await openChip(page, "contract.pdf", 1);
+		await expect(page.getByTestId("pdf-newer-version")).toHaveCount(0);
+		await edit(viewer);
+		await highlight(page, viewer);
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 3.", {
+			timeout: 30_000,
+		});
+	});
+
+	test("a form with an empty signature field can be edited and saved", async ({
+		page,
+		mockOpenAI,
+	}) => {
+		await mockOpenAI.setDefaultScenario("plainText");
+		await attach(page, emptySignatureFieldPdf());
+		const viewer = await openChip(page);
+		await expect(viewer.getByTestId("pdf-read-only")).toHaveCount(0);
+		await viewer.getByTestId("pdf-edit").click();
+		await viewer.getByRole("button", { name: "Draw", exact: true }).click();
+		const box = await viewer.locator(".page").first().boundingBox();
+		if (!box) throw new Error("no page");
+		await page.mouse.move(box.x + 50, box.y + box.height * 0.5);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 150, box.y + box.height * 0.6, { steps: 10 });
+		await page.mouse.up();
+		await viewer.getByTestId("pdf-save").click();
+		await expect(viewer.getByTestId("pdf-notice")).toHaveText("Saved as version 2.", {
+			timeout: 30_000,
+		});
+	});
+
+	/** A save posted by the page itself, as a client that checks nothing would. */
+	async function post(page: Page, cid: string, base: Buffer, bytes: Buffer) {
+		const messageId = await page.evaluate(
+			() =>
+				[...document.querySelectorAll('[data-message-role="assistant"]')]
+					.at(-1)
+					?.getAttribute("data-message-id") ?? ""
+		);
+		return page.evaluate(
+			async ({ url, baseSha, data, messageId }) => {
+				const form = new FormData();
+				const file = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+				form.set("file", new Blob([file], { type: "application/pdf" }), "contract.pdf");
+				form.set("name", "contract.pdf");
+				form.set("baseSha", baseSha);
+				form.set("messageId", messageId);
+				const res = await fetch(url, { method: "POST", body: form });
+				return { status: res.status, body: await res.json() };
+			},
+			{
+				url: `${E2E_APP_BASE}/conversation/${cid}/pdf-edit`,
+				baseSha: createHash("sha256").update(base).digest("hex"),
+				data: bytes.toString("base64"),
+				messageId,
+			}
+		);
+	}
+
+	for (const [kind, fixture] of [
+		["signed", serverSignedPdf],
+		["encrypted", ownerEncryptedPdf],
+	] as const) {
+		test(`the server refuses a ${kind} file, as the base and as what is saved`, async ({
+			page,
+			mockOpenAI,
+		}) => {
+			await mockOpenAI.setDefaultScenario("plainText");
+			const plain = plainPdf("A plain one");
+			let cid = await attach(page, fixture());
+			const viewer = await openChip(page);
+			await expect(viewer.getByTestId("pdf-read-only")).toBeVisible();
+			await expect(viewer.getByTestId("pdf-edit")).toHaveCount(0);
+			expect(await post(page, cid, fixture(), plain)).toMatchObject({
+				status: 400,
+				body: { reason: kind },
+			});
+
+			cid = await attach(page, plain);
+			expect(await post(page, cid, plain, fixture())).toMatchObject({
+				status: 400,
+				body: { reason: kind },
+			});
+			// The checker itself works in the built server: a good file is stored.
+			expect(await post(page, cid, plain, contract())).toMatchObject({
+				status: 200,
+				body: { version: 2 },
+			});
+		});
+	}
+});
