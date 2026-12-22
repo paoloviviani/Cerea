@@ -35,6 +35,14 @@ import { appConfig } from "#lib/server/appConfig.ts";
 
 import { handleRunTools, RUN_TOOL_ROUTE } from "#lib/server/runTools/hook.ts";
 import { handleTransfer, isTransferRoute } from "#lib/server/transfer/hook.ts";
+import {
+	handleAppBearer,
+	handleAppOAuth,
+	isApiV3,
+	isAppOAuthRoute,
+	protectConsentPage,
+	refuseAppToken,
+} from "#lib/server/appSignIn/hook.ts";
 
 type HandleInput = Parameters<Handle>[0];
 
@@ -248,6 +256,27 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				},
 				"Request received"
 			);
+
+			// App tokens (ADR 0169) are good under /api/v3 and refused everywhere else, before any
+			// handler or cookie is looked at. The token and revoke endpoints take no cookie at all.
+			const refused = refuseAppToken(event, requestId);
+			if (refused) return refused;
+			if (isAppOAuthRoute(event.route.id)) {
+				return handleAppOAuth(event, resolve);
+			}
+			if (
+				isApiV3(event) &&
+				bodyTooLarge({
+					method: event.request.method,
+					pathname: event.url.pathname,
+					contentLength: event.request.headers.get("content-length"),
+					base,
+				})
+			) {
+				return new Response(null, { status: 413 });
+			}
+			const bearer = await handleAppBearer(event, resolve, requestId);
+			if (bearer) return bearer;
 
 			// Public artifact links (ADR 0120) have their own, cookie-free path: before
 			// any session is looked up or created, and before the login wall.
@@ -632,6 +661,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				response.headers.append("Cache-Control", "no-store");
 			}
 
+			protectConsentPage(event.route.id, response);
+
 			if (event.url.pathname.startsWith(`${base}/api/`)) {
 				// Account-scoped JSON (minted keys, one-time passwords and tickets pass through
 				// here) must not be stored by a shared cache or the browser's history. A route
@@ -660,7 +691,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					allowedOrigin = requestOrigin; // echo back the caller
 				}
 
-				if (allowedOrigin) {
+				// The public API gives no cross-origin permission, not even to localhost (ADR 0169).
+				if (allowedOrigin && !isApiV3(event)) {
 					response.headers.set("Access-Control-Allow-Origin", allowedOrigin);
 					response.headers.set(
 						"Access-Control-Allow-Methods",
