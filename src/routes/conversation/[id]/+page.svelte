@@ -4,6 +4,7 @@
 	import { consumePendingFiles } from "#lib/utils/pendingFiles.ts";
 	import { isAborted } from "#lib/stores/isAborted.ts";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { navigating, page } from "$app/state";
 	import {
 		clearDeviceLocation,
@@ -106,6 +107,8 @@
 		left: boolean;
 	};
 	const sends = new Set<Send>();
+	/** Sends that waited for a refresh, until their turn ends. Reactive: a resume waits for them. */
+	const queuedSends = new SvelteSet<Send>();
 	/** The send that owns the shared stream state (`$loading`, `pending`, the abort controller). */
 	let owner: Send | undefined;
 	/** The composer's text, bound up from ChatWindow. */
@@ -217,8 +220,10 @@
 		const pending = $elicitationToResume;
 		// Left alone when it belongs elsewhere: the conversation it came from picks it up
 		// when it is next open, rather than this one resuming a stranger's tool call.
-		// Not while another chat is loading: this one could no longer post it.
+		// Not while another chat is loading: this one could no longer post it. Nor while a send
+		// that had to wait is unfinished: the answer stays in the store until it is done.
 		if (!pending || pending.conversationId !== convId || $loading || !showing(convId)) return;
+		if ([...queuedSends].some((s) => s.chat === convId && !s.left)) return;
 		// A turn that parked on its first message is still held under the id this tab made up for
 		// it: the server's id arrives with the post-stream refresh of the load data, and an answer
 		// clicked before that lands names an id the thread does not hold yet. Wait for the refresh
@@ -252,6 +257,16 @@
 			here && draft ? draft : undefined
 		);
 		if (here) draft = kept;
+		send.text = null;
+	}
+
+	/**
+	 * A send the server did not take: its text goes back in the box. ChatWindow keeps what was
+	 * typed since over `sendFailedText`, so a box with text takes it ahead instead.
+	 */
+	function giveBack(send: Send) {
+		if (draft) return keepText(send);
+		sendFailedText = send.text;
 		send.text = null;
 	}
 
@@ -312,6 +327,8 @@
 		resumeElicitationId,
 		resentAfterSync = false,
 		staleAt,
+		automatic = false,
+		resendFiles,
 	}: {
 		prompt?: string;
 		/** Some of the prompt was spoken (see `Message.dictated`). */
@@ -323,13 +340,23 @@
 		resentAfterSync?: boolean;
 		/** Where the named message sat in the branch when it was clicked (see serverIdFor). */
 		staleAt?: { index: number; from: string };
+		/** The app wrote the prompt: it never goes in the composer. */
+		automatic?: boolean;
+		/** The re-send's attachments: the ones the first send took. */
+		resendFiles?: File[];
 	}): Promise<void> {
 		const sendConvId = convId;
+		// This send's attachments: any added while it waits belong to the next message. A retry,
+		// an edit or a resume takes none: what is in the composer is for the next message.
+		const sendFiles = isRetry || resumeElicitationId ? [] : (resendFiles ?? [...(files ?? [])]);
 		const send: Send = {
 			chat: sendConvId,
 			generationId: v4(),
-			text: prompt && restoresSendText({ prompt, isRetry, resumeElicitationId }) ? prompt : null,
-			hasFiles: !isRetry && !resumeElicitationId && files.length > 0,
+			text:
+				prompt && !automatic && restoresSendText({ prompt, isRetry, resumeElicitationId })
+					? prompt
+					: null,
+			hasFiles: sendFiles.length > 0,
 			waiting: false,
 			posted: false,
 			left: false,
@@ -349,23 +376,31 @@
 		};
 		// Wait for the refresh the last turn started, then take the parent from what it
 		// loaded: the send is the click's, only its parent id waits for the server's ids.
-		// A second send while this one waits is the same click twice.
+		// Only one send waits at a time: the same text again is a double Enter, and any
+		// other message goes back in the box.
 		const branch = messagesPath;
 		const at = explicitMessageId
 			? branch.findIndex((message) => message.id === explicitMessageId)
 			: -1;
 		const before = staleAt ?? (at >= 0 ? { index: at, from: branch[at].from } : undefined);
 		const earlierSync = postTurnSyncs.get(sendConvId);
-		if (earlierSync && [...sends].some((s) => s.chat === sendConvId && s.waiting && !s.left)) {
+		const waiting = [...sends].find((s) => s.chat === sendConvId && s.waiting && !s.left);
+		if (earlierSync && waiting) {
+			if (!send.text || send.text === waiting.text) return;
+			// The composer empties its box as soon as this function first yields.
+			await tick();
+			keepText(send);
 			return;
 		}
 		sends.add(send);
 		if (earlierSync) {
 			send.waiting = true;
+			queuedSends.add(send);
 			await waitForPostTurnSync(earlierSync);
 			send.waiting = false;
 			if (gone()) {
 				sends.delete(send);
+				queuedSends.delete(send);
 				return keepForLater();
 			}
 		}
@@ -397,7 +432,7 @@
 			// stale controller a previous generation left behind.
 			messageUpdatesAbortController = new AbortController();
 			const base64Files = await Promise.all(
-				(files ?? []).map((file) =>
+				sendFiles.map((file) =>
 					// Every file travels as binary form data: base64 would add a third, and
 					// a 30 MB file would be copied as a 40 MB string on each side. Audio
 					// carries no base64 at all; the rest keep it only for the message on
@@ -578,10 +613,7 @@
 					// network failure before the stream opened): put a fresh
 					// send's text back, like every never-accepted path. Aborts
 					// stay out, and retries and resumes already live in the thread.
-					if (!send.left && send.text) {
-						sendFailedText = send.text;
-						send.text = null;
-					}
+					if (!send.left && send.text) giveBack(send);
 				}
 			});
 			if (messageUpdatesIterator === undefined) return;
@@ -592,7 +624,9 @@
 			// request (artifact "ask to fix") empties `files` around its call and
 			// restores the user's queued attachments right after, and an
 			// unconditional clear here would wipe that restored queue.
-			if (base64Files.length > 0 && !send.left) files = [];
+			if (base64Files.length > 0 && !send.left) {
+				files = files.filter((file) => !sendFiles.includes(file));
+			}
 			send.hasFiles = false;
 
 			await consumeMessageUpdates(messageUpdatesIterator, messageToWriteTo, {
@@ -647,7 +681,7 @@
 				$error = ERROR_MESSAGES.default;
 			}
 			// A fresh send that never reached the model puts its text back
-			// in the composer (ChatWindow restores it, newer typing wins):
+			// in the composer (ahead of anything typed since):
 			// the optimistic message stays in the thread with its retry,
 			// and the person gets an editable copy without retyping.
 			// Retries, elicitation resumes and aborts never restore — their
@@ -655,10 +689,7 @@
 			// accepted whose reply stream broke afterwards (a dropped
 			// connection): the turn runs on and the message is sent, so
 			// restoring it would leave a sent message in the box.
-			if (!accepted && !send.left && send.text) {
-				sendFailedText = send.text;
-				send.text = null;
-			}
+			if (!accepted && !send.left && send.text) giveBack(send);
 			console.error(err);
 		} finally {
 			// The refresh below starts only after the stop bookkeeping, but the composer is
@@ -668,6 +699,7 @@
 				syncDone = resolve;
 			});
 			postTurnSyncs.set(sendConvId, sync);
+			queuedSends.delete(send);
 			// Aborted by leaving: what it had not handed over yet stays with its chat.
 			if (send.left) holdBack(send);
 			// The 409 re-send below still has the text to keep if the user leaves meanwhile.
@@ -714,13 +746,15 @@
 					// A no-op when that effect already re-attached.
 					if (stopFailed) void reattachToRun();
 				}
+			} catch (err) {
+				console.error(err);
 			} finally {
+				sends.delete(send);
 				syncDone();
 				if (postTurnSyncs.get(sendConvId) === sync) postTurnSyncs.delete(sendConvId);
 			}
 			// The server asked this tab to sync: one more send, from the synced tree. In the
 			// finally because the early return above skips whatever follows it.
-			sends.delete(send);
 			if (resyncAndResend && gone()) {
 				keepForLater();
 			} else if (resyncAndResend) {
@@ -730,6 +764,8 @@
 					isRetry,
 					resentAfterSync: true,
 					staleAt: before,
+					automatic,
+					resendFiles: sendFiles,
 				});
 			}
 		}
@@ -988,6 +1024,7 @@
 			await writeMessage({
 				prompt: m["chat.turn_failed.continue_prompt"](),
 				messageId: payload.id,
+				automatic: true,
 			});
 			return;
 		}
@@ -1165,9 +1202,10 @@
 		reattachController?.abort();
 		reattachController = undefined;
 
-		// Another guard kept the user here: what was not posted yet carries on.
+		// Another guard kept the user here: what was not posted yet carries on. Not when the
+		// page unloads ("leave"): the browser's own prompt may still let the user go.
 		complete?.catch((err: Error) => {
-			if (err.message !== "navigation cancelled" || !unposted.length) return;
+			if (type === "leave" || err.message !== "navigation cancelled" || !unposted.length) return;
 			unposted.forEach((send, i) => Object.assign(send, { left: false, text: texts[i] }));
 			draft = typed;
 			writeComposerDraft(chatDraftKey(chat), typed);
