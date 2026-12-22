@@ -1131,7 +1131,8 @@ applications build every URL from it.
 
 In `upstream` mode, have the front:
 - pass the original `Host`;
-- forward WebSocket upgrades, at least for `/chat/api/v2/code/machine`, where each agent machine holds its link;
+- forward WebSocket upgrades, at least for `/chat/api/v2/code/machine`, where each agent machine
+  holds its link, and `/chat/api/v2/code/browser`, where the browser extension holds its own;
 - not buffer responses, because chat and completions stream.
 
 The proxy trusts `X-Forwarded-For` only from `TRUSTED_PROXIES` (default
