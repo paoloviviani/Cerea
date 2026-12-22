@@ -7,6 +7,7 @@ release is a Cerea tag `vX.Y.Z` and this file lives at `kit/CHANGELOG.md`.
 
 ## Unreleased
 
+- **The model's name is no longer cut short in a narrow chat on a computer.** Beside an open file, room was held for buttons that were not there. No action needed on update.
 - **The bottom of a file no longer names its type twice.** It said "PDF PDF" and "HTML Html". No action needed on update.
 - **A helper's card no longer shows a table as rows of `|` marks in its preview.** The table is left out of the two-line preview and shown when you open the card. No action needed on update.
 - **The reason shown for secrets on Auto is now accurate.** It said actions involving credentials never run without your approval; with Secret rules, or after you chose to always allow one, opening a credential store does not ask. Sending a secret off the computer always asks. No action needed on update.
