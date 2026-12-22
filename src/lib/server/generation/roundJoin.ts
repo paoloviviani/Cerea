@@ -171,17 +171,22 @@ export async function queueApprovalResume(row: {
 }
 
 /**
- * One-off at startup, for the upgrade: an approval answered on the code that preceded server-side
- * application (resolved, never consumed, no parked row) would otherwise be lost, because a
- * browser's resume request for it is now refused. Queues the row for each such approval answered
- * in the last 24 hours; idempotent, and cheap when there are none.
+ * At startup: an answer that was stored but never queued would otherwise be lost. That is an
+ * approval answered on the code that preceded server-side application (a browser's resume request
+ * for it is now refused), or a process that stopped between storing an answer and queueing it, for
+ * an approval or for any ask answered through `/api/v3`. A web answer of a question or a form is
+ * left alone: its page asks for the reply to go on. Covers the last 24 hours; idempotent, and cheap
+ * when there are none.
  */
 export async function backfillApprovalResumes(): Promise<number> {
 	const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 	const rows = await collections.mcpElicitations
 		.find({
 			status: "resolved",
-			"pending.kind": "tool-approval",
+			$or: [
+				{ "pending.kind": "tool-approval" },
+				{ serverResume: { $exists: true }, pending: { $exists: true } },
+			],
 			"pending.codeRun": { $exists: false },
 			consumedAt: { $exists: false },
 			resolvedAt: { $gte: since },
@@ -191,7 +196,7 @@ export async function backfillApprovalResumes(): Promise<number> {
 	let queued = 0;
 	for (const row of rows) {
 		const pending = row.pending;
-		if (!pending || pending.kind !== "tool-approval") continue;
+		if (!pending) continue;
 		const exists = await collections.parkedCalls.countDocuments({
 			parkedCallId: row.elicitationId,
 		});
@@ -200,7 +205,7 @@ export async function backfillApprovalResumes(): Promise<number> {
 			elicitationId: row.elicitationId,
 			conversationId: row.conversationId,
 			...(row.generationId ? { generationId: row.generationId } : {}),
-			pending,
+			pending: { ...pending, ...row.serverResume },
 		});
 		queued += 1;
 	}

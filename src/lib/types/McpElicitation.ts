@@ -156,6 +156,11 @@ export interface McpElicitation extends Timestamps {
 	 * the turn. Resolved is not consumed: until then the round it belongs to is still open.
 	 */
 	consumedAt?: Date;
+	/**
+	 * Answered through `/api/v3`: the server carries the turn on, as this session. A web answer of a
+	 * question or a connector's form has none, because the page asks for the reply to go on itself.
+	 */
+	serverResume?: { sessionId?: string; userId?: ObjectId };
 	/** Closed because the user stopped the turn: cancelled, never applied. */
 	stopped?: boolean;
 	pending?: PendingCall;

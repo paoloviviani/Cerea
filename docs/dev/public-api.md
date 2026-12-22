@@ -12,6 +12,8 @@ from the same entries.
 | `docs/api/openapi-v3.json` | The generated OpenAPI 3.1 document, committed              |
 | `GET /api/v3/openapi.json` | The same document, served                                  |
 
+Approvals, the event stream and the limits on streams: [public-api-feed.md](public-api-feed.md).
+
 ## Adding an endpoint
 
 1. Write the entry with `defineEndpoint` in `src/lib/api/v3/` and add it to `registry.ts`. Shared

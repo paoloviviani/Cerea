@@ -17,6 +17,7 @@ import {
 	workspaceNameOn,
 } from "#lib/server/code/agentSessions.ts";
 import { authTimeFresh, sessionAuthFresh } from "#lib/server/code/stepUp.ts";
+import { isAppSessionId } from "#lib/server/appSignIn/sessionId.ts";
 import { rememberChat, wakesAvailable } from "#lib/server/code/chatWake.ts";
 import { isGatewayPreset } from "#lib/server/identity/gatewayLogin.ts";
 import { scheduleGrantUsable } from "#lib/server/schedules/grants.ts";
@@ -129,9 +130,16 @@ type ToolOutcome = { text: string; extraUpdates?: MessageAgentSessionUpdate[] } 
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
-/** Whether the user's sign-in is fresh: this request's session, else their newest one. */
+/**
+ * Whether the user's sign-in is fresh: this request's session, else their newest one. A turn an app
+ * runs is judged by that app's sign-in alone.
+ */
 async function signInFresh(userId: ObjectId, sessionId: string | undefined): Promise<boolean> {
-	if (sessionId && (await collections.sessions.countDocuments({ sessionId }, { limit: 1 }))) {
+	if (
+		sessionId &&
+		(isAppSessionId(sessionId) ||
+			(await collections.sessions.countDocuments({ sessionId }, { limit: 1 })))
+	) {
 		return sessionAuthFresh(sessionId);
 	}
 	const newest = await collections.sessions
