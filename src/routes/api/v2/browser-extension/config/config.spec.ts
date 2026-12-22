@@ -6,17 +6,13 @@ vi.mock("#lib/server/codeEnabled.ts", () => ({
 	localConnectorsEnabled: () => switches.connectors,
 }));
 vi.mock("#lib/server/browser/settings.ts", () => ({ browserEnabled: () => switches.browser }));
-vi.mock("#lib/server/auth.ts", () => ({
-	OIDConfig: {
-		get PROVIDER_URL() {
-			return switches.issuer;
-		},
-		CLIENT_SECRET: "not-for-the-extension",
-	},
-}));
 vi.mock("#lib/server/code/machineAuth.ts", () => ({
 	machineClientId: () => "machines",
 	machineFlow: () => "device",
+	machineIssuer: () => {
+		if (!switches.issuer) throw new Error("No OIDC issuer is configured");
+		return switches.issuer;
+	},
 }));
 vi.mock("#lib/server/appConfig.ts", () => ({ appConfig: { PUBLIC_APP_NAME: "Cerea" } }));
 

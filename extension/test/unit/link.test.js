@@ -220,16 +220,14 @@ test("stopping closes the socket and reconnects nothing", async () => {
 	assert.equal(link.state, "off");
 });
 
-// The frames Cerea's own tests read (agent/protocol-fixtures): there once the server side is.
+// The frames Cerea's own tests read (agent/protocol-fixtures).
 const fixtures = new URL("../../../agent/protocol-fixtures/frames/", import.meta.url);
-test(
-	"the frames sent match the shared protocol fixtures",
-	{ skip: !fs.existsSync(new URL("connect.browser.json", fixtures)) },
-	async () => {
-		const keys = (name) =>
-			Object.keys(JSON.parse(fs.readFileSync(new URL(name, fixtures), "utf8")).frame).sort();
-		const { sockets } = await setup();
-		await sockets[0].open();
-		assert.deepEqual(Object.keys(sockets[0].sent[0]).sort(), keys("connect.browser.json"));
-	}
-);
+test("the frames sent match the shared protocol fixtures", async () => {
+	const keys = (name) =>
+		Object.keys(JSON.parse(fs.readFileSync(new URL(name, fixtures), "utf8")).frame).sort();
+	const { sockets, time } = await setup();
+	await sockets[0].open();
+	await time.advance(PING_MS);
+	assert.deepEqual(Object.keys(sockets[0].sent[0]).sort(), keys("connect.browser.json"));
+	assert.deepEqual(Object.keys(sockets[0].sent.at(-1)).sort(), keys("ping.browser.json"));
+});

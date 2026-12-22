@@ -14,7 +14,8 @@ There is no build step and there are no runtime dependencies: the folder is what
 
 It needs Chrome or Edge 125 or newer: cross-origin frames use the debugger's child sessions.
 
-The version in `manifest.json` is set by hand to the version of the root `package.json`.
+The version in `manifest.json` is the version of the root `package.json`. At a release
+`kit/tools/pin --cerea X.Y.Z` writes it, and a server test fails when the two differ.
 
 ## Layout
 
