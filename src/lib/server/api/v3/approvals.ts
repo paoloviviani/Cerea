@@ -87,7 +87,7 @@ export async function openAsks(locals: App.Locals): Promise<OpenAsk[]> {
 			const messageId = row.pending?.messageId;
 			if (!conversation) return [];
 			if (messageId && !conversation.messages.has(messageId)) return [];
-			if (row.pending?.kind === "tool-approval" && over.has(`${row.conversationId}:${messageId}`)) {
+			if (messageId && over.has(`${row.conversationId}:${messageId}`)) {
 				return [];
 			}
 			return [{ row, title: conversation.title }];
@@ -334,6 +334,10 @@ export async function answerApproval(
 			conversationId,
 			action: body.action,
 			content: body.content,
+			serverResume: {
+				...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
+				...(locals.user ? { userId: locals.user._id } : {}),
+			},
 		})
 	);
 	if (!result.ok) {
