@@ -1,6 +1,6 @@
 /**
  * The repairs a sub-agent shares with the chat turn: a tool call cut off by the output limit, and a
- * call written as text. The real loop and tool executor over a scripted model.
+ * call written as text (and the answer kept while it is asked for again). The real loop and tool executor over a scripted model.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenAI } from "openai";
@@ -21,6 +21,7 @@ vi.mock("#lib/server/config.ts", () => ({
 	config: new Proxy({}, { get: (_t, key) => (key === "getSaved" ? () => undefined : undefined) }),
 }));
 
+const { THINK_OPEN, THINK_CLOSE } = await import("#lib/utils/thinkTags.ts");
 const { runNestedAgent } = await import("../builtinTools/nestedAgent");
 const { LOAD_TOOLS_TOOL_NAME } = await import("../builtinTools/loadToolsTool");
 import type { NestedAgentDeps, NestedAgentSpec } from "../builtinTools/nestedAgent";
@@ -28,7 +29,14 @@ import type { BuiltinTool } from "../builtinTools/types";
 import type { PausedNestedRun } from "#lib/types/SubAgentRun.ts";
 
 type Call = { name?: string; args?: string };
-type Reply = { content?: string; calls?: Call[]; finish?: string };
+type Reply = {
+	content?: string;
+	calls?: Call[];
+	finish?: string;
+	fail?: { status: number; message?: string; code?: string };
+	/** Run as the request is answered. */
+	before?(): void;
+};
 type Req = {
 	messages: Array<{ role: string; content?: string | null; tool_call_id?: string }>;
 	tools?: Array<{ function: { name: string } }>;
@@ -40,6 +48,15 @@ function upstream(script: Reply[]) {
 		requests.push({ ...req, tools: req.tools ? [...req.tools] : undefined });
 		const n = requests.length;
 		const reply = script[Math.min(n - 1, script.length - 1)];
+		reply.before?.();
+		if (reply.fail) {
+			const { status, message = "upstream broke", code } = reply.fail;
+			throw Object.assign(new Error(message), {
+				status,
+				code,
+				headers: new Headers({ "retry-after-ms": "1" }),
+			});
+		}
 		return {
 			choices: [
 				{
@@ -122,9 +139,9 @@ function spec(extra: Partial<NestedAgentSpec> = {}): NestedAgentSpec {
 	};
 }
 
-const run = (script: Reply[], extra: Partial<NestedAgentSpec> = {}) => {
+const run = (script: Reply[], extra: Partial<NestedAgentSpec> = {}, ctx: object = {}) => {
 	const model = upstream(script);
-	return runNestedAgent(spec(extra), {} as never, deps(model.openai)).then((result) => ({
+	return runNestedAgent(spec(extra), ctx as never, deps(model.openai)).then((result) => ({
 		result,
 		requests: model.requests,
 	}));
@@ -209,6 +226,9 @@ describe("a tool call written as text", () => {
 		expect(nudge).toContain("<web_search> tags");
 		expect(nudge).toContain("your answer would have been that broken markup");
 		expect(nudge).not.toContain("the user");
+		expect(nudge).toContain(
+			"If that text was a quotation, not a call, send your full answer again.]"
+		);
 	});
 
 	it("is returned as it is the second time", async () => {
@@ -228,10 +248,19 @@ describe("a tool call written as text", () => {
 		"A feed looks like <item><title>x</title></item>.",
 		"The output sits in <web_search_results> tags.",
 		"Close it with </tool_call>.",
+		`Write it like this:\n\`\`\`xml\n${LEAK}\n\`\`\`\nThat is all.`,
+		"Start with `<web_search>` and end with `</tool_call>`.",
+		`A block that is never closed:\n\`\`\`\n${LEAK}`,
 	])("is not seen in %s", async (content) => {
 		const { result, requests } = await run([{ content }]);
 		expect(result).toEqual({ resultText: content });
 		expect(requests).toHaveLength(1);
+	});
+
+	it("is asked for again when it sits outside the code", async () => {
+		const content = `\`\`\`\nan example\n\`\`\`\nand \`a span\`\n${LEAK}`;
+		const { requests } = await run([{ content }, done]);
+		expect(times(requests[1], LEAK_NUDGE)).toBe(1);
 	});
 
 	it("is first asked to finish when the reply was also cut", async () => {
@@ -311,6 +340,86 @@ describe("a tool call written as text", () => {
 	});
 });
 
+describe("the answer that was asked for again", () => {
+	const first: Reply = { content: `The syntax is ${LEAK}` };
+	const kept = { resultText: first.content };
+	const broke: Reply = { fail: { status: 500 } };
+	const quota: Reply = {
+		fail: { status: 429, code: "quota_exceeded", message: "Quota exceeded." },
+	};
+
+	it.each([
+		["the retry keeps failing", broke],
+		["the quota is used up", quota],
+		["the request is refused", { fail: { status: 400 } }],
+		["the reply is empty", {}],
+		["the reply is only reasoning", { content: `${THINK_OPEN}hmm${THINK_CLOSE}` }],
+	] as Array<[string, Reply]>)("is returned when %s", async (_, second) => {
+		const { result } = await run([first, second]);
+		expect(result).toEqual(kept);
+	});
+
+	it.each([
+		["fails", broke],
+		["is empty", {}],
+		["is only reasoning", { content: `${THINK_OPEN}hmm${THINK_CLOSE}` }],
+	] as Array<[string, Reply]>)("is returned when the summary at a limit %s", async (_, summary) => {
+		const { result, requests } = await run([first, summary], { maxIterations: 1 });
+		expect(requests[1].tools).toBeUndefined();
+		expect(result).toEqual(kept);
+	});
+
+	it.each([503, 429])("is returned when every retry answers %i", async (status) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			let settled = false;
+			const running = run([first, { fail: { status } }]).finally(() => (settled = true));
+			while (!settled) await vi.advanceTimersToNextTimerAsync();
+			const { result, requests } = await running;
+			expect(result).toEqual(kept);
+			expect(requests).toHaveLength(5);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("gives way to a second reply with text", async () => {
+		const { result } = await run([first, { content: "see above" }]);
+		expect(result).toEqual({ resultText: "see above" });
+	});
+
+	it("is dropped once calls run", async () => {
+		const { result } = await run([first, { calls: [good] }, quota]);
+		expect(result).toEqual({
+			error: expect.stringContaining("Sub-agent could not run."),
+		});
+		expect(searched).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["the request is stopped", { fail: { status: 500 } }],
+		["an empty reply arrives after the stop", {}],
+	] as Array<[string, Reply]>)("does not outlast a stop: %s", async (_, second) => {
+		const stop = new AbortController();
+		const { result } = await run(
+			[first, { ...second, before: () => stop.abort() }],
+			{},
+			{ abortSignal: stop.signal }
+		);
+		expect(result).toEqual({ error: "Aborted by user" });
+	});
+
+	it("does not outlast a stop during the summary at a limit", async () => {
+		const stop = new AbortController();
+		const { result } = await run(
+			[first, { fail: { status: 500 }, before: () => stop.abort() }],
+			{ maxIterations: 1 },
+			{ abortSignal: stop.signal }
+		);
+		expect(result).toEqual({ error: "Aborted by user" });
+	});
+});
+
 describe("the retries across a pause", () => {
 	const gated: Call = { name: "srv_do" };
 
@@ -354,10 +463,22 @@ describe("the retries across a pause", () => {
 		expect(result).toEqual({ resultText: LEAK });
 	});
 
+	it("keeps the answer that was asked for again", async () => {
+		const paused = await pauseAfter([{ content: LEAK }, { calls: [gated] }]);
+		expect(paused.keptAnswer).toBe(LEAK);
+		const declined = await run([{ fail: { status: 400 } }], {
+			resume: { paused, allow: false },
+		});
+		expect(declined.result).toEqual({ resultText: LEAK });
+		const allowed = await run([{ fail: { status: 400 } }], { resume: { paused, allow: true } });
+		expect(allowed.result).toHaveProperty("error");
+	});
+
 	it("resumes a run stored without them", async () => {
 		const paused = await pauseAfter([{ calls: [gated] }]);
 		expect(paused).not.toHaveProperty("truncatedCallRetries");
 		expect(paused).not.toHaveProperty("leakedMarkupRetries");
+		expect(paused).not.toHaveProperty("keptAnswer");
 		const { result, requests } = await resume(paused, [
 			cut(broken),
 			cut(broken),

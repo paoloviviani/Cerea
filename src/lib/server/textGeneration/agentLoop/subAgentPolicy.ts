@@ -43,7 +43,7 @@ import { isRateLimitError } from "../utils/upstreamRetry";
 import { contextFull, contextThresholds, timeLimit } from "./budgets";
 import { CALL_LIMIT_PREFIX } from "#lib/server/subAgentTranscripts/notes.ts";
 import { sendNonStreaming } from "./modelCall";
-import { leakedMarkupRepair, lengthCutRepair, truncatedCallRepair } from "./repairs";
+import { leakedMarkupRepair, lengthCutRepair, truncatedCallRepair, visibleOf } from "./repairs";
 import type { AgentLoopPolicy, Ending, ExecuteCalls, RunState, Settled } from "./types";
 
 const NESTED_CALL_TIMEOUT_MS = 120_000;
@@ -316,6 +316,15 @@ export function buildSubAgentPolicy(input: {
 	const resumed = spec.resume?.paused;
 	// The tools the last request offered: what a call written as text could have been meant for.
 	let offeredNames: string[] = [];
+	// A final reply that was asked for again (it may only have quoted a call). Until a later round
+	// runs calls, a run that comes to nothing returns it.
+	let keptAnswer = resumed?.keptAnswer;
+	/** What a run with a kept answer returns when it has no other: a Stop still counts. */
+	const fallBack = (answer: string): BuiltinToolResult => {
+		if (ctx.abortSignal?.aborted) return { error: "Aborted by user" };
+		logger.warn({}, `[${spec.label}] the retry came to nothing; returning the first answer`);
+		return { resultText: answer };
+	};
 	const callCounts = new Map<string, number>(resumed?.callCounts ?? []);
 	// Every call the run has made, refused ones included; kept across a pause with the counts.
 	const callsMade = () => [...callCounts.values()].reduce((sum, n) => sum + n, 0);
@@ -371,12 +380,14 @@ export function buildSubAgentPolicy(input: {
 	): Ending<never, BuiltinToolResult> => ({
 		announce,
 		instruction,
+		// With an answer kept, a summary of nothing but reasoning is not worth replacing it with.
+		usable: (text) => (keptAnswer === undefined ? text : visibleOf(text)).length > 0,
 		answered: (content) => ({ resultText: content }),
 		unanswered: (failure) => {
 			if (failure) {
 				logger.warn({ err: String(failure.error) }, `[${spec.label}] forced summary call failed`);
 			}
-			return { error: failureText };
+			return keptAnswer === undefined ? { error: failureText } : fallBack(keptAnswer);
 		},
 	});
 	const timeSummary = (announce: (state: RunState) => void) =>
@@ -402,6 +413,7 @@ export function buildSubAgentPolicy(input: {
 	): AsyncGenerator<never, void> {
 		let toolMessages: ChatCompletionMessageParam[] = [];
 		if (calls.length > 0) {
+			keptAnswer = undefined;
 			observer?.calling?.(
 				calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }))
 			);
@@ -591,6 +603,7 @@ export function buildSubAgentPolicy(input: {
 					...(state.repairs.get("leakedMarkup")
 						? { leakedMarkupRetries: state.repairs.get("leakedMarkup") }
 						: {}),
+					...(keptAnswer === undefined ? {} : { keptAnswer }),
 					callCounts: [...callCounts],
 					activeMs: activeMs(),
 					...toolState(),
@@ -780,6 +793,7 @@ export function buildSubAgentPolicy(input: {
 					{ err: message, iteration: round },
 					`[${spec.label}] sub-agent LLM call failed`
 				);
+				if (keptAnswer !== undefined) return { result: fallBack(keptAnswer) };
 				const failure = classifyGatewayError(err);
 				if (failure.kind === "quota") {
 					const notice = quotaNoticeForModel(failure);
@@ -830,11 +844,17 @@ export function buildSubAgentPolicy(input: {
 				effect: "no tool ran, and your answer would have been that broken markup",
 				discardsCalls: false,
 				needsTool: true,
+				finalAnswer: {
+					keep: (answer) => {
+						keptAnswer = answer;
+					},
+				},
 			}),
 		],
 		finish: (reply, { round }) => {
 			const content = reply.content ?? "";
 			emitProgress(round + 1, spec.progress.done);
+			if (keptAnswer !== undefined && !visibleOf(content)) return fallBack(keptAnswer);
 			return content ? { resultText: content } : { error: spec.failure.noSummary };
 		},
 		calls: {

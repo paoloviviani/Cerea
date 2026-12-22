@@ -5,6 +5,7 @@
 import { logger } from "#lib/server/logger.ts";
 import { thinkBlockPattern } from "#lib/utils/thinkTags.ts";
 import { stripThink } from "#lib/utils/stripThink.ts";
+import { outsideCode } from "../mcp/outsideCode";
 import { hasTruncatedToolCall } from "../mcp/toolArgs";
 import type { NormalizedToolCall } from "../mcp/toolInvocation";
 import type { ModelReply } from "./modelCall";
@@ -313,6 +314,12 @@ export function leakedMarkupRepair<U, R>(options: {
 	discardsCalls: boolean;
 	/** Say nothing when no tool is on offer: there is no call the model could make instead. */
 	needsTool?: boolean;
+	/**
+	 * For a run whose final reply is its whole result, which a retry must not lose: markup in code
+	 * is not looked at, the model is told to send a quoting answer again, and `keep` is given the
+	 * reply the retry is to replace.
+	 */
+	finalAnswer?: { keep(answer: string): void };
 }): Repair<U, R> {
 	return {
 		name: "leakedMarkup",
@@ -324,7 +331,8 @@ export function leakedMarkupRepair<U, R>(options: {
 			const names = options.toolNames();
 			if (options.needsTool && names.length === 0) return { kind: "none" };
 			const content = reply.content ?? "";
-			const visibleContent = visibleOf(content);
+			const visible = visibleOf(content);
+			const visibleContent = options.finalAnswer ? outsideCode(visible) : visible;
 			// A whole opening tag, not a prefix: content like <hf_jobs_output> is
 			// ordinary text, not a leaked call to hf_jobs.
 			const leakedToolName = names.find((name) =>
@@ -345,14 +353,16 @@ export function leakedMarkupRepair<U, R>(options: {
 					{ role: "assistant", content },
 					{
 						role: "user",
-						content: `[SYSTEM: Your previous response wrote a tool call as text markup (${leakedToolName ? `<${leakedToolName}> tags` : "tool-call tags such as <arg_value> and </tool_call>"}). That text called nothing — ${options.effect}. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.]`,
+						content: `[SYSTEM: Your previous response wrote a tool call as text markup (${leakedToolName ? `<${leakedToolName}> tags` : "tool-call tags such as <arg_value> and </tool_call>"}). That text called nothing — ${options.effect}. Respond again: make the call through the function-calling mechanism as a real tool call, and keep tool markup out of your reply text.${options.finalAnswer ? " If that text was a quotation, not a call, send your full answer again." : ""}]`,
 					},
 				],
-				log: (attempt) =>
+				log: (attempt) => {
+					options.finalAnswer?.keep(content);
 					logger.warn(
 						{ loop: state.round, tool: leakedToolName ?? "(unnamed)", attempt },
 						`[${options.label}] final answer contains tool-call markup; retrying`
-					),
+					);
+				},
 			};
 		},
 	};
