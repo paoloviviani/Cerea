@@ -137,7 +137,6 @@ async function observe(row: Row): Promise<{ outcome: Outcome; reviewed: boolean 
 			contextMax: "ctx-max",
 			iterationLimit: "iteration-limit",
 			repetition: "repetition",
-			budget: "budget-spent",
 			timeLimit: "time-up",
 		},
 		failure: {

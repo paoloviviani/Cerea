@@ -116,6 +116,16 @@ export async function turnWaiting(
 /** The turn parked on a question only the user can answer. */
 export async function turnAwaitingInput(key: TurnKey): Promise<MessageTurnStateUpdate> {
 	const now = new Date();
+	// A call that was still asking when its run was stopped must not reopen the turn that run ended.
+	const doc = await collections.turnStates
+		.findOne(
+			{ conversationId: key.conversationId, messageId: key.messageId, producerId: key.producerId },
+			{ projection: { status: 1 } }
+		)
+		.catch(() => null);
+	if (doc && (doc.status === "failed" || doc.status === "done")) {
+		return buildUpdate(doc.status as TurnStatus);
+	}
 	await collections.turnStates
 		.updateOne(
 			{ conversationId: key.conversationId, messageId: key.messageId },

@@ -357,7 +357,7 @@ panel.
 - **What runs.** The chat's ordinary turn on the server, so the
   deployment's models, connectors and tool policies apply. The browser Python
   sandbox, questions and tools needing approval are unavailable, and the
-  assistant is told so in the prompt. A turn is bounded by `CHAT_TURN_MAX_MINUTES`.
+  assistant is told so in the prompt. A turn is bounded by `CHAT_TURN_MAX_MINUTES`, not counting the time its sub-agents work.
 - **Approvals.** Each chat schedule has a permission mode, **Ask** or **Allow**. Ask
   refuses every tool that needs approval (policy manual, nothing pre-approved); Allow runs
   them as for the user (their "always allow" setting, which is Auto when the deployment

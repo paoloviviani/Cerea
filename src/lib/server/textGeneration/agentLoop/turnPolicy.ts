@@ -17,6 +17,8 @@ import { MessageUpdateType, type MessageUpdate } from "#lib/types/MessageUpdate.
 import type { McpServerConfig } from "#lib/server/mcp/httpClient.ts";
 import type { McpToolMapping, OpenAiTool } from "#lib/server/mcp/tools.ts";
 import type { BrowserLeaseScope } from "#lib/server/browser/playwrightLease.ts";
+import type { SubAgentTime } from "#lib/server/generation/subAgentTime.ts";
+import { freshTokenFrom, type FreshToken, type RefreshAuth } from "../utils/freshAuth";
 import type { ToolReviewer } from "#lib/types/ChatToolReview.ts";
 import { recordRound } from "#lib/server/review/runHistory.ts";
 import type { PriorCall } from "#lib/server/review/context.ts";
@@ -157,6 +159,10 @@ export interface TurnPolicyInput {
 	/** What the history's pictures came to, filled while the history was prepared. */
 	imageStats: { bytes: number };
 	browserLeases: BrowserLeaseScope;
+	/** The turn's sub-agents' working time, left out of the tool phase's time limit. */
+	subAgentTime?: SubAgentTime;
+	/** A valid token for the turn's calls once a sub-agent has worked (`utils/freshAuth.ts`). */
+	refreshAuth?: RefreshAuth;
 
 	// Approvals.
 	gatePolicy: "always-allow" | "manual";
@@ -219,6 +225,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 	let streamedContent = false;
 	let stoppedWhileReading = false;
 	let turnStartedAt = 0;
+	let excludedAtStart = 0;
 	// The request under way: its timer and its own signal, kept across its retries.
 	let pending: { call: CallTimer; req: ReturnType<typeof linkedRequestSignal> } | undefined;
 	// The messages as sent, built once per thread.
@@ -232,12 +239,26 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		return split;
 	};
 
-	const requestHeaders = () => ({
-		"ChatUI-Conversation-ID": conversationId.toString(),
-		...(appConfig.USE_USER_TOKEN && locals?.token
-			? { Authorization: `Bearer ${locals.token}` }
-			: {}),
-	});
+	const turnTime = () =>
+		Date.now() - turnStartedAt - ((input.subAgentTime?.excludedMs() ?? 0) - excludedAtStart);
+
+	const requestHeaders = async () => {
+		const headers: Record<string, string> = {
+			"ChatUI-Conversation-ID": conversationId.toString(),
+			...(appConfig.USE_USER_TOKEN && locals?.token
+				? { Authorization: `Bearer ${locals.token}` }
+				: {}),
+		};
+		// Only after a sub-agent: until then the token the turn started with is good.
+		return input.subAgentTime?.used && input.refreshAuth ? input.refreshAuth(headers) : headers;
+	};
+
+	// The same for the tools and the reviewer, which hold that token too. Asked at each use: a
+	// sub-agent may have started since the tools were built.
+	const fresh = input.refreshAuth ? freshTokenFrom(input.refreshAuth) : undefined;
+	const freshToken: FreshToken | undefined = fresh
+		? async (held) => (input.subAgentTime?.used ? fresh(held) : held)
+		: undefined;
 
 	/** Send the request under way, streamed. */
 	const send = async (
@@ -251,7 +272,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		if (built?.from !== from) built = { from, sent: build() };
 		const stream = await openai.chat.completions.create(request(built.sent), {
 			signal: req.signal,
-			headers: requestHeaders(),
+			headers: await requestHeaders(),
 		});
 		return { stream, call, abortRequest: req.abort };
 	};
@@ -463,6 +484,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			},
 			browserLeases: input.browserLeases,
 			...(locals?.token ? { gatewayToken: locals.token } : {}),
+			...(freshToken ? { freshToken } : {}),
 			builtinTools,
 			// Code mode (ADR 0141): a code run may call this turn's tools, the set the model was sent.
 			...(codeModeAvailable() ? { toolDefinitions: input.oaTools } : {}),
@@ -556,6 +578,7 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 		thread: { initial: input.messages },
 		started: () => {
 			turnStartedAt = Date.now();
+			excludedAtStart = input.subAgentTime?.excludedMs() ?? 0;
 		},
 		abort: {
 			stopped: (state) => {
@@ -570,7 +593,8 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 			// checked in this order between rounds (a round in flight finishes).
 			limits: [
 				{ reached: (state) => state.round >= MAX_TOOL_ROUNDS, end: limitEnding("rounds") },
-				{ reached: () => Date.now() - turnStartedAt >= MAX_TURN_MS, end: limitEnding("time") },
+				// Time a sub-agent worked is not the turn's.
+				{ reached: () => turnTime() >= MAX_TURN_MS, end: limitEnding("time") },
 				// The main model's tokens only: helpers' are not counted here.
 				{ reached: () => turnStats.mainTokens >= MAX_TURN_TOKENS, end: limitEnding("tokens") },
 			],
@@ -638,14 +662,14 @@ export function buildTurnPolicy(input: TurnPolicyInput): TurnPolicy {
 				// Same absorption as the streaming call: this recovery request is
 				// mid-round, where a surfaced failure costs the whole turn.
 				const nonStream = await withUpstreamRetry(
-					() =>
+					async () =>
 						openai.chat.completions.create(
 							{
 								...completionBase,
 								messages: forModel(endOnUserTurn(messages, "tool-loop")),
 								stream: false,
 							},
-							{ signal: abortSignal, headers: requestHeaders() }
+							{ signal: abortSignal, headers: await requestHeaders() }
 						),
 					{
 						signal: abortSignal,

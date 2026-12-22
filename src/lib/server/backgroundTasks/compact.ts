@@ -14,6 +14,7 @@
  */
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { COMPACTED_NOTE, compactedResultNote } from "#lib/server/subAgentTranscripts/notes.ts";
 
 /** Characters of thread above which it is compacted (about 40k tokens). */
 export const THREAD_MAX_CHARS = 160_000;
@@ -36,7 +37,7 @@ function cutOldResults(thread: ChatCompletionMessageParam[]): ChatCompletionMess
 		if (text.length <= CUT_TO) return message;
 		return {
 			...message,
-			content: `${text.slice(0, CUT_TO)}\n…(${text.length - CUT_TO} characters of an earlier result left out)`,
+			content: `${text.slice(0, CUT_TO)}${compactedResultNote(text.length - CUT_TO)}`,
 		};
 	});
 }
@@ -64,7 +65,7 @@ export function compactThread(
 	const [brief, ...rest] = cut;
 	const note: ChatCompletionMessageParam = {
 		role: "user",
-		content: "[Earlier steps of this task were left out to keep the thread short.]",
+		content: COMPACTED_NOTE,
 	};
 	let keepFrom = Math.max(0, rest.length - KEEP_RECENT);
 	let kept = rest.slice(startAfter(rest, keepFrom));

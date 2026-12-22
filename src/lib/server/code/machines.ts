@@ -17,6 +17,16 @@ import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import {
+	browserServerList,
+	closeBrowserChannel,
+	handleBrowserFrame,
+	openBrowserChannel,
+	sendBrowserMessage,
+	stopBrowserProcess,
+} from "#lib/server/browser/extensionHost.ts";
+import { PLAYWRIGHT_BROWSER_SERVER } from "#lib/server/browser/contract.ts";
+import { browserEnabled } from "#lib/server/browser/settings.ts";
 import { consumeAppPairing } from "#lib/server/code/appPairing.ts";
 import { logger } from "#lib/server/logger.ts";
 import { ownerKeysForUserId, windowWriteKeyForUserId } from "#lib/server/identity/personKey.ts";
@@ -36,6 +46,7 @@ import {
 	encodeBinaryFrame,
 	machineMode,
 	mcpOpenResultSchema,
+	BROWSER_PIPE_VERSION,
 	mcpLoginResultSchema,
 	parseMcpList,
 	type McpClosedReason,
@@ -204,6 +215,28 @@ function closeMcpChannels(state: ConnectionState, detail: string): void {
 	}
 }
 
+/** One event of an MCP channel to its listener, or held until it registers. */
+function deliverMcpEvent(state: ConnectionState, channelId: string, event: McpChannelEvent): void {
+	const listener = state.mcpChannels.get(channelId);
+	if (!listener) {
+		holdEarlyMcpEvent(state, channelId, event);
+		return;
+	}
+	if (event.kind === "closed") state.mcpChannels.delete(channelId);
+	listener(event);
+}
+
+/** A browser extension's connection (§10.9): it runs no MCP server, Cerea runs its browser. */
+function isBrowserConnection(state: ConnectionState): boolean {
+	return state.machineCapabilities.browserPipe === true;
+}
+
+/** Whether a connected machine is a browser extension. */
+export function isBrowserExtensionOnline(deviceId: string): boolean {
+	const state = registry.get(deviceId);
+	return !!state && isBrowserConnection(state);
+}
+
 /** deviceId (the codeDevices row's hex _id) → its one live connection. */
 const registry = new Map<string, ConnectionState>();
 
@@ -279,6 +312,7 @@ function closeConnection(state: ConnectionState, code: number, reason: string): 
 		pending.reject(new OpError("unavailable", "The machine link closed.", { linkLost: true }));
 	}
 	state.pending.clear();
+	if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId, state);
 	closeMcpChannels(state, "The machine link closed.");
 	try {
 		state.ws.close(code, reason);
@@ -581,6 +615,12 @@ export class MachineLink {
 		if (state.status !== "paired") {
 			return Promise.reject(new OpError("unavailable", "This machine is not confirmed yet."));
 		}
+		// A browser extension answers no op at all (§10.9): its browser is run by Cerea.
+		if (isBrowserConnection(state)) {
+			return Promise.reject(
+				new OpError("forbidden", "That is a browser; it only offers its browser.")
+			);
+		}
 		// A connectors machine arrives paired without a Confirm, and its mode is the client's own
 		// claim: the server holds it to the ops a connectors machine answers (PROTOCOL.md §10.2), so
 		// a session, a workspace, a terminal, a file or a git op never goes to it.
@@ -590,6 +630,12 @@ export class MachineLink {
 			);
 		}
 		return sendRequest<TResult>(state, op, args);
+	}
+
+	/** This machine's live connection when it is a browser extension. */
+	private browser(): ConnectionState | null {
+		const state = registry.get(this.deviceId);
+		return state && state.status === "paired" && isBrowserConnection(state) ? state : null;
 	}
 
 	workspaceList(): Promise<{ workspaces: Workspace[] }> {
@@ -1104,17 +1150,38 @@ export class MachineLink {
 	/** The machine's MCP servers (PROTOCOL.md §10.3). `unsupported` from a machine without
 	 * an `mcp.json`. */
 	async mcpList(): Promise<McpServer[]> {
+		if (this.browser()) return browserServerList();
 		return parseMcpList(await this.call("mcp.list", {}));
 	}
 	/** A new channel to one of the machine's servers (§10.3). `not_found`, `forbidden` (disabled,
 	 * invalid, needs sign-in) and `unavailable` carry the machine's reason. */
 	async mcpOpen(server: string): Promise<{ channelId: string }> {
+		const state = this.browser();
+		if (state) {
+			if (server !== PLAYWRIGHT_BROWSER_SERVER) {
+				throw new OpError("not_found", "A browser only offers its browser.");
+			}
+			return openBrowserChannel({
+				deviceId: this.deviceId,
+				userId: state.principal.userId.toString(),
+				link: {
+					connection: state,
+					send: (frame) => state.ws.send(JSON.stringify(frame)),
+					bufferedAmount: () => state.ws.bufferedAmount,
+				},
+				sink: (channelId, event) => deliverMcpEvent(state, channelId, event),
+			});
+		}
 		const parsed = mcpOpenResultSchema.safeParse(await this.call("mcp.open", { server }));
 		if (!parsed.success)
 			throw new OpError("backend", "The machine answered mcp.open without a channel.");
 		return parsed.data;
 	}
 	mcpClose(channelId: string): Promise<Record<string, never>> {
+		if (this.browser()) {
+			closeBrowserChannel(this.deviceId, channelId);
+			return Promise.resolve({});
+		}
 		return this.call("mcp.close", { channelId });
 	}
 	/** Start a local http server's OAuth sign-in (§10.5); the tokens stay on the machine. */
@@ -1202,6 +1269,10 @@ export function registerMcpChannel(
 export function sendMcpMessage(deviceId: string, channelId: string, message: unknown): void {
 	const state = registry.get(deviceId);
 	if (!state) throw new OpError("unavailable", "This machine is not connected.");
+	if (isBrowserConnection(state)) {
+		sendBrowserMessage(deviceId, channelId, message);
+		return;
+	}
 	try {
 		state.ws.send(JSON.stringify({ type: "mcp", channelId, message }));
 	} catch (err) {
@@ -1376,7 +1447,9 @@ export function acceptMachineConnection(
 	ws: WebSocket,
 	_req: IncomingMessage,
 	principal: MachinePrincipal,
-	token: string
+	token: string,
+	/** The endpoint: the browser extension's (§10.9) or galopin's. */
+	endpoint: "machine" | "browser" = "machine"
 ): void {
 	let helloReceived = false;
 	const helloTimer = setTimeout(() => {
@@ -1411,6 +1484,12 @@ export function acceptMachineConnection(
 		} catch {
 			return; // malformed JSON: ignored, not fatal (forward-compat rule)
 		}
+		// §10.9: a browser sends no policy (it has none) and no credential state; read as empty.
+		const hello = parsed as Record<string, unknown> | null;
+		if (endpoint === "browser" && !helloReceived && hello?.type === "hello") {
+			hello.policy ??= { workspaceRoots: [], allowFreeModels: false };
+			hello.credential ??= { state: "ok" };
+		}
 		const frame = parseMachineFrame(parsed);
 		if (!frame && state && isCallShaped(parsed)) {
 			// A call that fails validation still gets an answer, so the machine's
@@ -1441,6 +1520,16 @@ export function acceptMachineConnection(
 			}
 			helloReceived = true;
 			clearTimeout(helloTimer);
+			// §10.9: `browserPipe` is accepted only on the browser endpoint, which accepts nothing
+			// else; a browser is a connectors machine with no coding agent.
+			const piped = frame.machine?.capabilities?.browserPipe === true;
+			if (
+				piped !== (endpoint === "browser") ||
+				(piped && (machineMode(frame.machine) !== "connectors" || frame.backends.length > 0))
+			) {
+				ws.close(4000, "this hello does not belong on this endpoint");
+				return;
+			}
 			void onHello(ws, principal, frame, token).then(
 				(created) => {
 					state = created;
@@ -1455,6 +1544,14 @@ export function acceptMachineConnection(
 
 		if (!state) return; // hello still being processed; frames before that are dropped
 		switch (frame.type) {
+			case "ping": {
+				if (endpoint === "browser") ws.send(JSON.stringify({ type: "pong" }));
+				return;
+			}
+			case "browser": {
+				if (endpoint === "browser") handleBrowserFrame(state.deviceId, frame);
+				return;
+			}
 			case "res": {
 				const pending = state.pending.get(frame.id);
 				if (!pending) return;
@@ -1515,13 +1612,9 @@ export function acceptMachineConnection(
 						? { kind: "message", message: frame.message }
 						: null;
 				if (!event) return;
-				const listener = state.mcpChannels.get(frame.channelId);
-				if (!listener) {
-					holdEarlyMcpEvent(state, frame.channelId, event);
-					return;
-				}
-				if (event.kind === "closed") state.mcpChannels.delete(frame.channelId);
-				listener(event);
+				// A browser's channels are Cerea's own (§10.9): it has no `mcp` frames to send.
+				if (endpoint === "browser") return;
+				deliverMcpEvent(state, frame.channelId, event);
 				return;
 			}
 			case "credential": {
@@ -1544,7 +1637,9 @@ export function acceptMachineConnection(
 				return;
 			}
 			case "auth": {
-				void revalidateMachineAuth(frame.token, state.principal.sub, state.principal.machineId)
+				void revalidateMachineAuth(frame.token, state.principal.sub, state.principal.machineId, {
+					cloud: endpoint !== "browser",
+				})
 					.then((validated) => {
 						if (!state) return;
 						state.principal = { ...state.principal, exp: validated.exp, iss: validated.iss };
@@ -1575,6 +1670,7 @@ export function acceptMachineConnection(
 				clearTimeout(pending.timer);
 				pending.reject(new OpError("unavailable", "The machine link closed.", { linkLost: true }));
 			}
+			if (isBrowserConnection(state)) stopBrowserProcess(state.deviceId, state);
 			closeMcpChannels(state, "The machine link closed.");
 			registry.delete(state.deviceId);
 			notifyConnectionChange(state.deviceId, false);
@@ -1611,6 +1707,17 @@ async function onHello(
 					? "local connectors are not enabled on this deployment"
 					: "coding agents are not enabled on this deployment"
 			);
+		} catch {
+			/* already gone */
+		}
+		return null;
+	}
+
+	// A browser extension is browser use: the browser's own switch applies to it as well.
+	const isBrowser = hello.machine?.capabilities?.browserPipe === true;
+	if (isBrowser && !browserEnabled()) {
+		try {
+			ws.close(4404, "browser use is not enabled on this deployment");
 		} catch {
 			/* already gone */
 		}
@@ -1656,7 +1763,7 @@ async function onHello(
 	// A connectors computer's hello uses up the one-time record the desktop app minted for it
 	// (appPairing.ts). It decides nothing but how the row is labelled (`pairedVia`).
 	const appExpected =
-		!principal.cloudEnvironmentId && helloMode === "connectors"
+		!principal.cloudEnvironmentId && helloMode === "connectors" && !isBrowser
 			? await consumeAppPairing(principal.userId, principal.machineId, now)
 			: false;
 
@@ -1682,6 +1789,16 @@ async function onHello(
 		if (rows.some((row) => row.status === "revoked")) {
 			try {
 				ws.close(4403, "this machine was revoked");
+			} catch {
+				/* already gone */
+			}
+			return null;
+		}
+
+		// A browser never becomes a computer, nor a computer a browser (ADR 0149 decision 7).
+		if (existing && (existing.machine?.capabilities?.browserPipe === true) !== isBrowser) {
+			try {
+				ws.close(4000, "this machine id belongs to another kind of machine");
 			} catch {
 				/* already gone */
 			}
@@ -1894,15 +2011,17 @@ async function onHello(
 				status,
 				// A connectors machine makes no machine call (`handleMachineCall` refuses them), so it is
 				// offered none; galopin treats an absent list as "none".
-				...(state.mode === "connectors"
-					? {}
-					: {
-							features: {
-								machineCalls: state.machineCapabilities.runTools
-									? [...MACHINE_CALL_FEATURES, RUN_TOOLS_CALL_FEATURE]
-									: MACHINE_CALL_FEATURES,
-							},
-						}),
+				...(isBrowserConnection(state)
+					? { features: { machineCalls: [], browserPipe: BROWSER_PIPE_VERSION } }
+					: state.mode === "connectors"
+						? {}
+						: {
+								features: {
+									machineCalls: state.machineCapabilities.runTools
+										? [...MACHINE_CALL_FEATURES, RUN_TOOLS_CALL_FEATURE]
+										: MACHINE_CALL_FEATURES,
+								},
+							}),
 			})
 		);
 	} catch (err) {

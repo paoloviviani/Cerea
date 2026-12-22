@@ -222,3 +222,20 @@ describe("savePlaywrightDownloads", () => {
 		expect(m.calls).toHaveLength(0);
 	});
 });
+
+describe("downloads in a browser the Cerea extension serves (ADR 0149)", () => {
+	it("says where the file stayed, and asks no files connector for it", async () => {
+		const call = vi.fn();
+		const files = await savePlaywrightDownloads(["report.pdf"], {
+			serverCfg: cfg,
+			conversationId: new ObjectId(),
+			browserExtension: true,
+			call: call as never,
+		});
+		expect(call).not.toHaveBeenCalled();
+		expect(files).toHaveLength(1);
+		expect(files[0]).toMatchObject({ name: "report.pdf", saved: false });
+		expect(files[0].note).toContain("stays with that browser");
+		expect(files[0].note).not.toContain("galopin");
+	});
+});

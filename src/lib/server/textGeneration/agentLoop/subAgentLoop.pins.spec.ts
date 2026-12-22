@@ -313,7 +313,6 @@ function spec(extra: Partial<NestedAgentSpec> = {}): NestedAgentSpec {
 			contextMax: "STOP:context-max",
 			iterationLimit: "STOP:iterations",
 			repetition: "STOP:repetition",
-			budget: "STOP:budget",
 			timeLimit: "STOP:time",
 		},
 		failure: {
@@ -322,7 +321,6 @@ function spec(extra: Partial<NestedAgentSpec> = {}): NestedAgentSpec {
 			iterationLimit: "FAIL:iterations",
 			noSummary: "FAIL:no-summary",
 			rateLimited: "FAIL:rate-limited",
-			budget: "FAIL:budget",
 			timeLimit: "FAIL:time",
 		},
 		progress: { start: "started", done: "finished" },
@@ -813,20 +811,6 @@ describe("limits", () => {
 			);
 		});
 
-		pin(`token budget summary ${label}`, async () => {
-			await run(
-				spec({ maxTotalTokens: 100 }),
-				deps(
-					upstream(
-						{ calls: [search("a")], tokens: 40 },
-						{ calls: [search("b")], tokens: 59 },
-						{ calls: [search("c")], tokens: 1 },
-						summary
-					)
-				)
-			);
-		});
-
 		pin(`context limit summary ${label}`, async () => {
 			await run(
 				spec(),
@@ -859,13 +843,6 @@ describe("limits", () => {
 			rateLimited: "FAIL:rate-limited",
 		},
 	};
-
-	pin("budget texts fall back to the iteration ones", async () => {
-		await run(
-			spec({ ...bare, maxTotalTokens: 10 }),
-			deps(upstream({ calls: [search("a")] }, { content: "" }))
-		);
-	});
 
 	pin("time texts fall back to the iteration ones between rounds", async () => {
 		await run(
@@ -915,9 +892,9 @@ describe("limits", () => {
 		);
 	});
 
-	pin("time comes before budget and context", async () => {
+	pin("time comes before context", async () => {
 		await run(
-			spec({ deadlineMs: 50, maxTotalTokens: 10 }),
+			spec({ deadlineMs: 50 }),
 			deps(upstream({ calls: [search("a")], tokens: 960 }, done), {
 				contextLengthTokens: 1_000,
 				hostBuiltinTools: [
@@ -927,13 +904,6 @@ describe("limits", () => {
 					}),
 				],
 			})
-		);
-	});
-
-	pin("budget comes before context", async () => {
-		await run(
-			spec({ maxTotalTokens: 10 }),
-			deps(upstream({ calls: [search("a")], tokens: 960 }, done), { contextLengthTokens: 1_000 })
 		);
 	});
 
@@ -992,19 +962,6 @@ describe("limits", () => {
 					done
 				),
 				{ contextLengthTokens: 500 }
-			)
-		);
-	});
-
-	pin("no usage reported uses an estimate for the budget", async () => {
-		await run(
-			spec({ maxTotalTokens: 200 }),
-			deps(
-				upstream(
-					{ calls: [search("a")], tokens: null },
-					{ calls: [search("b")], tokens: null },
-					done
-				)
 			)
 		);
 	});
@@ -1239,7 +1196,7 @@ describe("approvals", () => {
 		const s = spec({
 			relay: r.relay,
 			task: "the brief",
-			maxTotalTokens: 3_400,
+			maxCalls: 8,
 			deadlineMs: 10_000,
 			maxIterations: 12,
 			pullMessages: () => {
@@ -1713,7 +1670,7 @@ describe("thread and steering", () => {
 
 	pin("messages pulled before a forced summary", async () => {
 		await run(
-			spec({ maxTotalTokens: 10, pullMessages: () => ["more"] }),
+			spec({ maxCalls: 1, pullMessages: () => ["more"] }),
 			deps(upstream({ calls: [search("a")] }, done))
 		);
 	});

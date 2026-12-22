@@ -215,9 +215,17 @@ describe("A background task's side view", () => {
 	const detail = (over: Partial<BackgroundTaskDetail> = {}): BackgroundTaskDetail => ({
 		...view({ state: "done", progress: { steps: 2 } }),
 		thread: [
-			{ kind: "user", text: "Find the colour of the sky." },
-			{ kind: "step", text: "search “sky colour”" },
-			{ kind: "assistant", text: "The sky is blue." },
+			{ kind: "asked", text: "Find the colour of the sky." },
+			{
+				kind: "call",
+				id: "c1",
+				tool: "web_search",
+				label: "search “sky colour”",
+				args: "{}",
+				outcome: "ok",
+				result: "Blue.",
+			},
+			{ kind: "wrote", text: "The sky is blue." },
 		],
 		result: "The sky is blue.",
 		...over,

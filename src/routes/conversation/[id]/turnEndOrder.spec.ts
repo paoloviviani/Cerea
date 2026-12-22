@@ -63,6 +63,7 @@ import { collections, ready } from "#lib/server/database.ts";
 import { cleanupTestData } from "#lib/server/api/__tests__/testHelpers.ts";
 import { MessageUpdateType } from "#lib/types/MessageUpdate.ts";
 import { POST } from "./+server";
+import { POST as stopGenerating } from "./stop-generating/+server";
 
 beforeAll(async () => {
 	await ready;
@@ -188,6 +189,79 @@ describe("the turn's end follows its content", () => {
 		// The answer was saved before the CAS, and the miss added no second save.
 		expect(atCas).toBeGreaterThanOrEqual(1);
 		expect(total).toBe(atCas);
+	});
+
+	it("a Stop leaves nothing the turn had asked for open, and its helper's card says stopped", async () => {
+		let conversationId = new ObjectId();
+		script.run = async function* () {
+			yield {
+				type: MessageUpdateType.SubAgent,
+				uuid: "d1",
+				title: "A job",
+				model: "m",
+				status: "waiting",
+				steps: [],
+			};
+			await stopGenerating({
+				params: { id: conversationId.toString() },
+				locals: { sessionId: "order-5" },
+				request: new Request("http://localhost", { method: "POST" }),
+			} as never);
+			// Asked after the stop's own pass, as a helper does that has not seen it yet.
+			const state = await collections.turnStates.findOne({ conversationId });
+			const ask = (elicitationId: string, generationId?: string) => ({
+				_id: new ObjectId(),
+				elicitationId,
+				conversationId,
+				generationId,
+				status: "pending",
+				request: {},
+				pending: { kind: "tool-approval", messageId: NA },
+				createdAt: t,
+				updatedAt: t,
+			});
+			await collections.mcpElicitations.insertMany([
+				ask("mine", state?.producerId),
+				ask("a-newer-turns", "another-generation"),
+			] as never);
+			const helper = (runId: string, generationId?: string) => ({
+				_id: new ObjectId(),
+				runId,
+				conversationId,
+				messageId: NA,
+				generationId,
+				toolUuid: runId,
+				status: "waiting",
+				card: { title: "A job", model: "m", steps: [] },
+				createdAt: t,
+				updatedAt: t,
+			});
+			await collections.subAgentRuns.insertMany([
+				helper("mine", state?.producerId),
+				helper("a-newer-turns", "another-generation"),
+			] as never);
+			await collections.turnStates.updateOne(
+				{ conversationId },
+				{ $set: { status: "awaiting_input" } }
+			);
+		};
+		conversationId = await run("order-5", (id) => (conversationId = id));
+
+		const statusOf = async (elicitationId: string) =>
+			(await collections.mcpElicitations.findOne({ conversationId, elicitationId }))?.status;
+		const runStatus = async (runId: string) =>
+			(await collections.subAgentRuns.findOne({ conversationId, runId }))?.status;
+		expect((await collections.turnStates.findOne({ conversationId }))?.status).toBe("done");
+		expect(await statusOf("mine")).toBe("resolved");
+		expect(await runStatus("mine")).toBe("abandoned");
+		// Only what this run asked: a newer turn's are its own.
+		expect(await statusOf("a-newer-turns")).toBe("pending");
+		expect(await runStatus("a-newer-turns")).toBe("waiting");
+		expect((await stored(conversationId))?.updates).toContainEqual(
+			expect.objectContaining({ type: MessageUpdateType.SubAgent, uuid: "d1", status: "stopped" })
+		);
+		await collections.mcpElicitations.deleteMany({ conversationId });
+		await collections.subAgentRuns.deleteMany({ conversationId });
 	});
 
 	it("a first save that rejects ends the turn failed, never done, and still finishes the writer", async () => {

@@ -297,6 +297,19 @@ describe("SidePane on a phone", () => {
 		expect(restored).toEqual([1]);
 	});
 
+	it("keeps a view that follows work through a reload nobody asked it about", async () => {
+		const restored: number[] = [];
+		useStillOurEntry(restored);
+		await mount({ title: "Files" });
+		await vi.waitFor(() => expect(pushes).toEqual([1]));
+		for (const view of ["subAgent", "backgroundTask", "library"] as const) {
+			sidePane.view = view;
+			paneHistory.observe(0);
+			expect(sidePane.open).toBe(true);
+		}
+		expect(restored).toEqual([1, 1, 1]);
+	});
+
 	it("asks again when the unsaved-edits guard refuses the phone's Back, and keeps its entry", async () => {
 		await mount({ title: "Files" });
 		await vi.waitFor(() => expect(pushes).toEqual([1]));

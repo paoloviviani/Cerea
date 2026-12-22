@@ -278,6 +278,23 @@ describe("POST /conversation/[id]/pdf-edit", () => {
 		});
 	});
 
+	it("refuses a note whose position is not a number, and stores nothing", async () => {
+		const at = await chat();
+		const broken = await annotatedPdf(at.bytes, "n", [NaN, NaN, NaN, NaN]);
+		expect(broken.includes("/Rect [NaN NaN NaN NaN]")).toBe(true);
+		const { status: code, body } = await save(at, broken);
+		expect(code).toBe(400);
+		expect(body).toMatchObject({ reason: "bad_position" });
+		expect(await rows(at.id)).toEqual([]);
+	});
+
+	it("takes a save of a file that already held such a position", async () => {
+		const at = await chat(await annotatedPdf(plainPdf(), "old", [NaN, NaN, NaN, NaN]));
+		const { status: code, body } = await save(at, await annotatedPdf(at.bytes, "new"));
+		expect(code).toBe(200);
+		expect(body).toMatchObject({ version: 2 });
+	});
+
 	it("refuses what is not a PDF", async () => {
 		const at = await chat();
 		for (const bytes of [Buffer.from("hello"), Buffer.from("%PDF-1.7\ngarbage")]) {

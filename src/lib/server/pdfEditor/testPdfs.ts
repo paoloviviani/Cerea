@@ -53,7 +53,11 @@ export function emptySignatureFieldPdf(): Buffer {
 }
 
 /** What `annotationStorage` + `saveDocument` of pdf.js, the viewer's own writer, makes of a file. */
-export async function annotatedPdf(bytes: Buffer, note: string): Promise<Buffer> {
+export async function annotatedPdf(
+	bytes: Buffer,
+	note: string,
+	rect = [72, 600, 300, 620]
+): Promise<Buffer> {
 	const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
 	const task = pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
 	try {
@@ -64,7 +68,7 @@ export async function annotatedPdf(bytes: Buffer, note: string): Promise<Buffer>
 			fontSize: 12,
 			value: note,
 			pageIndex: 0,
-			rect: [72, 600, 300, 620],
+			rect,
 			rotation: 0,
 		});
 		return Buffer.from(await doc.saveDocument());

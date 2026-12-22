@@ -23,6 +23,8 @@ export interface LocalMachineView {
 	 * Agents panel, listed here only for its servers. */
 	mode: "connectors" | "agent";
 	online: boolean;
+	/** The user's own browser, connected by the Cerea extension (ADR 0149); nothing else runs there. */
+	extension?: true;
 	createdAt: string;
 	lastSeenAt?: string;
 	pairedAt?: string;

@@ -86,6 +86,7 @@ const ALL_COLLECTIONS: Record<string, boolean> = {
 	mcpElicitations: true, // conversation-keyed, no owner field of its own
 	parkedCalls: true,
 	nestedAgentCalls: true, // conversation-keyed, no owner field of its own
+	subAgentTranscripts: true, // conversation-keyed, no owner field of its own
 	subAgentRuns: true, // conversation-keyed (a paused helper's loop, ADR 0147); userId is only the identity a resume acts as
 	settings: true,
 	users: false, // the account itself, not user-keyed content
@@ -584,9 +585,15 @@ describe("the conversation-keyed entries (by-conversation erase)", () => {
 			updatedAt: new Date(),
 		} as never);
 		await collections.abortedGenerations.insertOne({ conversationId } as never);
+		await collections.subAgentTranscripts.insertOne({ conversationId, uuid: "u" } as never);
 
 		const ctx: EraseContext = { conversationIds: [conversationId] };
-		for (const name of ["nestedAgentCalls", "mcpElicitations", "abortedGenerations"]) {
+		for (const name of [
+			"nestedAgentCalls",
+			"mcpElicitations",
+			"abortedGenerations",
+			"subAgentTranscripts",
+		]) {
 			const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === name);
 			if (!entry) throw new Error(`${name} must be registered`);
 			expect(await entry.erase(new ObjectId(), ctx)).toBeGreaterThan(0);
@@ -595,6 +602,7 @@ describe("the conversation-keyed entries (by-conversation erase)", () => {
 		expect(await collections.nestedAgentCalls.findOne({ conversationId })).toBeNull();
 		expect(await collections.mcpElicitations.findOne({ conversationId })).toBeNull();
 		expect(await collections.abortedGenerations.findOne({ conversationId })).toBeNull();
+		expect(await collections.subAgentTranscripts.findOne({ conversationId })).toBeNull();
 	});
 
 	it("erases nothing when the erased person had no conversations", async () => {

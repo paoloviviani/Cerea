@@ -5,6 +5,7 @@ Dockerfile
 LICENSE
 README.md
 node_modules/
+pwmcp
 .svelte-kit/
 .env*
 !.env

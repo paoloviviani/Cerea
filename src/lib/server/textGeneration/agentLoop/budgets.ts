@@ -1,4 +1,4 @@
-/** Limit checks: rounds, wall time, tokens, context fractions. */
+/** Limit checks: rounds, wall time, context fractions; a turn also counts its tokens. */
 import type { Ending, Limit, RunState } from "./types";
 
 // A turn's limits. Rounds with parallel tool calls are cheap, and a long tool phase that is
@@ -62,12 +62,6 @@ export function contextThresholds(
 
 export const timeLimit = <U, R>(expired: () => boolean, end: Ending<U, R>): Limit<U, R> => ({
 	reached: expired,
-	end,
-});
-
-/** Cumulative tokens: what the run has cost. */
-export const tokenBudget = <U, R>(max: number | undefined, end: Ending<U, R>): Limit<U, R> => ({
-	reached: (state: RunState) => max !== undefined && state.spentTokens >= max,
 	end,
 });
 

@@ -15,6 +15,7 @@
 
 import { logger } from "#lib/server/logger.ts";
 import { FetchStatusError, SLASH_RETRY_STATUSES, toggleTrailingSlash } from "./status";
+import { isPermanentFetchFailure } from "./failure";
 import { appConfig } from "#lib/server/appConfig.ts";
 
 /** Who produced a page: a plain request, or the headless renderer. */
@@ -140,8 +141,12 @@ async function fetchDirectFirst(url: string): Promise<FetchedPage> {
 			logger.warn({ url, err: String(err) }, "fetch_render_failed_using_direct");
 			return direct;
 		}
-		// The site's own answer (a 403) says more than a renderer that is down.
-		if (directError instanceof FetchStatusError && !(err instanceof FetchStatusError)) {
+		// The site's own answer (a 403) says more than a renderer that is down, and so does a
+		// refused address, which the browser only reports as a failed navigation.
+		if (
+			!(err instanceof FetchStatusError) &&
+			(directError instanceof FetchStatusError || isPermanentFetchFailure(directError))
+		) {
 			throw directError;
 		}
 		throw err;

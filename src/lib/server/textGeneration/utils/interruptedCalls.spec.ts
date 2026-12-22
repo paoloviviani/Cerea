@@ -78,7 +78,7 @@ describe("a cut turn answers its tool calls with the reason", () => {
 		} catch (err) {
 			caught = err;
 		}
-		clearTimeout(timer);
+		timer();
 		expect(caught).toBeInstanceOf(TurnTimeoutError);
 		const cut = recordInterruptedCalls(
 			updates,

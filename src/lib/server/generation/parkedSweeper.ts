@@ -12,10 +12,12 @@ import { mcpLocalsFor } from "#lib/server/mcp/selection.ts";
 import { claim, every, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
 import { buildSubtree } from "#lib/utils/tree/buildSubtree.ts";
 import { resumeSubAgents, textGeneration } from "#lib/server/textGeneration/index.ts";
+import { createSubAgentTime } from "./subAgentTime";
 import {
 	closeUnresumedSubAgents,
 	hasAnsweredSubAgentRuns,
 	hasWaitingSubAgentRuns,
+	stoppedCards,
 	stopSubAgentRuns,
 } from "#lib/server/textGeneration/builtinTools/subAgentApprovals.ts";
 import {
@@ -32,13 +34,18 @@ import {
 } from "#lib/types/MessageUpdate.ts";
 import type { ParkedCall } from "#lib/types/ParkedCall.ts";
 import type { TextGenerationContext } from "#lib/server/textGeneration/types.ts";
-import { settleTurnCost, turnGatewayToken } from "#lib/server/turnCostSettle.ts";
+import { settleTurnCost, settlementToken } from "#lib/server/turnCostSettle.ts";
 import { createGenerationWriter } from "./writer";
 import { applyUpdateToMessage } from "./applyUpdate";
+import { AbortRegistry } from "#lib/server/abortRegistry.ts";
+import { saveGeneratedTitle } from "#lib/server/conversationSettings.ts";
+import { clampStoppedContent } from "#lib/server/stopTruncation.ts";
+import { recordInterruptedCalls } from "#lib/server/textGeneration/utils/interruptedCalls.ts";
 import {
 	turnAbandoned,
 	turnAwaitingInput,
 	turnEnded,
+	turnHeldByAnother,
 	turnOrphaned,
 	turnRunning,
 } from "./turnState";
@@ -66,7 +73,7 @@ function sweepIntervalMs(): number {
  * point — would otherwise strand the row in `resuming` until the TTL removed it,
  * and `attempts` would never reach the retry ceiling it exists to enforce.
  */
-const CLAIM_LEASE_MS = 5 * 60_000;
+export const CLAIM_LEASE_MS = 5 * 60_000;
 
 /**
  * A LIVE resume renews its claim on this cadence (see resumeParkedCall), so the
@@ -74,7 +81,39 @@ const CLAIM_LEASE_MS = 5 * 60_000;
  * CLAIM_LEASE_MS: several consecutive renewals must all fail before a row can
  * be stolen from a running resume.
  */
-const LEASE_RENEW_MS = 60_000;
+export const LEASE_RENEW_MS = 60_000;
+
+/** How often a resumed turn looks for a Stop that another process took. */
+const STOP_POLL_MS = 500;
+
+/**
+ * Ends a resumed turn on the user's Stop. A Stop in this process aborts the controller through the
+ * registry, like a fresh turn's. Any Stop also abandons the row this resume holds
+ * (`endRoundOnStop`), and that is what is looked for here: unlike the abort marker, the row is not
+ * forgotten after a while and no other turn of the chat consumes it.
+ */
+function watchForStop(park: ParkedCall, controller: AbortController) {
+	const key = park.conversationId.toString();
+	AbortRegistry.getInstance().register(key, controller);
+	const check = async (): Promise<boolean> => {
+		if (controller.signal.aborted) return true;
+		const held = await collections.parkedCalls
+			.countDocuments({ _id: park._id, status: "resuming" })
+			// A database error says nothing about a Stop; the next look asks again.
+			.catch(() => 1);
+		if (held === 0) controller.abort();
+		return controller.signal.aborted;
+	};
+	const timer = setInterval(() => void check(), STOP_POLL_MS);
+	timer.unref?.();
+	return {
+		check,
+		end: () => {
+			clearInterval(timer);
+			AbortRegistry.getInstance().unregister(key, controller);
+		},
+	};
+}
 
 /**
  * Where a parked call keeps its claim (ADR 0153): `takenAt` is the clock (the lease has run out
@@ -272,6 +311,9 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	if (ended) return abandon(park, "the turn already ended");
 
 	const { accountId, locals, settings, tokenExpired } = await rebuildIdentity(park);
+	if (message.scheduledTurn) locals.forSchedule = true;
+	// One per resumed turn: its helpers, the model call after them and the cost read share it.
+	const subAgentTime = createSubAgentTime();
 
 	// The connectors this turn may use. A resume has no request to read them from, and without
 	// this every round after the park ran with the built-in tools only (the model then hunted
@@ -316,6 +358,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	});
 
 	let titleChanged = false;
+	let finalAnswerReceived = false;
 	const apply = (event: MessageUpdate) => {
 		const applied = applyUpdateToMessage(event, {
 			message,
@@ -323,20 +366,23 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			initialContent,
 		});
 		if (applied.skipped) return;
-		titleChanged ||= applied.titleChanged;
+		if (applied.titleChanged) titleChanged = true;
+		if (applied.finalAnswerReceived) finalAnswerReceived = true;
 		writer.push(event);
 	};
 
+	// Only what this run writes, on its own message: `conv` was read when the resume started, and
+	// the user may have sent messages, renamed the chat or rated an answer since.
 	const persist = async () => {
-		// Conditional, so it never undoes a rename; and never the reason an answer is lost.
-		if (titleChanged) {
-			titleChanged = false;
-			await saveGeneratedTitle(conv._id, conv).catch((err) =>
-				logger.warn({ err }, "[parked] saving the title failed")
-			);
-		}
 		message.materializedSeq = writer.currentSeq();
 		await saveTurnMessage(conv._id, message);
+		if (titleChanged) {
+			titleChanged = false;
+			// The answer is saved: a title that is not must not make the turn read as failed.
+			await saveGeneratedTitle(conv._id, conv).catch((err) =>
+				logger.warn({ err, parkedCallId: park.parkedCallId }, "[parked] saving the title failed")
+			);
+		}
 	};
 
 	// This producer holds the turn from here; the terminal write below is a CAS
@@ -347,6 +393,38 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		producerId: generationId,
 		...(accountId ? { userId: accountId } : {}),
 		...(locals.sessionId ? { sessionId: locals.sessionId } : {}),
+	};
+
+	const stop = watchForStop(park, abortController);
+	let stopped = false;
+	// What a stopped run leaves behind, as the conversation route does for a fresh turn: every open
+	// call gets the reason, the helpers' cards say stopped, and the text ends where the user saw it end.
+	const recordStop = async () => {
+		stopped = true;
+		await closeOwnParks(turnKey);
+		for (const update of stoppedCards(message.updates ?? [])) apply(update);
+		for (const update of recordInterruptedCalls(
+			message.updates ?? [],
+			"the user stopped the turn, or sent a new message, while it ran",
+			{ conversationId: conv._id.toString(), where: "resumed turn" }
+		)) {
+			apply(update);
+		}
+		if (finalAnswerReceived) return;
+		const marker = await collections.abortedGenerations
+			.findOne({ conversationId: conv._id })
+			.catch(() => null);
+		message.content = clampStoppedContent({
+			content: message.content,
+			initialLength: initialContent.length,
+			generationId,
+			marker,
+		});
+		apply({
+			type: MessageUpdateType.FinalAnswer,
+			text: message.content.slice(initialContent.length),
+			interrupted: true,
+		});
 	};
 
 	let hasError = false;
@@ -364,7 +442,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		// approved call runs whether or not the tab that clicked is still open. The round decides
 		// whether the model runs: a parked sibling (a code run) resumes the turn itself when it lands.
 		let skipModel = false;
-		if (park.kind === "approval") {
+		// Not after a Stop that came since the claim: the approved call must not run any more.
+		if (park.kind === "approval" && !(await stop.check())) {
 			const outcome = await resumeParkedToolCall({
 				conversationId: conv._id,
 				elicitationId: park.parkedCallId,
@@ -380,7 +459,7 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			}
 			skipModel =
 				outcome.parkedAgain === true || (await otherParkedRows(conv._id, message.id, park._id)) > 0;
-			if (skipModel) apply(await turnAwaitingInput(turnKey));
+			if (skipModel && !(await stop.check())) apply(await turnAwaitingInput(turnKey));
 		}
 
 		if (park.kind === "code") {
@@ -444,6 +523,8 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			artifactsOverride: settings?.artifactsOverrides?.[model.id],
 			locals,
 			abortController,
+			// Shared by the helpers carried on below and the turn after them.
+			subAgentTime,
 			generationId,
 			messageId: message.id,
 		};
@@ -451,8 +532,11 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		// Helpers (sub-agents) that paused on an approval carry on first, now that the round is
 		// complete (ADR 0147); their results are in the turn before the model runs. One that asks
 		// again parks the turn once more.
-		if (!skipModel && (await hasAnsweredSubAgentRuns(conv._id, message.id))) {
-			for await (const event of resumeSubAgents(ctx)) apply(event);
+		const helpersResume =
+			!skipModel && !(await stop.check()) && (await hasAnsweredSubAgentRuns(conv._id, message.id));
+		if (helpersResume) for await (const event of resumeSubAgents(ctx)) apply(event);
+		// Asked again after the helpers: they may have worked for half an hour.
+		if (helpersResume && !(await stop.check())) {
 			for (const update of await closeUnresumedSubAgents(
 				conv._id,
 				message.id,
@@ -465,7 +549,10 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 				apply(await turnAwaitingInput(turnKey));
 			}
 		}
-		if (!skipModel) for await (const event of textGeneration(ctx)) apply(event);
+		if (!skipModel && !(await stop.check())) {
+			for await (const event of textGeneration(ctx)) apply(event);
+		}
+		if (await stop.check()) await recordStop();
 		// A resumed turn may park again — on another wait, or on a question. Either
 		// way this run's lifecycle closes with `finished`, matching what the route
 		// does when a fresh turn parks: the client derives liveness from the LAST
@@ -477,20 +564,30 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 		apply({ type: MessageUpdateType.Status, status: MessageUpdateStatus.Finished });
 		outcome = { failed: false };
 	} catch (err) {
-		hasError = true;
-		logger.error({ err, parkedCallId: park.parkedCallId }, "[parked] resumed turn failed");
-		const errorMessage = err instanceof Error ? err.message : "The resumed turn failed.";
-		apply({
-			type: MessageUpdateType.Status,
-			status: MessageUpdateStatus.Error,
-			message: errorMessage,
-		});
-		outcome = { failed: true, error: errorMessage };
+		if (await stop.check()) {
+			// What a Stop cut off throws: the user's own stop, not a failure.
+			if (!stopped) await recordStop();
+			apply({ type: MessageUpdateType.Status, status: MessageUpdateStatus.Finished });
+			outcome = { failed: false };
+		} else {
+			hasError = true;
+			logger.error({ err, parkedCallId: park.parkedCallId }, "[parked] resumed turn failed");
+			const errorMessage = err instanceof Error ? err.message : "The resumed turn failed.";
+			apply({
+				type: MessageUpdateType.Status,
+				status: MessageUpdateStatus.Error,
+				message: errorMessage,
+			});
+			outcome = { failed: true, error: errorMessage };
+		}
 	} finally {
+		stop.end();
+		// A newer run took this message over (the user stopped, then continued it): its content stands.
+		const overtaken = (await writer.isSuperseded()) || (await turnHeldByAnother(turnKey));
 		// Content first, then the end (a CAS: it misses when the resumed run parked again,
 		// and that state stands), then the save again so the message carries the end.
 		try {
-			await persist();
+			if (!overtaken) await persist();
 		} catch (err) {
 			// Never end the turn done without its answer saved.
 			logger.error(
@@ -504,26 +601,35 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 			const endedUpdate = await turnEnded(turnKey, outcome);
 			if (endedUpdate) {
 				apply(endedUpdate);
-				await persist().catch((err) =>
-					logger.error(
-						{ err, parkedCallId: park.parkedCallId },
-						"[parked] re-saving the end failed"
-					)
-				);
+				if (!overtaken) {
+					await persist().catch((err) =>
+						logger.error(
+							{ err, parkedCallId: park.parkedCallId },
+							"[parked] re-saving the end failed"
+						)
+					);
+				}
 			}
 		} finally {
-			await writer.finish({ status: hasError ? "error" : "completed" });
+			await writer.finish({ status: hasError ? "error" : stopped ? "interrupted" : "completed" });
 			// The park leaves `resuming` whatever happened above.
 			await collections.parkedCalls.updateOne(
 				{ _id: park._id, status: "resuming" },
 				{ $set: { status: "resumed", resumedAt: new Date(), updatedAt: new Date() } }
 			);
+			// The stop is honoured: its marker would stop the next message's answer too (the route
+			// does the same).
+			if (stopped) {
+				await collections.abortedGenerations
+					.deleteOne({ conversationId: conv._id })
+					.catch((err) => logger.warn({ err }, "[parked] failed to consume the stop marker"));
+			}
 		}
 		settleTurnCost({
 			conversationId: conv._id,
 			messageId: message.id,
 			scopedTag: message.turnTagVersion === 2,
-			token: turnGatewayToken(locals),
+			token: settlementToken(locals, subAgentTime),
 		});
 		// The approval's result is in the turn now: it no longer holds the round open.
 		if (park.kind === "approval") {
@@ -550,6 +656,70 @@ async function resumeParkedCallInner(park: ParkedCall): Promise<void> {
 	}
 }
 
+/** Cancel the unanswered tool approvals that match; the messages they belong to. */
+async function cancelOpenApprovals(filter: {
+	conversationId: ParkedCall["conversationId"];
+	generationId?: string;
+}): Promise<string[]> {
+	const now = new Date();
+	const messageIds: string[] = [];
+	const approvals = await collections.mcpElicitations
+		.find({ ...filter, status: "pending", "pending.kind": "tool-approval" })
+		.toArray();
+	for (const approval of approvals) {
+		const closed = await collections.mcpElicitations.updateOne(
+			{ _id: approval._id, status: "pending" },
+			{
+				$set: {
+					status: "resolved",
+					action: "cancel",
+					resolvedAt: now,
+					consumedAt: now,
+					updatedAt: now,
+					stopped: true,
+				},
+			}
+		);
+		if (closed.matchedCount > 0 && approval.pending) messageIds.push(approval.pending.messageId);
+	}
+	return messageIds;
+}
+
+/**
+ * What a stopped run parked itself after `endRoundOnStop` had made its one pass: a helper, or the
+ * round, can ask for an approval in the moment before the run notices the Stop. Left open, that
+ * ask would bring the turn back when it is answered or expires. Called by the run once it has
+ * stopped working and before it ends its turn; only rows of its own generation are touched, so a
+ * newer turn's are safe. The turn is then `running` again for `turnEnded` to close.
+ */
+export async function closeOwnParks(key: {
+	conversationId: ParkedCall["conversationId"];
+	messageId: string;
+	producerId: string;
+}): Promise<void> {
+	const own = { conversationId: key.conversationId, generationId: key.producerId };
+	const now = new Date();
+	try {
+		await cancelOpenApprovals(own);
+		await stopSubAgentRuns(key.conversationId, key.producerId);
+		await collections.parkedCalls.updateMany(
+			{ ...own, status: "waiting" },
+			{ $set: { status: "abandoned", abandonedReason: "stopped by the user", updatedAt: now } }
+		);
+		await collections.turnStates.updateOne(
+			{
+				conversationId: key.conversationId,
+				messageId: key.messageId,
+				producerId: key.producerId,
+				status: { $in: ["awaiting_input", "waiting"] },
+			},
+			{ $set: { status: "running", updatedAt: now }, $unset: { waitUntil: "", waitReason: "" } }
+		);
+	} catch (err) {
+		logger.error({ err }, "[parked] failed to close what a stopped run had parked");
+	}
+}
+
 /**
  * The user stopped the turn: its round is over, so nothing parked for it may
  * resume it later. Rows are abandoned; the turn's state is closed here only when
@@ -567,26 +737,7 @@ export async function endRoundOnStop(
 	// An unanswered tool approval of the turn is closed with it: left pending, it would expire
 	// later (or be clicked) and queue a resume on a turn the user stopped. Cancelled and
 	// consumed, it cannot be answered and the deny sweeper never claims it.
-	const now = new Date();
-	const approvals = await collections.mcpElicitations
-		.find({ conversationId, status: "pending", "pending.kind": "tool-approval" })
-		.toArray();
-	for (const approval of approvals) {
-		const closed = await collections.mcpElicitations.updateOne(
-			{ _id: approval._id, status: "pending" },
-			{
-				$set: {
-					status: "resolved",
-					action: "cancel",
-					resolvedAt: now,
-					consumedAt: now,
-					updatedAt: now,
-					stopped: true,
-				},
-			}
-		);
-		if (closed.matchedCount > 0 && approval.pending) messages.add(approval.pending.messageId);
-	}
+	for (const messageId of await cancelOpenApprovals({ conversationId })) messages.add(messageId);
 	// Helpers paused on an approval: abandoned, and their cards say they were stopped.
 	const stoppedHelpers = await stopSubAgentRuns(conversationId);
 	for (const [messageId, updates] of stoppedHelpers) {
