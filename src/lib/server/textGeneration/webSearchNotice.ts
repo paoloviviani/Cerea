@@ -3,6 +3,7 @@ import { resolveWebSearchFor } from "#lib/server/webSearch/config.ts";
 import { resolveWebSearchEnabled } from "#lib/server/webSearchDefaults.ts";
 import type { Conversation } from "#lib/types/Conversation.ts";
 import type { TextGenerationContext } from "./types";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /** Web search is on for the user and a backend is granted, but the model cannot call tools. */
 export const WEB_SEARCH_NEEDS_TOOLS_LINE =
@@ -46,9 +47,9 @@ export async function webSearchNoticeFor(
 		const user = ctx.locals?.user;
 		const sessionId = ctx.locals?.sessionId;
 		const settings = user
-			? await collections.settings.findOne({ userId: user._id })
+			? await findSettings({ userId: user._id })
 			: sessionId
-				? await collections.settings.findOne({ sessionId })
+				? await findSettings({ sessionId })
 				: null;
 		const project = conv.projectId
 			? await collections.projects.findOne({ _id: conv.projectId })

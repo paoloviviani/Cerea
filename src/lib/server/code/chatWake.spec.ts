@@ -27,6 +27,7 @@ import {
 	wakeHeader,
 	wakesAvailable,
 } from "./chatWake";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const flags = vi.hoisted(() => ({
 	codeAgents: true,
@@ -226,7 +227,7 @@ describe("remembering the chat", () => {
 		const session = await startFrom(a);
 		let row = await collections.agentSessionChats.findOne({ deviceId, sessionId: session.id });
 		expect(row).toMatchObject({
-			userId: person.user._id,
+			userId: await writeOwnerKey(person.user._id),
 			title: "Fix the build",
 			machine: "build box",
 			workspace: "repo",

@@ -1933,7 +1933,7 @@ function factsOf(html: string, selector: string, url = FORMS, inFrame = false, s
 	return JSON.parse(JSON.stringify(facts)) as Record<string, unknown>;
 }
 
-const DROPPED = ["Post", "Reply", "Share", "Accept", "Apply", "Cancel", "Condividi", "Rispondi"];
+const DROPPED = ["Apply", "Cancel", "Annulla", "Applica"];
 
 /** A harness on a plain page, answering "Allow again in this task", with the given facts. */
 function taskHarness(facts: FactsByTarget = {}, url = FORMS) {
@@ -2020,7 +2020,7 @@ describe("the element read on a real DOM", () => {
 
 	it("a dropped word in the hint of a nameless submit asks too", async () => {
 		const { h, click } = taskHarness({
-			e1: factsOf('<form><button title="Share"></button></form>', "button"),
+			e1: factsOf('<form><button title="Apply"></button></form>', "button"),
 		});
 		await click();
 		expect(h.asks).toMatchObject([{ reason: "submit" }]);
@@ -2447,29 +2447,29 @@ describe("a dropped word anywhere in a form", () => {
 	const form = (inner: string, attrs = "") => `<form ${attrs}><input name="t">${inner}</form>`;
 	const SHADOW = (kind: string) =>
 		`document.querySelector("md-b").attachShadow({ mode: "open" }).innerHTML =
-			"<button type='${kind}' id='in'>Post</button>"`;
+			"<button type='${kind}' id='in'>Apply</button>"`;
 
 	it.each<[string, string, string?, string?]>([
-		["a span in a submit button", form('<button><span id="x">Post</span></button>')],
+		["a span in a submit button", form('<button><span id="x">Apply</span></button>')],
 		[
 			"a role=button in a submit button",
-			form('<button><span id="x" role="button">Reply</span></button>'),
+			form('<button><span id="x" role="button">Cancel</span></button>'),
 		],
 		[
 			"a label for a submit button",
-			form('<button id="s">s</button><label id="x" for="s">Post</label>'),
+			form('<button id="s">s</button><label id="x" for="s">Apply</label>'),
 		],
-		["a custom element", form('<md-b id="x">Post</md-b>')],
-		["a custom element with form=", `<form id="f"></form><md-b id="x" form="f">Post</md-b>`],
+		["a custom element", form('<md-b id="x">Apply</md-b>')],
+		["a custom element with form=", `<form id="f"></form><md-b id="x" form="f">Cancel</md-b>`],
 		["a shadow button", form("<md-b></md-b>"), "md-b >>> #in", SHADOW("submit")],
-		["a div with a handler", form('<div id="x" onclick="1">Share</div>', 'method="post"')],
-		["a link that goes nowhere", form('<a id="x" href="#">Post</a>')],
-		["a script link", form('<a id="x" href="javascript:void(0)">Post</a>')],
+		["a div with a handler", form('<div id="x" onclick="1">Apply</div>', 'method="post"')],
+		["a link that goes nowhere", form('<a id="x" href="#">Apply</a>')],
+		["a script link", form('<a id="x" href="javascript:void(0)">Cancel</a>')],
 		["an element in a stated GET form", form('<md-b id="x">Apply</md-b>', 'method="get"')],
-		["a role=button link", form('<a id="x" role="button" href="/p">Post</a>')],
+		["a role=button link", form('<a id="x" role="button" href="/p">Apply</a>')],
 		[
 			"a button with form= outside",
-			`<form id="f" method="post"></form><button form="f" id="x">Post</button>`,
+			`<form id="f" method="post"></form><button form="f" id="x">Apply</button>`,
 		],
 	])("%s asks (submit)", async (_label, html, selector, setup) => {
 		expect(await clicked(html, selector, setup)).toMatchObject([{ reason: "submit" }]);
@@ -2480,13 +2480,13 @@ describe("a dropped word anywhere in a form", () => {
 		["inside type=button", form('<button type="button"><span id="x">Cancel</span></button>')],
 		["type=reset", form('<input type="reset" id="x" value="Cancel">')],
 		["a shadow type=button", form("<md-b></md-b>"), "md-b >>> #in", SHADOW("button")],
-		["a text field", form('<textarea id="x" aria-label="Reply"></textarea>')],
+		["a text field", form('<textarea id="x" aria-label="Cancel"></textarea>')],
 		[
 			"a checkbox's label",
-			form('<input type="checkbox" id="c"><label id="x" for="c">Accept terms</label>'),
+			form('<input type="checkbox" id="c"><label id="x" for="c">Apply terms</label>'),
 		],
 		["a link to another page", form('<a id="x" href="/entries">Cancel</a>', 'method="post"')],
-		["outside any form", '<div id="x" onclick="1">Share</div>'],
+		["outside any form", '<div id="x" onclick="1">Cancel</div>'],
 	])("%s does not", async (_label, html, selector, setup) => {
 		expect(await clicked(html, selector, setup)).toHaveLength(0);
 	});
@@ -2529,7 +2529,7 @@ describe("a dropped word anywhere in a form", () => {
 
 describe("a button the facts cannot place", () => {
 	it("is asked about and not offered again", async () => {
-		expect(await offered({ tag: "button", label: "Post", mayFormSubmit: true })).toBe(false);
+		expect(await offered({ tag: "button", label: "Apply", mayFormSubmit: true })).toBe(false);
 	});
 });
 
@@ -2714,7 +2714,7 @@ describe("Enter and the form's default button", () => {
 	it.each<[string, string]>([
 		[
 			"a comment form posting with no method",
-			'<form><input id="x" aria-label="Comment"><button>Post</button></form>',
+			'<form><input id="x" aria-label="Comment"><button>Apply</button></form>',
 		],
 		[
 			"a button outside with formmethod",
@@ -2732,7 +2732,7 @@ describe("Enter and the form's default button", () => {
 			"a type the page made up",
 			'<form method="post"><input id="x" name="q"><button type="foo">Go</button></form>',
 		],
-		["an image button", '<form><input id="x" name="q"><input type="image" alt="Post"></form>'],
+		["an image button", '<form><input id="x" name="q"><input type="image" alt="Apply"></form>'],
 	])("%s asks", async (_label, html) => {
 		expect(await enter(html)).toBe(1);
 	});
@@ -2975,4 +2975,27 @@ describe("a link in a frame that opens somewhere else", () => {
 	])("%s stays", async (_label, attrs, head) => {
 		expect(await cards(link(attrs, head))).toHaveLength(0);
 	});
+});
+
+describe("Post, Share, Reply and Accept ask by name", () => {
+	const NAMED = ["Post", "Share", "Reply", "Accept", "Accetta", "Condividi", "Rispondi"];
+
+	it.each(NAMED)(
+		"%s on a plain button outside any form asks, and can be allowed again",
+		async (word) => {
+			const { h, click } = taskHarness({ e1: factsOf(`<button id="x">${word}</button>`, "#x") });
+			await click();
+			expect(h.asks).toMatchObject([{ reason: "verb", taskScope: true }]);
+		}
+	);
+
+	it.each(NAMED)(
+		"%s on a type=button inside a form asks, and can be allowed again",
+		async (word) => {
+			const html = `<form method="post"><input name="t"><button type="button" id="x">${word}</button></form>`;
+			const { h, click } = taskHarness({ e1: factsOf(html, "#x") });
+			await click();
+			expect(h.asks).toMatchObject([{ reason: "verb", taskScope: true }]);
+		}
+	);
 });

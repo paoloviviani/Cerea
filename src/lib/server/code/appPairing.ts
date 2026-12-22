@@ -16,12 +16,15 @@
  */
 import type { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { writeOwnedRow } from "#lib/server/identity/ownedRow.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 export const APP_PAIRING_TTL_MS = 10 * 60_000;
 
 export interface CodeAppPairing {
 	_id: ObjectId;
-	userId: ObjectId;
+	userId: OwnerKey;
 	machineId: string;
 	createdAt: Date;
 	expiresAt: Date;
@@ -38,10 +41,12 @@ export async function mintAppPairing(
 	now: Date = new Date()
 ): Promise<Date> {
 	const expiresAt = new Date(now.getTime() + APP_PAIRING_TTL_MS);
-	await collections.codeAppPairings.updateOne(
-		{ userId, machineId },
-		{ $set: { createdAt: now, expiresAt } },
-		{ upsert: true }
+	await writeOwnedRow(collections.codeAppPairings, userId, { machineId }, (filter, set) =>
+		collections.codeAppPairings.updateOne(
+			filter,
+			{ $set: { createdAt: now, expiresAt, ...set } },
+			{ upsert: true }
+		)
 	);
 	return expiresAt;
 }
@@ -53,7 +58,7 @@ export async function consumeAppPairing(
 	now: Date = new Date()
 ): Promise<boolean> {
 	const taken = await collections.codeAppPairings.findOneAndDelete(
-		{ userId, machineId, expiresAt: { $gt: now } },
+		{ userId: await ownerFilterValue(userId), machineId, expiresAt: { $gt: now } },
 		{ includeResultMetadata: false }
 	);
 	return !!taken;

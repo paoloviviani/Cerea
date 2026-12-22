@@ -1,3 +1,4 @@
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
 import type { Timestamps } from "./Timestamps";
@@ -142,7 +143,7 @@ export interface McpElicitation extends Timestamps {
 	conversationId: Conversation["_id"];
 	generationId?: string;
 	/** Who the ask is for, stored by the browse approver so the inbox reads only the caller's rows. */
-	userId?: ObjectId;
+	userId?: OwnerKey;
 	status: "pending" | "resolved";
 	request: ElicitationRequestPayload;
 	action?: ElicitationAction;

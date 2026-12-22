@@ -14,7 +14,7 @@ export const MIGRATION_PERSON_KEY = new ObjectId("6a0c7d4e1b2f4a3c9d8e7f60");
  * `runPersonKeyMigration` does nothing at all without a gateway). A failure throws, the runner
  * records it, and the next start resumes from the saved position.
  *
- * Does nothing while `PERSON_KEY_MIGRATION_ENABLED` is false (see `personKey.ts`).
+ * Does nothing while the re-key is switched off (`PERSON_KEY_MIGRATION_ENABLED` in `personKey.ts`).
  */
 export async function personKeyMigrationUp(): Promise<boolean> {
 	if (!personKeyMigrationEnabled()) return true;

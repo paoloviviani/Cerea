@@ -314,7 +314,7 @@ async function agentItems(scope: ArtifactListScope): Promise<ArtifactListItem[]>
 	const chatOf = new Map(chats.map((c) => [String(c._id), c]));
 	const devices = await collections.codeDevices
 		.find({
-			userId: scope.userId,
+			userId: await ownerFilterValue(scope.userId),
 			_id: {
 				$in: [...new Set(rows.map((r) => r.scope.deviceId))]
 					.filter(ObjectId.isValid)

@@ -30,6 +30,7 @@ import { registerVersion } from "#lib/server/transfer/fileRegistry.ts";
 import { DELETE as forwarderDELETE, GET as forwarderGET, POST as forwarderPOST } from "./forwarder";
 import { PATCH as devicesPATCH } from "../devices/+server";
 import { GET as streamGET } from "../agents/[id]/stream/+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -336,7 +337,11 @@ describe("the forwarder over a live machine link", () => {
 			const { agent } = await createSession(machine, deviceId, workspace.id);
 			const keepFor = async (sessionId: string) => {
 				const bytes = Buffer.from(`from ${sessionId}`);
-				const put = await putContentBlob(collections.blobStore, user.user._id, bytes);
+				const put = await putContentBlob(
+					collections.blobStore,
+					await writeOwnerKey(user.user._id),
+					bytes
+				);
 				await registerVersion({
 					userId: user.user._id,
 					scope: { kind: "agentSession", deviceId, sessionId },
@@ -374,7 +379,11 @@ describe("the forwarder over a live machine link", () => {
 			const { workspace } = await createWorkspace(machine, deviceId);
 			const { agent } = await createSession(machine, deviceId, workspace.id);
 			const bytes = Buffer.from("shown");
-			const put = await putContentBlob(collections.blobStore, user.user._id, bytes);
+			const put = await putContentBlob(
+				collections.blobStore,
+				await writeOwnerKey(user.user._id),
+				bytes
+			);
 			for (const sessionId of [agent.id, "another-session"])
 				await registerVersion({
 					userId: user.user._id,

@@ -60,6 +60,8 @@ describe("nameClashLosers (C169)", () => {
 
 describe("MCP_SERVERS duplicates", () => {
 	it("keeps the first of a clashing pair, drops the later ones and warns naming them", () => {
+		// Only this call's warnings: a setup file may have loaded something that warns.
+		warn.mockClear();
 		const kept = dropDuplicateNames([
 			{ name: "Search", url: "https://one.test/mcp" },
 			{ name: "other", url: "https://two.test/mcp" },

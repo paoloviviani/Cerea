@@ -23,6 +23,8 @@ import {
 	type ConnectorPolicy,
 	type Switches,
 } from "./deploymentModes";
+import { ownerFilterValue, ownerKeysFor, hasOwnerKey } from "#lib/server/identity/personKey.ts";
+import { findOwnedRow } from "#lib/server/identity/ownedRow.ts";
 
 /** What a person sees of a failure on a connector the deployment provides. */
 const GENERIC_ERROR = "Could not list its tools";
@@ -55,12 +57,14 @@ export async function view(
 		connected = Boolean(connector.tokenSealed);
 	} else if (connector.auth === "user-key") {
 		// This person's own key, and only theirs; usable until the server refuses it.
-		keyRow = await collections.mcpTokens.findOne({ connectorId: connector._id, userId });
+		keyRow = await findOwnedRow(collections.mcpTokens, userId, { connectorId: connector._id });
 		connected = Boolean(keyRow) && !keyRow?.refusedAt;
 	} else if (connector.auth === "oauth") {
 		connected = Boolean(
-			await collections.mcpTokens.findOne(
-				{ connectorId: connector._id, userId },
+			await findOwnedRow(
+				collections.mcpTokens,
+				userId,
+				{ connectorId: connector._id },
 				{ projection: { _id: 1 } }
 			)
 		);
@@ -160,7 +164,7 @@ export async function viewsFor(
 	includeOff = false
 ): Promise<McpConnectorView[]> {
 	const rows = await collections.mcpConnectors
-		.find({ $or: [{ userId }, { scope: "deployment" }] })
+		.find({ $or: [{ userId: await ownerFilterValue(userId) }, { scope: "deployment" }] })
 		.sort({ updatedAt: -1 })
 		.limit(200)
 		.toArray();
@@ -213,7 +217,7 @@ export async function usableBy(id: string, userId: ObjectId): Promise<McpConnect
 	if (!Oid.isValid(id)) return null;
 	return collections.mcpConnectors.findOne({
 		_id: new Oid(id),
-		$or: [{ userId }, { scope: "deployment" }],
+		$or: [{ userId: await ownerFilterValue(userId) }, { scope: "deployment" }],
 	});
 }
 
@@ -237,5 +241,5 @@ export async function ownedBy(
 	// administrator's, because "I administer this deployment" is not "I may
 	// edit your private Notion credential".
 	if ((connector.scope ?? "user") === "deployment") return isAdmin ? connector : null;
-	return connector.userId.equals(userId) ? connector : null;
+	return hasOwnerKey(await ownerKeysFor(userId), connector.userId) ? connector : null;
 }

@@ -1,5 +1,5 @@
 import type { ObjectId } from "mongodb";
-import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
+import { userIdOfOwner, withUsableFormerIds } from "#lib/server/identity/personKey.ts";
 import {
 	Configuration,
 	ClientSecretBasic,
@@ -320,7 +320,14 @@ export async function findUser(
 			const lockKey = `${Semaphores.OAUTH_TOKEN_REFRESH}:${sessionId}`;
 
 			// Acquire lock for token refresh
-			const lockId = await acquireLock(lockKey);
+			// A database error is not "another refresh holds it": with a token that is still good the
+			// request goes on with it, else the error stands (it must not sign the user out).
+			const expiresAt = session.oauth.token.expiresAt;
+			const lockId = await acquireLock(lockKey).catch((err) => {
+				if (new Date() > expiresAt) throw err;
+				logger.warn({ err }, "Could not take the token refresh lock");
+				return false as const;
+			});
 			if (lockId) {
 				try {
 					// Attempt to refresh the token
@@ -386,12 +393,18 @@ export async function findUser(
 	}
 
 	return {
-		user: userId ? await collections.users.findOne({ _id: userId }) : null,
+		user: userId ? await loadUser(userId) : null,
 		invalidateSession: false,
 		oauth: session.oauth,
 		authTime: session.authTime,
 	};
 }
+/** The request's user, without any former person key another account lays claim to (ADR 0161). */
+async function loadUser(userId: ObjectId) {
+	const user = await collections.users.findOne({ _id: userId });
+	return user && (await withUsableFormerIds(user));
+}
+
 export const authCondition = (locals: App.Locals) => {
 	if (!locals.user && !locals.sessionId) {
 		throw new Error("User or sessionId is required");

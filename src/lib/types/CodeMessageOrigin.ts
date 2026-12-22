@@ -1,5 +1,5 @@
 import type { ObjectId } from "mongodb";
-import type { User } from "./User";
+import type { OwnerKey } from "./OwnerKey";
 
 /**
  * Who wrote a prompt Cerea sent to a coding-agent session (ADR 0156), keyed by the `clientMessageId`
@@ -17,7 +17,7 @@ export type PromptOrigin = "typed" | "command" | "schedule" | "schedule-model" |
 
 export interface CodeMessageOriginRow {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	clientMessageId: string;

@@ -25,6 +25,7 @@ import { baseKey, connectorKey } from "./deploymentModes";
 import { usableBy } from "./connectors";
 import { parseLocalConnectorId } from "./localUrl";
 import { getMcpServers } from "./registry";
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 
 /** The administrator's switch for one policy key: anything but a stored `false` is on. */
 async function switchedOn(key: string): Promise<boolean> {
@@ -42,7 +43,7 @@ export async function appsAllowedFor(connectorRef: string, userId: ObjectId): Pr
 			const ref = parseLocalConnectorId(connectorRef);
 			if (!ref || !ObjectId.isValid(ref.deviceId)) return false;
 			const device = await collections.codeDevices.findOne(
-				{ _id: new ObjectId(ref.deviceId), userId },
+				{ _id: new ObjectId(ref.deviceId), userId: await ownerFilterValue(userId) },
 				{ projection: { _id: 1 } }
 			);
 			return device !== null;

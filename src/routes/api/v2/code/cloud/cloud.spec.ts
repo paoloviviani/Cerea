@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
 	adminSwitch: undefined as string | undefined,
 	grant: true,
 	accessToken: "idp-access-token-1",
+	/** Set by the dual-key specs: the re-key only runs on a gateway preset. */
+	gateway: false,
 	manager: {
 		/** keyed "owner/environment id", like the real manager's table */
 		machines: new Map<string, { state: "running" | "stopped" }>(),
@@ -64,6 +66,10 @@ vi.mock("#lib/server/sandbox/boot.ts", () => ({
 	sandboxSettings: () => ({ config: null, mode: "off", problems: [] }),
 	logSandboxAtBoot: () => {},
 }));
+vi.mock("#lib/server/identity/gatewayLogin.ts", async (orig) => {
+	const actual = await orig<typeof import("#lib/server/identity/gatewayLogin.ts")>();
+	return { ...actual, isGatewayPreset: () => state.gateway || actual.isGatewayPreset() };
+});
 vi.mock("#lib/server/schedules/grants.ts", async (orig) => {
 	const actual = await orig<typeof import("#lib/server/schedules/grants.ts")>();
 	return {
@@ -87,10 +93,18 @@ import { POST as revokePOST } from "./revoke/+server";
 import {
 	ENROLMENT_TTL_MS,
 	cloudLinkPrincipal,
+	createFor,
+	deleteFor,
 	redeemEnrolment,
 	tokenForCredential,
 } from "#lib/server/code/cloud/environments.ts";
+import {
+	disableRekey,
+	enableRekey,
+	finishRekey,
+} from "#lib/server/identity/restPersonKey.testHelpers.ts";
 import { authenticateMachineRequest } from "#lib/server/code/machineAuth.ts";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 type Handler = Parameters<typeof testRequest>[0];
 
@@ -893,8 +907,12 @@ describe("the one-time enrolment code", () => {
 		const b = (await enrol(bobCode)).data;
 		expect(a.machineId).not.toBe(b.machineId);
 		const rows = await collections.cloudEnvironments.find({}).toArray();
-		expect(rows.find((r) => r.machineId === a.machineId)!.userId.equals(alice.user._id)).toBe(true);
-		expect(rows.find((r) => r.machineId === b.machineId)!.userId.equals(bob.user._id)).toBe(true);
+		expect(String(rows.find((r) => r.machineId === a.machineId)!.userId)).toBe(
+			String(await writeOwnerKey(alice.user._id))
+		);
+		expect(String(rows.find((r) => r.machineId === b.machineId)!.userId)).toBe(
+			String(await writeOwnerKey(bob.user._id))
+		);
 		// guessed or forged codes
 		for (const bad of [
 			"",
@@ -1092,3 +1110,88 @@ describe("the token endpoint and the machine link", () => {
 		expect(ObjectId.isValid(grant.machineId)).toBe(false); // the machine id is not an object id: no lookup by it anywhere
 	});
 });
+
+// These set the re-key's state themselves: a run with it forced on leaves them out.
+describe.each(process.env.PERSON_KEY_FORCE ? [] : ["running", "done"])(
+	"both keys of one user, the re-key on (%s)",
+	(stage) => {
+		let user: Awaited<ReturnType<typeof person>>;
+		let id: ObjectId;
+		const gw = "gw-cloud";
+
+		beforeEach(async () => {
+			state.gateway = true;
+			user = await person();
+			id = user.user._id;
+			await collections.users.updateOne({ _id: id }, { $set: { gatewayUserId: gw } });
+			await enableRekey();
+			if (stage === "done") {
+				// A finished run has moved the grant `person()` made under the account id.
+				await finishRekey();
+				await collections.scheduleGrants.updateMany({ userId: id }, { $set: { userId: gw } });
+			}
+		});
+		afterEach(async () => {
+			state.gateway = false;
+			await disableRekey();
+		});
+
+		const environment = async () => {
+			await createFor(id);
+			const row = await collections.cloudEnvironments.find().sort({ createdAt: -1 }).next();
+			if (!row) throw new Error("no environment");
+			return row;
+		};
+		const rekey = (userId: ObjectId | string) =>
+			collections.cloudEnvironments.updateMany({}, { $set: { userId } as never });
+
+		it("numbers a new environment past one stored under the account id", async () => {
+			const first = await environment();
+			await rekey(id);
+			const second = await environment();
+			expect([first.slot, second.slot]).toEqual([1, 2]);
+			expect(second.userId).toBe(gw);
+		});
+
+		it("gives a token for a credential whichever key the row and the grant carry", async () => {
+			const env = await environment();
+			const credential = (await enrolEnvironment(env._id.toHexString())).refreshToken;
+			// Running: the grant is still under the account id (`person()`), the environment under the
+			// person key.
+			expect((await tokenForCredential(credential)).ok).toBe(true);
+			expect((await collections.cloudEnvTokens.findOne({}))?.userId).toBe(gw);
+		});
+
+		it("recognises a link token whichever key the two rows carry", async () => {
+			const env = await environment();
+			const credential = (await enrolEnvironment(env._id.toHexString())).refreshToken;
+			await tokenForCredential(credential);
+			const principal = () => cloudLinkPrincipal(state.accessToken, env.machineId);
+			expect((await principal())?.userId).toEqual(id);
+			await collections.cloudEnvTokens.updateMany({}, { $set: { userId: id } as never });
+			expect((await principal())?.userId).toEqual(id);
+			await rekey(id);
+			await collections.cloudEnvTokens.updateMany({}, { $set: { userId: gw } as never });
+			// Once the run is done, a lookup by person key no longer asks for the account id.
+			expect((await principal())?.userId).toEqual(stage === "done" ? undefined : id);
+		});
+
+		it.each(["account id", "person key"])("unpairs a machine stored under the %s", async (key) => {
+			const env = await environment();
+			await collections.codeDevices.insertOne({
+				_id: new ObjectId(),
+				userId: key === "account id" ? id : gw,
+				cloudEnvironmentId: env._id,
+				machineId: env.machineId,
+				status: "paired",
+			} as never);
+			await pastCreation(env._id.toHexString());
+			await deleteFor(id, env._id.toHexString());
+			// `unpair` looks the device up by the environment's person key: a leftover row under the
+			// account id is not found once the run is done.
+			expect((await collections.codeDevices.findOne({}))?.status).toBe(
+				stage === "done" && key === "account id" ? "paired" : "revoked"
+			);
+		});
+	}
+);

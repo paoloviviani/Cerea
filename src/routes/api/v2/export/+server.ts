@@ -1,4 +1,4 @@
-import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
@@ -24,7 +24,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 	}
 
 	const nExports = await collections.messageEvents.countDocuments({
-		userId: locals.user._id,
+		userId: await ownerFilterValue(locals.user._id),
 		type: "export",
 		expiresAt: { $gt: new Date() },
 	});
@@ -164,7 +164,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		zipfile.end();
 		if (locals.user?._id) {
 			await collections.messageEvents.insertOne({
-				userId: locals.user?._id,
+				userId: await writeOwnerKey(locals.user._id),
 				type: "export",
 				createdAt: new Date(),
 				expiresAt: new Date(Date.now() + 1000 * 60 * 60), // 1 hour

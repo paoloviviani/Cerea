@@ -19,6 +19,7 @@ import {
 	skillView,
 	SkillValidationError,
 } from "#lib/server/skills/service.ts";
+import { isKeyOfUser } from "#lib/server/identity/personKey.ts";
 
 function requireUser(locals: App.Locals) {
 	if (!locals.user) error(401, "Login required");
@@ -41,7 +42,8 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 	const path = filePath(params);
 	const skill = await collections.skills.findOne({ _id: id });
 	if (!skill) error(404, "No such skill.");
-	if (skill.scope !== "deployment" && !skill.userId.equals(user._id)) error(404, "No such skill.");
+	if (skill.scope !== "deployment" && !isKeyOfUser(skill.userId, user))
+		error(404, "No such skill.");
 	const file = skill.files?.find((entry) => entry.path === path);
 	if (!file) error(404, "No such file.");
 	return json({ data: file });

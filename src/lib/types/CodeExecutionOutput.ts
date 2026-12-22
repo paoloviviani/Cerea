@@ -1,7 +1,7 @@
 import type { WithheldByPrivacy } from "./Message";
 import type { ObjectId } from "mongodb";
 import type { Conversation } from "./Conversation";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One deliverable an `execute_code` tool run surfaced as output, persisted
@@ -20,7 +20,7 @@ export interface CodeExecutionOutput {
 	_id: ObjectId;
 	conversationId: Conversation["_id"];
 	/** Absent for a session-only (sessionId-based) chat, like other per-user rows. */
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	/** SHA-256 of the raw bytes, computed server-side — never trusted from the client. */
 	sha256: string;
 	name: string;

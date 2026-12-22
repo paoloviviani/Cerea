@@ -81,7 +81,8 @@ const SPENDING_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The names of controls that mean pay, buy, order, send, delete, remove, confirm, publish or sign.
+ * The names of controls that mean pay, buy, order, send, delete, remove, confirm, publish, post,
+ * share, reply, accept or sign.
  * The words of `SUBMIT_ONLY_WORDS` are not here: they ask when they submit a form, and "Cancel"
  * also when it ends something the user has (below).
  */
@@ -94,8 +95,12 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"confirm",
 	"publish",
 	"sign",
+	"post",
 	"save",
+	"accept",
 	"approve",
+	"share",
+	"reply",
 	"upload",
 	"unsubscribe",
 	"deactivate",
@@ -115,8 +120,14 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 	"firmare",
 	"salva",
 	"salvare",
+	"accetta",
+	"accettare",
 	"approva",
 	"approvare",
+	"condividi",
+	"condividere",
+	"rispondi",
+	"rispondere",
 	"carica",
 	"caricare",
 	"disiscriviti",
@@ -143,26 +154,16 @@ const COMMIT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * "Cancel", "Apply", "Accept", "Share", "Reply" and "Post", with their Italian forms: a commit only
+ * "Cancel" and "Apply", with their Italian forms: a commit only
  * when they submit a form, whatever its method (a GET form can act: WordPress's bulk "Apply").
  */
 export const SUBMIT_ONLY_WORDS: ReadonlySet<string> = new Set([
 	"cancel",
 	"apply",
-	"accept",
-	"share",
-	"reply",
-	"post",
 	"annulla",
 	"annullare",
 	"applica",
 	"applicare",
-	"accetta",
-	"accettare",
-	"condividi",
-	"condividere",
-	"rispondi",
-	"rispondere",
 ]);
 
 /** "Cancel subscription" ends something the user has, like "Unsubscribe"; a bare "Cancel" does not. */
@@ -640,7 +641,7 @@ export function classifyAction(action: BrowserAction, ctx: ClassifyContext): Cla
 			// A control with no name is told apart by its hint (title, description, icon text).
 			const hint = el.name.trim() ? "" : (el.hint ?? "");
 			if (hint && nameMeansCommit(hint)) return { class: "commit", reason: "verb", ...away };
-			// Inside a form, "Post" or "Reply" may submit it through a script, a label or a wrapper
+			// Inside a form, "Apply" or "Cancel" may submit it through a script, a label or a wrapper
 			// the DOM does not call a submit button.
 			if (el.mayFormSubmit && hasSubmitOnlyWord(el.name.trim() ? el.name : hint)) {
 				return { class: "commit", reason: "submit", ...away };

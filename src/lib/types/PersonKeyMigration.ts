@@ -6,7 +6,8 @@
  */
 export const PERSON_KEY_MIGRATION_ID = "person-key-v1";
 
-export type PersonKeyMigrationState = "running" | "done" | "failed";
+/** `incomplete`: the run ended with rows of mapped users still under the old key (`leftovers`). */
+export type PersonKeyMigrationState = "running" | "done" | "incomplete" | "failed";
 
 export interface PersonKeyTargetProgress {
 	state: "pending" | "running" | "done";
@@ -35,4 +36,8 @@ export interface PersonKeyMigration {
 	/** Per `<collection>.<field>`. */
 	targets: Record<string, PersonKeyTargetProgress>;
 	error?: string;
+	/** Unfinished merges with no surviving target account, left for the operator (`resumeMerges`). */
+	orphanMerges?: number;
+	/** `incomplete` only: per target, the rows of mapped users still under the old key. */
+	leftovers?: Record<string, number>;
 }

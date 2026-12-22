@@ -24,6 +24,7 @@ import {
 	type ScheduleRunView,
 	type ScheduleView,
 } from "#lib/types/Schedule.ts";
+import { ownerFilterValue, userIdOfOwner, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 export class ScheduleError extends Error {
 	constructor(
@@ -145,7 +146,11 @@ export async function createSchedule(
 	const timezone = checkTimezone(input.timezone);
 	const recurrence = checkRecurrence(input.recurrence, timezone);
 	// A cheap early refusal, before anything calls outside; the atomic claim below is what holds the cap.
-	if ((await collections.schedules.countDocuments({ userId })) >= cap) {
+	if (
+		(await collections.schedules.countDocuments({
+			userId: await ownerFilterValue(userId),
+		})) >= cap
+	) {
 		throw new ScheduleError(409, `You can have at most ${cap} schedules. Delete one first.`);
 	}
 	const target = await checkTarget(input.kind, input.target, userId, options.token);
@@ -155,7 +160,7 @@ export async function createSchedule(
 	if (enabled) await checkPrecondition(input.kind, userId);
 	const schedule: Schedule = {
 		_id: new ObjectId(),
-		userId,
+		userId: await writeOwnerKey(userId),
 		kind: input.kind,
 		name,
 		target,
@@ -192,13 +197,19 @@ export async function createSchedule(
 }
 
 export async function getSchedule(userId: ObjectId, id: string): Promise<Schedule> {
-	const schedule = await collections.schedules.findOne({ _id: parseId(id), userId });
+	const schedule = await collections.schedules.findOne({
+		_id: parseId(id),
+		userId: await ownerFilterValue(userId),
+	});
 	if (!schedule) throw new ScheduleError(404, "No such schedule.");
 	return schedule;
 }
 
 export async function listSchedules(userId: ObjectId): Promise<Schedule[]> {
-	return collections.schedules.find({ userId }).sort({ createdAt: 1 }).toArray();
+	return collections.schedules
+		.find({ userId: await ownerFilterValue(userId) })
+		.sort({ createdAt: 1 })
+		.toArray();
 }
 
 export async function updateSchedule(
@@ -282,7 +293,7 @@ export async function updateSchedule(
 	}
 
 	const updated = await collections.schedules.findOneAndUpdate(
-		{ _id: existing._id, userId },
+		{ _id: existing._id, userId: await ownerFilterValue(userId) },
 		{ $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
 		{ returnDocument: "after" }
 	);
@@ -297,7 +308,10 @@ export async function deleteSchedule(
 	options: { token?: string } = {}
 ): Promise<void> {
 	void options;
-	const removed = await collections.schedules.findOneAndDelete({ _id: parseId(id), userId });
+	const removed = await collections.schedules.findOneAndDelete({
+		_id: parseId(id),
+		userId: await ownerFilterValue(userId),
+	});
 	if (!removed) throw new ScheduleError(404, "No such schedule.");
 	await releaseScheduleSlot(userId);
 	// Whatever the kind kept for it (chat: the grant, when it was the last) goes with it.
@@ -311,28 +325,30 @@ export async function deleteSchedule(
 export async function listRuns(userId: ObjectId, id: string, limit = 50): Promise<ScheduleRun[]> {
 	const scheduleId = parseId(id);
 	return collections.scheduleRuns
-		.find({ scheduleId, userId })
+		.find({ scheduleId, userId: await ownerFilterValue(userId) })
 		.sort({ firedAt: -1, _id: -1 })
 		.limit(Math.min(Math.max(limit, 1), 200))
 		.toArray();
 }
 
 export async function scheduleView(schedule: Schedule): Promise<ScheduleView> {
+	const userId = await userIdOfOwner(schedule.userId);
 	let targetLabel = "";
 	try {
+		if (!userId) throw new Error("no account");
 		targetLabel =
 			(await getExecutor(schedule.kind)?.describeTarget(schedule.target, {
-				userId: schedule.userId,
+				userId,
 			})) ?? "";
 	} catch {
 		targetLabel = "";
 	}
 	// Derived from the grant as it is now, so a new login clears it without touching the schedule.
 	let accessIssue: string | null = null;
-	if (schedule.enabled) {
+	if (schedule.enabled && userId) {
 		accessIssue =
 			(await getExecutor(schedule.kind)
-				?.accessIssue?.(schedule.userId)
+				?.accessIssue?.(userId)
 				.catch(() => null)) ?? null;
 	}
 	return {

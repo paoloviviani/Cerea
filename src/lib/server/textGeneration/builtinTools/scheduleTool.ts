@@ -198,7 +198,7 @@ export async function createScheduleFromApproval(input: {
 		conversationPolicy
 	);
 	const active = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		enabled: true,
 		"createdBy.kind": "chat",
 		"createdBy.conversationId": input.conversationId.toString(),
@@ -209,7 +209,7 @@ export async function createScheduleFromApproval(input: {
 		};
 	}
 	const lately = await collections.schedules.countDocuments({
-		userId: input.userId,
+		userId: await ownerFilterValue(input.userId),
 		"createdBy.kind": "chat",
 		createdAt: { $gte: new Date(Date.now() - 3600_000) },
 	});

@@ -21,7 +21,7 @@
  * - liveness (a 20s ping) and re-authorization (a 60s session/device
  *   check, closing 4403 on logout, revoke or unpair).
  */
-import { hasOwnerKey, ownerKeysFor } from "#lib/server/identity/personKey.ts";
+import { hasOwnerKey, ownerKeysFor, ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { isConnectorsDevice } from "#lib/server/code/deviceMode.ts";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -147,7 +147,10 @@ async function checkAuthorized(
 	}
 	if (!hasOwnerKey(await ownerKeysFor(userId), session.userId))
 		return { ok: false, message: "session/user mismatch" };
-	const device = await collections.codeDevices.findOne({ _id: deviceId, userId });
+	const device = await collections.codeDevices.findOne({
+		_id: deviceId,
+		userId: await ownerFilterValue(userId),
+	});
 	if (!device || device.status !== "paired") return { ok: false, message: "device not paired" };
 	if (isConnectorsDevice(device)) return { ok: false, message: "device offers connectors only" };
 	return { ok: true, userId, deviceId };

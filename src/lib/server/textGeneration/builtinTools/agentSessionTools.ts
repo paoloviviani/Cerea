@@ -248,7 +248,7 @@ async function needsWakeAccess(userId: ObjectId, ctx: AgentToolContext): Promise
 
 async function listSessions(userId: ObjectId): Promise<ToolOutcome> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: "paired", ...AGENT_DEVICE_FILTER })
+		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.sort({ name: 1 })
 		.limit(MAX_LISTED_MACHINES)
 		.toArray();
@@ -307,7 +307,7 @@ async function singleTarget(
 	userId: ObjectId
 ): Promise<{ deviceId: string; workspaceId: string } | null> {
 	const devices = await collections.codeDevices
-		.find({ userId, status: "paired", ...AGENT_DEVICE_FILTER })
+		.find({ userId: await ownerFilterValue(userId), status: "paired", ...AGENT_DEVICE_FILTER })
 		.limit(MAX_LISTED_MACHINES)
 		.toArray();
 	const online = devices.filter((d) => isMachineOnline(d._id.toString()));
@@ -723,7 +723,7 @@ export async function agentSessionsOffer(
 			return { reason: "this account does not have coding agents on this deployment" };
 		}
 		const paired = await collections.codeDevices.countDocuments(
-			{ userId: user._id, status: "paired", ...AGENT_DEVICE_FILTER },
+			{ userId: await ownerFilterValue(user._id), status: "paired", ...AGENT_DEVICE_FILTER },
 			{ limit: 1 }
 		);
 		if (paired === 0) {

@@ -7,7 +7,6 @@ import {
 } from "#lib/server/auth.ts";
 import { collections } from "#lib/server/database.ts";
 import { ObjectId } from "mongodb";
-import { DEFAULT_SETTINGS } from "#lib/types/Settings.ts";
 import { z } from "zod";
 import type { UserinfoResponse, TokenSet } from "#lib/server/auth.ts";
 import { error, type Cookies } from "@sveltejs/kit";
@@ -25,6 +24,7 @@ import {
 	resolveGatewayLogin,
 } from "#lib/server/identity/gatewayLogin.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { adoptSettings } from "#lib/server/settingsStore.ts";
 
 // What counts as an email address here mirrors the issuer's own rule
 // (the gateway's LocalLoginRequest): exactly one "@" with a non-empty
@@ -345,23 +345,7 @@ export async function updateUser(params: {
 		});
 
 		// move pre-existing settings to new user
-		const { matchedCount } = await collections.settings.updateOne(
-			{ sessionId: previousSessionId },
-			{
-				$set: { userId, updatedAt: new Date() },
-				$unset: { sessionId: "" },
-			}
-		);
-
-		if (!matchedCount) {
-			// if no settings found for user, create default settings
-			await collections.settings.insertOne({
-				userId,
-				updatedAt: new Date(),
-				createdAt: new Date(),
-				...DEFAULT_SETTINGS,
-			});
-		}
+		await adoptSettings(userId, previousSessionId);
 	}
 
 	// The IdP issued a refresh token: it becomes the person's one background grant (replacing the

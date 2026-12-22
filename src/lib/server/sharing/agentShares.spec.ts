@@ -66,6 +66,7 @@ import { POST as SHARES_POST } from "../../../routes/api/v2/shares/+server";
 import { GET as PAGE_ROUTE } from "../../../routes/s/[token]/+server";
 import { GET as DOC_ROUTE } from "../../../routes/s/[token]/doc/+server";
 import { GET as FILE_ROUTE } from "../../../routes/s/[token]/file/[...name]/+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 const general = (handler: unknown) => handler as RequestHandler;
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -113,10 +114,18 @@ async function keep(
 	sessionId = "s1"
 ) {
 	for (const v of versions) {
-		await putContentBlob(collections.blobStore, owner.user._id, Buffer.from(v.body));
+		await putContentBlob(
+			collections.blobStore,
+			await writeOwnerKey(owner.user._id),
+			Buffer.from(v.body)
+		);
 		const files = [];
 		for (const [relPath, body] of Object.entries(v.files ?? {})) {
-			await putContentBlob(collections.blobStore, owner.user._id, Buffer.from(body));
+			await putContentBlob(
+				collections.blobStore,
+				await writeOwnerKey(owner.user._id),
+				Buffer.from(body)
+			);
 			files.push({ relPath, sha256: sha(body), size: body.length });
 		}
 		const version: FileVersion = {
@@ -514,7 +523,9 @@ describe("bundling a page: once, off the request path, stored", () => {
 		const made = await share(owner, kept, html, "html");
 		const stored = await bundleOf(made.id);
 		expect(stored).toMatch(/^[0-9a-f]{64}$/);
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored!)).not.toBeNull();
+		expect(
+			await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored!)
+		).not.toBeNull();
 		// The manifest is dropped from the registry: a view that bundled again would lose the style.
 		await collections.fileRegistry.updateOne(
 			{ _id: kept._id },
@@ -530,33 +541,45 @@ describe("bundling a page: once, off the request path, stored", () => {
 		const made = await share(owner, kept, html, "html");
 		const stored = (await bundleOf(made.id))!;
 		await sweepTransfer(new Date(Date.now() + 3 * 3_600_000));
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored)).not.toBeNull();
+		expect(
+			await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored)
+		).not.toBeNull();
 		await deleteFile(owner.user._id, kept._id);
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored)).toBeNull();
+		expect(
+			await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored)
+		).toBeNull();
 		expect(await countBlobs()).toBe(0);
 	});
 
-	it("lets the sweep collect the bundle of a link that has expired", async () => {
-		const owner = await createTestUser();
-		const kept = await withStyle(owner);
-		const made = await share(owner, kept, html, "html");
-		const stored = (await bundleOf(made.id))!;
-		const later = new Date(Date.now() + 3 * 3_600_000);
-		// Not yet expired at the sweep's time: kept. Expired by then: collected (the row stays).
-		await collections.sharedArtifacts.updateOne(
-			{ _id: new ObjectId(made.id) },
-			{ $set: { expiresAt: new Date(later.getTime() + 60_000) } }
-		);
-		await sweepTransfer(later);
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored)).not.toBeNull();
-		await collections.sharedArtifacts.updateOne(
-			{ _id: new ObjectId(made.id) },
-			{ $set: { expiresAt: new Date(later.getTime() - 60_000) } }
-		);
-		await sweepTransfer(later);
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored)).toBeNull();
-		expect(await shareCount()).toBe(1);
-	});
+	// The sweep leaves blobs alone while the re-key's window is open.
+	it.skipIf(process.env.PERSON_KEY_FORCE === "running")(
+		"lets the sweep collect the bundle of a link that has expired",
+		async () => {
+			const owner = await createTestUser();
+			const kept = await withStyle(owner);
+			const made = await share(owner, kept, html, "html");
+			const stored = (await bundleOf(made.id))!;
+			const later = new Date(Date.now() + 3 * 3_600_000);
+			// Not yet expired at the sweep's time: kept. Expired by then: collected (the row stays).
+			await collections.sharedArtifacts.updateOne(
+				{ _id: new ObjectId(made.id) },
+				{ $set: { expiresAt: new Date(later.getTime() + 60_000) } }
+			);
+			await sweepTransfer(later);
+			expect(
+				await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored)
+			).not.toBeNull();
+			await collections.sharedArtifacts.updateOne(
+				{ _id: new ObjectId(made.id) },
+				{ $set: { expiresAt: new Date(later.getTime() - 60_000) } }
+			);
+			await sweepTransfer(later);
+			expect(
+				await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored)
+			).toBeNull();
+			expect(await shareCount()).toBe(1);
+		}
+	);
 
 	it("releases the bundle when the link is revoked", async () => {
 		const owner = await createTestUser();
@@ -564,7 +587,9 @@ describe("bundling a page: once, off the request path, stored", () => {
 		const made = await share(owner, kept, html, "html");
 		const stored = (await bundleOf(made.id))!;
 		await revokeShare({ id: owner.user._id }, new ObjectId(made.id));
-		expect(await findContentBlob(collections.blobStore, owner.user._id, stored)).toBeNull();
+		expect(
+			await findContentBlob(collections.blobStore, await writeOwnerKey(owner.user._id), stored)
+		).toBeNull();
 		expect(await bundleOf(made.id)).toBeUndefined();
 	});
 

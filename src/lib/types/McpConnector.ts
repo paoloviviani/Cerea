@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * A remote MCP server somebody has added, and how it authenticates
@@ -72,7 +72,7 @@ export interface ConnectorModeRow extends Timestamps {
  */
 export interface ConnectorSwitchesRow extends Timestamps {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	off: string[];
 	on: string[];
 }
@@ -86,7 +86,7 @@ export interface McpConnector extends Timestamps {
 	 * kept because "who put this here" is asked about a server everyone's
 	 * requests are going to.
 	 */
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	/**
 	 * Whose connector this is.
@@ -226,7 +226,7 @@ export interface McpConnector extends Timestamps {
 export interface McpToken extends Timestamps {
 	_id: ObjectId;
 	connectorId: McpConnector["_id"];
-	userId: User["_id"];
+	userId: OwnerKey;
 
 	/** Sealed. */
 	accessTokenSealed: string;
@@ -355,7 +355,7 @@ export interface McpOauthPending {
 	/** The `state` parameter: single-use, deleted when consumed. */
 	state: string;
 	connectorId: McpConnector["_id"];
-	userId: User["_id"];
+	userId: OwnerKey;
 	sessionId: string;
 	verifier: string;
 	/** Where to land afterwards, within this app. */
@@ -375,7 +375,7 @@ export interface McpOauthPending {
 export interface LocalConnectorOauth {
 	_id: ObjectId;
 	state: string;
-	userId: User["_id"];
+	userId: OwnerKey;
 	sessionId: string;
 	deviceId: string;
 	server: string;

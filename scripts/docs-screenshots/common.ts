@@ -14,6 +14,7 @@ import {
 	type TestSession,
 } from "../../tests/fixtures.ts";
 import { seedUser } from "../../tests/machineHarness.ts";
+import { ownerKeys } from "../../src/lib/server/identity/ownerKeys.ts";
 import { FakeMachine, emptyModel, type FakeMcpOptions } from "../../tests/fake-machine.ts";
 import type {
 	PendingPermission,
@@ -101,8 +102,19 @@ export async function seedChats(db: Db, userId: ObjectId, titles: string[]) {
 	}
 }
 
+/** A seeded user's rows may be keyed by their account id or their person key (ADR 0161). */
+async function ownedBy(db: Db, userId: ObjectId) {
+	const user = await db.collection("users").findOne({ _id: userId });
+	const keys = user
+		? ownerKeys(user as unknown as Parameters<typeof ownerKeys>[0], true)
+		: [userId];
+	return { userId: { $in: keys } };
+}
+
 export async function useModel(db: Db, userId: ObjectId, model: string) {
-	await db.collection("settings").updateOne({ userId }, { $set: { activeModel: model } });
+	await db
+		.collection("settings")
+		.updateOne(await ownedBy(db, userId), { $set: { activeModel: model } });
 }
 
 export async function send(page: Page, text: string) {
@@ -397,7 +409,7 @@ export async function openShop(page: Page, db: Db, session: TestSession) {
 	const fake = await connectFake("ada-workstation", "ada-sub", scenario.model);
 	fake.onOp("permissions.pending", () => ({ permissions: scenario.pending, questions: [] }));
 	await confirmPairing(page, "ada-workstation");
-	const device = await db.collection("codeDevices").findOne({ userId });
+	const device = await db.collection("codeDevices").findOne(await ownedBy(db, userId));
 	return { fake, deviceId: String(device?._id), ...scenario };
 }
 

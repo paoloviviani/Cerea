@@ -534,6 +534,8 @@ describe("an old-key row and a person-key row for one unique key", () => {
 });
 
 describe("with the re-key off, nothing stores a hex string", () => {
+	beforeEach(() => personKey.setPersonKeyMigrationEnabledForTests(false));
+
 	const hex = () => A._id.toHexString();
 	it("reserveScopeUsage, markScopeMissing and rememberChat keep the ObjectId for a hex owner", async () => {
 		await registry.reserveScopeUsage(

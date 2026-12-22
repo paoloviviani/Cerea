@@ -7,6 +7,7 @@
  * by scanning others'. An ask the server stored without a user is not listed. A picture larger
  * than a thumbnail is left out of the list (the chat's own card has it); the response is capped.
  */
+import { ownerFilterValue } from "#lib/server/identity/personKey.ts";
 import { ownerCondition } from "#lib/server/identity/ownerCondition.ts";
 import { error, json, type RequestHandler } from "@sveltejs/kit";
 import { collections } from "#lib/server/database.ts";
@@ -19,7 +20,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.user) error(401, "Unauthorized");
 	const pending = await collections.mcpElicitations
 		.find({
-			userId: locals.user._id,
+			userId: await ownerFilterValue(locals.user._id),
 			status: "pending",
 			"request.browse": { $exists: true },
 			expiresAt: { $gt: new Date() },

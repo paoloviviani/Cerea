@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * A hosted agent environment ("cloud environment", ADR 0130): one galopin with opencode in a
@@ -12,7 +13,7 @@ import type { ObjectId } from "mongodb";
 export interface CloudEnvironment {
 	_id: ObjectId;
 	/** A user may have several (up to the operator's limit). */
-	userId: ObjectId;
+	userId: OwnerKey;
 	/** 1, 2, 3, …: the lowest place of this user's not taken; unique per user, so two creates cannot both take the last one. */
 	slot?: number;
 	/** The machine id galopin dials the link with; Cerea names it at mint time. */
@@ -49,7 +50,7 @@ export interface CloudEnvironment {
 export interface CloudEnvToken {
 	_id: ObjectId;
 	tokenHash: string;
-	userId: ObjectId;
+	userId: OwnerKey;
 	environmentId: ObjectId;
 	machineId: string;
 	machineName: string;

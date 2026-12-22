@@ -29,6 +29,7 @@ import { callMcpTool } from "#lib/server/mcp/httpClient.ts";
 import { listMcpServerTools } from "#lib/server/mcp/tools.ts";
 import type { TurnConnector } from "#lib/server/mcp/turnConnectors.ts";
 import type { CallErrorCode, CallFrame, CallResFrame } from "#lib/types/machineProtocol.ts";
+import { userIdOfOwner } from "#lib/server/identity/personKey.ts";
 
 export const CONNECTOR_CALL_OPS: string[] = ["connector.list", "connector.call"];
 
@@ -284,7 +285,9 @@ export async function handleConnectorCall(
 		if (isConnectorsDevice(device)) {
 			return fail("forbidden", "A connectors-only machine cannot make this call.");
 		}
-		ctx = { frame, deviceId, userId: device.userId };
+		const userId = await userIdOfOwner(device.userId);
+		if (!userId) return fail("forbidden", "This machine is not known to Cerea.");
+		ctx = { frame, deviceId, userId };
 	} catch (err) {
 		logger.warn({ err: String(err), deviceId }, "connector call: device lookup failed");
 		return fail("unavailable", "Cerea could not look this machine up; try again.");

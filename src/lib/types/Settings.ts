@@ -2,14 +2,14 @@ import { defaultModel } from "#lib/server/models.ts";
 import type { Accent, Background, Sidebar } from "#lib/utils/palettes.ts";
 import type { PushEventPrefs } from "#lib/utils/pushEvents.ts";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
 
 export type StreamingMode = "raw" | "smooth";
 export type { ReasoningEffort } from "#lib/utils/reasoningEfforts.ts";
 import type { ReasoningEffort } from "#lib/utils/reasoningEfforts.ts";
+import type { OwnerKey } from "./OwnerKey";
 
 export interface Settings extends Timestamps {
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	sessionId?: string;
 
 	activeModel: string;

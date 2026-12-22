@@ -4,6 +4,7 @@
  * administrator only switches the reviewer on for the deployment.
  */
 import type { PermissionClass, PermissionStep } from "#lib/types/machineProtocol.ts";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /** What happens to a class in Auto (ADR 0109 amendment): it runs with no card, a decision-model
  * reviewer answers the card, or the user does. `rules` (Secret rules, C175, ADR 0107 amendment) is
@@ -69,7 +70,7 @@ export interface AgentReviewSettings {
 /** One user's settings (collection `agentReviewUserSettings`, one per user). */
 export type UserAgentReviewSettings = Omit<AgentReviewSettings, "testedFingerprint"> & {
 	_id?: import("mongodb").ObjectId;
-	userId: import("mongodb").ObjectId;
+	userId: OwnerKey;
 };
 
 /** `read-only`: allowed by rule (a plain read), no model involved. */
@@ -79,7 +80,7 @@ export type ReviewOutcome = "allowed" | "escalated" | "error" | "read-only";
 export interface AgentReviewLogEntry {
 	_id?: import("mongodb").ObjectId;
 	time: Date;
-	userId: import("mongodb").ObjectId;
+	userId: OwnerKey;
 	deviceId: string;
 	/** The machine's name as the user sees it. */
 	machine: string;

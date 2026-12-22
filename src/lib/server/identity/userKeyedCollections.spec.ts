@@ -8,6 +8,9 @@ import {
 	USER_KEYED_COLLECTIONS,
 } from "./userKeyedCollections";
 import { findBlobs, putBlob, removeBlobs } from "#lib/server/blobs/testing.ts";
+// The merge's keep-target and rename rules act on a duplicate key: without the unique index, which
+// `database.ts` builds without awaiting, a merge moves the row and the spec fails.
+import { indexesReady } from "./restPersonKey.indexes.ts";
 
 const NO_CONVERSATIONS: EraseContext = { conversationIds: [] };
 
@@ -179,6 +182,8 @@ describe("agentScopeMissing (the sweep's clock)", () => {
 describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("mcpTokens", "connectorId_1_userId_1");
+		await indexesReady("codeDevices", "userId_1_machineId_1");
 	});
 
 	it("mcpTokens: keeps the target's row and drops the stray's on a unique-index collision", async () => {
@@ -209,7 +214,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 
 		const remaining = await collections.mcpTokens.find({ connectorId }).toArray();
 		expect(remaining).toHaveLength(1);
-		expect(remaining[0].userId.equals(target)).toBe(true);
+		expect(String(remaining[0].userId)).toBe(String(target));
 		expect((remaining[0] as unknown as { accessTokenSealed: string }).accessTokenSealed).toBe(
 			"target-token"
 		);
@@ -234,7 +239,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 		expect(moved).toBe(1);
 
 		const row = await collections.mcpTokens.findOne({ connectorId });
-		expect(row?.userId.equals(target)).toBe(true);
+		expect(String(row?.userId)).toBe(String(target));
 
 		await collections.mcpTokens.deleteMany({ connectorId });
 	});
@@ -274,7 +279,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 
 			const remaining = await collections.codeDevices.find({ machineId }).toArray();
 			expect(remaining).toHaveLength(1);
-			expect(remaining[0].userId.equals(target)).toBe(true);
+			expect(String(remaining[0].userId)).toBe(String(target));
 			expect(remaining[0].name).toBe("laptop-target");
 		} finally {
 			await collections.codeDevices.deleteMany({ machineId });
@@ -285,6 +290,7 @@ describe("reassignWithUniqueConflict (mcpTokens, codeDevices: keep the target's)
 describe("reassignWithRenameOnConflict (skills: rename, never drop)", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("skills", "scope_1_userId_1_name_1");
 	});
 
 	function skillDoc(userId: ObjectId, name: string) {
@@ -360,6 +366,7 @@ describe("reassignWithRenameOnConflict (skills: rename, never drop)", () => {
 describe("customModels: merge renames, erase removes", () => {
 	beforeAll(async () => {
 		await ready;
+		await indexesReady("customModels", "userId_1_nameKey_1");
 	});
 
 	function customModel(userId: ObjectId, name: string) {
@@ -620,8 +627,8 @@ describe("turnStates and parkedCalls (reassign on merge, owner-or-conversation o
 		const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "turnStates");
 		if (!entry) throw new Error("turnStates must be registered");
 		expect(await entry.merge(stray, target)).toBe(1);
-		expect((await collections.turnStates.findOne({ conversationId }))?.userId?.equals(target)).toBe(
-			true
+		expect((await collections.turnStates.findOne({ conversationId }))?.userId?.toString()).toBe(
+			target.toString()
 		);
 
 		const erased = await entry.erase(target, { conversationIds: [] });
@@ -672,9 +679,9 @@ describe("turnStates and parkedCalls (reassign on merge, owner-or-conversation o
 		const entry = USER_KEYED_COLLECTIONS.find((e) => e.name === "parkedCalls");
 		if (!entry) throw new Error("parkedCalls must be registered");
 		expect(await entry.merge(stray, target)).toBe(1);
-		expect(
-			(await collections.parkedCalls.findOne({ conversationId }))?.userId?.equals(target)
-		).toBe(true);
+		expect((await collections.parkedCalls.findOne({ conversationId }))?.userId?.toString()).toBe(
+			target.toString()
+		);
 
 		await collections.parkedCalls.deleteMany({ conversationId });
 	});

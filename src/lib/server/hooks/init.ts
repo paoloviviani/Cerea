@@ -94,7 +94,7 @@ export async function initServer(): Promise<void> {
 		MetricsServer.getInstance();
 	}
 
-	checkAndRunMigrations();
+	checkAndRunMigrations().catch((err) => logger.error(err, "[MIGRATIONS] The check failed"));
 	refreshConversationStats();
 
 	// Load MCP servers at startup

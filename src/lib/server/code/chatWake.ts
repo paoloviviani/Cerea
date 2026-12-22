@@ -40,6 +40,7 @@ import {
 	ownerToStore,
 	personKeyMigrationEnabled,
 	userIdOfOwner,
+	withUsableFormerIds,
 	writeOwnerKey,
 } from "#lib/server/identity/personKey.ts";
 import { claim, every, giveUp, keepAlive, lease, type JobFields } from "#lib/server/jobs/index.ts";
@@ -645,7 +646,8 @@ async function processWake(row: ChatWake, now: Date, owner: string): Promise<voi
 	const { userId: rowOwner, conversationId } = row;
 	// The row may carry the person key (ADR 0161); the turn and the pushes are the Cerea user's.
 	const userId = await userIdOfOwner(rowOwner);
-	const user = userId ? await collections.users.findOne({ _id: userId }) : null;
+	const account = userId ? await collections.users.findOne({ _id: userId }) : null;
+	const user = account && (await withUsableFormerIds(account));
 	const hasTasks = (row.tasks?.length ?? 0) > 0;
 	const conv = await collections.conversations.findOne(
 		{ _id: conversationId, userId: await ownerFilterValue(rowOwner) },

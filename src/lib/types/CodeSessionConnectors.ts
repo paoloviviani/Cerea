@@ -1,5 +1,5 @@
 import type { ObjectId } from "mongodb";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * Connector lists (see `server/code/sessionConnectors.ts`). Two kinds of row:
@@ -16,7 +16,7 @@ import type { User } from "./User";
  */
 export interface CodeSessionConnectorsRow {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	keys?: string[];

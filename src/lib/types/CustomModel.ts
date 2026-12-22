@@ -1,6 +1,6 @@
 import type { ObjectId } from "mongodb";
 import type { Timestamps } from "./Timestamps";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * A person's own named variant of a catalogue model: a base model plus a
@@ -17,7 +17,7 @@ import type { User } from "./User";
  */
 export interface CustomModel extends Timestamps {
 	_id: ObjectId;
-	userId?: User["_id"];
+	userId?: OwnerKey;
 	sessionId?: string;
 	/** What the person called it, as typed (trimmed). */
 	name: string;

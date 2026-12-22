@@ -1,5 +1,5 @@
 import { authCondition } from "#lib/server/auth.ts";
-import { collections } from "#lib/server/database.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 /**
  * The document reader this user chose for their chat uploads (and whether it
@@ -10,7 +10,7 @@ export async function userDocumentReader(
 	locals: App.Locals
 ): Promise<{ model: string; local: boolean } | undefined> {
 	if (!locals.user && !locals.sessionId) return undefined;
-	const settings = await collections.settings.findOne(authCondition(locals), {
+	const settings = await findSettings(authCondition(locals), {
 		projection: { documentReader: 1, documentReaderLocal: 1 },
 	});
 	const model = settings?.documentReader?.trim();

@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -98,7 +99,7 @@ export async function parkCodeCall(
 		code,
 		...(runner ? { runner } : {}),
 		...(notice ? { notice } : {}),
-		...(call.userId ? { userId: call.userId } : {}),
+		...(call.userId ? { userId: await writeOwnerKey(call.userId) } : {}),
 		...(call.sessionId ? { sessionId: call.sessionId } : {}),
 		attempts: 0,
 		createdAt: now,

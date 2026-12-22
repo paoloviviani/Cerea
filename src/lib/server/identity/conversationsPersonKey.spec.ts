@@ -114,6 +114,8 @@ afterEach(async () => {
 });
 
 describe("conversations with the re-key off", () => {
+	beforeEach(() => personKey.setPersonKeyMigrationEnabledForTests(false));
+
 	it("keeps the filters, the writes and the reads as they were", async () => {
 		expect(ownerCondition(localsOf(a))).toStrictEqual(authCondition(localsOf(a)));
 		const anonymous = { sessionId: "x" } as App.Locals;

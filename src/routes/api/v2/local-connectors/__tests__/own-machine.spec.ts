@@ -48,6 +48,7 @@ import type { MachinePrincipal } from "#lib/server/code/machineAuth.ts";
 import { APP_PAIRING_TTL_MS, consumeAppPairing } from "#lib/server/code/appPairing.ts";
 import { FakeMachine } from "../../../../../../tests/fake-machine";
 import { POST } from "../own-machine/+server";
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 let httpServer: Server;
 let wss: WebSocketServer;
@@ -234,7 +235,7 @@ describe("the desktop app's own pairing", () => {
 		const other = await createTestUser();
 		await ask({ machineId: principal.machineId, userId: other.user._id.toString() });
 		const row = await collections.codeAppPairings.findOne({ machineId: principal.machineId });
-		expect(row?.userId.toString()).toBe(user.user._id.toString());
+		expect(String(row?.userId)).toBe(String(await writeOwnerKey(user.user._id)));
 	});
 
 	it("a sign-in older than 7 days still gets the app its answer, but labels nothing app", async () => {

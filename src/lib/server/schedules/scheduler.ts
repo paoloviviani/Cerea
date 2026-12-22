@@ -46,6 +46,7 @@ import { intervalAfter, nextOccurrence } from "./recurrence";
 import { ScheduleError, capReachedReason } from "./store";
 import { afterScheduleRun, safely } from "#lib/server/push/watch.ts";
 import type { Schedule, ScheduleRun } from "#lib/types/Schedule.ts";
+import { ownerFilterValue, writeOwnerKey } from "#lib/server/identity/personKey.ts";
 
 export const TICK_MS = 30_000;
 export const LEASE_MS = 2 * 60_000;
@@ -134,7 +135,7 @@ async function record(
 	const run: ScheduleRun = {
 		_id: new ObjectId(),
 		scheduleId: schedule._id,
-		userId: schedule.userId,
+		userId: await writeOwnerKey(schedule.userId),
 		kind: schedule.kind,
 		scheduledFor,
 		firedAt,
@@ -361,13 +362,16 @@ export async function runNow(userId: ObjectId, id: string): Promise<ScheduleRun>
 	const now = new Date();
 	const owner = `${instanceId}:manual`;
 	const claimed = await claim(collections.schedules, CLAIM, {
-		filter: { _id, userId, ...leaseFree(now) },
+		filter: { _id, userId: await ownerFilterValue(userId), ...leaseFree(now) },
 		owner,
 		ttlMs: LEASE_MS,
 		now,
 	});
 	if (!claimed) {
-		const exists = await collections.schedules.countDocuments({ _id, userId });
+		const exists = await collections.schedules.countDocuments({
+			_id,
+			userId: await ownerFilterValue(userId),
+		});
 		throw exists
 			? new ScheduleError(409, "A run of this schedule is already starting.")
 			: new ScheduleError(404, "No such schedule.");

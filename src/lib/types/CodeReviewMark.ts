@@ -1,5 +1,5 @@
 import type { ObjectId } from "mongodb";
-import type { User } from "./User";
+import type { OwnerKey } from "#lib/types/OwnerKey.ts";
 
 /**
  * One file's review marks in the /code change review (see `server/code/reviewMarks.ts`), so Keep
@@ -10,7 +10,7 @@ import type { User } from "./User";
  */
 export interface CodeReviewMarkRow {
 	_id: ObjectId;
-	userId: User["_id"];
+	userId: OwnerKey;
 	deviceId: string;
 	sessionId: string;
 	turn: string;

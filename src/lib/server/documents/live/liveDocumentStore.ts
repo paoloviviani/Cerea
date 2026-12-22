@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
@@ -37,7 +38,7 @@ export async function ensureLive(options: {
 			$setOnInsert: {
 				_id: new ObjectId(),
 				conversationId,
-				...(userId ? { userId } : {}),
+				...(userId ? { userId: await writeOwnerKey(userId) } : {}),
 				name,
 				workingSha: sha,
 				baseSha: sha,

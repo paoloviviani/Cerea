@@ -17,10 +17,10 @@
 import { gatewayFetch, pystinoRequestIdOf } from "#lib/server/gatewayFetch.ts";
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "#lib/server/api/utils/superjsonResponse.ts";
-import { collections } from "#lib/server/database.ts";
 import { authCondition } from "#lib/server/auth.ts";
 import { logger } from "#lib/server/logger.ts";
 import { appConfig } from "#lib/server/appConfig.ts";
+import { findSettings, updateSettings } from "#lib/server/settingsStore.ts";
 
 interface GatewayGroup {
 	id: string;
@@ -78,7 +78,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 			preferred_username: group.name,
 		}));
 
-		const settings = await collections.settings.findOne(authCondition(locals));
+		const settings = await findSettings(authCondition(locals));
 		const stored = settings?.billingOrganization;
 		const isStoredValid = !!stored && groups.some((group) => group.name === stored);
 
@@ -87,7 +87,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		// have left, and a 403 from a chat box explains nothing.
 		if (stored && !isStoredValid) {
 			logger.info(`Clearing invalid billingOrganization '${stored}' for user ${locals.user._id}`);
-			await collections.settings.updateOne(authCondition(locals), {
+			await updateSettings(authCondition(locals), {
 				$unset: { billingOrganization: "" },
 				$set: { updatedAt: new Date() },
 			});

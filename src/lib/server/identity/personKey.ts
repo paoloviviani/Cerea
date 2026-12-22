@@ -16,30 +16,58 @@
  * (`windowedFilter`, `windowedSet`), so a write re-keys the row it touches rather than creating a
  * second one beside it.
  *
- * **`PERSON_KEY_MIGRATION_ENABLED` is false in this change.** The migration rewrites what is
- * stored, and the application is only partly retyped (ADR 0161 step 1; `docs/dev/person-key.md`
- * lists what is left): running it before every read and write path has moved to the person key
- * would orphan the rows of the collections not done yet. Nothing below runs against a live
- * database while the constant is false: the runner entry is not registered (no `migrationResults`
- * row is written), the window never opens, and `ownerKeysFor` answers the owner as given. The
- * change that finishes the retype flips it.
+ * **`PERSON_KEY_MIGRATION_ENABLED` is on.** The migration runs at the first boot of this version and
+ * rewrites what is stored, so it is forward only (`docs/dev/person-key.md`, "Operating the
+ * upgrade"). Specs of the off state switch it off with `setPersonKeyMigrationEnabledForTests`.
  */
 import { ObjectId } from "mongodb";
 
 import { collections } from "#lib/server/database.ts";
+import { logger } from "#lib/server/logger.ts";
 import { PERSON_KEY_MIGRATION_ID } from "#lib/types/PersonKeyMigration.ts";
 import type { OwnerKey, PersonId } from "#lib/types/OwnerKey.ts";
 import type { User } from "#lib/types/User.ts";
+import { ownerKeys, personKeyOf } from "./ownerKeys.ts";
 
 export type { OwnerKey, PersonId };
+export { ownerKeys, personKeyOf };
 
-export const PERSON_KEY_MIGRATION_ENABLED = false;
+export const PERSON_KEY_MIGRATION_ENABLED = true;
 
 let enabledOverride: boolean | undefined;
 
-/** For specs only: switch the re-key on or off without editing the constant. `undefined` restores it. */
+/** The forced state of a whole test run, see `forcePersonKeyStateForTests`. */
+let forcedState: "running" | "done" | undefined;
+
+/** The switches below exist for Vitest: they refuse everywhere else, so no build can be switched. */
+function assertTestRun(): void {
+	if (import.meta.env.MODE !== "test") {
+		throw new Error("the person-key test switches work in a test run only");
+	}
+}
+
+/**
+ * For specs only: switch the re-key on or off without editing the constant. `undefined` restores it.
+ * A spec that calls this takes over from a forced state.
+ */
 export function setPersonKeyMigrationEnabledForTests(value: boolean | undefined): void {
+	assertTestRun();
 	enabledOverride = value;
+	forcedState = undefined;
+}
+
+/**
+ * For the forced test runs (`PERSON_KEY_FORCE`, `scripts/setups/personKeyForced.ts`): the re-key on,
+ * its window open (`running`) or closed (`done`), with no progress record and on any preset.
+ */
+export function forcePersonKeyStateForTests(state: "running" | "done" | undefined): void {
+	assertTestRun();
+	enabledOverride = state === undefined ? undefined : true;
+	forcedState = state;
+}
+
+export function forcedPersonKeyStateForTests(): "running" | "done" | undefined {
+	return forcedState;
 }
 
 export function personKeyMigrationEnabled(): boolean {
@@ -48,43 +76,75 @@ export function personKeyMigrationEnabled(): boolean {
 
 type KeyedUser = Pick<User, "_id" | "gatewayUserId" | "personKeyFormer">;
 
-/** The key this user's rows are stored under once re-keyed. */
-export function personKeyOf(user: KeyedUser): PersonId {
-	return user.gatewayUserId ?? user._id.toHexString();
-}
-
-/**
- * Every key this user's rows may carry right now, the person key first.
- *
- * `windowOpen` is true while the re-key is running (`personKeyWindowOpen`). A user flagged
- * `personKeyPending` still has rows under the old key: the `ObjectId` (and, on an install that ran
- * without a gateway, possibly its hex), and any gateway id in `personKeyFormer`. They may already
- * have a gateway id, which new rows take (`windowWriteKeyForUserId`), so it is matched too.
- */
-export function ownerKeys(
-	user: KeyedUser & Pick<User, "personKeyPending">,
-	windowOpen: boolean
-): (string | ObjectId)[] {
-	const former = user.personKeyFormer ?? [];
-	if (!user.gatewayUserId) return [user._id, user._id.toHexString(), ...former];
-	if (user.personKeyPending) {
-		return [user.gatewayUserId, user._id, user._id.toHexString(), ...former];
-	}
-	return windowOpen ? [user.gatewayUserId, user._id, ...former] : [user.gatewayUserId, ...former];
-}
-
-/** Whether the re-key's progress record says it is not finished. False when it is not enabled, and without a gateway. */
+/** Whether the re-key's progress record says it is not finished on a gateway. False when it is not enabled, and without a gateway. */
 export async function personKeyWindowOpen(): Promise<boolean> {
 	if (!personKeyMigrationEnabled()) return false;
+	if (forcedState) return forcedState === "running";
 	// Loaded when used: `gatewayLogin.ts` imports this module (to pause its merges), and a static
 	// import back would make the two a cycle.
 	const { isGatewayPreset } = await import("./gatewayLogin");
 	if (!isGatewayPreset()) return false;
 	const record = await collections.personKeyMigration.findOne(
 		{ _id: PERSON_KEY_MIGRATION_ID },
-		{ projection: { state: 1 } }
+		{ projection: { state: 1, mode: 1 } }
 	);
-	return record?.state !== "done";
+	// A "done" written by a boot with no gateway rewrote nothing: the window is open until a run here.
+	return record?.state !== "done" || record.mode === "generic";
+}
+
+/** Accounts already named in `person_key_former_id_contested`, so that the key lookups log it once. */
+const reportedContested = new Set<string>();
+
+/**
+ * The former ids of an account that another account also lays claim to: `live` are another
+ * account's gateway id now (the rows under it are theirs), `shared` are also held as a former id
+ * by another account (nobody can say whose they are). Neither may be matched or moved for this
+ * account. Accounts already merged away claim nothing. Logged without the ids, once per account in
+ * each process.
+ */
+export async function contestedFormerIds(
+	userId: ObjectId,
+	former: readonly string[]
+): Promise<{ live: Set<string>; shared: Set<string> }> {
+	const live = new Set<string>();
+	const shared = new Set<string>();
+	if (former.length === 0) return { live, shared };
+	const ids = [...former];
+	const others = await collections.users
+		.find({
+			_id: { $ne: userId },
+			mergedInto: { $exists: false },
+			$or: [{ gatewayUserId: { $in: ids } }, { personKeyFormer: { $in: ids } }],
+		})
+		.project<Pick<User, "gatewayUserId" | "personKeyFormer">>({
+			gatewayUserId: 1,
+			personKeyFormer: 1,
+		})
+		.toArray();
+	for (const id of ids) {
+		if (others.some((o) => o.gatewayUserId === id)) live.add(id);
+		else if (others.some((o) => o.personKeyFormer?.includes(id))) shared.add(id);
+	}
+	if ((live.size || shared.size) && !reportedContested.has(userId.toHexString())) {
+		reportedContested.add(userId.toHexString());
+		logger.warn({ live: live.size, shared: shared.size }, "person_key_former_id_contested");
+	}
+	return { live, shared };
+}
+
+/**
+ * The user record without the former ids another account lays claim to (`contestedFormerIds`), for
+ * any record whose keys will be matched (`keysOfUser`). The record itself when there is nothing to
+ * check: the re-key off, or no former id (no database read).
+ */
+export async function withUsableFormerIds<T extends Pick<User, "_id" | "personKeyFormer">>(
+	user: T
+): Promise<T> {
+	const former = user.personKeyFormer;
+	if (!personKeyMigrationEnabled() || !former?.length) return user;
+	const { live, shared } = await contestedFormerIds(user._id, former);
+	if (!live.size && !shared.size) return user;
+	return { ...user, personKeyFormer: former.filter((id) => !live.has(id) && !shared.has(id)) };
 }
 
 /**
@@ -98,7 +158,7 @@ export async function ownerKeysForUserId(userId: ObjectId): Promise<(string | Ob
 		{ projection: { gatewayUserId: 1, personKeyPending: 1, personKeyFormer: 1 } }
 	);
 	if (!user) return [userId];
-	return ownerKeys(user as User, await personKeyWindowOpen());
+	return ownerKeys(await withUsableFormerIds(user as User), await personKeyWindowOpen());
 }
 
 /**
@@ -156,7 +216,8 @@ export async function ownerKeysFor(owner: OwnerKey): Promise<OwnerKey[]> {
 				);
 	if (!user) return [owner, ...hexAlias];
 	const keys: OwnerKey[] = [owner];
-	for (const k of [...hexAlias, ...ownerKeys(user as User, await personKeyWindowOpen())]) {
+	const usable = await withUsableFormerIds(user as User);
+	for (const k of [...hexAlias, ...ownerKeys(usable, await personKeyWindowOpen())]) {
 		if (!keys.some((have) => sameKey(have, k))) keys.push(k);
 	}
 	return keys;
@@ -218,10 +279,18 @@ export async function ownerFilterValue(owner: OwnerKey): Promise<OwnerKey | { $i
 /**
  * The key a write sets on a new or touched row of this owner: the person key once the re-key is
  * enabled and the user has one (a touched row is re-keyed by being written), else the owner as
- * given. A string owner is already a person key.
+ * given. A string owner is already a person key, unless it is the hex of the id of a user who has a
+ * gateway id (a run grant, a blob's owner), which is mapped too, or, with the re-key on, an id its
+ * user carried before (`personKeyFormer`), which becomes their current one.
  */
 export async function writeOwnerKey(owner: OwnerKey): Promise<OwnerKey> {
-	if (typeof owner === "string") return owner;
+	if (typeof owner === "string") {
+		if (!/^[0-9a-f]{24}$/.test(owner)) {
+			if (!personKeyMigrationEnabled()) return owner;
+			return (await userOfPersonKey(owner))?.gatewayUserId ?? owner;
+		}
+		return (await windowWriteKeyForUserId(new ObjectId(owner))) ?? owner;
+	}
 	return (await windowWriteKeyForUserId(owner)) ?? owner;
 }
 
@@ -238,7 +307,7 @@ export async function ownerToStore(owner: OwnerKey): Promise<OwnerKey> {
 /**
  * The user a person key (a string) names: by gateway id or hex `_id`, else, with the re-key on, by
  * an id they carried before (`personKeyFormer`). Two accounts can share a gateway id mid-merge: the
- * surviving one (no `mergedInto`) answers.
+ * surviving one (no `mergedInto`) answers. A former id that two accounts hold names neither.
  */
 async function userOfPersonKey(owner: string) {
 	const options = {
@@ -255,7 +324,9 @@ async function userOfPersonKey(owner: string) {
 		options
 	);
 	if (user || !personKeyMigrationEnabled()) return user;
-	return collections.users.findOne({ personKeyFormer: owner }, options);
+	const before = await collections.users.findOne({ personKeyFormer: owner }, options);
+	if (!before) return before;
+	return (await contestedFormerIds(before._id, [owner])).shared.size ? null : before;
 }
 
 /**
@@ -270,8 +341,8 @@ export async function userIdOfOwner(owner: OwnerKey): Promise<ObjectId | null> {
 
 /**
  * The keys a `codeDevices` row of this owner may carry: every key of the owner's rows (`ownerKeysFor`)
- * and the Cerea user id behind it. `codeDevices` writes are not retyped (a machine's row stays keyed
- * by `users._id`), so a device is found by the `ObjectId` even when the owner is a person key.
+ * and the Cerea user id behind it. A machine's row may still be keyed by `users._id` (written before
+ * the re-key, or not yet rewritten), so it is found even when the owner is a person key.
  */
 export async function deviceOwnerKeys(owner: OwnerKey): Promise<OwnerKey[]> {
 	const keys = await ownerKeysFor(owner);
@@ -354,10 +425,11 @@ export async function usersByOwnerKey(
 	// Merged strays first, so the survivor's entry replaces theirs.
 	users.sort((a, b) => Number(!a.mergedInto) - Number(!b.mergedInto));
 	for (const u of users) {
+		const former = (await withUsableFormerIds(u)).personKeyFormer;
 		found.set(ownerIdentity(u._id), u);
 		found.set(ownerIdentity(u._id.toHexString()), u);
 		if (u.gatewayUserId) found.set(ownerIdentity(u.gatewayUserId), u);
-		for (const id of u.personKeyFormer ?? []) found.set(ownerIdentity(id), u);
+		for (const id of former ?? []) found.set(ownerIdentity(id), u);
 	}
 	return found;
 }

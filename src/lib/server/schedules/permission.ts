@@ -9,21 +9,18 @@
  */
 
 import type { ObjectId } from "mongodb";
-import { collections } from "#lib/server/database.ts";
 import {
 	clampSchedulePermission,
 	scheduleCeiling,
 	type SchedulePermission,
 } from "#lib/server/approval/decide.ts";
+import { findSettings } from "#lib/server/settingsStore.ts";
 
 export type { SchedulePermission };
 
 /** The person's tool-approval policy as saved in their settings (default: manual). */
 export async function userApprovalPolicy(userId: ObjectId): Promise<"always-allow" | "manual"> {
-	const settings = await collections.settings.findOne(
-		{ userId },
-		{ projection: { toolApprovalPolicy: 1 } }
-	);
+	const settings = await findSettings({ userId }, { projection: { toolApprovalPolicy: 1 } });
 	return settings?.toolApprovalPolicy ?? "manual";
 }
 

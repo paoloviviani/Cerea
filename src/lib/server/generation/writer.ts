@@ -1,3 +1,4 @@
+import { writeOwnerKey } from "#lib/server/identity/personKey.ts";
 import { ObjectId } from "mongodb";
 import { collections } from "#lib/server/database.ts";
 import { logger } from "#lib/server/logger.ts";
@@ -139,7 +140,7 @@ export async function createGenerationWriter(
 			generationId,
 			conversationId,
 			messageId,
-			...(userId ? { userId } : {}),
+			...(userId ? { userId: await writeOwnerKey(userId) } : {}),
 			...(sessionId ? { sessionId } : {}),
 			status: "running",
 			seq: 0,

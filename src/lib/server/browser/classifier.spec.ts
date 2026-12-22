@@ -1477,26 +1477,17 @@ describe("upload (a file leaving the conversation for a website)", () => {
 	});
 });
 
-describe("fewer cards: Cancel, Apply, Accept, Share, Reply and Post (ADR 0131, amended)", () => {
+describe("fewer cards: Cancel and Apply (ADR 0131, amended)", () => {
 	const at = "https://example.com/page";
 	const quiet = [
 		"Cancel",
 		"Apply",
 		"Apply filters",
-		"Accept all",
-		"Share",
-		"Reply",
-		"Post",
+		"Cancel all",
 		"Annulla",
 		"Annullare",
 		"Applica",
 		"Applicare",
-		"Accetta",
-		"Accettare",
-		"Condividi",
-		"Condividere",
-		"Rispondi",
-		"Rispondere",
 	];
 
 	it.each(quiet)("a plain button named %s does not ask", (name) => {
@@ -1542,5 +1533,40 @@ describe("fewer cards: Cancel, Apply, Accept, Share, Reply and Post (ADR 0131, a
 		"Publish",
 	])("%s still asks", (name) => {
 		expect(nameMeansCommit(name)).toBe(true);
+	});
+});
+
+describe("Post, Share, Reply and Accept ask by name", () => {
+	const at = "https://example.com/page";
+	const named = [
+		"Post",
+		"Share",
+		"Reply",
+		"Accept",
+		"Accept all",
+		"Accetta",
+		"Accettare",
+		"Condividi",
+		"Condividere",
+		"Rispondi",
+		"Rispondere",
+	];
+	const click = (element: SnapshotElement) =>
+		classifyAction({ type: "click", ref: "e1" }, { element, currentUrl: at });
+	const asks = { class: "commit", reason: "verb" };
+
+	it.each(named)("a plain button named %s outside any form asks", (name) => {
+		expect(click(el({ name }))).toEqual(asks);
+	});
+
+	it.each(named)("a type=button named %s inside a form asks", (name) => {
+		expect(click(el({ name, form: "f1", formMethod: "post", submits: false }))).toEqual(asks);
+	});
+
+	it.each(named)("a form submit named %s asks as a submit, POST or GET", (name) => {
+		for (const formMethod of ["post", "get"] as const) {
+			const element = el({ name, submits: true, form: "f1", formMethod });
+			expect(click(element)).toEqual({ class: "commit", reason: "submit" });
+		}
 	});
 });

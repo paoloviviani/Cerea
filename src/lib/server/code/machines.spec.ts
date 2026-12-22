@@ -215,8 +215,10 @@ describe("revalidateLiveMachineConnections", () => {
 		await vi.waitFor(async () =>
 			expect(await collections.transferTickets.countDocuments({ deviceId })).toBe(0)
 		);
-		expect(await collections.fileRegistry.countDocuments({ userId: user.user._id })).toBe(1);
-		await collections.fileRegistry.deleteMany({ userId: user.user._id });
+		// Written under the person key.
+		const owner = `gw-${user.user._id}`;
+		expect(await collections.fileRegistry.countDocuments({ userId: owner })).toBe(1);
+		await collections.fileRegistry.deleteMany({ userId: owner });
 	});
 
 	it("closes with 4404 and revokes nothing when the join gate refuses the account", async () => {
