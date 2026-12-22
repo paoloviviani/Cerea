@@ -7,16 +7,14 @@ import {
 	attachmentNamed,
 	withheldAttachmentNamed,
 	branchOf,
+	currentOfName,
 	numberedRows,
 	onBranch,
 	type Branch,
 } from "#lib/server/execution/fileVersions.ts";
 import type { BuiltinToolContext } from "./types";
 import { downloadFile, withheldMessage } from "#lib/server/files/downloadFile.ts";
-import {
-	attachmentIsMounted,
-	type PlannedAttachment,
-} from "#lib/utils/execution/attachmentNames.ts";
+import type { PlannedAttachment } from "#lib/utils/execution/attachmentNames.ts";
 import { MOUNT_ROOT } from "#lib/utils/execution/protocol.ts";
 
 /** The name as the model sees it for a file in the sandbox: `/mnt/data/<name>` or the bare name. */
@@ -184,19 +182,11 @@ export async function listFileVersions(
 		liveAt.push(becameCurrentAt(row));
 		versions[versions.length - 1].becameCurrentAt = becameCurrentAt(row);
 	}
-	// What /mnt/data/<name> holds is current: the sandbox's own rule (`attachmentIsMounted`), so
-	// a reference to that path and the staged file cannot disagree. Among produced rows the one that
-	// became current last wins (a tie goes to the later row).
-	let newestRow = -1;
-	for (let i = versions.length - rows.length; i < versions.length; i += 1) {
-		if (newestRow < 0 || liveAt[i] >= liveAt[newestRow]) newestRow = i;
-	}
-	const attachmentIndex = attachment ? 0 : -1;
-	const latest =
-		attachmentIndex >= 0 &&
-		attachmentIsMounted(liveAt[0], newestRow >= 0 ? liveAt[newestRow] : undefined)
-			? attachmentIndex
-			: newestRow;
+	// What /mnt/data/<name> holds is current: the sandbox's own rule, so a reference to that
+	// path and the staged file cannot disagree (`currentOfName`).
+	const first = attachment ? 1 : 0;
+	const picked = currentOfName(attachment ? liveAt[0] : undefined, liveAt.slice(first));
+	const latest = picked === "attachment" ? 0 : first + picked;
 	versions[latest].current = true;
 	// The numbers are the list's order, not the attachment-first one: an
 	// attachment numbered at upload sits among the rows it follows.
